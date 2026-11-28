@@ -1715,6 +1715,23 @@ test("a session created in a worktree runs in it, under Ox's worktree directory"
   await expect(heading(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
 });
 
+test("a session shows above its composer whether it runs in a worktree", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
+  await newSessionButton(page).click();
+  await prompt(page).fill("in a worktree");
+  await send(page).click();
+  await expect(heading(page)).toHaveText("in a worktree");
+  await expect(location(page)).toHaveValue("worktree");
+  await expect(location(page)).toBeDisabled();
+  await expect(location(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
+  await newDraft(page);
+  await prompt(page).fill("in the workspace");
+  await send(page).click();
+  await expect(heading(page)).toHaveText("in the workspace");
+  await expect(location(page)).toHaveValue("local");
+  await expect(location(page)).toBeDisabled();
+});
+
 test("a failed worktree creation keeps the draft's text and its Worktree choice", async ({ ox: page }) => {
   await newSession(page, "elsewhere");
   await newSessionButton(page).click();

@@ -621,7 +621,10 @@ details.tool + .images { margin-left: var(--marker-width); }
 }
 .composer .box button.icon { width: var(--control-height); height: var(--control-height); }
 .composer .box .send::before { translate: 0 var(--space-px); }
-.composer .settings { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); margin: var(--space-2) calc(-1 * var(--space-2)) 0; }
+/* The rows above and below the box take the box's border and padding, so their controls' glyphs sit over the box's. */
+.composer :is(.location, .settings) { padding: 0 calc(var(--border-width) + var(--space-3)); }
+.composer .location { margin-bottom: var(--space-2); }
+.composer .settings { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); margin-top: var(--space-2); }
 
 /* Pending approvals sit on the composer, their card tucked beneath it. */
 .pending {

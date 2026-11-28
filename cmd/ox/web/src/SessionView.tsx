@@ -5,7 +5,7 @@ import { keepPromptFocus, PromptBox } from "./Composer";
 import { Markdown } from "./Markdown";
 import { type Session, useOx } from "./ox";
 import type { Prompt, Settings } from "./protocol";
-import { ModelPicker, Select } from "./SettingsFields";
+import { locations, ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
 import type { Entry, SessionSnapshot } from "./snapshot";
 import { toolInputJSON, toolLabel, toolSummary } from "./toolInput";
@@ -117,6 +117,16 @@ export function SessionView(props: { session: Session; snapshot: SessionSnapshot
           onDragLeave={drop.handlers.onDragLeave}
           onDrop={drop.handlers.onDrop}
         >
+          <div class="location">
+            <Select
+              name="worktree"
+              label="Location"
+              options={locations}
+              value={props.session.worktree ? "worktree" : "local"}
+              title={props.session.worktree}
+              disabled
+            />
+          </div>
           <Show when={control.waiting().length}>
             <section class="pending" aria-label="Waiting on you">
               <For each={control.waiting()}>
