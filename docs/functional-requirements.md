@@ -39,8 +39,15 @@ title.
   reloading the page shows every child again.
 - **Session URL.** The URL names the selected session, so reloading the page
   reopens it.
-- **Menus.** A session's and a workspace's actions open from its menu button or
-  by right-clicking it, and an unavailable action shows why.
+- **Menus.** A session's, a draft's, and a workspace's actions open from its
+  menu button or by right-clicking it, and an unavailable action shows why.
+- **Drafts in the sidebar.** A workspace's new-session draft shows in the
+  sidebar above its sessions, with a dotted icon and the prompt typed so far as
+  its name, or "Untitled" while nothing is typed. Leaving a draft with nothing
+  typed removes it from the sidebar; one with text stays until it is sent or
+  discarded. A draft's menu offers Discard draft, which removes the draft and
+  its text. A draft's text and settings (harness, model, effort, permission
+  mode, and where it runs) survive a reload; attached images do not.
 
 ## Creating sessions
 
@@ -79,7 +86,8 @@ title.
 - **Unsent text.** Unsent text, in a session or in a workspace's new-session
   draft, and an approval's unsent answers survive switching views and
   reconnecting; a question form stays on the question the user left it on.
-  Reloading the page discards them, and removing a workspace discards its draft.
+  Reloading the page discards them, except what a draft keeps (see Drafts in the
+  sidebar), and removing a workspace discards its draft.
 - **Composer after a send.** Sending clears the composer at once. If the send
   fails, its text and images return to the composer ahead of anything typed
   since.

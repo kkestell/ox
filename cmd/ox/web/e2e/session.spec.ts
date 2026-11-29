@@ -1676,7 +1676,8 @@ test("a lost creation reply is recovered after leaving the draft", async ({ page
   await prompt(page).fill("recover my prompt");
   await prompt(page).press("Enter");
   await cutoff.cut;
-  await expect(listed).toHaveCount(2);
+  // The open draft's row joins the two sessions.
+  await expect(listed).toHaveCount(3);
   await expect(prompt(page)).toHaveValue("");
   await sessionButton(page, "another conversation").click();
   await services.restartRelay();
