@@ -1623,7 +1623,7 @@ test.describe("on a phone", () => {
 
     await page.setViewportSize({ width: 1000, height: 844 });
     await expect(nav).toBeVisible();
-    await expect(files(page)).toHaveCount(0);
+    await expect(files(page)).toBeVisible();
     const wide = await width(nav);
     await drag(page, "Resize sessions", 100);
     await near(nav, wide + 100);
