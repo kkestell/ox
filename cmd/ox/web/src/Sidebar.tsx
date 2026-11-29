@@ -109,7 +109,8 @@ type Row = {
 // beneath an archived session are archived.
 function rowsOf(shown: Session[], collapsed: Set<string>, pinned: (session: Session) => boolean): Row[] {
   const rows: Row[] = [];
-  const childrenOf = (parentId: string | undefined) => shown.filter((session) => session.child?.parent_id === parentId);
+  const byParent = Map.groupBy(shown, (session) => session.child?.parent_id);
+  const childrenOf = (parentId: string | undefined) => byParent.get(parentId) ?? [];
   const add = (children: Session[], depth: number, parentRow: number) => {
     let above = parentRow;
     children.forEach((session, i) => {
@@ -128,7 +129,7 @@ function rowsOf(shown: Session[], collapsed: Set<string>, pinned: (session: Sess
       if (state === "shown") add(own, depth + 1, index);
     });
   };
-  const top = childrenOf(undefined).reverse();
+  const top = childrenOf(undefined).toReversed();
   add([...top.filter(pinned), ...top.filter((session) => !pinned(session))], 0, -1);
   return rows;
 }
