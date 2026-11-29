@@ -608,11 +608,7 @@ details.tool pre + pre { border-top: var(--border-width) solid var(--border); }
 details.tool + .images { margin-left: var(--marker-width); }
 
 .composer { flex: none; margin: var(--inset); margin-bottom: max(var(--inset), var(--bottom-inset)); }
-/* The live composer's border spans the pane, so it takes its inset as padding. Its sides keep --inset, which the transcript's edges share. */
-.composer:not(.archived) {
-  margin: 0; padding: var(--space-2) var(--inset); padding-bottom: max(var(--space-2), var(--bottom-inset));
-  border-top: var(--border-width) solid var(--border);
-}
+.composer:not(.archived) { margin-top: var(--space-2); margin-bottom: max(var(--space-2), var(--bottom-inset)); }
 .composer.archived {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4);
   border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer); color: var(--muted-foreground);
