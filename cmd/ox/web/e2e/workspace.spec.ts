@@ -1168,6 +1168,25 @@ test.describe("on a wide screen", () => {
     await expect(transcript(page)).toHaveJSProperty("scrollTop", offset);
   });
 
+  test("a scrolled-up transcript rebuilt under another active tab keeps its position", async ({ ox: page }) => {
+    await newSession(page, Array.from({ length: 90 }, (_, i) => `line${i}`).join("\n"));
+    await newSession(page, "second");
+    await sessionButton(page, "line0").click();
+    await showFiles(page);
+    await transcript(page).hover();
+    await page.mouse.wheel(0, -5000);
+    await expect(replies(page).last()).not.toBeInViewport();
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => transcript(page).evaluate((log) => log.scrollTop)).toBeGreaterThan(0);
+    const offset = await transcript(page).evaluate((log) => log.scrollTop);
+    await openOverChat(page, "src/a.txt");
+    await sessionButton(page, "second").click();
+    await sessionButton(page, "line0").click();
+    await expect(fileTab(page, "a.txt")).toHaveAttribute("aria-selected", "true");
+    await groups(page).first().getByRole("tab").first().click();
+    await expect(transcript(page)).toHaveJSProperty("scrollTop", offset);
+  });
+
   test("a transcript at its bottom is still at its bottom after its group splits and the split closes", async ({
     ox: page,
   }) => {

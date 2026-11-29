@@ -86,11 +86,18 @@ export function SessionView(props: {
     control.setScroll(bottom ? "bottom" : log.scrollTop);
   };
   onSettled(() => {
-    const saved = control.scroll();
-    if (saved === "bottom") pin();
-    else log.scrollTop = saved;
+    // A view mounted under a hidden tab has no box to scroll yet, so a saved
+    // offset waits for the first resize that gives the log one.
+    // A view at the bottom needs no restore: atBottom starts true and the
+    // observer pins.
+    const saved = untrack(control.scroll);
+    let pending = saved === "bottom" ? undefined : saved;
     // Growth fires no scroll event, so the observer pins while following.
     const observer = new ResizeObserver(() => {
+      if (pending !== undefined && log.clientHeight > 0) {
+        log.scrollTop = pending;
+        pending = undefined;
+      }
       if (atBottom()) pin();
     });
     observer.observe(log);
