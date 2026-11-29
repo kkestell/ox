@@ -1,5 +1,6 @@
 // The web client against the real relay and oxd, with the fake harness in
 // internal/fake, whose Send describes the prompts it answers.
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Page, Route } from "@playwright/test";
@@ -13,6 +14,7 @@ import {
   cutReply,
   errors,
   expect,
+  gitEnv,
   gitRepo,
   heading,
   hold,
@@ -1715,26 +1717,25 @@ test("a session created in a worktree runs in it, under Ox's worktree directory"
   await expect(heading(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
 });
 
-test("a session shows above its composer whether it runs in a worktree", async ({ ox: page, services }) => {
+test("a session shows its current branch above its composer", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
+  const branch = (name: string) => page.getByRole("main").getByText(name, { exact: true });
+  const current = execFileSync("git", ["-C", services.workspace, "branch", "--show-current"], { env: gitEnv })
+    .toString()
+    .trim();
+  await newSession(page, "on a branch");
+  await expect(branch(current)).toBeVisible();
+  execFileSync("git", ["-C", services.workspace, "branch", "-m", "renamed"], { env: gitEnv });
+  await expect(branch("renamed")).toBeVisible();
+});
+
+test("a worktree session shows its worktree's branch above its composer", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
   await prompt(page).fill("in a worktree");
   await send(page).click();
   await expect(heading(page)).toHaveText("in a worktree");
-  await expect(location(page)).toHaveValue("worktree");
-  await expect(location(page)).toBeDisabled();
-  await expect(location(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
-  await createChild(services, sessionId(page), "Worktree child");
-  await sessionButton(page, "Worktree child").click();
-  await expect(heading(page)).toHaveText("Worktree child");
-  await expect(location(page)).toHaveValue("worktree");
-  await expect(location(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
-  await newDraft(page);
-  await prompt(page).fill("in the workspace");
-  await send(page).click();
-  await expect(heading(page)).toHaveText("in the workspace");
-  await expect(location(page)).toHaveValue("local");
-  await expect(location(page)).toBeDisabled();
+  await expect(page.getByRole("main").getByText(/^ox\//)).toBeVisible();
 });
 
 test("a failed worktree creation keeps the draft's text and its Worktree choice", async ({ ox: page }) => {

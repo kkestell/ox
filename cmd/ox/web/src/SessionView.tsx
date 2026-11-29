@@ -5,7 +5,7 @@ import { keepPromptFocus, PromptBox } from "./Composer";
 import { Markdown } from "./Markdown";
 import { type Session, useOx } from "./ox";
 import type { Prompt, Settings } from "./protocol";
-import { locations, ModelPicker, Select } from "./SettingsFields";
+import { ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
 import type { Entry, SessionSnapshot } from "./snapshot";
 import { toolInputJSON, toolLabel, toolSummary } from "./toolInput";
@@ -27,7 +27,9 @@ function keepRowInPlace(event: MouseEvent & { currentTarget: HTMLElement }) {
   event.currentTarget.scrollTop += summary.getBoundingClientRect().top - top;
 }
 
-export function SessionView(props: { session: Session; snapshot: SessionSnapshot }) {
+// SessionView shows a session's transcript and composer, with branch, the
+// session directory's current branch, above the composer.
+export function SessionView(props: { session: Session; snapshot: SessionSnapshot; branch?: string }) {
   const ox = useOx();
   // Layout keys this view by session, so the control is stable for its lifetime.
   const control = ox.control(untrack(() => props.session.id));
@@ -117,16 +119,14 @@ export function SessionView(props: { session: Session; snapshot: SessionSnapshot
           onDragLeave={drop.handlers.onDragLeave}
           onDrop={drop.handlers.onDrop}
         >
-          <div class="location">
-            <Select
-              name="worktree"
-              label="Location"
-              options={locations}
-              value={ox.worktree(props.session) ? "worktree" : "local"}
-              title={ox.worktree(props.session)}
-              disabled
-            />
-          </div>
+          <Show when={props.branch}>
+            {(branch) => (
+              <div class="branch">
+                <span class="icon git-branch" aria-hidden="true" />
+                <span class="name">{branch()}</span>
+              </div>
+            )}
+          </Show>
           <Show when={control.waiting().length}>
             <section class="pending" aria-label="Waiting on you">
               <For each={control.waiting()}>

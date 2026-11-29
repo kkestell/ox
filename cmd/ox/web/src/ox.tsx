@@ -45,10 +45,6 @@ type StoredSession = {
     | { kind: "live"; snapshot: SessionSnapshot };
 };
 
-// within is whether directory is root or lies beneath it, by path.
-const within = (directory: string, root: string) =>
-  directory === root || directory.startsWith(`${root.replace(/\/$/, "")}/`);
-
 export type Workspace = Omit<StoredWorkspace, "sessions">;
 
 export type Session = Omit<StoredSession, "archived" | "pinned">;
@@ -117,13 +113,6 @@ function createOx() {
     if (request === "pin") return true;
     if (request === "unpin") return false;
     return stored(session.id)?.pinned ?? false;
-  };
-  // worktree is the root of the worktree a session runs in: its own, or an
-  // ancestor's that holds its directory.
-  const worktree = (session: Session) => {
-    const [own, ...ancestors] = lineOf(stored(session.id));
-    if (own?.worktree) return own.worktree;
-    return ancestors.find((a) => a.worktree && within(own?.directory ?? "", a.worktree))?.worktree;
   };
   // busy is whether a session or an ancestor has a session list request in
   // flight.
@@ -454,7 +443,6 @@ function createOx() {
     sessionsOf,
     archived,
     pinned,
-    worktree,
     busy,
     workspaceBusy,
     listsWorkspace,

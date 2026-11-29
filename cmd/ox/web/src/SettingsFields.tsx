@@ -188,13 +188,6 @@ function Effort(props: { efforts: Option[]; value: string; disabled?: boolean; o
   );
 }
 
-// locations are where a session runs: the workspace directory, or a worktree
-// of its own.
-export const locations = [
-  { id: "local", name: "Local" },
-  { id: "worktree", name: "Worktree" },
-];
-
 // A saved setting can outlive its entry in the harness catalog. A pending
 // value shows a spinner until it is confirmed.
 export function Select(props: {
@@ -204,8 +197,7 @@ export function Select(props: {
   value: string;
   disabled?: boolean;
   pending?: boolean;
-  title?: string;
-  onChange?(id: string): void;
+  onChange(id: string): void;
 }) {
   const options = () =>
     props.value && !props.options.some((o) => o.id === props.value)
@@ -221,10 +213,9 @@ export function Select(props: {
         aria-label={props.label}
         disabled={props.disabled}
         aria-busy={props.pending ? "true" : undefined}
-        title={props.title}
         onPointerDown={() => setPointer(true)}
         onBlur={() => setPointer(false)}
-        onChange={(event) => props.onChange?.(event.currentTarget.value)}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
       >
         <For each={options()}>
           {(option) => (
