@@ -30,6 +30,7 @@ import {
   openFile,
   openMenu,
   openModelPicker,
+  openOverChat,
   permissionMode,
   pixel,
   prompt,
@@ -870,12 +871,10 @@ test("a draft's Changes tab carries to its session, which keeps it through switc
   services,
 }) => {
   await showEdit(page, services.workspace);
-  await fileTab(page, "New session").click();
   await prompt(page).fill("first");
   await send(page).click();
   await expect(replies(page)).toHaveText(["You said: first"]);
-  await expect(changesTab(page)).toHaveAttribute("aria-selected", "false");
-  await changesTab(page).click();
+  await expect(changesTab(page)).toHaveAttribute("aria-selected", "true");
   await expect(change(page, "committed.txt")).toBeVisible();
   await newSession(page, "second");
   await expect(changesTab(page)).toHaveCount(0);
@@ -901,10 +900,10 @@ test.describe("chat status behind a file tab", () => {
   });
 
   const chatAlert = (page: Page) => page.getByRole("main").getByRole("alert");
-  // showFile opens a.txt, which hides the chat.
+  // showFile opens a.txt in the chat's group, where it hides the chat.
   async function showFile(page: Page) {
     await showFiles(page);
-    await openFile(page, "a.txt");
+    await openOverChat(page, "a.txt");
   }
 
   test("a creation refused while a file tab shows marks the chat tab", async ({ ox: page }) => {
@@ -1046,6 +1045,9 @@ test.describe("on a wide screen", () => {
     ox: page,
   }) => {
     await newSession(page, "first");
+    await expect(files(page).getByRole("button", { name: "Toggle panel" })).toHaveAttribute("aria-pressed", "true");
+    await expect(groups(page).getByRole("button", { name: "Toggle panel" })).toHaveCount(0);
+    await togglePanel(page).click();
     await expect(files(page)).toHaveCount(0);
     await expect(groups(page).first().getByRole("button", { name: "Toggle panel" })).toHaveAttribute(
       "aria-pressed",
@@ -1053,9 +1055,6 @@ test.describe("on a wide screen", () => {
     );
     await togglePanel(page).click();
     await expect(files(page).getByRole("button", { name: "Toggle panel" })).toHaveAttribute("aria-pressed", "true");
-    await expect(groups(page).getByRole("button", { name: "Toggle panel" })).toHaveCount(0);
-    await togglePanel(page).click();
-    await expect(files(page)).toHaveCount(0);
   });
 
   test("each panel toggle stays in place as it moves between its panel's header and a tab strip", async ({
@@ -1069,10 +1068,10 @@ test.describe("on a wide screen", () => {
     await expect(groups(page).getByRole("button", { name: "Toggle sessions" })).toBeVisible();
     expect(await at(toggleSessions)).toBe(sessionsShown);
 
-    const panelHidden = await at(togglePanel(page));
+    const panelShown = await at(togglePanel(page));
     await togglePanel(page).click();
-    await expect(files(page).getByRole("button", { name: "Toggle panel" })).toBeVisible();
-    expect(await at(togglePanel(page))).toBe(panelHidden);
+    await expect(groups(page).getByRole("button", { name: "Toggle panel" })).toBeVisible();
+    expect(await at(togglePanel(page))).toBe(panelShown);
   });
 
   test("a long file name shortens its tab, which ends before the next tab starts", async ({ ox: page, services }) => {
@@ -1088,25 +1087,38 @@ test.describe("on a wide screen", () => {
     expect((close?.x ?? 0) + (close?.width ?? 0)).toBeLessThanOrEqual(next?.x ?? 0);
   });
 
-  test("a file opens as a tab in the focused group, opening it again shows its tab, and closing it removes the tab", async ({
+  test("the first file opens in a new group to the right of the chat, and closing it removes the group", async ({
     ox: page,
   }) => {
     await newSession(page, "first");
-    await showFiles(page);
     await expect(viewer(page)).toHaveCount(0);
     await openFile(page, "src/a.txt");
-    await expect(viewer(page)).toBeVisible();
+    await expect(groups(page)).toHaveCount(2);
+    await expect(groups(page).first().getByRole("tab")).toHaveText(["first"]);
+    await expect(groups(page).nth(1).getByRole("tab")).toHaveText(["a.txt"]);
     await expect(pane(page)).toHaveText("a");
+    await expect(replies(page)).toHaveText(["You said: first"]);
     await expect(closeButton(page, "first")).toHaveCount(0);
-    await fileTab(page, "first").click();
+    await closeButton(page, "a.txt").click();
+    await expect(groups(page)).toHaveCount(1);
     await expect(viewer(page)).toHaveCount(0);
     await expect(replies(page)).toHaveText(["You said: first"]);
+  });
+
+  test("a file opened while the chat's group is focused opens beside the chat, and opening it again shows its tab", async ({
+    ox: page,
+  }) => {
+    await newSession(page, "first");
+    await openFile(page, "src/a.txt");
+    await fileTab(page, "first").click();
+    await entry(page, "b.txt").click();
+    await expect(groups(page).first().getByRole("tab")).toHaveText(["first"]);
+    await expect(groups(page).nth(1).getByRole("tab")).toHaveText(["a.txt", "b.txt"]);
+    await expect(replies(page)).toHaveText(["You said: first"]);
+    await fileTab(page, "first").click();
     await entry(page, "a.txt").click();
-    await expect(viewer(page)).toBeVisible();
     await expect(fileTab(page, "a.txt")).toHaveCount(1);
-    await closeButton(page, "a.txt").click();
-    await expect(fileTab(page, "a.txt")).toHaveCount(0);
-    await expect(viewer(page)).toHaveCount(0);
+    await expect(fileTab(page, "a.txt")).toHaveAttribute("aria-selected", "true");
     await expect(replies(page)).toHaveText(["You said: first"]);
   });
 
@@ -1125,8 +1137,7 @@ test.describe("on a wide screen", () => {
   test("dragging a file's tab to the right edge of its group splits the group", async ({ ox: page }) => {
     await newSession(page, "first");
     await showFiles(page);
-    await openFile(page, "src/a.txt");
-    await expect(groups(page)).toHaveCount(1);
+    await openOverChat(page, "src/a.txt");
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
     await expect(groups(page).first().getByRole("tab")).toHaveText(["first"]);
@@ -1270,7 +1281,7 @@ test.describe("on a wide screen", () => {
     await page.setViewportSize({ width: 840, height: 900 });
     await newDraft(page);
     await showFiles(page);
-    await openFile(page, "src/a.txt");
+    await openOverChat(page, "src/a.txt");
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(1);
     await drag(page, "Resize sessions", -1000);
@@ -1301,7 +1312,6 @@ test.describe("on a wide screen", () => {
   });
 
   test("opening a file from the tree brings its tab into the strip", async ({ ox: page, services }) => {
-    await page.setViewportSize({ width: 1000, height: 900 });
     const names = Array.from({ length: 8 }, (_, i) => `${"a-long-file-name-".repeat(2)}${i}.txt`);
     for (const name of names) writeFileSync(join(services.workspace, "src", name), "x\n");
     await newDraft(page);
@@ -1349,7 +1359,6 @@ test.describe("on a wide screen", () => {
     await newSession(page, "second");
     await sessionButton(page, "first").click();
     await openFile(page, "src/a.txt");
-    await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await sessionButton(page, "second").click();
     await expect(groups(page)).toHaveCount(1);
     await expect(viewer(page)).toHaveCount(0);
@@ -1359,13 +1368,13 @@ test.describe("on a wide screen", () => {
     await expect(fileTab(page, "a.txt")).toBeVisible();
     await expect(fileTab(page, "b.txt")).toHaveCount(0);
     await sessionButton(page, "second").click();
-    await expect(groups(page)).toHaveCount(1);
+    await expect(groups(page)).toHaveCount(2);
     await expect(fileTab(page, "b.txt")).toBeVisible();
+    await expect(fileTab(page, "a.txt")).toHaveCount(0);
 
     await newDraft(page);
     await expect(fileTab(page, "b.txt")).toHaveCount(0);
     await openFile(page, "src/a.txt");
-    await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
     await sessionButton(page, "second").click();
     await newDraft(page);
@@ -1380,7 +1389,7 @@ test.describe("on a wide screen", () => {
     await expect(pane(page)).toHaveText("a");
   });
 
-  test("a reload closes the panel and the tabs, and restores the default widths", async ({ ox: page }) => {
+  test("a reload shows the panel, closes the tabs, and restores the default widths", async ({ ox: page }) => {
     const nav = sessions(page);
     await newSession(page, "first");
     await showFiles(page);
@@ -1390,9 +1399,8 @@ test.describe("on a wide screen", () => {
     await drag(page, "Resize panel", -100);
     await page.reload();
     await expect(replies(page)).toHaveText(["You said: first"]);
-    await expect(files(page)).toHaveCount(0);
+    await expect(files(page)).toBeVisible();
     await expect(fileTab(page, "a.txt")).toHaveCount(0);
-    await showFiles(page);
     await near(nav, first[0]);
     await near(files(page), first[1]);
   });
@@ -1594,15 +1602,15 @@ test.describe("on a phone", () => {
     await showFile(page);
     await page.setViewportSize({ width: 1600, height: 844 });
     await expect(fileTab(page, "a.txt")).toHaveAttribute("aria-selected", "true");
-    await expect(files(page)).toHaveCount(0);
-    await togglePanel(page).click();
     await expect(files(page)).toBeVisible();
+    await togglePanel(page).click();
+    await expect(files(page)).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(files(page)).toHaveCount(0);
     await expect(picker(page, "a.txt")).toBeVisible();
     await expect(viewer(page)).toBeVisible();
     await page.setViewportSize({ width: 1600, height: 844 });
-    await expect(files(page)).toBeVisible();
+    await expect(files(page)).toHaveCount(0);
     await expect(fileTab(page, "a.txt")).toHaveAttribute("aria-selected", "true");
   });
 
@@ -1615,7 +1623,7 @@ test.describe("on a phone", () => {
 
     await page.setViewportSize({ width: 1000, height: 844 });
     await expect(nav).toBeVisible();
-    await expect(files(page)).toHaveCount(0);
+    await expect(files(page)).toBeVisible();
     const wide = await width(nav);
     await drag(page, "Resize sessions", 100);
     await near(nav, wide + 100);

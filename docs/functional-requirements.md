@@ -344,10 +344,13 @@ title.
   labeled with its title, that cannot be closed; the Changes view, opened from
   the top of the file tree or a changed file's counts, with the total lines
   added and removed on its tab; a tab for each open file; and a tab for each
-  image opened from the transcript. Clicking a file in the file tree opens it in
-  the group last used, or shows its tab. Each session and draft keeps its tabs,
-  groups, and splits through switching views and reconnecting, a draft's carry
-  to the session it creates, and reloading resets them.
+  image opened from the transcript. Opening a file, the Changes view, or an
+  image shows its tab where it is already open, and otherwise opens it in the
+  group last used unless that group holds the chat; then it opens in another
+  group, or in a new group to the right of the chat when there is none, so the
+  chat stays in view. Each session and draft keeps its tabs, groups, and splits
+  through switching views and reconnecting, a draft's carry to the session it
+  creates, and reloading resets them.
 - **Splitting tab groups.** Dragging a tab, or a file from the file tree, onto
   the edge of a group opens a new group beside or above or below it; onto the
   middle of a group or its tab strip moves the tab into it; onto a tab places it
@@ -368,7 +371,8 @@ title.
   show, and the side panels' widths, are the same for every session; each
   session and new-session draft keeps its own tabs and groups (see Tabs). The
   layout lasts through switching views and reconnecting. Reloading the page
-  restores the default layout: panel closed, only chat tabs.
+  restores the default layout: the Files panel shown on a wide screen, only chat
+  tabs.
 - **Narrow screens.** On a narrow screen the page shows one tab at a time and
   offers no splitting or dragging. The header holds the session list's button, a
   picker showing the active tab that opens a menu of the session's tabs (the
