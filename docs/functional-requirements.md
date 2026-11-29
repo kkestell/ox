@@ -125,9 +125,10 @@ title.
   line break shown as a line break. Raw HTML shows as text, images are not
   loaded, unsafe links are not links, and links open in a new tab.
 - **Tool calls.** Each tool call shows its name, a summary of its input, and
-  whether it is running, done, failed, or stopped; expanding it shows the full
-  input and the result's text. Expanding or collapsing a tool call keeps its
-  summary where it was on screen.
+  whether it is running, done, failed, or stopped, with any images its result
+  returns, such as a picture the agent read, shown beneath it; expanding it
+  shows the full input and the result's text. Expanding or collapsing a tool
+  call keeps its summary where it was on screen.
 - **Reasoning.** When Ur reasons, or Claude reasons with thinking summaries
   turned on in the configuration, the transcript shows a collapsed Thinking row
   where it happened; expanding it shows the reasoning in full, streaming in as

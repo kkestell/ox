@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 )
@@ -238,7 +239,7 @@ type Update struct {
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	ToolName  string          `json:"tool_name,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
-	Images    []string        `json:"images,omitempty"`  // the image IDs of a prompt's lifecycle updates
+	Images    []Image         `json:"images,omitempty"`  // the images of a prompt's lifecycle updates or a tool_result
 	Reports   []Report        `json:"reports,omitempty"` // the session reports of a reports input's lifecycle updates
 	Usage     []UsageWindow   `json:"usage,omitempty"`   // a usage update's windows, shortest first
 	Time      time.Time       `json:"time,omitzero"`     // when the agent published it
@@ -297,29 +298,39 @@ type Report struct {
 // Update builds a lifecycle update of kind for the input. Its Time is left for
 // the publisher.
 func (i Input) Update(kind string) Update {
-	return Update{Type: kind, MessageID: i.MessageID, Text: i.Text, From: i.From, FromLabel: i.FromLabel, Images: i.ImageIDs(), Reports: i.Reports}
+	return Update{Type: kind, MessageID: i.MessageID, Text: i.Text, From: i.From, FromLabel: i.FromLabel, Images: i.Images, Reports: i.Reports}
 }
 
-// ImageIDs is the IDs of the input's images, or nil when it has none.
-func (i Input) ImageIDs() []string {
-	var ids []string
-	for _, image := range i.Images {
-		ids = append(ids, image.ID)
-	}
-	return ids
-}
-
-// Image is an image attached to a user prompt, stored under its ID. Its type
-// is PNG, JPEG, GIF, or WebP, taken from its bytes. It marshals as its ID, so
-// updates and snapshots carry the IDs of the data the harness writes.
+// Image is an image attached to a prompt or returned by a tool, stored under
+// its ID. Its type is PNG, JPEG, GIF, or WebP, taken from its bytes. It
+// marshals as its ID, so updates and snapshots carry the IDs of the data the
+// harness writes or reads, and it unmarshals from its ID alone.
 type Image struct {
 	ID       string
 	MimeType string
 	Data     []byte
 }
 
+// imageTypes are the image types Ox takes.
+var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+// NewImage returns data as an Image without an ID, typed from its bytes, or
+// false unless it is a PNG, JPEG, GIF, or WebP image.
+func NewImage(data []byte) (Image, bool) {
+	mimeType := http.DetectContentType(data)
+	if !slices.Contains(imageTypes, mimeType) {
+		return Image{}, false
+	}
+	return Image{MimeType: mimeType, Data: data}, true
+}
+
 func (i Image) MarshalJSON() ([]byte, error) {
 	return json.Marshal(i.ID)
+}
+
+func (i *Image) UnmarshalJSON(data []byte) error {
+	*i = Image{}
+	return json.Unmarshal(data, &i.ID)
 }
 
 type Approval struct {

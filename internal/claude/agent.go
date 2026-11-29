@@ -274,7 +274,7 @@ func (a *Agent) userMessage(m message) {
 		if r.IsError && len(a.stops) > 0 {
 			continue
 		}
-		a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: r.ToolUseID, Result: &agent.Result{Text: r.Text, IsError: r.IsError}})
+		a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: r.ToolUseID, Result: &agent.Result{Text: r.Text, IsError: r.IsError}, Images: r.Images})
 	}
 }
 

@@ -361,6 +361,9 @@ Stdout carries JSON lines and can carry plain text on
   `{"type":"tool_result","tool_use_id":"...","is_error":false,"content":...}`.
   `content` is a string or an array of `text`, `image` (base64 or `url` source),
   `tool_reference` and other blocks.
+- A Read of an image file answers with an array of one base64 `image` block,
+  `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`,
+  and no text (2.1.332, Haiku).
 - An MCP tool result with `isError: true` arrives as a `tool_result` with
   `is_error: true` and the result's text (2.1.328).
 - An MCP call's `tool_result` line follows the MCP server's answer to it, and

@@ -91,7 +91,7 @@ flowchart TD
 | `paths`      | XDG locations of the configuration, database, socket, Ur conversation directory, and session worktrees (`cmd/oxd` flags can override them; `cmd/ox` uses `paths` for the socket and config).                            |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                            |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                      |
-| `store`      | SQLite database of workspaces, sessions, `children`, `worktrees`, `archived`, `pinned`, session events, and prompt images, held exclusively through an adjacent lock file from open to close.                           |
+| `store`      | SQLite database of workspaces, sessions, `children`, `worktrees`, `archived`, `pinned`, session events, and images, held exclusively through an adjacent lock file from open to close.                                  |
 | `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                             |
 | `agent`      | The `Agent` interface, `Start` and one-shot `Ask` functions, prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                    |
 | `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                      |
@@ -493,6 +493,7 @@ words) with its image count. Recognizes these test prompts:
 | `think <text>`                | Streams the text as reasoning before the reply.                                |
 | `usage`                       | Reports a 5-hour and a 7-day usage window before the reply.                    |
 | `usage reset`                 | Reports the same windows with the 5-hour window already reset.                 |
+| `read image`                  | Calls `Read` on `red.png`, whose result is an 8×8 red PNG, before the reply.   |
 
 Its scripted mode plays a scene's turns in place of a model: each session's
 first input binds it to the scene session whose prompt or message it holds, and
@@ -517,7 +518,7 @@ on a free port, and prints the URL.
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /events`                         | Opens a dedicated `oxd` socket connection for the page and relays socket lines as Server-Sent Events.                                                                                                    |
 | `POST /rpc`                           | Posts JSON-RPC requests to that page's `oxd` socket (24 MiB cap leaves room for JSON escaping and base64 under [decoded prompt limits](protocol.md#sessionsend)). Returns `503` when the socket is gone. |
-| `GET /images/{session_id}/{image_id}` | Fetches a prompt image via [`session/image`](protocol.md#sessionimage) on its own socket so image data never travels `/events`.                                                                          |
+| `GET /images/{session_id}/{image_id}` | Fetches an image via [`session/image`](protocol.md#sessionimage) on its own socket so image data never travels `/events`.                                                                                |
 
 - **Host and origin checks:** `ox` answers all three routes only when `Host`
   matches `localhost`, `127.0.0.1`, `[::1]`, the `-addr` host, or the configured

@@ -565,6 +565,33 @@ func TestLive(t *testing.T) {
 		}
 	})
 
+	section("tool result image", func(l *live) {
+		picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, picture); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ox-test-red.png"), encoded.Bytes(), 0o644); err != nil {
+			l.t.Fatal(err)
+		}
+		id := l.create("manual")
+		if tools := l.turn(id, "Use the Read tool to read ox-test-red.png, then reply with its color in one word.", allow); !slices.Contains(tools, "Read") {
+			l.t.Fatalf("Claude called %v, not Read", tools)
+		}
+		u := l.c.update(id, "tool_result")
+		if len(u.Images) != 1 {
+			l.t.Fatalf("the Read result carried %d images, not one", len(u.Images))
+		}
+		var served struct {
+			MimeType string `json:"mime_type"`
+		}
+		json.Unmarshal(l.c.call("session/image", map[string]string{"session_id": id, "image_id": u.Images[0].ID}), &served)
+		if served.MimeType != "image/png" {
+			l.t.Errorf("session/image served the Read result's image as %q", served.MimeType)
+		}
+	})
+
 	section("configure keeps other settings", func(l *live) {
 		a := l.create("auto")
 		l.turn(a, "Reply with just the word ok.", allow)

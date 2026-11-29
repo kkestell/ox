@@ -206,7 +206,9 @@ function Transcript(props: { sessionId: string; snapshot: SessionSnapshot; outgo
                 </details>
               )}
             </Match>
-            <Match when={entry.kind === "tool" && entry}>{(tool) => <ToolCall tool={tool()} />}</Match>
+            <Match when={entry.kind === "tool" && entry}>
+              {(tool) => <ToolCall sessionId={props.sessionId} tool={tool()} />}
+            </Match>
             {/* A successful result repeats the reply, so only a failed turn shows its result. */}
             <Match when={entry.kind === "result" && entry.result.is_error && entry}>
               {(result) => (
@@ -287,13 +289,18 @@ function MessageBubble(props: { sessionId: string; input: Prompt; files?: File[]
       <Show when={props.input.images?.length || props.files?.length}>
         <div class="images">
           <For each={props.input.images}>
-            {(image) => <img src={`/images/${props.sessionId}/${image}`} alt="Attachment" />}
+            {(image) => <StoredImage sessionId={props.sessionId} id={image} alt="Attachment" />}
           </For>
           <For each={props.files}>{(file) => <LocalImage file={file} />}</For>
         </div>
       </Show>
     </article>
   );
+}
+
+// StoredImage shows an image oxd stores with the session.
+function StoredImage(props: { sessionId: string; id: string; alt: string }) {
+  return <img src={`/images/${props.sessionId}/${props.id}`} alt={props.alt} />;
 }
 
 // LocalImage shows an image file the page holds.
@@ -303,23 +310,34 @@ function LocalImage(props: { file: File }) {
   return <img src={url} alt="Attachment" />;
 }
 
-function ToolCall(props: { tool: Tool }) {
+// ToolCall shows a tool call collapsed to its summary, with the images its
+// result returned beneath it.
+function ToolCall(props: { sessionId: string; tool: Tool }) {
   const detail = () => toolSummary(props.tool.name, props.tool.input);
   const status = () => {
     if (props.tool.result) return props.tool.result.is_error ? "failed" : "done";
     return props.tool.stopped ? "stopped" : "running";
   };
   return (
-    <details class="tool" aria-label={toolLabel(props.tool.name)}>
-      <summary>
-        <span class={["marker", status()]} role="img" title={status()} aria-label={status()} />
-        <span class="name">{toolLabel(props.tool.name)}</span> <span class="detail">{detail()}</span>
-      </summary>
-      <div class="card">
-        <pre>{toolInputJSON(props.tool.input)}</pre>
-        <Show when={props.tool.result}>{(result) => <pre>{result().text}</pre>}</Show>
-      </div>
-    </details>
+    <>
+      <details class="tool" aria-label={toolLabel(props.tool.name)}>
+        <summary>
+          <span class={["marker", status()]} role="img" title={status()} aria-label={status()} />
+          <span class="name">{toolLabel(props.tool.name)}</span> <span class="detail">{detail()}</span>
+        </summary>
+        <div class="card">
+          <pre>{toolInputJSON(props.tool.input)}</pre>
+          <Show when={props.tool.result?.text}>{(text) => <pre>{text()}</pre>}</Show>
+        </div>
+      </details>
+      <Show when={props.tool.result?.images?.length}>
+        <div class="images">
+          <For each={props.tool.result?.images}>
+            {(image) => <StoredImage sessionId={props.sessionId} id={image} alt="Tool result" />}
+          </For>
+        </div>
+      </Show>
+    </>
   );
 }
 

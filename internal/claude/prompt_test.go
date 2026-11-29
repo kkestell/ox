@@ -550,7 +550,15 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 	output(t, a, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`)
 	output(t, a, `{"type":"assistant","parent_tool_use_id":"t0","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{}}]}}`)
 	output(t, a, `{"type":"user","parent_tool_use_id":"t0","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"sub"}]}}`)
-	output(t, a, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]}]}}`)
+	png := []byte("\x89PNG\r\n\x1a\nrest")
+	encoded := base64.StdEncoding.EncodeToString(png)
+	notImage := base64.StdEncoding.EncodeToString([]byte("<svg></svg>"))
+	output(t, a, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[`+
+		`{"type":"text","text":"a"},{"type":"image"},`+
+		`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+encoded+`"}},`+
+		`{"type":"image","source":{"type":"url","url":"https://example.com/a.png"}},`+
+		`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+notImage+`"}},`+
+		`{"type":"text","text":"b"}]}]}}`)
 	if len(*updates) != 2 {
 		t.Fatalf("expected the top-level call and result only: %+v", *updates)
 	}
@@ -560,6 +568,9 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 	}
 	if result.Type != "tool_result" || result.ToolUseID != "t1" || result.Result.Text != "a\nb" || !result.Result.IsError {
 		t.Fatalf("unexpected tool_result: %+v", result)
+	}
+	if len(result.Images) != 1 || result.Images[0].MimeType != "image/png" || !bytes.Equal(result.Images[0].Data, png) {
+		t.Fatalf("the tool_result carried images %+v, not the one PNG", result.Images)
 	}
 
 	// A call an interrupt stopped has no tool_result, so it shows stopped.
