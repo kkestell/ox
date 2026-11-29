@@ -1724,6 +1724,11 @@ test("a session shows above its composer whether it runs in a worktree", async (
   await expect(location(page)).toHaveValue("worktree");
   await expect(location(page)).toBeDisabled();
   await expect(location(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
+  await createChild(services, sessionId(page), "Worktree child");
+  await sessionButton(page, "Worktree child").click();
+  await expect(heading(page)).toHaveText("Worktree child");
+  await expect(location(page)).toHaveValue("worktree");
+  await expect(location(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
   await newDraft(page);
   await prompt(page).fill("in the workspace");
   await send(page).click();

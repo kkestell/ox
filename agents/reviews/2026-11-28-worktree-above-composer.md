@@ -49,3 +49,22 @@ Checked the working tree after the fix. The new test now asserts the Location se
 | F1 | Resolved | The test passes; with `title` removed from the select it fails; the edit was reverted     |
 
 No new findings; the only change since the review is the added assertion.
+
+## Verification 2
+
+Checked the working tree on top of commit 15235cf: the follow-up that makes a child of a worktree session read Worktree.
+
+- `ox.worktree(session)` returns the session's own worktree, else the nearest ancestor's worktree whose root contains the session's directory (equal or beneath by path, trailing slash handled). It derives from the stored line, so no state is added and reconnects, parking, and a second page need no handling. The Location select and its `title` read it.
+- Requirement sentence now reads "runs in a worktree or in the workspace directory", the text the user approved.
+- The test creates a child of the worktree session and asserts value Worktree and the worktree path as description. It fails with the ancestor lookup disabled (`within` returning false) and passes with it. A first mutation of the `find` call broke the build and proved nothing; the `within` mutation was used instead. Mutations reverted.
+- Playwright "above its composer" test passes; lint reports no errors.
+
+| ID | Status   | Evidence                                                            |
+| -- | -------- | ------------------------------------------------------------------- |
+| F1 | Resolved | Verified in round 1                                                 |
+
+No new findings. Not run: `make test`, full `make e2e`.
+
+## Verdict (updated)
+
+Ready to commit: F1 resolved; the follow-up has no findings.

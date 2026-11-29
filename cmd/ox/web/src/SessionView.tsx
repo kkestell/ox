@@ -122,8 +122,8 @@ export function SessionView(props: { session: Session; snapshot: SessionSnapshot
               name="worktree"
               label="Location"
               options={locations}
-              value={props.session.worktree ? "worktree" : "local"}
-              title={props.session.worktree}
+              value={ox.worktree(props.session) ? "worktree" : "local"}
+              title={ox.worktree(props.session)}
               disabled
             />
           </div>
