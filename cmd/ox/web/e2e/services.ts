@@ -65,12 +65,12 @@ export type Services = {
 
 // startServices starts oxd with config, playing the scene file at scene in
 // place of Claude and Ur when given, as a screenshots build does. The relay
-// serves on port, which belongs to the test's worker, outside the range the
-// OS hands out for outgoing connections and port 0, so no other test and no
-// connection can take it while the relay is down.
-export async function startServices(config: object, port: number, scene?: string): Promise<Services> {
+// serves on the port of the test's worker, parallelIndex, in the block of
+// ports global-setup.ts reserved for the run.
+export async function startServices(config: object, parallelIndex: number, scene?: string): Promise<Services> {
   const bin = process.env.OX_E2E_BIN;
   if (!bin) throw new Error("global-setup.ts did not build ox");
+  const port = Number(process.env.OX_E2E_PORTS) + 1 + parallelIndex;
   const dir = mkdtempSync(join(tmpdir(), "ox-e2e-"));
   const workspace = mkdtempSync(join(tmpdir(), "ox-e2e-workspace-"));
   const socket = join(dir, "oxd.sock");
@@ -95,7 +95,7 @@ export async function startServices(config: object, port: number, scene?: string
   let relay!: ChildProcess;
   const startRelay = async () => {
     relay = run(join(bin, "ox"), [`-socket=${socket}`, `-config=${join(dir, "config.json")}`]);
-    await waitFor(url, relay);
+    await waitFor(url, [relay, daemon]);
   };
   function run(command: string, args: string[]) {
     const child = spawn(command, args, { env, stdio: ["ignore", "inherit", "inherit"] });
@@ -122,7 +122,7 @@ export async function startServices(config: object, port: number, scene?: string
       await stopProcess(daemon, signal);
       writeConfig(config);
       daemon = startDaemon();
-      await waitFor(url, daemon);
+      await waitFor(url, [relay, daemon]);
     },
     async stop() {
       const exited = daemon.exitCode;
@@ -176,10 +176,11 @@ function exchange(socket: string, calls: [string, object][]) {
 }
 
 // waitFor resolves once url serves the page and its relay reaches oxd, and
-// fails if child, the process starting, exits first.
-async function waitFor(url: string, child: ChildProcess) {
+// fails if either of children, the relay and oxd, exits first.
+async function waitFor(url: string, children: ChildProcess[]) {
   for (let i = 0; i < 100; i++) {
-    if (child.exitCode !== null) throw new Error(`${child.spawnfile} exited with status ${child.exitCode}`);
+    const exited = children.find((child) => child.exitCode !== null);
+    if (exited) throw new Error(`${exited.spawnfile} exited with status ${exited.exitCode}`);
     try {
       const controller = new AbortController();
       const response = await fetch(`${url}/events`, { signal: controller.signal });

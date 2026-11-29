@@ -15,7 +15,7 @@ export const test = base.extend<{ config: object; scene: string | undefined; ser
   // scene is the scene file oxd plays in place of Claude and Ur.
   scene: [undefined, { option: true }],
   services: async ({ config, scene, context }, use, testInfo) => {
-    const services = await startServices(config, 24100 + testInfo.parallelIndex, scene);
+    const services = await startServices(config, testInfo.parallelIndex, scene);
     await use({
       ...services,
       // A page that reconnects while oxd is down stops reconnecting, so the
