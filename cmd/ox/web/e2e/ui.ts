@@ -329,7 +329,7 @@ export const togglePanel = (page: Page) => page.getByRole("button", { name: "Tog
 export const closeButton = (page: Page, name: string) => page.getByRole("button", { name: `Close ${name}` });
 export const groups = (page: Page) => page.getByRole("region", { name: "Tab group" });
 
-// showFiles opens the panel at the right, which the page closes at load.
+// showFiles opens the panel at the right, which a narrow page closes at load.
 export async function showFiles(page: Page) {
   if ((await togglePanel(page).getAttribute("aria-pressed")) === "false") await togglePanel(page).click();
   await expect(files(page)).toBeVisible();
@@ -349,4 +349,14 @@ export async function dropOn(source: Locator, group: Locator, at: { x: number; y
   const box = await group.boundingBox();
   if (!box) throw new Error("no group");
   await source.dragTo(group, { targetPosition: { x: box.width * at.x, y: box.height * at.y } });
+}
+
+// openOverChat opens the file at path from the tree and drags its tab into the
+// chat's group, the first, where it hides the chat.
+export async function openOverChat(page: Page, path: string) {
+  const name = path.split("/").at(-1) ?? path;
+  await openFile(page, path);
+  await dropOn(fileTab(page, name), groups(page).first(), { x: 0.5, y: 0.5 });
+  await expect(groups(page)).toHaveCount(1);
+  await expect(fileTab(page, name)).toHaveAttribute("aria-selected", "true");
 }

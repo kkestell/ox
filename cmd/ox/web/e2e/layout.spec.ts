@@ -1,7 +1,19 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { dropOn, entry, expect, files, fileTab, groups, newSession, openFile, sessions, showFiles, test } from "./ui";
+import {
+  dropOn,
+  entry,
+  expect,
+  files,
+  fileTab,
+  groups,
+  newSession,
+  openOverChat,
+  sessions,
+  showFiles,
+  test,
+} from "./ui";
 
 // Each test builds a layout of tab groups on a wide screen, then walks the
 // widths and the panels and drawers each width offers, and checks that every
@@ -16,8 +28,7 @@ const bottom = { x: 0.5, y: 0.95 };
 async function oneGroup(page: Page) {
   await newSession(page, "first");
   await showFiles(page);
-  await openFile(page, "src/a.txt");
-  await expect(groups(page)).toHaveCount(1);
+  await openOverChat(page, "src/a.txt");
 }
 
 async function twoGroups(page: Page) {

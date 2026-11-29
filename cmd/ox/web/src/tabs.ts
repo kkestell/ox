@@ -158,10 +158,19 @@ export function activate(layout: Layout, key: string): Layout {
   return focus({ ...layout, root }, group.id);
 }
 
-// openTab shows tab where it is, or appends it to the focused group.
+// openTab shows tab where it is, or opens it beside the chat: in the focused
+// group unless that group holds the chat tab, then in the first other group,
+// or in a new group to the right of the chat's when there is none.
 export function openTab(layout: Layout, tab: Tab): Layout {
   if (locate(layout, tabKey(tab))) return activate(layout, tabKey(tab));
-  return placeTab(layout, tab, { kind: "tabs", group: layout.focused });
+  const chat = locate(layout, "chat") as Group;
+  if (layout.focused !== chat.id) return placeTab(layout, tab, { kind: "tabs", group: layout.focused });
+  const other = groups(layout.root).find((g) => g.id !== chat.id);
+  return placeTab(
+    layout,
+    tab,
+    other ? { kind: "tabs", group: other.id } : { kind: "zone", group: chat.id, zone: "right" },
+  );
 }
 
 // insert puts tab into the group at index, active and focused.
