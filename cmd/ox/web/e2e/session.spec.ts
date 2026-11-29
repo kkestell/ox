@@ -278,7 +278,7 @@ test.describe("with two models", () => {
   }) => {
     await newSession(page, "configure me");
     const configures = rpcCalls(page, "session/configure");
-    await model(page).click();
+    await openModelPicker(page);
     await page.getByRole("option", { name: "Other" }).click();
     await expect(model(page)).toContainText("Medium");
     await expect(model(page)).not.toHaveAttribute("aria-busy");
@@ -309,7 +309,7 @@ test.describe("with two models", () => {
 
   test("Enter while composing in the model search does not choose the match", async ({ ox: page }) => {
     await newDraft(page);
-    await model(page).click();
+    await openModelPicker(page);
     const search = page.getByRole("combobox", { name: "Search models" });
     await search.fill("other");
     await search.dispatchEvent("keydown", { key: "Enter", isComposing: true });
@@ -1594,7 +1594,7 @@ test("a session whose harness is no longer offered shows its settings", async ({
 test("reselecting a model repairs a retired effort when there is only one choice", async ({ ox: page, services }) => {
   await newSession(page, "retired effort");
   const effort = page.getByRole("slider", { name: "Effort" });
-  await model(page).click();
+  await openModelPicker(page);
   await effort.press("End");
   await expect(model(page)).toContainText("High");
   await expect(model(page)).not.toHaveAttribute("aria-busy");
@@ -1606,7 +1606,7 @@ test("reselecting a model repairs a retired effort when there is only one choice
     harnesses: { fake: { ...fake, models: [{ ...echo, efforts: echo.efforts.slice(0, 1) }] } },
   });
   await expect(model(page)).toContainText("high");
-  await model(page).click();
+  await openModelPicker(page);
   await expect(effort).toBeDisabled();
   await page.getByRole("option", { name: "Echo" }).click();
   await expect(model(page)).toContainText("Low");

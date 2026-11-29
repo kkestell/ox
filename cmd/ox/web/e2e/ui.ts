@@ -14,9 +14,30 @@ export const test = base.extend<{ config: object; scene: string | undefined; ser
   config: [fakeConfig, { option: true }],
   // scene is the scene file oxd plays in place of Claude and Ur.
   scene: [undefined, { option: true }],
-  services: async ({ config, scene }, use) => {
-    const services = await startServices(config, scene);
-    await use(services);
+  services: async ({ config, scene, context }, use, testInfo) => {
+    const services = await startServices(config, 24100 + testInfo.parallelIndex, scene);
+    await use({
+      ...services,
+      // A page that reconnects while oxd is down stops reconnecting, so the
+      // pages' reconnects wait until the new oxd serves them.
+      async restartDaemon(config, signal) {
+        let restarted!: () => void;
+        const up = new Promise<void>((resolve) => {
+          restarted = resolve;
+        });
+        const reconnect = async (route: Route) => {
+          await up;
+          await route.fallback();
+        };
+        await context.route("**/events", reconnect);
+        try {
+          await services.restartDaemon(config, signal);
+        } finally {
+          restarted();
+          await context.unroute("**/events", reconnect);
+        }
+      },
+    });
     await services.stop();
   },
   // ox is the page loaded with the services' workspace added.

@@ -2,7 +2,7 @@
 // database, and port, built with the race detector by global-setup.ts.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection, createServer } from "node:net";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopProcess } from "../stack.mjs";
@@ -64,8 +64,11 @@ export type Services = {
 };
 
 // startServices starts oxd with config, playing the scene file at scene in
-// place of Claude and Ur when given, as a screenshots build does.
-export async function startServices(config: object, scene?: string): Promise<Services> {
+// place of Claude and Ur when given, as a screenshots build does. The relay
+// serves on port, which belongs to the test's worker, outside the range the
+// OS hands out for outgoing connections and port 0, so no other test and no
+// connection can take it while the relay is down.
+export async function startServices(config: object, port: number, scene?: string): Promise<Services> {
   const bin = process.env.OX_E2E_BIN;
   if (!bin) throw new Error("global-setup.ts did not build ox");
   const dir = mkdtempSync(join(tmpdir(), "ox-e2e-"));
@@ -73,7 +76,6 @@ export async function startServices(config: object, scene?: string): Promise<Ser
   const socket = join(dir, "oxd.sock");
   const database = join(dir, "ox.db");
   const worktrees = join(dir, "worktrees");
-  const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   // Every configuration the test writes serves the web UI at url.
   const writeConfig = (config: object) =>
@@ -93,7 +95,7 @@ export async function startServices(config: object, scene?: string): Promise<Ser
   let relay!: ChildProcess;
   const startRelay = async () => {
     relay = run(join(bin, "ox"), [`-socket=${socket}`, `-config=${join(dir, "config.json")}`]);
-    await waitFor(url);
+    await waitFor(url, relay);
   };
   function run(command: string, args: string[]) {
     const child = spawn(command, args, { env, stdio: ["ignore", "inherit", "inherit"] });
@@ -120,7 +122,7 @@ export async function startServices(config: object, scene?: string): Promise<Ser
       await stopProcess(daemon, signal);
       writeConfig(config);
       daemon = startDaemon();
-      await waitFor(url);
+      await waitFor(url, daemon);
     },
     async stop() {
       const exited = daemon.exitCode;
@@ -173,19 +175,11 @@ function exchange(socket: string, calls: [string, object][]) {
   });
 }
 
-function freePort() {
-  return new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => (typeof address === "object" && address ? resolve(address.port) : reject()));
-    });
-  });
-}
-
-// waitFor resolves once url serves the page and its relay reaches oxd.
-async function waitFor(url: string) {
+// waitFor resolves once url serves the page and its relay reaches oxd, and
+// fails if child, the process starting, exits first.
+async function waitFor(url: string, child: ChildProcess) {
   for (let i = 0; i < 100; i++) {
+    if (child.exitCode !== null) throw new Error(`${child.spawnfile} exited with status ${child.exitCode}`);
     try {
       const controller = new AbortController();
       const response = await fetch(`${url}/events`, { signal: controller.signal });
