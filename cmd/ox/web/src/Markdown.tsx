@@ -1,25 +1,32 @@
-import MarkdownIt from "markdown-it";
+import { createEffect, untrack } from "solid-js";
+import { chat, file, incremental } from "./markdownIt";
 
-// renderer renders Markdown with raw HTML escaped and images disabled, so the
-// rendered HTML holds only the tags markdown-it emits and loads nothing. With
-// breaks, a single line break shows as one, as it was typed.
-function renderer(breaks: boolean) {
-  const md = new MarkdownIt({ html: false, linkify: true, breaks }).disable("image");
-  // Links open in a new tab so following one leaves the page, and its unsent
-  // text, in place.
-  md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
-    tokens[i].attrSet("target", "_blank");
-    tokens[i].attrSet("rel", "noopener noreferrer");
-    return self.renderToken(tokens, i, options);
-  };
-  return md;
+function nodes(html: string) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  return template.content;
 }
 
-const chat = renderer(true);
-const file = renderer(false);
-
 // Markdown renders transcript text with its line breaks kept, and a file's text
-// with each paragraph's lines joined, as Markdown renders a document.
+// with each paragraph's lines joined, as Markdown renders a document. Text that
+// grows is rendered block by block: only its unfinished last block is replaced.
 export function Markdown(props: { text: string; file?: boolean }) {
-  return <div class="markdown" innerHTML={(props.file ? file : chat).render(props.text)} />;
+  const render = incremental(untrack(() => props.file) ? file : chat);
+  let container!: HTMLDivElement;
+  // settled is the count of container children that are final.
+  let settled = 0;
+  createEffect(
+    () => render.update(props.text),
+    ({ reset, appended, tail }) => {
+      if (reset) {
+        container.replaceChildren();
+        settled = 0;
+      }
+      while (container.childNodes.length > settled) container.lastChild?.remove();
+      container.append(nodes(appended));
+      settled = container.childNodes.length;
+      container.append(nodes(tail));
+    },
+  );
+  return <div class="markdown" ref={container} />;
 }

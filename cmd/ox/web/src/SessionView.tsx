@@ -29,6 +29,22 @@ function keepRowInPlace(event: MouseEvent & { currentTarget: HTMLElement }) {
   event.currentTarget.scrollTop += summary.getBoundingClientRect().top - top;
 }
 
+// Reasoning is a collapsed Thinking row. It renders its text only while open.
+function Reasoning(props: { text: string }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <details class="reasoning" aria-label="Thinking" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span class="name">Thinking</span>
+        <span class="icon chevron-right" aria-hidden="true" />
+      </summary>
+      <Show when={open()}>
+        <Markdown text={props.text} />
+      </Show>
+    </details>
+  );
+}
+
 // SessionView shows a session's transcript and composer. Below the composer's
 // box, its status line shows the session directory's current branch and the
 // total lines its changes add and remove, which open the Changes tab, and the
@@ -225,15 +241,7 @@ function Transcript(props: { sessionId: string; snapshot: SessionSnapshot; outgo
               )}
             </Match>
             <Match when={entry.kind === "reasoning" && entry}>
-              {(reasoning) => (
-                <details class="reasoning" aria-label="Thinking">
-                  <summary>
-                    <span class="name">Thinking</span>
-                    <span class="icon chevron-right" aria-hidden="true" />
-                  </summary>
-                  <Markdown text={reasoning().text} />
-                </details>
-              )}
+              {(reasoning) => <Reasoning text={reasoning().text} />}
             </Match>
             <Match when={entry.kind === "tool" && entry}>
               {(tool) => <ToolCall sessionId={props.sessionId} tool={tool()} />}
