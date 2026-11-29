@@ -156,26 +156,38 @@ func (sess *session) sendPrompt(messageID, text string, images []agent.Image) (s
 	if err := sess.startForInput(); err != nil {
 		return "", err
 	}
-	if len(images) > 0 {
-		stored := make([]store.Image, len(images))
-		for i := range images {
-			images[i].ID = newID()
-			stored[i] = store.Image{ID: images[i].ID, MimeType: images[i].MimeType, Data: images[i].Data}
-		}
-		if err := sess.server.store.AddImages(sess.id, stored); err != nil {
-			log.Printf("session %s: store images: %v", sess.id, err)
-			return "", err
-		}
+	images, err := sess.storeImages(images)
+	if err != nil {
+		log.Printf("session %s: store images: %v", sess.id, err)
+		return "", err
 	}
 	if messageID == "" {
 		messageID = newID()
 	}
 	input := agent.Input{MessageID: messageID, Text: text, Images: images, Content: text}
 	if err := sess.agent.Send(input); err != nil {
-		sess.deleteImages(input.ImageIDs())
+		sess.deleteImages(input.Images)
 		return "", err
 	}
 	return input.MessageID, nil
+}
+
+// storeImages gives each image an ID and stores them with the session, so
+// session/image serves them before any update names them.
+func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
+	if len(images) == 0 {
+		return images, nil
+	}
+	images = slices.Clone(images)
+	stored := make([]store.Image, len(images))
+	for i := range images {
+		images[i].ID = newID()
+		stored[i] = store.Image{ID: images[i].ID, MimeType: images[i].MimeType, Data: images[i].Data}
+	}
+	if err := sess.server.store.AddImages(sess.id, stored); err != nil {
+		return nil, err
+	}
+	return images, nil
 }
 
 // approve answers a pending approval. A parked session has none.
@@ -235,9 +247,13 @@ func (sess *session) configure(patch agent.SettingsPatch, done func(error)) {
 }
 
 // deleteImages deletes the images of a prompt that was dropped or never sent.
-func (sess *session) deleteImages(ids []string) {
-	if len(ids) == 0 {
+func (sess *session) deleteImages(images []agent.Image) {
+	if len(images) == 0 {
 		return
+	}
+	ids := make([]string, len(images))
+	for i, image := range images {
+		ids[i] = image.ID
 	}
 	if err := sess.server.store.DeleteImages(ids); err != nil {
 		log.Printf("session %s: delete images: %v", sess.id, err)
@@ -452,6 +468,13 @@ func (sess *session) end() {
 // workspace/list reach every connection in one order, and the session's
 // readiness for the reports sent to it is decided in the same critical section.
 func (sess *session) update(update agent.Update) {
+	if update.Type == agent.UpdateToolResult {
+		images, err := sess.storeImages(update.Images)
+		if err != nil {
+			log.Printf("session %s: store tool result images: %v", sess.id, err)
+		}
+		update.Images = images
+	}
 	sess.history.record(update)
 	notification := struct {
 		SessionID string `json:"session_id"`

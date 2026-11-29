@@ -326,18 +326,19 @@ base64 strings, each a PNG, JPEG, GIF, or WebP image, whose type the daemon
 takes from its bytes; any other data, or more than 10,485,760 bytes of images in
 total after decoding, returns `-32602`. The daemon stores each image with the
 session under an image ID, which the prompt's updates carry and
-[`session/image`](#sessionimage) serves; the harness receives the images before
-the text. A parked session first starts a process; a process that cannot be
-launched returns an operation error, and a session whose directory no longer
-exists returns `-32000` `session directory <directory> no longer exists`.
-Success means the prompt was written to the harness, or is held until it has
-started or a configuration has ended; its output and eventual result arrive
-through `session/update` notifications. A start that fails, within a one-minute
-initialization limit, drops the prompt with `prompt_cancelled` and reports why
-with `exited`. For Claude, a prompt whose first word is `/model` or `/effort` is
-refused with `-32602`, without starting a parked session. Use
-[`session/configure`](#sessionconfigure) to change those settings. An archived
-session refuses the prompt with `-32000` `session is archived`.
+[`session/image`](#sessionimage) serves, as it stores each image a tool result
+returns; the harness receives the images before the text. A parked session first
+starts a process; a process that cannot be launched returns an operation error,
+and a session whose directory no longer exists returns `-32000` `session
+directory <directory> no longer exists`. Success means the prompt was written to
+the harness, or is held until it has started or a configuration has ended; its
+output and eventual result arrive through `session/update` notifications. A
+start that fails, within a one-minute initialization limit, drops the prompt
+with `prompt_cancelled` and reports why with `exited`. For Claude, a prompt
+whose first word is `/model` or `/effort` is refused with `-32602`, without
+starting a parked session. Use [`session/configure`](#sessionconfigure) to
+change those settings. An archived session refuses the prompt with `-32000`
+`session is archived`.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"session/send","params":{"session_id":"session-id","text":"Explain this repository."}}
@@ -360,9 +361,9 @@ the harness refused the change.
 ### `session/image`
 
 Requires `session_id` and `image_id`. Returns an image attached to one of the
-session's prompts: its `mime_type` and its `data` as base64. An image whose
-prompt was dropped before the harness took it, or that the session does not
-have, returns `-32001` `image not found`.
+session's prompts or returned by one of its tool calls: its `mime_type` and its
+`data` as base64. An image whose prompt was dropped before the harness took it,
+or that the session does not have, returns `-32001` `image not found`.
 
 ```json
 {"jsonrpc":"2.0","id":6,"method":"session/image","params":{"session_id":"session-id","image_id":"image-id"}}
@@ -616,7 +617,7 @@ and before the `idle` or `background` that releases it:
 | `text_delta`         | `text`: string                                                                                                                                                        | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                              |
 | `reasoning_delta`    | `text`: string                                                                                                                                                        | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                               |
 | `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                           | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                   |
-| `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`                                                                                                    | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                    |
+| `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`; `images`: image IDs for a result that returned images                                             | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                    |
 | `state`              | `state`: `running`, `requires_action`, `idle`, or `background`                                                                                                        | The session's execution state: the harness's report, `running` for a prompt the harness has not taken yet, or `background` while Claude is idle with background tasks running.                                                                                                   |
 | `result`             | `result`: object with `text` and `is_error`                                                                                                                           | The turn's final response or error. The text is a complete result, not another delta to append.                                                                                                                                                                                  |
 | `approval`           | `request_id`: string; `request`: object                                                                                                                               | A pending harness request needing a client decision.                                                                                                                                                                                                                             |

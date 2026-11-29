@@ -64,7 +64,7 @@ type Child struct {
 	Title    string `json:"title"`
 }
 
-// Image is an image attached to a prompt.
+// Image is an image attached to a prompt or returned by a tool call.
 type Image struct {
 	ID       string
 	MimeType string

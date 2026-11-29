@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -306,6 +307,15 @@ func pngBase64(n int) string {
 	return base64.StdEncoding.EncodeToString(data)
 }
 
+// imageIDs is the IDs of images.
+func imageIDs(images []agent.Image) []string {
+	var ids []string
+	for _, image := range images {
+		ids = append(ids, image.ID)
+	}
+	return ids
+}
+
 // A prompt's images are stored with the session, named by their IDs in its
 // updates and history, and served by session/image until the prompt drops.
 func TestPromptImages(t *testing.T) {
@@ -338,10 +348,10 @@ func TestPromptImages(t *testing.T) {
 	c.call("session/send", map[string]any{"session_id": id, "text": "look", "images": []string{png}})
 	queued := c.update(id, "prompt_queued")
 	prompt := c.update(id, "prompt")
-	if len(queued.Images) != 1 || !slices.Equal(prompt.Images, queued.Images) {
-		t.Fatalf("prompt_queued carried %q and prompt %q, not one image ID", queued.Images, prompt.Images)
+	if len(queued.Images) != 1 || !slices.Equal(imageIDs(prompt.Images), imageIDs(queued.Images)) {
+		t.Fatalf("prompt_queued carried %q and prompt %q, not one image ID", imageIDs(queued.Images), imageIDs(prompt.Images))
 	}
-	imageID := prompt.Images[0]
+	imageID := prompt.Images[0].ID
 	var served struct {
 		MimeType string `json:"mime_type"`
 		Data     string `json:"data"`
@@ -358,7 +368,7 @@ func TestPromptImages(t *testing.T) {
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
 	if i := slices.IndexFunc(got.History, func(u agent.Update) bool { return u.Type == "prompt" }); i < 0 ||
-		!slices.Equal(got.History[i].Images, []string{imageID}) {
+		!slices.Equal(imageIDs(got.History[i].Images), []string{imageID}) {
 		t.Fatalf("session/get's history does not name the image: %+v", got.History)
 	}
 	for c.update(id, "state").State != "idle" {
@@ -367,7 +377,7 @@ func TestPromptImages(t *testing.T) {
 	t.Log("a prompt with blank text and an image")
 	c.call("session/send", map[string]any{"session_id": id, "text": " ", "images": []string{png}})
 	if prompt := c.update(id, "prompt"); len(prompt.Images) != 1 {
-		t.Fatalf("an image-only prompt carried %q", prompt.Images)
+		t.Fatalf("an image-only prompt carried %q", imageIDs(prompt.Images))
 	}
 	for c.update(id, "state").State != "idle" {
 	}
@@ -405,8 +415,58 @@ func TestPromptImages(t *testing.T) {
 	c.call("session/interrupt", map[string]string{"session_id": id})
 	for c.update(id, "prompt_cancelled").MessageID != sent.MessageID {
 	}
-	if response := image(dropped.Images[0]); response.Error == nil || response.Error.Code != notFound {
+	if response := image(dropped.Images[0].ID); response.Error == nil || response.Error.Code != notFound {
 		t.Fatalf("a dropped prompt's image answered %+v", response.Error)
+	}
+}
+
+// An image a tool call returns is stored with the session, named by its ID
+// in the tool_result update and in history, and served by session/image.
+func TestToolResultImages(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m"}},
+	}}}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	var workspace struct {
+		WorkspaceID string `json:"workspace_id"`
+	}
+	json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(c.call("session/create", map[string]string{
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+	}), &created)
+	id := created.SessionID
+
+	c.call("session/send", map[string]any{"session_id": id, "text": "read image"})
+	result := c.update(id, "tool_result")
+	if len(result.Images) != 1 || result.Images[0].ID == "" {
+		t.Fatalf("the tool_result carried %q, not one image ID", imageIDs(result.Images))
+	}
+	imageID := result.Images[0].ID
+	var served struct {
+		MimeType string `json:"mime_type"`
+		Data     []byte `json:"data"`
+	}
+	json.Unmarshal(c.call("session/image", map[string]string{"session_id": id, "image_id": imageID}), &served)
+	if served.MimeType != "image/png" || !bytes.Equal(served.Data, fake.RedPNG) {
+		t.Fatalf("session/image returned %s with other data", served.MimeType)
+	}
+	for c.update(id, "state").State != "idle" {
+	}
+	var got struct {
+		History []agent.Update `json:"history"`
+	}
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
+	if i := slices.IndexFunc(got.History, func(u agent.Update) bool { return u.Type == "tool_result" }); i < 0 ||
+		!slices.Equal(imageIDs(got.History[i].Images), []string{imageID}) {
+		t.Fatalf("session/get's history does not name the image: %+v", got.History)
 	}
 }
 

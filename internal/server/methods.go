@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -478,9 +477,6 @@ func (s *Server) getSession(reply replyFunc, id, params json.RawMessage) {
 	})
 }
 
-// imageTypes are the image types a prompt takes.
-var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
-
 // maxImageBytes is the most image data, decoded, one prompt takes.
 const maxImageBytes = 10 << 20
 
@@ -494,14 +490,14 @@ func decodeImages(encoded []string) ([]agent.Image, error) {
 		if err != nil {
 			return nil, errors.New("images must be base64")
 		}
-		mimeType := http.DetectContentType(data)
-		if !slices.Contains(imageTypes, mimeType) {
+		image, ok := agent.NewImage(data)
+		if !ok {
 			return nil, errors.New("images must be PNG, JPEG, GIF, or WebP")
 		}
 		if total += len(data); total > maxImageBytes {
 			return nil, errors.New("images are larger than 10 MiB")
 		}
-		images = append(images, agent.Image{MimeType: mimeType, Data: data})
+		images = append(images, image)
 	}
 	return images, nil
 }
@@ -549,7 +545,8 @@ func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage) {
 	})
 }
 
-// imageSession returns an image attached to one of a session's prompts.
+// imageSession returns an image attached to one of a session's prompts or
+// returned by one of its tool calls.
 func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
 		SessionID string `json:"session_id"`

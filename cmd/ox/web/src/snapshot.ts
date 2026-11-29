@@ -3,12 +3,20 @@ import type { ApprovalRequest, Methods, Prompt, Settings, ToolResult, Update, Us
 // A session's entries are its conversation, in order. A message is a prompt
 // from another session. A reply is Claude's
 // text up to its next tool call or the end of its turn; a result entry ends a
-// turn. A tool is stopped when its turn ended or its process exited before its result.
+// turn. A tool is stopped when its turn ended or its process exited before its
+// result, and its result carries the IDs of any images it returned.
 export type Entry =
   | { kind: "prompt"; input: Prompt }
   | { kind: "reply"; text: string }
   | { kind: "reasoning"; text: string }
-  | { kind: "tool"; id: string; name: string; input: Record<string, unknown>; result?: ToolResult; stopped?: boolean }
+  | {
+      kind: "tool";
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+      result?: ToolResult & { images?: string[] };
+      stopped?: boolean;
+    }
   | { kind: "result"; result: ToolResult }
   | { kind: "exited"; error: string };
 
@@ -62,7 +70,7 @@ export function apply(session: SessionSnapshot, u: Update) {
       break;
     case "tool_result": {
       const tool = session.entries.findLast((e) => e.kind === "tool" && e.id === u.tool_use_id);
-      if (tool?.kind === "tool") tool.result = u.result;
+      if (tool?.kind === "tool") tool.result = { ...u.result, images: u.images };
       break;
     }
     case "result":

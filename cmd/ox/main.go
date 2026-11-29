@@ -217,8 +217,9 @@ func (r *relay) rpc(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// image serves an image attached to a prompt, which it asks oxd for over a
-// connection of its own, so image data never travels a page's event stream.
+// image serves a session's image, attached to a prompt or returned by a tool
+// call, which it asks oxd for over a connection of its own, so image data
+// never travels a page's event stream.
 // The type is the one oxd took from the image's bytes, and an image ID never
 // names other bytes, so the browser may keep it.
 func (r *relay) image(w http.ResponseWriter, req *http.Request) {

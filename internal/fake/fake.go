@@ -1,10 +1,14 @@
 package fake
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"strconv"
 	"strings"
 	"time"
@@ -160,8 +164,9 @@ func (a *Agent) Idle() bool {
 // long, an input "wait <milliseconds>" keeps the turn running that long before
 // the reply, an input "think <text>" streams text as reasoning before the
 // reply, an input "usage" reports a 5-hour and a 7-day usage window before
-// the reply, and an input "usage reset" reports them with the 5-hour window
-// already reset.
+// the reply, an input "usage reset" reports them with the 5-hour window
+// already reset, and an input "read image" calls Read on red.png, whose
+// result is RedPNG, before the reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -186,6 +191,12 @@ func (a *Agent) begin() {
 	a.steps = nil
 	if thought, ok := strings.CutPrefix(input.Content, "think "); ok {
 		a.steps = deltas(agent.UpdateReasoningDelta, thought)
+	}
+	if input.Content == "read image" {
+		id := rand.Text()
+		a.steps = append(a.steps,
+			agent.Update{Type: agent.UpdateToolUse, ToolUseID: id, ToolName: "Read", Input: json.RawMessage(`{"file_path":"red.png"}`)},
+			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
 	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, reply)...)
 	a.then = func() { a.finish(agent.Result{Text: reply}) }
@@ -214,6 +225,23 @@ func (a *Agent) begin() {
 	}
 	a.after(delay, tick{a.prompt})
 }
+
+// RedPNG is the 8×8 red PNG the "read image" tool call returns.
+var RedPNG = func() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for x := range 8 {
+		for y := range 8 {
+			img.Set(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}()
+
+var redPNG, _ = agent.NewImage(RedPNG)
 
 // split cuts text into at most maxPieces runs of whole words.
 func split(text string) []string {

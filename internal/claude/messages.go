@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"time"
@@ -89,6 +90,7 @@ type toolUse struct {
 type toolResult struct {
 	ToolUseID string
 	Text      string
+	Images    []agent.Image // each base64 image block that holds a PNG, JPEG, GIF, or WebP image
 	IsError   bool
 }
 
@@ -123,14 +125,30 @@ func (m message) toolResults() []toolResult {
 		result := toolResult{ToolUseID: b.ToolUseID, IsError: b.IsError}
 		if json.Unmarshal(b.Content, &result.Text) != nil {
 			var content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type   string `json:"type"`
+				Text   string `json:"text"`
+				Source struct {
+					Type string `json:"type"`
+					Data string `json:"data"`
+				} `json:"source"`
 			}
 			json.Unmarshal(b.Content, &content)
 			var texts []string
 			for _, c := range content {
-				if c.Type == "text" {
+				switch c.Type {
+				case "text":
 					texts = append(texts, c.Text)
+				case "image":
+					if c.Source.Type != "base64" {
+						continue
+					}
+					data, err := base64.StdEncoding.DecodeString(c.Source.Data)
+					if err != nil {
+						continue
+					}
+					if image, ok := agent.NewImage(data); ok {
+						result.Images = append(result.Images, image)
+					}
 				}
 			}
 			result.Text = strings.Join(texts, "\n")

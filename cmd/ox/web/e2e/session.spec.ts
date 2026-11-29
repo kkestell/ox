@@ -2554,6 +2554,21 @@ test("a sent image shows in its prompt on every page and after a reload", async 
   await expect.poll(() => loaded(attachment(page))).toBe(1);
 });
 
+test("an image a tool call returns shows beneath the collapsed call, before and after a reload", async ({
+  ox: page,
+}) => {
+  const image = transcript(page).getByRole("img", { name: "Tool result" });
+  await newSession(page, "read image");
+  await expect(toolCall(page, "Read")).toBeVisible();
+  await expect(toolCall(page, "Read").getByText('"file_path": "red.png"')).toBeHidden();
+  await expect.poll(() => loaded(image)).toBe(8);
+
+  await page.reload();
+  await expect(replies(page).last()).toHaveText("You said: read image");
+  await expect(toolCall(page, "Read").getByText('"file_path": "red.png"')).toBeHidden();
+  await expect.poll(() => loaded(image)).toBe(8);
+});
+
 test("a send clears the composer's images", async ({ ox: page }) => {
   await newSession(page, "first");
   await attachPixel(page);
