@@ -56,7 +56,8 @@ title.
   files the repository's `.worktreeinclude` lists, and runs the session in the
   worktree's copy of the workspace directory; if it cannot make the worktree or
   copy a listed file, creation fails with the reason and leaves no worktree or
-  branch behind.
+  branch behind. Above its composer, a session shows whether it runs in a
+  worktree or in the workspace directory.
 - **Creating a session.** Submitting a new session creates it and sends the
   prompt exactly once.
 - **Creation keeps the user's view.** A session whose creation finishes after

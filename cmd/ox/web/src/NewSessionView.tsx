@@ -5,7 +5,7 @@ import { newID } from "./id";
 import { useOx } from "./ox";
 import type { Defaults } from "./protocol";
 import { SubmittedPrompt } from "./SessionView";
-import { type ModelChoice, ModelPicker, Select } from "./SettingsFields";
+import { locations, type ModelChoice, ModelPicker, Select } from "./SettingsFields";
 
 // A submitted draft lives on the page through navigation and reconnect. Its
 // composer belongs to the same control that the new session will use.
@@ -16,13 +16,6 @@ export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>) {
   const [worktree, setWorktree] = createSignal(true);
   return { workspaceId, id, control: ox.control(id), choice, setChoice, worktree, setWorktree };
 }
-
-// locations are where a new session runs: the workspace directory, or a
-// worktree of its own.
-const locations = [
-  { id: "local", name: "Local" },
-  { id: "worktree", name: "Worktree" },
-];
 
 export type Draft = ReturnType<typeof createDraft>;
 
@@ -75,6 +68,16 @@ export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
         onDragLeave={drop.handlers.onDragLeave}
         onDrop={drop.handlers.onDrop}
       >
+        <div class="location">
+          <Select
+            name="worktree"
+            label="Location"
+            options={locations}
+            value={draft.worktree() ? "worktree" : "local"}
+            disabled={!draft.control.canCreate()}
+            onChange={(location) => draft.setWorktree(location === "worktree")}
+          />
+        </div>
         <PromptBox control={draft.control} onSubmit={create} dragging={drop.dragging()} autofocus>
           <button
             type="submit"
@@ -100,14 +103,6 @@ export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
                 value={choice().permission_mode}
                 disabled={!draft.control.canCreate()}
                 onChange={(mode) => draft.setChoice({ ...choice(), permission_mode: mode })}
-              />
-              <Select
-                name="worktree"
-                label="Location"
-                options={locations}
-                value={draft.worktree() ? "worktree" : "local"}
-                disabled={!draft.control.canCreate()}
-                onChange={(location) => draft.setWorktree(location === "worktree")}
               />
             </div>
           )}
