@@ -5,11 +5,11 @@ import { fileDrag } from "./drag";
 import { useOx } from "./ox";
 import { createPoll, type Polled } from "./poll";
 import type { FileRoot, FolderEntry } from "./protocol";
-import type { SessionControl } from "./sessionControl";
+import type { Folders } from "./sessionControl";
 
 type Tree = {
   root: FileRoot;
-  control: () => SessionControl;
+  folders: () => Folders;
   listing: Listing;
   current: () => string | undefined;
   draggable: () => boolean;
@@ -27,7 +27,7 @@ type Tree = {
 // tick of the page's clock, so the page asks only for the folders it shows.
 export function FileTree(props: {
   root: FileRoot;
-  control: SessionControl;
+  folders: Folders;
   listing: Listing;
   current?: string;
   draggable: boolean;
@@ -37,7 +37,7 @@ export function FileTree(props: {
   // The tree is keyed by its selection, so its root never changes.
   const tree: Tree = {
     root: untrack(() => props.root),
-    control: () => props.control,
+    folders: () => props.folders,
     listing: untrack(() => props.listing),
     current: () => props.current,
     draggable: () => props.draggable,
@@ -133,7 +133,7 @@ function Entries(props: {
 // FolderRow expands and collapses a folder. A folder on disk lists itself;
 // a deleted one lists the deleted entries beneath it.
 function FolderRow(props: { tree: Tree; path: string; name: string; depth: number; onDisk: boolean }) {
-  const open = () => props.tree.control().isExpanded(props.path);
+  const open = () => props.tree.folders().isExpanded(props.path);
   return (
     <li>
       <button
@@ -143,7 +143,7 @@ function FolderRow(props: { tree: Tree; path: string; name: string; depth: numbe
         title={props.path}
         data-status={props.tree.listing.folderStatus(props.path)}
         aria-expanded={open() ? "true" : "false"}
-        onClick={() => props.tree.control().setExpanded(props.path, !open())}
+        onClick={() => props.tree.folders().setExpanded(props.path, !open())}
       >
         <span class={["icon", "chevron-right", { open: open() }]} />
         <span class={["icon", open() ? "folder-open" : "folder"]} />

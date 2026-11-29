@@ -6,7 +6,7 @@ import { FileView, ImageView } from "./FileView";
 import { languageFor } from "./highlight";
 import { type Panels, PanelToggle, Sash, SessionsToggle } from "./Panels";
 import type { FileRoot } from "./protocol";
-import type { Attention, SessionControl } from "./sessionControl";
+import type { Attention, Tabs } from "./sessionControl";
 import { AttentionMark, type PickerTab, TabPicker } from "./TabPicker";
 import {
   activate,
@@ -58,7 +58,7 @@ const icons = { chat: "message-square", changes: "file-diff", file: "file", imag
 // tab picker. Dragging a tab, or a file from the file tree, onto a group moves
 // it there; the edge a drag is over shows where the group will split.
 type Props = {
-  control: SessionControl;
+  tabs: Tabs;
   root: FileRoot;
   listing: Listing;
   panels: Panels;
@@ -68,8 +68,8 @@ type Props = {
 };
 
 export function TabArea(props: Props) {
-  const layout = () => props.control.layout();
-  const edit = props.control.edit;
+  const layout = () => props.tabs.layout();
+  const edit = props.tabs.edit;
   // over is where the drag in progress would drop, the page's own fact.
   const [over, setOver] = createSignal<{ group: number; target: Target }>();
   const area: Area = { props, layout, edit, over, setOver, dragging: {} };
@@ -86,7 +86,7 @@ export function TabArea(props: Props) {
 type Area = {
   props: Props;
   layout: () => Layout;
-  edit: SessionControl["edit"];
+  edit: Tabs["edit"];
   over: () => { group: number; target: Target } | undefined;
   setOver(over: { group: number; target: Target } | undefined): void;
   // The key of the tab being dragged; a drag from the file tree has none.

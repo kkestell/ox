@@ -324,7 +324,7 @@ function StoredImage(props: { sessionId: string; alt: string; tab: Extract<Tab, 
       type="button"
       class="image"
       aria-label="Open image"
-      onClick={() => ox.control(props.sessionId).edit((l) => openTab(l, props.tab))}
+      onClick={() => ox.control(props.sessionId).tabs.edit((l) => openTab(l, props.tab))}
     >
       <img src={`/images/${props.sessionId}/${props.tab.id}`} alt={props.alt} />
     </button>
