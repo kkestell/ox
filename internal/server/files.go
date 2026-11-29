@@ -3,12 +3,15 @@ package server
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/kkestell/ox/internal/agent"
 )
 
 // hidden names version-control and OS files the file tree leaves out at any
@@ -75,34 +78,100 @@ func localName(name string) string {
 	return name
 }
 
-// maxFileSize is the largest file readFile returns.
-const maxFileSize = 1 << 20
-
-var (
-	errNotRegular = errors.New("not a regular file")
-	errTooLarge   = errors.New("file is larger than 1 MiB")
-	errBinary     = errors.New("file is binary")
-	errNotText    = errors.New("file is not UTF-8 text")
+const (
+	// maxFileSize is the largest text file readFile returns.
+	maxFileSize = 1 << 20
+	// maxImageSize is the largest image file readFile and readImage take, the
+	// limit on a prompt's images.
+	maxImageSize = 10 << 20
 )
 
-// readFile returns the text of the regular file at the slash-separated local
-// path within dir.
-func readFile(dir, file string) (string, error) {
+var (
+	errNotRegular    = errors.New("not a regular file")
+	errTooLarge      = errors.New("file is larger than 1 MiB")
+	errImageTooLarge = errors.New("image is larger than 10 MiB")
+	errBinary        = errors.New("file is binary")
+	errNotText       = errors.New("file is not UTF-8 text")
+	errNotImage      = errors.New("file is not an image")
+)
+
+// fileContent is what readFile returns: a textFile or an imageFile.
+type fileContent interface{ fileContent() }
+
+// textFile is a text file's contents.
+type textFile struct {
+	Text string `json:"text"`
+}
+
+// imageFile stands for an image file without its bytes. ImageVersion changes
+// whenever the file does, so a reader knows to fetch the bytes again.
+type imageFile struct {
+	ImageVersion string `json:"image_version"`
+}
+
+func (textFile) fileContent()  {}
+func (imageFile) fileContent() {}
+
+// readFile returns the regular file at the slash-separated local path within
+// dir as its text, or as its version when it is a PNG, JPEG, GIF, or WebP
+// image.
+func readFile(dir, file string) (fileContent, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer root.Close()
 	f, err := openRegular(root, file)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return text(data)
+	if _, ok := agent.ImageType(data); ok {
+		if info.Size() > maxImageSize {
+			return nil, errImageTooLarge
+		}
+		return imageFile{fmt.Sprintf("%d-%d", info.ModTime().UnixNano(), info.Size())}, nil
+	}
+	s, err := text(data)
+	if err != nil {
+		return nil, err
+	}
+	return textFile{s}, nil
+}
+
+// readImage returns the regular file at the slash-separated local path within
+// dir as an Image without an ID.
+func readImage(dir, file string) (agent.Image, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return agent.Image{}, err
+	}
+	defer root.Close()
+	f, err := openRegular(root, file)
+	if err != nil {
+		return agent.Image{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxImageSize+1))
+	if err != nil {
+		return agent.Image{}, err
+	}
+	image, ok := agent.NewImage(data)
+	switch {
+	case !ok:
+		return agent.Image{}, errNotImage
+	case len(data) > maxImageSize:
+		return agent.Image{}, errImageTooLarge
+	}
+	return image, nil
 }
 
 // openRegular opens the regular file at the slash-separated local path within

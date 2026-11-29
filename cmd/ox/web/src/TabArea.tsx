@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
 import { ChangesView, Counts, type Listing } from "./Changes";
 import { fileDrag, tabDrag } from "./drag";
-import { FileView } from "./FileView";
+import { FileView, ImageView } from "./FileView";
 import { languageFor } from "./highlight";
 import { type Panels, PanelToggle, Sash, SessionsToggle } from "./Panels";
 import type { FileRoot } from "./protocol";
@@ -51,7 +51,7 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const modeOf = (tab: Extract<Tab, { kind: "file" }>): FileMode =>
   tab.mode ?? (languageFor(tab.path) === "markdown" ? "preview" : "source");
 
-const icons = { chat: "message-square", changes: "file-diff", file: "file" } as const;
+const icons = { chat: "message-square", changes: "file-diff", file: "file", image: "image" } as const;
 
 // TabArea shows the session's layout: groups of tabs, split by sashes. The
 // narrow layout shows only the focused group's active tab under a bar with the
@@ -148,6 +148,15 @@ function GroupView(props: { area: Area; group: Group; phone?: boolean }) {
   const shownPath = () => {
     const tab = active();
     return tab.kind === "file" ? tab.path : undefined;
+  };
+  // An image tab opens only from a session's transcript, so its root is the
+  // session's.
+  const storedImage = () => {
+    const tab = active();
+    const root = area.props.root;
+    return tab.kind === "image" && root.session_id !== undefined
+      ? { src: `/images/${root.session_id}/${tab.id}`, alt: tab.label }
+      : undefined;
   };
   const reveal = () => {
     const tab = active();
@@ -251,6 +260,7 @@ function GroupView(props: { area: Area; group: Group; phone?: boolean }) {
           <Match when={shownPath()} keyed>
             {(path) => <FileView root={area.props.root} path={path} mode={mode()} wrap={area.props.wrap} />}
           </Match>
+          <Match when={storedImage()}>{(image) => <ImageView src={image().src} alt={image().alt} />}</Match>
         </Switch>
         <Show when={preview()}>{(zone) => <div class={["drop-preview", zone()]} />}</Show>
       </div>
@@ -265,11 +275,29 @@ const parentOf = (path: string) => {
 
 // label and title are a tab's text and its tooltip.
 function labelOf(chat: Chat, tab: Tab) {
-  return tab.kind === "chat" ? chat.label() : tab.kind === "changes" ? "Changes" : baseName(tab.path);
+  switch (tab.kind) {
+    case "chat":
+      return chat.label();
+    case "changes":
+      return "Changes";
+    case "file":
+      return baseName(tab.path);
+    case "image":
+      return tab.label;
+  }
 }
 
 function titleOf(chat: Chat, tab: Tab) {
-  return tab.kind === "chat" ? chat.title() : tab.kind === "file" ? tab.path : undefined;
+  switch (tab.kind) {
+    case "chat":
+      return chat.title();
+    case "file":
+      return tab.path;
+    case "image":
+      return tab.title;
+    default:
+      return undefined;
+  }
 }
 
 // Actions are the active tab's view actions: Source and Preview for a Markdown

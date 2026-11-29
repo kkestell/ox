@@ -31,6 +31,7 @@ import {
   openMenu,
   openModelPicker,
   permissionMode,
+  pixel,
   prompt,
   replies,
   rpcCalls,
@@ -1722,6 +1723,26 @@ clocked("the pane shows changes on disk and why a deleted file cannot be read", 
   writeFileSync(a, "back\n");
   await page.clock.runFor(1000);
   await expect(pane(page)).toHaveText("back");
+});
+
+// square is an 8×8 PNG.
+const square = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEUlEQVR42mNgYPj/Hz8eEQoAQ1d/gea06iUAAAAASUVORK5CYII=",
+  "base64",
+);
+
+clocked("the pane shows an image file as a picture and follows its changes on disk", async ({ ox: page, services }) => {
+  const file = join(services.workspace, "pic.png");
+  writeFileSync(file, pixel);
+  await newDraft(page);
+  await showFiles(page);
+  await openFile(page, "pic.png");
+  const image = page.getByRole("region", { name: "Image" }).getByRole("img", { name: "pic.png", exact: true });
+  const loaded = () => image.evaluate((img: HTMLImageElement) => img.naturalWidth);
+  await expect.poll(loaded).toBe(1);
+  writeFileSync(file, square);
+  await page.clock.runFor(1000);
+  await expect.poll(loaded).toBe(8);
 });
 
 test("the pane keeps a file's carriage returns", async ({ ox: page, services }) => {

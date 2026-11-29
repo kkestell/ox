@@ -8,6 +8,7 @@ import type { Prompt, Settings } from "./protocol";
 import { ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
 import type { Entry, SessionSnapshot } from "./snapshot";
+import { openTab, type Tab } from "./tabs";
 import { toolInputJSON, toolLabel, toolSummary } from "./toolInput";
 import { Usage } from "./Usage";
 
@@ -299,7 +300,13 @@ function MessageBubble(props: { sessionId: string; input: Prompt; files?: File[]
       <Show when={props.input.images?.length || props.files?.length}>
         <div class="images">
           <For each={props.input.images}>
-            {(image) => <StoredImage sessionId={props.sessionId} id={image} alt="Attachment" />}
+            {(image) => (
+              <StoredImage
+                sessionId={props.sessionId}
+                alt="Attachment"
+                tab={{ kind: "image", id: image, label: "Attachment" }}
+              />
+            )}
           </For>
           <For each={props.files}>{(file) => <LocalImage file={file} />}</For>
         </div>
@@ -308,9 +315,20 @@ function MessageBubble(props: { sessionId: string; input: Prompt; files?: File[]
   );
 }
 
-// StoredImage shows an image oxd stores with the session.
-function StoredImage(props: { sessionId: string; id: string; alt: string }) {
-  return <img src={`/images/${props.sessionId}/${props.id}`} alt={props.alt} />;
+// StoredImage shows an image oxd stores with the session, and opens tab, its
+// own tab, when clicked.
+function StoredImage(props: { sessionId: string; alt: string; tab: Extract<Tab, { kind: "image" }> }) {
+  const ox = useOx();
+  return (
+    <button
+      type="button"
+      class="image"
+      aria-label="Open image"
+      onClick={() => ox.control(props.sessionId).edit((l) => openTab(l, props.tab))}
+    >
+      <img src={`/images/${props.sessionId}/${props.tab.id}`} alt={props.alt} />
+    </button>
+  );
 }
 
 // LocalImage shows an image file the page holds.
@@ -324,6 +342,14 @@ function LocalImage(props: { file: File }) {
 // result returned beneath it.
 function ToolCall(props: { sessionId: string; tool: Tool }) {
   const detail = () => toolSummary(props.tool.name, props.tool.input);
+  // An image's tab is named for the file the tool read, or for the tool when
+  // it read none.
+  const imageTab = (id: string): Extract<Tab, { kind: "image" }> => {
+    const path = props.tool.input.file_path;
+    return typeof path === "string"
+      ? { kind: "image", id, label: path.slice(path.lastIndexOf("/") + 1), title: path }
+      : { kind: "image", id, label: toolLabel(props.tool.name) };
+  };
   const status = () => {
     if (props.tool.result) return props.tool.result.is_error ? "failed" : "done";
     return props.tool.stopped ? "stopped" : "running";
@@ -343,7 +369,7 @@ function ToolCall(props: { sessionId: string; tool: Tool }) {
       <Show when={props.tool.result?.images?.length}>
         <div class="images">
           <For each={props.tool.result?.images}>
-            {(image) => <StoredImage sessionId={props.sessionId} id={image} alt="Tool result" />}
+            {(image) => <StoredImage sessionId={props.sessionId} alt="Tool result" tab={imageTab(image)} />}
           </For>
         </div>
       </Show>

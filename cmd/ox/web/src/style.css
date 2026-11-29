@@ -201,6 +201,7 @@ body {
 .folder { --icon: url(lucide-static/icons/folder.svg); }
 .folder-open { --icon: url(lucide-static/icons/folder-open.svg); }
 .file { --icon: url(lucide-static/icons/file.svg); }
+.image { --icon: url(lucide-static/icons/image.svg); }
 .message-square { --icon: url(lucide-static/icons/message-square.svg); }
 .chevrons-up-down { --icon: url(lucide-static/icons/chevrons-up-down.svg); }
 .x { --icon: url(lucide-static/icons/x.svg); }
@@ -568,7 +569,8 @@ button.tab-picker:hover { background: var(--accent); }
 .log .reports { display: flex; flex-direction: column; gap: var(--space-3); }
 .prompt:has(> .images) { display: flex; flex-direction: column; gap: var(--space-2); }
 .images { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.images > img { max-width: 100%; max-height: var(--image-max-height); object-fit: contain; }
+.images > .image { max-width: 100%; }
+.images img { display: block; max-width: 100%; max-height: var(--image-max-height); object-fit: contain; }
 .log .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--card); }
 
 .log .reasoning > .markdown { color: var(--muted-foreground); }
@@ -924,6 +926,11 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
   box-shadow: calc(-1 * var(--border-width)) 0 var(--pane);
 }
 :is(.viewer, .hunk) pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer .picture {
+  flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+  padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--bottom-inset));
+}
+.viewer .picture img { max-width: 100%; max-height: 100%; object-fit: contain; }
 :is(.viewer, .hunk) pre.wrap code { width: auto; }
 .viewer .preview {
   flex: 1; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--bottom-inset));

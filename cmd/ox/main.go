@@ -123,12 +123,13 @@ func newRelay(socket string, addrs []string) (*relay, error) {
 	return r, nil
 }
 
-// handler serves the web UI, /events, /rpc, and /images.
+// handler serves the web UI, /events, /rpc, /images, and /workspace-image.
 func (r *relay) handler(web fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(web))
 	mux.HandleFunc("GET /events", r.events)
 	mux.HandleFunc("GET /images/{session_id}/{image_id}", r.image)
+	mux.HandleFunc("GET /workspace-image", r.workspaceImage)
 	mux.Handle("POST /rpc", http.NewCrossOriginProtection().Handler(http.HandlerFunc(r.rpc)))
 	return r.checkHost(mux)
 }
@@ -218,11 +219,31 @@ func (r *relay) rpc(w http.ResponseWriter, req *http.Request) {
 }
 
 // image serves a session's image, attached to a prompt or returned by a tool
-// call, which it asks oxd for over a connection of its own, so image data
-// never travels a page's event stream.
-// The type is the one oxd took from the image's bytes, and an image ID never
-// names other bytes, so the browser may keep it.
+// call. An image ID never names other bytes, so the browser may keep it.
 func (r *relay) image(w http.ResponseWriter, req *http.Request) {
+	params := map[string]string{"session_id": req.PathValue("session_id"), "image_id": req.PathValue("image_id")}
+	r.serveImage(w, req, "session/image", params, "private, max-age=31536000, immutable")
+}
+
+// workspaceImage serves an image file in a session's or workspace's
+// directory. The query's v only changes the URL when the file changes, so
+// the browser fetches the new bytes; the URL does not pin them, so the
+// browser keeps none.
+func (r *relay) workspaceImage(w http.ResponseWriter, req *http.Request) {
+	query := req.URL.Query()
+	params := map[string]string{"path": query.Get("path")}
+	for _, key := range []string{"session_id", "workspace_id"} {
+		if query.Has(key) {
+			params[key] = query.Get(key)
+		}
+	}
+	r.serveImage(w, req, "workspace/read_image", params, "no-store")
+}
+
+// serveImage serves the image oxd answers a request for with, which it asks
+// for over a connection of its own, so image data never travels a page's
+// event stream. The type is the one oxd took from the image's bytes.
+func (r *relay) serveImage(w http.ResponseWriter, req *http.Request, method string, params map[string]string, cacheControl string) {
 	conn, err := net.Dial("unix", r.socket)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("connect to oxd: %v", err), http.StatusBadGateway)
@@ -233,8 +254,7 @@ func (r *relay) image(w http.ResponseWriter, req *http.Request) {
 	defer stop()
 
 	request, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0", "id": 1, "method": "session/image",
-		"params": map[string]string{"session_id": req.PathValue("session_id"), "image_id": req.PathValue("image_id")},
+		"jsonrpc": "2.0", "id": 1, "method": method, "params": params,
 	})
 	if _, err := conn.Write(append(request, '\n')); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -273,7 +293,7 @@ func (r *relay) image(w http.ResponseWriter, req *http.Request) {
 	default:
 		w.Header().Set("Content-Type", response.Result.MimeType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", cacheControl)
 		w.Write(response.Result.Data)
 	}
 }

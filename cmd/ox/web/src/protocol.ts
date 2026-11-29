@@ -141,7 +141,7 @@ export type Methods = {
   ];
   "workspace/remove": [{ workspace_id: string }, Empty];
   "workspace/list_folder": [FileRoot & { path: string }, { entries: FolderEntry[] }];
-  "workspace/read_file": [FileRoot & { path: string }, { text: string }];
+  "workspace/read_file": [FileRoot & { path: string }, { text: string } | { image_version: string }];
   "workspace/list_changes": [FileRoot, Changes];
   "session/create": [
     Omit<Settings, "effort"> & {

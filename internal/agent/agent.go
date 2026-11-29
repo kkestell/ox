@@ -314,11 +314,18 @@ type Image struct {
 // imageTypes are the image types Ox takes.
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
+// ImageType returns the type of the data that starts with data, read from its
+// first 512 bytes, or false unless it is a PNG, JPEG, GIF, or WebP image.
+func ImageType(data []byte) (string, bool) {
+	mimeType := http.DetectContentType(data)
+	return mimeType, slices.Contains(imageTypes, mimeType)
+}
+
 // NewImage returns data as an Image without an ID, typed from its bytes, or
 // false unless it is a PNG, JPEG, GIF, or WebP image.
 func NewImage(data []byte) (Image, bool) {
-	mimeType := http.DetectContentType(data)
-	if !slices.Contains(imageTypes, mimeType) {
+	mimeType, ok := ImageType(data)
+	if !ok {
 		return Image{}, false
 	}
 	return Image{MimeType: mimeType, Data: data}, true
