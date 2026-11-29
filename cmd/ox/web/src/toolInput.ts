@@ -22,9 +22,19 @@ function oxTool(tool: string): string | undefined {
   return OX_TOOLS.has(name) ? name : undefined;
 }
 
-// toolLabel is the name a tool call shows. Ox's tools show their own name in
-// PascalCase, as built-in tools do; every other name shows as it arrives.
+// Ur's own tools, defined in internal/ur/engine, shown by a single
+// capitalized word as Claude Code's tools are: shell takes the name of Claude
+// Code's Bash.
+const UR_LABELS: Record<string, string> = {
+  shell: "Bash",
+  view_image: "View",
+};
+
+// toolLabel is the name a tool call shows. Ur's tools show their labels above,
+// Ox's tools show their own name in PascalCase, as built-in tools do, and
+// every other name shows as it arrives.
 export function toolLabel(tool: string): string {
+  if (Object.hasOwn(UR_LABELS, tool)) return UR_LABELS[tool];
   const name = oxTool(tool);
   if (name === undefined) return tool;
   return name
