@@ -446,8 +446,7 @@ test("reasoning shows collapsed in the transcript, before and after a reload", a
   await expect(thinking.getByText("Count to three.")).toBeHidden();
 });
 
-const usage = (page: Page) => main(page).getByRole("button", { name: "Subscription usage" });
-const usageWindows = (page: Page) => page.getByRole("dialog", { name: "Subscription usage" }).getByRole("meter");
+const usage = (page: Page) => main(page).getByRole("group", { name: "Subscription usage" });
 
 test("subscription usage shows under the composer once the harness reports it", async ({ ox: page }) => {
   await newSession(page, "hello");
@@ -458,8 +457,35 @@ test("subscription usage shows under the composer once the harness reports it", 
   await expect(usage(page)).toContainText("5h");
   await expect(usage(page)).toContainText("80%");
   await expect(usage(page)).toContainText(/1h 59m|2h 0m/);
-  await expect(usage(page)).toHaveAccessibleName(/80%/);
   await expect(usage(page).getByRole("meter", { name: "5h usage" })).toHaveAttribute("aria-valuenow", "80");
+});
+
+test("subscription usage shows every window, shortest first", async ({ ox: page }) => {
+  await newSession(page, "usage");
+  const meters = usage(page).getByRole("meter");
+  await expect(meters).toHaveCount(2);
+  await expect(meters.nth(0)).toHaveAccessibleName("5h usage");
+  await expect(meters.nth(1)).toHaveAccessibleName("7d usage");
+});
+
+test.describe("on a narrower page", () => {
+  test.use({ viewport: { width: 520, height: 844 } });
+
+  test("subscription usage shows each window's time left without its percent", async ({ ox: page }) => {
+    await newSession(page, "usage");
+    await expect(usage(page)).toContainText(/1h 59m|2h 0m/, { useInnerText: true });
+    await expect(usage(page)).not.toContainText("%", { useInnerText: true });
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("subscription usage shows each window's length and ring alone", async ({ ox: page }) => {
+    await newSession(page, "usage");
+    await expect(usage(page).getByRole("meter")).toHaveCount(2);
+    await expect(usage(page)).toHaveText(/^5h\s*7d$/, { useInnerText: true });
+  });
 });
 
 test.describe("with a long model name on a phone", () => {
@@ -478,14 +504,16 @@ test.describe("with a long model name on a phone", () => {
     },
   });
 
-  test("the composer's settings stay on one line beside the usage", async ({ ox: page }) => {
+  test("the composer's settings stay on one line beside Send", async ({ ox: page }) => {
     await newSession(page, "usage");
-    await expect(usage(page)).toBeVisible();
-    const tops = await Promise.all(
-      [model(page), permissionMode(page), usage(page)].map(async (control) => (await control.boundingBox())?.y),
+    const middles = await Promise.all(
+      [model(page), permissionMode(page), send(page)].map(async (control) => {
+        const box = await control.boundingBox();
+        return box && box.y + box.height / 2;
+      }),
     );
-    expect(new Set(tops).size).toBe(1);
-    await expect(usage(page)).toBeInViewport({ ratio: 1 });
+    expect(new Set(middles).size).toBe(1);
+    await expect(send(page)).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -539,29 +567,6 @@ realClock("a usage reading keeps counting down while the page is disconnected", 
     "aria-valuetext",
     /Waiting for a new reading/,
   );
-});
-
-test("clicking subscription usage lists every window, longest first", async ({ ox: page }) => {
-  await newSession(page, "usage");
-  await usage(page).click();
-  await expect(usageWindows(page)).toHaveCount(2);
-  await expect(usageWindows(page).nth(0)).toHaveAccessibleName("7d usage");
-  await expect(usageWindows(page).nth(1)).toHaveAccessibleName("5h usage");
-});
-
-test("opening subscription usage keeps the shortest window in place", async ({ ox: page }) => {
-  await newSession(page, "usage");
-  const button = await usage(page).getByRole("meter", { name: "5h usage" }).boundingBox();
-  await usage(page).click();
-  await expect.poll(() => usageWindows(page).nth(1).boundingBox()).toEqual(button);
-});
-
-test("clicking open subscription usage closes it", async ({ ox: page }) => {
-  await newSession(page, "usage");
-  await usage(page).click();
-  await expect(usageWindows(page)).toHaveCount(2);
-  await usageWindows(page).nth(1).click();
-  await expect(usageWindows(page)).toHaveCount(0);
 });
 
 test("subscription usage survives a reload", async ({ ox: page }) => {
@@ -1741,7 +1746,7 @@ test("a session created in a worktree runs in it, under Ox's worktree directory"
   await expect(heading(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
 });
 
-test("a session shows its current branch above its composer", async ({ ox: page, services }) => {
+test("a session shows its current branch under its composer", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   const branch = (name: string) => page.getByRole("main").getByText(name, { exact: true });
   const current = execFileSync("git", ["-C", services.workspace, "branch", "--show-current"], { env: gitEnv })
@@ -1753,7 +1758,31 @@ test("a session shows its current branch above its composer", async ({ ox: page,
   await expect(branch("renamed")).toBeVisible();
 });
 
-test("a worktree session shows its worktree's branch above its composer", async ({ ox: page, services }) => {
+test("a session shows the lines its branch adds and removes beside the branch", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
+  const count = (text: string) => page.getByRole("main").getByText(text, { exact: true });
+  await newSession(page, "on a branch");
+  await expect(count("+0")).toBeVisible();
+  await expect(count("−0")).toBeVisible();
+  writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
+  await expect(count("+2")).toBeVisible();
+  await expect(count("−1")).toBeVisible();
+});
+
+test("clicking the branch under the composer opens Changes", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
+  const current = execFileSync("git", ["-C", services.workspace, "branch", "--show-current"], { env: gitEnv })
+    .toString()
+    .trim();
+  await newSession(page, "on a branch");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: `${current} +0 −0` })
+    .click();
+  await expect(page.getByRole("tab", { name: /^Changes/ })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a worktree session shows its worktree's branch under its composer", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
   await prompt(page).fill("in a worktree");
