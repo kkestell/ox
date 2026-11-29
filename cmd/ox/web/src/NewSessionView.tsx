@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js";
 import { createImageDrop } from "./Attachments";
 import { PromptBox } from "./Composer";
+import type { SavedDraft } from "./drafts";
 import { newID } from "./id";
 import { useOx } from "./ox";
 import type { Defaults } from "./protocol";
@@ -9,12 +10,20 @@ import { type ModelChoice, ModelPicker, Select } from "./SettingsFields";
 
 // A submitted draft lives on the page through navigation and reconnect. Its
 // composer belongs to the same control that the new session will use.
-export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>) {
+// A saved draft seeds its text and settings.
+export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>, saved?: SavedDraft) {
   const id = newID();
-  const [chosen, setChoice] = createSignal<Defaults>();
+  const control = ox.control(id);
+  if (saved) control.setText(saved.text);
+  const [chosen, setChoice] = createSignal<Defaults | undefined>(saved?.choice);
   const choice = () => chosen() ?? ox.state.defaults;
-  const [worktree, setWorktree] = createSignal(true);
-  return { workspaceId, id, control: ox.control(id), choice, setChoice, worktree, setWorktree };
+  const [worktree, setWorktree] = createSignal(saved?.worktree ?? true);
+  // saved is the draft's mirror for storage; a draft with no text has none.
+  const mirror = (): SavedDraft | undefined =>
+    control.text().trim() === ""
+      ? undefined
+      : { workspace_id: workspaceId, text: control.text(), choice: chosen(), worktree: worktree() };
+  return { workspaceId, id, control, chosen, choice, setChoice, worktree, setWorktree, saved: mirror };
 }
 
 // locations are where a new session runs: the workspace directory, or a

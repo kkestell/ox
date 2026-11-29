@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { Disconnected } from "./connection";
+import { draftsKey, offered, parseDrafts } from "./drafts";
 import { createDraft, type Draft, NewSessionView } from "./NewSessionView";
 import { OxProvider, useOx } from "./ox";
 import { createPanels, Sash, SessionsToggle } from "./Panels";
@@ -46,7 +47,9 @@ function Layout() {
   // Selecting the selected session or draft again changes nothing, so the
   // views keyed by the selection stay mounted.
   const [selected, setSelected] = createSignal<Selection | undefined>(selectionFromHash(), { equals: sameSelection });
-  const [drafts, setDrafts] = createSignal<Draft[]>([]);
+  const [drafts, setDrafts] = createSignal<Draft[]>(
+    parseDrafts(localStorage.getItem(draftsKey)).map((saved) => createDraft(saved.workspace_id, ox, saved)),
+  );
   const select = (selection: Selection) => {
     if (selection.kind === "draft" && !drafts().some((d) => d.workspaceId === selection.workspaceId)) {
       const draft = createDraft(selection.workspaceId, ox);
@@ -78,12 +81,37 @@ function Layout() {
   };
   // A removed workspace's draft is hidden until the effect below drops it.
   const liveDrafts = () => drafts().filter((d) => ox.workspaces().some((w) => w.id === d.workspaceId));
+  // Before the first workspace list arrives the store is empty, so a restored
+  // draft is not yet known to be removed.
   createEffect(
-    () => drafts().filter((d) => !ox.listsWorkspace(d.workspaceId)),
+    () => (ox.ready() ? drafts().filter((d) => !ox.listsWorkspace(d.workspaceId)) : ([] as Draft[])),
     (removed) => {
       if (removed.length === 0) return;
       setDrafts((all) => all.filter((d) => !removed.includes(d)));
       for (const d of removed) ox.release(d.id);
+    },
+  );
+  // A restored draft's settings follow the defaults when the catalog no longer
+  // offers them.
+  createEffect(
+    () =>
+      ox.ready()
+        ? drafts().filter((d) => {
+            const choice = d.chosen();
+            return choice && !offered(choice, ox.state.harnesses, ox.state.permission_modes);
+          })
+        : ([] as Draft[]),
+    (stale) => {
+      for (const d of stale) d.setChoice(undefined);
+    },
+  );
+  // Storage mirrors the drafts that have text.
+  createEffect(
+    () => JSON.stringify(drafts().flatMap((d) => d.saved() ?? [])),
+    (json) => {
+      try {
+        localStorage.setItem(draftsKey, json);
+      } catch {}
     },
   );
   const draft = () => {
@@ -158,6 +186,15 @@ function Layout() {
     </section>
   );
 
+  const discard = (discarded: Draft) => {
+    setDrafts((all) => all.filter((d) => d !== discarded));
+    ox.release(discarded.id);
+    if (draft() === discarded) {
+      setSelected(undefined);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  };
+
   const finish = (created: Draft) => {
     if (draft() === created) select({ kind: "session", id: created.id });
     setDrafts((all) => all.filter((d) => d !== created));
@@ -180,6 +217,8 @@ function Layout() {
     <div class={["layout", { narrow: panels.narrow() }]}>
       <Sidebar
         selected={selected()}
+        drafts={liveDrafts().filter((d) => d.control.sendable() || d === draft())}
+        onDiscard={discard}
         onSelect={(selection) => {
           select(selection);
           panels.dismiss();

@@ -195,6 +195,7 @@ body {
 .plus { --icon: url(lucide-static/icons/plus.svg); }
 .ellipsis { --icon: url(lucide-static/icons/ellipsis.svg); }
 .archive { --icon: url(lucide-static/icons/archive.svg); }
+.circle-dashed { --icon: url(lucide-static/icons/circle-dashed.svg); }
 .send { --icon: url(lucide-static/icons/send.svg); }
 .stop { --icon: url(lucide-static/icons/square.svg); }
 .arrow-down { --icon: url(lucide-static/icons/arrow-down.svg); }
@@ -420,12 +421,13 @@ nav li .head {
 }
 nav li button.open { max-width: 100%; height: 100%; justify-content: flex-start; gap: var(--space-1-5); cursor: default; text-align: left; }
 nav li .title { min-width: 0; overflow: hidden; white-space: nowrap; }
+nav li.draft .title { color: var(--muted-foreground); }
 nav li.pinned .title { font-weight: var(--font-semibold); color: var(--foreground); }
 nav li button.icon { width: var(--control-height-sm); height: var(--control-height-sm); color: var(--muted-foreground); }
 nav li button.icon:hover { color: inherit; }
 nav li.archived button.open, nav li:has(.status.parked) button.open { opacity: var(--opacity-dim); }
-nav li .archive { flex: none; width: var(--icon-size); height: var(--icon-size); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); }
-nav li .archive::before { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+nav li .archive, nav li .circle-dashed { flex: none; width: var(--icon-size); height: var(--icon-size); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); }
+nav li .archive::before, nav li .circle-dashed::before { width: var(--icon-size-sm); height: var(--icon-size-sm); }
 /* A row's or header's buttons, at its right end on the row's color, after a
    fade from the text beneath them. A row's actions are --actions wide. A
    parent's reach left beneath its chevron's icon, which stands above them, so

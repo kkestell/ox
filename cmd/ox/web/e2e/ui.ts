@@ -139,11 +139,11 @@ export const attachPixel = (page: Page, name = "pixel.png") =>
 export const thumbnail = (page: Page, name = "pixel.png") =>
   page.getByRole("main").getByRole("img", { name, exact: true });
 
-// openMenu opens the menu of a session's item or a workspace's section with
+// openMenu opens the menu of a session's or draft's item or a workspace's section with
 // its ⋯ button, the first in either, and returns the menu.
 export async function openMenu(scope: Locator) {
   await scope
-    .getByRole("button", { name: /^(Session|Workspace) actions$/ })
+    .getByRole("button", { name: /^(Session|Draft|Workspace) actions$/ })
     .first()
     .click();
   const menu = scope.page().getByRole("menu");

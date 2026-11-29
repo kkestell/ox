@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import type { Selection } from "./App";
 import { createAttempt } from "./attempt";
+import type { Draft } from "./NewSessionView";
 import { directoryName, type Session, useOx, type Workspace } from "./ox";
 import { settled } from "./protocol";
 
@@ -217,8 +218,45 @@ function SessionRow(props: {
   );
 }
 
+// DraftRow is a workspace's new-session draft: a dotted icon and the prompt
+// typed so far, or "Untitled".
+function DraftRow(props: { draft: Draft; selected: boolean; onSelect(): void; onMenu(at: MenuAt): void }) {
+  const id = createUniqueId();
+  return (
+    <li
+      class={{ selected: props.selected, draft: true }}
+      style={{ "--depth": 0 }}
+      onClick={(event) => {
+        if (event.target instanceof Element && !event.target.closest("button")) props.onSelect();
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        props.onMenu({ x: event.clientX, y: event.clientY });
+      }}
+    >
+      <div class="head">
+        <button
+          type="button"
+          class="open"
+          aria-current={props.selected ? "page" : undefined}
+          aria-labelledby={`${id}-title`}
+          onClick={() => props.onSelect()}
+        >
+          <span class="icon circle-dashed" role="img" aria-label="draft" />
+          <span id={`${id}-title`} class="title">
+            {props.draft.control.text().trim() || "Untitled"}
+          </span>
+        </button>
+      </div>
+      <div class="actions">
+        <MenuButton label="Draft actions" onMenu={props.onMenu} />
+      </div>
+    </li>
+  );
+}
+
 type MenuAt = { x: number; y: number };
-type MenuRequest = { target: { kind: "session" | "workspace"; id: string } } & MenuAt;
+type MenuRequest = { target: { kind: "session" | "workspace" | "draft"; id: string } } & MenuAt;
 type MenuItem = { label: string; disabledBecause?: string; onChoose(): void };
 
 // MenuButton opens a menu below its bottom-right corner.
@@ -308,6 +346,8 @@ function MenuItemButton(props: { item: MenuItem; onChoose(): void }) {
 
 export function Sidebar(props: {
   selected?: Selection;
+  drafts: Draft[];
+  onDiscard(draft: Draft): void;
   onSelect(selection: Selection): void;
   width?: number;
   hidden: boolean;
@@ -412,6 +452,22 @@ export function Sidebar(props: {
     const current = menu();
     if (!current) return;
     const { kind, id } = current.target;
+    if (kind === "draft") {
+      const draft = props.drafts.find((d) => d.workspaceId === id);
+      return (
+        draft && {
+          request: current,
+          label: "Draft actions",
+          items: [
+            {
+              label: "Discard draft",
+              disabledBecause: draft.control.creating() ? "Wait until Ox answers" : undefined,
+              onChoose: () => props.onDiscard(draft),
+            },
+          ],
+        }
+      );
+    }
     if (kind === "session") {
       const session = ox.session(id);
       return session && { request: current, label: "Session actions", items: sessionItems(session) };
@@ -419,7 +475,7 @@ export function Sidebar(props: {
     const workspace = ox.workspaces().find((w) => w.id === id);
     return workspace && { request: current, label: "Workspace actions", items: workspaceItems(workspace) };
   };
-  const menuOf = (kind: "session" | "workspace", id: string) => (at: MenuAt) =>
+  const menuOf = (kind: "session" | "workspace" | "draft", id: string) => (at: MenuAt) =>
     setMenu({ target: { kind, id }, ...at });
 
   return (
@@ -494,6 +550,16 @@ export function Sidebar(props: {
                   </div>
                 </header>
                 <ul>
+                  <For each={props.drafts.filter((d) => d.workspaceId === workspace.id)} keyed={(d) => d.id}>
+                    {(draft) => (
+                      <DraftRow
+                        draft={draft()}
+                        selected={props.selected?.kind === "draft" && props.selected.workspaceId === workspace.id}
+                        onSelect={() => props.onSelect({ kind: "draft", workspaceId: workspace.id })}
+                        onMenu={menuOf("draft", workspace.id)}
+                      />
+                    )}
+                  </For>
                   <For each={rows()} keyed={(row) => row.session.id}>
                     {(row) => (
                       <SessionRow
