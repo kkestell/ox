@@ -484,6 +484,10 @@ title.
   of two minutes or up to ten that Ur sets, or when the turn is stopped, which
   also ends the processes it started; Ur gets its exit status and its output, or
   the start and end of output too long to keep whole.
+- **Ur's image viewing.** Ur can look at a PNG, JPEG, GIF, or WebP image file up
+  to 10 MiB anywhere the user can read, without asking for approval in either
+  permission mode, and keeps seeing it after the session parks and resumes. Any
+  other file, or one too large or unreadable, tells Ur why and the turn goes on.
 - **Ur's instructions.** Ur knows the session's directory, its OS, and today's
   date, that it is an Ox session, which one, and how to reach the other
   sessions, follows Ox's style, and follows the `AGENTS.md` in that directory as

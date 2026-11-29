@@ -20,7 +20,8 @@ func instructions(workspace, oxSession string, now time.Time) (string, error) {
 	var b strings.Builder
 	b.WriteString("You are Ur, a coding agent running inside Ox. The user talks to you through Ox. " +
 		"You work in the user's workspace through the `shell` tool: " +
-		"read, search, edit, build, and test with shell commands, and check your work by running it.\n\n")
+		"read, search, edit, build, and test with shell commands, and check your work by running it. " +
+		"Look at an image file, such as a screenshot, with the `view_image` tool.\n\n")
 	if oxSession != "" {
 		b.WriteString("You are Ox session `" + oxSession + "`. " +
 			"\"Another session\" or \"the other agent\" means another Ox session. " +

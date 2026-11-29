@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -108,7 +107,7 @@ func (e *engine) request() error {
 		e.emit(wire.Event{Type: wire.EventTaken, MessageID: in.MessageID})
 		var images []string
 		for _, image := range in.Images {
-			images = append(images, "data:"+image.MimeType+";base64,"+base64.StdEncoding.EncodeToString(image.Data))
+			images = append(images, dataURL(image.MimeType, image.Data))
 		}
 		if err := e.save(message{Role: "user", Content: content{Text: in.Content, Images: images}}); err != nil {
 			return fmt.Errorf("Ur could not save the prompt: %w", err)
@@ -198,8 +197,9 @@ func (e *engine) onAnswered(ev answered) error {
 // next takes up calls, the response's calls not yet answered, oldest first,
 // and posts the next request once every call is answered. A call whose
 // arguments are invalid is answered at once. A call of one of Ox's tools runs
-// without asking; a shell call runs at once when the auto permission mode
-// lets it, and asks for approval otherwise.
+// without asking, and a view_image call is answered at once; a shell call runs
+// at once when the auto permission mode lets it, and asks for approval
+// otherwise.
 func (e *engine) next(calls []toolCall) error {
 	if len(calls) == 0 {
 		return e.request()
@@ -207,6 +207,9 @@ func (e *engine) next(calls []toolCall) error {
 	p := pending{call: calls[0], rest: calls[1:]}
 	if e.ox.offers(p.call.Function.Name) {
 		return e.callOx(p)
+	}
+	if p.call.Function.Name == "view_image" {
+		return e.viewImage(p)
 	}
 	command, err := parseCall(p.call)
 	var shownInput json.RawMessage
@@ -217,7 +220,7 @@ func (e *engine) next(calls []toolCall) error {
 	}
 	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: shownInput})
 	if err != nil {
-		return e.answer(p, outcome{err.Error(), true})
+		return e.answer(p, outcome{text: err.Error(), isError: true})
 	}
 	if e.settings.PermissionMode == agent.Auto && agent.AutoRuns(command.Command) {
 		return e.execute(p, command)
@@ -247,14 +250,32 @@ func (e *engine) callOx(p pending) error {
 	arguments, ok := shown(p.call.Function.Arguments)
 	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: arguments})
 	if !ok {
-		return e.answer(p, outcome{"arguments: must be one JSON object", true})
+		return e.answer(p, outcome{text: "arguments: must be one JSON object", isError: true})
 	}
 	id, err := e.ox.call(p.call.Function.Name, arguments, p.call.ID)
 	if err != nil {
-		return e.answer(p, outcome{"Could not reach ox-mcp: " + err.Error(), true})
+		return e.answer(p, outcome{text: "Could not reach ox-mcp: " + err.Error(), isError: true})
 	}
 	e.turn.step = &calling{pending: p, id: id}
 	return nil
+}
+
+// viewImage answers p's call, a view_image call, with the image it names. It
+// reads the file on the loop goroutine, so no interrupt or stop lands between
+// the call and its answer.
+func (e *engine) viewImage(p pending) error {
+	path, err := parseViewImage(p.call.Function.Arguments)
+	var shownInput json.RawMessage
+	if err == nil {
+		shownInput, _ = json.Marshal(map[string]string{"path": path}) // strings always marshal
+	} else {
+		shownInput, _ = shown(p.call.Function.Arguments)
+	}
+	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: shownInput})
+	if err != nil {
+		return e.answer(p, outcome{text: err.Error(), isError: true})
+	}
+	return e.answer(p, readImage(e.workspace, path))
 }
 
 // parseCall checks that call is a shell call with valid arguments.
@@ -270,7 +291,7 @@ func parseCall(call toolCall) (shellCommand, error) {
 func (e *engine) execute(p pending, command shellCommand) error {
 	sh, err := startShell(e.turn.ctx, e.workspace, command)
 	if err != nil {
-		return e.answer(p, outcome{"Could not start bash: " + err.Error(), true})
+		return e.answer(p, outcome{text: "Could not start bash: " + err.Error(), isError: true})
 	}
 	t := e.turn
 	t.step = &executing{p}
@@ -285,11 +306,20 @@ func (e *engine) execute(p pending, command shellCommand) error {
 	return nil
 }
 
-// answer publishes and saves p's call's outcome and takes up the rest. An
-// outcome that cannot be saved is published, then ends the turn.
+// answer publishes and saves p's call's outcome and takes up the rest. The
+// outcome's images travel beside the update and are saved as data URLs in the
+// tool entry. An outcome that cannot be saved is published, then ends the
+// turn.
 func (e *engine) answer(p pending, o outcome) error {
-	e.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: p.call.ID, Result: &agent.Result{Text: o.text, IsError: o.isError}})
-	if err := e.save(message{Role: "tool", ToolCallID: p.call.ID, Content: content{Text: o.text}}); err != nil {
+	var wired []wire.Image
+	var urls []string
+	for _, image := range o.images {
+		wired = append(wired, wire.Image{MimeType: image.MimeType, Data: image.Data})
+		urls = append(urls, dataURL(image.MimeType, image.Data))
+	}
+	update := agent.Update{Type: agent.UpdateToolResult, ToolUseID: p.call.ID, Result: &agent.Result{Text: o.text, IsError: o.isError}}
+	e.emit(wire.Event{Type: wire.EventUpdate, Update: &update, Images: wired})
+	if err := e.save(message{Role: "tool", ToolCallID: p.call.ID, Content: content{Text: o.text, Images: urls}}); err != nil {
 		return fmt.Errorf("Ur could not save the command's result: %w", err)
 	}
 	return e.next(p.rest)
@@ -309,7 +339,7 @@ func (e *engine) approve(a approval) error {
 	if a.allow {
 		return e.execute(s.pending, s.command)
 	}
-	return e.answer(s.pending, outcome{"The user denied this command: " + a.message, true})
+	return e.answer(s.pending, outcome{text: "The user denied this command: " + a.message, isError: true})
 }
 
 // finish ends the running turn with result.

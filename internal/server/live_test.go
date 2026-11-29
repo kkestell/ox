@@ -1339,6 +1339,37 @@ func TestLiveUr(t *testing.T) {
 		t.Error("Ur did not call list_sessions")
 	}
 
+	// Ur views an image without asking, and the image reaches the model
+	// through OpenRouter and the client as a stored image.
+	picture := image.NewRGBA(image.Rect(0, 0, 128, 128))
+	draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, picture); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "square.png"), encoded.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reply := turn("Use the view_image tool on square.png, then reply with its colour in one word."); !strings.Contains(strings.ToLower(reply), "red") {
+		t.Errorf("Ur did not see the red image: %q", reply)
+	}
+	viewedImage := false
+	for _, m := range c.received(id) {
+		var u agent.Update
+		json.Unmarshal(m.Params, &u)
+		switch {
+		case u.Type == "approval":
+			t.Errorf("view_image asked for approval: %s", u.Request)
+		case u.Type == "tool_use" && u.ToolName == "view_image":
+			viewedImage = true
+		case u.Type == "tool_result" && viewedImage && (u.Result.IsError || len(u.Images) != 1 || u.Images[0].ID == ""):
+			t.Errorf("view_image's result %+v with images %+v", u.Result, u.Images)
+		}
+	}
+	if !viewedImage {
+		t.Error("Ur did not call view_image")
+	}
+
 	// In manual mode the command waits for approval, then runs. The prompt
 	// needs some thought, so the model often reasons before its call.
 	c.forget(id)

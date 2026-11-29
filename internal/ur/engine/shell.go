@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kkestell/ox/internal/agent"
 )
 
 // shellTool is the shell tool's definition, which every request offers.
@@ -74,10 +76,12 @@ func parseShell(arguments string) (shellCommand, error) {
 	return c, nil
 }
 
-// outcome is a call's result, which the model reads and the transcript shows.
+// outcome is a call's result, which the model reads and the transcript shows,
+// with the images view_image returns.
 type outcome struct {
 	text    string
 	isError bool
+	images  []agent.Image
 }
 
 // shell is a started command.
@@ -125,7 +129,7 @@ func (s *shell) wait() outcome {
 	default:
 		line = fmt.Sprintf("Terminated by signal: %d", status.Signal())
 	}
-	return outcome{line + "\n\n" + s.output.text(), line != "Exit code: 0"}
+	return outcome{text: line + "\n\n" + s.output.text(), isError: line != "Exit code: 0"}
 }
 
 // environment is ur's environment without the OpenRouter key.

@@ -444,9 +444,10 @@ stateDiagram-v2
 directory, with the session's settings as flags, and drives it with one JSON
 object per line each way ([`internal/ur/wire`](../internal/ur/wire/wire.go)):
 `oxd` writes inputs, approval answers, interrupts, and settings, and `ur`
-reports each input it takes or drops, its state, transcript updates, its resume
-token, each interrupt it has carried out, and each command's process group as it
-starts and once it is killed.
+reports each input it takes or drops, its state, transcript updates with a
+`tool_result`'s images beside the update, its resume token, each interrupt it
+has carried out, and each command's process group as it starts and once it is
+killed.
 
 The `ur` process:
 
@@ -454,17 +455,20 @@ The `ur` process:
   message built from the workspace, OS, date, the Ox session it runs as, and the
   workspace's `AGENTS.md` (never written to the conversation file).
 - Starts the forwarder `oxd` names and offers the tools its `tools/list` returns
-  beside `shell`. Each Ox tool call runs without approval in both permission
-  modes, and its answer is matched by request ID; an answer whose call the turn
-  no longer waits on, after an interrupt, is dropped.
+  beside `shell` and `view_image`. Each Ox tool call runs without approval in
+  both permission modes, and its answer is matched by request ID; an answer
+  whose call the turn no longer waits on, after an interrupt, is dropped.
 - Validates each shell call's arguments once, so the transcript, approval card,
   and executed command share one value. In `auto` it runs a call
   `agent.AutoRuns` allows at once, and asks for approval otherwise.
 - Runs each shell call in the session's workspace inside its own process group,
   ending with the call or its turn.
-- Appends prompts, streamed reply deltas, tool calls, and finished outcomes to
-  the JSONL file named by its resume token, reconstructing an interrupted call's
-  outcome when resuming.
+- Answers each `view_image` call at once, without approval in both permission
+  modes, with the PNG, JPEG, GIF, or WebP file it names.
+- Appends prompts, streamed reply deltas, tool calls, and finished outcomes,
+  with their images, to the JSONL file named by its resume token, reconstructing
+  an interrupted call's outcome when resuming. Each request carries a run of
+  tool outcomes' images in one `user` message after the tool results.
 - Stops when its stdin ends, on `SIGTERM`, which `children.KillAll` also sends,
   or when the forwarder exits: it ends the turn, kills its commands' process
   groups, closes the forwarder's stdin, and exits once they are reaped and the

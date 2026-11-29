@@ -43,18 +43,21 @@ type Input struct {
 	Images    []Image `json:"images,omitempty"`
 }
 
-// Image is an image attached to an input. Data travels as base64.
+// Image is an image attached to an input or returned by a tool. Data travels
+// as base64.
 type Image struct {
 	MimeType string `json:"mime_type"`
 	Data     []byte `json:"data"`
 }
 
-// Event is a line ur writes to oxd.
+// Event is a line ur writes to oxd. An update's tool_result images travel in
+// Images, beside it, since agent.Image marshals as its ID alone.
 type Event struct {
 	Type      string        `json:"type"`
 	MessageID string        `json:"message_id,omitempty"` // taken, dropped
 	State     string        `json:"state,omitempty"`      // state
 	Update    *agent.Update `json:"update,omitempty"`     // update
+	Images    []Image       `json:"images,omitempty"`     // update: a tool_result's images
 	Token     string        `json:"token,omitempty"`      // resumable
 	Group     int           `json:"group,omitempty"`      // command_started, command_ended
 }

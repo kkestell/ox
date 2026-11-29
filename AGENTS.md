@@ -140,7 +140,8 @@ We test with `make dev`. Ox's test state is disposable.
 │       │   ├── shell_test.go  # shell tool tests
 │       │   ├── shell.go       # shell tool
 │       │   ├── stream.go      # OpenRouter requests and streams
-│       │   └── turn.go        # the turn and its steps
+│       │   ├── turn.go        # the turn and its steps
+│       │   └── view_image.go  # view_image tool
 │       ├── harness.go         # harness and checks
 │       ├── ur_test.go         # Ur tests
 │       └── wire

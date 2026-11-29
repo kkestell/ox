@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"io/fs"
 	"net/http"
@@ -967,10 +970,10 @@ func TestInstructions(t *testing.T) {
 				t.Errorf("system message lacks %q:\n%s", want, first)
 			}
 		}
-		// Without Ox's MCP server, Ur has only shell and is told of no
-		// other sessions.
-		if got := toolNames(body); !slices.Equal(got, []string{"shell"}) {
-			t.Errorf("tools %q, not just shell", got)
+		// Without Ox's MCP server, Ur has only shell and view_image and is
+		// told of no other sessions.
+		if got := toolNames(body); !slices.Equal(got, []string{"shell", "view_image"}) {
+			t.Errorf("tools %q, not shell and view_image", got)
 		}
 		if strings.Contains(first, "Ox session") || strings.Contains(first, agent.Sessions) {
 			t.Errorf("system message tells of other sessions:\n%s", first)
@@ -1309,8 +1312,8 @@ func TestShellApproved(t *testing.T) {
 	if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != "Exit code: 0\n\nhi\n" {
 		t.Errorf("tool message %v", ms[2])
 	}
-	if tools := second["tools"].([]any); len(tools) != 1 || tools[0].(map[string]any)["function"].(map[string]any)["name"] != "shell" {
-		t.Errorf("tools %v", second["tools"])
+	if got := toolNames(second); !slices.Equal(got, []string{"shell", "view_image"}) {
+		t.Errorf("tools %q", got)
 	}
 }
 
@@ -1814,6 +1817,14 @@ func TestUnexpectedExit(t *testing.T) {
 			"read line\necho '{\"type\":\"command_ended\",\"group\":5}'\nexec sleep 60\n",
 			"Ur broke its protocol: command_ended for group 5, which did not start",
 		},
+		"images on another update": {
+			"read line\necho '{\"type\":\"update\",\"update\":{\"type\":\"text_delta\",\"text\":\"hi\"},\"images\":[{\"mime_type\":\"image/png\",\"data\":\"iVBORw0KGgo=\"}]}'\nexec sleep 60\n",
+			`Ur broke its protocol: images on a "text_delta" update`,
+		},
+		"tool_result image that is not an image": {
+			"read line\necho '{\"type\":\"update\",\"update\":{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"result\":{\"text\":\"Viewed\"}},\"images\":[{\"mime_type\":\"image/png\",\"data\":\"aGVsbG8=\"}]}'\nexec sleep 60\n",
+			"Ur broke its protocol: a tool_result image that is not a PNG, JPEG, GIF, or WebP image",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := filepath.Join(t.TempDir(), "ur")
@@ -1994,8 +2005,8 @@ func TestOxTools(t *testing.T) {
 			}
 		}
 		first := r.request().body
-		if got := toolNames(first); !slices.Equal(got, []string{"shell", "echo"}) {
-			t.Errorf("tools %q, not shell and echo", got)
+		if got := toolNames(first); !slices.Equal(got, []string{"shell", "view_image", "echo"}) {
+			t.Errorf("tools %q, not shell, view_image, and echo", got)
 		}
 		system := systemMessages(first)[0]
 		for _, want := range []string{"You are Ox session `ur-session`.", "`create_session`", agent.Sessions} {
@@ -2111,6 +2122,208 @@ func TestOxTools(t *testing.T) {
 		exited := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateExited })
 		if !strings.Contains(exited.Error, "ox-mcp exited") {
 			t.Errorf("exited with %q", exited.Error)
+		}
+	})
+}
+
+// writePNG writes a small red PNG to file and returns its bytes.
+func writePNG(t *testing.T, file string) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for x := range 4 {
+		for y := range 4 {
+			img.Set(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return data.Bytes()
+}
+
+// imageMessage is the user message that carries view_image's images, as a
+// request sends it.
+func imageMessage(images ...[]byte) map[string]any {
+	var parts []any
+	for _, data := range images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)}})
+	}
+	parts = append(parts, map[string]any{"type": "text", "text": "These are the images view_image returned above, in the order of its calls."})
+	return map[string]any{"role": "user", "content": parts}
+}
+
+// viewed is view_image's answer for a PNG of data at path.
+func viewed(path string, data []byte) string {
+	return fmt.Sprintf("Viewed %s (image/png, %d bytes). The image follows.", path, len(data))
+}
+
+func TestViewImage(t *testing.T) {
+	t.Run("shown and sent", func(t *testing.T) {
+		r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				sseCalls(w, "", call{"call_1", "view_image", `{"path":"red.png"}`})
+				return
+			}
+			sse(w, "red")
+		})
+		data := writePNG(t, filepath.Join(r.workspace, "red.png"))
+		r.send("p1", "look")
+		var result agent.Update
+		for _, u := range r.turn() {
+			switch u.Type {
+			case agent.UpdateApproval:
+				t.Errorf("view_image asked for approval: %s", u.Request)
+			case agent.UpdateToolUse:
+				if u.ToolUseID != "call_1" || u.ToolName != "view_image" || string(u.Input) != `{"path":"red.png"}` {
+					t.Errorf("tool_use %+v", u)
+				}
+			case agent.UpdateToolResult:
+				result = u
+			}
+		}
+		if result.Result == nil || result.Result.IsError || result.Result.Text != viewed("red.png", data) {
+			t.Fatalf("tool_result %+v", result)
+		}
+		if len(result.Images) != 1 || result.Images[0].MimeType != "image/png" || !bytes.Equal(result.Images[0].Data, data) {
+			t.Errorf("tool_result images %+v", result.Images)
+		}
+		r.request()
+		body := r.request().body
+		ms := messages(body)
+		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
+			t.Fatalf("the follow-up request's roles %q", got)
+		}
+		if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != viewed("red.png", data) {
+			t.Errorf("tool message %v", ms[2])
+		}
+		if !reflect.DeepEqual(ms[3], imageMessage(data)) {
+			t.Errorf("image message %v", ms[3])
+		}
+		r.agent.Stop()
+
+		if err := r.launch(r.tokens[0]); err != nil {
+			t.Fatal(err)
+		}
+		r.send("p2", "again")
+		r.idle()
+		body = r.request().body
+		ms = messages(body)
+		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user", "assistant", "user"}) {
+			t.Fatalf("the resumed request's roles %q", got)
+		}
+		if !reflect.DeepEqual(ms[3], imageMessage(data)) || ms[5]["content"] != "again" {
+			t.Errorf("the resumed request's messages %v", ms)
+		}
+	})
+
+	t.Run("absolute path", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "red.png")
+		arguments, _ := json.Marshal(map[string]string{"path": file})
+		r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				sseCalls(w, "", call{"call_1", "view_image", string(arguments)})
+				return
+			}
+			sse(w, "red")
+		})
+		data := writePNG(t, file)
+		r.send("p1", "look")
+		result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult })
+		if result.Result.IsError || result.Result.Text != viewed(file, data) || len(result.Images) != 1 || !bytes.Equal(result.Images[0].Data, data) {
+			t.Errorf("tool_result %+v %+v", result.Result, result.Images)
+		}
+	})
+
+	t.Run("later call stopped", func(t *testing.T) {
+		r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				sseCalls(w, "", call{"call_1", "view_image", `{"path":"red.png"}`}, call{"call_2", "shell", `{"command":"touch ran"}`})
+				return
+			}
+			sse(w, "ok")
+		})
+		data := writePNG(t, filepath.Join(r.workspace, "red.png"))
+		r.send("p1", "look, then touch")
+		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+		interrupt(t, r)
+		r.request()
+		r.send("p2", "next")
+		r.idle()
+		body := r.request().body
+		ms := messages(body)
+		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "tool", "user", "user"}) {
+			t.Fatalf("the next request's roles %q", got)
+		}
+		if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != viewed("red.png", data) ||
+			ms[3]["tool_call_id"] != "call_2" || ms[3]["content"] != stopped {
+			t.Errorf("tool messages %v %v", ms[2], ms[3])
+		}
+		if !reflect.DeepEqual(ms[4], imageMessage(data)) || ms[5]["content"] != "next" {
+			t.Errorf("messages after the tool messages %v %v", ms[4], ms[5])
+		}
+	})
+
+	t.Run("refused", func(t *testing.T) {
+		for name, c := range map[string]struct {
+			arguments string
+			want      func(string) bool
+		}{
+			"missing file": {`{"path":"missing.png"}`, func(s string) bool {
+				return strings.HasPrefix(s, "stat ") && strings.HasSuffix(s, "missing.png: no such file or directory")
+			}},
+			"directory":     {`{"path":"shots"}`, func(s string) bool { return s == "shots is not a regular file" }},
+			"text file":     {`{"path":"notes.txt"}`, func(s string) bool { return s == "notes.txt is not a PNG, JPEG, GIF, or WebP image" }},
+			"too large":     {`{"path":"big.png"}`, func(s string) bool { return s == "big.png is 10485761 bytes; view_image takes images up to 10 MiB" }},
+			"no path":       {`{}`, func(s string) bool { return s == "arguments: missing field path" }},
+			"unknown field": {`{"path":"red.png","page":1}`, func(s string) bool { return s == `arguments: json: unknown field "page"` }},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+					if n == 0 {
+						sseCalls(w, "", call{"call_1", "view_image", c.arguments})
+						return
+					}
+					sse(w, "ok")
+				})
+				writePNG(t, filepath.Join(r.workspace, "red.png"))
+				if err := os.Mkdir(filepath.Join(r.workspace, "shots"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(r.workspace, "notes.txt"), []byte("secret text"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				big, err := os.Create(filepath.Join(r.workspace, "big.png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := big.Truncate(10<<20 + 1); err != nil {
+					t.Fatal(err)
+				}
+				big.Close()
+				r.send("p1", "look")
+				var result agent.Update
+				for _, u := range r.turn() {
+					switch u.Type {
+					case agent.UpdateToolResult:
+						result = u
+					case agent.UpdateResult:
+						if u.Result.IsError || u.Result.Text != "ok" {
+							t.Errorf("result %+v", u.Result)
+						}
+					}
+				}
+				if result.Result == nil || !result.Result.IsError || !c.want(result.Result.Text) || len(result.Images) != 0 {
+					t.Errorf("tool_result %+v %+v", result.Result, result.Images)
+				}
+				r.request()
+				if got := roles(r.request().body); !slices.Equal(got, []string{"user", "assistant", "tool"}) {
+					t.Errorf("the follow-up request's roles %q", got)
+				}
+			})
 		}
 	})
 }

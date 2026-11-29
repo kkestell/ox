@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,12 +28,19 @@ type message struct {
 	ToolCallID       string            `json:"tool_call_id,omitempty"`
 }
 
-// content is a message's text and a user message's images, as data URLs. It
-// is a JSON string without images, and OpenRouter's content parts with them:
-// the images, then the text when it is not blank.
+// content is a message's text and a user or tool entry's images, as data URLs.
+// It is a JSON string without images, and OpenRouter's content parts with
+// them: the images, then the text when it is not blank. Requests carry images
+// in user messages only; conversation.messages moves a tool entry's images
+// into one.
 type content struct {
 	Text   string
 	Images []string
+}
+
+// dataURL is data, of mimeType, as a data URL.
+func dataURL(mimeType string, data []byte) string {
+	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
 type contentPart struct {
