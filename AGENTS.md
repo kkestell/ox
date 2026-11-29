@@ -408,9 +408,9 @@ Fixes #N
 - Testing names a check that could observe the change only when it did not
   run, with what blocked it.
 - `## Screenshots` appears when the change alters the UI: a table of each view
-  it changes, taken in headless Chrome, before and after from the base and the
-  change for a view that exists on the base, and after alone for a view the
-  change adds. The images are committed under `pr-<N>/` on the orphan
+  it changes, taken in headless Chrome in dark mode, before and after from the
+  base and the change for a view that exists on the base, and after alone for
+  a view the change adds. The images are committed under `pr-<N>/` on the orphan
   `pr-assets` branch and linked through `raw.githubusercontent.com` at that
   commit.
 - `Fixes #N` closes each issue the change resolves.

@@ -29,7 +29,8 @@ Use `make dev` to work on the [web client](../../../docs/architecture.md#web-ui)
 - The user judges how UI changes look; the report on a UI change names the
   views it touches. Check how a change behaves in headless Chrome with
   Playwright, through `make e2e` specs or against a stack started on spare
-  ports.
+  ports. Screenshots of the page use the dark color scheme, which
+  `playwright.config.ts` sets for specs.
 - Specs test what the user sees and does, as Playwright's best practices
   describe: they find elements by role, label, or text, act as the user does,
   and assert with web-first assertions on visibility, text, ARIA state, and
