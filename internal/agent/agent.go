@@ -97,9 +97,12 @@ type Harness struct {
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts   func(model string, efforts []string) error
 	TakesProviders bool // whether a model may set a provider order
-	// TakesThinkingSummaries is whether the configuration may turn on
-	// summaries of the model's thinking.
+	// TakesThinkingSummaries is whether the configuration must say whether
+	// to turn on summaries of the model's thinking.
 	TakesThinkingSummaries bool
+	// TakesCommand is whether the configuration must name the executable the
+	// harness runs.
+	TakesCommand bool
 	// Ask sends one stateless request to model at effort, with instructions
 	// as the system prompt and text as the user's message, and returns the
 	// reply's text. nil means the harness takes no one-shot requests.

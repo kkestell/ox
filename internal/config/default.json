@@ -36,6 +36,7 @@
           ]
         }
       ],
+      "command": "claude",
       "thinking_summaries": false
     },
     "ur": {
@@ -88,5 +89,7 @@
     "effort": "low"
   },
   "max_child_depth": 2,
-  "auto_archive_minutes": 60
+  "auto_archive_minutes": 60,
+  "auto_park_minutes": 5,
+  "web_address": "localhost:8080"
 }

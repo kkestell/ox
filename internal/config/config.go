@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -33,9 +35,16 @@ type Config struct {
 	// before oxd archives it, 0 for never. A pointer, so a missing field is
 	// told from 0.
 	AutoArchiveMinutes *int `json:"auto_archive_minutes"`
-	// TailscaleIP, when valid, is this machine's Tailscale IPv4 address, where
-	// ox also serves the web UI.
-	TailscaleIP netip.Addr `json:"tailscale_ip,omitzero"`
+	// AutoParkMinutes is how long a session's harness process stays unused
+	// before oxd stops it, 0 for never. A pointer, so a missing field is told
+	// from 0.
+	AutoParkMinutes *int `json:"auto_park_minutes"`
+	// WebAddress is the host:port ox serves the web UI on.
+	WebAddress string `json:"web_address"`
+	// TailscaleIP and TailscalePort, set together, are this machine's
+	// Tailscale IPv4 address and the port ox also serves the web UI on there.
+	TailscaleIP   netip.Addr `json:"tailscale_ip,omitzero"`
+	TailscalePort uint16     `json:"tailscale_port,omitzero"`
 }
 
 type Defaults struct {
@@ -54,9 +63,13 @@ type Titling struct {
 
 type Harness struct {
 	Models []Model `json:"models"`
+	// Command is the executable that runs Claude: a name looked up on PATH or
+	// an absolute path.
+	Command string `json:"command,omitempty"`
 	// ThinkingSummaries is whether Claude streams a summary of its thinking
-	// to show in the transcript.
-	ThinkingSummaries bool `json:"thinking_summaries,omitempty"`
+	// to show in the transcript. A pointer, so a missing field is told from
+	// false.
+	ThinkingSummaries *bool `json:"thinking_summaries,omitempty"`
 }
 
 type Model struct {
@@ -112,6 +125,21 @@ func Load(path string) (*Config, error) {
 	if *config.AutoArchiveMinutes < 0 {
 		return nil, fmt.Errorf("%s: auto_archive_minutes must be 0 or more", path)
 	}
+	if config.AutoParkMinutes == nil {
+		return nil, fmt.Errorf("%s: auto_park_minutes is required", path)
+	}
+	if *config.AutoParkMinutes < 0 {
+		return nil, fmt.Errorf("%s: auto_park_minutes must be 0 or more", path)
+	}
+	if config.WebAddress == "" {
+		return nil, fmt.Errorf("%s: web_address is required", path)
+	}
+	if _, err := WebHost(config.WebAddress); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if config.TailscaleIP.IsValid() != (config.TailscalePort != 0) {
+		return nil, fmt.Errorf("%s: tailscale_ip and tailscale_port are set together", path)
+	}
 	if ip := config.TailscaleIP; ip.IsValid() && !tailscaleRange.Contains(ip) {
 		return nil, fmt.Errorf("%s: tailscale_ip %s is not an IPv4 address in %s", path, ip, tailscaleRange)
 	}
@@ -122,6 +150,35 @@ func Load(path string) (*Config, error) {
 // oxd archives it, 0 for never.
 func (c *Config) ArchiveAfter() time.Duration {
 	return time.Duration(*c.AutoArchiveMinutes) * time.Minute
+}
+
+// ParkAfter is how long a session's harness process stays unused before oxd
+// stops it, 0 for never.
+func (c *Config) ParkAfter() time.Duration {
+	return time.Duration(*c.AutoParkMinutes) * time.Minute
+}
+
+// Tailnet is the address ox also serves the web UI on over Tailscale, or the
+// zero value when Tailscale is not configured.
+func (c *Config) Tailnet() netip.AddrPort {
+	if !c.TailscaleIP.IsValid() {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(c.TailscaleIP, c.TailscalePort)
+}
+
+// WebHost returns the host addr names. An address that names every interface
+// would let any machine on the network reach oxd: ox's host check only stops
+// browsers, and other clients choose their own Host header.
+func WebHost(addr string) (string, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("web address %q: %w", addr, err)
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		return "", fmt.Errorf("web address %q must name a host, not every interface", addr)
+	}
+	return host, nil
 }
 
 // writeDefault creates path with the built-in configuration. The file is
@@ -151,10 +208,14 @@ func writeDefault(path string) error {
 }
 
 // check requires models, and an ID and a name for every choice. The harness receives the ID as a flag. A model without effort levels is served an
-// empty list.
+// empty list. A command is a name on PATH or an absolute path.
 func (h Harness) check() error {
 	if len(h.Models) == 0 {
 		return errors.New("needs models")
+	}
+	// A relative path would resolve against each session's workspace.
+	if h.Command != "" && !filepath.IsAbs(h.Command) && strings.ContainsRune(h.Command, filepath.Separator) {
+		return errors.New("command must be a name on PATH or an absolute path")
 	}
 	models := make(map[string]bool)
 	for i, m := range h.Models {

@@ -1585,6 +1585,7 @@ test("a session whose harness is no longer offered shows its settings", async ({
     titling: { harness: "ur", model: ur.models[0].id, effort: "low" },
     max_child_depth: 2,
     auto_archive_minutes: 60,
+    auto_park_minutes: 5,
   });
   await expect(model(page)).toContainText("echo");
   await expect(permissionMode(page)).toHaveValue("manual");

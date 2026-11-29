@@ -22,6 +22,6 @@ func playScene(harnesses map[string]agent.Harness) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	harnesses["claude"] = fake.Scripted(scene)
-	harnesses["ur"] = fake.Scripted(scene)
+	harnesses["claude"] = fake.Scripted(scene, harnesses["claude"])
+	harnesses["ur"] = fake.Scripted(scene, harnesses["ur"])
 }

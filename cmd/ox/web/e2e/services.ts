@@ -22,6 +22,8 @@ const fake = {
 
 const claude = {
   models: [{ id: "claude-haiku-5-5", name: "Haiku 5.5", efforts: [{ id: "low", name: "Low" }] }],
+  command: "claude",
+  thinking_summaries: false,
 };
 
 export const fakeConfig = {
@@ -30,6 +32,7 @@ export const fakeConfig = {
   titling: { harness: "fake", model: "echo", effort: "low" },
   max_child_depth: 2,
   auto_archive_minutes: 60,
+  auto_park_minutes: 5,
 };
 
 export const haikuConfig = {
@@ -38,6 +41,7 @@ export const haikuConfig = {
   titling: { harness: "claude", model: "claude-haiku-5-5", effort: "low" },
   max_child_depth: 2,
   auto_archive_minutes: 60,
+  auto_park_minutes: 5,
 };
 
 export type Services = {
@@ -69,9 +73,12 @@ export async function startServices(config: object, scene?: string): Promise<Ser
   const socket = join(dir, "oxd.sock");
   const database = join(dir, "ox.db");
   const worktrees = join(dir, "worktrees");
-  writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
+  // Every configuration the test writes serves the web UI at url.
+  const writeConfig = (config: object) =>
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config, web_address: `127.0.0.1:${port}` }));
+  writeConfig(config);
   const env = { ...process.env, GORACE: "halt_on_error=1" };
 
   const startDaemon = () =>
@@ -85,11 +92,7 @@ export async function startServices(config: object, scene?: string): Promise<Ser
   let daemon = startDaemon();
   let relay!: ChildProcess;
   const startRelay = async () => {
-    relay = run(join(bin, "ox"), [
-      `-addr=127.0.0.1:${port}`,
-      `-socket=${socket}`,
-      `-config=${join(dir, "config.json")}`,
-    ]);
+    relay = run(join(bin, "ox"), [`-socket=${socket}`, `-config=${join(dir, "config.json")}`]);
     await waitFor(url);
   };
   function run(command: string, args: string[]) {
@@ -115,7 +118,7 @@ export async function startServices(config: object, scene?: string): Promise<Ser
     },
     async restartDaemon(config: object, signal: NodeJS.Signals = "SIGTERM") {
       await stopProcess(daemon, signal);
-      writeFileSync(join(dir, "config.json"), JSON.stringify(config));
+      writeConfig(config);
       daemon = startDaemon();
       await waitFor(url);
     },

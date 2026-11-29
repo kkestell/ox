@@ -210,7 +210,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		return nil
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": claude.Harness(false),
+		"claude": claude.Harness("claude", false),
 		"ur":     ur.Harness("ur", "", t.TempDir(), nil),
 		"picky":  {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"plain":  {Start: fake.Start},
@@ -224,48 +224,71 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	if err := checkConfig(plain, harnesses); err != nil {
 		t.Fatalf("a harness without checks was refused: %v", err)
 	}
-	for name, cfg := range map[string]*config.Config{
-		"an effort level for a Claude model that takes none": {Harnesses: map[string]config.Harness{"claude": {
-			Models: []config.Model{{ID: "claude-haiku-4-5-20251001", Efforts: []config.Option{{ID: "low"}}}},
-		}}},
-		"an effort level Claude does not list for its model": {Harnesses: map[string]config.Harness{"claude": {
-			Models: []config.Model{{ID: "claude-opus-4-6", Efforts: []config.Option{{ID: "xhigh"}}}},
-		}}},
-		"a Claude model Claude does not list": {Harnesses: map[string]config.Harness{"claude": {
-			Models: []config.Model{{ID: "claude-haiku-9"}},
-		}}},
-		"an Ur effort level Ur does not take": {Harnesses: map[string]config.Harness{"ur": {
+	off := false
+	offeredClaude := func(models ...config.Model) *config.Config {
+		return &config.Config{Harnesses: map[string]config.Harness{"claude": {
+			Models: models, Command: "claude", ThinkingSummaries: &off,
+		}}}
+	}
+	for name, c := range map[string]struct {
+		cfg  *config.Config
+		want string
+	}{
+		"an effort level for a Claude model that takes none": {offeredClaude(
+			config.Model{ID: "claude-haiku-4-5-20251001", Efforts: []config.Option{{ID: "low"}}},
+		), ""},
+		"an effort level Claude does not list for its model": {offeredClaude(
+			config.Model{ID: "claude-opus-4-6", Efforts: []config.Option{{ID: "xhigh"}}},
+		), ""},
+		"a Claude model Claude does not list": {offeredClaude(config.Model{ID: "claude-haiku-9"}), ""},
+		"an Ur effort level Ur does not take": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
 			Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "extreme"}}}},
-		}}},
-		"an effort level a harness's own check refuses": {Harnesses: map[string]config.Harness{"picky": {
+		}}}, ""},
+		"an effort level a harness's own check refuses": {&config.Config{Harnesses: map[string]config.Harness{"picky": {
 			Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
-		}}},
-		"a harness oxd does not have": {Harnesses: map[string]config.Harness{"nope": {
+		}}}, ""},
+		"a harness oxd does not have": {&config.Config{Harnesses: map[string]config.Harness{"nope": {
 			Models: []config.Model{{ID: "m"}},
-		}}},
-		"thinking summaries on Ur": {Harnesses: map[string]config.Harness{"ur": {
+		}}}, ""},
+		"thinking summaries on Ur": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
 			Models:            []config.Model{{ID: "m"}},
-			ThinkingSummaries: true,
-		}}},
-		"a provider order on a Claude model": {Harnesses: map[string]config.Harness{"claude": {
-			Models: []config.Model{{ID: "claude-haiku-5-5", Providers: []string{"anthropic"}}},
-		}}},
+			ThinkingSummaries: &off,
+		}}}, `harness "ur" takes no thinking_summaries`},
+		"a command on Ur": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
+			Models:  []config.Model{{ID: "m"}},
+			Command: "ur",
+		}}}, `harness "ur" takes no command`},
+		"Claude without a command": {&config.Config{Harnesses: map[string]config.Harness{"claude": {
+			Models:            []config.Model{{ID: "claude-haiku-5-5"}},
+			ThinkingSummaries: &off,
+		}}}, `harness "claude" needs command`},
+		"Claude without thinking summaries": {&config.Config{Harnesses: map[string]config.Harness{"claude": {
+			Models:  []config.Model{{ID: "claude-haiku-5-5"}},
+			Command: "claude",
+		}}}, `harness "claude" needs thinking_summaries`},
+		"a provider order on a Claude model": {offeredClaude(
+			config.Model{ID: "claude-haiku-5-5", Providers: []string{"anthropic"}},
+		), ""},
 	} {
-		if err := checkConfig(cfg, harnesses); err == nil {
-			t.Errorf("%s was accepted", name)
+		err := checkConfig(c.cfg, harnesses)
+		if err == nil || c.want != "" && err.Error() != c.want {
+			t.Errorf("%s: got %v, want an error %q", name, err, c.want)
 		}
 	}
 }
 
-// Claude streams its thinking summaries when the configuration turns them on.
-func TestConfiguredThinkingSummariesReachClaude(t *testing.T) {
-	bin, argv := t.TempDir(), filepath.Join(t.TempDir(), "argv")
-	stand := "#!/bin/sh\n" + listsModels + "for a in \"$@\"; do printf '%s\\n' \"$a\"; done > " + argv + ".tmp && mv " + argv + ".tmp " + argv + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(stand), 0o755); err != nil {
+// Claude runs as the configured command, and streams its thinking summaries
+// when the configuration turns them on.
+func TestConfiguredSettingsReachClaude(t *testing.T) {
+	command, argv := filepath.Join(t.TempDir(), "my-claude"), filepath.Join(t.TempDir(), "argv")
+	stand := "#!/bin/sh\n" + listsModels + "for a in \"$@\"; do printf '%s\\n' \"$a\"; done > " + argv + ".tmp && /bin/mv " + argv + ".tmp " + argv + "\n"
+	if err := os.WriteFile(command, []byte(stand), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {ThinkingSummaries: true}}}
+	// Only the configured command can run Claude.
+	t.Setenv("PATH", t.TempDir())
+	on := true
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: &on}}}
 	a, err := newHarnesses(cfg, "ur", t.TempDir())["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
@@ -288,18 +311,24 @@ func TestConfiguredThinkingSummariesReachClaude(t *testing.T) {
 }
 
 // The screenshots build, which plays a scene in place of every harness, takes
-// a configuration with thinking summaries on.
+// the built-in configuration with thinking summaries on.
 func TestSceneTakesThinkingSummaries(t *testing.T) {
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "missing.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	claudeCfg := cfg.Harnesses["claude"]
-	claudeCfg.ThinkingSummaries = true
+	on := true
+	claudeCfg.ThinkingSummaries = &on
 	cfg.Harnesses["claude"] = claudeCfg
-	scripted := fake.Scripted(&fake.Scene{})
-	if err := checkConfig(cfg, map[string]agent.Harness{"claude": scripted, "ur": scripted}); err != nil {
-		t.Fatalf("thinking summaries were refused: %v", err)
+	scene := &fake.Scene{}
+	harnesses := newHarnesses(cfg, "ur", t.TempDir())
+	scripted := map[string]agent.Harness{
+		"claude": fake.Scripted(scene, harnesses["claude"]),
+		"ur":     fake.Scripted(scene, harnesses["ur"]),
+	}
+	if err := checkConfig(cfg, scripted); err != nil {
+		t.Fatalf("the scene refused the configuration: %v", err)
 	}
 }
 

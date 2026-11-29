@@ -56,7 +56,7 @@ func newPlayer(t *testing.T) *player {
 		t.Fatal(err)
 	}
 	p := &player{t: t}
-	p.agent, err = Scripted(scene).Start(agent.Options{
+	p.agent, err = Scripted(scene, agent.Harness{}).Start(agent.Options{
 		OnUpdate:     func(u agent.Update) { p.updates = append(p.updates, u) },
 		OnResumable:  func(string) {},
 		OnConfigured: func(agent.Settings) {},
@@ -203,7 +203,7 @@ func TestSceneAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ask := Scripted(scene).Ask
+	ask := Scripted(scene, agent.Harness{}).Ask
 	if title, err := ask(context.Background(), "", "", "", "build the themes"); title != "Build themes" || err != nil {
 		t.Errorf("title %q, %v", title, err)
 	}

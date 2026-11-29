@@ -506,11 +506,12 @@ runs the scripted mode as `claude` and `ur`, playing the scene file named by
 The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
 `cmd/ox/web/dist` (`make web`) and embedded in `ox` (`make build`).
 
-`make dev` runs `oxd` and `ox` together at `http://localhost:8080`; pressing
-Enter, or `make restart`, rebuilds the web client and binaries and restarts each
-binary that changed, and `oxd` when `ur` or `ox-mcp` changed. In a linked
-worktree, `make dev` keeps its config, state, and socket under `.state`, serves
-on a free port, and prints the URL.
+`make dev` runs `oxd` and `ox` together at the configured
+[`web_address`](configuration.md); pressing Enter, or `make restart`, rebuilds
+the web client and binaries and restarts each binary that changed, and `oxd`
+when `ur` or `ox-mcp` changed. In a linked worktree, `make dev` keeps its
+config, state, and socket under `.state` and serves on a free port. `ox` prints
+the URL of each address it serves on once all bind.
 
 ### Relay endpoints and security
 
@@ -522,12 +523,13 @@ on a free port, and prints the URL.
 | `GET /workspace-image`                | Fetches an image file via [`workspace/read_image`](protocol.md#workspaceread_image) on its own socket, from the query's `path` and `session_id` or `workspace_id`; its `v` only changes the URL.         |
 
 - **Host and origin checks:** `ox` answers every route only when `Host` matches
-  `localhost`, `127.0.0.1`, `[::1]`, the `-addr` host, or the configured
-  [`tailscale_ip`](configuration.md), and refuses cross-origin `POST` to `/rpc`,
-  preventing DNS rebinding from reaching `oxd`.
+  `localhost`, `127.0.0.1`, `[::1]`, the host of
+  [`web_address`](configuration.md) (or `-web-address`), or the configured
+  `tailscale_ip`, and refuses cross-origin `POST` to `/rpc`, preventing DNS
+  rebinding from reaching `oxd`.
 - **Tailscale listener:** When `tailscale_ip` is configured, `ox` also binds
-  that address on port `17840` alongside `-addr` and prints the tailnet URL once
-  both bind; both listeners serve the same relay and UI.
+  that address on `tailscale_port` alongside the web address; both listeners
+  serve the same relay and UI.
 
 ### Client modules
 

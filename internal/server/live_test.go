@@ -298,7 +298,7 @@ func TestLive(t *testing.T) {
 	}
 	// Claude's own model list takes every built-in model at its efforts, and
 	// lists Haiku 4.5 without effort.
-	check := claude.Harness(true).CheckEfforts
+	check := claude.Harness("claude", true).CheckEfforts
 	for _, model := range cfg.Harnesses["claude"].Models {
 		var efforts []string
 		for _, effort := range model.Efforts {
@@ -338,7 +338,7 @@ func TestLive(t *testing.T) {
 	top := t
 	serve := func(t *testing.T, park time.Duration) (*Server, net.Listener) {
 		t.Helper()
-		s, err := newServer(st, cfg, park, map[string]agent.Harness{"claude": claude.Harness(true)}, mcp)
+		s, err := newServer(st, cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true)}, mcp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -435,7 +435,7 @@ func TestLive(t *testing.T) {
 				}
 			}
 		}
-		first, err := claude.Start(options, false)
+		first, err := claude.Start(options, "claude", false)
 		if err != nil {
 			l.t.Fatal(err)
 		}
@@ -446,7 +446,7 @@ func TestLive(t *testing.T) {
 		first.Stop()
 		exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
 		options.Resume = conversation
-		second, err := claude.Start(options, false)
+		second, err := claude.Start(options, "claude", false)
 		if err != nil {
 			l.t.Fatal(err)
 		}

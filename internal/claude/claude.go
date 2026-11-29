@@ -35,12 +35,13 @@ func systemPrompt(oxSessionID, workspace string) string {
 		agent.Sessions
 }
 
-// startProcess starts Claude for the conversation sessionID, with Ox's MCP
-// server registered as ox, and delivers its output and exit on events until
-// done is closed. oxSessionID is the Ox session's ID: Claude's instructions
-// and the log of its stderr name it. With thinkingSummaries, Claude streams a
-// summary of its thinking; without it, thinking deltas arrive empty.
-func startProcess(workspace, oxSessionID, sessionID string, resume, thinkingSummaries bool, settings agent.Settings, mcp agent.MCPServer, events chan<- agent.Event, done <-chan struct{}) (*process.Process, *writer, error) {
+// startProcess runs command, Claude, for the conversation sessionID, with
+// Ox's MCP server registered as ox, and delivers its output and exit on events
+// until done is closed. oxSessionID is the Ox session's ID: Claude's
+// instructions and the log of its stderr name it. With thinkingSummaries,
+// Claude streams a summary of its thinking; without it, thinking deltas
+// arrive empty.
+func startProcess(command, workspace, oxSessionID, sessionID string, resume, thinkingSummaries bool, settings agent.Settings, mcp agent.MCPServer, events chan<- agent.Event, done <-chan struct{}) (*process.Process, *writer, error) {
 	// Strings always marshal.
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"ox": map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env},
@@ -80,7 +81,7 @@ func startProcess(workspace, oxSessionID, sessionID string, resume, thinkingSumm
 	// Claude's own mode never leaves manual.
 	args = append(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode", `--settings={"crossSessionInbound":"refuse"}`)
 
-	cmd := exec.Command("claude", args...)
+	cmd := exec.Command(command, args...)
 	cmd.Dir = workspace
 	cmd.Env = append(launchEnv(cmd), "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1")
 	p, stdin, err := process.Start(cmd, "claude", oxSessionID, syscall.SIGKILL, parse, nil, events, done)
@@ -124,14 +125,14 @@ func launchEnv(cmd *exec.Cmd) []string {
 	})
 }
 
-// discoverModels runs Claude once to read its model list, and returns the
-// effort levels Claude takes with each model, under both the model's alias
-// and the model it resolves to. A model without effort maps to no levels.
+// discoverModels runs command, Claude, once to read its model list, and
+// returns the effort levels Claude takes with each model, under both the
+// model's alias and the model it resolves to. A model without effort maps to no levels.
 // Claude answers initialize and exits at the end of its input.
-func discoverModels() (map[string][]string, error) {
+func discoverModels(command string) (map[string][]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "claude", "-p", "--safe-mode", "--input-format=stream-json", "--output-format=stream-json", "--verbose")
+	cmd := exec.CommandContext(ctx, command, "-p", "--safe-mode", "--input-format=stream-json", "--output-format=stream-json", "--verbose")
 	cmd.Dir = os.TempDir()
 	cmd.Env = launchEnv(cmd)
 	cmd.Stdin = strings.NewReader(`{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}` + "\n")

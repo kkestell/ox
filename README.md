@@ -67,8 +67,8 @@ Run `oxd` and `ox` together in development mode:
 make dev
 ```
 
-This builds the web UI and Go binaries into `bin/` and serves the UI at
-`http://localhost:8080`. Press Enter in the `make dev` terminal, or run
+This builds the web UI and Go binaries into `bin/` and serves the UI at the
+configured `web_address`, `http://localhost:8080` in the built-in configuration. Press Enter in the `make dev` terminal, or run
 `make restart`, to rebuild and restart whichever binary changed. In a linked git worktree, `make dev` keeps its
 state under `.state/` and serves on a free port.
 
@@ -82,7 +82,7 @@ bin/ox    # in another terminal
 
 `oxd` requires `ox-mcp` and `ur` in the same directory; export `OPENROUTER_API_KEY` before
 starting `bin/oxd` directly if you use Ur (`.env` is loaded only by `make`). Run
-`bin/oxd -help` or `bin/ox -help` for path, address, and parking-timeout flags.
+`bin/oxd -help` or `bin/ox -help` for path and address flags.
 
 ## Configuration and state
 

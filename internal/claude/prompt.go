@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,12 +11,13 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 )
 
-// Harness starts Claude agents, which stream a summary of Claude's thinking
-// when thinkingSummaries is set. It reads Claude's model list once, the first
-// time it checks a model, and refuses a model or effort level the list does
-// not offer, both in the configuration and in a session it starts.
-func Harness(thinkingSummaries bool) agent.Harness {
-	check := checkEfforts(sync.OnceValues(discoverModels))
+// Harness starts Claude agents by running command, which stream a summary of
+// Claude's thinking when thinkingSummaries is set. It reads Claude's model
+// list once, the first time it checks a model, and refuses a model or effort
+// level the list does not offer, both in the configuration and in a session
+// it starts.
+func Harness(command string, thinkingSummaries bool) agent.Harness {
+	check := checkEfforts(sync.OnceValues(func() (map[string][]string, error) { return discoverModels(command) }))
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
 			var efforts []string
@@ -25,12 +27,15 @@ func Harness(thinkingSummaries bool) agent.Harness {
 			if err := check(options.Settings.Model, efforts); err != nil {
 				return nil, err
 			}
-			return Start(options, thinkingSummaries)
+			return Start(options, command, thinkingSummaries)
 		},
 		CheckPrompt:            checkPrompt,
 		CheckEfforts:           check,
 		TakesThinkingSummaries: true,
-		Ask:                    Ask,
+		TakesCommand:           true,
+		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
+			return ask(ctx, command, model, effort, instructions, text)
+		},
 	}
 }
 

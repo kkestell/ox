@@ -32,7 +32,6 @@ func main() {
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
 	urDir := flag.String("ur", "", "override Ur's directory in the user state directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
-	parkAfter := flag.Duration("park-after", 5*time.Minute, "stop a session's harness process after it has been unused this long")
 	flag.Parse()
 	defaultPath(socketPath, paths.Socket)
 	defaultPath(dbPath, paths.Database)
@@ -69,7 +68,7 @@ func main() {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
 
-	if err := run(*dbPath, cfg, *parkAfter, cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees); err != nil {
+	if err := run(*dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -130,25 +129,32 @@ func findBeside(name string) (string, error) {
 }
 
 // newHarnesses is every harness oxd has, set up as cfg configures them, with
-// Ur run from urPath keeping its conversations in urDir.
+// Ur run from urPath keeping its conversations in urDir. A Claude cfg offers
+// has its command and thinking_summaries, by checkConfig, and a Claude it
+// does not offer is never started.
 func newHarnesses(cfg *config.Config, urPath, urDir string) map[string]agent.Harness {
+	c := cfg.Harnesses["claude"]
 	return map[string]agent.Harness{
-		"claude": claude.Harness(cfg.Harnesses["claude"].ThinkingSummaries),
+		"claude": claude.Harness(c.Command, c.ThinkingSummaries != nil && *c.ThinkingSummaries),
 		"fake":   {Start: fake.Start, Ask: fake.Ask},
 		"ur":     ur.Harness(urPath, "", urDir, cfg.Harnesses["ur"].Providers()),
 	}
 }
 
 // checkConfig refuses a configuration that offers a harness oxd does not
-// have, or a choice its harness does not take.
+// have, a choice its harness does not take, or lacks a setting its harness
+// needs.
 func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 	for name, offered := range cfg.Harnesses {
 		harness := harnesses[name]
 		if harness.Start == nil {
 			return fmt.Errorf("unknown harness %q", name)
 		}
-		if offered.ThinkingSummaries && !harness.TakesThinkingSummaries {
-			return fmt.Errorf("harness %q takes no thinking_summaries", name)
+		if err := checkSetting(name, "command", offered.Command != "", harness.TakesCommand); err != nil {
+			return err
+		}
+		if err := checkSetting(name, "thinking_summaries", offered.ThinkingSummaries != nil, harness.TakesThinkingSummaries); err != nil {
+			return err
 		}
 		for _, model := range offered.Models {
 			if len(model.Providers) > 0 && !harness.TakesProviders {
@@ -165,6 +171,18 @@ func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 				return fmt.Errorf("model %q: %w", model.ID, err)
 			}
 		}
+	}
+	return nil
+}
+
+// checkSetting refuses setting on harness name when the harness takes it and
+// it is not set, or the harness does not take it and it is set.
+func checkSetting(name, setting string, set, takes bool) error {
+	switch {
+	case takes && !set:
+		return fmt.Errorf("harness %q needs %s", name, setting)
+	case !takes && set:
+		return fmt.Errorf("harness %q takes no %s", name, setting)
 	}
 	return nil
 }
