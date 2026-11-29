@@ -34,3 +34,11 @@ test("offered checks the catalog", () => {
   assert.equal(offered({ ...choice, harness: "ur" }, harnesses, modes), false);
   assert.equal(offered({ ...choice, permission_mode: "auto" }, harnesses, modes), false);
 });
+
+test("offered takes an empty effort for a model with no effort levels", () => {
+  const harnesses = { ur: { models: [{ id: "flat", name: "Flat", efforts: [] }] } };
+  const modes = [{ id: "default", name: "Default" }];
+  const flat = { harness: "ur", model: "flat", effort: "", permission_mode: "default" };
+  assert.equal(offered(flat, harnesses, modes), true);
+  assert.equal(offered({ ...flat, effort: "low" }, harnesses, modes), false);
+});

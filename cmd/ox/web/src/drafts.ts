@@ -37,12 +37,13 @@ export function parseDrafts(raw: string | null): SavedDraft[] {
   return drafts;
 }
 
-// offered is whether the catalog offers every setting of choice.
+// offered is whether the catalog offers every setting of choice. A model with
+// no effort levels takes an empty effort.
 export function offered(choice: Defaults, harnesses: Record<string, Harness>, modes: Option[]): boolean {
   const model = harnesses[choice.harness]?.models.find((m) => m.id === choice.model);
   return (
     model !== undefined &&
-    model.efforts.some((e) => e.id === choice.effort) &&
+    (model.efforts.length === 0 ? choice.effort === "" : model.efforts.some((e) => e.id === choice.effort)) &&
     modes.some((m) => m.id === choice.permission_mode)
   );
 }

@@ -21,3 +21,9 @@ No findings.
 ## Verdict
 
 Ready to commit.
+
+## Pull request review (Coral)
+
+- **Fix:** `offered` refused a model with no effort levels, whose effort is empty, so such a draft's settings reset to the defaults. `offered` now takes an empty effort for that model; `drafts.test.mjs` covers it.
+- **Reject:** the startup read of `localStorage` is unguarded, so a browser with site data disabled fails to render. That is an unusual environment, outside normal use.
+- **Fix (found while taking screenshots):** the draft row set no `--depth`, so its padding was dropped and its icon sat left of the session dots.
