@@ -30,6 +30,20 @@ test("openTab appends to the focused group and activates the tab; opening it aga
   assert.equal(groups(layout.root)[0].active, 1);
 });
 
+test("each image opens its own tab; opening one again only shows it", () => {
+  const image = (id) => ({ kind: "image", id, label: "Attachment" });
+  const shown = (layout) => {
+    const group = groups(layout.root)[0];
+    return group.tabs[group.active];
+  };
+  let layout = openTab(openTab(initial(), image("i1")), image("i2"));
+  assert.equal(groups(layout.root)[0].tabs.length, 3);
+  assert.equal(shown(layout).id, "i2");
+  layout = openTab(layout, image("i1"));
+  assert.equal(groups(layout.root)[0].tabs.length, 3);
+  assert.equal(shown(layout).id, "i1");
+});
+
 test("closeTab removes a tab, picks a neighbor, and never closes the chat", () => {
   let layout = open(initial(), "a", "b");
   layout = closeTab(layout, "file:b");

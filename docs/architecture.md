@@ -17,7 +17,7 @@ flowchart LR
   urfiles[("Ur JSONL files")]
   fake["Fake harness"]
 
-  browser -- "SSE /events, POST /rpc, GET /images" --> ox
+  browser -- "SSE /events, POST /rpc, GET /images, GET /workspace-image" --> ox
   ox -- "Unix socket (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
@@ -519,9 +519,10 @@ on a free port, and prints the URL.
 | `GET /events`                         | Opens a dedicated `oxd` socket connection for the page and relays socket lines as Server-Sent Events.                                                                                                    |
 | `POST /rpc`                           | Posts JSON-RPC requests to that page's `oxd` socket (24 MiB cap leaves room for JSON escaping and base64 under [decoded prompt limits](protocol.md#sessionsend)). Returns `503` when the socket is gone. |
 | `GET /images/{session_id}/{image_id}` | Fetches an image via [`session/image`](protocol.md#sessionimage) on its own socket so image data never travels `/events`.                                                                                |
+| `GET /workspace-image`                | Fetches an image file via [`workspace/read_image`](protocol.md#workspaceread_image) on its own socket, from the query's `path` and `session_id` or `workspace_id`; its `v` only changes the URL.         |
 
-- **Host and origin checks:** `ox` answers all three routes only when `Host`
-  matches `localhost`, `127.0.0.1`, `[::1]`, the `-addr` host, or the configured
+- **Host and origin checks:** `ox` answers every route only when `Host` matches
+  `localhost`, `127.0.0.1`, `[::1]`, the `-addr` host, or the configured
   [`tailscale_ip`](configuration.md), and refuses cross-origin `POST` to `/rpc`,
   preventing DNS rebinding from reaching `oxd`.
 - **Tailscale listener:** When `tailscale_ip` is configured, `ox` also binds

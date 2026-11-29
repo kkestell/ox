@@ -56,6 +56,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listFolder(reply, id, params)
 	case "workspace/read_file":
 		s.readFile(reply, id, params)
+	case "workspace/read_image":
+		s.readImage(reply, id, params)
 	case "workspace/list_changes":
 		s.listChanges(reply, id, params)
 	case "harness/list":
@@ -376,31 +378,57 @@ func (s *Server) listFolder(reply replyFunc, id, params json.RawMessage) {
 }
 
 // readFile returns the text of a file in a session's or workspace's
-// directory. The file is read outside s.mu, so a slow disk holds up no other
-// request.
+// directory, or its version when it is an image. The file is read outside
+// s.mu, so a slow disk holds up no other request.
 func (s *Server) readFile(reply replyFunc, id, params json.RawMessage) {
-	var input fileParams
-	if err := json.Unmarshal(params, &input); err != nil {
-		reply(invalidParams(id, "exactly one of session_id and workspace_id is required"))
+	dir, path, ok := s.fileToRead(reply, id, params)
+	if !ok {
 		return
 	}
-	if !filepath.IsLocal(input.Path) {
-		reply(invalidParams(id, "path must be relative to the directory"))
-		return
-	}
-	dir, _, err := s.fileRoot(input)
+	content, err := readFile(dir, path)
 	if err != nil {
 		reply(failure(id, err))
 		return
 	}
-	text, err := readFile(dir, input.Path)
+	reply(jsonrpc.Success(id, content))
+}
+
+// readImage returns an image file in a session's or workspace's directory.
+// The file is read outside s.mu, so a slow disk holds up no other request.
+func (s *Server) readImage(reply replyFunc, id, params json.RawMessage) {
+	dir, path, ok := s.fileToRead(reply, id, params)
+	if !ok {
+		return
+	}
+	image, err := readImage(dir, path)
 	if err != nil {
 		reply(failure(id, err))
 		return
 	}
 	reply(jsonrpc.Success(id, struct {
-		Text string `json:"text"`
-	}{text}))
+		MimeType string `json:"mime_type"`
+		Data     []byte `json:"data"`
+	}{image.MimeType, image.Data}))
+}
+
+// fileToRead checks a request to read a file and returns the directory it
+// reads beneath and the file's path, or replies with why it cannot be read.
+func (s *Server) fileToRead(reply replyFunc, id, params json.RawMessage) (dir, path string, ok bool) {
+	var input fileParams
+	if err := json.Unmarshal(params, &input); err != nil {
+		reply(invalidParams(id, "exactly one of session_id and workspace_id is required"))
+		return "", "", false
+	}
+	if !filepath.IsLocal(input.Path) {
+		reply(invalidParams(id, "path must be relative to the directory"))
+		return "", "", false
+	}
+	dir, _, err := s.fileRoot(input)
+	if err != nil {
+		reply(failure(id, err))
+		return "", "", false
+	}
+	return dir, input.Path, true
 }
 
 // listChanges lists the changed files in a session's or workspace's

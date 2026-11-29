@@ -2592,6 +2592,37 @@ test("an image a tool call returns shows beneath the collapsed call, before and 
   await expect.poll(() => loaded(image)).toBe(8);
 });
 
+// shownImage is the image an image tab shows, by its alt text.
+const shownImage = (page: Page, name: string) =>
+  page.getByRole("region", { name: "Image" }).getByRole("img", { name, exact: true });
+
+test("clicking an image a tool call returns opens it in a tab of its own, and again shows that tab", async ({
+  ox: page,
+}) => {
+  await newSession(page, "read image");
+  const image = transcript(page).getByRole("button", { name: "Open image" });
+  await image.click();
+  const tab = page.getByRole("tab", { name: "red.png", exact: true });
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => loaded(shownImage(page, "red.png"))).toBe(8);
+
+  await heading(page).click();
+  await image.click();
+  await expect(tab).toHaveCount(1);
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+});
+
+test("clicking an image attached to a prompt opens it in a tab of its own", async ({ ox: page }) => {
+  await newSession(page, "first");
+  await attachPixel(page);
+  await prompt(page).fill("look");
+  await prompt(page).press("Enter");
+  await expect(replies(page).last()).toHaveText("You said: look [images: 1]");
+  await prompts(page).getByRole("button", { name: "Open image" }).click();
+  await expect(page.getByRole("tab", { name: "Attachment", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => loaded(shownImage(page, "Attachment"))).toBe(1);
+});
+
 test("a send clears the composer's images", async ({ ox: page }) => {
   await newSession(page, "first");
   await attachPixel(page);

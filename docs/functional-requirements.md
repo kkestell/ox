@@ -129,6 +129,9 @@ title.
   returns, such as a picture the agent read, shown beneath it; expanding it
   shows the full input and the result's text. Expanding or collapsing a tool
   call keeps its summary where it was on screen.
+- **Images in the transcript.** Clicking an image in the transcript, attached to
+  a prompt or returned by a tool call, opens it as a tab showing the image as
+  the agent received it; clicking it again shows that tab.
 - **Reasoning.** When Ur reasons, or Claude reasons with thinking summaries
   turned on in the configuration, the transcript shows a collapsed Thinking row
   where it happened; expanding it shows the reasoning in full, streaming in as
@@ -340,11 +343,11 @@ title.
 - **Tabs.** The center is a tab area. Each session and draft has a chat tab,
   labeled with its title, that cannot be closed; the Changes view, opened from
   the top of the file tree or a changed file's counts, with the total lines
-  added and removed on its tab; and a tab for each open file. Clicking a file in
-  the file tree opens it in the group last used, or shows its tab. Each session
-  and draft keeps its tabs, groups, and splits through switching views and
-  reconnecting, a draft's carry to the session it creates, and reloading resets
-  them.
+  added and removed on its tab; a tab for each open file; and a tab for each
+  image opened from the transcript. Clicking a file in the file tree opens it in
+  the group last used, or shows its tab. Each session and draft keeps its tabs,
+  groups, and splits through switching views and reconnecting, a draft's carry
+  to the session it creates, and reloading resets them.
 - **Splitting tab groups.** Dragging a tab, or a file from the file tree, onto
   the edge of a group opens a new group beside or above or below it; onto the
   middle of a group or its tab strip moves the tab into it; onto a tab places it
@@ -397,8 +400,9 @@ title.
   disk to the folders it shows within about a second.
 - **File viewer.** Clicking a file in the file tree, anywhere on its row but its
   counts, opens it as a tab, and marks its row. The pane shows the file's text,
-  or why, when the file is binary, larger than 1 MiB, not UTF-8 text, or cannot
-  be read, and reads nothing outside the file tree's directory.
+  or the picture for a PNG, JPEG, GIF, or WebP image up to 10 MiB, or why, when
+  the file is any other binary file, text larger than 1 MiB, not UTF-8 text, or
+  cannot be read, and reads nothing outside the file tree's directory.
 - **File viewer updates.** While the page is visible, the open file shows
   changes on disk within about a second; a file deleted or renamed keeps its tab
   and shows why it cannot be read until it returns.

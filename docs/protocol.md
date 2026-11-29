@@ -190,12 +190,16 @@ with the reason.
 Requires `path`, a slash-separated path to a file, and exactly one of
 `session_id` or `workspace_id`, which names the directory `path` is relative to,
 as for [`workspace/list_folder`](#workspacelist_folder). Returns the file's
-`text`.
+`text`, or, for a PNG, JPEG, GIF, or WebP file up to 10 MiB, typed from its
+bytes, its `image_version` instead: an opaque string that changes whenever the
+file does. [`workspace/read_image`](#workspaceread_image) returns the image's
+bytes.
 
 The selector errors are those of `workspace/list_folder`. A `path` that is
 empty, absolute, or leaves the directory returns `-32602` `path must be relative
 to the directory`. Each of these returns `-32000` with the reason: a path that
-is not a regular file (`not a regular file`), a file larger than 1 MiB (`file is
+is not a regular file (`not a regular file`), an image larger than 10 MiB
+(`image is larger than 10 MiB`), any other file larger than 1 MiB (`file is
 larger than 1 MiB`), one with a NUL byte in its first 8000 bytes (`file is
 binary`), one that is not valid UTF-8 (`file is not UTF-8 text`), and one that
 cannot be read, including one reached through a symlink that leads outside the
@@ -207,6 +211,31 @@ directory.
 
 ```json
 {"jsonrpc":"2.0","id":5,"result":{"text":"module github.com/kkestell/ox\n"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":6,"method":"workspace/read_file","params":{"workspace_id":"workspace-id","path":"logo.png"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":6,"result":{"image_version":"1764331200000000000-4096"}}
+```
+
+### `workspace/read_image`
+
+Takes the params of [`workspace/read_file`](#workspaceread_file) and returns the
+file as an image: its `mime_type` and its `data` as base64. The selector and
+path errors are those of `workspace/read_file`. A file that is not a PNG, JPEG,
+GIF, or WebP image returns `-32000` `file is not an image`, one larger than 10
+MiB returns `-32000` `image is larger than 10 MiB`, and one that cannot be read
+returns `-32000` with the reason.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"workspace/read_image","params":{"workspace_id":"workspace-id","path":"logo.png"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":7,"result":{"mime_type":"image/png","data":"iVBORw0KGgo..."}}
 ```
 
 ### `workspace/list_changes`

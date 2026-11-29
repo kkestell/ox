@@ -7,7 +7,8 @@ export type FileMode = "source" | "preview";
 export type Tab =
   | { kind: "chat" }
   | { kind: "changes"; reveal?: { path: string } }
-  | { kind: "file"; path: string; mode?: FileMode };
+  | { kind: "file"; path: string; mode?: FileMode }
+  | { kind: "image"; id: string; label: string; title?: string };
 
 export type Group = { id: number; tabs: Tab[]; active: number };
 
@@ -25,7 +26,16 @@ type Zone = "left" | "right" | "top" | "bottom" | "center";
 // middle of a group.
 export type Target = { kind: "tabs"; group: number; index?: number } | { kind: "zone"; group: number; zone: Zone };
 
-export const tabKey = (tab: Tab) => (tab.kind === "file" ? `file:${tab.path}` : tab.kind);
+export function tabKey(tab: Tab) {
+  switch (tab.kind) {
+    case "file":
+      return `file:${tab.path}`;
+    case "image":
+      return `image:${tab.id}`;
+    default:
+      return tab.kind;
+  }
+}
 
 export const initial = (): Layout => ({
   root: { kind: "group", group: { id: 1, tabs: [{ kind: "chat" }], active: 0 } },

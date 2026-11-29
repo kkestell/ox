@@ -299,11 +299,15 @@ func TestSendPromptSizeCountsDecodedBytes(t *testing.T) {
 	}
 }
 
+// pngSignature starts every PNG file, and is all oxd reads to take data as a
+// PNG.
+const pngSignature = "\x89PNG\r\n\x1a\n"
+
 // pngBase64 is n bytes of data with PNG's signature, which oxd takes as a
 // PNG, as base64.
 func pngBase64(n int) string {
 	data := make([]byte, n)
-	copy(data, "\x89PNG\r\n\x1a\n")
+	copy(data, pngSignature)
 	return base64.StdEncoding.EncodeToString(data)
 }
 
@@ -1693,6 +1697,7 @@ func TestWorkspaceFiles(t *testing.T) {
 	files := map[string]string{
 		".DS_Store": "", ".gitignore": "ignored.log\n", "ignored.log": "", "src/main.go": "package main\n", "src/.git": "",
 		"bin.dat": "a\x00b", "big.txt": strings.Repeat("x", 1<<20+1), "latin1.txt": "caf\xe9",
+		"pic.png": pngSignature + "pixels", "big.png": pngSignature + strings.Repeat("x", 10<<20),
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -1755,7 +1760,7 @@ func TestWorkspaceFiles(t *testing.T) {
 	want := map[string]bool{
 		"src": true, "empty": true, "inside": true, "alias": true, "outside": false, "absolute": false, "notes": false,
 		".gitignore": false, "ignored.log": false, "bin.dat": false, "big.txt": false, "latin1.txt": false,
-		"pipe": false, "leak": false,
+		"pipe": false, "leak": false, "pic.png": false, "big.png": false,
 	}
 	if got := list(""); !maps.Equal(got, want) {
 		t.Errorf("root listed %v, want %v", got, want)
@@ -1795,7 +1800,7 @@ func TestWorkspaceFiles(t *testing.T) {
 			t.Errorf("%s %v: %.200s %+v, want error %d %q", method, params, response.Result, response.Error, code, message)
 		}
 	}
-	for _, method := range []string{"workspace/list_folder", "workspace/read_file", "workspace/list_changes"} {
+	for _, method := range []string{"workspace/list_folder", "workspace/read_file", "workspace/read_image", "workspace/list_changes"} {
 		refusedParams(method, map[string]string{"workspace_id": "w", "session_id": "s", "path": "notes"}, -32602,
 			"exactly one of session_id and workspace_id is required")
 		refusedParams(method, map[string]string{"path": "notes"}, -32602, "exactly one of session_id and workspace_id is required")
@@ -1836,6 +1841,48 @@ func TestWorkspaceFiles(t *testing.T) {
 	refused("workspace/read_file", -32602, "w", "../x", "path must be relative to the directory")
 	refused("workspace/read_file", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
 	refused("workspace/read_file", -32001, "missing", "notes", "workspace not found")
+
+	version := func() string {
+		t.Helper()
+		var result struct {
+			Text         *string `json:"text"`
+			ImageVersion string  `json:"image_version"`
+		}
+		raw := c.call("workspace/read_file", map[string]string{"workspace_id": "w", "path": "pic.png"})
+		if err := json.Unmarshal(raw, &result); err != nil || result.Text != nil || result.ImageVersion == "" {
+			t.Fatalf("reading pic.png returned %s", raw)
+		}
+		return result.ImageVersion
+	}
+	first := version()
+	if again := version(); again != first {
+		t.Errorf("pic.png read as %q, then %q unchanged", first, again)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte(pngSignature+"other pixels"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if changed := version(); changed == first {
+		t.Errorf("pic.png read as %q after it changed", changed)
+	}
+	refused("workspace/read_file", -32000, "w", "big.png", "image is larger than 10 MiB")
+
+	for _, selector := range []map[string]string{{"workspace_id": "w"}, {"session_id": "s"}} {
+		var image struct {
+			MimeType string `json:"mime_type"`
+			Data     []byte `json:"data"`
+		}
+		params := maps.Clone(selector)
+		params["path"] = "pic.png"
+		raw := c.call("workspace/read_image", params)
+		if err := json.Unmarshal(raw, &image); err != nil || image.MimeType != "image/png" || string(image.Data) != pngSignature+"other pixels" {
+			t.Errorf("reading pic.png's image through %v returned %.200s", selector, raw)
+		}
+	}
+	refused("workspace/read_image", -32000, "w", "src/main.go", "file is not an image")
+	refused("workspace/read_image", -32000, "w", "big.png", "image is larger than 10 MiB")
+	refused("workspace/read_image", -32000, "w", "leak", "")
+	refused("workspace/read_image", -32602, "w", "../x", "path must be relative to the directory")
+	refused("workspace/read_image", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
 }
 
 // gatedReap is an agent whose processes are reaped only once its gate is

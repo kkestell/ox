@@ -195,17 +195,15 @@ func TestImageServesOxdImage(t *testing.T) {
 				defer conn.Close()
 				line, _ := bufio.NewReader(conn).ReadBytes('\n')
 				var request struct {
-					ID     json.RawMessage `json:"id"`
-					Method string          `json:"method"`
-					Params struct {
-						SessionID string `json:"session_id"`
-						ImageID   string `json:"image_id"`
-					} `json:"params"`
+					ID     json.RawMessage   `json:"id"`
+					Method string            `json:"method"`
+					Params map[string]string `json:"params"`
 				}
 				json.Unmarshal(line, &request)
-				asked <- request.Method + " " + request.Params.SessionID + " " + request.Params.ImageID
+				params, _ := json.Marshal(request.Params)
+				asked <- request.Method + " " + string(params)
 				fmt.Fprintln(conn, `{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"other","type":"state","state":"idle"}}`)
-				if request.Params.ImageID == "gone" {
+				if request.Params["image_id"] == "gone" || request.Params["path"] == "gone.png" {
 					fmt.Fprintf(conn, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32001,"message":"image not found"}}`+"\n", request.ID)
 					return
 				}
@@ -226,26 +224,38 @@ func TestImageServesOxdImage(t *testing.T) {
 		h.ServeHTTP(response, req)
 		return response
 	}
+	served := func(path, wantAsked, wantCache string) {
+		t.Helper()
+		response := get(path, "localhost:8080")
+		if response.Code != http.StatusOK || response.Body.String() != string(png) {
+			t.Fatalf("%s returned %d with %d bytes", path, response.Code, response.Body.Len())
+		}
+		if got := <-asked; got != wantAsked {
+			t.Errorf("for %s the relay asked oxd %s, want %s", path, got, wantAsked)
+		}
+		for header, want := range map[string]string{
+			"Content-Type": "image/png", "X-Content-Type-Options": "nosniff", "Cache-Control": wantCache,
+		} {
+			if got := response.Header().Get(header); got != want {
+				t.Errorf("%s served %s %q, want %q", path, header, got, want)
+			}
+		}
+	}
 
-	response := get("/images/s1/i1", "localhost:8080")
-	if response.Code != http.StatusOK || response.Body.String() != string(png) {
-		t.Fatalf("the image returned %d with %d bytes", response.Code, response.Body.Len())
-	}
-	if got := <-asked; got != "session/image s1 i1" {
-		t.Errorf("the relay asked oxd %q", got)
-	}
-	if got := response.Header().Get("Content-Type"); got != "image/png" {
-		t.Errorf("Content-Type %q", got)
-	}
-	if got := response.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-		t.Errorf("X-Content-Type-Options %q", got)
+	served("/images/s1/i1", `session/image {"image_id":"i1","session_id":"s1"}`, "private, max-age=31536000, immutable")
+	served("/workspace-image?session_id=s1&path=a/b.png&v=1", `workspace/read_image {"path":"a/b.png","session_id":"s1"}`, "no-store")
+	served("/workspace-image?workspace_id=w1&path=a/b.png&v=2", `workspace/read_image {"path":"a/b.png","workspace_id":"w1"}`, "no-store")
+
+	for _, path := range []string{"/images/s1/gone", "/workspace-image?session_id=s1&path=gone.png&v=1"} {
+		if response := get(path, "localhost:8080"); response.Code != http.StatusNotFound {
+			t.Errorf("%s, which oxd does not have, returned %d", path, response.Code)
+		}
+		<-asked
 	}
 
-	if response := get("/images/s1/gone", "localhost:8080"); response.Code != http.StatusNotFound {
-		t.Errorf("an image oxd does not have returned %d", response.Code)
-	}
-
-	if response := get("/images/s1/i1", "attacker.example:8080"); response.Code != http.StatusForbidden {
-		t.Errorf("an image request from a foreign host returned %d", response.Code)
+	for _, path := range []string{"/images/s1/i1", "/workspace-image?session_id=s1&path=a/b.png&v=1"} {
+		if response := get(path, "attacker.example:8080"); response.Code != http.StatusForbidden {
+			t.Errorf("%s from a foreign host returned %d", path, response.Code)
+		}
 	}
 }
