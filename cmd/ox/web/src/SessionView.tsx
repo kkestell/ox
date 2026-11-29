@@ -15,27 +15,24 @@ import { Usage } from "./Usage";
 
 type Tool = Extract<Entry, { kind: "tool" }>;
 
-// keepRowInPlace opens or closes the row whose summary was clicked
-// and scrolls the transcript so the summary stays where it was on screen. The
-// transcript is anchored at its bottom, so without this a row opened at the
-// bottom unfolds upward and pushes its summary out of view.
-function keepRowInPlace(event: MouseEvent & { currentTarget: HTMLElement }) {
+// toggleRow opens or closes the row whose summary was clicked, then calls
+// settle so the transcript re-measures whether it is at its bottom.
+function toggleRow(event: MouseEvent, settle: () => void) {
   const summary = (event.target as Element).closest("summary");
   const details = summary?.parentElement;
   if (!summary || !(details instanceof HTMLDetailsElement)) return;
   event.preventDefault();
-  const top = summary.getBoundingClientRect().top;
   details.open = !details.open;
-  event.currentTarget.scrollTop += summary.getBoundingClientRect().top - top;
+  flush();
+  settle();
 }
 
 // Reasoning is a collapsed Thinking row. It renders its text only while open.
 function Reasoning(props: { text: string }) {
   const [open, setOpen] = createSignal(false);
-  // Opening mounts the text from the summary's own click, which runs before
-  // the transcript's keepRowInPlace. The text inside a closed row takes no
-  // space, so keepRowInPlace measures, opens, and compensates by its full
-  // height. Closing unmounts on toggle, after the row has closed.
+  // Opening mounts the text from the summary's own click, before toggleRow
+  // opens the row and re-measures, so the measure sees the opened height.
+  // Closing unmounts on toggle.
   const mount = () => {
     if (open()) return;
     setOpen(true);
@@ -77,18 +74,45 @@ export function SessionView(props: {
   };
   let log!: HTMLDivElement;
   // atBottom is whether the transcript is scrolled to its bottom, where it
-  // follows new output. Its scroll offset is zero there and negative above,
-  // and the tolerance absorbs fractional offsets.
-  const [atBottom, setAtBottom] = createSignal(true);
+  // follows new output. measure reads it from the geometry; the tolerance
+  // absorbs fractional offsets.
+  const [atBottom, setAtBottom] = createSignal(untrack(control.scroll) === "bottom");
+  const pin = () => {
+    log.scrollTop = log.scrollHeight;
+  };
+  const measure = () => {
+    const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 1;
+    setAtBottom(bottom);
+    control.setScroll(bottom ? "bottom" : log.scrollTop);
+  };
   onSettled(() => {
-    log.scrollTop = control.scroll();
+    // A view mounted under a hidden tab has no box to scroll yet, so a saved
+    // offset waits for the first resize that gives the log one.
+    // A view at the bottom needs no restore: atBottom starts true and the
+    // observer pins.
+    const saved = untrack(control.scroll);
+    let pending = saved === "bottom" ? undefined : saved;
+    // Growth fires no scroll event, so the observer pins while following.
+    const observer = new ResizeObserver(() => {
+      if (pending !== undefined && log.clientHeight > 0) {
+        log.scrollTop = pending;
+        pending = undefined;
+      }
+      if (atBottom()) pin();
+    });
+    observer.observe(log);
+    observer.observe(log.firstElementChild as Element);
+    return () => observer.disconnect();
   });
   const toBottom = () => {
-    log.scrollTop = 0;
+    setAtBottom(true);
+    pin();
   };
   const send = (event: SubmitEvent) => {
     event.preventDefault();
     control.send();
+    // Render the sent prompt first, so the scroll event that follows the pin measures the final height.
+    flush();
     toBottom();
   };
   const drop = createImageDrop(control, () => !archived());
@@ -101,11 +125,8 @@ export function SessionView(props: {
           class="log"
           role="log"
           aria-label="Transcript"
-          onClick={keepRowInPlace}
-          onScroll={(event) => {
-            control.setScroll(event.currentTarget.scrollTop);
-            setAtBottom(event.currentTarget.scrollTop > -1);
-          }}
+          onClick={(event) => toggleRow(event, measure)}
+          onScroll={measure}
           onDragOver={drop.handlers.onDragOver}
           onDragLeave={drop.handlers.onDragLeave}
           onDrop={drop.handlers.onDrop}
