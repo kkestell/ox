@@ -75,7 +75,46 @@ export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
         onDragLeave={drop.handlers.onDragLeave}
         onDrop={drop.handlers.onDrop}
       >
-        <div class="location">
+        <PromptBox
+          control={draft.control}
+          onSubmit={create}
+          dragging={drop.dragging()}
+          autofocus
+          settings={
+            <Show when={draft.choice()}>
+              {(choice) => (
+                <>
+                  <ModelPicker
+                    harnesses={ox.state.harnesses}
+                    value={choice()}
+                    disabled={!draft.control.canCreate()}
+                    onChange={pick}
+                  />
+                  <Select
+                    name="permission_mode"
+                    label="Permission mode"
+                    options={ox.state.permission_modes}
+                    value={choice().permission_mode}
+                    disabled={!draft.control.canCreate()}
+                    onChange={(mode) => draft.setChoice({ ...choice(), permission_mode: mode })}
+                  />
+                </>
+              )}
+            </Show>
+          }
+        >
+          {(form) => (
+            <button
+              type="submit"
+              form={form}
+              class="icon send"
+              aria-label="Send"
+              title="Send"
+              disabled={!draft.control.canCreate()}
+            />
+          )}
+        </PromptBox>
+        <div class="status-line">
           <Select
             name="worktree"
             label="Location"
@@ -85,35 +124,6 @@ export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
             onChange={(location) => draft.setWorktree(location === "worktree")}
           />
         </div>
-        <PromptBox control={draft.control} onSubmit={create} dragging={drop.dragging()} autofocus>
-          <button
-            type="submit"
-            class="icon send"
-            aria-label="Send"
-            title="Send"
-            disabled={!draft.control.canCreate()}
-          />
-        </PromptBox>
-        <Show when={draft.choice()}>
-          {(choice) => (
-            <div class="settings">
-              <ModelPicker
-                harnesses={ox.state.harnesses}
-                value={choice()}
-                disabled={!draft.control.canCreate()}
-                onChange={pick}
-              />
-              <Select
-                name="permission_mode"
-                label="Permission mode"
-                options={ox.state.permission_modes}
-                value={choice().permission_mode}
-                disabled={!draft.control.canCreate()}
-                onChange={(mode) => draft.setChoice({ ...choice(), permission_mode: mode })}
-              />
-            </div>
-          )}
-        </Show>
       </div>
     </>
   );

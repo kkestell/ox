@@ -426,10 +426,12 @@ title.
   or a draft's workspace directory, that differs from where the session's branch
   left the workspace's branch (counting commits, uncommitted edits, and
   untracked files but not files Git ignores). Clicking it opens the Changes tab,
-  which shows every file's diff. Clicking a changed file's lines added and
-  removed in the tree, or a deleted file's row, opens the Changes tab scrolled
-  to that file. When the directory is not in a Git repository the top of the
-  tree shows nothing and the Changes tab cannot be opened.
+  which shows every file's diff. Under the composer, a session shows the same
+  branch and totals, and clicking them opens the Changes tab too. Clicking a
+  changed file's lines added and removed in the tree, or a deleted file's row,
+  opens the Changes tab scrolled to that file. When the directory is not in a
+  Git repository the top of the tree shows nothing and the Changes tab cannot be
+  opened.
 - **Change diffs.** Each file in the Changes tab has a button that opens its
   file tab, unless it was deleted, and shows its changed lines with the lines
   around them in sections that collapse and start expanded, numbered, colored by
@@ -451,11 +453,12 @@ title.
   refuses to start, and says so.
 - **Subscription billing.** Claude's work is billed to the user's Claude
   subscription, never to an API key or token in Ox's environment.
-- **Subscription usage.** Under the composer, a Claude session shows how much of
-  its shortest subscription usage limit is used and how long until it resets;
-  clicking it lists every limit Claude reports. The session shows the reading
-  from its latest turn, through parking and restarts, dimmed once its limit has
-  reset, and shows nothing before Claude has reported one.
+- **Subscription usage.** Under the composer, a Claude session shows every
+  subscription usage limit Claude reports, shortest first: how much of each is
+  used, and how long until it resets where the composer is wide enough. The
+  session shows the reading from its latest turn, through parking and restarts,
+  dimmed once its limit has reset, and shows nothing before Claude has reported
+  one.
 - **Ox's instructions.** Claude knows that it is an Ox session, which one, and
   how to reach the other sessions, and follows Ox's style.
 - **Claude's workspace access.** Claude changes the workspace only as its

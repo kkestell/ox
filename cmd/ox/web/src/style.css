@@ -155,6 +155,7 @@ p { overflow-wrap: break-word; }
   --pending-max-height: 50cqh;
   --subject-lines: 3;
   --composer-max-height: calc(8lh + 0.5rem);
+  --composer-padding-x: var(--space-2);
   --thumbnail-size: 4rem;
   --usage-ring-stroke: 2;
   --slider-track-height: 0.375rem;
@@ -288,7 +289,7 @@ dialog [role="alert"] { margin-top: var(--space-3); }
    corners. What sits at the bottom takes --bottom-inset, the home indicator's
    inset while no text field has focus; a focused field raises the keyboard
    over the indicator. Content scrolls beneath the toolbar. The session
-   header's rows, the transcript, the composer's box, its settings row, and the
+   header's rows, the transcript, the composer's box, its status line, and the
    page's alerts start and end at --inset, the composer box's outer edge. An
    icon at the end of a row puts its glyph on that edge. */
 .layout {
@@ -607,34 +608,40 @@ details.tool pre + pre { border-top: var(--border-width) solid var(--border); }
 details.tool + .images { margin-left: var(--marker-width); }
 
 .composer { flex: none; margin: var(--inset); margin-bottom: max(var(--inset), var(--bottom-inset)); }
+.composer:not(.archived) { margin-top: var(--space-2); margin-bottom: max(var(--space-2), var(--bottom-inset)); }
 .composer.archived {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4);
   border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer); color: var(--muted-foreground);
 }
 .composer .box {
-  position: relative; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3);
+  position: relative; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--composer-padding-x);
   border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer);
 }
 .composer .box.dragging { border-style: dashed; border-color: var(--ring); }
+.composer .box form { display: flex; flex-direction: column; gap: var(--space-1); }
 .composer:has(.pending:not([hidden])) .box { filter: var(--drop-shadow-lg); }
-.composer .box .field { display: flex; align-items: flex-end; gap: var(--space-1); }
+/* The prompt's text lines up with the paperclip's glyph below it. */
 .composer textarea {
-  flex: 1; min-height: 0; max-height: var(--composer-max-height); padding: var(--space-1); border: 0; outline: none;
+  min-height: 0; max-height: var(--composer-max-height); padding: var(--space-1) var(--space-2); border: 0; outline: none;
   resize: none; field-sizing: content; background: transparent; line-height: var(--leading-lg);
 }
 .composer .box button.icon { width: var(--control-height); height: var(--control-height); }
 .composer .box .send::before { translate: 0 var(--space-px); }
-/* The rows above and below the box take the box's border and padding, so their controls' glyphs sit over the box's. */
-.composer :is(.location, .settings) { padding: 0 calc(var(--border-width) + var(--space-3)); }
-.composer .location { margin-bottom: var(--space-2); }
-/* The branch takes the picker's inset too, so its icon sits over the paperclip. */
-.composer .branch {
-  display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); margin-bottom: var(--space-2);
-  padding: 0 calc(var(--border-width) + var(--space-3) + var(--space-2)); font-size: var(--text-xs); color: var(--muted-foreground);
-  white-space: nowrap;
+.composer .controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); }
+.composer .controls :is(.send, .stop) { margin-left: auto; }
+/* The status line takes the box's border and padding, so its glyphs sit under the box's. Its width decides which usage details show. */
+.composer .status-line {
+  display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2);
+  padding: 0 calc(var(--border-width) + var(--composer-padding-x)); container-type: inline-size;
 }
-.composer .branch .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.composer .settings { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); margin-top: var(--space-2); }
+/* The branch button takes the picker's inset, so its icon sits under the paperclip. */
+.composer .branch {
+  flex: 0 1 auto; gap: var(--space-1-5); min-width: 0; height: var(--control-height-sm); padding: 0 var(--space-2);
+  font-size: var(--text-xs); color: var(--muted-foreground);
+}
+.composer .branch:hover { background: var(--accent); }
+.composer .branch .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
+.composer .branch .counts { margin-left: var(--space-4); }
 
 /* Pending approvals sit on the composer, their card tucked beneath it. */
 .pending {
@@ -718,9 +725,9 @@ details.tool + .images { margin-left: var(--marker-width); }
 .approval .actions .position { margin-right: auto; font-size: var(--text-md); color: var(--muted-foreground); }
 
 /* SettingsFields.tsx */
-.composer .settings > button.picker, .composer .select { height: var(--control-height-sm); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--muted-foreground); }
-.composer .settings > button.picker:hover, .composer .select:hover { background: var(--accent); }
-.composer .settings > button.picker { flex: 0 1 auto; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); }
+.composer .controls > button.picker, .composer .select { height: var(--control-height-sm); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--muted-foreground); }
+.composer .controls > button.picker:hover, .composer .select:hover { background: var(--accent); }
+.composer .controls > button.picker { flex: 0 1 auto; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); }
 .picker .model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .picker .effort-name { opacity: var(--opacity-dim); }
 .model-picker {
@@ -786,34 +793,26 @@ details.tool + .images { margin-left: var(--marker-width); }
 .composer .select select:disabled { cursor: default; }
 
 /* Usage.tsx */
-/* The button's hidden rows size its columns and take no height. */
-.composer .settings > button.usage {
-  display: grid; flex: none; grid-template-columns: auto var(--icon-size) auto auto; grid-template-rows: 1fr; grid-auto-rows: 0; column-gap: var(--space-1-5);
-  height: var(--control-height-sm); margin-left: auto; padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--muted-foreground);
+.composer .usage {
+  flex: none; display: flex; align-items: center; gap: var(--space-4); height: var(--control-height-sm); margin-left: auto;
+  padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--muted-foreground); white-space: nowrap;
 }
-.composer .settings > button.usage:hover { background: var(--accent); }
-button.usage .hidden { height: 0; overflow: hidden; visibility: hidden; }
-.narrow button.usage .left { display: none; }
-/* The popover covers the button: its rows are as tall as the button, its
-   padding matches the button's, and its border sits just outside it, so its
-   last row lies where the button's content was. It is a flex box holding the
-   grid; iOS Safari stretches an anchored grid popover to the viewport's
-   height. */
-.usage-windows {
-  inset: auto; right: anchor(right); bottom: anchor(bottom); margin: 0 calc(var(--border-width) * -1) calc(var(--border-width) * -1) 0;
-  padding: 0 var(--space-2); border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
-  color: var(--muted-foreground); box-shadow: var(--shadow-md); font-size: var(--text-xs); white-space: nowrap; cursor: pointer;
+.usage .window { display: flex; align-items: center; gap: var(--space-1-5); }
+.usage :is(.percent, .left) { font-variant-numeric: tabular-nums; }
+.usage .ring svg { display: block; width: var(--icon-size); height: var(--icon-size); fill: none; stroke-width: var(--usage-ring-stroke); }
+.usage .track { stroke: var(--usage-track); }
+.usage .fill { stroke: var(--muted-foreground); }
+.usage .fill.warn { stroke: var(--warning); }
+.usage .fill.high { stroke: var(--critical); }
+.usage .elapsed { stroke: var(--foreground); }
+.usage .reset { opacity: var(--opacity-faint); }
+/* A narrower status line drops each window's percent, then its time left. */
+@container (max-width: 32rem) {
+  .usage .percent { display: none; }
 }
-.usage-windows:popover-open { display: flex; }
-.usage-windows .rows { display: grid; grid-template-columns: auto var(--icon-size) auto auto; grid-auto-rows: var(--control-height-sm); align-items: center; column-gap: var(--space-1-5); }
-:is(.usage, .usage-windows) :is(.percent, .left) { justify-self: end; font-variant-numeric: tabular-nums; }
-:is(.usage, .usage-windows) .ring svg { display: block; width: var(--icon-size); height: var(--icon-size); fill: none; stroke-width: var(--usage-ring-stroke); }
-:is(.usage, .usage-windows) .track { stroke: var(--usage-track); }
-:is(.usage, .usage-windows) .fill { stroke: var(--muted-foreground); }
-:is(.usage, .usage-windows) .fill.warn { stroke: var(--warning); }
-:is(.usage, .usage-windows) .fill.high { stroke: var(--critical); }
-:is(.usage, .usage-windows) .elapsed { stroke: var(--foreground); }
-:is(.usage, .usage-windows) .reset { opacity: var(--opacity-faint); }
+@container (max-width: 28rem) {
+  .usage .left { display: none; }
+}
 
 /* HarnessIcon.tsx */
 .harness-icon { flex: none; width: var(--icon-size); height: var(--icon-size); }
@@ -959,9 +958,7 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
   nav li button.chevron-right { opacity: 1; }
   .tab [role="tab"], .markdown code { font-size: var(--text-lg); }
   .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
-  .composer .settings > :is(button.picker, button.usage), .composer .select, .composer .branch { height: var(--control-height); font-size: var(--text-lg); }
-  .usage-windows { font-size: var(--text-lg); }
-  .usage-windows .rows { grid-auto-rows: var(--control-height); }
+  .composer .controls > button.picker, .composer :is(.select, .branch, .usage) { height: var(--control-height); font-size: var(--text-lg); }
   .composer .select select { font-size: inherit; }
   aside.files .row, .hunk > button { height: var(--touch-height); }
   .change > header button.icon { width: var(--touch-height); height: var(--touch-height); }

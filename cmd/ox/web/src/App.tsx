@@ -115,7 +115,7 @@ function Layout() {
     label: () => session()?.label ?? (draft() ? "New session" : ""),
     title: () => session()?.directory ?? ox.workspaces().find((w) => w.id === draft()?.workspaceId)?.path,
     attention: () => files()?.control.attention(),
-    view: (listing) => (
+    view: (listing, openChanges) => (
       // Keyed, so each session and draft gets its own view and view state.
       <Switch>
         <Match when={session()} keyed>
@@ -128,7 +128,9 @@ function Layout() {
                 </p>
               }
             >
-              {(snapshot) => <SessionView session={session} snapshot={snapshot()} branch={listing.changes()?.branch} />}
+              {(snapshot) => (
+                <SessionView session={session} snapshot={snapshot()} listing={listing} onOpenChanges={openChanges} />
+              )}
             </Show>
           )}
         </Match>

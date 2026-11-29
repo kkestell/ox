@@ -1,6 +1,7 @@
 import { createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { createImageDrop } from "./Attachments";
+import { Counts, type Listing } from "./Changes";
 import { keepPromptFocus, PromptBox } from "./Composer";
 import { Markdown } from "./Markdown";
 import { type Session, useOx } from "./ox";
@@ -28,9 +29,16 @@ function keepRowInPlace(event: MouseEvent & { currentTarget: HTMLElement }) {
   event.currentTarget.scrollTop += summary.getBoundingClientRect().top - top;
 }
 
-// SessionView shows a session's transcript and composer, with branch, the
-// session directory's current branch, above the composer.
-export function SessionView(props: { session: Session; snapshot: SessionSnapshot; branch?: string }) {
+// SessionView shows a session's transcript and composer. Below the composer's
+// box, its status line shows the session directory's current branch and the
+// total lines its changes add and remove, which open the Changes tab, and the
+// subscription usage.
+export function SessionView(props: {
+  session: Session;
+  snapshot: SessionSnapshot;
+  listing: Listing;
+  onOpenChanges(): void;
+}) {
   const ox = useOx();
   // Layout keys this view by session, so the control is stable for its lifetime.
   const control = ox.control(untrack(() => props.session.id));
@@ -120,14 +128,6 @@ export function SessionView(props: { session: Session; snapshot: SessionSnapshot
           onDragLeave={drop.handlers.onDragLeave}
           onDrop={drop.handlers.onDrop}
         >
-          <Show when={props.branch}>
-            {(branch) => (
-              <div class="branch">
-                <span class="icon git-branch" aria-hidden="true" />
-                <span class="name">{branch()}</span>
-              </div>
-            )}
-          </Show>
           <Show when={control.waiting().length}>
             <section class="pending" aria-label="Waiting on you">
               <For each={control.waiting()}>
@@ -144,32 +144,50 @@ export function SessionView(props: { session: Session; snapshot: SessionSnapshot
               </For>
             </section>
           </Show>
-          <PromptBox control={control} onSubmit={send} dragging={drop.dragging()}>
+          <PromptBox
+            control={control}
+            onSubmit={send}
+            dragging={drop.dragging()}
+            settings={
+              <SettingsForm harness={props.session.harness} settings={props.snapshot.settings} control={control} />
+            }
+          >
             {/* Send becomes Stop while Claude works and the composer is empty,
                 once Ox has accepted the page's prompt, until a Stop is in flight. */}
-            <Show
-              when={control.canStop() && !control.sendable()}
-              fallback={
+            {(form) => (
+              <Show
+                when={control.canStop() && !control.sendable()}
+                fallback={
+                  <button
+                    type="submit"
+                    form={form}
+                    class="icon send"
+                    aria-label="Send"
+                    title="Send"
+                    disabled={!control.canSend() || !control.sendable()}
+                  />
+                }
+              >
                 <button
-                  type="submit"
-                  class="icon send"
-                  aria-label="Send"
-                  title="Send"
-                  disabled={!control.canSend() || !control.sendable()}
+                  type="button"
+                  class="icon stop"
+                  aria-label="Stop"
+                  title="Stop"
+                  onClick={() => control.interrupt()}
                 />
-              }
-            >
-              <button
-                type="button"
-                class="icon stop"
-                aria-label="Stop"
-                title="Stop"
-                onClick={() => control.interrupt()}
-              />
-            </Show>
+              </Show>
+            )}
           </PromptBox>
-          <div class="settings">
-            <SettingsForm harness={props.session.harness} settings={props.snapshot.settings} control={control} />
+          <div class="status-line">
+            <Show when={props.listing.changes()?.branch}>
+              {(branch) => (
+                <button type="button" class="branch" onClick={() => props.onOpenChanges()}>
+                  <span class="icon git-branch" aria-hidden="true" />
+                  <span class="name">{branch()}</span>
+                  <Counts added={props.listing.total().added} removed={props.listing.total().removed} />
+                </button>
+              )}
+            </Show>
             <Show when={props.snapshot.usage}>
               {(windows) => <Usage harness={props.session.harness} windows={windows()} />}
             </Show>

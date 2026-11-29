@@ -1,4 +1,4 @@
-import { createUniqueId, For } from "solid-js";
+import { For } from "solid-js";
 import { harnessName } from "./HarnessIcon";
 import { useOx } from "./ox";
 import type { UsageWindow } from "./protocol";
@@ -17,58 +17,30 @@ function timeLeft(minutes: number) {
   return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }
 
-// Usage is the composer's subscription usage: the shortest window of the
-// session's latest reading, and a popover listing every window. Each window
-// shows an open ring of the limit used with a marker for how much of the
-// window has passed. The button is named "Subscription usage" followed by its
-// content, so its visible text stays part of its name.
-//
-// The popover opens over the button, longest window first, so the shortest
-// window's row stays where the button showed it. The button lays out every
-// window in hidden rows, so its columns are as wide as the popover's.
+// Usage is the status line's subscription usage from the session's latest
+// reading: every window side by side, shortest first. Each window shows its
+// length, an open ring of the limit used with a marker for how much of the
+// window has passed, the percent used, and the time until it resets. As the
+// status line narrows, the stylesheet drops the percent, then the time.
 export function Usage(props: { harness: string; windows: UsageWindow[] }) {
-  const id = createUniqueId();
   return (
-    <>
-      <span id={`${id}-label`} hidden>
-        Subscription usage
-      </span>
-      <button
-        type="button"
-        id={`${id}-button`}
-        class="usage"
-        aria-labelledby={`${id}-label ${id}-button`}
-        popovertarget={id}
-        style={{ "anchor-name": `--${id}` }}
-      >
-        <For each={props.windows}>
-          {(window, i) => <WindowRow harness={props.harness} window={window} hidden={i() > 0} />}
-        </For>
-      </button>
-      <div
-        id={id}
-        popover="auto"
-        role="dialog"
-        aria-label="Subscription usage"
-        class="usage-windows"
-        style={{ "position-anchor": `--${id}` }}
-        onClick={(e) => e.currentTarget.hidePopover()}
-      >
-        <div class="rows">
-          <For each={props.windows.toReversed()}>
-            {(window) => <WindowRow harness={props.harness} window={window} />}
-          </For>
-        </div>
-      </div>
-    </>
+    // biome-ignore lint/a11y/useSemanticElements: the windows are a labeled group of meters, not form controls.
+    <div class="usage" role="group" aria-label="Subscription usage">
+      <For each={props.windows}>
+        {(window) => (
+          <span class="window">
+            <WindowRow harness={props.harness} window={window} />
+          </span>
+        )}
+      </For>
+    </div>
   );
 }
 
-// WindowRow fills one row of its container's four-column grid: the window's
-// length, its ring, the percent used, and the time until it resets. A window
-// that has reset dims until the harness reports a new reading. A hidden row
-// takes space in the grid's columns and shows nothing.
-function WindowRow(props: { harness: string; window: UsageWindow; hidden?: boolean }) {
+// WindowRow shows one window: its length, its ring, the percent used, and the
+// time until it resets. A window that has reset dims until the harness reports
+// a new reading.
+function WindowRow(props: { harness: string; window: UsageWindow }) {
   const ox = useOx();
   const label = () => windowLabel(props.window.interval_seconds);
   const used = () => Math.round(props.window.used_percent);
@@ -80,7 +52,7 @@ function WindowRow(props: { harness: string; window: UsageWindow; hidden?: boole
       ? `${used()}% last reported; this window reset. Waiting for a new reading from ${harnessName(props.harness)}.`
       : undefined;
   const level = () => (used() >= 90 ? "high" : used() >= 75 ? "warn" : undefined);
-  const cell = (name: string) => [name, { reset: reset(), hidden: props.hidden }];
+  const cell = (name: string) => [name, { reset: reset() }];
   return (
     <>
       <span class={cell("label")} title={waiting()}>
