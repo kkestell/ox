@@ -20,9 +20,13 @@ DEV := node $(CURDIR)/cmd/ox/web/dev.mjs
 dev: build
 	GORACE=halt_on_error=1 $(DEV)
 
-# restart rebuilds and restarts what changed in this checkout's make dev.
+# restart rebuilds and restarts what changed in this checkout's make dev. On
+# macOS, pkill skips its own ancestors unless given -a, and the stack is an
+# ancestor of every Ox session's shell.
+ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
+
 restart:
-	@pkill -USR2 -xf '$(DEV)' || { echo "make dev is not running in $(CURDIR)" >&2; exit 1; }
+	@pkill -USR2 $(ANCESTORS) -xf '$(DEV)' ||{ echo "make dev is not running in $(CURDIR)" >&2; exit 1; }
 
 build: web
 	go build -race -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
