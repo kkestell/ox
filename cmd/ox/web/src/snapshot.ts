@@ -37,8 +37,14 @@ export const settingsOf = (p: Settings): Settings => ({
   permission_mode: p.permission_mode,
 });
 
+// stopTools marks the unfinished tools since the last result or exit as
+// stopped. Tools before that entry were settled when it arrived.
 function stopTools(session: SessionSnapshot) {
-  for (const e of session.entries) if (e.kind === "tool" && !e.result) e.stopped = true;
+  for (let i = session.entries.length - 1; i >= 0; i--) {
+    const e = session.entries[i];
+    if (e.kind === "result" || e.kind === "exited") break;
+    if (e.kind === "tool" && !e.result) e.stopped = true;
+  }
 }
 
 export function apply(session: SessionSnapshot, u: Update) {
@@ -74,8 +80,8 @@ export function apply(session: SessionSnapshot, u: Update) {
       break;
     }
     case "result":
-      session.entries.push({ kind: "result", result: u.result });
       stopTools(session);
+      session.entries.push({ kind: "result", result: u.result });
       break;
     case "parked":
       stopTools(session);
@@ -90,8 +96,8 @@ export function apply(session: SessionSnapshot, u: Update) {
       break;
     }
     case "exited":
-      session.entries.push({ kind: "exited", error: u.error });
       stopTools(session);
+      session.entries.push({ kind: "exited", error: u.error });
       break;
     case "usage":
       session.usage = u.usage;
