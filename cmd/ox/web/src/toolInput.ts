@@ -77,7 +77,7 @@ function firstString(value: unknown): string | undefined {
 export type Question = {
   question: string;
   header?: string;
-  options: { label: string; description?: string }[];
+  options: { label: string; description?: string; preview?: string }[];
   multiSelect: boolean;
 };
 
@@ -92,7 +92,7 @@ export function questionsOf(tool: string, input: Record<string, unknown>): Quest
     const options: Question["options"] = [];
     for (const o of q.options) {
       if (!o || typeof o.label !== "string") return undefined;
-      options.push({ label: o.label, description: str(o.description) });
+      options.push({ label: o.label, description: str(o.description), preview: str(o.preview) });
     }
     questions.push({ question: q.question, header: str(q.header), options, multiSelect: q.multiSelect === true });
   }

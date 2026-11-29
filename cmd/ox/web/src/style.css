@@ -153,6 +153,7 @@ p { overflow-wrap: break-word; }
   --list-max-height: 16rem;
   --scroll-max-height: 20rem;
   --pending-max-height: 50cqh;
+  --subject-lines: 3;
   --composer-max-height: calc(8lh + 0.5rem);
   --thumbnail-size: 4rem;
   --usage-ring-stroke: 2;
@@ -686,14 +687,18 @@ details.tool + .images { margin-left: var(--marker-width); }
 .approval .input { border-radius: var(--radius-md); background: var(--secondary); font-family: var(--font-mono); font-size: var(--text-xs); }
 .approval .input summary { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); list-style: none; cursor: default; }
 .approval .input summary::-webkit-details-marker { display: none; }
-.approval .input .subject { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The subject shows the input's first lines; expanding shows all of it. */
+.approval .input .subject {
+  flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--subject-lines); overflow: hidden;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .approval .input .icon { flex: none; color: var(--muted-foreground); }
 .approval .input[open] .icon { transform: rotate(180deg); }
 .approval .input pre {
   max-height: var(--scroll-max-height); overflow-y: auto; padding: var(--space-2) var(--space-3);
   border-top: var(--border-width) solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.approval .choice { display: grid; grid-template-columns: auto 1fr; align-items: start; column-gap: var(--space-3); padding: var(--space-1-5) 0; }
+.approval .choice { display: grid; grid-template-columns: auto [text] 1fr; align-items: start; column-gap: var(--space-3); padding: var(--space-1-5) 0; }
 .approval .choice label { line-height: var(--leading-sm); color: var(--foreground); }
 .approval .choice input:is([type="radio"], [type="checkbox"]) { margin-top: var(--space-0-5); }
 .approval .choice:last-child input:is([type="radio"], [type="checkbox"]) { margin-top: var(--space-2); }
@@ -701,6 +706,7 @@ details.tool + .images { margin-left: var(--marker-width); }
 .approval .question[hidden] { display: none; }
 .approval .question legend { padding: 0; margin-bottom: var(--space-1); color: var(--foreground); }
 .approval .question .header, .approval .choice .description { display: block; color: var(--muted-foreground); font-size: var(--text-md); }
+.approval .choice .preview { grid-column: text; margin-top: var(--space-2); color: var(--foreground); }
 .approval input[type="text"] { height: var(--control-height); }
 /* The buttons stay at the foot of the visible region while the card scrolls beneath them. The row's
    padding, pulled back by its negative margin, fills the strip the composer's box overlaps, so nothing
