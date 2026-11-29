@@ -3,7 +3,7 @@ import { createListing } from "./Changes";
 import { FileTree } from "./FileTree";
 import { type Panels, PanelToggle, Sash } from "./Panels";
 import type { FileRoot } from "./protocol";
-import type { SessionControl } from "./sessionControl";
+import type { Folders, Tabs } from "./sessionControl";
 import { type Chat, TabArea } from "./TabArea";
 import { focusedTab, openTab, reveal } from "./tabs";
 
@@ -13,7 +13,8 @@ import { focusedTab, openTab, reveal } from "./tabs";
 // colors, and deleted rows, is always that root's.
 export function Workspace(props: {
   root: FileRoot;
-  control: SessionControl;
+  tabs: Tabs;
+  folders: Folders;
   panels: Panels;
   wrap: boolean;
   onWrap(wrap: boolean): void;
@@ -23,23 +24,23 @@ export function Workspace(props: {
   const narrow = () => props.panels.narrow();
   // The tree marks the file the focused tab shows.
   const current = () => {
-    const tab = focusedTab(props.control.layout());
+    const tab = focusedTab(props.tabs.layout());
     return tab.kind === "file" ? tab.path : undefined;
   };
   // Opening something from the panel closes the narrow layout's drawer over
   // it.
   const openFile = (path: string) => {
-    props.control.edit((layout) => openTab(layout, { kind: "file", path }));
+    props.tabs.edit((layout) => openTab(layout, { kind: "file", path }));
     props.panels.dismiss();
   };
   const openChanges = (path?: string) => {
-    props.control.edit((layout) => reveal(layout, path));
+    props.tabs.edit((layout) => reveal(layout, path));
     props.panels.dismiss();
   };
   return (
     <>
       <TabArea
-        control={props.control}
+        tabs={props.tabs}
         root={props.root}
         listing={listing}
         panels={props.panels}
@@ -58,7 +59,7 @@ export function Workspace(props: {
           </header>
           <FileTree
             root={props.root}
-            control={props.control}
+            folders={props.folders}
             listing={listing}
             current={current()}
             draggable={!narrow()}

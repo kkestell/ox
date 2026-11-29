@@ -53,6 +53,19 @@ type FormDraft = { answers: QuestionAnswer[]; page: number };
 
 type Draft<T> = [Store<T>, StoreSetter<T>];
 
+// Folders is which folders a session's file tree has expanded.
+export type Folders = {
+  isExpanded(path: string): boolean;
+  setExpanded(path: string, open: boolean): void;
+};
+
+// Tabs is a session's tab layout: its tabs, their groups, and the groups'
+// sizes. edit replaces the layout with the result of an operation on it.
+export type Tabs = {
+  layout(): Layout;
+  edit(change: (current: Layout) => Layout): void;
+};
+
 // SessionControl is the page's side of one session: its composer text and
 // attached images, each pending approval's unsent answers, the folders its
 // file tree has expanded, its tabs, and the requests the page has in
@@ -95,9 +108,18 @@ export function createSessionControl(
   // its request failed, or oxd answered that the session already existed.
   const [unconfirmed, setUnconfirmed] = createSignal(false);
   // expanded holds the paths of the expanded folders in the file tree.
-  const [expanded, setExpandedStore] = createStore<Record<string, true>>({});
-  // layout is the session's tabs, their groups, and the groups' sizes.
+  const [expanded, setExpanded] = createStore<Record<string, true>>({});
+  const folders: Folders = {
+    isExpanded: (path) => expanded[path] === true,
+    setExpanded(path, open) {
+      setExpanded((paths) => {
+        if (open) paths[path] = true;
+        else delete paths[path];
+      });
+    },
+  };
   const [layout, setLayout] = createSignal<Layout>(initialLayout());
+  const tabs: Tabs = { layout, edit: (change) => setLayout((current) => change(current)) };
   // scroll is the transcript's scroll offset, which a rebuilt view restores.
   let scroll = 0;
   const live = snapshot;
@@ -300,20 +322,12 @@ export function createSessionControl(
     requested,
     // creating is whether the page's session/create is in flight.
     creating: () => request()?.kind === "create",
-    isExpanded: (path: string) => expanded[path] === true,
-    setExpanded(path: string, open: boolean) {
-      setExpandedStore((folders) => {
-        if (open) folders[path] = true;
-        else delete folders[path];
-      });
-    },
+    folders,
     scroll: () => scroll,
     setScroll: (offset: number) => {
       scroll = offset;
     },
-    layout,
-    // edit replaces the layout with the result of an operation on it.
-    edit: (change: (current: Layout) => Layout) => setLayout((current) => change(current)),
+    tabs,
     // create creates the session with the composer's prompt as its first, in
     // a worktree of its own when worktree is set, sends it, and calls
     // onCreated once oxd confirms the session as new.

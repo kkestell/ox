@@ -141,7 +141,7 @@ function Layout() {
   // How many groups the selection's layout puts side by side.
   const columnsOf = () => {
     const current = files();
-    return current ? columns(current.control.layout().root) : 1;
+    return current ? columns(current.control.tabs.layout().root) : 1;
   };
   // The panel and its toggle exist only where Workspace renders them.
   const hasPanel = () => files() !== undefined;
@@ -227,7 +227,7 @@ function Layout() {
                   class="outline"
                   onClick={() => {
                     select({ kind: "draft", workspaceId: failed.workspaceId });
-                    failed.control.edit((l) => activate(l, "chat"));
+                    failed.control.tabs.edit((l) => activate(l, "chat"));
                   }}
                 >
                   Reopen draft
@@ -244,7 +244,8 @@ function Layout() {
               {(current) => (
                 <Workspace
                   root={current().root}
-                  control={current().control}
+                  tabs={current().control.tabs}
+                  folders={current().control.folders}
                   panels={panels}
                   wrap={wrap()}
                   onWrap={setWrap}
