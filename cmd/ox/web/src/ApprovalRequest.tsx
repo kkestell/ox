@@ -1,4 +1,5 @@
 import { createUniqueId, For, flush, Show, snapshot, untrack } from "solid-js";
+import { Markdown } from "./Markdown";
 import type { ApprovalResponse } from "./protocol";
 import type { CardDraft, QuestionAnswer, SessionControl } from "./sessionControl";
 import type { Approval } from "./snapshot";
@@ -128,6 +129,7 @@ function answerOf(question: Question, a: QuestionAnswer) {
 // QuestionForm answers an AskUserQuestion call one question at a time. Next
 // waits for an answer to the shown question, and Submit, on the last, allows
 // with the original input plus the answers by question text; Decline denies.
+// An option shows its preview beneath its description.
 function QuestionForm(props: Props & { questions: Question[] }) {
   const id = createUniqueId();
   // An approval's input never changes, so its questions are fixed for the
@@ -199,6 +201,13 @@ function QuestionForm(props: Props & { questions: Question[] }) {
                     {option.label}
                     <Show when={option.description}>{(text) => <span class="description">{text()}</span>}</Show>
                   </label>
+                  <Show when={option.preview}>
+                    {(text) => (
+                      <section class="preview" aria-label="Preview">
+                        <Markdown text={text()} />
+                      </section>
+                    )}
+                  </Show>
                 </div>
               )}
             </For>

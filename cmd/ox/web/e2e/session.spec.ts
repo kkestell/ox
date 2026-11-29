@@ -1423,6 +1423,19 @@ test("a single question has no Previous or Next", async ({ ox: page }) => {
   await expect(form.getByRole("button", { name: "Submit" })).toBeEnabled();
 });
 
+test("a question shows each option's preview", async ({ ox: page }) => {
+  await newDraft(page);
+  const form = await ask(
+    page,
+    "AskUserQuestion",
+    '{"questions":[{"question":"Approve this wording?","header":"Wording","options":[{"label":"Approve as written","preview":"The page shows **every** session."},{"label":"Shorter","preview":"The page shows sessions."},{"label":"Revise"}],"multiSelect":false}]}',
+  );
+  await expect(form.getByRole("region", { name: "Preview" })).toHaveText([
+    "The page shows every session.",
+    "The page shows sessions.",
+  ]);
+});
+
 test("choosing an option or Other leaves one answer to a single-select question", async ({ ox: page }) => {
   const { form, color, sections, submit, next } = await askQuestions(page);
   const other = color.getByRole("radio", { name: "Other", exact: true });
@@ -1503,6 +1516,16 @@ test("a long question keeps its buttons in view", async ({ ox: page }) => {
   await form.getByRole("radio", { name: "Option 12" }).check();
   await expect(submit).toBeInViewport({ ratio: 1 });
   await expect(submit).toBeEnabled();
+});
+
+test("a long command keeps its approval's choices in view", async ({ ox: page }) => {
+  await newDraft(page);
+  const command = Array.from({ length: 30 }, (_, i) => `echo line ${i + 1}`).join("\n");
+  const approval = await ask(page, "Bash", JSON.stringify({ command }));
+  await expect(approval.getByText("echo line 1", { exact: false }).first()).toBeInViewport();
+  await expect(approval.getByRole("radio", { name: "Allow" })).toBeInViewport({ ratio: 1 });
+  await expect(approval.getByRole("textbox", { name: "Other response" })).toBeInViewport({ ratio: 1 });
+  await expect(approval.getByRole("button", { name: "Submit" })).toBeInViewport({ ratio: 1 });
 });
 
 test("a malformed question falls back to Allow and Deny", async ({ ox: page }) => {
