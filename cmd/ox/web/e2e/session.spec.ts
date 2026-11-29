@@ -432,7 +432,7 @@ test("reasoning shows collapsed in the transcript, before and after a reload", a
   const thinking = transcript(page).getByRole("group", { name: "Thinking" });
   const summary = thinking.getByText("Thinking", { exact: true });
   await expect(thinking).toBeVisible();
-  await expect(thinking.getByText("Count to three.")).toBeHidden();
+  await expect(thinking.getByText("Count to three.")).toHaveCount(0);
   const top = async () => (await summary.boundingBox())?.y;
   const before = await top();
   await summary.click();
@@ -444,6 +444,28 @@ test("reasoning shows collapsed in the transcript, before and after a reload", a
   await expect(replies(page).last()).toHaveText("You said: think Count to three.");
   await expect(thinking).toBeVisible();
   await expect(thinking.getByText("Count to three.")).toBeHidden();
+});
+
+test("opening and closing a Thinking row keeps its summary in place", async ({ ox: page }) => {
+  // A prompt and reasoning that overflow the transcript, so it follows its bottom.
+  const lines = Array.from({ length: 12 }, (_, i) => `Sheep${i}.`).join("\n\n");
+  await newDraft(page);
+  await prompt(page).fill(`think ${lines}`);
+  await prompt(page).press("Enter");
+  await expect(replies(page).last()).toContainText("You said: think");
+  const thinking = transcript(page).getByRole("group", { name: "Thinking" });
+  const summary = thinking.getByText("Thinking", { exact: true });
+  await expect(summary).toBeInViewport();
+  // Stands in for a browser without scroll anchoring, which would otherwise hide the row's own compensation.
+  await page.addStyleTag({ content: "* { overflow-anchor: none; }" });
+  const top = async () => (await summary.boundingBox())?.y;
+  const before = await top();
+  await summary.click();
+  await expect(thinking.getByText("Sheep11.")).toBeVisible();
+  await expect.poll(top).toBe(before);
+  await summary.click();
+  await expect(thinking.getByText("Sheep11.")).toHaveCount(0);
+  await expect.poll(top).toBe(before);
 });
 
 const usage = (page: Page) => main(page).getByRole("group", { name: "Subscription usage" });

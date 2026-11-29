@@ -1,4 +1,4 @@
-import { createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
+import { createSignal, For, flush, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { createImageDrop } from "./Attachments";
 import { Counts, type Listing } from "./Changes";
@@ -27,6 +27,32 @@ function keepRowInPlace(event: MouseEvent & { currentTarget: HTMLElement }) {
   const top = summary.getBoundingClientRect().top;
   details.open = !details.open;
   event.currentTarget.scrollTop += summary.getBoundingClientRect().top - top;
+}
+
+// Reasoning is a collapsed Thinking row. It renders its text only while open.
+function Reasoning(props: { text: string }) {
+  const [open, setOpen] = createSignal(false);
+  // Opening mounts the text from the summary's own click, which runs before
+  // the transcript's keepRowInPlace. The text inside a closed row takes no
+  // space, so keepRowInPlace measures, opens, and compensates by its full
+  // height. Closing unmounts on toggle, after the row has closed.
+  const mount = () => {
+    if (open()) return;
+    setOpen(true);
+    flush();
+  };
+  return (
+    <details class="reasoning" aria-label="Thinking" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the row's toggle, and its click is also its keyboard activation. */}
+      <summary onClick={mount}>
+        <span class="name">Thinking</span>
+        <span class="icon chevron-right" aria-hidden="true" />
+      </summary>
+      <Show when={open()}>
+        <Markdown text={props.text} />
+      </Show>
+    </details>
+  );
 }
 
 // SessionView shows a session's transcript and composer. Below the composer's
@@ -225,15 +251,7 @@ function Transcript(props: { sessionId: string; snapshot: SessionSnapshot; outgo
               )}
             </Match>
             <Match when={entry.kind === "reasoning" && entry}>
-              {(reasoning) => (
-                <details class="reasoning" aria-label="Thinking">
-                  <summary>
-                    <span class="name">Thinking</span>
-                    <span class="icon chevron-right" aria-hidden="true" />
-                  </summary>
-                  <Markdown text={reasoning().text} />
-                </details>
-              )}
+              {(reasoning) => <Reasoning text={reasoning().text} />}
             </Match>
             <Match when={entry.kind === "tool" && entry}>
               {(tool) => <ToolCall sessionId={props.sessionId} tool={tool()} />}
