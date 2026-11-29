@@ -137,7 +137,7 @@ func TestStaleOutput(t *testing.T) {
 		e, out := running(t)
 		current := e.turn
 		e.turn.step = &executing{pending{call: toolCall{ID: "call_2"}}}
-		err := e.handle(ran{turn: &turn{}, group: 7, outcome: outcome{"Terminated by signal: 9", true}})
+		err := e.handle(ran{turn: &turn{}, group: 7, outcome: outcome{text: "Terminated by signal: 9", isError: true}})
 		want := `{"type":"command_ended","group":7}` + "\n"
 		if err != nil || out.String() != want || len(e.conv.entries) != 0 || e.turn != current {
 			t.Errorf("a stale command outcome returned %v, wrote %q, not %q, saved %+v, and left turn %p, not %p", err, out, want, e.conv.entries, e.turn, current)

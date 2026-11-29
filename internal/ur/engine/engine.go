@@ -278,9 +278,9 @@ func (e *engine) save(m message) error {
 	return nil
 }
 
-// tools is every request's tools: shell, then Ox's.
+// tools is every request's tools: shell, view_image, then Ox's.
 func (e *engine) tools() []json.RawMessage {
-	tools := []json.RawMessage{shellTool}
+	tools := []json.RawMessage{shellTool, viewImageTool}
 	if e.ox != nil {
 		tools = append(tools, e.ox.definitions...)
 	}

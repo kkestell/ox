@@ -187,7 +187,7 @@ func (f *forwarder) read(deliver func(event)) {
 // error's message.
 func (r response) outcome() outcome {
 	if r.Error != nil {
-		return outcome{r.Error.Message, true}
+		return outcome{text: r.Error.Message, isError: true}
 	}
 	var result struct {
 		Content []struct {
@@ -196,13 +196,13 @@ func (r response) outcome() outcome {
 		IsError bool `json:"isError"`
 	}
 	if err := json.Unmarshal(r.Result, &result); err != nil {
-		return outcome{"tools/call: " + err.Error(), true}
+		return outcome{text: "tools/call: " + err.Error(), isError: true}
 	}
 	var text strings.Builder
 	for _, part := range result.Content {
 		text.WriteString(part.Text)
 	}
-	return outcome{text.String(), result.IsError}
+	return outcome{text: text.String(), isError: result.IsError}
 }
 
 // close closes the forwarder's stdin, which ends it, and waits for it to

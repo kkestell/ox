@@ -195,7 +195,7 @@ func (a *Agent) handle(e wire.Event) error {
 		if e.Update == nil {
 			return errors.New("update event without an update")
 		}
-		return a.update(*e.Update)
+		return a.update(*e.Update, e.Images)
 	case wire.EventResumable:
 		a.onResumable(e.Token)
 		if e.Token == "" {
@@ -225,8 +225,20 @@ func (a *Agent) first(e wire.Event) error {
 }
 
 // update publishes one of ur's transcript updates, keeping the approvals it
-// asks for. A cancellation of an approval already answered is not published.
-func (a *Agent) update(u agent.Update) error {
+// asks for, with a tool_result's images, which ur sends beside it. A
+// cancellation of an approval already answered is not published.
+func (a *Agent) update(u agent.Update, images []wire.Image) error {
+	if len(images) > 0 && u.Type != agent.UpdateToolResult {
+		return fmt.Errorf("images on a %q update", u.Type)
+	}
+	u.Images = nil
+	for _, image := range images {
+		i, ok := agent.NewImage(image.Data)
+		if !ok {
+			return errors.New("a tool_result image that is not a PNG, JPEG, GIF, or WebP image")
+		}
+		u.Images = append(u.Images, i)
+	}
 	switch u.Type {
 	case agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult:
 	case agent.UpdateApproval:

@@ -74,17 +74,31 @@ func (c *conversation) append(m message) error {
 // or oxd exiting during it.
 const stopped = "The user stopped this command before it finished."
 
+// imagesReturned is the text of the user message that carries tool results'
+// images.
+const imagesReturned = "These are the images view_image returned above, in the order of its calls."
+
 // messages is the conversation as a request sends it. Each run of assistant
 // entries, the deltas, reasoning, and tool calls of one response, joins into
 // one message, and each call left without a tool entry before the next user
-// entry is answered with stopped. Reasoning models need the current turn's
+// entry is answered with stopped. Not every provider shows a model the images
+// in a tool message, so each tool message is sent as text, and the images of a
+// run of tool messages follow it in one user message, in call order, before
+// the next message or at the end. Reasoning models need the current turn's
 // reasoning back in its tool loop, so the reasoning of the entries from
 // turnStart on stays, and earlier turns' reasoning is left out. The messages'
 // reasoning details and tool calls are fresh slices, so the merge never writes
 // into entries.
 func (c *conversation) messages(turnStart int) []message {
 	var merged []message
-	var open []string // IDs of the latest response's calls without a tool entry
+	var open []string   // IDs of the latest response's calls without a tool entry
+	var images []string // images of the tool messages since the last other message
+	flush := func() {
+		if len(images) > 0 {
+			merged = append(merged, message{Role: "user", Content: content{Text: imagesReturned, Images: images}})
+			images = nil
+		}
+	}
 	for i, m := range c.entries {
 		var reasoning []reasoningDetail
 		if i >= turnStart {
@@ -100,6 +114,8 @@ func (c *conversation) messages(turnStart int) []message {
 			merged[last].ToolCalls = append(merged[last].ToolCalls, m.ToolCalls...)
 		case m.Role == "tool":
 			open = slices.DeleteFunc(open, func(id string) bool { return id == m.ToolCallID })
+			images = append(images, m.Content.Images...)
+			m.Content.Images = nil
 			merged = append(merged, m)
 		default:
 			if m.Role == "user" {
@@ -108,12 +124,14 @@ func (c *conversation) messages(turnStart int) []message {
 				}
 				open = nil
 			}
+			flush()
 			merged = append(merged, m)
 		}
 		for _, call := range m.ToolCalls {
 			open = append(open, call.ID)
 		}
 	}
+	flush()
 	return merged
 }
 
