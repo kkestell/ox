@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toolLabel, toolSubject, toolSummary } from "./src/toolInput.ts";
 
+test("Ur's tools show the names of Claude Code's tools that do the same", () => {
+  assert.equal(toolLabel("shell"), "Bash");
+  assert.equal(toolLabel("view_image"), "View");
+});
+
 test("Ox's tools show their names in PascalCase and other tools show as they arrive", () => {
   for (const [name, label] of [
     ["list_models", "ListModels"],
@@ -10,7 +15,6 @@ test("Ox's tools show their names in PascalCase and other tools show as they arr
     ["read_session", "ReadSession"],
     ["create_session", "CreateSession"],
     ["create_top_level_session", "CreateTopLevelSession"],
-    ["shell", "shell"],
     ["mcp__ox__list_models", "ListModels"],
     ["mcp__ox__list_sessions", "ListSessions"],
     ["mcp__ox__send_message", "SendMessage"],
