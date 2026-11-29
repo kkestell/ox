@@ -550,10 +550,10 @@ button.tab-picker:hover { background: var(--accent); }
 .tab-menu button.x { color: var(--muted-foreground); }
 
 /* SessionView.tsx */
-/* Zero scroll offset follows the bottom through content and viewport changes.
-   After scrolling up, native scroll anchoring keeps the visible content in view. */
+/* The transcript flows top-down, so content added below the viewport cannot move
+   what is above it. SessionView pins the bottom while the transcript follows. */
 .log-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+.log { flex: 1; min-height: 0; overflow-y: auto; }
 .log-frame > button.jump {
   position: absolute; bottom: var(--space-4); left: 50%; translate: -50% 0; width: var(--control-height); height: var(--control-height);
   border: var(--border-width) solid var(--border); border-radius: var(--radius-full); background: var(--card); box-shadow: var(--shadow-sm);

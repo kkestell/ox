@@ -120,8 +120,9 @@ export function createSessionControl(
   };
   const [layout, setLayout] = createSignal<Layout>(initialLayout());
   const tabs: Tabs = { layout, edit: (change) => setLayout((current) => change(current)) };
-  // scroll is the transcript's scroll offset, which a rebuilt view restores.
-  let scroll = 0;
+  // scroll is where the transcript is scrolled, which a rebuilt view restores:
+  // its bottom, or an offset from its top.
+  let scroll: number | "bottom" = "bottom";
   const live = snapshot;
   // begin puts a request in the slot, and settle clears the slot when the
   // request is still the one in it.
@@ -324,7 +325,7 @@ export function createSessionControl(
     creating: () => request()?.kind === "create",
     folders,
     scroll: () => scroll,
-    setScroll: (offset: number) => {
+    setScroll: (offset: number | "bottom") => {
       scroll = offset;
     },
     tabs,

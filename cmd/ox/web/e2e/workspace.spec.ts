@@ -1156,7 +1156,9 @@ test.describe("on a wide screen", () => {
     await page.mouse.wheel(0, -5000);
     await expect(replies(page).last()).not.toBeInViewport();
     const offset = await transcript(page).evaluate((log) => log.scrollTop);
-    expect(offset).toBeLessThan(-100);
+    expect(await transcript(page).evaluate((log, o) => o < log.scrollHeight - log.clientHeight - 100, offset)).toBe(
+      true,
+    );
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
     await page.getByRole("tab").first().click();
@@ -1164,6 +1166,20 @@ test.describe("on a wide screen", () => {
     await closeButton(page, "a.txt").click();
     await expect(groups(page)).toHaveCount(1);
     await expect(transcript(page)).toHaveJSProperty("scrollTop", offset);
+  });
+
+  test("a transcript at its bottom is still at its bottom after its group splits and the split closes", async ({
+    ox: page,
+  }) => {
+    await newSession(page, Array.from({ length: 90 }, (_, i) => `line${i}`).join("\n"));
+    await showFiles(page);
+    await openFile(page, "src/a.txt");
+    await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
+    await expect(groups(page)).toHaveCount(2);
+    await page.getByRole("tab").first().click();
+    await closeButton(page, "a.txt").click();
+    await expect(groups(page)).toHaveCount(1);
+    await expect(replies(page).last()).toBeInViewport();
   });
 
   test("dragging a tab to the middle of another group moves it there, and the emptied group disappears", async ({

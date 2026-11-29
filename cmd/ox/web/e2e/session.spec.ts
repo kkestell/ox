@@ -456,16 +456,17 @@ test("opening and closing a Thinking row keeps its summary in place", async ({ o
   const thinking = transcript(page).getByRole("group", { name: "Thinking" });
   const summary = thinking.getByText("Thinking", { exact: true });
   await expect(summary).toBeInViewport();
-  // Stands in for a browser without scroll anchoring, which would otherwise hide the row's own compensation.
   await page.addStyleTag({ content: "* { overflow-anchor: none; }" });
   const top = async () => (await summary.boundingBox())?.y;
   const before = await top();
   await summary.click();
   await expect(thinking.getByText("Sheep11.")).toBeVisible();
   await expect.poll(top).toBe(before);
+  await expect(jumpToBottom(page)).toBeVisible();
   await summary.click();
   await expect(thinking.getByText("Sheep11.")).toHaveCount(0);
   await expect.poll(top).toBe(before);
+  await expect(jumpToBottom(page)).toHaveCount(0);
 });
 
 const usage = (page: Page) => main(page).getByRole("group", { name: "Subscription usage" });
@@ -733,19 +734,39 @@ async function scrollUp(page: Page) {
   await expect(replies(page).last()).not.toBeInViewport();
 }
 
+// noAnchoring stands in for a browser without scroll anchoring, which would
+// otherwise hide drift of the content above new output.
+const noAnchoring = (page: Page) => page.addStyleTag({ content: "* { overflow-anchor: none; }" });
+
 const jumpToBottom = (page: Page) => main(page).getByRole("button", { name: "Jump to bottom" });
 
 test("output does not follow while scrolled up", async ({ ox: page }) => {
   await overflowing(page);
+  await noAnchoring(page);
   await prompt(page).fill("wait 3000");
   await prompt(page).press("Enter");
   await scrollUp(page);
+  const top = async () => (await prompts(page).first().boundingBox())?.y;
+  const before = await top();
   await expect(replies(page).last()).toHaveText("You said: wait 3000");
   await expect(replies(page).last()).not.toBeInViewport();
+  expect(await top()).toBe(before);
+});
+
+test("resizing the composer while scrolled up does not move the transcript", async ({ ox: page }) => {
+  await overflowing(page);
+  await noAnchoring(page);
+  await scrollUp(page);
+  const top = async () => (await prompts(page).first().boundingBox())?.y;
+  const before = await top();
+  await prompt(page).fill("draft line\n".repeat(8));
+  await expect(prompt(page)).toHaveValue(/draft line/);
+  await expect.poll(top).toBe(before);
 });
 
 test("scrolling back to the bottom resumes following", async ({ ox: page }) => {
   await overflowing(page);
+  await noAnchoring(page);
   await prompt(page).fill("wait 3000");
   await prompt(page).press("Enter");
   await scrollUp(page);
@@ -765,6 +786,7 @@ test("Jump to bottom shows only while scrolled up", async ({ ox: page }) => {
 
 test("Jump to bottom returns to the bottom and output follows again", async ({ ox: page }) => {
   await overflowing(page);
+  await noAnchoring(page);
   await prompt(page).fill("wait 3000");
   await prompt(page).press("Enter");
   await scrollUp(page);
