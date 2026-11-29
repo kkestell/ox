@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Ask runs Claude once without tools, MCP servers, an API key, or an effort
+// ask runs Claude once without tools, MCP servers, an API key, or an effort
 // override, with the text on stdin, and returns the result's text or the
 // reason it failed.
 func TestAsk(t *testing.T) {
@@ -24,9 +24,9 @@ func TestAsk(t *testing.T) {
 		`printf '%s' "${ANTHROPIC_API_KEY-unset}" > `+key+"\n"+
 		`printf '%s' "${CLAUDE_CODE_EFFORT_LEVEL-unset}" > `+effort+"\n"+
 		`echo '{"type":"result","subtype":"success","is_error":false,"result":"A title"}'`+"\n")
-	reply, err := Ask(t.Context(), "claude-haiku-5-5", "low", "Write a title.", "the prompt")
+	reply, err := ask(t.Context(), "claude", "claude-haiku-5-5", "low", "Write a title.", "the prompt")
 	if err != nil || reply != "A title" {
-		t.Fatalf("Ask = %q, %v", reply, err)
+		t.Fatalf("ask = %q, %v", reply, err)
 	}
 	read := func(path string) string {
 		data, err := os.ReadFile(path)
@@ -64,8 +64,8 @@ func TestAsk(t *testing.T) {
 		{"stderr reason", `echo 'claude: bad flag' >&2; exit 2`, "claude: bad flag"},
 	} {
 		script(t, "#!/bin/sh\ncat > /dev/null\n"+c.script+"\n")
-		if reply, err := Ask(t.Context(), "m", "", "i", "t"); err == nil || err.Error() != c.want {
-			t.Errorf("%s: Ask = %q, %v; want error %q", c.name, reply, err, c.want)
+		if reply, err := ask(t.Context(), "claude", "m", "", "i", "t"); err == nil || err.Error() != c.want {
+			t.Errorf("%s: ask = %q, %v; want error %q", c.name, reply, err, c.want)
 		}
 	}
 
@@ -73,10 +73,10 @@ func TestAsk(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := Ask(ctx, "m", "", "i", "t"); err == nil {
-		t.Error("a cancelled Ask succeeded")
+	if _, err := ask(ctx, "claude", "m", "", "i", "t"); err == nil {
+		t.Error("a cancelled ask succeeded")
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("a cancelled Ask returned after %v", elapsed)
+		t.Errorf("a cancelled ask returned after %v", elapsed)
 	}
 }

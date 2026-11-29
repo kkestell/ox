@@ -21,6 +21,9 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	if builtIn.ArchiveAfter() != time.Hour {
 		t.Errorf("built-in ArchiveAfter() = %v, want an hour", builtIn.ArchiveAfter())
 	}
+	if builtIn.ParkAfter() != 5*time.Minute {
+		t.Errorf("built-in ParkAfter() = %v, want 5 minutes", builtIn.ParkAfter())
+	}
 	const harnesses = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]},{"id":"plain","name":"Plain","efforts":[]}]}}`
 	const titling = `"titling":{"harness":"h","model":"m","effort":"low"}`
 	for defaults, valid := range map[string]bool{
@@ -36,9 +39,9 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		`{"harness":"h","model":"m","effort":"low"}`:                                 false,
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{` + harnesses + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60}`
+		data := `{` + harnesses + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}`
 		if defaults != "" {
-			data = `{` + harnesses + `,"defaults":` + defaults + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60}`
+			data = `{` + harnesses + `,"defaults":` + defaults + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}`
 		}
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -65,7 +68,7 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		{`,"auto_archive_minutes":0`, ""},
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2`+c.field+`}`), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_park_minutes":5,"web_address":"localhost:8080"`+c.field+`}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := Load(path)
@@ -79,8 +82,36 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		}
 	}
 
+	for _, c := range []struct{ field, err string }{
+		{``, "auto_park_minutes is required"},
+		{`,"auto_park_minutes":-1`, "auto_park_minutes must be 0 or more"},
+		{`,"auto_park_minutes":0`, ""},
+	} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_archive_minutes":60,"web_address":"localhost:8080"`+c.field+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		switch {
+		case c.err == "" && err != nil:
+			t.Errorf("auto_park_minutes %q: %v", c.field, err)
+		case c.err == "" && cfg.ParkAfter() != 0:
+			t.Errorf("auto_park_minutes %q: ParkAfter() = %v", c.field, cfg.ParkAfter())
+		case c.err != "" && (err == nil || !strings.HasSuffix(err.Error(), c.err)):
+			t.Errorf("auto_park_minutes %q: got %v, want %q", c.field, err, c.err)
+		}
+	}
+
 	path := filepath.Join(t.TempDir(), "config.json")
-	data := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60}}`
+	if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.HasSuffix(err.Error(), "web_address is required") {
+		t.Errorf("without web_address: got %v", err)
+	}
+
+	path = filepath.Join(t.TempDir(), "config.json")
+	data := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}}`
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +126,7 @@ func TestPermissionModesAreNotConfigured(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	data := `{"harnesses":{"h":{"models":[{"id":"m","name":"M"}],"permission_modes":[{"id":"auto","name":"Auto"}]}},` +
 		`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-		`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60}`
+		`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}`
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +146,7 @@ func TestTitling(t *testing.T) {
 		t.Errorf("built-in titling = %+v", cfg.Titling)
 	}
 	const catalog = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}]}},` +
-		`"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"max_child_depth":2,"auto_archive_minutes":60`
+		`"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"`
 	for _, c := range []struct{ titling, err string }{
 		{`,"titling":{"harness":"h","model":"m","effort":"low"}`, ""},
 		{``, "titling is required: name the harness, model, and effort that title sessions"},
@@ -135,36 +166,84 @@ func TestTitling(t *testing.T) {
 	}
 }
 
-// A tailscale_ip must be an IPv4 address within Tailscale's range. Without
-// one, Ox serves only its local address.
-func TestTailscaleIP(t *testing.T) {
-	const catalog = `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]}},` +
-		`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-		`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60`
+// A tailscale_ip must be an IPv4 address within Tailscale's range, set
+// together with a tailscale_port. Without them, Ox serves only its web
+// address.
+func TestTailnet(t *testing.T) {
 	for _, c := range []struct {
 		setting string
 		ok      bool
-		want    netip.Addr
+		want    netip.AddrPort
 	}{
-		{``, true, netip.Addr{}},
-		{`,"tailscale_ip":""`, true, netip.Addr{}},
-		{`,"tailscale_ip":"100.64.0.1"`, true, netip.MustParseAddr("100.64.0.1")},
-		{`,"tailscale_ip":"100.127.255.255"`, true, netip.MustParseAddr("100.127.255.255")},
-		{`,"tailscale_ip":"not-an-ip"`, false, netip.Addr{}},
-		{`,"tailscale_ip":"100.63.255.255"`, false, netip.Addr{}},
-		{`,"tailscale_ip":"100.128.0.0"`, false, netip.Addr{}},
-		{`,"tailscale_ip":"::ffff:100.64.0.1"`, false, netip.Addr{}},
-		{`,"tailscale_ip":"fd7a:115c:a1e0::1"`, false, netip.Addr{}},
+		{``, true, netip.AddrPort{}},
+		{`,"tailscale_ip":""`, true, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.64.0.1","tailscale_port":17840`, true, netip.MustParseAddrPort("100.64.0.1:17840")},
+		{`,"tailscale_ip":"100.127.255.255","tailscale_port":1`, true, netip.MustParseAddrPort("100.127.255.255:1")},
+		{`,"tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.64.0.1"`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.64.0.1","tailscale_port":65536`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"not-an-ip","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.63.255.255","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.128.0.0","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"::ffff:100.64.0.1","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"fd7a:115c:a1e0::1","tailscale_port":17840`, false, netip.AddrPort{}},
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+catalog+c.setting+`}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := Load(path)
-		if (err == nil) != c.ok || err == nil && cfg.TailscaleIP != c.want {
-			t.Errorf("%s: want %v, %v; got %v, %v", c.setting, c.ok, c.want, cfg, err)
+		cfg, err := load(t, catalog+`,"web_address":"localhost:8080"`+c.setting)
+		if (err == nil) != c.ok || err == nil && cfg.Tailnet() != c.want {
+			t.Errorf("%s: want %v, %v; got %v", c.setting, c.ok, c.want, err)
 		}
 	}
+}
+
+// The web address names a host, so ox never serves every interface.
+func TestWebAddress(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		":8080":           false,
+		"0.0.0.0:8080":    false,
+		"[::]:8080":       false,
+		"localhost":       false,
+		"localhost:8080":  true,
+		"127.0.0.1:8080":  true,
+		"100.64.1.2:8080": true,
+	} {
+		if _, err := load(t, catalog+`,"web_address":"`+addr+`"`); (err == nil) != ok {
+			t.Errorf("web_address %q: want accepted %v, got %v", addr, ok, err)
+		}
+	}
+}
+
+// A harness's command is a name looked up on PATH or an absolute path, never
+// a path relative to the directory the harness happens to run in.
+func TestHarnessCommand(t *testing.T) {
+	for command, ok := range map[string]bool{
+		"claude":      true,
+		"/opt/claude": true,
+		"bin/claude":  false,
+	} {
+		harness := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}],"command":"` + command + `"}}`
+		_, err := load(t, harness+strings.TrimPrefix(catalog, harnessH)+`,"web_address":"localhost:8080"`)
+		if (err == nil) != ok {
+			t.Errorf("command %q: want accepted %v, got %v", command, ok, err)
+		}
+	}
+}
+
+// harnessH is catalog's harness.
+const harnessH = `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]}}`
+
+// catalog is a configuration's fields other than web_address and Tailscale's.
+const catalog = harnessH + `,` +
+	`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
+	`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5`
+
+// load loads a configuration file holding fields.
+func load(t *testing.T, fields string) (*Config, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{`+fields+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
 }
 
 // harness/list serves the catalog as loaded, and the web client reads every
@@ -174,7 +253,7 @@ func TestCatalogListsArePresent(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.json")
 		data := `{"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},` +
 			`"other":` + other + `},"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-			`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60}`
+			`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}`
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +296,7 @@ func TestChoiceIDsAndNames(t *testing.T) {
 		{`{"models":[{"id":"m","name":"M","efforts":[{"id":"low"}]}]}`, `every effort level needs a name, and "low" has none`},
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{"harnesses":{"h":` + c.harness + `},"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":"low"},"max_child_depth":2,"auto_archive_minutes":60}`
+		data := `{"harnesses":{"h":` + c.harness + `},"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":"low"},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}`
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}

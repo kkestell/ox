@@ -17,16 +17,17 @@ function freePort() {
   });
 }
 
-// A linked worktree's .git is a file. Its stack keeps its configuration,
-// state, and socket under the checkout's .state and serves on a free port, so
-// it runs beside the main checkout's stack and the user's Ox. The paths go by
-// flag rather than XDG variables, so the Claude sessions oxd starts, and their
+// The main checkout's stack serves on the configuration's web_address. A
+// linked worktree's .git is a file. Its stack keeps its configuration, state,
+// and socket under the checkout's .state and serves on a free port, so it runs
+// beside the main checkout's stack and the user's Ox. The paths go by flag
+// rather than XDG variables, so the Claude sessions oxd starts, and their
 // tools, keep the user's environment. Its session worktrees go outside every
-// checkout, since oxd refuses a worktree directory inside the repository.
+// checkout, since oxd refuses a worktree directory inside the repository. ox
+// prints the address it serves on.
 const checkout = join(import.meta.dirname, "../../..");
 const oxdArgs = [];
 const oxArgs = [];
-let port = "8080";
 if (lstatSync(join(checkout, ".git")).isFile()) {
   const state = join(checkout, ".state");
   const config = `-config=${join(state, "config.json")}`;
@@ -38,10 +39,8 @@ if (lstatSync(join(checkout, ".git")).isFile()) {
     `-ur=${join(state, "ur")}`,
     `-worktrees=${join(tmpdir(), "ox-dev-worktrees")}`,
   );
-  oxArgs.push(config, socket);
-  port = await freePort();
+  oxArgs.push(config, socket, "-web-address", `localhost:${await freePort()}`);
 }
-oxArgs.push("-addr", `localhost:${port}`);
 
 // The daemon and relay serve one dev session. If one exits on its own, the
 // other must stop too, especially when another daemon owns the socket.
@@ -55,6 +54,5 @@ const stack = runStack({
   signals: process,
 });
 
-console.log(`Ox is at http://localhost:${port}/`);
 console.log("Press Enter, or run make restart, to rebuild and restart what changed.");
 process.exitCode = await stack;

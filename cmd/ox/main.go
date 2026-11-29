@@ -27,12 +27,8 @@ import (
 //go:embed web/dist
 var dist embed.FS
 
-// tailnetPort is where ox serves the web UI on the configured tailscale_ip,
-// whatever -addr's port.
-const tailnetPort = 17840
-
 func main() {
-	addr := flag.String("addr", "localhost:8080", "address to serve the web UI on")
+	webAddress := flag.String("web-address", "", "override the configuration's web_address")
 	socketPath := flag.String("socket", "", "override the oxd socket in the user runtime directory")
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
 	flag.Parse()
@@ -57,7 +53,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	addrs := webAddrs(*addr, cfg.TailscaleIP)
+	if *webAddress == "" {
+		*webAddress = cfg.WebAddress
+	}
+	addrs := webAddrs(*webAddress, cfg.Tailnet())
 	r, err := newRelay(*socketPath, addrs)
 	if err != nil {
 		log.Fatal(err)
@@ -68,7 +67,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	for _, a := range addrs[1:] {
+	for _, a := range addrs {
 		fmt.Printf("http://%s\n", a)
 	}
 	handler := r.handler(web)
@@ -78,27 +77,13 @@ func main() {
 	log.Fatal(http.Serve(listeners[0], handler))
 }
 
-// webAddrs returns the addresses ox serves the web UI on: addr, then the
-// tailnet address when tailscaleIP is set.
-func webAddrs(addr string, tailscaleIP netip.Addr) []string {
-	if !tailscaleIP.IsValid() {
+// webAddrs returns the addresses ox serves the web UI on: addr, then tailnet
+// when it is valid.
+func webAddrs(addr string, tailnet netip.AddrPort) []string {
+	if !tailnet.IsValid() {
 		return []string{addr}
 	}
-	return []string{addr, netip.AddrPortFrom(tailscaleIP, tailnetPort).String()}
-}
-
-// serveHost returns the host addr names. An address that names every
-// interface would let any machine on the network reach oxd: checkHost only
-// stops browsers, and other clients choose their own Host header.
-func serveHost(addr string) (string, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return "", err
-	}
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		return "", fmt.Errorf("-addr %q must name a host, not every interface", addr)
-	}
-	return host, nil
+	return []string{addr, tailnet.String()}
 }
 
 type relay struct {
@@ -114,7 +99,7 @@ type relay struct {
 func newRelay(socket string, addrs []string) (*relay, error) {
 	r := &relay{socket: socket, conns: make(map[string]net.Conn)}
 	for _, a := range addrs {
-		host, err := serveHost(a)
+		host, err := config.WebHost(a)
 		if err != nil {
 			return nil, err
 		}

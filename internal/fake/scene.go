@@ -136,8 +136,9 @@ func checkTurn(t sceneTurn) error {
 }
 
 // Scripted is a harness whose agents play scene's sessions, and whose Ask
-// titles them.
-func Scripted(scene *Scene) agent.Harness {
+// titles them. It stands in for replaced, and takes the configuration
+// replaced takes.
+func Scripted(scene *Scene, replaced agent.Harness) agent.Harness {
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
 			a := start(options)
@@ -145,8 +146,9 @@ func Scripted(scene *Scene) agent.Harness {
 			return a, nil
 		},
 		Ask:                    scene.ask,
-		TakesProviders:         true,
-		TakesThinkingSummaries: true,
+		TakesProviders:         replaced.TakesProviders,
+		TakesThinkingSummaries: replaced.TakesThinkingSummaries,
+		TakesCommand:           replaced.TakesCommand,
 	}
 }
 

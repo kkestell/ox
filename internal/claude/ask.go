@@ -13,10 +13,10 @@ import (
 	"github.com/kkestell/ox/internal/children"
 )
 
-// Ask runs Claude once with instructions as its whole system prompt and text
-// as the prompt, and returns its reply. Claude runs without tools, MCP
-// servers, project instructions, hooks, or a saved session.
-func Ask(ctx context.Context, model, effort, instructions, text string) (string, error) {
+// ask runs command, Claude, once with instructions as its whole system prompt
+// and text as the prompt, and returns its reply. Claude runs without tools,
+// MCP servers, project instructions, hooks, or a saved session.
+func ask(ctx context.Context, command, model, effort, instructions, text string) (string, error) {
 	args := []string{
 		"-p", "--output-format=json", "--safe-mode", "--no-session-persistence",
 		"--tools=", "--disallowedTools=mcp__*", "--strict-mcp-config", "--disable-slash-commands",
@@ -25,7 +25,7 @@ func Ask(ctx context.Context, model, effort, instructions, text string) (string,
 	if effort != "" {
 		args = append(args, "--effort="+effort)
 	}
-	cmd := exec.CommandContext(ctx, "claude", args...)
+	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Dir = os.TempDir()
 	cmd.Env = launchEnv(cmd)
 	cmd.Stdin = strings.NewReader(text)

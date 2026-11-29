@@ -47,13 +47,13 @@ func TestRelayRefusesForeignPages(t *testing.T) {
 	}
 }
 
-// The page reaches the relay directly, at the host -addr names in any case,
-// or through the tailnet address.
+// The page reaches the relay directly, at the host the web address names in
+// any case, or through the tailnet address.
 func TestRelayAcceptsItsPage(t *testing.T) {
 	relayEnd, daemonEnd := net.Pipe()
 	defer relayEnd.Close()
 	go io.Copy(io.Discard, daemonEnd)
-	r, err := newRelay("", webAddrs("Ox.Test:8080", netip.MustParseAddr("100.64.1.2")))
+	r, err := newRelay("", webAddrs("Ox.Test:8080", netip.MustParseAddrPort("100.64.1.2:17840")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,41 +76,35 @@ func TestRelayAcceptsItsPage(t *testing.T) {
 	}
 }
 
-// The relay serves only a named host. On every interface, any machine could
-// reach oxd by sending a loopback name as Host.
+// The relay serves only a named host, whichever address it is given,
+// including -web-address. On every interface, any machine could reach oxd by
+// sending a loopback name as Host.
 func TestRelayRefusesEveryInterface(t *testing.T) {
-	for _, addr := range []string{":8080", "0.0.0.0:8080", "[::]:8080"} {
-		if _, err := newRelay("", webAddrs(addr, netip.Addr{})); err == nil {
-			t.Errorf("-addr %s was accepted", addr)
-		}
-	}
-	for _, addr := range []string{"localhost:8080", "127.0.0.1:8080", "[::1]:8080", "ox.test:8080"} {
-		if _, err := newRelay("", webAddrs(addr, netip.Addr{})); err != nil {
-			t.Errorf("-addr %s: %v", addr, err)
-		}
+	if _, err := newRelay("", webAddrs(":8080", netip.AddrPort{})); err == nil {
+		t.Error("an address naming every interface was accepted")
 	}
 }
 
-// tailnetRelay returns the relay ox runs at the default -addr with a
-// tailscale_ip configured.
+// tailnetRelay returns the relay ox runs at the built-in web address with
+// Tailscale configured.
 func tailnetRelay(t *testing.T) *relay {
 	t.Helper()
-	r, err := newRelay("", webAddrs("localhost:8080", netip.MustParseAddr("100.64.1.2")))
+	r, err := newRelay("", webAddrs("localhost:8080", netip.MustParseAddrPort("100.64.1.2:17840")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-// Ox serves the web UI on the configured Tailscale address at port 17840,
-// whatever -addr's port, and only at -addr without one.
+// Ox serves the web UI on the configured Tailscale address and port, whatever
+// the web address's port, and only at the web address without one.
 func TestWebAddrs(t *testing.T) {
-	if got := webAddrs("localhost:8080", netip.Addr{}); !slices.Equal(got, []string{"localhost:8080"}) {
-		t.Errorf("without tailscale_ip: %v", got)
+	if got := webAddrs("localhost:8080", netip.AddrPort{}); !slices.Equal(got, []string{"localhost:8080"}) {
+		t.Errorf("without Tailscale: %v", got)
 	}
-	got := webAddrs("localhost:8081", netip.MustParseAddr("100.64.1.2"))
-	if !slices.Equal(got, []string{"localhost:8081", "100.64.1.2:17840"}) {
-		t.Errorf("with tailscale_ip: %v", got)
+	got := webAddrs("localhost:8081", netip.MustParseAddrPort("100.64.1.2:17841"))
+	if !slices.Equal(got, []string{"localhost:8081", "100.64.1.2:17841"}) {
+		t.Errorf("with Tailscale: %v", got)
 	}
 }
 

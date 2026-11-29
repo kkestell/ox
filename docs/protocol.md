@@ -72,11 +72,11 @@ conversation without the earlier context; the history keeps the earlier
 transcript. The session parks when the harness exits, including at daemon
 shutdown.
 
-The daemon parks a session after five minutes of harness inactivity
-(`-park-after` changes the period). For Claude, that means idle with no prompt,
-configuration, approval, background task, or pending schedule. A scheduling tool
-call, or a resumed conversation whose history has a `CronCreate` call, keeps the
-harness active until its next
+The daemon parks a session after [`auto_park_minutes`](configuration.md) of
+harness inactivity. For Claude, that means idle with no prompt, configuration,
+approval, background task, or pending schedule. A scheduling tool call, or a
+resumed conversation whose history has a `CronCreate` call, keeps the harness
+active until its next
 [Stop hook schedule report](harnesses/claude-code.md#8-background-work-and-schedules).
 For Ur, it means idle with no input.
 
