@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toolLabel, toolSubject, toolSummary } from "./src/toolInput.ts";
 
-test("Ur's tools show the names of Claude Code's tools that do the same", () => {
+test("Ur's shell shows as Bash and its view_image as View", () => {
   assert.equal(toolLabel("shell"), "Bash");
   assert.equal(toolLabel("view_image"), "View");
 });
