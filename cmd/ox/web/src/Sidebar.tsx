@@ -225,6 +225,7 @@ function DraftRow(props: { draft: Draft; selected: boolean; onSelect(): void; on
   return (
     <li
       class={{ selected: props.selected, draft: true }}
+      style={{ "--depth": 0 }}
       onClick={(event) => {
         if (event.target instanceof Element && !event.target.closest("button")) props.onSelect();
       }}
