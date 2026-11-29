@@ -456,6 +456,8 @@ test("opening and closing a Thinking row keeps its summary in place", async ({ o
   const thinking = transcript(page).getByRole("group", { name: "Thinking" });
   const summary = thinking.getByText("Thinking", { exact: true });
   await expect(summary).toBeInViewport();
+  // Stands in for a browser without scroll anchoring, which would otherwise hide the row's own compensation.
+  await page.addStyleTag({ content: "* { overflow-anchor: none; }" });
   const top = async () => (await summary.boundingBox())?.y;
   const before = await top();
   await summary.click();

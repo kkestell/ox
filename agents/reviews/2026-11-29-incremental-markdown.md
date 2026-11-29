@@ -97,6 +97,36 @@ Working tree after `/ox-work fix`, uncommitted on `incremental-markdown`. Checks
 
 No new findings.
 
+## Verification 2
+
+Uncommitted diff over the commit: `SessionView.tsx` only. The summary's `onClick` sets `open` and calls `flush()` before the transcript's delegated `keepRowInPlace` measures, so the text is mounted when the delta is taken. The code change addresses the cause: the delta is now the row's full height, and closing is unaffected (it unmounts on `toggle`, after the row closes). The `mount` guard on `open()` is correct: a second click before `toggle` fires leaves `open` true, and the browser coalesces the toggles to the final state.
+
+| ID | Status | Evidence |
+| -- | ------ | -------- |
+| F6 | Open   | The spec is unchanged and passes without the fix. |
+
+### F6. The Thinking-row spec passes without the mount-before-measure fix
+
+Medium · Testing · Fix · `cmd/ox/web/e2e/session.spec.ts:449`
+
+The spec polls the summary's `y`, but Chrome's scroll anchoring corrects the -4px miss, so it cannot fail on the ordering bug. F1 asked for a test that fails without the behavior; this one still does not.
+
+Evidence: with `* { overflow-anchor: none !important; }` added through `page.addStyleTag` after the prompt, the spec passes with the fix and fails with the committed `SessionView.tsx` (the version without it). Both runs restored afterwards.
+
+Action: add that `addStyleTag` line to the spec before measuring, with a comment that scroll anchoring would otherwise mask the row's own compensation. Keep the rest of the spec.
+
+Checks: the spec with anchoring disabled, with and without the fix (above); `markdown.test.mjs` unaffected.
+
+## Verification 3
+
+Uncommitted diff: the spec now injects `* { overflow-anchor: none; }` before measuring.
+
+| ID | Status   | Evidence |
+| -- | -------- | -------- |
+| F6 | Resolved | The spec passes with the `SessionView.tsx` fix and fails with the committed version (checked both, files restored). |
+
+No new findings.
+
 ## Verdict
 
-Ready to commit. F1 to F3 are resolved; F4 and F5 are rejected. The top-level agent still runs `make test` and the full `make e2e` before committing.
+Ready to commit. F1 to F3 and F6 are resolved; F4 and F5 are rejected. The top-level agent runs `make test` and the full `make e2e` before pushing.

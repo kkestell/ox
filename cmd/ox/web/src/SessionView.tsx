@@ -1,4 +1,4 @@
-import { createSignal, For, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
+import { createSignal, For, flush, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { createImageDrop } from "./Attachments";
 import { Counts, type Listing } from "./Changes";
@@ -32,9 +32,19 @@ function keepRowInPlace(event: MouseEvent & { currentTarget: HTMLElement }) {
 // Reasoning is a collapsed Thinking row. It renders its text only while open.
 function Reasoning(props: { text: string }) {
   const [open, setOpen] = createSignal(false);
+  // Opening mounts the text from the summary's own click, which runs before
+  // the transcript's keepRowInPlace. The text inside a closed row takes no
+  // space, so keepRowInPlace measures, opens, and compensates by its full
+  // height. Closing unmounts on toggle, after the row has closed.
+  const mount = () => {
+    if (open()) return;
+    setOpen(true);
+    flush();
+  };
   return (
     <details class="reasoning" aria-label="Thinking" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the row's toggle, and its click is also its keyboard activation. */}
+      <summary onClick={mount}>
         <span class="name">Thinking</span>
         <span class="icon chevron-right" aria-hidden="true" />
       </summary>
