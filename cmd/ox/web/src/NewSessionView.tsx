@@ -5,7 +5,7 @@ import { newID } from "./id";
 import { useOx } from "./ox";
 import type { Defaults } from "./protocol";
 import { SubmittedPrompt } from "./SessionView";
-import { locations, type ModelChoice, ModelPicker, Select } from "./SettingsFields";
+import { type ModelChoice, ModelPicker, Select } from "./SettingsFields";
 
 // A submitted draft lives on the page through navigation and reconnect. Its
 // composer belongs to the same control that the new session will use.
@@ -16,6 +16,13 @@ export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>) {
   const [worktree, setWorktree] = createSignal(true);
   return { workspaceId, id, control: ox.control(id), choice, setChoice, worktree, setWorktree };
 }
+
+// locations are where a new session runs: the workspace directory, or a
+// worktree of its own.
+const locations = [
+  { id: "local", name: "Local" },
+  { id: "worktree", name: "Worktree" },
+];
 
 export type Draft = ReturnType<typeof createDraft>;
 

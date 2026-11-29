@@ -35,12 +35,13 @@ import {
 } from "./tabs";
 
 // What the chat tab shows: its label, the directory as its tooltip, and the
-// session's or draft's view, and what the chat holds that needs the user.
+// session's or draft's view, given the selection's listing, and what the chat
+// holds that needs the user.
 export type Chat = {
   label: () => string;
   title: () => string | undefined;
   attention: () => Attention | undefined;
-  view: () => JSX.Element;
+  view: (listing: Listing) => JSX.Element;
 };
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -236,7 +237,7 @@ function GroupView(props: { area: Area; group: Group; phone?: boolean }) {
       </Show>
       <div ref={body} class="group-body">
         <Show when={hasChat()}>
-          <main hidden={active().kind !== "chat"}>{area.props.chat.view()}</main>
+          <main hidden={active().kind !== "chat"}>{area.props.chat.view(area.props.listing)}</main>
         </Show>
         <Switch>
           <Match when={active().kind === "changes"}>

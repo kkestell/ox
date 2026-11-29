@@ -624,6 +624,13 @@ details.tool + .images { margin-left: var(--marker-width); }
 /* The rows above and below the box take the box's border and padding, so their controls' glyphs sit over the box's. */
 .composer :is(.location, .settings) { padding: 0 calc(var(--border-width) + var(--space-3)); }
 .composer .location { margin-bottom: var(--space-2); }
+/* The branch takes the picker's inset too, so its icon sits over the paperclip. */
+.composer .branch {
+  display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); margin-bottom: var(--space-2);
+  padding: 0 calc(var(--border-width) + var(--space-3) + var(--space-2)); font-size: var(--text-xs); color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.composer .branch .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .composer .settings { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); margin-top: var(--space-2); }
 
 /* Pending approvals sit on the composer, their card tucked beneath it. */
@@ -939,7 +946,7 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
   nav li button.chevron-right { opacity: 1; }
   .tab [role="tab"], .markdown code { font-size: var(--text-lg); }
   .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
-  .composer .settings > :is(button.picker, button.usage), .composer .select { height: var(--control-height); font-size: var(--text-lg); }
+  .composer .settings > :is(button.picker, button.usage), .composer .select, .composer .branch { height: var(--control-height); font-size: var(--text-lg); }
   .usage-windows { font-size: var(--text-lg); }
   .usage-windows .rows { grid-auto-rows: var(--control-height); }
   .composer .select select { font-size: inherit; }
