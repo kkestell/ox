@@ -625,7 +625,7 @@ button.tab-picker:hover { background: var(--accent); }
 .log .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--card); }
 
 .log .reasoning > .markdown { color: var(--muted-foreground); }
-.reasoning .chevron-right { margin-left: var(--space-1); color: var(--muted-foreground); }
+.reasoning .chevron-right { align-self: center; margin-left: var(--space-1); color: var(--muted-foreground); }
 .reasoning[open] .chevron-right::before { transform: rotate(90deg); }
 /* A row's summary padding widens its hit area into the transcript's gap, so
    text keeps the gap's distance from the items around it. A tool row after a
