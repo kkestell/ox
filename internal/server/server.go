@@ -14,6 +14,7 @@ import (
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
+	"github.com/kkestell/ox/internal/github"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -30,6 +31,8 @@ type Server struct {
 	worktrees    string // the absolute directory new worktrees are made in
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
+	// github reads the user's open pull requests for `github/list_pull_requests`.
+	github *github.Client
 
 	// mu guards which workspaces and sessions exist, which sessions are
 	// archived or pinned, when each was last used, and closed. A change to
@@ -65,7 +68,7 @@ type workspace struct {
 // socket it reaches oxd on.
 type MCP struct{ Forwarder, Socket string }
 
-func New(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees string) (*Server, error) {
+func New(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees string, gh *github.Client) (*Server, error) {
 	titler := harnesses[cfg.Titling.Harness].Ask
 	if titler == nil {
 		return nil, fmt.Errorf("titling harness %q cannot title sessions", cfg.Titling.Harness)
@@ -76,6 +79,7 @@ func New(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Durat
 	}
 	s := &Server{
 		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, archiveAfter: archiveAfter, mcp: mcp, worktrees: worktrees, ask: titler,
+		github:   gh,
 		sessions: make(map[string]*session), conns: make(map[*conn]struct{}),
 		quit: make(chan struct{}), swept: make(chan struct{}),
 	}

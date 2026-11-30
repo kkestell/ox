@@ -206,6 +206,8 @@ body {
 .file { --icon: url(lucide-static/icons/file.svg); }
 .image { --icon: url(lucide-static/icons/image.svg); }
 .message-square { --icon: url(lucide-static/icons/message-square.svg); }
+.messages-square { --icon: url(lucide-static/icons/messages-square.svg); }
+.git-pull-request { --icon: url(lucide-static/icons/git-pull-request.svg); }
 .chevrons-up-down { --icon: url(lucide-static/icons/chevrons-up-down.svg); }
 .x { --icon: url(lucide-static/icons/x.svg); }
 .paperclip { --icon: url(lucide-static/icons/paperclip.svg); }
@@ -389,15 +391,25 @@ nav > .bar {
   padding: 0 var(--inset); border-bottom: var(--border-width) solid var(--border); color: var(--text);
 }
 nav > .bar > :first-child { margin-left: calc(-1 * var(--space-1-5)); }
-nav > .bar > :last-child { margin-right: calc(-1 * var(--space-1-5)); }
-nav .workspaces { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+nav > .bar > button:last-child { margin-right: calc(-1 * var(--space-1-5)); }
+/* The tabs are icons with the selected one underlined, as VS Code's view
+   container icons are when its activity bar sits at the top. */
+nav .sidebar-tabs { flex: 1; align-self: stretch; display: flex; gap: var(--space-1); margin-left: var(--space-1); }
+nav .sidebar-tabs [role="tab"] {
+  height: 100%; border-radius: 0; color: var(--muted-foreground); cursor: default;
+}
+nav .sidebar-tabs [role="tab"]:hover { color: var(--foreground); background: none; }
+nav .sidebar-tabs [role="tab"][aria-selected="true"] {
+  box-shadow: inset 0 calc(-1 * var(--border-width-lg)) 0 var(--foreground); color: var(--foreground);
+}
+nav :is(.workspaces, .pull-requests-panel) { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
 nav header {
   --row-background: var(--sidebar);
   position: relative; display: flex; align-items: center; height: var(--row); padding: 0 0 0 var(--space-2);
   border-radius: var(--radius-md); font-size: var(--text-2xs); text-transform: uppercase;
   color: var(--muted-foreground); background: var(--row-background);
 }
-nav header:hover { --row-background: var(--sidebar-accent); }
+nav .workspaces header:hover { --row-background: var(--sidebar-accent); }
 nav header .name { min-width: 0; overflow: hidden; white-space: nowrap; font: inherit; }
 nav header button.icon { width: var(--control-height-sm); height: var(--control-height-sm); color: var(--text); }
 nav ul { margin-bottom: var(--space-2); list-style: none; }
@@ -478,6 +490,18 @@ nav li:is(:hover, :has(:focus-visible)) button.chevron-right { opacity: 1; }
 .status.background::before { background: transparent; border: var(--border-width-md) solid currentColor; }
 .status.running, .marker.running { animation: breathe var(--duration-loop) ease-in-out infinite alternate; }
 @keyframes breathe { from { color: var(--status-running); } to { color: var(--status-running-bright); } }
+
+/* PullRequests.tsx */
+/* Groups take the workspaces' headers. A row is the pull request's title over
+   its details, each cut to one line. */
+.pull-requests > :is(p, [role="alert"]) { padding: var(--space-1) var(--space-2); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.pull-requests > .message { color: var(--muted-foreground); }
+nav .pull-requests li { height: auto; padding: var(--space-1) var(--space-2); }
+.pull-requests .text { flex: 1; min-width: 0; }
+.pull-requests :is(.title, .detail) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pull-requests .title { color: inherit; text-decoration: none; }
+.pull-requests .title:hover { text-decoration: underline; }
+.pull-requests .detail { font-size: var(--text-xs); color: var(--muted-foreground); }
 
 /* TabArea.tsx */
 /* Groups of tabs in splits, after VS Code's editor groups. A group's strip is

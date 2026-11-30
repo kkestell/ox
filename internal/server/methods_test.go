@@ -24,6 +24,7 @@ import (
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/github"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -161,6 +162,30 @@ func TestHarnessListServesCatalog(t *testing.T) {
 	}
 	if strings.Contains(string(result["harnesses"]), "permission_modes") {
 		t.Errorf("a harness lists its own permission modes: %s", result["harnesses"])
+	}
+}
+
+// github/list_pull_requests answers with the GitHub client's listing.
+func TestListPullRequests(t *testing.T) {
+	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh := filepath.Join(t.TempDir(), "gh")
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\necho '{\"hosts\":{}}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.github = github.New(gh, "http://127.0.0.1:1", time.Minute)
+	response := answer(s, `{"jsonrpc":"2.0","id":1,"method":"github/list_pull_requests","params":{}}`)
+	if response.Error != nil {
+		t.Fatal(response.Error)
+	}
+	encoded, err := json.Marshal(response.Result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != `{"accounts":[],"pull_requests":[]}` {
+		t.Errorf("github/list_pull_requests result %s", encoded)
 	}
 }
 
@@ -1020,7 +1045,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := New(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir())
+	_, err := New(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), nil)
 	if err == nil || err.Error() != `titling harness "fake" cannot title sessions` {
 		t.Fatalf("New returned %v", err)
 	}

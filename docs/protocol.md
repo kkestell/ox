@@ -108,6 +108,44 @@ Claude does not take fails to start; see
 {"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"os":"darwin"}}
 ```
 
+## GitHub methods
+
+### `github/list_pull_requests`
+
+Takes no parameters. Returns the open pull requests of every account the GitHub
+CLI (`gh`) is signed in to on github.com. `accounts` lists each account's
+`login`, with `error` when its pull requests could not be read, such as `github
+refused the account's token` or the first message of a GraphQL error.
+`pull_requests` holds every account's pull requests in one list, most recently
+updated first. Each has `account`, `url`, `repository` (`owner/name`), `number`,
+`title`, `author` (empty for a deleted account), `draft`, `group`, and `reason`
+when there is one. Each account contributes up to 50 of its own pull requests
+and 50 that request its review. The same pull request can appear once per
+account.
+
+`group` is `review` for a pull request that requests the account's or one of its
+teams' review. The account's own pull requests are `attention` with a `reason`
+of `conflicts`, `checks_failed`, `changes_requested` (a change request on the
+head commit), `behind`, or `ready_to_merge`; or `authored`, with a `reason` of
+`checks_running` or `waiting_for_review`, or none. A draft is `authored` with no
+reason.
+
+The daemon reuses the last fetch, or its error, for a minute, so it asks GitHub
+at most once a minute however many clients call. The request fails with `gh is
+not installed` when `gh` is not on the daemon's `PATH`, and with `gh auth
+status: ` and gh's error output when gh cannot list its accounts. A signed-out
+gh gives no accounts. The daemon posts its queries to
+`https://api.github.com/graphql`; `-github-api URL` chooses a different
+endpoint.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"github/list_pull_requests","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"accounts":[{"login":"octocat"},{"login":"other","error":"github refused the account's token"}],"pull_requests":[{"account":"octocat","url":"https://github.com/o/r/pull/12","repository":"o/r","number":12,"title":"Add a flag","author":"octocat","draft":false,"group":"attention","reason":"ready_to_merge"}]}}
+```
+
 ## Workspace methods
 
 ### `workspace/create`

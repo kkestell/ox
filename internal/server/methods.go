@@ -67,6 +67,13 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listChanges(reply, id, params)
 	case "harness/list":
 		reply(jsonrpc.Success(id, s.catalog()))
+	case "github/list_pull_requests":
+		listing, err := s.github.PullRequests()
+		if err != nil {
+			reply(failure(id, err))
+			return
+		}
+		reply(jsonrpc.Success(id, listing))
 	case "session/create":
 		s.createSession(reply, id, params)
 	case "session/get":

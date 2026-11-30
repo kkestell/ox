@@ -92,7 +92,7 @@ export async function openModelPicker(page: Page) {
 }
 export const permissionMode = (page: Page) => page.getByRole("combobox", { name: "Permission mode" });
 // heading is the chat tab, which is labeled with the session's title.
-export const heading = (page: Page) => page.getByRole("tab").first();
+export const heading = (page: Page) => page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").first();
 
 export const transcript = (page: Page) => page.getByRole("log", { name: "Transcript" });
 // prompts holds the transcript's prompts, pending ones included.
@@ -105,7 +105,7 @@ export const toolCall = (page: Page, tool: string) =>
   transcript(page).getByRole("group", { name: tool, exact: true }).last();
 export const waiting = (page: Page) => page.getByRole("region", { name: "Waiting on you" });
 
-export const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+export const sessions = (page: Page) => page.getByRole("navigation", { name: "Sidebar" });
 // workspaceSection is the session list's section for the workspace at path.
 export const workspaceSection = (page: Page, path: string) =>
   sessions(page).getByRole("region", { name: basename(path) || path, exact: true });

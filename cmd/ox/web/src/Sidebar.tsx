@@ -6,6 +6,7 @@ import { copyText } from "./clipboard";
 import { Menu, type MenuAt, MenuButton, type MenuItem } from "./Menu";
 import type { Draft } from "./NewSessionView";
 import { directoryName, type Session, useOx, type Workspace } from "./ox";
+import { PullRequests } from "./PullRequests";
 import { settled } from "./protocol";
 
 type DialogRequest =
@@ -259,6 +260,13 @@ function DraftRow(props: { draft: Draft; selected: boolean; onSelect(): void; on
 
 type MenuRequest = { target: { kind: "session" | "workspace" | "draft"; id: string } } & MenuAt;
 
+type SidebarTab = "sessions" | "pull_requests";
+
+const sidebarTabs: { tab: SidebarTab; label: string; icon: string }[] = [
+  { tab: "sessions", label: "Sessions", icon: "messages-square" },
+  { tab: "pull_requests", label: "Pull requests", icon: "git-pull-request" },
+];
+
 export function Sidebar(props: {
   selected?: Selection;
   drafts: Draft[];
@@ -269,6 +277,22 @@ export function Sidebar(props: {
   toggle: JSX.Element;
 }) {
   const ox = useOx();
+  // tab is the selected tab, which lasts until the page reloads, since the
+  // sidebar stays mounted while hidden.
+  const [tab, setTab] = createSignal<SidebarTab>("sessions");
+  const tabsId = createUniqueId();
+  const tabButtons: Partial<Record<SidebarTab, HTMLButtonElement>> = {};
+  // Left and Right select the previous and next tab, wrapping, as the WAI-ARIA
+  // tabs pattern with automatic activation does.
+  const moveTab = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const index = sidebarTabs.findIndex((entry) => entry.tab === tab());
+    const step = event.key === "ArrowRight" ? 1 : sidebarTabs.length - 1;
+    const next = sidebarTabs[(index + step) % sidebarTabs.length].tab;
+    setTab(next);
+    tabButtons[next]?.focus();
+  };
   const [request, setRequest] = createSignal<DialogRequest>();
   const [menu, setMenu] = createSignal<MenuRequest>();
   // shown holds the workspaces whose archived sessions are shown.
@@ -398,19 +422,42 @@ export function Sidebar(props: {
 
   return (
     <nav
-      aria-label="Sessions"
+      aria-label="Sidebar"
       hidden={props.hidden}
       style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
     >
       <div class="bar">
         {props.toggle}
-        <button
-          type="button"
-          class="icon folder-plus"
-          aria-label="Add workspace"
-          title="Add workspace"
-          onClick={() => setRequest({ kind: "add" })}
-        />
+        <div role="tablist" aria-label="Sidebar" class="sidebar-tabs" onKeyDown={moveTab}>
+          <For each={sidebarTabs}>
+            {(entry) => (
+              <button
+                ref={(button) => {
+                  tabButtons[entry.tab] = button;
+                }}
+                type="button"
+                role="tab"
+                class={`icon ${entry.icon}`}
+                aria-label={entry.label}
+                title={entry.label}
+                id={`${tabsId}-${entry.tab}-tab`}
+                aria-controls={`${tabsId}-${entry.tab}`}
+                aria-selected={tab() === entry.tab ? "true" : "false"}
+                tabindex={tab() === entry.tab ? 0 : -1}
+                onClick={() => setTab(entry.tab)}
+              />
+            )}
+          </For>
+        </div>
+        <Show when={tab() === "sessions"}>
+          <button
+            type="button"
+            class="icon folder-plus"
+            aria-label="Add workspace"
+            title="Add workspace"
+            onClick={() => setRequest({ kind: "add" })}
+          />
+        </Show>
       </div>
       <Show when={request()} keyed>
         {(current) => <WorkspaceDialog request={current} onClose={() => setRequest(undefined)} onRequest={attempt} />}
@@ -431,7 +478,13 @@ export function Sidebar(props: {
           </Show>
         )}
       </Show>
-      <div class="workspaces">
+      <div
+        class="workspaces"
+        role="tabpanel"
+        id={`${tabsId}-sessions`}
+        aria-labelledby={`${tabsId}-sessions-tab`}
+        hidden={tab() !== "sessions"}
+      >
         <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
         <For each={ox.workspaces()}>
           {(workspace) => {
@@ -494,6 +547,18 @@ export function Sidebar(props: {
             );
           }}
         </For>
+      </div>
+      <div
+        class="pull-requests-panel"
+        role="tabpanel"
+        id={`${tabsId}-pull_requests`}
+        aria-labelledby={`${tabsId}-pull_requests-tab`}
+        hidden={tab() !== "pull_requests"}
+      >
+        {/* Mounted only while it shows, so its poll asks oxd only then. */}
+        <Show when={tab() === "pull_requests" && !props.hidden}>
+          <PullRequests />
+        </Show>
       </div>
     </nav>
   );
