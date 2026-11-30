@@ -9,16 +9,14 @@ title.
   of an existing directory; adding the same directory again changes nothing. The
   session list shows it by its directory's name.
 - **Removing a workspace.** A workspace can be removed only when it has no
-  sessions, archived ones included; otherwise its menu shows Remove workspace
-  unavailable, with the reason. Removing it asks first, and leaves the directory
-  on disk.
+  sessions, archived ones included; otherwise Ox says why it cannot be removed.
+  Removing it asks first, and leaves the directory on disk.
 
 ## Session list
 
 - **Session order.** Each workspace lists its pinned top-level sessions first
   and then the others, each group newest first, each session followed by its
-  child sessions, oldest first and indented beneath it; a child's own children
-  follow it the same way, indented one level further.
+  child sessions, oldest first; a child's own children follow it the same way.
 - **Session labels.** A child session, or a session another session started, is
   labeled with the title it was created with. Any other session is labeled with
   a short title the configured titling model writes from the first prompt with
@@ -30,47 +28,39 @@ title.
   background work Claude started still runs, running, waiting on the user, or
   archived, as soon as the session list shows it.
 - **Pinning sessions.** The user pins or unpins a top-level session from its
-  menu. A pinned session's label shows in bold, in a stronger color than the
-  others', on every page and through `oxd` restarts.
-- **Collapsing child sessions.** A session with child sessions has a control on
-  its row that hides or shows every session beneath it; clicking elsewhere on
-  the row opens the session. Children start shown, a child created under a
-  collapsed session stays hidden, hiding the open session leaves it open, and
-  reloading the page shows every child again.
+  menu. A pinned session is marked as pinned and stays pinned on every page and
+  through `oxd` restarts.
+- **Collapsing child sessions.** The user hides or shows every session beneath
+  one that has children; children created while hidden stay hidden, hiding never
+  closes the open session, and reloading the page shows them all again.
 - **Session URL.** The URL names the selected session, so reloading the page
   reopens it.
-- **Menus.** A session's, a draft's, and a workspace's actions open from its
-  menu button or by right-clicking it, and a file's or folder's in the file tree
-  by right-clicking it; an unavailable action shows why.
+- **Menus.** Sessions, drafts, workspaces, and files and folders in the file
+  tree each have a menu of actions; an unavailable action says why.
 - **Copying paths and IDs.** A workspace's menu copies its directory's path, and
   a session's menu copies the path of the directory it works in and its session
   ID, whether the page is open on this computer or over the Tailscale address.
 - **Drafts in the sidebar.** A workspace's new-session draft shows in the
-  sidebar above its sessions, with a dotted icon and the prompt typed so far as
-  its name, or "Untitled" while nothing is typed. Leaving a draft with nothing
-  typed removes it from the sidebar; one with text stays until it is sent or
-  discarded. A draft's menu offers Discard draft, which removes the draft and
-  its text. A draft's text and settings (harness, model, effort, permission
-  mode, and where it runs) survive a reload; attached images do not.
+  sidebar above its sessions, named by the prompt typed so far. Leaving a draft
+  with nothing typed removes it from the sidebar; one with text stays until it
+  is sent or discarded. A draft's menu offers Discard draft, which removes the
+  draft and its text. A draft's text and settings (harness, model, effort,
+  permission mode, and where it runs) survive a reload; attached images do not.
 
 ## Pull requests
 
-- **Pull request list.** The Pull requests icon in the strip at the left edge of
-  the page opens the left panel on the open pull requests of every account
-  signed in to the GitHub CLI on github.com, in three groups. Needs your
-  attention holds the user's own pull requests that have merge conflicts,
-  failing checks, changes requested since their last push, a branch behind its
-  base, or are ready to merge, each saying which. Review requested holds pull
-  requests that ask the user or one of their teams for a review, with their
-  author. Created by you holds the user's other open pull requests. Each group
-  lists the most recently updated first, up to 50 per account of the user's own
-  and 50 of review requests. Clicking a pull request opens it on GitHub in a new
-  tab.
-- **Pull request updates.** Ox fetches the pull request list when it starts and
-  every 15 seconds after, whether or not any page shows it. Opening the Pull
-  requests view shows Ox's latest list at once; only a look before Ox's first
-  fetch has finished waits for GitHub. While the view shows on a visible page,
-  its list catches up to GitHub within about 15 seconds.
+- **Pull request list.** The Pull requests view lists the open pull requests of
+  every account signed in to the GitHub CLI on github.com, in three groups.
+  Needs your attention holds the user's own pull requests that have merge
+  conflicts, failing checks, changes requested since their last push, a branch
+  behind its base, or are ready to merge, each saying which. Review requested
+  holds pull requests that ask the user or one of their teams for a review, with
+  their author. Created by you holds the user's other open pull requests. Each
+  group lists the most recently updated first, up to 50 per account of the
+  user's own and 50 of review requests. Clicking a pull request opens it on
+  GitHub in a new tab.
+- **Pull request updates.** Opening the Pull requests view shows the list at
+  once, and the list stays current with GitHub while it shows.
 - **GitHub sign-in.** Without the GitHub CLI, or with no account signed in, the
   Pull requests view says so. An account whose pull requests cannot be read
   shows why, beside the other accounts' pull requests.
@@ -121,8 +111,8 @@ title.
 - **Blank prompts.** A prompt with blank text and no images is not sent.
 - **Attaching images.** The user attaches PNG, JPEG, GIF, or WebP images to a
   prompt by picking files, pasting, or dropping them on the session, and sees
-  each as a thumbnail that can be removed before sending. Other files, and
-  images over 10 MiB in total for one prompt, are refused with an error.
+  each, and can remove it, before sending. Other files, and images over 10 MiB
+  in total for one prompt, are refused with an error.
 - **Attached images in the composer.** Attached images survive switching views
   and reconnecting as unsent text does, clear with the text after a send, and
   return to the composer with a dropped prompt's text.
@@ -137,19 +127,17 @@ title.
   pending at the end of the transcript and Send is unavailable, as it is while a
   message from another session is pending or waiting; once taken, it becomes a
   normal prompt where the agent took it.
-- **Stop.** While the agent works, the composer is empty, and Ox has accepted
-  any prompt this page sent, the Send button becomes Stop. Once pressed, Stop
-  does not return, and Send stays unavailable, until the turn it stopped has
-  ended. Stop ends the turn, the transcript shows it was interrupted, and the
-  session takes prompts again; a pending prompt is dropped, and its text returns
-  to the composer of the page that sent it, ahead of anything typed since.
-  Messages from other sessions that the agent has not taken are dropped, and
-  their senders are not told.
+- **Stop.** While the agent works, the user can stop the turn. Stop ends the
+  turn, the transcript shows it was interrupted, and the session takes prompts
+  again; a pending prompt is dropped, and its text returns to the composer of
+  the page that sent it, ahead of anything typed since. Messages from other
+  sessions that the agent has not taken are dropped, and their senders are not
+  told.
 
 ## Transcript
 
-- **Session header.** A session's chat tab shows its label, or "New session" for
-  a draft, and the directory it works in as its tooltip.
+- **Session header.** A session's chat tab shows its label and the directory it
+  works in.
 - **Prompts as sent.** Prompts show in the transcript rendered as Markdown under
   the same rules as replies, followed by the images attached to them.
 - **Messages in the transcript.** A message shows in the recipient's transcript
@@ -160,25 +148,23 @@ title.
   sender's transcript as a message, rendered as Markdown and headed with the
   recipient's label, rather than as a tool call. A send that fails or is stopped
   shows as a tool call that says which.
-- **Replies as Markdown.** The agent's replies stream in as Markdown, with each
-  line break shown as a line break. Raw HTML shows as text, images are not
-  loaded, unsafe links are not links, and links open in a new tab.
+- **Replies as Markdown.** The agent's replies stream in as Markdown. Raw HTML
+  shows as text, images are not loaded, unsafe links are not links, and links
+  open in a new tab.
 - **Tool calls.** Each tool call shows its name, a summary of its input, and
   whether it is running, done, failed, or stopped, with any images its result
   returns, such as a picture the agent read, shown beneath it; expanding it
-  shows the full input and the result's text. Expanding or collapsing a tool
-  call keeps its summary where it was on screen.
+  shows the full input and the result's text.
 - **Images in the transcript.** Clicking an image in the transcript, attached to
   a prompt or returned by a tool call, opens it as a tab showing the image as
   the agent received it; clicking it again shows that tab.
 - **Reasoning.** When Ur reasons, or Claude reasons with thinking summaries
-  turned on in the configuration, the transcript shows a collapsed Thinking row
+  turned on in the configuration, the transcript shows the reasoning, collapsed,
   where it happened; expanding it shows the reasoning in full, streaming in as
-  Markdown under the same rules as replies, and keeps its summary where it was
-  on screen.
+  Markdown under the same rules as replies.
 - **Working.** While the agent works with no reply or reasoning streaming in and
-  no tool call running, the transcript ends with Working…, which goes as soon as
-  the agent's next output appears.
+  no tool call running, the transcript shows that the agent is working, until
+  its next output appears.
 - **Main conversation only.** The transcript shows the main conversation only,
   not the inner messages of Claude's subagents.
 - **Failed turns.** A failed turn shows its error in the transcript.
@@ -233,9 +219,9 @@ title.
   a typed reply, denies with that message.
 - **Questions from Claude.** A question from Claude appears as a form with its
   options and an Other answer, one question at a time. Each option shows its
-  preview beneath it. The user moves between questions with Previous and Next
-  without losing answers, moves on only once the shown question is answered,
-  submits from the last question, and can decline from any question.
+  preview. The user moves back and forth between questions without losing
+  answers, moves on only once the shown question is answered, submits from the
+  last question, and can decline from any question.
 - **Approvals wait.** An approval waits for an answer, and the session does not
   park meanwhile. It is withdrawn on every page when the agent cancels it, goes
   idle, or exits.
@@ -247,9 +233,8 @@ title.
 - **Sessions can list Ox's models.** A session can look up the harnesses,
   models, effort levels, and permission modes Ox offers.
 - **Sessions can message other sessions.** A session can list the other sessions
-  that are not archived, with each one's label, workspace, the folder it works
-  in, its worktree if it has one, settings, and status, and send any of them a
-  message.
+  that are not archived, with what identifies each and its status, and send any
+  of them a message.
 - **Sessions can read other sessions.** A session can read any other session's
   transcript and current status.
 - **Sessions can start child sessions.** A session can start a child session
@@ -284,11 +269,10 @@ title.
   its final reply, or why the turn failed, as a report, without either session
   sending a message. A report arrives as soon as the receiving session is idle
   or parked, even while other sessions it started are still working; reports
-  waiting together arrive as one message, after any message already waiting,
-  each headed with its sender's label and rendered as Markdown. A report carries
-  only the first 400 characters of a longer reply, none is sent when the
-  sender's last action was a message to the session that started it, and reports
-  not yet delivered are dropped when `oxd` stops or that session is deleted.
+  waiting together arrive as one message, after any message already waiting. A
+  report carries only the start of a long reply, none is sent when the sender's
+  last action was a message to the session that started it, and reports not yet
+  delivered are dropped when `oxd` stops or that session is deleted.
 - **Working together without approval.** A session of any harness does each of
   these without asking for approval, in either permission mode.
 - **Messages stay in Ox.** Sessions message only Ox's own sessions, and only
@@ -301,10 +285,9 @@ title.
   transcripts survive parking and `oxd` restarts.
 - **Resuming the conversation.** A parked session resumes its conversation on
   the next send or message.
-- **Database failures.** Adding a workspace shows a failure to save in its
-  dialog, and removing one in the session list; any other failure to save goes
-  to `oxd`'s log. A session whose conversation could not be saved still resumes
-  it until `oxd` restarts.
+- **Database failures.** A failure to save a workspace change is shown where the
+  user made it; any other failure to save goes to `oxd`'s log. A session whose
+  conversation could not be saved still resumes it until `oxd` restarts.
 - **Lost conversation.** If Claude can no longer resume the conversation, the
   prompt is dropped with a notice in the transcript and its text returns to the
   composer, and the next send starts a new conversation without the earlier
@@ -338,10 +321,10 @@ title.
   tool calls, setting changes, unarchiving, and unpinning count as use; viewing
   a session does not. The configuration can turn this off. A pinned session can
   still be archived by hand.
-- **Archived sessions.** An archived session keeps its transcript and shows it
-  with an Unarchive button in place of the composer and settings, refuses
-  prompts, messages, and setting changes, and stays archived through `oxd`
-  restarts and on every page. Its unsent text returns when it is unarchived.
+- **Archived sessions.** An archived session keeps its transcript and shows it,
+  can be unarchived from it, refuses prompts, messages, and setting changes, and
+  stays archived through `oxd` restarts and on every page. Its unsent text
+  returns when it is unarchived.
 - **Showing archived sessions.** A workspace's archived sessions are hidden
   until the user shows them from the workspace's menu, a choice that lasts until
   the page reloads; shown, they keep their place, marked as archived. An
@@ -361,7 +344,7 @@ title.
 - **Lost connection.** When the connection drops, the page says so, fails its
   pending requests, and holds Send and settings until it has caught up. It
   reconnects by itself, unless `oxd` is still down when it tries, in which case
-  it shows a Reload button.
+  it offers to reload.
 - **Work outlives the page.** Closing every page leaves prompts, approvals, and
   Claude's own turns running.
 - **Web access.** The web UI answers only requests addressed to Ox's local or
@@ -376,146 +359,103 @@ title.
 
 ## Layout
 
-- **Panel toggles.** A strip of two icons at the left edge of the page, Sessions
-  and Pull requests, opens the left panel on that view, closes it when the view
-  showing is clicked again, and switches the view when the other icon is
-  clicked; each icon shows whether its view is showing. A button shows and hides
-  the Files panel at the right, showing whether it is shown; it sits in the
-  panel's header while the panel shows and at the right end of the rightmost top
-  tab strip while it is closed. The blank page, with no session or draft, has
-  the strip and no Files panel or its button.
-- **Tabs.** The center is a tab area. Each session and draft has a chat tab,
-  labeled with its title, that cannot be closed; the Changes view, opened from
-  the top of the file tree or a changed file's counts, with the total lines
-  added and removed on its tab; a tab for each open file; and a tab for each
-  image opened from the transcript. Opening a file, the Changes view, or an
-  image shows its tab where it is already open, and otherwise opens it in the
-  group last used unless that group holds the chat; then it opens in another
-  group, or in a new group to the right of the chat when there is none, so the
-  chat stays in view. Each session and draft keeps its tabs, groups, and splits
-  through switching views and reconnecting, a draft's carry to the session it
-  creates, and reloading resets them.
-- **Splitting tab groups.** Dragging a tab, or a file from the file tree, onto
-  the edge of a group opens a new group beside or above or below it; onto the
-  middle of a group or its tab strip moves the tab into it; onto a tab places it
-  there. A group whose last tab leaves or closes disappears. On a wide screen
-  the boundaries between groups resize by dragging. A split beside a group is
-  offered only while every group would keep its minimum width; the panels'
-  boundaries stop where the groups reach it.
+- **Side panels.** The user shows and hides the left panel, switching it between
+  Sessions and Pull requests, and the Files panel, and can see which is showing.
+- **Tabs.** Each session and draft has a chat tab that cannot be closed, and
+  opens files, the Changes view, and transcript images as tabs beside it.
+  Opening something already open shows its tab, and opening a tab never hides
+  the chat when there is room to keep it in view. Each session and draft keeps
+  its tabs through switching views and reconnecting, a draft's tabs carry to the
+  session it creates, and reloading resets them.
+- **Splitting tab groups.** On a wide screen the user splits the tab area by
+  dragging a tab or a file from the file tree, and moves tabs between groups. A
+  group whose last tab closes disappears.
 - **Chat status behind other tabs.** While another tab hides a session's or
   draft's chat, its chat tab is marked when the chat shows an error, a notice,
-  or an approval waiting on the user, and selecting it shows them. On a narrow
-  screen the tab picker carries the mark.
-- **Tab actions.** The active tab's view actions sit at the right end of its
-  group's tab strip: Source and Preview for a Markdown file, and a word wrap
-  button for a file's source and for the Changes view.
+  or an approval waiting on the user, and selecting it shows them.
 - **Resizing panels.** On a wide screen, dragging the boundary beside the
   session list, the Files panel, or between tab groups resizes them.
 - **Layout through navigation.** Whether the session list and the Files panel
   show, which view the left panel shows, if any, and the side panels' widths,
   are the same for every session; each session and new-session draft keeps its
   own tabs and groups (see Tabs). The layout lasts through switching views and
-  reconnecting. Reloading the page restores the default layout: the Files panel
-  shown on a wide screen, the Sessions view showing, only chat tabs.
-- **Narrow screens.** On a narrow screen the page shows one tab at a time and
-  offers no splitting or dragging. The header holds a button that opens the left
-  panel, a picker showing the active tab that opens a menu of the session's tabs
-  (the active one checked, each closable tab with a close button; each file's
-  folder shows beside its name), and the Files panel's button. The left panel
-  opens over the page from the left with the strip of icons at its edge, and the
-  Files panel from the right; either closes when the user taps outside it, picks
-  a session or draft (the left panel), or opens a file (the Files panel); the
-  strip's icon for the view showing closes the left panel, and the other icon
-  switches its view; panels cannot be resized. At load the left panel is open on
-  Sessions when the URL names no session. Switching between a narrow and a wide
-  screen keeps the tabs.
-- **Touch screens.** On a touch screen, session and file rows are tall enough to
-  tap, controls that appear on hover elsewhere always show, focusing a text
-  field does not zoom the page, and the page keeps its controls clear of the
-  notch, rounded corners, and browser toolbars.
+  reconnecting. Reloading the page restores the default layout.
+- **Narrow screens.** On a narrow screen the page shows one tab at a time, with
+  a way to pick among and close the session's tabs, and the side panels open
+  over the page and close when the user picks something in them or taps outside.
+  Switching between narrow and wide keeps the tabs. When the URL names no
+  session, the page opens on the session list.
+- **Touch screens.** On a touch screen everything can be tapped, nothing needs
+  hover, focusing a text field does not zoom the page, and no control hides
+  behind the notch, rounded corners, or browser toolbars.
 
 ## Files
 
 - **File tree.** The Files panel shows the directory the selected session works
-  in, or a new-session draft's workspace directory, as a tree, folders first,
-  whose folders expand and collapse. It hides version-control folders and
-  operating-system metadata files at any depth, such as `.git` and `.DS_Store`,
-  shows files Git ignores, lists nothing outside that directory, and shows why a
-  folder cannot be read. Each changed file, and each folder above one, is
-  colored by its change: modified, added, or deleted, and modified for a folder
-  whose files changed in different ways. A deleted file shows as a row in its
-  folder, and each deleted folder above one shows as a folder whose rows are the
-  deleted files and folders it held. A changed file's row shows its lines added
-  and removed at its right.
+  in, or a new-session draft's workspace directory, as a tree whose folders
+  expand and collapse. It hides version-control folders and operating-system
+  metadata files at any depth, such as `.git` and `.DS_Store`, shows files Git
+  ignores, lists nothing outside that directory, and shows why a folder cannot
+  be read. Each changed file, and each folder above one, shows how it changed,
+  and a changed file shows its lines added and removed. Deleted files and
+  folders show where they were.
 - **File tree updates.** While the page is visible, the tree shows changes on
-  disk to the folders it shows within about a second.
-- **File viewer.** Clicking a file in the file tree, anywhere on its row but its
-  counts, opens it as a tab, and marks its row. The pane shows the file's text,
-  or the picture for a PNG, JPEG, GIF, or WebP image up to 10 MiB, or why, when
-  the file is any other binary file, text larger than 1 MiB, not UTF-8 text, or
-  cannot be read, and reads nothing outside the file tree's directory.
+  disk to the folders it shows as they happen.
+- **File viewer.** Clicking a file in the file tree opens it as a tab. The pane
+  shows the file's text, or the picture for a PNG, JPEG, GIF, or WebP image up
+  to 10 MiB, or why, when the file is any other binary file, text larger than 1
+  MiB, not UTF-8 text, or cannot be read, and reads nothing outside the file
+  tree's directory.
 - **File actions.** A file's or folder's menu in the file tree copies its
   absolute path or its path within the tree's directory. When Ox runs on a Mac,
   Reveal in Finder shows it selected in Finder there; when Ox runs on Linux,
   Open containing folder opens the folder that holds it in the desktop's file
   manager. A deleted file or folder shows that action unavailable.
 - **File viewer updates.** While the page is visible, the open file shows
-  changes on disk within about a second; a file deleted or renamed keeps its tab
-  and shows why it cannot be read until it returns.
+  changes on disk as they happen; a file deleted or renamed keeps its tab and
+  shows why it cannot be read until it returns.
 - **Syntax highlighting.** The file viewer colors a file's text by its language,
-  chosen from the file's name, in colors that follow the page's light or dark
-  theme; a file whose language Ox does not recognize shows as plain text.
-- **Line numbers.** The file viewer numbers each line of a file's text in a
-  gutter that stays in view as the text scrolls sideways, and copying text from
-  the pane copies none of the numbers.
-- **Word wrap.** A button in the tab strip, for a file's source and the Changes
-  view, wraps long lines to the pane's width and turns wrapping off again. The
-  choice holds for every file the page opens until the page reloads, and starts
-  off.
-- **File view modes.** A Markdown file can show its source or its rendering,
-  from buttons in its tab strip, and opens rendered; any other file shows its
-  source. The choice lasts while the tab stays open in its session.
+  chosen from the file's name; a file whose language Ox does not recognize shows
+  as plain text.
+- **Line numbers.** The file viewer numbers each line of a file's text, and
+  copying text from the pane copies none of the numbers.
+- **Word wrap.** The user can wrap long lines in a file's source and the Changes
+  view. The choice holds for every file until the page reloads.
+- **File view modes.** A Markdown file can show its source or its rendering, and
+  opens rendered; any other file shows its source. The choice lasts while the
+  tab stays open in its session.
 - **File tree expansion.** Each session keeps which folders are expanded through
   switching views and reconnecting; reloading the page collapses them.
-- **Changes view.** The top of the file tree shows the branch, or the commit
-  when no branch is checked out, and the total lines added and removed across
-  every file in the selected session's directory, or a draft's workspace
-  directory, that differs from where the session's branch left the workspace's
-  branch (counting commits, uncommitted edits, and untracked files but not files
-  Git ignores). Clicking it opens the Changes tab, which shows every file's
-  diff. Under the composer, a session shows the same branch or commit and
-  totals, and clicking them opens the Changes tab too. Clicking a changed file's
-  lines added and removed in the tree, or a deleted file's row, opens the
-  Changes tab scrolled to that file. When the directory is not in a Git
-  repository the top of the tree shows nothing and the Changes tab cannot be
-  opened.
-- **Change diffs.** Each file in the Changes tab has a button that opens its
-  file tab, unless it was deleted, and shows its changed lines with the lines
-  around them in sections that collapse and start expanded, numbered, colored by
-  whether they were added or removed, and highlighted as the file viewer
-  highlights them. A binary file, or one whose diff is larger than 1 MiB or not
-  UTF-8 text, says so instead.
-- **Changes updates.** While the page is visible, the Changes tab, and the file
-  tree's colors, counts, and deleted files and folders show changes on disk and
-  new commits within about a second.
+- **Changes view.** The Changes view shows every file's diff against where the
+  session's branch left the workspace's branch, counting commits, uncommitted
+  edits, and untracked files but not ignored files, with the branch or commit
+  and the total lines added and removed. The file tree and the session's
+  composer show the same totals and open the view; opening it from a changed
+  file goes to that file. Outside a Git repository there is no Changes view.
+- **Change diffs.** Each file in the Changes view shows its changed lines in
+  context, numbered and highlighted as the file viewer highlights them, with a
+  way to open the file unless it was deleted, and can be collapsed. A binary
+  file, or one whose diff is larger than 1 MiB or not UTF-8 text, says so
+  instead.
+- **Changes updates.** While the page is visible, the Changes view, and the file
+  tree's changes and counts, show changes on disk and new commits as they
+  happen.
 
 ## Claude Code
 
-- **Failed startup.** A failed Claude startup ends within a minute and shows
-  why, in Claude's own words when it gives a reason. The prompt that started it
-  is dropped, and its text returns to the composer of the page that sent it.
+- **Failed startup.** A failed Claude startup does not hang and shows why, in
+  Claude's own words when it gives a reason. The prompt that started it is
+  dropped, and its text returns to the composer of the page that sent it.
 - **Working directory.** Claude works in the session's directory: the workspace
   directory, its copy in the session's worktree, or for a child session, the
   directory it was created in. A session whose directory no longer exists
   refuses to start, and says so.
 - **Subscription billing.** Claude's work is billed to the user's Claude
   subscription, never to an API key or token in Ox's environment.
-- **Subscription usage.** Under the composer, a Claude session shows every
-  subscription usage limit Claude reports, shortest first: how much of each is
-  used, and how long until it resets where the composer is wide enough. The
-  session shows the reading from its latest turn, through parking and restarts,
-  dimmed once its limit has reset, and shows nothing before Claude has reported
-  one.
+- **Subscription usage.** A Claude session shows each subscription usage limit
+  Claude reports, how much is used and when it resets, from its latest turn,
+  through parking and restarts, and shows when a reading is out of date because
+  its limit has reset.
 - **Ox's instructions.** Claude knows that it is an Ox session, which one, and
   how to reach the other sessions, and follows Ox's style.
 - **Claude's workspace access.** Claude changes the workspace only as its
@@ -533,10 +473,9 @@ title.
 - **Ur's shell commands.** Ur can run shell commands in the session's directory,
   without `OPENROUTER_API_KEY` in their environment. Each command runs or asks
   for approval first as its session's permission mode says, and a denied command
-  tells Ur so and the turn goes on. A command ends when it exits, at its timeout
-  of two minutes or up to ten that Ur sets, or when the turn is stopped, which
-  also ends the processes it started; Ur gets its exit status and its output, or
-  the start and end of output too long to keep whole.
+  tells Ur so and the turn goes on. A command ends when it exits, at a timeout,
+  or when the turn is stopped, which also ends the processes it started; Ur gets
+  its exit status and its output, trimmed when too long.
 - **Ur's image viewing.** Ur can look at a PNG, JPEG, GIF, or WebP image file up
   to 10 MiB anywhere the user can read, without asking for approval in either
   permission mode, and keeps seeing it after the session parks and resumes. Any
