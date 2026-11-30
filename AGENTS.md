@@ -492,6 +492,8 @@ facts listed for it:
   boundaries between them, and what each owns.
 - `docs/protocol.md`: the interface `oxd` serves: messages, methods, updates,
   events, and errors.
+- `docs/orchestration.md`: how to run several sessions together on one goal:
+  the brief a session gets, where it works, the patterns, and their costs.
 - `docs/harnesses/claude-code.md`: how Claude Code behaves when driven with `claude -p`
   and stream-json, as observed.
 - `docs/functional-requirements.md`: the behavior the person using Ox can see
