@@ -10,7 +10,7 @@ import { ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
 import { awaitingOutput, type Entry, promptTaken, type SessionSnapshot } from "./snapshot";
 import { openTab, type Tab } from "./tabs";
-import { toolInputJSON, toolLabel, toolSummary } from "./toolInput";
+import { sentMessageOf, toolInputJSON, toolLabel, toolSummary } from "./toolInput";
 import { Usage } from "./Usage";
 
 type Tool = Extract<Entry, { kind: "tool" }>;
@@ -286,7 +286,7 @@ function Transcript(props: { sessionId: string; state: SessionState; snapshot: S
               {(reasoning) => <Reasoning text={reasoning().text} />}
             </Match>
             <Match when={entry.kind === "tool" && entry}>
-              {(tool) => <ToolCall sessionId={props.sessionId} tool={tool()} />}
+              {(tool) => <ToolEntry sessionId={props.sessionId} tool={tool()} />}
             </Match>
             {/* A successful result repeats the reply, so only a failed turn shows its result. */}
             <Match when={entry.kind === "result" && entry.result.is_error && entry}>
@@ -429,6 +429,31 @@ function LocalImage(props: { file: File }) {
   const url = URL.createObjectURL(untrack(() => props.file));
   onCleanup(() => URL.revokeObjectURL(url));
   return <img src={url} alt="Attachment" />;
+}
+
+// ToolEntry shows a message the session sent to another session as a bubble
+// headed with its recipient, dimmed until it is sent, and every other tool
+// call, including a send that failed or was stopped, as a tool call.
+function ToolEntry(props: { sessionId: string; tool: Tool }) {
+  const ox = useOx();
+  const message = () => sentMessageOf(props.tool);
+  return (
+    <Show when={message()} fallback={<ToolCall sessionId={props.sessionId} tool={props.tool} />}>
+      {(message) => {
+        // A deleted recipient shows its ID.
+        const to = () => ox.session(message().to)?.label ?? message().to;
+        return (
+          <article
+            class={["prompt", "message", "sent", { queued: !props.tool.result }]}
+            aria-label={`Message to ${to()}`}
+          >
+            <div class="from">To {to()}</div>
+            <Markdown text={message().text} />
+          </article>
+        );
+      }}
+    </Show>
+  );
 }
 
 // ToolCall shows a tool call collapsed to its summary, with the images its

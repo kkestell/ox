@@ -156,6 +156,10 @@ title.
   rendered as Markdown under the same rules as replies, headed with the label of
   the session that sent it, pending at the end of the transcript until the agent
   takes it, on every page and after a reload.
+- **Messages sent.** A message the agent sends to another session shows in the
+  sender's transcript as a message, rendered as Markdown and headed with the
+  recipient's label, rather than as a tool call. A send that fails or is stopped
+  shows as a tool call that says which.
 - **Replies as Markdown.** The agent's replies stream in as Markdown, with each
   line break shown as a line break. Raw HTML shows as text, images are not
   loaded, unsafe links are not links, and links open in a new tab.
