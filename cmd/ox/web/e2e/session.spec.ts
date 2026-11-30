@@ -437,6 +437,12 @@ test("reasoning shows collapsed in the transcript, before and after a reload", a
   const summary = thinking.getByText("Thinking", { exact: true });
   await expect(thinking).toBeVisible();
   await expect(thinking.getByText("Count to three.")).toHaveCount(0);
+  const middle = async (box: Locator) => {
+    const { y, height } = (await box.boundingBox()) ?? { y: 0, height: 0 };
+    return y + height / 2;
+  };
+  const chevron = thinking.locator(".chevron-right");
+  expect(Math.abs((await middle(chevron)) - (await middle(summary)))).toBeLessThanOrEqual(1);
   const top = async () => (await summary.boundingBox())?.y;
   const before = await top();
   await summary.click();
