@@ -112,7 +112,7 @@ flowchart TD
 | `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                            |
 | `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                              |
 | `fake`       | In-process echo harness used by tests, and scene player for the README's screenshots.                                                                                                                                   |
-| `github`     | Reading the gh CLI's github.com accounts and their open pull requests through GitHub's GraphQL API, answering with the last fetch and refreshing it in the background once it is a minute old.                          |
+| `github`     | Reading the gh CLI's github.com accounts and their open pull requests through GitHub's GraphQL API, answering with the latest fetch, which it refreshes at startup and every 15 seconds.                                |
 
 ## Sessions
 

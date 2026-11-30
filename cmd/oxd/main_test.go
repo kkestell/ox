@@ -473,8 +473,9 @@ exec sleep 60
 		t.Fatal(err)
 	}
 	// The stand-in Claude never starts the forwarder, and no session runs Ur;
-	// oxd only needs them there.
-	for _, name := range []string{"ox-mcp", "ur"} {
+	// oxd only needs them there. The stand-in gh keeps oxd's startup fetch
+	// from running the user's own.
+	for _, name := range []string{"ox-mcp", "ur", "gh"} {
 		if err := os.WriteFile(filepath.Join(bin, name), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}

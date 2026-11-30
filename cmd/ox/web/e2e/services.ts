@@ -58,33 +58,33 @@ export type Services = {
   // result.
   request<T>(method: string, params: object): Promise<T>;
   restartRelay(): Promise<void>;
-  // github stands in for gh and GitHub's GraphQL API, which oxd reads for the
-  // Pull requests tab. gh starts signed out.
-  github: GitHub;
   // restartDaemon restarts oxd over the same database with config. SIGKILL
   // stops it without its shutdown, as a crash does.
   restartDaemon(config: object, signal?: NodeJS.Signals): Promise<void>;
   stop(): Promise<void>;
 };
 
+// GitHub is what the stand-in gh and GitHub's GraphQL API answer, set before
+// oxd starts, since oxd fetches at startup. With no accounts, gh is signed out.
 export type GitHub = {
-  // signIn makes gh list logins as its github.com accounts.
-  signIn(...logins: string[]): void;
-  // failStatus makes gh auth status fail with message.
-  failStatus(message: string): void;
-  // answer makes GitHub answer login's query with body and status.
-  answer(login: string, body: object, status?: number): void;
+  // accounts holds each login gh is signed in to on github.com, in order, and
+  // GitHub's answer to its query.
+  accounts?: Record<string, { body: object; status?: number }>;
+  // failStatus makes gh auth status fail with its text.
+  failStatus?: string;
 };
 
 // startGitHub writes a stand-in gh into dir/bin and serves a stand-in GraphQL
-// API. gh prints token-LOGIN for `auth token --user LOGIN`, and the API
-// answers each token as answer set it.
-async function startGitHub(dir: string) {
+// API, both answering as state says. gh prints token-LOGIN for
+// `auth token --user LOGIN`.
+async function startGitHub(dir: string, state: GitHub) {
   const bin = join(dir, "bin");
   mkdirSync(bin);
+  const accounts = state.accounts ?? {};
   const status = join(dir, "gh-status");
   const failure = join(dir, "gh-failure");
-  writeFileSync(status, JSON.stringify({ hosts: {} }));
+  writeFileSync(status, JSON.stringify({ hosts: { "github.com": Object.keys(accounts).map((login) => ({ login })) } }));
+  if (state.failStatus !== undefined) writeFileSync(failure, state.failStatus);
   writeFileSync(
     join(bin, "gh"),
     `#!/bin/sh
@@ -96,31 +96,30 @@ esac
 `,
     { mode: 0o755 },
   );
-  const answers = new Map<string, { body: object; status: number }>();
   const server: Server = createServer((request, response) => {
-    const token = (request.headers.authorization ?? "").replace(/^bearer /, "");
-    const answer = answers.get(token) ?? { body: { errors: [{ message: "no answer for this account" }] }, status: 200 };
+    const login = (request.headers.authorization ?? "").replace(/^bearer token-/, "");
+    const answer = accounts[login] ?? { body: { errors: [{ message: "no answer for this account" }] } };
     request.resume();
     request.on("end", () => {
-      response.writeHead(answer.status, { "Content-Type": "application/json" });
+      response.writeHead(answer.status ?? 200, { "Content-Type": "application/json" });
       response.end(JSON.stringify(answer.body));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const github: GitHub = {
-    signIn: (...logins) =>
-      writeFileSync(status, JSON.stringify({ hosts: { "github.com": logins.map((login) => ({ login })) } })),
-    failStatus: (message) => writeFileSync(failure, message),
-    answer: (login, body, status = 200) => answers.set(`token-${login}`, { body, status }),
-  };
-  return { bin, api: `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`, server, github };
+  return { bin, api: `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`, server };
 }
 
-// startServices starts oxd with config, playing the scene file at scene in
-// place of Claude and Ur when given, as a screenshots build does. The relay
+// startServices starts oxd with config, with gh and GitHub answering as github
+// says, playing the scene file at scene in place of Claude and Ur when given,
+// as a screenshots build does. The relay
 // serves on the port of the test's worker, parallelIndex, in the block of
 // ports global-setup.ts reserved for the run.
-export async function startServices(config: object, parallelIndex: number, scene?: string): Promise<Services> {
+export async function startServices(
+  config: object,
+  parallelIndex: number,
+  github: GitHub,
+  scene?: string,
+): Promise<Services> {
   const bin = process.env.OX_E2E_BIN;
   if (!bin) throw new Error("global-setup.ts did not build ox");
   const port = Number(process.env.OX_E2E_PORTS) + 1 + parallelIndex;
@@ -135,8 +134,8 @@ export async function startServices(config: object, parallelIndex: number, scene
     writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config, web_address: `127.0.0.1:${port}` }));
   writeConfig(config);
   // oxd finds the stand-in gh first on its PATH, so no test reaches GitHub.
-  const github = await startGitHub(dir);
-  const env = { ...process.env, GORACE: "halt_on_error=1", PATH: `${github.bin}:${process.env.PATH}` };
+  const gh = await startGitHub(dir, github);
+  const env = { ...process.env, GORACE: "halt_on_error=1", PATH: `${gh.bin}:${process.env.PATH}` };
 
   const startDaemon = () =>
     run(join(bin, "oxd"), [
@@ -144,7 +143,7 @@ export async function startServices(config: object, parallelIndex: number, scene
       `-db=${database}`,
       `-config=${join(dir, "config.json")}`,
       `-worktrees=${worktrees}`,
-      `-github-api=${github.api}`,
+      `-github-api=${gh.api}`,
       ...(scene ? [`-scene=${scene}`] : []),
     ]);
   let daemon = startDaemon();
@@ -170,7 +169,6 @@ export async function startServices(config: object, parallelIndex: number, scene
     worktrees,
     callTool: (from, name, args) => callTool(socket, from, name, args),
     request: <T>(method: string, params: object) => request(socket, method, params) as Promise<T>,
-    github: github.github,
     async restartRelay() {
       await stopProcess(relay);
       await startRelay();
@@ -185,7 +183,7 @@ export async function startServices(config: object, parallelIndex: number, scene
       const exited = daemon.exitCode;
       // Both stop even when one exits badly, so a failure leaves neither running.
       const stopped = await Promise.allSettled([stopProcess(relay), stopProcess(daemon)]);
-      github.server.close();
+      gh.server.close();
       for (const result of stopped) if (result.status === "rejected") throw result.reason;
       if (exited !== null) throw new Error(`oxd exited during the tests with status ${exited}`);
       rmSync(dir, { recursive: true, force: true });

@@ -44,12 +44,12 @@ function PullRequestRow(props: { pull: PullRequest }) {
 }
 
 // PullRequests lists the open pull requests of every account gh is signed in
-// to, asking oxd when it appears and every 15 ticks of the page's clock. oxd
-// answers with its last fetch and refreshes it in the background once it is a
-// minute old, so the list is at most about a minute and a half behind GitHub.
+// to, asking oxd when it appears and on every tick of the page's clock. oxd
+// answers with its latest fetch and fetches every 15 seconds, so the list is a
+// little more than 15 seconds behind GitHub at most.
 export function PullRequests() {
   const ox = useOx();
-  const listing = createPoll(() => ox.listPullRequests(), 15);
+  const listing = createPoll(() => ox.listPullRequests());
   const value = () => {
     const current = listing();
     return current?.kind === "value" ? current.value : undefined;

@@ -70,13 +70,12 @@ func main() {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
 
-	gh := github.New("gh", *githubAPI, time.Minute)
-	if err := run(*dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, gh); err != nil {
+	if err := run(*dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, *githubAPI); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string, gh *github.Client) error {
+func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, githubAPI string) error {
 	// Hold the socket until every session has stopped and every child
 	// process has exited. The store's lock on the database protects the
 	// history repair that loading the server does.
@@ -90,6 +89,8 @@ func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duratio
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
+	gh := github.Start("gh", githubAPI, 15*time.Second)
+	defer gh.Close()
 	s, err := server.New(st, cfg, parkAfter, archiveAfter, harnesses, mcp, worktrees, gh)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)

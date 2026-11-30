@@ -6,16 +6,24 @@ import { writeFileSync } from "node:fs";
 import { devNull } from "node:os";
 import { basename, join } from "node:path";
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
-import { fakeConfig, type Services, startServices } from "./services";
+import { fakeConfig, type GitHub, type Services, startServices } from "./services";
 
 export { expect };
 
-export const test = base.extend<{ config: object; scene: string | undefined; services: Services; ox: Page }>({
+export const test = base.extend<{
+  config: object;
+  github: GitHub;
+  scene: string | undefined;
+  services: Services;
+  ox: Page;
+}>({
   config: [fakeConfig, { option: true }],
+  // github is what the stand-in gh and GitHub API answer; gh is signed out.
+  github: [{}, { option: true }],
   // scene is the scene file oxd plays in place of Claude and Ur.
   scene: [undefined, { option: true }],
-  services: async ({ config, scene, context }, use, testInfo) => {
-    const services = await startServices(config, testInfo.parallelIndex, scene);
+  services: async ({ config, github, scene, context }, use, testInfo) => {
+    const services = await startServices(config, testInfo.parallelIndex, github, scene);
     await use({
       ...services,
       // A page that reconnects while oxd is down stops reconnecting, so the
