@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toolLabel, toolSubject, toolSummary } from "./src/toolInput.ts";
+import { sentMessageOf, toolLabel, toolSubject, toolSummary } from "./src/toolInput.ts";
 
 test("Ur's shell shows as Bash and its view_image as View", () => {
   assert.equal(toolLabel("shell"), "Bash");
@@ -56,4 +56,25 @@ test("a call with an empty input has no summary", () => {
 
 test("a call's summary is the first nonblank line of its subject", () => {
   assert.equal(toolSummary("mcp__ox__send_message", { to: "abc", text: "\n\nhello\nmore" }), "hello");
+});
+
+test("a send_message call from either harness yields its recipient and text", () => {
+  for (const name of ["send_message", "mcp__ox__send_message"]) {
+    assert.deepEqual(sentMessageOf({ name, input: { to: "a", text: "hi" } }), { to: "a", text: "hi" });
+  }
+  assert.deepEqual(
+    sentMessageOf({ name: "send_message", input: { to: "a", text: "hi" }, result: { is_error: false } }),
+    {
+      to: "a",
+      text: "hi",
+    },
+  );
+  assert.equal(sentMessageOf({ name: "send_message", input: { to: "a" } }), undefined);
+  assert.equal(sentMessageOf({ name: "read_session", input: { to: "a", text: "hi" } }), undefined);
+});
+
+test("a send_message call that failed or was stopped is not a sent message", () => {
+  const input = { to: "a", text: "hi" };
+  assert.equal(sentMessageOf({ name: "send_message", input, result: { is_error: true } }), undefined);
+  assert.equal(sentMessageOf({ name: "send_message", input, stopped: true }), undefined);
 });

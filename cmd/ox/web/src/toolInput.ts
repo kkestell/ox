@@ -109,5 +109,20 @@ export function questionsOf(tool: string, input: Record<string, unknown>): Quest
   return questions;
 }
 
+// sentMessageOf is the recipient and text of a send_message call that has
+// not failed or been stopped, or undefined for any other call or an input
+// without both.
+export function sentMessageOf(tool: {
+  name: string;
+  input: Record<string, unknown>;
+  result?: { is_error: boolean };
+  stopped?: boolean;
+}): { to: string; text: string } | undefined {
+  const { to, text } = tool.input;
+  if (oxTool(tool.name) !== "send_message" || typeof to !== "string" || typeof text !== "string") return undefined;
+  if (tool.result?.is_error || tool.stopped) return undefined;
+  return { to, text };
+}
+
 // Raw JSON numbers must reach the serializer outside the store's proxy.
 export const toolInputJSON = (input: Record<string, unknown>) => stringify(snapshot(input), null, 2);

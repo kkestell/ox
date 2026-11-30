@@ -1270,17 +1270,12 @@ test("a refused answer sent before switching away returns with its reply", async
   await expect(approval.getByRole("textbox", { name: "Other response" })).toHaveValue("use ls -la");
 });
 
-test("Ox's own tools show readable names and the message they send", async ({ ox: page }) => {
+test("Ox's own tools show readable names in their approvals", async ({ ox: page }) => {
   await newDraft(page);
   const approval = await ask(page, "mcp__ox__send_message", '{"to":"some-session","text":"hello there"}');
   await expect(approval.getByText("Allow SendMessage?")).toBeVisible();
   await expect(approval.getByText("hello there", { exact: true })).toBeVisible();
-  const call = toolCall(page, "SendMessage");
-  // Closed, the call shows its name and message, and hides its raw input.
-  await expect(call.getByText("SendMessage", { exact: true })).toBeVisible();
-  await expect(call.getByText("hello there", { exact: true })).toBeVisible();
-  await expect(call.getByText(/mcp__ox__/)).toHaveCount(0);
-  await expect(call.getByText(/some-session/)).toBeHidden();
+  await expect(approval.getByText(/mcp__ox__/)).toHaveCount(0);
   await allow(approval);
   await expect(approval).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0);
@@ -1289,6 +1284,19 @@ test("Ox's own tools show readable names and the message they send", async ({ ox
   await expect(empty.getByText("Allow ListSessions?")).toBeVisible();
   await expect(empty.getByText("Input", { exact: true })).toBeVisible();
   await expect(toolCall(page, "ListSessions").getByText("{}")).toBeHidden();
+});
+
+test("a message the session sends shows as a bubble headed with its recipient", async ({ ox: page }) => {
+  await newSession(page, "recipient");
+  const to = sessionId(page);
+  await newDraft(page);
+  const approval = await ask(page, "mcp__ox__send_message", JSON.stringify({ to, text: "hello there" }));
+  await allow(approval);
+  await expect(stop(page)).toHaveCount(0);
+  await expect(transcript(page).getByRole("article", { name: "Message to recipient" })).toHaveText(
+    "To recipienthello there",
+  );
+  await expect(toolCall(page, "SendMessage")).toHaveCount(0);
 });
 
 test("a prompt sent while Claude works stays pending until Claude takes it", async ({ ox: page }) => {
