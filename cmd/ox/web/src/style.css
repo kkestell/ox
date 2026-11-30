@@ -80,8 +80,8 @@ p { overflow-wrap: break-word; }
   --one-line: 1lh;
   --digit-width: 1ch;
 
-  /* Spacing. --inset is the composer's edge, which the header rows, the
-     transcript, and the alerts align to. */
+  /* Spacing. --inset is the composer's edge, which the header rows and the
+     alerts align to. */
   --space-px: 1px;
   --space-0-5: 0.125rem;
   --space-1: 0.25rem;
@@ -588,7 +588,11 @@ button.tab-picker:hover { background: var(--accent); }
   border: var(--border-width) solid var(--border); border-radius: var(--radius-full); background: var(--card); box-shadow: var(--shadow-sm);
 }
 .log-frame > button.jump:hover { background: var(--accent); }
-.transcript { flex: none; min-height: 100%; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--inset); }
+/* The transcript's content lines up with the composer's buttons and status line. */
+.transcript {
+  flex: none; min-height: 100%; display: flex; flex-direction: column; gap: var(--space-3);
+  padding: var(--space-4) calc(var(--inset) + var(--border-width) + var(--composer-padding-x));
+}
 :is(.log, .log-frame) ~ :is([role="alert"], [role="status"]) { padding: 0 var(--inset); font-size: var(--text-xs); text-align: right; }
 .prompt { overflow-wrap: break-word; }
 .error { color: var(--destructive); white-space: pre-wrap; overflow-wrap: break-word; }
@@ -615,17 +619,17 @@ button.tab-picker:hover { background: var(--accent); }
 details:is(.tool, .reasoning) { margin-top: calc(-1 * var(--space-1)); }
 details:is(.tool, .reasoning):not([open]) { margin-bottom: calc(-1 * var(--space-1)); }
 details.tool:not([open]) + details.tool { margin-top: calc(-1 * var(--space-3)); }
-details:is(.tool, .reasoning) summary { display: flex; align-items: center; padding: var(--space-1) 0; list-style: none; cursor: default; }
+details:is(.tool, .reasoning) summary { display: flex; align-items: baseline; padding: var(--space-1) 0; list-style: none; cursor: default; }
 details:is(.tool, .reasoning) summary::-webkit-details-marker { display: none; }
 details:is(.tool, .reasoning) .name { flex: none; }
-.marker { flex: none; width: var(--marker-width); height: var(--space-5); display: flex; align-items: center; }
-.marker.running::before, .marker.done::before {
+.marker { flex: none; align-self: center; width: var(--marker-width); height: var(--space-5); display: flex; align-items: center; }
+.marker:is(.running, .done, .failed)::before {
   width: var(--status-dot); height: var(--status-dot); margin-left: var(--space-1); border-radius: var(--radius-full); mask: none;
 }
-.marker.failed { --icon: url(lucide-static/icons/circle-alert.svg); color: var(--destructive); }
+.marker.failed { color: var(--destructive); }
 .marker.stopped { --icon: url(lucide-static/icons/circle-stop.svg); color: var(--muted-foreground); }
 details.tool .detail {
-  min-width: 0; margin-left: var(--space-1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  min-width: 0; margin-left: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted-foreground);
 }
 /* The card lines up under the tool's name. */
@@ -673,9 +677,10 @@ details.tool:not([open]) + .working { margin-top: calc(-1 * var(--space-3)); }
 .composer .box .send::before { translate: 0 var(--space-px); }
 .composer .controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); }
 .composer .controls :is(.send, .stop) { margin-left: auto; }
-/* The status line takes the box's border and padding, so its glyphs sit under the box's. Its width decides which usage details show. */
+/* The status line takes the box's border and padding, so its glyphs sit under the box's. Its width decides which usage details show.
+   It keeps its height while empty, so the composer stays in place. */
 .composer .status-line {
-  display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2);
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height-sm); margin-top: var(--space-2);
   padding: 0 calc(var(--border-width) + var(--composer-padding-x)); container-type: inline-size;
 }
 /* The branch or commit button takes the picker's inset, so its icon sits under the paperclip. */
@@ -1003,6 +1008,7 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
   .tab [role="tab"], .markdown code { font-size: var(--text-lg); }
   .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
   .composer .controls > button.picker, .composer :is(.select, .head, .usage) { height: var(--control-height); font-size: var(--text-lg); }
+  .composer .status-line { min-height: var(--control-height); }
   .composer .select select { font-size: inherit; }
   aside.files .row, .hunk > button { height: var(--touch-height); }
   .change > header button.icon { width: var(--touch-height); height: var(--touch-height); }
