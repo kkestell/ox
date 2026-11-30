@@ -398,11 +398,6 @@ user sees now.
 
 One or two sentences on what the tests cover and what was checked by hand.
 
-## Screenshots
-
-| View | Before | After |
-| ---- | ------ | ----- |
-
 Fixes #N
 ```
 
@@ -411,12 +406,6 @@ Fixes #N
   flags, or error text, unless the reader needs one to recognize the change.
 - Testing names a check that could observe the change only when it did not
   run, with what blocked it.
-- `## Screenshots` appears when the change alters the UI: a table of each view
-  it changes, taken in headless Chrome in dark mode, before and after from the
-  base and the change for a view that exists on the base, and after alone for
-  a view the change adds. The images are committed under `pr-<N>/` on the orphan
-  `pr-assets` branch and linked through `raw.githubusercontent.com` at that
-  commit.
 - `Fixes #N` closes each issue the change resolves.
 - The workflow's records stay in `agents/` and in the sessions: plans,
   reviews, verdicts, whether a change counted as small, and checks skipped
