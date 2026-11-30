@@ -163,7 +163,7 @@ function Layout() {
           )}
         </Match>
         <Match when={draft()} keyed>
-          {(current) => <NewSessionView draft={current} onCreated={() => finish(current)} />}
+          {(current) => <NewSessionView draft={current} listing={listing} onCreated={() => finish(current)} />}
         </Match>
       </Switch>
     ),

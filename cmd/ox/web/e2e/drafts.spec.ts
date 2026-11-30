@@ -3,6 +3,7 @@ import { fakeConfig } from "./services";
 import {
   attachPixel,
   expect,
+  gitRepo,
   hold,
   location,
   menuItem,
@@ -93,7 +94,8 @@ test("Discard draft waits while the draft is being created", async ({ ox: page }
   create.release();
 });
 
-test("a draft's text and settings survive a reload; images do not", async ({ ox: page }) => {
+test("a draft's text and settings survive a reload; images do not", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
   await newDraft(page);
   await prompt(page).fill("through a reload");
   await permissionMode(page).selectOption("auto");

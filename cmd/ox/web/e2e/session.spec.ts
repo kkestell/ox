@@ -1954,16 +1954,41 @@ test("a worktree session shows its worktree's branch under its composer", async 
   await expect(page.getByRole("main").getByText(/^ox\//)).toBeVisible();
 });
 
-test("a failed worktree creation keeps the draft's text and its Worktree choice", async ({ ox: page }) => {
-  await newSession(page, "elsewhere");
+test("a failed worktree creation keeps the draft's text and its Worktree choice", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
   await newSessionButton(page).click();
-  await prompt(page).fill("not in a repository");
-  await sessionButton(page, "elsewhere").click();
-  await newSessionButton(page).click();
+  await prompt(page).fill("fails to create");
   await expect(location(page)).toHaveValue("worktree");
+  const create = await hold(page, "session/create");
   await prompt(page).press("Enter");
-  await expect(main(page).getByRole("alert")).toContainText("not a git repository");
-  await expect(prompt(page)).toHaveValue("not in a repository");
+  await create.arrived;
+  create.fail("worktree unavailable");
+  await expect(main(page).getByRole("alert")).toContainText("worktree unavailable");
+  await expect(prompt(page)).toHaveValue("fails to create");
+  await expect(location(page)).toHaveValue("worktree");
+});
+
+test("outside a git repository, the Location menu offers only Local and the session runs in the workspace", async ({
+  ox: page,
+  services,
+}) => {
+  await newSessionButton(page).click();
+  await expect(location(page)).toHaveValue("local");
+  await expect(location(page).getByRole("option")).toHaveText(["Local"]);
+  await prompt(page).fill("no repository");
+  await send(page).click();
+  await expect(heading(page)).toHaveText("no repository");
+  await expect(heading(page)).toHaveAccessibleDescription(services.workspace);
+});
+
+test("a draft's Location menu offers Worktree once its workspace becomes a git repository", async ({
+  ox: page,
+  services,
+}) => {
+  await newSessionButton(page).click();
+  await expect(location(page).getByRole("option")).toHaveText(["Local"]);
+  gitRepo(services.workspace);
+  await expect(location(page).getByRole("option")).toHaveText(["Local", "Worktree"]);
   await expect(location(page)).toHaveValue("worktree");
 });
 

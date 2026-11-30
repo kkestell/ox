@@ -82,14 +82,15 @@ title.
 - **New-session choices.** Before sending, the user can pick any offered
   harness, model, effort, and permission mode for a new session. The user finds
   a model by typing part of its name or its harness's.
-- **Worktrees.** Before sending, the user can choose to run a new session in its
-  own git worktree, the choice a draft starts with, or in the workspace
-  directory. Ox makes the worktree outside the repository, on a new branch from
-  the workspace's current commit, holding the committed files and the ignored
-  files the repository's `.worktreeinclude` lists, and runs the session in the
-  worktree's copy of the workspace directory; if it cannot make the worktree or
-  copy a listed file, creation fails with the reason and leaves no worktree or
-  branch behind.
+- **Worktrees.** Before sending, in a workspace that is in a git repository, the
+  user can choose to run a new session in its own git worktree, the choice a
+  draft starts with, or in the workspace directory; in any other workspace, a
+  new session runs in the workspace directory. Ox makes the worktree outside the
+  repository, on a new branch from the workspace's current commit, holding the
+  committed files and the ignored files the repository's `.worktreeinclude`
+  lists, and runs the session in the worktree's copy of the workspace directory;
+  if it cannot make the worktree or copy a listed file, creation fails with the
+  reason and leaves no worktree or branch behind.
 - **Creating a session.** Submitting a new session creates it and sends the
   prompt exactly once.
 - **Creation keeps the user's view.** A session whose creation finishes after
