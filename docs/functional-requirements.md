@@ -306,9 +306,9 @@ title.
   prompt is dropped with a notice in the transcript and its text returns to the
   composer, and the next send starts a new conversation without the earlier
   context.
-- **Parking.** An idle session parks after five minutes; the period is
-  configurable, and parking can be turned off. It does not park while a prompt,
-  setting change, approval, background task, or schedule is pending.
+- **Parking.** An idle session parks after the period the configuration sets,
+  and parking can be turned off. It does not park while a prompt, setting
+  change, approval, background task, or schedule is pending.
 - **Parked schedules.** A parked session runs no schedules until the next prompt
   or message starts it.
 
@@ -331,11 +331,10 @@ title.
   while its parent is archived.
 - **Archiving idle sessions.** Ox archives a top-level session, with every
   session beneath it, once all of them are parked and none has been used for the
-  time the configuration sets, an hour in the configuration Ox writes, unless it
-  is pinned. Prompts, messages, replies, tool calls, setting changes,
-  unarchiving, and unpinning count as use; viewing a session does not. The
-  configuration can turn this off. A pinned session can still be archived by
-  hand.
+  time the configuration sets, unless it is pinned. Prompts, messages, replies,
+  tool calls, setting changes, unarchiving, and unpinning count as use; viewing
+  a session does not. The configuration can turn this off. A pinned session can
+  still be archived by hand.
 - **Archived sessions.** An archived session keeps its transcript and shows it
   with an Unarchive button in place of the composer and settings, refuses
   prompts, messages, and setting changes, and stays archived through `oxd`

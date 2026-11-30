@@ -5,12 +5,7 @@ This reference describes the interface served by `oxd`. See
 
 ## Connection and messages
 
-Build `oxd`, `ox-mcp`, and `ur` into one directory, as `make dev` does into
-`bin/`; `oxd` refuses to start without `ox-mcp` and `ur` beside it. Run `oxd`
-and connect to its Unix socket. The default path is `ox/oxd.sock` beneath
-`$XDG_RUNTIME_DIR`, or beside the default [database](#workspaces-and-sessions)
-when that is unset. Use `-socket /absolute/path/to/oxd.sock` to choose a
-different socket.
+Clients connect to `oxd`'s Unix [socket](../README.md#files).
 
 Each message is one JSON object terminated by a newline. Requests use JSON-RPC
 `"2.0"`, a string, number, or null `id`, and a `method`. The envelope accepts an
@@ -42,14 +37,13 @@ A workspace is a directory. A session is a conversation with a harness in a
 workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
 `ur`, and `fake`; see [architecture](architecture.md#ox-architecture) for their
 implementations. The daemon stores workspaces, sessions, and session history in
-`ox/ox.db` beneath `$XDG_STATE_HOME`, or beneath `~/.local/state` when that is
-unset; `-db /absolute/path/to/ox.db` chooses a different file. They outlive the
-daemon. Each workspace and session records when it was created, as `created_at`,
-an RFC 3339 timestamp. Each session has a `directory`, where its harness runs,
-fixed at creation: a top-level session's is its workspace's directory, or that
-directory's copy in its worktree. A top-level session created with
-[`worktree`](#sessioncreate) has a `worktree`, the physical path of the git
-worktree's root, fixed at creation; a session without one has no `worktree`.
+its [database](../README.md#files), and they outlive the daemon. Each workspace
+and session records when it was created, as `created_at`, an RFC 3339 timestamp.
+Each session has a `directory`, where its harness runs, fixed at creation: a
+top-level session's is its workspace's directory, or that directory's copy in
+its worktree. A top-level session created with [`worktree`](#sessioncreate) has
+a `worktree`, the physical path of the git worktree's root, fixed at creation; a
+session without one has no `worktree`.
 
 A child session is one another session started with [`create_session`](#tools).
 It has a `child` object, fixed at creation: `parent_id`, the session that
@@ -388,12 +382,11 @@ stored settings.
 With `worktree`, the daemon checks the request, then makes a worktree of the
 workspace's repository with git: under a fresh name, `<name>` in the worktree
 directory, on a new branch `ox/<name>` from the workspace's `HEAD`, with git's
-hooks off. The worktree directory is `ox/worktrees` beneath `$XDG_DATA_HOME`, or
-beneath `~/.local/share` when that is unset; `-worktrees /absolute/path` chooses
-another. The session's `directory` is the worktree's copy of the workspace's
-directory. Only then does the daemon decide whether the session can be created:
-a daemon shutting down, a workspace removed meanwhile, and a session created
-meanwhile with the same ID each answer as they do without `worktree`, including
+hooks off; the worktree directory is in [Files](../README.md#files). The
+session's `directory` is the worktree's copy of the workspace's directory. Only
+then does the daemon decide whether the session can be created: a daemon
+shutting down, a workspace removed meanwhile, and a session created meanwhile
+with the same ID each answer as they do without `worktree`, including
 `"existing":true`. Every creation that does not record the session removes its
 worktree and branch before it replies. These return `-32000` with git's reason
 or the daemon's, and leave no worktree or branch:

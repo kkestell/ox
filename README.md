@@ -40,19 +40,9 @@ full behavior Ox guarantees.
 
 ## Architecture
 
-Ox builds four binaries into `bin/`:
-
-- **`oxd`** — daemon that owns workspaces, sessions, persistence, and harness
-  processes, and serves a newline-delimited JSON-RPC 2.0 API over a Unix socket.
-- **`ox`** — HTTP server that embeds the Solid 2.0 web client and relays each
-  browser tab to `oxd` over SSE and `/rpc`.
-- **`ox-mcp`** — stdio MCP forwarder placed beside `oxd` so harnesses can reach
-  Ox's inter-session tools.
-- **`ur`** — Ox's built-in OpenRouter harness, which `oxd` runs beside itself
-  for each running Ur session.
-
-See [docs/architecture.md](docs/architecture.md) and
-[docs/protocol.md](docs/protocol.md) for details.
+[docs/architecture.md](docs/architecture.md) describes the programs Ox builds
+and how they fit together, and [docs/protocol.md](docs/protocol.md) the
+interface the daemon serves.
 
 ## Requirements
 
@@ -72,9 +62,10 @@ make dev
 ```
 
 This builds the web UI and Go binaries into `bin/` and serves the UI at the
-configured `web_address`, `http://localhost:8080` in the built-in configuration. Press Enter in the `make dev` terminal, or run
-`make restart`, to rebuild and restart whichever binary changed. In a linked git worktree, `make dev` keeps its
-state under `.state/` and serves on a free port.
+configured [`web_address`](docs/configuration.md), printing its URL. Press Enter
+in the `make dev` terminal, or run `make restart`, to rebuild and restart
+whichever binary changed. In a linked git worktree, `make dev` keeps its
+configuration, state, and socket under `.state/` and serves on a free port.
 
 To build and run the binaries directly:
 
@@ -86,24 +77,22 @@ bin/ox    # in another terminal
 
 `oxd` requires `ox-mcp` and `ur` in the same directory; export `OPENROUTER_API_KEY` before
 starting `bin/oxd` directly if you use Ur (`.env` is loaded only by `make`). Run
-`bin/oxd -help` or `bin/ox -help` for path and address flags.
+`bin/oxd -help` or `bin/ox -help` for their flags.
 
-## Configuration and state
+## Files
 
-Ox keeps its files in the XDG base directories (all overridable by flag):
+[docs/configuration.md](docs/configuration.md) gives the configuration file's
+location and fields. `oxd` keeps its other files in the XDG base directories,
+beneath an `ox` directory, and each has a flag that chooses another path:
 
-- **Configuration:** `$XDG_CONFIG_HOME/ox/config.json` (default
-  `~/.config/ox/config.json`) — written with the built-in Claude Code and Ur
-  catalog on first start.
-- **Database and Ur conversations:** `$XDG_STATE_HOME/ox/ox.db` and
-  `$XDG_STATE_HOME/ox/ur/` (default `~/.local/state/ox/`).
-- **Socket:** `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock`
-  (default `~/.local/state/ox/oxd.sock`) when `$XDG_RUNTIME_DIR` is unset.
-- **Session worktrees:** `$XDG_DATA_HOME/ox/worktrees/` (default
-  `~/.local/share/ox/worktrees/`).
+| File              | Default location                                                      | Flag         |
+| ----------------- | --------------------------------------------------------------------- | ------------ |
+| Database          | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                | `-db`        |
+| Ur conversations  | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                    | `-ur`        |
+| Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `oxd.sock` beside the database     | `-socket`    |
+| Session worktrees | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)       | `-worktrees` |
 
-See [docs/configuration.md](docs/configuration.md) for the configuration file's
-fields.
+`ox` takes the same `-socket` flag.
 
 ## Development
 
@@ -122,6 +111,7 @@ make hooks       # install the git pre-commit hook
 - [docs/functional-requirements.md](docs/functional-requirements.md) — user-facing behavior
 - [docs/architecture.md](docs/architecture.md) — package layout, concurrency, and web UI structure
 - [docs/configuration.md](docs/configuration.md) — the configuration file
+- [docs/orchestration.md](docs/orchestration.md) — running several sessions on one goal
 - [docs/protocol.md](docs/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
 - [docs/harnesses/claude-code.md](docs/harnesses/claude-code.md) — observed Claude Code CLI behavior
 - [AGENTS.md](AGENTS.md) — engineering conventions and workflow

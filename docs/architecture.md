@@ -1,7 +1,15 @@
 # Ox architecture
 
-`oxd` keeps workspaces and agent sessions, runs their harnesses, and serves
-clients over a Unix socket. `ox` serves the [web UI](#web-ui).
+Ox builds four binaries into `bin/`:
+
+- **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
+  processes, and serves the [protocol](protocol.md) over a Unix socket.
+- **`ox`**: the HTTP server that embeds the [web UI](#web-ui) and relays each
+  browser tab to `oxd`.
+- **`ox-mcp`**: the stdio MCP forwarder `oxd` gives each harness so it can reach
+  Ox's inter-session tools.
+- **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
+  Ur session.
 
 ## Runtime overview
 
@@ -91,7 +99,7 @@ flowchart TD
 | `cmd/ox-mcp` | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                              |
 | `cmd/ur`     | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                              |
 | `cmd/oxd`    | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. |
-| `paths`      | XDG locations of the configuration, database, socket, Ur conversation directory, and session worktrees (`cmd/oxd` flags can override them; `cmd/ox` uses `paths` for the socket and config).                            |
+| `paths`      | Resolving Ox's [file locations](../README.md#files); `cmd/ox` uses it for the socket and config.                                                                                                                        |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                            |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                      |
 | `store`      | SQLite database of workspaces, sessions, `children`, `worktrees`, `archived`, `pinned`, session events, and images, held exclusively through an adjacent lock file from open to close.                                  |
@@ -139,37 +147,27 @@ flowchart TD
 
 ### Lifecycle, persistence, and parking
 
-- **Startup:** `oxd` loads stored workspaces and sessions at startup, all
-  parked. Every session has an Ox-assigned ID and a `directory` fixed at
-  creation (its workspace's path, its worktree copy, or the directory
-  `create_session` resolved for a child).
-- **Resume tokens:** The session saves the harness's conversation token on
-  `OnResumable` and passes it on later starts. An empty token clears it so the
-  next start begins a fresh conversation. See the
-  [session lifecycle](protocol.md#workspaces-and-sessions).
+The [protocol](protocol.md#workspaces-and-sessions) states the session
+lifecycle. Its owners:
+
+- **Startup:** `oxd` loads stored workspaces and sessions, all parked.
+- **Resume tokens:** The session goroutine holds the harness's conversation
+  token, saves it on `OnResumable`, and passes it on later starts.
 - **Persistence order:** Workspace and session membership changes are stored
-  before being applied in memory. Each conversation event is written to the
-  store as it arrives; see
-  [the snapshot and history contract](protocol.md#sessionget). A session keeps
-  adopted settings and updated or cleared resume tokens in memory even if
-  storing them fails.
+  before they are applied in memory. Each conversation event is stored as it
+  arrives.
 - **Input acceptance:** The agent owns every untaken input (user prompts and
   messages) with its ID, text, and attribution until taken or dropped. The
   session hands inputs to the agent as they arrive, starting a parked session
-  first, and refuses a user prompt while any input is untaken.
+  first.
 - **Inter-session reads and messages:** `send_message` posts to the recipient's
   goroutine, `list_sessions` captures each entry on its owning goroutine, and
-  `read_session` reads the target's snapshot and history on its goroutine
-  without starting it.
+  `read_session` reads the target's snapshot and history on its goroutine.
 - **Parking:** The session arms its park timer whenever the agent is `Parkable`
-  and stops it when it ceases to be `Parkable`, restarting the full period each
-  time. Firing the timer stops the agent at once while its process exits in the
-  background.
+  and stops it when it ceases to be `Parkable`. Firing the timer stops the agent
+  at once while its process exits in the background.
 
 ### Archiving
-
-An archived session has no running agent, and every child of an archived session
-is archived.
 
 1. Archive runs on the target session's goroutine and walks descendants
    breadth-first.
@@ -187,113 +185,71 @@ is archived.
 The single path that starts a parked session on input refuses archived sessions,
 and `create_session` refuses an archived caller.
 
-**Auto-archive.** When the configuration sets a period, a `Server` goroutine
-started by `New` sweeps at a tenth of the period, at most a minute apart. Under
-`Server.mu` it collects the top-level sessions whose family is idle by
-`familyIdleLocked`: the top-level session is neither archived nor pinned, and
-every member is `parked`, not deleting, and has had no activity for the period.
-A session's `activeAt` moves on every update except `parked`, on a settings
-change, on unarchive, and on unpin; at load it is the time of its last stored
-event other than `parked`. The sweep posts an archive to each such session in
-turn and waits for it. That archive runs the hold walk above and checks
-`familyIdleLocked` again in the critical section that sets the flags, so a pin,
-prompt, or unarchive since the sweep wins. `Close` stops the sweep before it
-ends the sessions.
+**Auto-archive.** A `Server` goroutine started by `New` sweeps for idle families
+under `Server.mu` and posts an archive to each one's top-level session in turn.
+That archive runs the hold walk above and checks the family is still idle in the
+critical section that sets the flags, so a pin, prompt, or unarchive since the
+sweep wins. `Close` stops the sweep before it ends the sessions.
 
 ### Child sessions and reports
 
 A child session holds an immutable `child` value (parent, name, title) stored in
-the same transaction as its session row; top-level sessions have none.
+the same transaction as its session row.
 
 **Creation flow (`create_session`):**
 
 1. Validate arguments on the call goroutine, then post to the parent's goroutine
    to resolve inherited settings.
 2. Under `Server.mu`, check name uniqueness, archive state, and depth.
-3. Without the lock, store the child row and launch its harness (a launch
-   failure leaves the child unstored and unpublished).
-4. Hand the child's agent its first message. A refusal stops the agent and
-   deletes the row.
-5. Under `Server.mu`, abort (stopping the agent and deleting the row) if `oxd`
-   is shutting down; otherwise publish the child into membership.
+3. Without the lock, store the child row and launch its harness.
+4. Hand the child's agent its first message.
+5. Under `Server.mu`, abort if `oxd` is shutting down; otherwise publish the
+   child into membership.
 6. Start the child's goroutine (requests posted to the child wait until then).
 
-Only a member session's updates are broadcast, so the page first hears of a
-child in `session/created`, which carries its state with its first message.
+Any failure before publication stops the agent and deletes the row. Only a
+member session's updates are broadcast, so the page first hears of a child in
+`session/created`, which carries its state with its first message.
 
-A session belongs to its builder until its goroutine starts. Destroying a
-session refuses while it has any children; because children are created only on
-the parent's goroutine, none can appear during destroy.
+A session belongs to its builder until its goroutine starts. Because children
+are created only on the parent's goroutine, none can appear during destroy.
 
-**Started sessions (`create_top_level_session`):** a session the user created
-can start a top-level session. The call goroutine finds the workspace, posts
-once to the caller's goroutine to refuse an archived or deleting caller and
-resolve the settings as for a child, then creates the session through
-`createTopLevel` with its first message. As for a child, `createTopLevel` stores
-and launches the session and hands it the message off the lock, and publishes it
-only once it holds the message; a failure, or a shutdown that arrives meanwhile,
-stops the agent, deletes the row, and discards the worktree. The session's
-`creator`, stored in a `creators` row with its session row and its title in a
-`titles` row, is fixed at creation. Started sessions are not children: they do
-not block deleting the creator, are not archived with it, and own their
-worktrees.
+**Started sessions (`create_top_level_session`):** The call goroutine posts once
+to the caller's goroutine to check the caller and resolve the settings, then
+creates the session through `createTopLevel`, which stores, launches, and hands
+it its first message off the lock and publishes it only once it holds the
+message, as for a child. The session's `creator`, stored in a `creators` row
+with its session row, is fixed at creation; the row cascades with either
+session.
 
-**Turn reports:**
-
-A session reports to at most one session, its recipient, which
-`session.reportsTo` derives from its `child` parent or its `creator`. It keeps a
-`reporting` from creation, which holds the untaken reports, guarded by
-`Server.mu` beside its published state, and, owned by the session's goroutine,
-the `tool_use` IDs of the turn's latest step and of the `send_message` calls to
-the recipient that the recipient accepted. When the recipient accepts such a
-call, the call posts its `tool_use` ID, from the request's `_meta`, to the
-session and answers from there, so the mark precedes the call's `tool_result`.
-
-- On `result`: the session keeps a report unless an accepted call's ID is in the
-  step, then clears the step and the accepted IDs.
-- On `exited`: the session always keeps a report and clears them.
-- A creator can be deleted while its started sessions remain. `reportsToLocked`
-  returns nil for a recipient that is no longer a member, and a report to it is
-  dropped under `Server.mu`. The `creators` row cascades with either session, so
-  after a restart such a session reports to no one.
-- A session being deleted is no reporter, takes no reports, and keeps no report.
-  Its untaken reports wait, untaken, and the reports to it wait. A delete that
-  succeeds drops its untaken reports with the session; one that fails leaves
-  both to be delivered as if no delete had been tried.
-- **Delivery:** `readyLocked` decides, from facts `Server.mu` guards, whether a
-  recipient takes its reports: `oxd` is not shutting down, the recipient is not
-  archived or being deleted and is `idle`, `background`, or `parked`, and some
-  reporter (`reportersLocked`: its children and started sessions that are not
-  being deleted) holds a report. A reporter's state is no input. Every writer of
-  those facts (the recipient's published state, a report, an archived flag, a
-  delete failing) calls `familyChangedLocked` in the same critical section,
-  which posts a delivery to the recipient when `readyLocked` holds. The delivery
-  runs on the recipient's goroutine, checks `readyLocked` again and takes the
-  reports in one critical section, and after releasing the lock hands them to
-  the recipient's agent as one message. Queued messages go first because a ready
-  session has no untaken input.
-- An ending harness drops its untaken inputs without publishing a state, so a
-  session goes from its last state to `parked` with its exit report already
-  kept.
+**Turn reports:** A session reports to at most one recipient, which
+`session.reportsTo` derives from its `child` parent or its `creator`. Its
+untaken reports are guarded by `Server.mu` beside its published state. The
+session's goroutine owns the `tool_use` IDs of the turn's latest step and of the
+`send_message` calls to the recipient that the recipient accepted; an accepted
+call posts its ID to the session and answers from there, so the mark precedes
+the call's `tool_result`. Every writer of a fact that decides delivery calls
+`familyChangedLocked` in the same critical section, which posts a delivery to
+the recipient when `readyLocked` holds. The delivery runs on the recipient's
+goroutine, checks `readyLocked` again and takes the reports in one critical
+section, and hands them to the agent after releasing the lock. The
+[protocol](protocol.md#session-reports) states what a report holds and when it
+is delivered.
 
 ### Worktrees
 
 A top-level session created with `worktree` stores its worktree root in a
-`worktrees` row written with its session row and fixed at creation (the store
-refuses worktrees for children). Ownership comes from that row, so changing the
-configured worktrees directory leaves existing worktrees owned. Branch, `HEAD`,
-cleanliness, and registration are read live via `server/worktree.go` with stdin
-closed and git's stderr surfaced as the error.
+`worktrees` row written with its session row and fixed at creation. Ownership
+comes from that row, so changing the configured worktrees directory leaves
+existing worktrees owned. Branch, `HEAD`, cleanliness, and registration are read
+live via `server/worktree.go`.
 
 **Creation (git never runs under `Server.mu`):** `session/create` and
 `create_top_level_session` both go through `Server.createTopLevel`.
 
 1. Under `Server.mu`, run normal creation checks and register in
    `Server.creations`, as every admitted creation does.
-2. Without the lock, with `worktree`, create the git worktree under a fresh name
-   on a matching branch with hooks disabled, and verify the workspace's copy
-   exists inside it, then copy the ignored files the repository's
-   `.worktreeinclude` lists.
+2. Without the lock, with `worktree`, create the git worktree.
 3. Without the lock, for a session another session started, store it, launch its
    harness, and hand it its first message.
 4. Under `Server.mu`, refuse if shutting down or the workspace is gone, return
@@ -301,18 +257,12 @@ closed and git's stderr surfaced as the error.
    session, storing it first when step 3 did not.
 
 Publication is the sole ownership transfer from the request to the session; any
-other outcome stops a launched agent, deletes its row, and force-removes the
-worktree and branch before replying. `Close` sets the shutdown flag (blocking
-new creations), waits for sessions, and then waits for `Server.creations`. A
-second stop signal exits immediately and can leave an in-progress checkout
-behind (logged with its session ID).
+other outcome stops a launched agent, deletes its row, and removes the worktree
+and branch before replying. `Close` sets the shutdown flag (blocking new
+creations), waits for sessions, and then waits for `Server.creations`.
 
 **Ownership:** `Server.worktreeOwnerLocked` maps a physical path to its owning
-worktree session. `workspace/create` refuses any path it owns, and
-`create_session` refuses a `dir` (resolved physically on the call goroutine)
-owned by a session other than the caller's top-level ancestor. Only the owner
-and its descendants can run there, and the owner cannot be deleted until its
-descendants are gone.
+worktree session, which `workspace/create` and `create_session` consult.
 
 **Deletion and process reaping:**
 
@@ -331,21 +281,11 @@ flowchart LR
   done -- "error" --> fail
 ```
 
-- `Agent.Reaped` closes once every process the agent started has exited (Claude
-  reaped by its reader; `ur` reaped by its reader, which then kills the process
-  groups of the commands `ur` reported started and not ended). Every dropped
-  agent passes through `session.parked`, which appends its `Reaped` channel to
-  `session.exiting` and prunes closed ones.
-- While `session.deleting` is set, the session keeps answering unrelated
-  operations while refusing starts, child starts, and a second destroy. If
-  shutdown ends the goroutine first, the delete goroutine replies that `oxd` is
-  shutting down.
-- Worktree removal checks registration and directory presence live (running git
-  in the worktree if present, otherwise in the workspace), so retrying a partial
-  delete or deleting after the workspace folder vanished still succeeds.
-- Claude ends its Bash tool processes on `SIGTERM`; a Claude killed after the
-  ten-second limit can leave tool processes running in their own sessions that
-  Ox cannot reach. Starting a session refuses a missing directory.
+`Agent.Reaped` closes once every process the agent started has exited (Claude
+reaped by its reader; `ur` reaped by its reader, which then kills the process
+groups of the commands `ur` reported started and not ended). Every dropped agent
+passes through `session.parked`, which appends its `Reaped` channel to
+`session.exiting` and prunes closed ones.
 
 ## Agents
 
@@ -428,19 +368,15 @@ stateDiagram-v2
   input. In `startTimedOut` or `timedOut`, it sends nothing. The interrupt's
   reply waits until Claude reports `idle`, Claude takes an input other than the
   one written when the interrupt was sent, or the agent ends.
-- **Permissions:** Claude always runs in its own manual mode, and the agent
-  applies Ox's permission mode to each `can_use_tool` request. In `auto` it
-  answers a request itself, allowing its input unchanged, unless the request
-  needs the user or is a `Bash` or `Monitor` command `agent.AutoRuns` refuses;
-  that request, and every request in `manual`, becomes an approval. Claude
-  reports `requires_action` before every request, so the agent ignores it and
-  reports `requires_action` itself when it publishes an approval. A permission
-  mode change needs no control request.
+- **Permissions:** The agent applies Ox's
+  [permission mode](protocol.md#approval-lifecycle) to each `can_use_tool`
+  request, deciding `Bash` and `Monitor` commands in `auto` with
+  `agent.AutoRuns`. Claude reports `requires_action` before every request, so
+  the agent ignores it and reports `requires_action` itself when it publishes an
+  approval. A permission mode change needs no control request.
 - **Parking:** `Parkable` is derived from phase, state, pending approvals, and
-  [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules).
-  On a resume whose history has a `CronCreate` call, or after a scheduling tool
-  call, only a Stop report with an empty schedule list clears possible pending
-  work. See the [parking rule](protocol.md#workspaces-and-sessions).
+  [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules),
+  as the [parking rule](protocol.md#workspaces-and-sessions) states.
 
 ### The Ur agent
 
@@ -456,23 +392,14 @@ killed.
 The `ur` process:
 
 - Streams each turn from OpenRouter chat completions with an ephemeral system
-  message built from the workspace, OS, date, the Ox session it runs as, and the
-  workspace's `AGENTS.md` (never written to the conversation file).
+  message, never written to the conversation file.
 - Starts the forwarder `oxd` names and offers the tools its `tools/list` returns
-  beside `shell` and `view_image`. Each Ox tool call runs without approval in
-  both permission modes, and its answer is matched by request ID; an answer
-  whose call the turn no longer waits on, after an interrupt, is dropped.
+  beside `shell` and `view_image`, matching each Ox tool's answer by request ID.
 - Validates each shell call's arguments once, so the transcript, approval card,
-  and executed command share one value. In `auto` it runs a call
-  `agent.AutoRuns` allows at once, and asks for approval otherwise.
-- Runs each shell call in the session's workspace inside its own process group,
-  ending with the call or its turn.
-- Answers each `view_image` call at once, without approval in both permission
-  modes, with the PNG, JPEG, GIF, or WebP file it names.
-- Appends prompts, streamed reply deltas, tool calls, and finished outcomes,
-  with their images, to the JSONL file named by its resume token, reconstructing
-  an interrupted call's outcome when resuming. Each request carries a run of
-  tool outcomes' images in one `user` message after the tool results.
+  and executed command share one value, and runs it inside its own process
+  group.
+- Owns the JSONL conversation file named by its resume token, reconstructing an
+  interrupted call's outcome when resuming.
 - Stops when its stdin ends, on `SIGTERM`, which `children.KillAll` also sends,
   or when the forwarder exits: it ends the turn, kills its commands' process
   groups, closes the forwarder's stdin, and exits once they are reaped and the
@@ -513,13 +440,6 @@ runs the scripted mode as `claude` and `ur`, playing the scene file named by
 
 The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
 `cmd/ox/web/dist` (`make web`) and embedded in `ox` (`make build`).
-
-`make dev` runs `oxd` and `ox` together at the configured
-[`web_address`](configuration.md); pressing Enter, or `make restart`, rebuilds
-the web client and binaries and restarts each binary that changed, and `oxd`
-when `ur` or `ox-mcp` changed. In a linked worktree, `make dev` keeps its
-config, state, and socket under `.state` and serves on a free port. `ox` prints
-the URL of each address it serves on once all bind.
 
 ### Relay endpoints and security
 
