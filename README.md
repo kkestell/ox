@@ -38,12 +38,6 @@ it. You think about the work, not the tools.
 See [docs/functional-requirements.md](docs/functional-requirements.md) for the
 full behavior Ox guarantees.
 
-## Architecture
-
-[docs/architecture.md](docs/architecture.md) describes the programs Ox builds
-and how they fit together, and [docs/protocol.md](docs/protocol.md) the
-interface the daemon serves.
-
 ## Requirements
 
 - Go (see `go.mod` for the version)
@@ -75,9 +69,8 @@ bin/oxd   # in one terminal
 bin/ox    # in another terminal
 ```
 
-`oxd` requires `ox-mcp` and `ur` in the same directory; export `OPENROUTER_API_KEY` before
-starting `bin/oxd` directly if you use Ur (`.env` is loaded only by `make`). Run
-`bin/oxd -help` or `bin/ox -help` for their flags.
+`oxd` requires `ox-mcp` and `ur` in the same directory. Run `bin/oxd -help` or
+`bin/ox -help` for their flags.
 
 ## Files
 
