@@ -14,6 +14,8 @@ const inline = new Set([
   "--columns",
   "--digits",
   "--p",
+  "--used",
+  "--elapsed",
   "--shiki-light-font-style",
   "--shiki-light-font-weight",
 ]);

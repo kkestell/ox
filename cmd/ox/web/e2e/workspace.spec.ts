@@ -67,12 +67,12 @@ const modes = (page: Page) => page.getByRole("group", { name: "Show as" });
 const modeButton = (page: Page, label: "Source" | "Preview") =>
   modes(page).getByRole("button", { name: label, exact: true });
 
-// branchRow is the file tree's top row, with the branch and the totals.
+// branchRow is the file tree's footer row, with the branch and the totals.
 const branchRow = (page: Page) => files(page).getByRole("button", { name: /^master / });
 // countsButton is the file tree's button with the counts of the file called name.
 const countsButton = (page: Page, name: string) => files(page).getByRole("button", { name: `Changes in ${name}` });
 
-// showChanges opens the panel, and the Changes tab from the tree's top row.
+// showChanges opens the panel, and the Changes tab from the tree's footer.
 async function showChanges(page: Page) {
   await showFiles(page);
   await branchRow(page).click();
@@ -728,7 +728,7 @@ test("the Changes tab's label counts the lines added and removed", async ({ ox: 
   await expect(changesTab(page)).toHaveText(/^Changes\s*\+70002\s*−1$/);
 });
 
-test("the file tree shows the branch and totals above the files, and each changed file's counts", async ({
+test("the file tree shows the branch and totals below the files, and each changed file's counts", async ({
   ox: page,
   services,
 }) => {
@@ -743,7 +743,6 @@ test("the file tree shows the branch and totals above the files, and each change
       - /children: deep-equal
       - heading "Files"
       - button "Toggle panel"
-      - button "master +3 −1"
       - list:
         - listitem:
           - button "src"
@@ -753,8 +752,19 @@ test("the file tree shows the branch and totals above the files, and each change
         - listitem:
           - button "untracked.txt"
           - button "Changes in untracked.txt": +0 −0
+      - button "master +3 −1"
   `);
   await expect(changesTab(page)).toHaveCount(0);
+});
+
+test("the branch and totals stay in view as the file tree scrolls", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
+  for (let i = 0; i < 100; i++) writeFileSync(join(services.workspace, `file${String(i).padStart(3, "0")}.txt`), "");
+  await newDraft(page);
+  await showFiles(page);
+  await entry(page, "file099.txt").scrollIntoViewIfNeeded();
+  await expect(entry(page, "file099.txt")).toBeInViewport();
+  await expect(branchRow(page)).toBeInViewport();
 });
 
 clocked("outside a Git repository the file tree shows no branch or counts", async ({ ox: page, services }) => {

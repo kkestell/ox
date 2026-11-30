@@ -1,7 +1,6 @@
 import { createSignal, For, flush, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { createImageDrop } from "./Attachments";
-import { Counts, type Listing } from "./Changes";
 import { keepPromptFocus, PromptBox } from "./Composer";
 import { Markdown } from "./Markdown";
 import { type Session, useOx } from "./ox";
@@ -53,15 +52,8 @@ function Reasoning(props: { text: string }) {
 }
 
 // SessionView shows a session's transcript and composer. Below the composer's
-// box, its status line shows the session directory's current branch, or its
-// commit when HEAD is detached, and the total lines its changes add and
-// remove, which open the Changes tab, and the subscription usage.
-export function SessionView(props: {
-  session: Session;
-  snapshot: SessionSnapshot;
-  listing: Listing;
-  onOpenChanges(): void;
-}) {
+// box, its status line shows the subscription usage.
+export function SessionView(props: { session: Session; snapshot: SessionSnapshot }) {
   const ox = useOx();
   // Layout keys this view by session, so the control is stable for its lifetime.
   const control = ox.control(untrack(() => props.session.id));
@@ -233,15 +225,6 @@ export function SessionView(props: {
             )}
           </PromptBox>
           <div class="status-line">
-            <Show when={props.listing.changes()?.head}>
-              {(head) => (
-                <button type="button" class="head" onClick={() => props.onOpenChanges()}>
-                  <span class={`icon git-${head().type}`} aria-hidden="true" />
-                  <span class="name">{head().name}</span>
-                  <Counts added={props.listing.total().added} removed={props.listing.total().removed} />
-                </button>
-              )}
-            </Show>
             <Show when={props.snapshot.usage}>
               {(windows) => <Usage harness={props.session.harness} windows={windows()} />}
             </Show>

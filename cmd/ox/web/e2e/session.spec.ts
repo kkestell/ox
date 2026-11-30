@@ -379,7 +379,7 @@ test("a send cut off after acceptance shows an error without resending", async (
   // Once reconnected, the send's error is the one left.
   await prompt(page).fill("next");
   await expect(send(page)).toBeEnabled();
-  await expect(main(page).getByRole("alert")).toHaveText(["Lost the connection to ox. Reconnecting."]);
+  await expect(main(page).getByRole("alert")).toHaveText(["Lost the connection to Ox. Reconnecting."]);
   await expect(prompts(page)).toHaveText(["before disconnection", "accepted once"]);
   expect(sends.map((params) => params.text)).toEqual(["accepted once"]);
 });
@@ -411,7 +411,7 @@ test("a 503 on a send reconnects the page without resending", async ({ ox: page 
   });
   await prompt(page).fill("refused once");
   await prompt(page).press("Enter");
-  await expect(main(page).getByRole("alert")).toHaveText(["Lost the connection to ox. Reconnecting."]);
+  await expect(main(page).getByRole("alert")).toHaveText(["Lost the connection to Ox. Reconnecting."]);
   await expect(send(page)).toBeEnabled({ timeout: 10_000 });
   expect(sends.map((params) => params.text)).toEqual(["refused once"]);
 });
@@ -579,23 +579,22 @@ test("subscription usage shows every window, shortest first", async ({ ox: page 
   await expect(meters.nth(1)).toHaveAccessibleName("7d usage");
 });
 
-test.describe("on a narrower page", () => {
-  test.use({ viewport: { width: 520, height: 844 } });
-
-  test("subscription usage shows each window's time left without its percent", async ({ ox: page }) => {
-    await newSession(page, "usage");
-    await expect(usage(page)).toContainText(/1h 59m|2h 0m/, { useInnerText: true });
-    await expect(usage(page)).not.toContainText("%", { useInnerText: true });
-  });
-});
-
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("subscription usage shows each window's length and ring alone", async ({ ox: page }) => {
+  test("subscription usage shows each window's percent and time left without its bar", async ({ ox: page }) => {
     await newSession(page, "usage");
-    await expect(usage(page).getByRole("meter")).toHaveCount(2);
-    await expect(usage(page)).toHaveText(/^5h\s*7d$/, { useInnerText: true });
+    await expect(usage(page)).toContainText(/^5h\s*80%\s*(1h 59m|2h 0m)\s*7d/, { useInnerText: true });
+    await expect(usage(page).getByRole("meter")).toHaveCount(0);
+  });
+});
+
+test.describe("on a very narrow page", () => {
+  test.use({ viewport: { width: 280, height: 844 } });
+
+  test("subscription usage shows each window's length and percent alone", async ({ ox: page }) => {
+    await newSession(page, "usage");
+    await expect(usage(page)).toHaveText(/^5h\s*80%\s*7d\s*\d+%$/, { useInnerText: true });
   });
 });
 
@@ -720,30 +719,29 @@ test("a reconnecting stream shows as a status, not an error", async ({ ox: page,
   await expect(send(page)).toBeEnabled();
 });
 
-test("a closed stream offers a Reload button that reconnects", async ({ ox: page, services }) => {
+const lostConnection = (page: Page) => page.getByRole("alertdialog", { name: "Lost connection" });
+
+test("a closed stream opens a Reload dialog that reconnects", async ({ ox: page, services }) => {
   await newSession(page, "reload me");
   const refuse = (route: Route) => route.fulfill({ status: 502 });
   await page.route("**/events", refuse);
   await services.restartRelay();
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("Lost the connection to ox.");
-  await expect(alert).not.toContainText("Reconnecting");
+  await expect(lostConnection(page)).toHaveText(/^Lost the connection to Ox\.\s*Reload$/);
   await page.unroute("**/events", refuse);
-  await alert.getByRole("button", { name: "Reload" }).click();
-  await expect(alert).toHaveCount(0);
+  await lostConnection(page).getByRole("button", { name: "Reload" }).click();
+  await expect(lostConnection(page)).toHaveCount(0);
   await prompt(page).fill("next");
   await expect(send(page)).toBeEnabled();
 });
 
-test("a lost connection's alert leaves the tab strip in place", async ({ ox: page, services }) => {
-  await newSession(page, "stay put");
-  const tabs = page.getByRole("tablist", { name: "Tabs" });
-  const before = await tabs.boundingBox();
-  const refuse = (route: Route) => route.fulfill({ status: 502 });
-  await page.route("**/events", refuse);
+test("Escape leaves the lost connection's dialog open", async ({ ox: page, services }) => {
+  await newSession(page, "stay open");
+  await page.route("**/events", (route) => route.fulfill({ status: 502 }));
   await services.restartRelay();
-  await expect(page.getByRole("alert")).toContainText("Lost the connection to ox.");
-  expect(await tabs.boundingBox()).toEqual(before);
+  await expect(lostConnection(page).getByRole("button", { name: "Reload" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(lostConnection(page)).toBeVisible();
 });
 
 test("a stalled reconnect resumes when the page is shown", async ({ ox: page, services }) => {
@@ -1910,22 +1908,30 @@ test("a session created in a worktree runs in it, under Ox's worktree directory"
   await expect(heading(page)).toHaveAccessibleDescription(new RegExp(`^${realpathSync(services.worktrees)}/`));
 });
 
-test("a session shows its current branch under its composer", async ({ ox: page, services }) => {
+test("a session's file tree shows its current branch", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
-  const branch = (name: string) => page.getByRole("main").getByText(name, { exact: true });
+  const branch = (name: string) => files(page).getByText(name, { exact: true });
   const current = execFileSync("git", ["-C", services.workspace, "branch", "--show-current"], { env: gitEnv })
     .toString()
     .trim();
   await newSession(page, "on a branch");
+  await showFiles(page);
   await expect(branch(current)).toBeVisible();
   execFileSync("git", ["-C", services.workspace, "branch", "-m", "renamed"], { env: gitEnv });
   await expect(branch("renamed")).toBeVisible();
 });
 
-test("a session shows the lines its branch adds and removes beside the branch", async ({ ox: page, services }) => {
+test("a session's file tree shows the lines its branch adds and removes beside the branch", async ({
+  ox: page,
+  services,
+}) => {
   gitRepo(services.workspace);
-  const count = (text: string) => page.getByRole("main").getByText(text, { exact: true });
+  const count = (text: string) =>
+    files(page)
+      .getByRole("button", { name: /^master / })
+      .getByText(text, { exact: true });
   await newSession(page, "on a branch");
+  await showFiles(page);
   await expect(count("+0")).toBeVisible();
   await expect(count("−0")).toBeVisible();
   writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
@@ -1933,7 +1939,7 @@ test("a session shows the lines its branch adds and removes beside the branch", 
   await expect(count("−1")).toBeVisible();
 });
 
-test("a detached HEAD shows its commit and totals under the composer and in the file tree", async ({
+test("a detached HEAD shows its commit and totals in the file tree, which open Changes", async ({
   ox: page,
   services,
 }) => {
@@ -1945,34 +1951,20 @@ test("a detached HEAD shows its commit and totals under the composer and in the 
   writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
   await newSession(page, "detached");
   await showFiles(page);
-  await expect(files(page).getByRole("button", { name: `${commit} +2 −1` })).toBeVisible();
-  await page
-    .getByRole("main")
+  await files(page)
     .getByRole("button", { name: `${commit} +2 −1` })
     .click();
   await expect(page.getByRole("tab", { name: /^Changes/ })).toHaveAttribute("aria-selected", "true");
 });
 
-test("clicking the branch under the composer opens Changes", async ({ ox: page, services }) => {
-  gitRepo(services.workspace);
-  const current = execFileSync("git", ["-C", services.workspace, "branch", "--show-current"], { env: gitEnv })
-    .toString()
-    .trim();
-  await newSession(page, "on a branch");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: `${current} +0 −0` })
-    .click();
-  await expect(page.getByRole("tab", { name: /^Changes/ })).toHaveAttribute("aria-selected", "true");
-});
-
-test("a worktree session shows its worktree's branch under its composer", async ({ ox: page, services }) => {
+test("a worktree session's file tree shows its worktree's branch", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
   await prompt(page).fill("in a worktree");
   await send(page).click();
   await expect(heading(page)).toHaveText("in a worktree");
-  await expect(page.getByRole("main").getByText(/^ox\//)).toBeVisible();
+  await showFiles(page);
+  await expect(files(page).getByText(/^ox\//)).toBeVisible();
 });
 
 test("a failed worktree creation keeps the draft's text and its Worktree choice", async ({ ox: page, services }) => {

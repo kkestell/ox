@@ -12,6 +12,35 @@ import type { Chat } from "./TabArea";
 import { activate, columns } from "./tabs";
 import { Workspace } from "./Workspace";
 
+// LostConnection blocks the page once the relay has refused the stream, since
+// only a reload restores it. It stays open until the reload.
+function LostConnection(props: { message: string }) {
+  let dialog!: HTMLDialogElement;
+  onSettled(() => dialog.showModal());
+  return (
+    <dialog
+      ref={dialog}
+      class="lost-connection"
+      role="alertdialog"
+      aria-label="Lost connection"
+      closedby="none"
+      onCancel={(event) => event.preventDefault()}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          location.reload();
+        }}
+      >
+        <p class="description">{props.message}</p>
+        <button type="submit" class="primary">
+          Reload
+        </button>
+      </form>
+    </dialog>
+  );
+}
+
 export type Selection = { kind: "session"; id: string } | { kind: "draft"; workspaceId: string };
 
 // sameSelection is whether a and b select the same session or draft.
@@ -44,6 +73,10 @@ export default function App() {
 
 function Layout() {
   const ox = useOx();
+  const lost = () => {
+    const error = ox.error();
+    return error instanceof Disconnected && error.closed ? error : undefined;
+  };
   // Selecting the selected session or draft again changes nothing, so the
   // views keyed by the selection stay mounted.
   const [selected, setSelected] = createSignal<Selection | undefined>(selectionFromHash(), { equals: sameSelection });
@@ -143,7 +176,7 @@ function Layout() {
     label: () => session()?.label ?? (draft() ? "New session" : ""),
     title: () => session()?.directory ?? ox.workspaces().find((w) => w.id === draft()?.workspaceId)?.path,
     attention: () => files()?.control.attention(),
-    view: (listing, openChanges) => (
+    view: (listing) => (
       // Keyed, so each session and draft gets its own view and view state.
       <Switch>
         <Match when={session()} keyed>
@@ -156,9 +189,7 @@ function Layout() {
                 </p>
               }
             >
-              {(snapshot) => (
-                <SessionView session={session} snapshot={snapshot()} listing={listing} onOpenChanges={openChanges} />
-              )}
+              {(snapshot) => <SessionView session={session} snapshot={snapshot()} />}
             </Show>
           )}
         </Match>
@@ -241,24 +272,15 @@ function Layout() {
         class="center"
         style={{ "--tree": `${panels.rightWidth()}px`, "--columns": panels.narrow() ? 1 : columnsOf() }}
       >
+        <Show when={lost()}>{(error) => <LostConnection message={error().message} />}</Show>
         <div class="toasts">
-          <Show when={ox.error()}>
+          <Show when={!lost() && ox.error()}>
             {(error) => (
               // A dropped stream that is reconnecting is routine, such as after the
               // phone wakes the page, so it shows as a status rather than an error.
-              <Switch fallback={<p role="alert">{error().message}</p>}>
-                <Match when={error() instanceof Disconnected && !(error() as Disconnected).closed}>
-                  <p role="status">Reconnecting…</p>
-                </Match>
-                <Match when={error() instanceof Disconnected}>
-                  <p role="alert">
-                    {error().message}{" "}
-                    <button type="button" class="outline" onClick={() => location.reload()}>
-                      Reload
-                    </button>
-                  </p>
-                </Match>
-              </Switch>
+              <Show when={error() instanceof Disconnected} fallback={<p role="alert">{error().message}</p>}>
+                <p role="status">Reconnecting…</p>
+              </Show>
             )}
           </Show>
           <Show when={loadFailure()}>{(failure) => <p role="alert">{failure()}</p>}</Show>
