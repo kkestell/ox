@@ -429,9 +429,9 @@ title.
 - **Changes view.** The Changes view shows every file's diff against where the
   session's branch left the workspace's branch, counting commits, uncommitted
   edits, and untracked files but not ignored files, with the branch or commit
-  and the total lines added and removed. The file tree and the session's
-  composer show the same totals and open the view; opening it from a changed
-  file goes to that file. Outside a Git repository there is no Changes view.
+  and the total lines added and removed. The file tree shows the same totals and
+  opens the view; opening it from a changed file goes to that file. Outside a
+  Git repository there is no Changes view.
 - **Change diffs.** Each file in the Changes view shows its changed lines in
   context, numbered and highlighted as the file viewer highlights them, with a
   way to open the file unless it was deleted, and can be collapsed. A binary

@@ -41,6 +41,7 @@ p { overflow-wrap: break-word; }
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
   --drop-target: color-mix(in oklab, var(--ring) 25%, transparent);
   --overlay: rgb(0 0 0 / 50%);
+  --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
   --sidebar: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
   --sidebar-accent: light-dark(oklch(0.97 0 0), color-mix(in srgb, oklch(0.269 0 0) 50%, var(--sidebar)));
@@ -157,7 +158,8 @@ p { overflow-wrap: break-word; }
   --composer-max-height: calc(8lh + 0.5rem);
   --composer-padding-x: var(--space-2);
   --thumbnail-size: 4rem;
-  --usage-ring-stroke: 2;
+  --usage-bar-width: 3rem;
+  --usage-bar-height: 0.25rem;
   --slider-track-height: 0.375rem;
   --slider-thumb-size: 1rem;
   --tick-length: 0.375rem;
@@ -286,6 +288,11 @@ dialog input { width: 100%; margin-bottom: var(--space-2); }
 dialog h2 { width: 100%; font-size: var(--text-3xl); font-weight: var(--font-semibold); color: var(--foreground); }
 dialog .description { width: 100%; margin-bottom: var(--space-2); color: var(--muted-foreground); }
 dialog [role="alert"] { margin-top: var(--space-3); }
+/* The lost connection's message and its Reload button share one row. */
+dialog.lost-connection { width: fit-content; }
+dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); }
+dialog.lost-connection form { flex-wrap: nowrap; align-items: center; gap: var(--space-4); }
+dialog.lost-connection .description { width: auto; margin-bottom: 0; }
 
 /* Layout (App.tsx, Panels.tsx) */
 /* The page's row of panels fills the window, clear of the notch and rounded
@@ -698,14 +705,6 @@ details.tool:not([open]) + .working { margin-top: calc(-1 * var(--space-3)); }
   display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height-sm); margin-top: var(--space-2);
   padding: 0 calc(var(--border-width) + var(--composer-padding-x)); container-type: inline-size;
 }
-/* The branch or commit button takes the picker's inset, so its icon sits under the paperclip. */
-.composer .head {
-  flex: 0 1 auto; gap: var(--space-1-5); min-width: 0; height: var(--control-height-sm); padding: 0 var(--space-2);
-  font-size: var(--text-xs); color: var(--muted-foreground);
-}
-.composer .head:hover { background: var(--accent); }
-.composer .head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
-.composer .head .counts { margin-left: var(--space-4); }
 
 /* Pending approvals sit on the composer, their card tucked beneath it. */
 .pending {
@@ -863,18 +862,24 @@ details.tool:not([open]) + .working { margin-top: calc(-1 * var(--space-3)); }
 }
 .usage .window { display: flex; align-items: center; gap: var(--space-1-5); }
 .usage :is(.percent, .left) { font-variant-numeric: tabular-nums; }
-.usage .ring svg { display: block; width: var(--icon-size); height: var(--icon-size); fill: none; stroke-width: var(--usage-ring-stroke); }
-.usage .track { stroke: var(--usage-track); }
-.usage .fill { stroke: var(--muted-foreground); }
-.usage .fill.warn { stroke: var(--warning); }
-.usage .fill.high { stroke: var(--critical); }
-.usage .elapsed { stroke: var(--foreground); }
-.usage .reset { opacity: var(--opacity-faint); }
-/* A narrower status line drops each window's percent, then its time left. */
-@container (max-width: 32rem) {
-  .usage .percent { display: none; }
+/* The bar fills to --used, and its marker stands at --elapsed, how much of the window has passed. */
+.usage .bar {
+  position: relative; width: var(--usage-bar-width); height: var(--usage-bar-height);
+  border-radius: var(--radius-full); background: var(--usage-track);
 }
-@container (max-width: 28rem) {
+.usage .fill { display: block; width: var(--used); height: 100%; border-radius: inherit; background: var(--muted-foreground); }
+.usage .fill.warn { background: var(--warning); }
+.usage .fill.high { background: var(--critical); }
+.usage .elapsed {
+  position: absolute; top: 50%; left: var(--elapsed); width: var(--border-width-lg); height: var(--space-2);
+  translate: -50% -50%; border-radius: var(--radius-full); background: var(--foreground);
+}
+.usage .reset { opacity: var(--opacity-faint); }
+/* A narrower status line drops each window's bar, then its time left, at the widths the longest times need. */
+@container (max-width: 22rem) {
+  .usage .bar { display: none; }
+}
+@container (max-width: 15rem) {
   .usage .left { display: none; }
 }
 
@@ -900,7 +905,8 @@ aside.files {
 /* The session list's mirror. Rows indent by --depth; a file's icon sits under
    a folder's, past the chevron. Icons and notes are muted. A changed file's or
    folder's name takes its Git status's color, as in VS Code's explorer. */
-aside.files .tree { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--bottom-inset)); }
+aside.files .tree { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: var(--bottom-inset); }
+aside.files .tree > .entries { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
 aside.files ul { list-style: none; }
 aside.files .row {
   display: flex; align-items: center; justify-content: flex-start; gap: var(--space-1); width: 100%; height: var(--row-height-sm);
@@ -918,9 +924,13 @@ aside.files .row[data-status="modified"] .name { color: var(--modified); }
 aside.files .row[data-status="added"] .name { color: var(--added); }
 aside.files .row[data-status="deleted"] .name { color: var(--destructive); }
 aside.files .chevron-right.open::before, .hunk .chevron-right.open::before { transform: rotate(90deg); }
-/* The top row: the branch or commit and the lines the changes add and remove. Counts
-   sit at a row's right end. */
-aside.files .row.summary { height: var(--row-height); gap: var(--space-1-5); margin-bottom: var(--space-1); }
+/* The footer: the branch or commit and the lines the changes add and remove,
+   below the tree's scroll. Counts sit at a row's right end. */
+aside.files .tree > footer {
+  flex: none; padding: var(--space-1) var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+aside.files .row.summary { gap: var(--space-1-5); }
 aside.files .row.summary .head { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-xs); font-family: var(--font-mono); color: var(--text); }
 aside.files .row .counts { margin-left: auto; padding-left: var(--space-2); }
 /* A changed file's row: its button, then its counts' button at the right
@@ -1023,8 +1033,15 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
   .tab [role="tab"], .markdown code { font-size: var(--text-lg); }
   .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
   .composer .controls > button.picker, .composer .select { height: var(--control-height); font-size: var(--text-xl); }
-  .composer :is(.head, .usage) { height: var(--control-height); font-size: var(--text-lg); }
+  .composer .usage { height: var(--control-height); font-size: var(--text-lg); }
   .composer .status-line { min-height: var(--control-height); }
+  /* The larger text needs a wider status line for each usage detail. */
+  @container (max-width: 24.5rem) {
+    .usage .bar { display: none; }
+  }
+  @container (max-width: 17.5rem) {
+    .usage .left { display: none; }
+  }
   .composer .select select { font-size: inherit; }
   aside.files .row, .hunk > button { height: var(--touch-height); }
   .change > header button.icon { width: var(--touch-height); height: var(--touch-height); }

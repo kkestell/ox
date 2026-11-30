@@ -71,7 +71,7 @@ export function connect(handlers: {
     source.onerror = () => {
       const closed = source.readyState === EventSource.CLOSED;
       drop(
-        new Disconnected(closed ? "Lost the connection to ox." : "Lost the connection to ox. Reconnecting.", closed),
+        new Disconnected(closed ? "Lost the connection to Ox." : "Lost the connection to Ox. Reconnecting.", closed),
       );
     };
     source.onmessage = (event) => {
@@ -108,7 +108,7 @@ export function connect(handlers: {
   function send(sentOn: string): Rpc {
     const current = () => stream.kind === "connected" && stream.connection === sentOn;
     return (method, params) => {
-      if (!current()) return Promise.reject(new Disconnected("Not connected to ox"));
+      if (!current()) return Promise.reject(new Disconnected("Not connected to Ox"));
       const id = nextId++;
       return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
@@ -120,7 +120,7 @@ export function connect(handlers: {
         // hold open, unless it already ended or the page has reconnected; then
         // only this call fails.
         const lost = () => {
-          const error = new Disconnected("Lost the connection to ox. Reconnecting.");
+          const error = new Disconnected("Lost the connection to Ox. Reconnecting.");
           if (current()) drop(error);
           else fail(error);
         };
@@ -141,7 +141,7 @@ export function connect(handlers: {
 
   return {
     rpc(method, params) {
-      if (stream.kind !== "connected") return Promise.reject(new Disconnected("Not connected to ox"));
+      if (stream.kind !== "connected") return Promise.reject(new Disconnected("Not connected to Ox"));
       return send(stream.connection)(method, params);
     },
     close() {
