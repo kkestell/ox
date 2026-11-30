@@ -213,8 +213,7 @@ title.
 - **Effort across models.** Choosing a model keeps the effort when the new model
   offers it, and otherwise takes the new model's first effort level.
 - **Retired settings.** A model the configuration no longer offers still shows
-  as the session's setting. A session in a permission mode Ox no longer offers,
-  such as Accept edits or Plan, runs in Manual and shows it.
+  as the session's setting.
 
 ## Approvals
 
