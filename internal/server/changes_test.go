@@ -160,8 +160,8 @@ func TestListChanges(t *testing.T) {
 		t.Errorf("listing changes rewrote the index: %v", err)
 	}
 
-	if want := "ox/" + filepath.Base(sess.Worktree); result.Branch != want {
-		t.Errorf("branch %q, want %q", result.Branch, want)
+	if want := (head{"branch", "ox/" + filepath.Base(sess.Worktree)}); result.Head != want {
+		t.Errorf("head %+v, want %+v", result.Head, want)
 	}
 	if got, want := paths(result.Files), []string{"bin.dat", "file.txt", "new.txt", "tail.txt", "untracked.bin"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("listed %v, want %v", got, want)
@@ -227,14 +227,17 @@ func TestListChanges(t *testing.T) {
 	runGit(t, "init", "-q", inner)
 	runGit(t, "-C", inner, "commit", "-q", "--allow-empty", "-m", "inner")
 	runGit(t, "-C", sub, "add", "big.txt", "latin1.txt", "inner")
+	nested := filepath.Join(sub, "nested")
+	runGit(t, "init", "-q", nested)
+	runGit(t, "-C", nested, "commit", "-q", "--allow-empty", "-m", "nested")
 	gitDir := filepath.Join(repo, ".git")
 	state := gitState(t, gitDir)
 	result = listedChanges(t, c, map[string]string{"workspace_id": workspaceID})
 	if after := gitState(t, gitDir); !reflect.DeepEqual(after, state) {
 		t.Errorf("listing the workspace's changes wrote in .git")
 	}
-	if result.Branch != "main" {
-		t.Errorf("the workspace's branch is %q", result.Branch)
+	if want := (head{"branch", "main"}); result.Head != want {
+		t.Errorf("the workspace's head is %+v", result.Head)
 	}
 	want := []changedFile{
 		{Path: "big.txt", Status: "added", Counts: counted(80000, 0), Reason: "diff is larger than 1 MiB"},
@@ -247,6 +250,7 @@ func TestListChanges(t *testing.T) {
 		{Path: "latin1.txt", Status: "added", Counts: counted(1, 0), Reason: "file is not UTF-8 text"},
 		{Path: "link", Status: "added", Counts: counted(1, 0), Hunks: []hunk{{OldStart: 0, NewStart: 1, Lines: []string{"+file.txt"}}}},
 		{Path: "many.txt", Status: "added", Counts: counted(400000, 0), Reason: "diff is larger than 1 MiB"},
+		{Path: "nested", Status: "added", Reason: "folder is a Git repository"},
 		{Path: "still.txt", Status: "deleted", Counts: counted(0, 1), Hunks: []hunk{{OldStart: 1, NewStart: 0, Lines: []string{"-still"}}}},
 		{Path: "tail.txt", Status: "modified", Counts: counted(1, 2), Hunks: []hunk{
 			{OldStart: 1, NewStart: 0, Lines: []string{"-first", "-old"}},
@@ -256,6 +260,14 @@ func TestListChanges(t *testing.T) {
 	if !reflect.DeepEqual(result.Files, want) {
 		t.Errorf("the workspace listed %s, want %s", asJSON(result.Files), asJSON(want))
 	}
+
+	// A detached HEAD is named by its commit.
+	runGit(t, "-C", repo, "checkout", "-q", "--detach")
+	result = listedChanges(t, c, map[string]string{"workspace_id": workspaceID})
+	if want := (head{"commit", runGit(t, "-C", repo, "rev-parse", "--short", "HEAD")}); result.Head != want {
+		t.Errorf("a detached HEAD is %+v, want %+v", result.Head, want)
+	}
+	runGit(t, "-C", repo, "checkout", "-q", "main")
 
 	// A branch with no history in common with the workspace's has no base.
 	orphan := worktreeSession(t, c, workspaceID)
@@ -298,8 +310,8 @@ func TestListChanges(t *testing.T) {
 		{Path: "staged.txt", Status: "added", Counts: counted(1, 0), Hunks: []hunk{{OldStart: 0, NewStart: 1, Lines: []string{"+staged"}}}},
 		{Path: "untracked.txt", Status: "added", Counts: counted(1, 0), Hunks: []hunk{{OldStart: 0, NewStart: 1, Lines: []string{"+new"}}}},
 	}
-	if result.Branch != "main" || !reflect.DeepEqual(result.Files, want) {
-		t.Errorf("a repository with no commits listed %q %s, want main %s", result.Branch, asJSON(result.Files), asJSON(want))
+	if result.Head != (head{"branch", "main"}) || !reflect.DeepEqual(result.Files, want) {
+		t.Errorf("a repository with no commits listed %+v %s, want main %s", result.Head, asJSON(result.Files), asJSON(want))
 	}
 
 	plain := addWorkspace(t, c, t.TempDir())

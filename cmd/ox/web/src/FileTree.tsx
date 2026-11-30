@@ -31,16 +31,17 @@ const openMenu = (tree: Tree, path: string, folder: boolean, onDisk: boolean) =>
   tree.onMenu({ path, folder, onDisk, at: { x: event.clientX, y: event.clientY } });
 };
 
-// FileTree shows the directory beneath root under a row with the branch and
-// the lines the changes add and remove, which opens the Changes tab. Each
-// changed file and folder is colored by its status, a changed file's counts
-// open the Changes tab at it, and each folder also lists the deleted files and
-// folders the changes record in it. It marks current, the file the focused tab
-// shows. A file's row can be dragged into the tab area unless draggable is
-// off. Each expanded folder on disk lists itself when it appears and on each
-// tick of the page's clock, so the page asks only for the folders it shows.
-// Right-clicking a row opens its menu, which copies its path and shows it in
-// the file manager of the computer oxd runs on.
+// FileTree shows the directory beneath root under a row with the branch, or
+// the commit when HEAD is detached, and the lines the changes add and remove,
+// which opens the Changes tab. Each changed file and folder is colored by its
+// status, a changed file's counts open the Changes tab at it, and each folder
+// also lists the deleted files and folders the changes record in it. It marks
+// current, the file the focused tab shows. A file's row can be dragged into
+// the tab area unless draggable is off. Each expanded folder on disk lists
+// itself when it appears and on each tick of the page's clock, so the page
+// asks only for the folders it shows. Right-clicking a row opens its menu,
+// which copies its path and shows it in the file manager of the computer oxd
+// runs on.
 export function FileTree(props: {
   root: FileRoot;
   folders: Folders;
@@ -97,14 +98,8 @@ export function FileTree(props: {
       <Show when={tree.listing.changes()}>
         {(current) => (
           <button type="button" class="row summary" onClick={() => tree.onOpenChanges()}>
-            <Show when={current().branch}>
-              {(branch) => (
-                <>
-                  <span class="icon git-branch" />
-                  <span class="branch">{branch()}</span>
-                </>
-              )}
-            </Show>
+            <span class={`icon git-${current().head.type}`} />
+            <span class="head">{current().head.name}</span>
             <Counts added={tree.listing.total().added} removed={tree.listing.total().removed} />
           </button>
         )}
@@ -189,7 +184,7 @@ function FolderRow(props: { tree: Tree; path: string; name: string; depth: numbe
         class="row"
         style={{ "--depth": props.depth }}
         title={props.path}
-        data-status={props.tree.listing.folderStatus(props.path)}
+        data-status={props.tree.listing.folderStatus(props.path) ?? props.tree.listing.fileStatus(props.path)}
         aria-expanded={open() ? "true" : "false"}
         onClick={() => props.tree.folders().setExpanded(props.path, !open())}
         onContextMenu={openMenu(props.tree, props.path, true, props.onDisk)}

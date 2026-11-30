@@ -526,13 +526,15 @@ func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	nothingLeft(t, repo, worktrees)
 }
 
-// Delete refuses a worktree with untracked files or on no branch, and
-// otherwise removes it, with its ignored files, and keeps its branch.
+// Delete refuses a worktree with untracked files, with a submodule holding
+// commits no remote has, or on no branch, and otherwise removes it, with its
+// ignored files and submodules, and keeps its branch.
 func TestWorktreeDelete(t *testing.T) {
 	repo := gitRepo(t)
 	runGit(t, "-C", repo, "config", "status.showUntrackedFiles", "no")
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
-	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	workspaceID := addWorkspace(t, c, filepath.Join(repo, "sub"))
+	sess := worktreeSession(t, c, workspaceID)
 	destroy := func() *string {
 		t.Helper()
 		if response := c.request("session/destroy", map[string]string{"session_id": sess.SessionID}); response.Error != nil {
@@ -566,6 +568,28 @@ func TestWorktreeDelete(t *testing.T) {
 	}
 	runGit(t, "-C", sess.Worktree, "add", ".")
 	runGit(t, "-C", sess.Worktree, "commit", "-q", "-m", "work")
+
+	lib := t.TempDir()
+	runGit(t, "-C", lib, "init", "-q", "-b", "main")
+	runGit(t, "-C", lib, "commit", "-q", "--allow-empty", "-m", "lib")
+	runGit(t, "-C", sess.Worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib")
+	runGit(t, "-C", sess.Worktree, "commit", "-q", "-m", "add lib")
+	checkout := filepath.Join(sess.Worktree, "lib")
+	inside := filepath.Join(checkout, "untracked.txt")
+	if err := os.WriteFile(inside, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := destroy(); err == nil || *err != "worktree has uncommitted changes" {
+		t.Fatalf("deleting a worktree with an untracked file in a submodule returned %v", err)
+	}
+	os.Remove(inside)
+	runGit(t, "-C", checkout, "commit", "-q", "--allow-empty", "-m", "local")
+	runGit(t, "-C", sess.Worktree, "commit", "-q", "-am", "lib moves on")
+	if err := destroy(); err == nil || *err != "worktree has submodule commits that are not pushed" {
+		t.Fatalf("deleting a worktree with an unpushed submodule commit returned %v", err)
+	}
+	runGit(t, "-C", checkout, "push", "-q", "origin", "HEAD:refs/heads/pushed")
+
 	commit := runGit(t, "-C", sess.Worktree, "rev-parse", "HEAD")
 	if err := os.WriteFile(filepath.Join(sess.Directory, "build.log"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -581,6 +605,36 @@ func TestWorktreeDelete(t *testing.T) {
 	}
 	if got := runGit(t, "-C", repo, "rev-parse", branch); got != commit {
 		t.Fatalf("the branch is at %s, not the worktree's commit %s", got, commit)
+	}
+
+	// A submodule checked out at a commit Git fetched, which only a tag
+	// reaches, or which a shallow clone fetched without its history, holds
+	// no commit of its own, so the worktree deletes.
+	runGit(t, "-C", lib, "commit", "-q", "--allow-empty", "-m", "tagged")
+	runGit(t, "-C", lib, "tag", "v1")
+	tagged := runGit(t, "-C", lib, "rev-parse", "HEAD")
+	runGit(t, "-C", lib, "reset", "-q", "--hard", "HEAD~1")
+	runGit(t, "-C", lib, "commit", "-q", "--allow-empty", "-m", "tip")
+	for _, pin := range []struct {
+		name string
+		add  []string
+		pin  [][]string
+	}{
+		{"tag", []string{lib}, [][]string{{"checkout", "-q", "v1"}}},
+		{"shallow", []string{"--depth", "1", "file://" + lib}, [][]string{{"fetch", "-q", "--depth", "1", "origin", tagged}, {"checkout", "-q", tagged}}},
+	} {
+		sess = worktreeSession(t, c, workspaceID)
+		runGit(t, append([]string{"-C", sess.Worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q"}, append(pin.add, "lib")...)...)
+		for _, args := range pin.pin {
+			runGit(t, append([]string{"-C", filepath.Join(sess.Worktree, "lib"), "-c", "protocol.file.allow=always"}, args...)...)
+		}
+		runGit(t, "-C", sess.Worktree, "commit", "-q", "-am", "pin lib")
+		if err := destroy(); err != nil {
+			t.Fatalf("deleting a worktree with a submodule pinned by %s returned %s", pin.name, *err)
+		}
+		if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+			t.Fatalf("the worktree with a submodule pinned by %s remains: %v", pin.name, err)
+		}
 	}
 }
 

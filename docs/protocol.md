@@ -322,10 +322,14 @@ removed from the index but kept on disk and a file staged while the listing
 runs. A renamed file shows as its old path deleted and its new path added. A
 file whose type changed, such as a regular file that became a symlink, shows as
 modified, its old content removed and its new content added. A submodule shows
-as a change to the commit it records. Listing writes nothing in the repository.
+as a change to the commit it records. An untracked Git repository inside the
+directory shows as one added entry at its folder's path. Listing writes nothing
+in the repository.
 
-The result holds `branch`, the directory's current branch, omitted when `HEAD`
-is detached, and `files`, sorted by `path`. Each file has:
+The result holds `head`, always present, which names what `HEAD` is: `type`
+`branch` with the branch's `name`, or, when `HEAD` is detached, `type` `commit`
+with the commit's short hash as `name`. It also holds `files`, sorted by `path`.
+Each file has:
 
 | Field    | Meaning                                                                                                                                                                                                                                          |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -333,7 +337,7 @@ is detached, and `files`, sorted by `path`. Each file has:
 | `status` | `added`, `modified`, or `deleted`.                                                                                                                                                                                                               |
 | `counts` | The lines the change adds and removes, as `added` and `removed`, counted over the whole file even when `reason` is present, an untracked file's lines all counted as added; omitted for a binary file and an untracked file that cannot be read. |
 | `hunks`  | The diff's hunks, three lines of context around each change; `null` exactly when `reason` is present.                                                                                                                                            |
-| `reason` | Why the diff is not shown: `file is binary`, `diff is larger than 1 MiB`, `file is not UTF-8 text`, or why an untracked file cannot be read, as for `workspace/read_file`.                                                                       |
+| `reason` | Why the diff is not shown: `file is binary`, `diff is larger than 1 MiB`, `file is not UTF-8 text`, `folder is a Git repository`, or why an untracked file cannot be read, as for `workspace/read_file`.                                         |
 
 Each hunk has `old_start` and `new_start`, the line numbers where it starts in
 the base and in the directory, and `lines`, each keeping Git's one-character
@@ -354,7 +358,7 @@ reason.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":6,"result":{"branch":"ox/abc","files":[{"path":"go.mod","status":"modified","counts":{"added":1,"removed":1},"hunks":[{"old_start":1,"new_start":1,"lines":[" module github.com/kkestell/ox","-go 1.26","+go 1.27"]}]},{"path":"logo.png","status":"added","hunks":null,"reason":"file is binary"}]}}
+{"jsonrpc":"2.0","id":6,"result":{"head":{"type":"branch","name":"ox/abc"},"files":[{"path":"go.mod","status":"modified","counts":{"added":1,"removed":1},"hunks":[{"old_start":1,"new_start":1,"lines":[" module github.com/kkestell/ox","-go 1.26","+go 1.27"]}]},{"path":"logo.png","status":"added","hunks":null,"reason":"file is binary"}]}}
 ```
 
 ## Session methods
@@ -606,13 +610,15 @@ sessions`. While a destroy waits, the session answers other requests, and
 refuses a prompt, a message, a child, and another destroy with `-32000` `session
 is being deleted`.
 
-A worktree session's worktree is then removed with git, without force; its
+A worktree session's worktree is then removed with git, with its submodules; its
 branch is not deleted. Files git ignores are deleted with the worktree. These
 return `-32000` and leave the session parked and listed:
 
 - untracked files or uncommitted changes: `worktree has uncommitted changes`;
+- a submodule with commits on none of its remotes: `worktree has submodule
+  commits that are not pushed`;
 - a `HEAD` on no branch: `worktree HEAD is not on a branch`;
-- any refusal of git's own, such as a populated submodule, with git's reason.
+- any refusal of git's own, such as a locked worktree, with git's reason.
 
 A worktree whose folder is gone has its registration cleared, and a folder git
 no longer registers is left in place. A worktree whose workspace folder is gone

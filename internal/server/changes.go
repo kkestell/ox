@@ -15,11 +15,18 @@ import (
 	"unicode/utf8"
 )
 
-// changes is workspace/list_changes's result: the directory's branch, empty
-// when HEAD is detached, and its changed files sorted by path.
+// changes is workspace/list_changes's result: what the directory's HEAD is,
+// and its changed files sorted by path.
 type changes struct {
-	Branch string        `json:"branch,omitempty"`
-	Files  []changedFile `json:"files"`
+	Head  head          `json:"head"`
+	Files []changedFile `json:"files"`
+}
+
+// head is what a repository's HEAD is: a branch, by name, or, when HEAD is
+// detached, a commit, by its short hash. Type is branch or commit.
+type head struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
 // changedFile is one changed file: the lines it adds and removes, when Git
@@ -48,9 +55,10 @@ type hunk struct {
 }
 
 var (
-	errNotRepository = errors.New("not a git repository")
-	errNoCommonBase  = errors.New("no commit in common with the workspace's branch")
-	errDiffTooLarge  = errors.New("diff is larger than 1 MiB")
+	errNotRepository    = errors.New("not a git repository")
+	errNoCommonBase     = errors.New("no commit in common with the workspace's branch")
+	errDiffTooLarge     = errors.New("diff is larger than 1 MiB")
+	errNestedRepository = errors.New("folder is a Git repository")
 )
 
 // changed builds a file's entry from its counts and its hunks, or from the
@@ -68,7 +76,8 @@ func changed(path, status string, counts *lineCounts, hunks []hunk, err error) c
 
 // listChanges lists the files in dir that differ from where its branch left
 // workspace's branch: commits since then, uncommitted edits, and untracked
-// files Git does not ignore, with paths relative to dir, each listed once.
+// files Git does not ignore, with paths relative to dir, each listed once. An
+// untracked Git repository inside dir is one entry at its folder's path.
 // Listing writes nothing in the repository.
 func listChanges(workspace, dir string) (changes, error) {
 	run := func(dir string, args ...string) (string, error) { return listGit(dir, nil, "", args...) }
@@ -78,6 +87,14 @@ func listChanges(workspace, dir string) (changes, error) {
 	}
 	if err != nil {
 		return changes{}, err
+	}
+	current := head{"branch", strings.TrimSpace(branch)}
+	if current.Name == "" {
+		commit, err := run(dir, "rev-parse", "--short", "HEAD")
+		if err != nil {
+			return changes{}, err
+		}
+		current = head{"commit", strings.TrimSpace(commit)}
 	}
 	base, err := forkPoint(run, workspace, dir)
 	if err != nil {
@@ -116,12 +133,18 @@ func listChanges(workspace, dir string) (changes, error) {
 		listed[file.Path] = true
 	}
 	for path := range nulSeparated(untracked) {
-		if !restored[path] && !listed[localName(path)] {
+		switch {
+		case restored[path] || listed[localName(path)]:
+		case strings.HasSuffix(path, "/"):
+			// The only directory ls-files lists without --directory is
+			// a nested repository, which Git would add as one entry.
+			files = append(files, changed(localName(strings.TrimSuffix(path, "/")), "added", nil, nil, errNestedRepository))
+		default:
 			files = append(files, untrackedFile(dir, path))
 		}
 	}
 	slices.SortFunc(files, func(a, b changedFile) int { return strings.Compare(a.Path, b.Path) })
-	return changes{strings.TrimSpace(branch), files}, nil
+	return changes{current, files}, nil
 }
 
 // listGit runs git in dir for a listing, without git's optional locks, with
