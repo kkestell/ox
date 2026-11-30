@@ -73,22 +73,28 @@ export function SessionView(props: {
     return p !== undefined && ox.archived(p);
   };
   let log!: HTMLDivElement;
-  // atBottom is whether the transcript is scrolled to its bottom, where it
-  // follows new output. measure reads it from the geometry; the tolerance
-  // absorbs fractional offsets.
-  const [atBottom, setAtBottom] = createSignal(untrack(control.scroll) === "bottom");
+  // following is whether the transcript keeps its bottom in view as output
+  // arrives. Reaching the bottom turns it on, and only a scroll up that
+  // leaves the bottom turns it off: a pin's scroll event fires a frame later,
+  // when more output may already have grown the transcript below it.
+  const [following, setFollowing] = createSignal(untrack(control.scroll) === "bottom");
+  let offset = 0; // scrollTop at the last pin or settle; a scroll above it is the user's
   const pin = () => {
     log.scrollTop = log.scrollHeight;
+    offset = log.scrollTop;
   };
-  const measure = () => {
-    const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 1;
-    setAtBottom(bottom);
-    control.setScroll(bottom ? "bottom" : log.scrollTop);
+  // The tolerance absorbs fractional offsets.
+  const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 1;
+  const settle = (follow: boolean) => {
+    offset = log.scrollTop;
+    setFollowing(follow);
+    control.setScroll(follow ? "bottom" : log.scrollTop);
   };
+  const onScroll = () => settle(atBottom() || (log.scrollTop >= offset && following()));
   onSettled(() => {
     // A view mounted under a hidden tab has no box to scroll yet, so a saved
     // offset waits for the first resize that gives the log one.
-    // A view at the bottom needs no restore: atBottom starts true and the
+    // A view at the bottom needs no restore: following starts true and the
     // observer pins.
     const saved = untrack(control.scroll);
     let pending = saved === "bottom" ? undefined : saved;
@@ -98,20 +104,20 @@ export function SessionView(props: {
         log.scrollTop = pending;
         pending = undefined;
       }
-      if (atBottom()) pin();
+      if (following()) pin();
     });
     observer.observe(log);
     observer.observe(log.firstElementChild as Element);
     return () => observer.disconnect();
   });
   const toBottom = () => {
-    setAtBottom(true);
+    setFollowing(true);
     pin();
   };
   const send = (event: SubmitEvent) => {
     event.preventDefault();
     control.send();
-    // Render the sent prompt first, so the scroll event that follows the pin measures the final height.
+    // Render the sent prompt first, so the pin reaches below it.
     flush();
     toBottom();
   };
@@ -125,8 +131,8 @@ export function SessionView(props: {
           class="log"
           role="log"
           aria-label="Transcript"
-          onClick={(event) => toggleRow(event, measure)}
-          onScroll={measure}
+          onClick={(event) => toggleRow(event, () => settle(atBottom()))}
+          onScroll={onScroll}
           onDragOver={drop.handlers.onDragOver}
           onDragLeave={drop.handlers.onDragLeave}
           onDrop={drop.handlers.onDrop}
@@ -140,7 +146,7 @@ export function SessionView(props: {
             />
           </div>
         </div>
-        <Show when={!atBottom()}>
+        <Show when={!following()}>
           <button
             type="button"
             class="icon arrow-down jump"

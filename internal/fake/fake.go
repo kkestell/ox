@@ -27,6 +27,7 @@ type Agent struct {
 	settings agent.Settings
 	prompt   string          // the ID of the input whose turn is running
 	steps    []agent.Update  // the turn's updates still to publish, one per tick
+	pace     time.Duration   // the delay between the turn's steps
 	then     func()          // ends the turn once its steps are published; nil keeps it running
 	tool     string          // the tool call the prompt asked to approve
 	approval *agent.Approval // pending until answered, interrupted, or stopped
@@ -42,6 +43,9 @@ const step = 50 * time.Millisecond
 // maxPieces is the most steps a reply or its reasoning streams in, so a turn's
 // length does not grow with its input.
 const maxPieces = 4
+
+// streamLines is the length of a "stream" reply.
+const streamLines = 100
 
 // tick publishes the next step of prompt's turn.
 type tick struct{ prompt string }
@@ -124,7 +128,7 @@ func (a *Agent) Handle(event agent.Event) {
 		if len(a.steps) > 0 {
 			a.publish(a.steps[0])
 			a.steps = a.steps[1:]
-			a.after(step, tick{a.prompt})
+			a.after(a.pace, tick{a.prompt})
 			return
 		}
 		if then := a.then; then != nil {
@@ -165,8 +169,10 @@ func (a *Agent) Idle() bool {
 // the reply, an input "think <text>" streams text as reasoning before the
 // reply, an input "usage" reports a 5-hour and a 7-day usage window before
 // the reply, an input "usage reset" reports them with the 5-hour window
-// already reset, and an input "read image" calls Read on red.png, whose
-// result is RedPNG, before the reply.
+// already reset, an input "read image" calls Read on red.png, whose
+// result is RedPNG, before the reply, and an input "stream <milliseconds>"
+// streams a reply of streamLines lines, one line per step, that far apart, as
+// Claude streams a long reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -180,6 +186,7 @@ func (a *Agent) Send(input agent.Input) error {
 func (a *Agent) begin() {
 	input := a.tracker.Take()
 	a.prompt = input.MessageID
+	a.pace = step
 	if a.script != nil {
 		a.play(input)
 		return
@@ -198,7 +205,19 @@ func (a *Agent) begin() {
 			agent.Update{Type: agent.UpdateToolUse, ToolUseID: id, ToolName: "Read", Input: json.RawMessage(`{"file_path":"red.png"}`)},
 			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
-	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, reply)...)
+	if d, ok := durationRequest("stream", input.Content); ok {
+		a.pace = d
+		var lines []string
+		for i := range streamLines {
+			lines = append(lines, fmt.Sprintf("line %d\n\n", i+1))
+		}
+		reply = strings.Join(lines, "")
+		for _, line := range lines {
+			a.steps = append(a.steps, agent.Update{Type: agent.UpdateTextDelta, Text: line})
+		}
+	} else {
+		a.steps = append(a.steps, deltas(agent.UpdateTextDelta, reply)...)
+	}
 	a.then = func() { a.finish(agent.Result{Text: reply}) }
 	if input.Content == "usage" || input.Content == "usage reset" {
 		now := time.Now()
