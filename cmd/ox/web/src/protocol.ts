@@ -86,6 +86,33 @@ export type ChangedFile = {
 
 export type Changes = { branch?: string; files: ChangedFile[] };
 
+// Account is a gh account on github.com; error says why its pull requests
+// could not be read.
+export type Account = { login: string; error?: never } | { login: string; error: string };
+
+export type PullRequestGroup = "attention" | "review" | "authored";
+
+export type PullRequestReason =
+  | "conflicts"
+  | "checks_failed"
+  | "changes_requested"
+  | "behind"
+  | "ready_to_merge"
+  | "checks_running"
+  | "waiting_for_review";
+
+export type PullRequest = {
+  account: string;
+  url: string;
+  repository: string;
+  number: number;
+  title: string;
+  author: string;
+  draft: boolean;
+  group: PullRequestGroup;
+  reason?: PullRequestReason;
+};
+
 export type Notification =
   | { method: "session/update"; params: Update & { session_id: string } }
   | { method: "workspace/created"; params: { workspace_id: string; path: string; created_at: string } }
@@ -147,6 +174,7 @@ export type Methods = {
   "workspace/read_file": [FileRoot & { path: string }, { text: string } | { image_version: string }];
   "workspace/reveal": [FileRoot & { path: string }, Empty];
   "workspace/list_changes": [FileRoot, Changes];
+  "github/list_pull_requests": [Empty, { accounts: Account[]; pull_requests: PullRequest[] }];
   "session/create": [
     Omit<Settings, "effort"> & {
       effort?: string;

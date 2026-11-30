@@ -1286,7 +1286,7 @@ func TestAutoArchive(t *testing.T) {
 		Titling: config.Titling{Harness: "fake", Model: "m"}, MaxChildDepth: 1}
 	harnesses := map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}
 	st := openStore(t)
-	s, err := New(st, cfg, 10*time.Millisecond, archiveAfter, harnesses, MCP{}, os.TempDir())
+	s, err := New(st, cfg, 10*time.Millisecond, archiveAfter, harnesses, MCP{}, os.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1451,7 +1451,7 @@ func TestAutoArchive(t *testing.T) {
 	t.Log("a pin survives a restart")
 	c.call("session/pin", map[string]string{"session_id": a})
 	s.Close()
-	restarted, err := New(st, cfg, 0, 0, harnesses, MCP{}, os.TempDir())
+	restarted, err := New(st, cfg, 0, 0, harnesses, MCP{}, os.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1988,7 +1988,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	st := openStore(t)
 	serve := func() (*Server, *client) {
 		t.Helper()
-		s, err := New(st, cfg, 0, 0, harnesses, MCP{}, worktrees)
+		s, err := New(st, cfg, 0, 0, harnesses, MCP{}, worktrees, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -53,6 +53,25 @@ title.
   its text. A draft's text and settings (harness, model, effort, permission
   mode, and where it runs) survive a reload; attached images do not.
 
+## Pull requests
+
+- **Pull request list.** A Pull requests tab beside Sessions at the top of the
+  session list shows the open pull requests of every account signed in to the
+  GitHub CLI on github.com, in three groups. Needs your attention holds the
+  user's own pull requests that have merge conflicts, failing checks, changes
+  requested since their last push, a branch behind its base, or are ready to
+  merge, each saying which. Review requested holds pull requests that ask the
+  user or one of their teams for a review, with their author. Created by you
+  holds the user's other open pull requests. Each group lists the most recently
+  updated first, up to 50 per account of the user's own and 50 of review
+  requests. Clicking a pull request opens it on GitHub in a new tab.
+- **Pull request updates.** While the Pull requests tab shows on a visible page,
+  its list stays within about a minute and a half of GitHub. Ox asks GitHub at
+  most once a minute however many pages show it, and not at all while none does.
+- **GitHub sign-in.** Without the GitHub CLI, or with no account signed in, the
+  Pull requests tab says so. An account whose pull requests cannot be read shows
+  why, beside the other accounts' pull requests.
+
 ## Creating sessions
 
 - **New-session defaults.** A new session starts with the configured default
@@ -384,11 +403,11 @@ title.
 - **Resizing panels.** On a wide screen, dragging the boundary beside the
   session list, the Files panel, or between tab groups resizes them.
 - **Layout through navigation.** Whether the session list and the Files panel
-  show, and the side panels' widths, are the same for every session; each
-  session and new-session draft keeps its own tabs and groups (see Tabs). The
-  layout lasts through switching views and reconnecting. Reloading the page
-  restores the default layout: the Files panel shown on a wide screen, only chat
-  tabs.
+  show, which of the session list's tabs is selected, and the side panels'
+  widths, are the same for every session; each session and new-session draft
+  keeps its own tabs and groups (see Tabs). The layout lasts through switching
+  views and reconnecting. Reloading the page restores the default layout: the
+  Files panel shown on a wide screen, the Sessions tab selected, only chat tabs.
 - **Narrow screens.** On a narrow screen the page shows one tab at a time and
   offers no splitting or dragging. The header holds the session list's button, a
   picker showing the active tab that opens a menu of the session's tabs (the

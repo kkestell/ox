@@ -472,6 +472,7 @@ function createOx() {
         ? session(root.session_id)?.directory
         : workspaces().find((w) => w.id === root.workspace_id)?.path,
     listChanges: (root: FileRoot) => connection.rpc("workspace/list_changes", root),
+    listPullRequests: () => connection.rpc("github/list_pull_requests", {}),
     show,
     control,
     release,

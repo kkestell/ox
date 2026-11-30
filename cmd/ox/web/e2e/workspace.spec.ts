@@ -1219,7 +1219,7 @@ test.describe("on a wide screen", () => {
     await newSession(page, Array.from({ length: 90 }, (_, i) => `line${i}`).join("\n"));
     await showFiles(page);
     await openFile(page, "src/a.txt");
-    await page.getByRole("tab").first().click();
+    await heading(page).click();
     await transcript(page).hover();
     await page.mouse.wheel(0, -5000);
     await expect(replies(page).last()).not.toBeInViewport();
@@ -1229,7 +1229,7 @@ test.describe("on a wide screen", () => {
     );
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
-    await page.getByRole("tab").first().click();
+    await heading(page).click();
     await expect(transcript(page)).toHaveJSProperty("scrollTop", offset);
     await closeButton(page, "a.txt").click();
     await expect(groups(page)).toHaveCount(1);
@@ -1263,7 +1263,7 @@ test.describe("on a wide screen", () => {
     await openFile(page, "src/a.txt");
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
-    await page.getByRole("tab").first().click();
+    await heading(page).click();
     await closeButton(page, "a.txt").click();
     await expect(groups(page)).toHaveCount(1);
     await expect(replies(page).last()).toBeInViewport();
