@@ -175,7 +175,8 @@ func TestListPullRequests(t *testing.T) {
 	if err := os.WriteFile(gh, []byte("#!/bin/sh\necho '{\"hosts\":{}}'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s.github = github.New(gh, "http://127.0.0.1:1", time.Minute)
+	s.github = github.Start(gh, "http://127.0.0.1:1", time.Hour)
+	t.Cleanup(s.github.Close)
 	response := answer(s, `{"jsonrpc":"2.0","id":1,"method":"github/list_pull_requests","params":{}}`)
 	if response.Error != nil {
 		t.Fatal(response.Error)

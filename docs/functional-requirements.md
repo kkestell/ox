@@ -66,11 +66,11 @@ title.
   lists the most recently updated first, up to 50 per account of the user's own
   and 50 of review requests. Clicking a pull request opens it on GitHub in a new
   tab.
-- **Pull request updates.** Opening the Pull requests view shows the last list
-  Ox fetched at once; only the first look after Ox starts waits for GitHub.
-  While the view shows on a visible page, its list catches up to GitHub within
-  about a minute and a half. Ox asks GitHub at most once a minute however many
-  pages show it, and not at all while none does.
+- **Pull request updates.** Ox fetches the pull request list when it starts and
+  every 15 seconds after, whether or not any page shows it. Opening the Pull
+  requests view shows Ox's latest list at once; only a look before Ox's first
+  fetch has finished waits for GitHub. While the view shows on a visible page,
+  its list catches up to GitHub within about 15 seconds.
 - **GitHub sign-in.** Without the GitHub CLI, or with no account signed in, the
   Pull requests view says so. An account whose pull requests cannot be read
   shows why, beside the other accounts' pull requests.

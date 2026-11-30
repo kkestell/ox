@@ -65,7 +65,14 @@ esac
 	return s
 }
 
-func (s *stub) client(maxAge time.Duration) *Client { return New(s.gh, s.server.URL, maxAge) }
+// client starts a client against the stub that fetches every interval, and
+// closes it when the test ends.
+func (s *stub) client(t *testing.T, every time.Duration) *Client {
+	t.Helper()
+	c := Start(s.gh, s.server.URL, every)
+	t.Cleanup(c.Close)
+	return c
+}
 
 // runs counts gh's runs.
 func (s *stub) runs(t *testing.T) int {
@@ -168,7 +175,7 @@ func TestClassification(t *testing.T) {
 	}
 	s := newStub(t, status("me"), false, map[string]func(http.ResponseWriter){"token-me": answer(authored, requested)})
 	got := map[string]PullRequest{}
-	for _, p := range list(t, s.client(time.Minute)).PullRequests {
+	for _, p := range list(t, s.client(t, time.Hour)).PullRequests {
 		got[p.URL] = p
 	}
 	for _, c := range cases {
@@ -191,7 +198,7 @@ func TestAccountsMergedNewestFirst(t *testing.T) {
 			[]map[string]any{pr("both", 25, nil)}),
 		"token-b": answer([]map[string]any{pr("b1", 20, nil), pr("b2", 5, nil)}, nil),
 	})
-	listing := list(t, s.client(time.Minute))
+	listing := list(t, s.client(t, time.Hour))
 	if want := []Account{{Login: "a"}, {Login: "b"}}; !slices.Equal(listing.Accounts, want) {
 		t.Errorf("accounts %v, want %v", listing.Accounts, want)
 	}
@@ -211,14 +218,14 @@ func TestAccountsMergedNewestFirst(t *testing.T) {
 }
 
 // Calls before the first fetch lands share it, however many callers ask at
-// once, and a fetch younger than the maximum age is reused without running gh.
+// once, and calls between fetches are answered without running gh.
 func TestFetchReused(t *testing.T) {
 	answers := map[string]func(http.ResponseWriter){
 		"token-a": answer([]map[string]any{pr("a1", 0, nil)}, nil),
 		"token-b": answer(nil, nil),
 	}
 	s := newStub(t, status("a", "b"), false, answers)
-	c := s.client(time.Minute)
+	c := s.client(t, time.Hour)
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
@@ -236,15 +243,16 @@ func TestFetchReused(t *testing.T) {
 		t.Errorf("reused listing has %d pull requests, want 1", len(got.PullRequests))
 	}
 	if s.runs(t) != runs || s.posts.Load() != 2 {
-		t.Errorf("a call within the maximum age ran gh or posted")
+		t.Errorf("a call between fetches ran gh or posted")
 	}
 }
 
-// A stale listing is answered at once while one background fetch replaces it,
-// and calls made while that fetch runs start no other.
-func TestStaleListingRefreshed(t *testing.T) {
+// The client fetches at startup and on every tick with no call driving it,
+// answers with the latest fetch at once while the next one runs, and never
+// runs two fetches at once.
+func TestListingRefreshedOnItsOwn(t *testing.T) {
 	var posts, running atomic.Int32
-	arrived := make(chan struct{}, 2)
+	arrived := make(chan struct{}, 1)
 	release := make(chan struct{})
 	first := answer([]map[string]any{pr("first", 0, nil)}, nil)
 	second := answer([]map[string]any{pr("second", 0, nil)}, nil)
@@ -266,7 +274,16 @@ func TestStaleListingRefreshed(t *testing.T) {
 			second(w)
 		},
 	})
-	c := s.client(0)
+	// Registered after the stub, so it runs before the server's close waits
+	// for the held post.
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	c := s.client(t, 10*time.Millisecond)
 	url := func() string {
 		listing := list(t, c)
 		if len(listing.PullRequests) != 1 {
@@ -274,24 +291,20 @@ func TestStaleListingRefreshed(t *testing.T) {
 		}
 		return listing.PullRequests[0].URL
 	}
-	if got := url(); got != "first" {
-		t.Fatalf("first call listed %s, want first", got)
+	// The second post shows the startup fetch and the timer's, with no call.
+	select {
+	case <-arrived:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the client did not fetch twice with no call")
 	}
-	if got := url(); got != "first" {
-		t.Fatalf("stale call listed %s, want first at once", got)
-	}
-	<-arrived
 	for range 3 {
 		if got := url(); got != "first" {
-			t.Fatalf("call during the refresh listed %s, want first", got)
+			t.Fatalf("call during the second fetch listed %s, want first", got)
 		}
 	}
 	close(release)
 	for url() != "second" {
 	}
-	// The call that saw the refresh found it stale and started another fetch;
-	// wait for it to reach the server, past its gh runs.
-	<-arrived
 }
 
 // An account GitHub refuses, or whose query fails, carries the error, while
@@ -304,7 +317,7 @@ func TestAccountErrors(t *testing.T) {
 		},
 		"token-good": answer([]map[string]any{pr("g1", 0, nil)}, nil),
 	})
-	listing := list(t, s.client(time.Minute))
+	listing := list(t, s.client(t, time.Hour))
 	want := []Account{
 		{Login: "refused", Error: "github refused the account's token"},
 		{Login: "broken", Error: "first"},
@@ -321,7 +334,7 @@ func TestAccountErrors(t *testing.T) {
 // A signed-out gh lists no accounts and no pull requests.
 func TestSignedOut(t *testing.T) {
 	s := newStub(t, `{"hosts":{}}`, false, nil)
-	data, err := json.Marshal(list(t, s.client(time.Minute)))
+	data, err := json.Marshal(list(t, s.client(t, time.Hour)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,17 +344,19 @@ func TestSignedOut(t *testing.T) {
 }
 
 func TestGHMissing(t *testing.T) {
-	_, err := New("ox-test-no-such-gh", "http://127.0.0.1:1", time.Minute).PullRequests()
+	c := Start("ox-test-no-such-gh", "http://127.0.0.1:1", time.Hour)
+	t.Cleanup(c.Close)
+	_, err := c.PullRequests()
 	if err == nil || err.Error() != "gh is not installed" {
 		t.Errorf("error %v, want gh is not installed", err)
 	}
 }
 
 // A failing gh auth status fails the call with its stderr, and the failure is
-// reused within the maximum age without running gh.
+// answered again without running gh until the next fetch.
 func TestAuthStatusFails(t *testing.T) {
 	s := newStub(t, "keyring locked\n", true, nil)
-	c := s.client(time.Minute)
+	c := s.client(t, time.Hour)
 	for range 2 {
 		_, err := c.PullRequests()
 		if err == nil || err.Error() != "gh auth status: keyring locked" {

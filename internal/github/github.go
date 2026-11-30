@@ -13,7 +13,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,61 +69,68 @@ type Listing struct {
 	PullRequests []PullRequest `json:"pull_requests"`
 }
 
-// outcome is a fetch's result or error, and when the fetch started.
+// outcome is a fetch's result or error.
 type outcome struct {
 	listing Listing
 	err     error
-	started time.Time
 }
 
-// Client answers with the last fetch's outcome at once, and refreshes it in
-// the background once it is maxAge old, so GitHub is asked at most once per
-// maxAge however many pages ask.
+// Client fetches once when it starts and then on every tick of its interval,
+// and answers with the latest fetch's outcome, so GitHub is asked at the same
+// pace however many pages ask.
 type Client struct {
-	gh     string // the gh program
-	api    string // the GraphQL endpoint
-	maxAge time.Duration
+	gh  string // the gh program
+	api string // the GraphQL endpoint
 
-	mu      sync.Mutex    // guards last and refresh; never held across a fetch
-	last    *outcome      // nil until the first fetch lands
-	refresh chan struct{} // non-nil while a fetch runs, closed when it lands
+	last   atomic.Pointer[outcome] // the latest fetch's outcome
+	first  chan struct{}           // closed once last holds the first outcome
+	cancel context.CancelFunc      // stops the loop and any fetch it runs
+	done   chan struct{}           // closed when the loop returns
 }
 
-// New returns a client that runs gh and posts to api.
-func New(gh, api string, maxAge time.Duration) *Client {
-	return &Client{gh: gh, api: api, maxAge: maxAge}
+// Start returns a client that runs gh and posts to api, fetching now and every
+// interval after until Close.
+func Start(gh, api string, every time.Duration) *Client {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Client{gh: gh, api: api, first: make(chan struct{}), cancel: cancel, done: make(chan struct{})}
+	go c.loop(ctx, every)
+	return c
 }
 
-// PullRequests returns the last fetch's outcome, and starts a fetch in the
-// background when none runs and that outcome is at least the client's maximum
-// age old. Only calls made before the first fetch lands wait for it.
+// loop fetches, stores the outcome, and waits for the next tick. A fetch
+// slower than every delays the next one to the following tick.
+func (c *Client) loop(ctx context.Context, every time.Duration) {
+	defer close(c.done)
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		fetchCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		listing, err := c.fetch(fetchCtx)
+		cancel()
+		if c.last.Swap(&outcome{listing, err}) == nil {
+			close(c.first)
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// Close stops the loop, killing a running gh and aborting a running post, and
+// waits for it to return.
+func (c *Client) Close() {
+	c.cancel()
+	<-c.done
+}
+
+// PullRequests returns the latest fetch's outcome. Only calls made before the
+// first fetch lands wait for it.
 func (c *Client) PullRequests() (Listing, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.refresh == nil && (c.last == nil || time.Since(c.last.started) >= c.maxAge) {
-		c.refresh = make(chan struct{})
-		go c.refreshLast(c.refresh, time.Now())
-	}
-	if c.last == nil {
-		refresh := c.refresh
-		c.mu.Unlock()
-		<-refresh
-		c.mu.Lock()
-	}
-	return c.last.listing, c.last.err
-}
-
-// refreshLast fetches, stores the outcome as the last one, and closes done,
-// which ends the fetch c.refresh names.
-func (c *Client) refreshLast(done chan struct{}, started time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	listing, err := c.fetch(ctx)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.last = &outcome{listing, err, started}
-	c.refresh = nil
-	close(done)
+	<-c.first
+	last := c.last.Load()
+	return last.listing, last.err
 }
 
 func (c *Client) fetch(ctx context.Context) (Listing, error) {

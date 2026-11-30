@@ -124,15 +124,13 @@ head commit), `behind`, or `ready_to_merge`; or `authored`, with a `reason` of
 `checks_running` or `waiting_for_review`, or none. A draft is `authored` with no
 reason.
 
-The daemon answers at once with its last fetch's listing or error. When that
-fetch started more than a minute ago, it also starts one new fetch in the
-background, which later calls see once it finishes. Only the first call after
-the daemon starts waits for a fetch. The daemon asks GitHub at most once a
-minute however many clients call. The request fails with `gh is not installed`
-when `gh` is not on the daemon's `PATH`, and with `gh auth status: ` and gh's
-error output when gh cannot list its accounts. A signed-out gh gives no
-accounts. The daemon posts its queries to `https://api.github.com/graphql`;
-`-github-api URL` chooses a different endpoint.
+The daemon fetches at startup and every 15 seconds, and answers with its latest
+fetch's listing or error; only a call made before the first fetch lands waits
+for it. The request fails with `gh is not installed` when `gh` is not on the
+daemon's `PATH`, and with `gh auth status: ` and gh's error output when gh
+cannot list its accounts. A signed-out gh gives no accounts. The daemon posts
+its queries to `https://api.github.com/graphql`; `-github-api URL` chooses a
+different endpoint.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"github/list_pull_requests","params":{}}
