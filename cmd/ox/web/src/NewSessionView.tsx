@@ -1,10 +1,11 @@
 import { createSignal, Show } from "solid-js";
 import { createImageDrop } from "./Attachments";
+import type { Listing } from "./Changes";
 import { PromptBox } from "./Composer";
 import type { SavedDraft } from "./drafts";
 import { newID } from "./id";
 import { useOx } from "./ox";
-import type { Defaults } from "./protocol";
+import { type Defaults, notRepository } from "./protocol";
 import { SubmittedPrompt } from "./SessionView";
 import { type ModelChoice, ModelPicker, Select } from "./SettingsFields";
 
@@ -28,16 +29,19 @@ export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>, s
 
 // locations are where a new session runs: the workspace directory, or a
 // worktree of its own.
-const locations = [
-  { id: "local", name: "Local" },
-  { id: "worktree", name: "Worktree" },
-];
+const local = { id: "local", name: "Local" };
+const worktree = { id: "worktree", name: "Worktree" };
 
 export type Draft = ReturnType<typeof createDraft>;
 
-export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
+export function NewSessionView(props: { draft: Draft; listing: Listing; onCreated(): void }) {
   const ox = useOx();
   const draft = props.draft;
+  // A worktree needs a Git repository, which the listing's error says the
+  // workspace is not. The draft keeps the user's choice; the view shows and
+  // sends what the workspace offers.
+  const worktreeOffered = () => props.listing.error() !== notRepository;
+  const location = () => (draft.worktree() && worktreeOffered() ? "worktree" : "local");
   // The prompt being created shows pending until the view moves to its session.
   const creating = () => {
     return draft.control.creating() ? draft.control.outgoing() : undefined;
@@ -53,7 +57,7 @@ export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
     const choice = draft.choice();
     if (!choice) return;
     const { harness, ...settings } = choice;
-    draft.control.create(draft.workspaceId, harness, settings, draft.worktree(), props.onCreated);
+    draft.control.create(draft.workspaceId, harness, settings, location() === "worktree", props.onCreated);
   };
   const drop = createImageDrop(draft.control, () => true);
   return (
@@ -127,8 +131,8 @@ export function NewSessionView(props: { draft: Draft; onCreated(): void }) {
           <Select
             name="worktree"
             label="Location"
-            options={locations}
-            value={draft.worktree() ? "worktree" : "local"}
+            options={worktreeOffered() ? [local, worktree] : [local]}
+            value={location()}
             disabled={!draft.control.canCreate()}
             onChange={(location) => draft.setWorktree(location === "worktree")}
           />

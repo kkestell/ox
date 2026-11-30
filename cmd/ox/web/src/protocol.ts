@@ -12,6 +12,10 @@ export type SettingsPatch = {
 
 export const notFound = -32001;
 
+// notRepository is workspace/list_changes's error for a directory outside a
+// Git repository.
+export const notRepository = "not a git repository";
+
 // Child makes a session a child of the session parent_id.
 export type Child = { parent_id: string; name: string; title: string };
 
