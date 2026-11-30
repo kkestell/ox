@@ -39,7 +39,7 @@ func TestAsk(t *testing.T) {
 	for _, want := range []string{
 		"-p", "--output-format=json", "--safe-mode", "--no-session-persistence", "--tools=",
 		"--disallowedTools=mcp__*", "--strict-mcp-config", "--disable-slash-commands",
-		"--model=claude-haiku-5-5", "--effort=low",
+		"--model=claude-haiku-5-5", "--effort=low", "--settings=" + flagSettings,
 	} {
 		if !slices.Contains(gotArgs, want) {
 			t.Errorf("arguments %q lack %q", gotArgs, want)

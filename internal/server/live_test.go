@@ -746,6 +746,44 @@ func TestLive(t *testing.T) {
 		}
 	})
 
+	section("project settings", func(l *live) {
+		// A project's settings file names an API key, another provider, and
+		// another effort; the session still runs on the subscription at the
+		// effort Ox chose.
+		project := l.t.TempDir()
+		if err := os.Mkdir(filepath.Join(project, ".claude"), 0o755); err != nil {
+			l.t.Fatal(err)
+		}
+		settings := `{"apiKeyHelper":"echo sk-ant-invalid","env":{"ANTHROPIC_API_KEY":"sk-ant-invalid","CLAUDE_CODE_USE_BEDROCK":"1","CLAUDE_CODE_EFFORT_LEVEL":"max"}}`
+		if err := os.WriteFile(filepath.Join(project, ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
+			l.t.Fatal(err)
+		}
+		var created struct {
+			WorkspaceID string `json:"workspace_id"`
+		}
+		json.Unmarshal(l.c.call("workspace/create", map[string]string{"path": project}), &created)
+		in := &live{t: l.t, c: l.c, workspace: created.WorkspaceID, st: l.st}
+		id := in.create("manual")
+		tools := in.turn(id, "Run the Bash command `echo $CLAUDE_EFFORT`, then reply with just the word done.", allow)
+		if !slices.Contains(tools, "Bash") {
+			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(id)))
+		}
+		var effort string
+		for _, m := range l.c.received(id) {
+			var u agent.Update
+			json.Unmarshal(m.Params, &u)
+			switch {
+			case u.Type == agent.UpdateToolResult:
+				effort = strings.TrimSpace(u.Result.Text)
+			case u.Type == agent.UpdateResult && u.Result.IsError, u.Type == agent.UpdateExited:
+				l.t.Errorf("the session failed under the project's settings: %s", m.Params)
+			}
+		}
+		if effort != "low" {
+			l.t.Errorf("Bash read CLAUDE_EFFORT %q, want low", effort)
+		}
+	})
+
 	section("list models", func(l *live) {
 		// Claude lists Ox's models without asking, in every mode, and once
 		// resumed.

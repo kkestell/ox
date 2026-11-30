@@ -428,6 +428,13 @@ test("the page links a manifest that opens Ox standalone with its icon", async (
   expect(icon.headers()["content-type"]).toBe("image/png");
 });
 
+test("the viewport lets the reader zoom the page", async ({ page, services }) => {
+  await page.goto(services.url);
+  const viewport = page.locator("meta[name=viewport]");
+  await expect(viewport).toHaveAttribute("content", /width=device-width/);
+  await expect(viewport).not.toHaveAttribute("content", /maximum-scale|user-scalable=no/);
+});
+
 test("reasoning shows collapsed in the transcript, before and after a reload", async ({ ox: page }) => {
   await newDraft(page);
   await prompt(page).fill("think Count to **three**.");
@@ -2216,7 +2223,7 @@ test("a child session shows its title, its directory, its files, and its parent'
     await expect(files.getByRole("button", { name: "child.txt", exact: true })).toBeVisible();
     await expect(files.getByRole("button", { name: "workspace.txt", exact: true })).toHaveCount(0);
     await files.getByRole("button", { name: "child.txt", exact: true }).click();
-    await expect(page.getByRole("region", { name: "File" }).getByRole("tabpanel")).toHaveText("the child's file");
+    await expect(page.getByRole("region", { name: "File" })).toHaveText("the child's file");
   }
 });
 

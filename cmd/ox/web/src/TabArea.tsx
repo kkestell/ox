@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, flush, Match, Show, Switch, untrack } from "solid-js";
 import { ChangesView, Counts, type Listing } from "./Changes";
 import { fileDrag, tabDrag } from "./drag";
 import { FileView, ImageView } from "./FileView";
@@ -51,6 +51,10 @@ const modeOf = (tab: Extract<Tab, { kind: "file" }>): FileMode =>
   tab.mode ?? (languageFor(tab.path) === "markdown" ? "preview" : "source");
 
 const icons = { chat: "message-square", changes: "file-diff", file: "file", image: "image" } as const;
+
+// A strip's tabs and the group's body name each other by these ids.
+const tabId = (group: number, index: number) => `tab-${group}-${index}`;
+const panelId = (group: number) => `tabpanel-${group}`;
 
 // TabArea shows the session's layout: groups of tabs, split by sashes. The
 // narrow layout shows only the focused group's active tab under a bar with the
@@ -200,6 +204,16 @@ function GroupView(props: { area: Area; group: Group; phone?: boolean }) {
     const moving = tab ?? { kind: "file" as const, path: "" };
     return fits(layout, moving, target, root.clientWidth, min);
   };
+  // The wide layout's body is the panel its strip's tabs control; the narrow
+  // layout has no tab list.
+  const panel = () =>
+    props.phone
+      ? {}
+      : {
+          role: "tabpanel" as const,
+          id: panelId(props.group.id),
+          "aria-labelledby": tabId(props.group.id, props.group.active),
+        };
   const preview = () => {
     const current = area.over();
     return current?.group === props.group.id && current.target.kind === "zone" ? current.target.zone : undefined;
@@ -243,7 +257,7 @@ function GroupView(props: { area: Area; group: Group; phone?: boolean }) {
       >
         <PhoneBar area={area} />
       </Show>
-      <div ref={body} class="group-body">
+      <div ref={body} class="group-body" {...panel()}>
         <Show when={hasChat()}>
           <main hidden={active().kind !== "chat"}>
             {area.props.chat.view(area.props.listing, () =>
@@ -356,6 +370,26 @@ function Strip(props: { area: Area; group: Group; ref: (el: HTMLDivElement) => v
   const { area } = props;
   const id = () => props.group.id;
   let tabs!: HTMLDivElement;
+  // focusTab moves focus to the active tab of the layout's focused group, once
+  // the strips show the last edit.
+  const focusTab = () => {
+    flush();
+    const group = focusedGroup(area.layout());
+    document.getElementById(tabId(group.id, group.active))?.focus();
+  };
+  // Arrow keys move to the strip's previous and next tab, wrapping, and Home
+  // and End to its ends, activating the tab they reach.
+  const step = (event: KeyboardEvent, at: number) => {
+    const count = props.group.tabs.length;
+    const next = { ArrowLeft: (at - 1 + count) % count, ArrowRight: (at + 1) % count, Home: 0, End: count - 1 }[
+      event.key
+    ];
+    if (next === undefined) return;
+    event.preventDefault();
+    const key = tabKey(props.group.tabs[next]);
+    area.edit((l) => activate(l, key));
+    focusTab();
+  };
   // Whatever activates a tab brings it into the strip: the tab's own strip
   // scrolls, and no ancestor does.
   createEffect(
@@ -394,9 +428,13 @@ function Strip(props: { area: Area; group: Group; ref: (el: HTMLDivElement) => v
                 <button
                   type="button"
                   role="tab"
+                  id={tabId(id(), i())}
+                  aria-controls={panelId(id())}
                   aria-selected={props.group.active === i() ? "true" : "false"}
+                  tabindex={props.group.active === i() ? 0 : -1}
                   title={titleOf(area.props.chat, tab())}
                   onClick={() => area.edit((l) => activate(l, tabKey(tab())))}
+                  onKeyDown={(event) => step(event, i())}
                 >
                   <span class={["icon", icons[tab().kind]]} />
                   <span class="label">{label()}</span>
@@ -415,7 +453,11 @@ function Strip(props: { area: Area; group: Group; ref: (el: HTMLDivElement) => v
                     class="icon x"
                     aria-label={`Close ${label()}`}
                     title={`Close ${label()}`}
-                    onClick={() => area.edit((l) => closeTab(l, tabKey(tab())))}
+                    tabindex={props.group.active === i() ? 0 : -1}
+                    onClick={() => {
+                      area.edit((l) => closeTab(l, tabKey(tab())));
+                      focusTab();
+                    }}
                   />
                 </Show>
               </div>
