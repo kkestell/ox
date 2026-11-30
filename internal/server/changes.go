@@ -134,7 +134,7 @@ func listChanges(workspace, dir string) (changes, error) {
 	}
 	for path := range nulSeparated(untracked) {
 		switch {
-		case restored[path] || listed[localName(path)]:
+		case restored[path] || listed[localName(strings.TrimSuffix(path, "/"))]:
 		case strings.HasSuffix(path, "/"):
 			// The only directory ls-files lists without --directory is
 			// a nested repository, which Git would add as one entry.
