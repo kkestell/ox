@@ -64,6 +64,7 @@ flowchart TD
   process["internal/process"]
   server["internal/server"]
   jsonrpc["internal/jsonrpc"]
+  github["internal/github"]
   agent["internal/agent"]
 
   oxd --> paths
@@ -74,8 +75,13 @@ flowchart TD
   oxd --> fake
   oxd --> ur
   oxd --> server
+  oxd --> github
+  oxd --> agent
+  config --> agent
+  store --> agent
   claude --> agent
   claude --> process
+  claude --> children
   fake --> agent
   ur --> agent
   ur --> process
@@ -102,7 +108,7 @@ flowchart TD
 | `paths`      | Resolving Ox's [file locations](../README.md#files); `cmd/ox` uses it for the socket and config.                                                                                                                        |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                            |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                      |
-| `store`      | SQLite database of workspaces, sessions, `children`, `worktrees`, `archived`, `pinned`, session events, and images, held exclusively through an adjacent lock file from open to close.                                  |
+| `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.            |
 | `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                             |
 | `agent`      | The `Agent` interface, `Start` and one-shot `Ask` functions, prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                    |
 | `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                      |
@@ -112,7 +118,7 @@ flowchart TD
 | `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                            |
 | `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                              |
 | `fake`       | In-process echo harness used by tests, and scene player for the README's screenshots.                                                                                                                                   |
-| `github`     | Reading the gh CLI's github.com accounts and their open pull requests through GitHub's GraphQL API, answering with the latest fetch, which it refreshes at startup and every 15 seconds.                                |
+| `github`     | Reading the gh CLI's github.com accounts and their open pull requests through GitHub's GraphQL API, answering with the [latest fetch](protocol.md#githublist_pull_requests).                                            |
 
 ## Sessions
 

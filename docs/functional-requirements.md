@@ -43,22 +43,21 @@ title.
 - **Drafts in the sidebar.** A workspace's new-session draft shows in the
   sidebar above its sessions, named by the prompt typed so far. Leaving a draft
   with nothing typed removes it from the sidebar; one with text stays until it
-  is sent or discarded. A draft's menu offers Discard draft, which removes the
-  draft and its text. A draft's text and settings (harness, model, effort,
-  permission mode, and where it runs) survive a reload; attached images do not.
+  is sent or discarded. The user can discard a draft, which removes the draft
+  and its text. A draft's text and settings (harness, model, effort, permission
+  mode, and where it runs) survive a reload; attached images do not.
 
 ## Pull requests
 
 - **Pull request list.** The Pull requests view lists the open pull requests of
-  every account signed in to the GitHub CLI on github.com, in three groups.
-  Needs your attention holds the user's own pull requests that have merge
-  conflicts, failing checks, changes requested since their last push, a branch
-  behind its base, or are ready to merge, each saying which. Review requested
-  holds pull requests that ask the user or one of their teams for a review, with
-  their author. Created by you holds the user's other open pull requests. Each
-  group lists the most recently updated first, up to 50 per account of the
-  user's own and 50 of review requests. Clicking a pull request opens it on
-  GitHub in a new tab.
+  every account signed in to the GitHub CLI on github.com, in three groups: the
+  user's own pull requests that have merge conflicts, failing checks, changes
+  requested since their last push, a branch behind its base, or are ready to
+  merge, each saying which; pull requests that ask the user or one of their
+  teams for a review, with their author; and the user's other open pull
+  requests. Each group lists the most recently updated first, up to 50 per
+  account of the user's own and 50 of review requests. Clicking a pull request
+  opens it on GitHub in a new tab.
 - **Pull request updates.** Opening the Pull requests view shows the list at
   once, and the list stays current with GitHub while it shows.
 - **GitHub sign-in.** Without the GitHub CLI, or with no account signed in, the
@@ -73,14 +72,14 @@ title.
   harness, model, effort, and permission mode for a new session. The user finds
   a model by typing part of its name or its harness's.
 - **Worktrees.** Before sending, in a workspace that is in a git repository, the
-  user can choose to run a new session in its own git worktree, the choice a
-  draft starts with, or in the workspace directory; in any other workspace, a
-  new session runs in the workspace directory. Ox makes the worktree outside the
-  repository, on a new branch from the workspace's current commit, holding the
-  committed files and the ignored files the repository's `.worktreeinclude`
-  lists, and runs the session in the worktree's copy of the workspace directory;
-  if it cannot make the worktree or copy a listed file, creation fails with the
-  reason and leaves no worktree or branch behind.
+  user can choose to run a new session in its own git worktree or in the
+  workspace directory; in any other workspace, a new session runs in the
+  workspace directory. Ox makes the worktree outside the repository, on a new
+  branch from the workspace's current commit, holding the committed files and
+  the ignored files the repository's `.worktreeinclude` lists, and runs the
+  session in the worktree's copy of the workspace directory; if it cannot make
+  the worktree or copy a listed file, creation fails with the reason and leaves
+  no worktree or branch behind.
 - **Creating a session.** Submitting a new session creates it and sends the
   prompt exactly once.
 - **Creation keeps the user's view.** A session whose creation finishes after
@@ -174,8 +173,9 @@ title.
   to its bottom. Scrolled up, it holds still while output arrives, so what the
   user is reading does not move. Sending a prompt, or answering an approval or a
   question, returns it to its bottom.
-- **Jump to bottom.** While the transcript is scrolled up from its bottom, a
-  button over it returns it to its bottom, where it follows new output again.
+- **Jump to bottom.** While the transcript is scrolled up from its bottom, the
+  user can return it to its bottom in one step, where it follows new output
+  again.
 - **Claude's own turns.** Turns Claude starts itself, from a schedule or a
   finished background task, run and appear in the transcript like any other
   turn.
@@ -218,7 +218,7 @@ title.
 - **Allow and Deny.** Allow approves the tool's input exactly as shown; Deny, or
   a typed reply, denies with that message.
 - **Questions from Claude.** A question from Claude appears as a form with its
-  options and an Other answer, one question at a time. Each option shows its
+  options and a free-text answer, one question at a time. Each option shows its
   preview. The user moves back and forth between questions without losing
   answers, moves on only once the shown question is answered, submits from the
   last question, and can decline from any question.
@@ -348,8 +348,8 @@ title.
 - **Work outlives the page.** Closing every page leaves prompts, approvals, and
   Claude's own turns running.
 - **Web access.** The web UI answers only requests addressed to Ox's local or
-  configured hosts. When the user configures `tailscale_ip`, Ox also serves the
-  web UI on that Tailscale address, at a port that stays the same across
+  configured hosts. When the user configures a Tailscale address, Ox also serves
+  the web UI on that Tailscale address, at a port that stays the same across
   restarts and local port changes, and prints that URL at startup. When that
   address is unavailable as Ox starts, Ox still serves the local address and
   says why, and serves the Tailscale address again from its next start.
@@ -408,9 +408,9 @@ title.
   tree's directory.
 - **File actions.** A file's or folder's menu in the file tree copies its
   absolute path or its path within the tree's directory. When Ox runs on a Mac,
-  Reveal in Finder shows it selected in Finder there; when Ox runs on Linux,
-  Open containing folder opens the folder that holds it in the desktop's file
-  manager. A deleted file or folder shows that action unavailable.
+  the menu shows it selected in Finder there; when Ox runs on Linux, the menu
+  opens the folder that holds it in the desktop's file manager. A deleted file
+  or folder shows that action unavailable.
 - **File viewer updates.** While the page is visible, the open file shows
   changes on disk as they happen; a file deleted or renamed keeps its tab and
   shows why it cannot be read until it returns.
