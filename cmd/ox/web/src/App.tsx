@@ -3,7 +3,7 @@ import { Disconnected } from "./connection";
 import { draftsKey, offered, parseDrafts } from "./drafts";
 import { createDraft, type Draft, NewSessionView } from "./NewSessionView";
 import { OxProvider, useOx } from "./ox";
-import { createPanels, Sash, SessionsToggle } from "./Panels";
+import { ActivityBar, createPanels, Sash, SessionsOpener } from "./Panels";
 import type { FileRoot } from "./protocol";
 import { SessionView } from "./SessionView";
 import { Sidebar } from "./Sidebar";
@@ -175,12 +175,13 @@ function Layout() {
   };
   // The panel and its toggle exist only where Workspace renders them.
   const hasPanel = () => files() !== undefined;
-  // With nothing selected, one bare strip carries the sessions toggle.
+  // With nothing selected, one bare strip carries the narrow layout's
+  // button that opens the left panel.
   const BareStrip = () => (
     <section class="group">
       <div class="strip bare">
-        <Show when={!panels.sessions()}>
-          <SessionsToggle panels={panels} />
+        <Show when={panels.narrow()}>
+          <SessionsOpener panels={panels} />
         </Show>
       </div>
     </section>
@@ -215,24 +216,26 @@ function Layout() {
 
   return (
     <div class={["layout", { narrow: panels.narrow() }]}>
-      <Sidebar
-        selected={selected()}
-        drafts={liveDrafts().filter((d) => d.control.sendable() || d === draft())}
-        onDiscard={discard}
-        onSelect={(selection) => {
-          select(selection);
-          panels.dismiss();
-        }}
-        width={width(panels.leftWidth())}
-        hidden={!panels.sessions()}
-        toggle={<SessionsToggle panels={panels} />}
-      />
-      <Show when={panels.narrow() && (panels.sessions() || (panels.right() && hasPanel()))}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: a tap outside the drawer closes it; the header's toggles close it from the keyboard. */}
+      <div class={["left-panel", { closed: panels.view() === undefined }]}>
+        <ActivityBar panels={panels} />
+        <Sidebar
+          selected={selected()}
+          drafts={liveDrafts().filter((d) => d.control.sendable() || d === draft())}
+          onDiscard={discard}
+          onSelect={(selection) => {
+            select(selection);
+            panels.dismiss();
+          }}
+          width={width(panels.leftWidth())}
+          view={panels.view()}
+        />
+        <Show when={panels.view()}>
+          <Sash label="Resize sessions" drag={(before) => (dx) => panels.setLeftWidth(before + dx)} />
+        </Show>
+      </div>
+      <Show when={panels.narrow() && (panels.view() || (panels.right() && hasPanel()))}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a tap outside the drawer closes it; the header's buttons close it from the keyboard. */}
         <div class="scrim" onClick={() => panels.dismiss()} />
-      </Show>
-      <Show when={panels.sessions()}>
-        <Sash label="Resize sessions" drag={(before) => (dx) => panels.setLeftWidth(before + dx)} />
       </Show>
       <div
         class="center"

@@ -55,24 +55,25 @@ title.
 
 ## Pull requests
 
-- **Pull request list.** A Pull requests tab beside Sessions at the top of the
-  session list shows the open pull requests of every account signed in to the
-  GitHub CLI on github.com, in three groups. Needs your attention holds the
-  user's own pull requests that have merge conflicts, failing checks, changes
-  requested since their last push, a branch behind its base, or are ready to
-  merge, each saying which. Review requested holds pull requests that ask the
-  user or one of their teams for a review, with their author. Created by you
-  holds the user's other open pull requests. Each group lists the most recently
-  updated first, up to 50 per account of the user's own and 50 of review
-  requests. Clicking a pull request opens it on GitHub in a new tab.
-- **Pull request updates.** Opening the Pull requests tab shows the last list Ox
-  fetched at once; only the first look after Ox starts waits for GitHub. While
-  the tab shows on a visible page, its list catches up to GitHub within about a
-  minute and a half. Ox asks GitHub at most once a minute however many pages
-  show it, and not at all while none does.
+- **Pull request list.** The Pull requests icon in the strip at the left edge of
+  the page opens the left panel on the open pull requests of every account
+  signed in to the GitHub CLI on github.com, in three groups. Needs your
+  attention holds the user's own pull requests that have merge conflicts,
+  failing checks, changes requested since their last push, a branch behind its
+  base, or are ready to merge, each saying which. Review requested holds pull
+  requests that ask the user or one of their teams for a review, with their
+  author. Created by you holds the user's other open pull requests. Each group
+  lists the most recently updated first, up to 50 per account of the user's own
+  and 50 of review requests. Clicking a pull request opens it on GitHub in a new
+  tab.
+- **Pull request updates.** Opening the Pull requests view shows the last list
+  Ox fetched at once; only the first look after Ox starts waits for GitHub.
+  While the view shows on a visible page, its list catches up to GitHub within
+  about a minute and a half. Ox asks GitHub at most once a minute however many
+  pages show it, and not at all while none does.
 - **GitHub sign-in.** Without the GitHub CLI, or with no account signed in, the
-  Pull requests tab says so. An account whose pull requests cannot be read shows
-  why, beside the other accounts' pull requests.
+  Pull requests view says so. An account whose pull requests cannot be read
+  shows why, beside the other accounts' pull requests.
 
 ## Creating sessions
 
@@ -370,13 +371,14 @@ title.
 
 ## Layout
 
-- **Panel toggles.** A button shows and hides the session list, and a button
-  shows and hides the Files panel at the right, each showing whether its panel
-  is shown. A button sits in its panel's header while the panel shows. While the
-  session list is closed its button is at the left end of the leftmost top tab
-  strip; while the panel is closed its button is at the right end of the
-  rightmost top tab strip. The blank page, with no session or draft, has no
-  panel and no panel button.
+- **Panel toggles.** A strip of two icons at the left edge of the page, Sessions
+  and Pull requests, opens the left panel on that view, closes it when the view
+  showing is clicked again, and switches the view when the other icon is
+  clicked; each icon shows whether its view is showing. A button shows and hides
+  the Files panel at the right, showing whether it is shown; it sits in the
+  panel's header while the panel shows and at the right end of the rightmost top
+  tab strip while it is closed. The blank page, with no session or draft, has
+  the strip and no Files panel or its button.
 - **Tabs.** The center is a tab area. Each session and draft has a chat tab,
   labeled with its title, that cannot be closed; the Changes view, opened from
   the top of the file tree or a changed file's counts, with the total lines
@@ -405,20 +407,23 @@ title.
 - **Resizing panels.** On a wide screen, dragging the boundary beside the
   session list, the Files panel, or between tab groups resizes them.
 - **Layout through navigation.** Whether the session list and the Files panel
-  show, which of the session list's tabs is selected, and the side panels'
-  widths, are the same for every session; each session and new-session draft
-  keeps its own tabs and groups (see Tabs). The layout lasts through switching
-  views and reconnecting. Reloading the page restores the default layout: the
-  Files panel shown on a wide screen, the Sessions tab selected, only chat tabs.
+  show, which view the left panel shows, if any, and the side panels' widths,
+  are the same for every session; each session and new-session draft keeps its
+  own tabs and groups (see Tabs). The layout lasts through switching views and
+  reconnecting. Reloading the page restores the default layout: the Files panel
+  shown on a wide screen, the Sessions view showing, only chat tabs.
 - **Narrow screens.** On a narrow screen the page shows one tab at a time and
-  offers no splitting or dragging. The header holds the session list's button, a
-  picker showing the active tab that opens a menu of the session's tabs (the
-  active one checked, each closable tab with a close button; each file's folder
-  shows beside its name), and the panel's button. The session list and the Files
-  panel open over the page from the left and the right; either closes when the
-  user taps outside it, picks a session or draft, or opens a file; panels cannot
-  be resized. At load the session list is open when the URL names no session.
-  Switching between a narrow and a wide screen keeps the tabs.
+  offers no splitting or dragging. The header holds a button that opens the left
+  panel, a picker showing the active tab that opens a menu of the session's tabs
+  (the active one checked, each closable tab with a close button; each file's
+  folder shows beside its name), and the Files panel's button. The left panel
+  opens over the page from the left with the strip of icons at its edge, and the
+  Files panel from the right; either closes when the user taps outside it, picks
+  a session or draft (the left panel), or opens a file (the Files panel); the
+  strip's icon for the view showing closes the left panel, and the other icon
+  switches its view; panels cannot be resized. At load the left panel is open on
+  Sessions when the URL names no session. Switching between a narrow and a wide
+  screen keeps the tabs.
 - **Touch screens.** On a touch screen, session and file rows are tall enough to
   tap, controls that appear on hover elsewhere always show, focusing a text
   field does not zoom the page, and the page keeps its controls clear of the

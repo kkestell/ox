@@ -13,6 +13,7 @@ import {
   sessions,
   showFiles,
   test,
+  viewIcon,
 } from "./ui";
 
 // Each test builds a layout of tab groups on a wide screen, then walks the
@@ -64,25 +65,34 @@ async function press(control: Locator, touch: boolean) {
   else await control.click();
 }
 
-const toggle = (scope: Page | Locator, name: "sessions" | "panel") =>
-  scope.getByRole("button", { name: `Toggle ${name}` }).filter({ visible: true });
+const togglePanel = (scope: Page | Locator) =>
+  scope.getByRole("button", { name: "Toggle panel" }).filter({ visible: true });
 
-// shownOrHidden shows or hides a wide layout's panel with its toggle.
-async function shownOrHidden(page: Page, name: "sessions" | "panel", shown: boolean) {
-  const button = toggle(page, name);
-  if ((await button.getAttribute("aria-pressed")) !== String(shown)) await button.click();
-  await expect(toggle(page, name)).toHaveAttribute("aria-pressed", String(shown));
+// sessionsShownOrHidden shows or hides a wide layout's left panel with its
+// Sessions icon.
+async function sessionsShownOrHidden(page: Page, shown: boolean) {
+  const icon = viewIcon(page, "Sessions");
+  if ((await icon.getAttribute("aria-pressed")) !== String(shown)) await icon.click();
+  await expect(icon).toHaveAttribute("aria-pressed", String(shown));
 }
 
-// wideControlsReachable checks every tab, its close button, and every panel
-// toggle of a wide layout.
+// panelShownOrHidden shows or hides a wide layout's right panel with its
+// toggle.
+async function panelShownOrHidden(page: Page, shown: boolean) {
+  const button = togglePanel(page);
+  if ((await button.getAttribute("aria-pressed")) !== String(shown)) await button.click();
+  await expect(togglePanel(page)).toHaveAttribute("aria-pressed", String(shown));
+}
+
+// wideControlsReachable checks every tab, its close button, the activity
+// bar's icons, and the panel toggle of a wide layout.
 async function wideControlsReachable(page: Page) {
   for (const group of await groups(page).all()) {
     for (const tab of await group.getByRole("tab").all()) await reachable(tab, false);
     for (const close of await group.getByRole("button", { name: /^Close / }).all()) await reachable(close, false);
   }
   for (const button of await page
-    .getByRole("button", { name: /^Toggle (sessions|panel)$/ })
+    .getByRole("button", { name: /^(Sessions|Pull requests|Toggle panel)$/ })
     .filter({ visible: true })
     .all()) {
     await reachable(button, false);
@@ -90,12 +100,12 @@ async function wideControlsReachable(page: Page) {
 }
 
 // narrowControlsReachable checks every button in the narrow layout's tab bar,
-// every tab in its menu with its close button, and each drawer's toggles.
+// every tab in its menu with its close button, and each drawer's buttons.
 async function narrowControlsReachable(page: Page, touch: boolean) {
   const bar = page.getByRole("toolbar", { name: "Tabs" });
   for (const button of await bar.getByRole("button").all()) await reachable(button, touch);
-  // The tab picker is the bar's one button besides the toggles.
-  await press(bar.getByRole("button", { name: /^(?!Toggle )/ }), touch);
+  // The tab picker is the bar's one button besides the openers and toggles.
+  await press(bar.getByRole("button", { name: /^(?!Toggle |Open sessions)/ }), touch);
   const menu = page.getByRole("menu", { name: "Tabs" });
   await expect(menu).toBeVisible();
   for (const item of await menu.getByRole("menuitemradio").all()) await reachable(item, touch);
@@ -103,21 +113,24 @@ async function narrowControlsReachable(page: Page, touch: boolean) {
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
-  for (const [name, drawer] of [
-    ["sessions", sessions(page)],
-    ["panel", files(page)],
-  ] as const) {
-    await press(toggle(bar, name), touch);
-    await expect(drawer).toBeInViewport({ ratio: 1 });
-    for (const button of await drawer
-      .getByRole("button", { name: /^Toggle (sessions|panel)$/ })
-      .filter({ visible: true })
-      .all()) {
-      await reachable(button, touch);
-    }
-    await press(toggle(drawer, name), touch);
-    await expect(drawer).toBeHidden();
+  await press(bar.getByRole("button", { name: "Open sessions" }), touch);
+  await expect(sessions(page)).toBeInViewport({ ratio: 1 });
+  for (const button of await page.getByRole("group", { name: "Views" }).getByRole("button").all()) {
+    await reachable(button, touch);
   }
+  await press(viewIcon(page, "Sessions"), touch);
+  await expect(sessions(page)).toBeHidden();
+
+  await press(togglePanel(bar), touch);
+  await expect(files(page)).toBeInViewport({ ratio: 1 });
+  for (const button of await files(page)
+    .getByRole("button", { name: "Toggle panel" })
+    .filter({ visible: true })
+    .all()) {
+    await reachable(button, touch);
+  }
+  await press(togglePanel(files(page)), touch);
+  await expect(files(page)).toBeHidden();
 }
 
 test.beforeEach(({ services }) => {
@@ -136,8 +149,8 @@ test.describe("on a desktop", () => {
         await page.setViewportSize({ width, height: 900 });
         for (const sessionsShown of [true, false]) {
           for (const panelShown of [true, false]) {
-            await shownOrHidden(page, "sessions", sessionsShown);
-            await shownOrHidden(page, "panel", panelShown);
+            await sessionsShownOrHidden(page, sessionsShown);
+            await panelShownOrHidden(page, panelShown);
             await wideControlsReachable(page);
           }
         }

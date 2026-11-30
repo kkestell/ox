@@ -265,14 +265,7 @@ export function setSizes(layout: Layout, path: number[], sizes: number[]): Layou
   return { ...layout, root: set(layout.root, path) };
 }
 
-// leftmostTop is the group at the top left, and rightmostTop the one at the
-// top right.
-export function leftmostTop(layout: Layout): number {
-  let node = layout.root;
-  while (node.kind === "split") node = node.children[0];
-  return node.group.id;
-}
-
+// rightmostTop is the group at the top right.
 export function rightmostTop(layout: Layout): number {
   let node = layout.root;
   while (node.kind === "split")

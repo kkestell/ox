@@ -4,7 +4,7 @@ import { ChangesView, Counts, type Listing } from "./Changes";
 import { fileDrag, tabDrag } from "./drag";
 import { FileView, ImageView } from "./FileView";
 import { languageFor } from "./highlight";
-import { type Panels, PanelToggle, Sash, SessionsToggle } from "./Panels";
+import { type Panels, PanelToggle, Sash, SessionsOpener } from "./Panels";
 import type { FileRoot } from "./protocol";
 import type { Attention, Tabs } from "./sessionControl";
 import { AttentionMark, type PickerTab, TabPicker } from "./TabPicker";
@@ -23,7 +23,6 @@ import {
   type Group,
   groups,
   type Layout,
-  leftmostTop,
   openTab,
   placeTab,
   rightmostTop,
@@ -304,8 +303,8 @@ function titleOf(chat: Chat, tab: Tab) {
   }
 }
 
-// Actions are the active tab's view actions: Source and Preview for a Markdown
-// file, and word wrap for a file's source and the Changes view.
+// Actions are the active tab's view actions: word wrap for a file's source and
+// the Changes view, then Source and Preview for a Markdown file.
 function Actions(props: { area: Area; tab: Tab }) {
   const { area } = props;
   const file = () => (props.tab.kind === "file" ? props.tab : undefined);
@@ -329,14 +328,6 @@ function Actions(props: { area: Area; tab: Tab }) {
   );
   return (
     <>
-      <Show when={markdown() && file()}>
-        {(tab) => (
-          <fieldset aria-label="Show as" class="toggle-group">
-            {modeButton(tab(), "source", "Source", "code")}
-            {modeButton(tab(), "preview", "Preview", "eye")}
-          </fieldset>
-        )}
-      </Show>
       <Show when={wraps()}>
         <button
           type="button"
@@ -347,13 +338,20 @@ function Actions(props: { area: Area; tab: Tab }) {
           onClick={() => area.props.onWrap(!area.props.wrap)}
         />
       </Show>
+      <Show when={markdown() && file()}>
+        {(tab) => (
+          <fieldset aria-label="Show as" class="toggle-group">
+            {modeButton(tab(), "source", "Source", "code")}
+            {modeButton(tab(), "preview", "Preview", "eye")}
+          </fieldset>
+        )}
+      </Show>
     </>
   );
 }
 
-// Strip is a group's tab strip. The session list's toggle starts the leftmost
-// top strip while the list is closed, and the panel's toggle ends the
-// rightmost top one while the panel is closed.
+// Strip is a group's tab strip. The panel's toggle ends the rightmost top one
+// while the panel is closed.
 function Strip(props: { area: Area; group: Group; ref: (el: HTMLDivElement) => void; dropping: boolean }) {
   const { area } = props;
   const id = () => props.group.id;
@@ -373,9 +371,6 @@ function Strip(props: { area: Area; group: Group; ref: (el: HTMLDivElement) => v
   );
   return (
     <div ref={props.ref} class={["strip", { dropping: props.dropping }]}>
-      <Show when={leftmostTop(area.layout()) === id() && !area.props.panels.sessions()}>
-        <SessionsToggle panels={area.props.panels} />
-      </Show>
       <div ref={tabs} role="tablist" aria-label="Tabs" class="tabs">
         <For each={props.group.tabs} keyed={tabKey}>
           {(tab, i) => {
@@ -463,7 +458,7 @@ function PhoneBar(props: { area: Area }) {
   const focused = () => focusedTab(area.layout());
   return (
     <div class="strip phone" role="toolbar" aria-label="Tabs">
-      <SessionsToggle panels={area.props.panels} />
+      <SessionsOpener panels={area.props.panels} />
       <TabPicker
         tabs={tabs()}
         onPick={(key) => area.edit((l) => activate(l, key))}
