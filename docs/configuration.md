@@ -40,8 +40,8 @@ Tailscale IPv4 address within `100.64.0.0/10`, and `tailscale_port`, from 1 to
 65535, are set together; see [Web UI](architecture.md#web-ui) for what setting
 them does.
 
-`oxd` refuses to start when `harnesses` names any other harness, when a default
-or titling choice is not configured, when Claude lacks `command` or
+`oxd` refuses to start when `harnesses` names a harness it does not have, when a
+default or titling choice is not configured, when Claude lacks `command` or
 `thinking_summaries`, or when Ur sets either. When the configuration offers
 Claude, `oxd` runs Claude at startup to read its model list, and refuses to
 start when it cannot run Claude, when a Claude model is one Claude does not

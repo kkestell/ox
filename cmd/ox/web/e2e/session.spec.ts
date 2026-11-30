@@ -835,7 +835,7 @@ test("output does not follow while scrolled up", async ({ ox: page }) => {
   const before = await top();
   await expect(replies(page).last()).toHaveText("You said: wait 3000");
   await expect(replies(page).last()).not.toBeInViewport();
-  expect(await top()).toBe(before);
+  await expect.poll(top).toBe(before);
 });
 
 test("scrolling up during a fast-streaming reply stops following", async ({ ox: page }) => {
