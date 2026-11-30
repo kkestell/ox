@@ -360,6 +360,22 @@ button:is(.panel-left, .panel-right)[aria-pressed="false"] { color: var(--muted-
 @starting-style { .scrim { opacity: 0; } }
 .narrow .sash { display: none; }
 
+/* Menu.tsx */
+/* The context menu, placed at its request's coordinates. */
+.menu {
+  position: fixed; inset: auto; margin: 0; min-width: var(--menu-min-width); max-width: var(--menu-max-width); padding: var(--space-1);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
+  color: var(--foreground); box-shadow: var(--shadow-md);
+}
+.menu:popover-open { display: flex; flex-direction: column; }
+.menu [role="menuitem"] {
+  min-height: var(--row-height); padding: var(--space-1-5) var(--space-2); flex-direction: column; align-items: flex-start;
+  justify-content: center; text-align: left; white-space: normal;
+}
+.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--accent); outline: none; }
+.menu [role="menuitem"]:disabled { opacity: 1; color: var(--muted-foreground); }
+.menu .reason { font-size: var(--text-xs); }
+
 /* Sidebar.tsx */
 /* The session list: workspaces scroll under a header as tall as a tab strip. */
 nav {
@@ -462,21 +478,6 @@ nav li:is(:hover, :has(:focus-visible)) button.chevron-right { opacity: 1; }
 .status.background::before { background: transparent; border: var(--border-width-md) solid currentColor; }
 .status.running, .marker.running { animation: breathe var(--duration-loop) ease-in-out infinite alternate; }
 @keyframes breathe { from { color: var(--status-running); } to { color: var(--status-running-bright); } }
-
-/* The context menu, placed at its request's coordinates. */
-.menu {
-  position: fixed; inset: auto; margin: 0; min-width: var(--menu-min-width); max-width: var(--menu-max-width); padding: var(--space-1);
-  border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
-  color: var(--foreground); box-shadow: var(--shadow-md);
-}
-.menu:popover-open { display: flex; flex-direction: column; }
-.menu [role="menuitem"] {
-  min-height: var(--row-height); padding: var(--space-1-5) var(--space-2); flex-direction: column; align-items: flex-start;
-  justify-content: center; text-align: left; white-space: normal;
-}
-.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--accent); outline: none; }
-.menu [role="menuitem"]:disabled { opacity: 1; color: var(--muted-foreground); }
-.menu .reason { font-size: var(--text-xs); }
 
 /* TabArea.tsx */
 /* Groups of tabs in splits, after VS Code's editor groups. A group's strip is

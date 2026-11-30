@@ -40,7 +40,11 @@ title.
 - **Session URL.** The URL names the selected session, so reloading the page
   reopens it.
 - **Menus.** A session's, a draft's, and a workspace's actions open from its
-  menu button or by right-clicking it, and an unavailable action shows why.
+  menu button or by right-clicking it, and a file's or folder's in the file tree
+  by right-clicking it; an unavailable action shows why.
+- **Copying paths and IDs.** A workspace's menu copies its directory's path, and
+  a session's menu copies the path of the directory it works in and its session
+  ID, whether the page is open on this computer or over the Tailscale address.
 - **Drafts in the sidebar.** A workspace's new-session draft shows in the
   sidebar above its sessions, with a dotted icon and the prompt typed so far as
   its name, or "Untitled" while nothing is typed. Leaving a draft with nothing
@@ -419,6 +423,11 @@ title.
   or the picture for a PNG, JPEG, GIF, or WebP image up to 10 MiB, or why, when
   the file is any other binary file, text larger than 1 MiB, not UTF-8 text, or
   cannot be read, and reads nothing outside the file tree's directory.
+- **File actions.** A file's or folder's menu in the file tree copies its
+  absolute path or its path within the tree's directory. When Ox runs on a Mac,
+  Reveal in Finder shows it selected in Finder there; when Ox runs on Linux,
+  Open containing folder opens the folder that holds it in the desktop's file
+  manager. A deleted file or folder shows that action unavailable.
 - **File viewer updates.** While the page is visible, the open file shows
   changes on disk within about a second; a file deleted or renamed keeps its tab
   and shows why it cannot be read until it returns.

@@ -115,7 +115,10 @@ export type Notification =
 type Empty = Record<string, never>;
 
 export type Methods = {
-  "harness/list": [Empty, { harnesses: Record<string, Harness>; permission_modes: Option[]; defaults: Defaults }];
+  "harness/list": [
+    Empty,
+    { harnesses: Record<string, Harness>; permission_modes: Option[]; defaults: Defaults; os: string },
+  ];
   "workspace/create": [{ path: string }, { workspace_id: string }];
   "workspace/list": [
     Empty,
@@ -142,6 +145,7 @@ export type Methods = {
   "workspace/remove": [{ workspace_id: string }, Empty];
   "workspace/list_folder": [FileRoot & { path: string }, { entries: FolderEntry[] }];
   "workspace/read_file": [FileRoot & { path: string }, { text: string } | { image_version: string }];
+  "workspace/reveal": [FileRoot & { path: string }, Empty];
   "workspace/list_changes": [FileRoot, Changes];
   "session/create": [
     Omit<Settings, "effort"> & {

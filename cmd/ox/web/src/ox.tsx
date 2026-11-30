@@ -60,6 +60,8 @@ function createOx() {
     harnesses: Record<string, Harness>;
     permission_modes: Option[];
     defaults?: Defaults;
+    // os is the system oxd runs on, as Go names it, such as darwin or linux.
+    os?: string;
     workspaces: StoredWorkspace[];
   }>({
     harnesses: {},
@@ -128,6 +130,7 @@ function createOx() {
     readonly harnesses: Record<string, Harness>;
     readonly permission_modes: Option[];
     readonly defaults?: Defaults;
+    readonly os?: string;
   } = state;
 
   // requestFor sends a session list request for a session, and returns its
@@ -281,7 +284,7 @@ function createOx() {
     if (!harnessList) return;
     const workspaceList = await retry(() => rpc("workspace/list", {}));
     if (!workspaceList) return;
-    const { harnesses, permission_modes, defaults } = harnessList;
+    const { harnesses, permission_modes, defaults, os } = harnessList;
     const { workspaces } = workspaceList;
     const listed = workspaces.flatMap((w) => w.sessions);
     const ids = new Set(listed.map((s) => s.session_id));
@@ -289,6 +292,7 @@ function createOx() {
       s.harnesses = harnesses;
       s.permission_modes = permission_modes;
       s.defaults = defaults;
+      s.os = os;
       const previous = new Map(
         s.workspaces.flatMap((w) => w.sessions.map((session) => [session.id, session] as const)),
       );
@@ -460,6 +464,13 @@ function createOx() {
     },
     listFolder: (root: FileRoot, path: string) => connection.rpc("workspace/list_folder", { ...root, path }),
     readFile: (root: FileRoot, path: string) => connection.rpc("workspace/read_file", { ...root, path }),
+    reveal: (root: FileRoot, path: string) => connection.rpc("workspace/reveal", { ...root, path }),
+    // directoryOf is the directory a file root names: its session's or its
+    // workspace's.
+    directoryOf: (root: FileRoot) =>
+      root.session_id !== undefined
+        ? session(root.session_id)?.directory
+        : workspaces().find((w) => w.id === root.workspace_id)?.path,
     listChanges: (root: FileRoot) => connection.rpc("workspace/list_changes", root),
     show,
     control,

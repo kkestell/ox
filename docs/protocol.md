@@ -87,8 +87,10 @@ For Ur, it means idle with no input.
 Returns `harnesses`, the configured harnesses with their models and effort
 levels as the [configuration file](configuration.md) lists them;
 `permission_modes`, the permission modes every harness takes, `manual` and
-`auto`; and `defaults`, the harness, model, effort, and permission mode a new
-session starts with.
+`auto`; `defaults`, the harness, model, effort, and permission mode a new
+session starts with; and `os`, the system the daemon runs on as Go names it,
+such as `darwin` or `linux`, which decides what
+[`workspace/reveal`](#workspacereveal) runs.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
@@ -103,7 +105,7 @@ Claude does not take fails to start; see
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"os":"darwin"}}
 ```
 
 ## Workspace methods
@@ -236,6 +238,30 @@ returns `-32000` with the reason.
 
 ```json
 {"jsonrpc":"2.0","id":7,"result":{"mime_type":"image/png","data":"iVBORw0KGgo..."}}
+```
+
+### `workspace/reveal`
+
+Takes the params of [`workspace/read_file`](#workspaceread_file), with `path`
+naming a file or folder, and shows it in the file manager of the computer the
+daemon runs on. On macOS it runs `open -R` on the item, which selects it in
+Finder. On any other system it runs `xdg-open` on the folder that holds the
+item, the directory itself for an item at its top, which opens that folder in
+the desktop's file manager. A final symlink is revealed as the link. The command
+runs for at most 10 seconds.
+
+The selector and path errors are those of `workspace/read_file`. An item that
+does not exist, or that is reached through a symlink that leads outside the
+directory, returns `-32000` with the reason. A command that fails, or is
+missing, returns `-32000` with its output, or with its error when it printed
+nothing.
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"workspace/reveal","params":{"session_id":"session-id","path":"cmd/ox/main.go"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":8,"result":{}}
 ```
 
 ### `workspace/list_changes`
