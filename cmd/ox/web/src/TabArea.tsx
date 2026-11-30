@@ -303,8 +303,8 @@ function titleOf(chat: Chat, tab: Tab) {
   }
 }
 
-// Actions are the active tab's view actions: Source and Preview for a Markdown
-// file, and word wrap for a file's source and the Changes view.
+// Actions are the active tab's view actions: word wrap for a file's source and
+// the Changes view, then Source and Preview for a Markdown file.
 function Actions(props: { area: Area; tab: Tab }) {
   const { area } = props;
   const file = () => (props.tab.kind === "file" ? props.tab : undefined);
@@ -328,14 +328,6 @@ function Actions(props: { area: Area; tab: Tab }) {
   );
   return (
     <>
-      <Show when={markdown() && file()}>
-        {(tab) => (
-          <fieldset aria-label="Show as" class="toggle-group">
-            {modeButton(tab(), "source", "Source", "code")}
-            {modeButton(tab(), "preview", "Preview", "eye")}
-          </fieldset>
-        )}
-      </Show>
       <Show when={wraps()}>
         <button
           type="button"
@@ -346,13 +338,20 @@ function Actions(props: { area: Area; tab: Tab }) {
           onClick={() => area.props.onWrap(!area.props.wrap)}
         />
       </Show>
+      <Show when={markdown() && file()}>
+        {(tab) => (
+          <fieldset aria-label="Show as" class="toggle-group">
+            {modeButton(tab(), "source", "Source", "code")}
+            {modeButton(tab(), "preview", "Preview", "eye")}
+          </fieldset>
+        )}
+      </Show>
     </>
   );
 }
 
-// Strip is a group's tab strip. The session list's toggle starts the leftmost
-// top strip while the list is closed, and the panel's toggle ends the
-// rightmost top one while the panel is closed.
+// Strip is a group's tab strip. The panel's toggle ends the rightmost top one
+// while the panel is closed.
 function Strip(props: { area: Area; group: Group; ref: (el: HTMLDivElement) => void; dropping: boolean }) {
   const { area } = props;
   const id = () => props.group.id;
