@@ -8,11 +8,7 @@ Use this skill only when the user, or an agent acting on the user's request, inv
 
 ## Objective
 
-Review the code and write a review that tells whoever implemented it exactly what to change. Give every finding one action, as `AGENTS.md` ("Defects") defines the outcomes:
-
-- `Fix`: a confirmed defect, or a design, test, or documentation problem whose fix costs less than keeping it.
-- `Record`: a confirmed defect that cannot be fixed yet, because it needs reproducing or depends on Claude Code behavior Ox cannot change. The implementer opens a `bug` issue.
-- `Rejected`: speculative, not reached in normal use, a misreading of the intended behavior, or cheaper to keep than to fix, such as an unmeasured scaling cost. The reason is recorded so the finding is not raised again.
+Review the code and write a review that tells whoever implemented it exactly what to change. Give every finding one action, `Fix`, `Record`, or `Rejected`, as `AGENTS.md` ("Defects") defines the outcomes. The implementer opens the `bug` issue of a `Record` finding, and a `Rejected` finding's reason is recorded so it is not raised again.
 
 Change no code, tests, or documentation, and stage or commit nothing. Edit only the review file. Start other agents only as [Child sessions](#child-sessions) describes.
 
@@ -70,7 +66,7 @@ Correctness matters for what happens in normal use and for the requirements in `
    - **Conventions.** The rules in `AGENTS.md` and `cmd/ox/web/AGENTS.md`, such as one name per field and log lines that name the session.
    - **Documentation.** Each changed fact is stated only by the document `AGENTS.md` assigns it, other documents link to it, and no document contradicts the code.
 6. Confirm each suspected finding by tracing the code, reproducing it, or running a focused check: a stand-in `claude` script, an injected `/rpc` delay or failure in an e2e spec, or a probe against built binaries on a temporary socket, database, and port. Report missing handling only when a requirement or a failure normal use reaches needs it. Do not ask for tests of hypothetical cases. Leave out what you cannot confirm. Reject a finding whose trigger needs an injected fault, a contrived action, or an unusual environment, with that reason. Revert every edit a check needs before you finish.
-7. Skip a defect that an open `bug` issue records, unless the change resolves that issue or what the issue waits on has changed. Check that the change fixes each issue it resolves.
+7. Skip the defects open `bug` issues record, and check the issues the change resolves, as `AGENTS.md` ("Defects") says.
 8. Take the checks from the Checks in `/ox-work`'s final response: each check `AGENTS.md` ("Verification") requires for the change ran on the final tree and passed. A required check that is missing, failed, or blocked by something the implementer could change is a finding. Run another suite only to confirm or reject a finding, as step 6 describes.
 
 ## Write the review

@@ -56,6 +56,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   ├── harnesses
 │   │   └── claude-code.md     # observed Claude Code behavior
 │   ├── images                 # README screenshots
+│   ├── orchestration.md       # running several sessions on one goal
 │   ├── protocol.md            # the interface oxd serves
 │   └── screenshots            # README screenshot scene and fixture repos
 ├── dprint.json                # Markdown formatting for docs
