@@ -44,7 +44,6 @@ export function PromptBox(props: {
           name="text"
           rows="1"
           aria-label="Prompt"
-          required={!props.control.images().length}
           autofocus={props.autofocus}
           value={props.control.text()}
           onInput={(event) => props.control.setText(event.currentTarget.value)}

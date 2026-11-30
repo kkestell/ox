@@ -526,6 +526,7 @@ for (const [failure, fail] of [
     writeFileSync(join(services.workspace, "src", "a.txt"), "");
     await newDraft(page);
     await showFiles(page);
+    await prompt(page).fill("draft");
     await entry(page, "src").click();
     await expect(entry(page, "a.txt")).toBeVisible();
     const listing = (route: Route) => {
@@ -559,6 +560,7 @@ clocked(
     writeFileSync(join(services.workspace, "src", "a.txt"), "");
     await newDraft(page);
     await showFiles(page);
+    await prompt(page).fill("draft");
     await entry(page, "src").click();
     await expect(entry(page, "a.txt")).toBeVisible();
     const stale = await hold(page, "workspace/list_folder", { path: "src" });
