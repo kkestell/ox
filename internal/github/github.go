@@ -69,23 +69,24 @@ type Listing struct {
 	PullRequests []PullRequest `json:"pull_requests"`
 }
 
-// outcome is a fetch's result or error, and when it finished.
+// outcome is a fetch's result or error, and when the fetch started.
 type outcome struct {
 	listing Listing
 	err     error
-	at      time.Time
+	started time.Time
 }
 
-// Client fetches pull requests and reuses the last fetch's outcome while it
-// is younger than maxAge, so GitHub is asked at most once per maxAge however
-// many pages ask.
+// Client answers with the last fetch's outcome at once, and refreshes it in
+// the background once it is maxAge old, so GitHub is asked at most once per
+// maxAge however many pages ask.
 type Client struct {
 	gh     string // the gh program
 	api    string // the GraphQL endpoint
 	maxAge time.Duration
 
-	mu   sync.Mutex // held through a fetch, so concurrent callers share it
-	last *outcome
+	mu      sync.Mutex    // guards last and refresh; never held across a fetch
+	last    *outcome      // nil until the first fetch lands
+	refresh chan struct{} // non-nil while a fetch runs, closed when it lands
 }
 
 // New returns a client that runs gh and posts to api.
@@ -93,19 +94,36 @@ func New(gh, api string, maxAge time.Duration) *Client {
 	return &Client{gh: gh, api: api, maxAge: maxAge}
 }
 
-// PullRequests returns the last fetch's outcome while it is younger than the
-// client's maximum age, and fetches anew otherwise.
+// PullRequests returns the last fetch's outcome, and starts a fetch in the
+// background when none runs and that outcome is at least the client's maximum
+// age old. Only calls made before the first fetch lands wait for it.
 func (c *Client) PullRequests() (Listing, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.last != nil && time.Since(c.last.at) < c.maxAge {
-		return c.last.listing, c.last.err
+	if c.refresh == nil && (c.last == nil || time.Since(c.last.started) >= c.maxAge) {
+		c.refresh = make(chan struct{})
+		go c.refreshLast(c.refresh, time.Now())
 	}
+	if c.last == nil {
+		refresh := c.refresh
+		c.mu.Unlock()
+		<-refresh
+		c.mu.Lock()
+	}
+	return c.last.listing, c.last.err
+}
+
+// refreshLast fetches, stores the outcome as the last one, and closes done,
+// which ends the fetch c.refresh names.
+func (c *Client) refreshLast(done chan struct{}, started time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	listing, err := c.fetch(ctx)
-	c.last = &outcome{listing, err, time.Now()}
-	return listing, err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last = &outcome{listing, err, started}
+	c.refresh = nil
+	close(done)
 }
 
 func (c *Client) fetch(ctx context.Context) (Listing, error) {

@@ -210,8 +210,8 @@ func TestAccountsMergedNewestFirst(t *testing.T) {
 	}
 }
 
-// A fetch younger than the maximum age is reused, however many callers ask at
-// once; with a maximum age of zero, each call fetches.
+// Calls before the first fetch lands share it, however many callers ask at
+// once, and a fetch younger than the maximum age is reused without running gh.
 func TestFetchReused(t *testing.T) {
 	answers := map[string]func(http.ResponseWriter){
 		"token-a": answer([]map[string]any{pr("a1", 0, nil)}, nil),
@@ -238,14 +238,60 @@ func TestFetchReused(t *testing.T) {
 	if s.runs(t) != runs || s.posts.Load() != 2 {
 		t.Errorf("a call within the maximum age ran gh or posted")
 	}
+}
 
-	fresh := newStub(t, status("a", "b"), false, answers)
-	c = fresh.client(0)
-	list(t, c)
-	list(t, c)
-	if posts := fresh.posts.Load(); posts != 4 {
-		t.Errorf("two calls with a maximum age of zero posted %d times, want 4", posts)
+// A stale listing is answered at once while one background fetch replaces it,
+// and calls made while that fetch runs start no other.
+func TestStaleListingRefreshed(t *testing.T) {
+	var posts, running atomic.Int32
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
+	first := answer([]map[string]any{pr("first", 0, nil)}, nil)
+	second := answer([]map[string]any{pr("second", 0, nil)}, nil)
+	s := newStub(t, status("a"), false, map[string]func(http.ResponseWriter){
+		"token-a": func(w http.ResponseWriter) {
+			if posts.Add(1) == 1 {
+				first(w)
+				return
+			}
+			if running.Add(1) > 1 {
+				t.Error("two fetches ran at once")
+			}
+			select {
+			case arrived <- struct{}{}:
+			default:
+			}
+			<-release
+			running.Add(-1)
+			second(w)
+		},
+	})
+	c := s.client(0)
+	url := func() string {
+		listing := list(t, c)
+		if len(listing.PullRequests) != 1 {
+			t.Fatalf("listing has %d pull requests, want 1", len(listing.PullRequests))
+		}
+		return listing.PullRequests[0].URL
 	}
+	if got := url(); got != "first" {
+		t.Fatalf("first call listed %s, want first", got)
+	}
+	if got := url(); got != "first" {
+		t.Fatalf("stale call listed %s, want first at once", got)
+	}
+	<-arrived
+	for range 3 {
+		if got := url(); got != "first" {
+			t.Fatalf("call during the refresh listed %s, want first", got)
+		}
+	}
+	close(release)
+	for url() != "second" {
+	}
+	// The call that saw the refresh found it stale and started another fetch;
+	// wait for it to reach the server, past its gh runs.
+	<-arrived
 }
 
 // An account GitHub refuses, or whose query fails, carries the error, while
