@@ -769,6 +769,16 @@ test("output follows at the bottom", async ({ ox: page }) => {
   await expect(replies(page).last()).toBeInViewport();
 });
 
+test("a fast-streaming reply keeps its end in view", async ({ ox: page }) => {
+  await overflowing(page);
+  await prompt(page).fill("stream 5");
+  await prompt(page).press("Enter");
+  await expect(replies(page).last()).toContainText("line 100");
+  await expect(stop(page)).toHaveCount(0);
+  await expect(replies(page).last().getByText("line 100")).toBeInViewport();
+  await expect(main(page).getByRole("button", { name: "Jump to bottom" })).toHaveCount(0);
+});
+
 test("resizing the composer keeps following", async ({ ox: page }) => {
   await overflowing(page);
   await prompt(page).fill("draft line\n".repeat(8));
@@ -801,6 +811,19 @@ test("output does not follow while scrolled up", async ({ ox: page }) => {
   await expect(replies(page).last()).toHaveText("You said: wait 3000");
   await expect(replies(page).last()).not.toBeInViewport();
   expect(await top()).toBe(before);
+});
+
+test("scrolling up during a fast-streaming reply stops following", async ({ ox: page }) => {
+  await overflowing(page);
+  await prompt(page).fill("stream 20");
+  await prompt(page).press("Enter");
+  await expect(replies(page).last()).toContainText("line 10");
+  // A trackpad-sized scroll, less than the output that arrives in a frame.
+  await transcript(page).hover();
+  await page.mouse.wheel(0, -10);
+  await expect(replies(page).last()).toContainText("line 100");
+  await expect(stop(page)).toHaveCount(0);
+  await expect(jumpToBottom(page)).toBeVisible();
 });
 
 test("resizing the composer while scrolled up does not move the transcript", async ({ ox: page }) => {
