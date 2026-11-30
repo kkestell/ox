@@ -483,17 +483,23 @@ The code describes the implementation, and Git history records changes.
 Comments explain non-obvious reasons or external rules. Each document owns the
 facts listed for it:
 
+- `README.md`: what Ox is, what it needs, how to run and develop it, and where
+  `oxd` keeps its files.
 - `AGENTS.md`: instructions for agents working anywhere in the repository.
 - `cmd/ox/web/AGENTS.md`: instructions for agents working on the web client,
   and the Solid 2.0 reference.
 - `docs/configuration.md`: the configuration file `oxd` and `ox` read: its
   location, fields, and the rules `oxd` checks at startup.
 - `docs/architecture.md`: how `oxd` and `ox` are built: their components, the
-  boundaries between them, and what each owns.
+  boundaries between them, the owner of each piece of state, and the rules that
+  span components, such as lock order and ownership transfers. Behavior a
+  client or user observes belongs to `docs/protocol.md` or
+  `docs/functional-requirements.md`, which it links.
 - `docs/protocol.md`: the interface `oxd` serves: messages, methods, updates,
   events, and errors.
 - `docs/orchestration.md`: how to run several sessions together on one goal:
-  the brief a session gets, where it works, the patterns, and their costs.
+  the brief a session gets, where it works, the patterns, and their costs. It
+  links to the protocol and requirements for what Ox's tools do.
 - `docs/harnesses/claude-code.md`: how Claude Code behaves when driven with `claude -p`
   and stream-json, as observed.
 - `docs/functional-requirements.md`: the behavior the person using Ox can see
@@ -509,7 +515,9 @@ Planned work and defects live in the repository's GitHub issues, labeled
 `enhancement` and `bug`.
 
 Every fact lives in one place. A document that needs a fact owned by another
-links to it instead of restating it. Most changes need no doc edits: edit a
+links to it instead of restating it. A change edits each fact it alters in the
+document that owns it, and replaces any restatement it finds elsewhere with a
+link. Most changes need no doc edits: edit a
 document only when the change alters a fact it owns. Correct or delete a wrong
 passage without expanding it. Add a document or a section only when asked.
 `make docs` formats the documents in `docs/` with dprint, and the pre-commit

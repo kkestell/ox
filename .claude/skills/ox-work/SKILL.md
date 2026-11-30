@@ -39,7 +39,7 @@ Keep this work in this session:
 ## Implement a plan
 
 3. Carry out the plan's Implementation plan in order, keeping its Decisions and its settled Check your assumptions entries. Write each test its Test plan names, in the test it names.
-4. Apply its Requirement changes to `docs/functional-requirements.md` word for word, and change nothing else in that file. Make its Documentation updates, and correct any other document or comment the change makes wrong.
+4. Apply its Requirement changes to `docs/functional-requirements.md` word for word, and change nothing else in that file. Make its Documentation updates in the document that owns each fact, replace any restatement of a changed fact in another document with a link to its owner, and correct any comment the change makes wrong.
 5. Settle what the plan leaves open, such as names, helpers, and where code goes, the way its Decisions would. When the code contradicts the plan, such as an owner, function, or Claude Code behavior that is not as it says, or a task that cannot be done as written, stop and report the contradiction instead of choosing another design.
 
 ## Fix a review

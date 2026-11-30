@@ -30,37 +30,14 @@ same.
 
 ## What Ox gives you
 
-- **Top-level sessions** are the ones you start from the app. Each works in the
-  workspace directory or in its own worktree.
-- **Child sessions** are the ones an agent starts with `create_session`, given a
-  name unique among its children, a title, and a first message. A child takes
-  its parent's harness, model, effort, and directory unless the parent chooses
-  others, and always its parent's permission mode. Children can start children,
-  up to `max_child_depth` levels below a top-level session, 2 by default.
-- **Top-level sessions from a session** (`create_top_level_session`) can be
-  started only by a session you created, in its own workspace or another. The
-  new session runs in its own new worktree unless the starting session chooses
-  the workspace directory, and keeps running if the session that started it is
-  archived or deleted.
-- **Messages** (`send_message`) reach any session that is not archived. A
-  message arrives as a prompt would: taken into the running turn after its
-  current step, run next, or queued in order, and a parked session starts for
-  it.
-- **Reports** arrive on their own when a child, or a top-level session another
-  session started, ends a turn: the first 400 characters of its final reply,
-  delivered once the starting session is idle or parked, with the full reply
-  left in the transcript. No report is sent when the session's last action was a
-  message to the session that started it.
-- **Transcripts.** `list_sessions` lists the sessions that are not archived,
-  with each one's label, directory, worktree, settings, and status;
-  `read_session` reads a session's transcript.
-- **Parking** stops an idle session's process after five minutes by default, and
-  a message or a prompt starts it again with its conversation intact.
-- **Worktrees** run a session in a git worktree made outside the repository, on
-  a new branch from the workspace's current commit, with the committed files and
-  the ignored files `.worktreeinclude` lists. A worktree starts without your
-  uncommitted edits.
-- **Settings per session** give each session its own harness, model, and effort.
+Sessions work together through Ox's [tools](protocol.md#tools): `create_session`
+starts a child, `create_top_level_session` starts a top-level session in a
+worktree of its own, `send_message` and `read_session` talk to and read another
+session, and `list_sessions` and `list_models` show what there is to work with.
+A session another session started sends its final reply back as a
+[report](protocol.md#session-reports) each time its turn ends. What the user
+sees of all this is in
+[Sessions working together](functional-requirements.md#sessions-working-together).
 
 ## Choosing to delegate
 
@@ -127,8 +104,7 @@ The parts that are easy to skip are the ones that fail:
   files, or whose result the parent integrates itself. Several children can
   share it, each with disjoint files and its own list of what its siblings own.
 - **A directory the parent picks**, such as a separate checkout, keeps a child
-  out of what the parent is editing. Ox refuses a directory inside another
-  session's worktree.
+  out of what the parent is editing.
 - **A worktree of its own**, reached by starting a top-level session, suits
   independent changes that will each become a branch or pull request.
 
@@ -153,8 +129,8 @@ sequence the work.
 
 - A child's final reply arrives on its own when its turn ends, so the parent
   **ends its turn instead of polling**.
-- Reports are short, and several that arrive together come as one message. The
-  work product goes in a file, commit, or branch that the report names.
+- Reports are short, so the work product goes in a file, commit, or branch that
+  the report names.
 - A follow-up goes to the child that did the work, not to a new child. It has
   the context; a new child has only the parent's account of it.
 - A message from a child is a teammate's request, not the user's approval.
@@ -334,14 +310,13 @@ thread continues. Bring the result back as a decision, not as a new direction.
 - **Unbounded loops.** Review-and-fix, retries, and "keep going until it is
   right" do not converge on their own. Every loop in a brief needs a cap and a
   stop condition.
-- **Inherited permissions.** A child takes its parent's permission mode, so a
-  manual parent with ten children means ten approval streams in ten chats. Use
+- **Inherited permissions.** Children inherit their parent's permission mode, so
+  a manual parent with ten children means ten approval streams in ten chats. Use
   auto mode for work you have already scoped.
 - **Reading everything.** A parent that reads every transcript to stay informed
   rebuilds the context it delegated away. Read reports, artifacts, and diffs.
 - **Leftovers.** Sessions started in their own worktrees leave worktrees and
-  branches behind. Delete those sessions once their work is merged: deleting
-  removes the worktree and keeps the branch.
+  branches behind. Delete those sessions once their work is merged.
 
 ## A short checklist
 
