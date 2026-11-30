@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -1799,7 +1800,22 @@ func reportPrompts(updates []agent.Update) [][]agent.Report {
 // been tried.
 func TestRefusedDeleteKeepsReports(t *testing.T) {
 	repo := gitRepo(t)
-	s := worktreeServer(t, openStore(t), t.TempDir())
+	// Once gated is set, each agent started reports its processes reaped
+	// only when the test closes gate, so its delete stays in flight.
+	var gated atomic.Bool
+	gate := make(chan struct{})
+	startAgent := func(options agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(options)
+		if err != nil || !gated.Load() {
+			return a, err
+		}
+		return reapGateAgent{a, gate}, nil
+	}
+	s, err := New(openStore(t), worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: startAgent, Ask: fake.Ask}}, MCP{}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
 	c := connect(t, s)
 	creator := worktreeSession(t, c, addWorkspace(t, c, repo))
 	c.call("session/send", map[string]string{"session_id": creator.SessionID, "text": "orchestrator"})
@@ -1911,7 +1927,36 @@ func TestRefusedDeleteKeepsReports(t *testing.T) {
 	idle(creator.SessionID)
 	three := start("Three", false)
 	reportsTaken(t, c, creator.SessionID, map[string]int{three: 1})
+
+	t.Log("a refused delete delivers the report it held to a creator that went idle during the delete")
+	creatorRunning()
+	gated.Store(true)
+	four := start("Four", true)
+	idle(four)
+	if err := os.WriteFile(filepath.Join(listed(t, c, four).Directory, "untracked.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	destroy := c.send("session/destroy", map[string]string{"session_id": four})
+	c.update(four, agent.UpdateParked)
+	c.call("session/interrupt", map[string]string{"session_id": creator.SessionID})
+	idle(creator.SessionID)
+	close(gate)
+	if response := c.response(destroy); response.Error == nil || response.Error.Message != "worktree has uncommitted changes" {
+		t.Fatalf("deleting a dirty worktree returned %+v", response.Error)
+	}
+	got = reportsTaken(t, c, creator.SessionID, map[string]int{four: 1})
+	if prompts := reportPrompts(got); len(prompts) != 1 || len(prompts[0]) != 1 || prompts[0][0].From != four {
+		t.Fatalf("the creator took reports %+v", prompts)
+	}
 }
+
+// reapGateAgent reports its processes reaped when gate closes.
+type reapGateAgent struct {
+	agent.Agent
+	gate <-chan struct{}
+}
+
+func (a reapGateAgent) Reaped() <-chan struct{} { return a.gate }
 
 // reportsTaken consumes parent's updates in arrival order until it has taken
 // the number of reports want gives for each child, across one message or

@@ -1208,9 +1208,9 @@ test.describe("on a wide screen", () => {
     await page.mouse.wheel(0, -5000);
     await expect(replies(page).last()).not.toBeInViewport();
     const offset = await transcript(page).evaluate((log) => log.scrollTop);
-    expect(await transcript(page).evaluate((log, o) => o < log.scrollHeight - log.clientHeight - 100, offset)).toBe(
-      true,
-    );
+    await expect
+      .poll(() => transcript(page).evaluate((log, o) => o < log.scrollHeight - log.clientHeight - 100, offset))
+      .toBe(true);
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
     await heading(page).click();

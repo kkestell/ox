@@ -1,6 +1,6 @@
 # Driving Claude Code with `claude -p` and stream-json
 
-Observed with Claude Code 2.1.312 through 2.1.331 (October–November 2026).
+Observed with Claude Code 2.1.312 through 2.1.332 (October–November 2026).
 
 ## 1. Launch
 
@@ -399,11 +399,12 @@ other subtype (MCP messages) with an error so Claude does not wait:
 ```
 
 - `terminal_reason` values seen: `completed`, `aborted_tools`,
-  `aborted_streaming`, `model_error`. A reason starting with `aborted` is a user
-  interrupt, not an error.
+  `aborted_streaming`, `model_error`, `api_error`. A reason starting with
+  `aborted` is a user interrupt, not an error.
 - `subtype` values: `success`, `error_during_execution`, `error_max_turns`.
 - `is_error: true` can occur with `subtype: "success"`, e.g. `"result":"API
-  Error: 529 overloaded","terminal_reason":"model_error"`. Check both fields.
+  Error: 529 overloaded","terminal_reason":"model_error"`; `api_error` also
+  comes with it, for authentication and provider errors. Check both fields.
 - Error text: `result` if non-empty, else `errors[]` joined, else `subtype`.
   `errors` can hold diagnostics such as `"[ede_diagnostic] result_type=user
   last_content_type=n/a stop_reason=tool_use"`.

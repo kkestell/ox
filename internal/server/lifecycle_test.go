@@ -46,8 +46,9 @@ func TestLifecycle(t *testing.T) {
 		for _, role := range lifecycleRoles {
 			for _, action := range lifecycleActions {
 				for _, state := range []roleState{holding, running, idle} {
-					if action.dirty && !role.worktree || action.method == "session/unarchive" && state == running {
-						continue // a session without a worktree is never dirty, and an archived one runs nothing
+					if action.dirty && !role.worktree || action.method == "session/unarchive" && state == running ||
+						role.name == "parent" && action.method == "session/unarchive" && state == holding {
+						continue // a session without a worktree is never dirty, an archived one runs nothing, and an archived parent's only reporter is archived with it
 					}
 					t.Run(role.name+"/"+action.name+"/"+state.String(), func(t *testing.T) {
 						t.Parallel()
@@ -161,22 +162,23 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 }
 
 // lifecycleRole is one of the sessions in the family every act case builds:
-// a session the user created in a worktree, which reports to no one, and a
-// child, a started session, and a started session in a worktree, which
-// report to it.
+// two sessions the user created in worktrees, which report to no one. The
+// parent has a child, which reports to it. The recipient has no children, and
+// started a session and a session in a worktree, which report to it.
 type lifecycleRole struct {
 	name     string
 	worktree bool
 	pick     func(f family) *lifecycleSession
 }
 
-type family struct{ recipient, child, started, startedWorktree *lifecycleSession }
+type family struct{ parent, child, recipient, started, startedWorktree *lifecycleSession }
 
 var lifecycleRoles = []lifecycleRole{
 	{name: "child", pick: func(f family) *lifecycleSession { return f.child }},
 	{name: "started", pick: func(f family) *lifecycleSession { return f.started }},
 	{name: "started with worktree", worktree: true, pick: func(f family) *lifecycleSession { return f.startedWorktree }},
 	{name: "recipient", worktree: true, pick: func(f family) *lifecycleSession { return f.recipient }},
+	{name: "parent", worktree: true, pick: func(f family) *lifecycleSession { return f.parent }},
 }
 
 type lifecycleAction struct {
@@ -210,8 +212,8 @@ func (s roleState) String() string {
 // have been delivered once, unless its sender or recipient was deleted.
 //
 // In holding, a reporter's report waits for its recipient's running turn,
-// and the recipient waits for the started session's report the same way, or,
-// when it is unarchived, because it is archived.
+// and a session that others report to waits for one of their reports the same
+// way, or, when it is unarchived, because it is archived.
 func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleState) {
 	t := l.t
 	t.Helper()
@@ -222,16 +224,17 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 	case state == running:
 		l.send(target, "wait 60000")
 		target.long = true
-	case state == holding && target == f.recipient && unarchive:
+	case state == holding && target.recipient == "" && unarchive:
 		l.predicted("session/archive", target)
-		l.send(f.started, "held")
-	case state == holding && target == f.recipient:
+		l.send(l.reporterOf(target), "held")
+	case state == holding && target.recipient == "":
 		l.send(target, "wait 60000")
 		target.long = true
-		l.send(f.started, "held")
+		l.send(l.reporterOf(target), "held")
 	case state == holding:
-		l.send(f.recipient, "wait 60000")
-		f.recipient.long = true
+		recipient := l.sessions[target.recipient]
+		l.send(recipient, "wait 60000")
+		recipient.long = true
 		l.send(target, "held")
 	}
 	l.check(l.settle(), l.git())
@@ -264,18 +267,31 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 	l.finish()
 }
 
+// reporterOf is a session that reports to target.
+func (l *lifecycle) reporterOf(target *lifecycleSession) *lifecycleSession {
+	i := slices.IndexFunc(l.sorted(), func(sess *lifecycleSession) bool { return sess.recipient == target.id })
+	if i < 0 {
+		l.t.Fatalf("no session reports to %s", target.id)
+	}
+	return l.sorted()[i]
+}
+
 // family builds the act cases' sessions: a session the user created in a
-// worktree, its child, and a session it started with and without a worktree,
-// each settled with its first report delivered.
+// worktree and its child, and a second one, with no children, and a session
+// it started with and without a worktree, each settled with its first report
+// delivered.
 func (l *lifecycle) family() family {
 	t := l.t
 	t.Helper()
 	l.createTop(true)
-	recipient := l.sorted()[0]
+	parent := l.sorted()[0]
 	l.settle()
-	if text, refused := l.createChild(recipient, "kid"); refused {
+	if text, refused := l.createChild(parent, "kid"); refused {
 		t.Fatalf("create_session returned %q", text)
 	}
+	l.settle()
+	l.createTop(true)
+	recipient := l.sorted()[2]
 	l.settle()
 	if text, refused := l.createStarted(recipient, false); refused {
 		t.Fatalf("create_top_level_session returned %q", text)
@@ -286,7 +302,7 @@ func (l *lifecycle) family() family {
 	}
 	l.check(l.settle(), l.git())
 	sessions := l.sorted()
-	return family{sessions[0], sessions[1], sessions[2], sessions[3]}
+	return family{sessions[0], sessions[1], sessions[2], sessions[3], sessions[4]}
 }
 
 // armedFailure is the creation failure a case has armed: the start of a
