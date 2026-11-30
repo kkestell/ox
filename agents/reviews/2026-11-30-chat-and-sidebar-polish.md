@@ -32,6 +32,7 @@ Gaps:
 | F1 | Low      | Testing  | Fix      | Open   | No spec taps the other icon to switch views on a phone |
 | F2 | Low      | Simplicity | Rejected | —    | `Sash` falls back to the wrapper's next sibling        |
 | F3 | Low      | Construction | Rejected | —  | `display: contents` wrapper on the wide layout         |
+| F4 | Low      | Testing  | Fix      | Open   | Split-refusal spec's 840px viewport is 8px too narrow  |
 
 ## F1. No spec taps the other icon to switch views on a phone
 
@@ -107,3 +108,30 @@ spec in `workspace.spec.ts`.
 
 No new findings. Checks run: `npx playwright test e2e/workspace.spec.ts -g "on a
 phone"`: 14 passed, including the new spec; `npm run lint`: exit 0.
+
+Round 1 also covered the requester's edit that sets the strip's width and icon
+height to `--header-height` (2.75rem, was `--activity-width` 2.25rem).
+
+## F4. Split-refusal spec's 840px viewport is 8px too narrow
+
+Low · Testing · Fix · `cmd/ox/web/e2e/workspace.spec.ts:1366`
+
+The strip is 8px wider, so two tab groups at their 240px minimum no longer fit
+beside both panels at their minimums in an 840px viewport. "a split beside a
+group is refused while the groups would not keep their minimum width, and
+offered once a panel narrows" expects the second group after both sashes are
+dragged to their limits and gets one (`toHaveCount(2)`, received 1). It passed
+before the edit.
+
+### Action
+
+Raise the spec's viewport to a width where the groups fit once the panels
+narrow (for example 900) and that still refuses the first drop at the default
+panel widths. Layer: e2e, the same spec. Rerun it and "with groups side by side,
+the panels' sashes stop...".
+
+## Verification 1 (strip width edit)
+
+`npm run lint`: exit 0. `style.test.mjs`: 5 passed. Phone, panel, resize, and
+toggle specs in `workspace.spec.ts` and `layout.spec.ts`: 28 passed, 1 failed
+(F4).

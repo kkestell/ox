@@ -1362,7 +1362,7 @@ test.describe("on a wide screen", () => {
   test("a split beside a group is refused while the groups would not keep their minimum width, and offered once a panel narrows", async ({
     ox: page,
   }) => {
-    await page.setViewportSize({ width: 840, height: 900 });
+    await page.setViewportSize({ width: 900, height: 900 });
     await newDraft(page);
     await showFiles(page);
     await openOverChat(page, "src/a.txt");
