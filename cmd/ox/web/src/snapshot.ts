@@ -56,6 +56,13 @@ export function awaitingOutput(session: SessionSnapshot) {
   return !session.entries.some((e) => e.kind === "tool" && !e.result && !e.stopped);
 }
 
+// promptTaken is whether the agent has taken a prompt since its last turn
+// ended, so its work answers that prompt rather than a pending one.
+export function promptTaken(session: SessionSnapshot) {
+  const last = session.entries.findLast((e) => e.kind === "prompt" || e.kind === "result" || e.kind === "exited");
+  return last?.kind === "prompt";
+}
+
 export function apply(session: SessionSnapshot, u: Update) {
   switch (u.type) {
     case "prompt":

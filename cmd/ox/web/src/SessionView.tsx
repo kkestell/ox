@@ -8,7 +8,7 @@ import { type Session, useOx } from "./ox";
 import type { Prompt, SessionState, Settings } from "./protocol";
 import { ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
-import { awaitingOutput, type Entry, type SessionSnapshot } from "./snapshot";
+import { awaitingOutput, type Entry, promptTaken, type SessionSnapshot } from "./snapshot";
 import { openTab, type Tab } from "./tabs";
 import { toolInputJSON, toolLabel, toolSummary } from "./toolInput";
 import { Usage } from "./Usage";
@@ -252,9 +252,11 @@ export function SessionView(props: {
   );
 }
 
-// Transcript shows the conversation, then Working… while the agent works with
-// no output streaming or tool running, then every pending input, in order,
-// ending with the page's prompt in flight until oxd reports it.
+// Transcript shows the conversation, then every pending input, in order,
+// ending with the page's prompt in flight until oxd reports it. Working…
+// shows while the agent works with no output streaming or tool running: above
+// the pending inputs while it answers a prompt it has taken, and below them
+// while it has yet to take one, as when it starts up for the first prompt.
 function Transcript(props: { sessionId: string; state: SessionState; snapshot: SessionSnapshot; outgoing?: Outgoing }) {
   const working = () => props.state === "running" && awaitingOutput(props.snapshot);
   const submitted = () => {
@@ -304,10 +306,8 @@ function Transcript(props: { sessionId: string; state: SessionState; snapshot: S
           </Switch>
         )}
       </For>
-      <Show when={working()}>
-        <p class="working" role="status">
-          Working…
-        </p>
+      <Show when={working() && promptTaken(props.snapshot)}>
+        <Working />
       </Show>
       <Show when={props.snapshot.queued.length || submitted()}>
         <section class="queue" aria-label="Pending">
@@ -319,7 +319,29 @@ function Transcript(props: { sessionId: string; state: SessionState; snapshot: S
           </Show>
         </section>
       </Show>
+      <Show when={working() && !promptTaken(props.snapshot)}>
+        <Working />
+      </Show>
     </>
+  );
+}
+
+// Working's spinner is sand falling through a braille cell, one frame every
+// SPIN_INTERVAL milliseconds.
+const SPIN_FRAMES = [..."⠁⠂⠄⡀⡈⡐⡠⣀⣁⣂⣄⣌⣔⣤⣥⣦⣮⣶⣷⣿⡿⠿⢟⠟⡛⠛⠫⢋⠋⠍⡉⠉⠑⠡⢁"];
+const SPIN_INTERVAL = 80;
+
+function Working() {
+  const [frame, setFrame] = createSignal(0);
+  const interval = setInterval(() => setFrame((i) => (i + 1) % SPIN_FRAMES.length), SPIN_INTERVAL);
+  onCleanup(() => clearInterval(interval));
+  return (
+    <p class="working" role="status">
+      <span class="spinner" aria-hidden="true">
+        {SPIN_FRAMES[frame()]}
+      </span>
+      Working…
+    </p>
   );
 }
 
