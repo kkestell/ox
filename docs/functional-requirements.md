@@ -317,10 +317,10 @@ title.
   waits for it to exit, deletes Ox's history of it, removes its worktree if it
   has one, leaves Claude's transcript, Ur's saved conversation, the session's
   branch, and the workspace on disk, and removes it from every page. A session
-  whose worktree has uncommitted changes or untracked files, or whose worktree
-  is on no branch, is not deleted, and the error says why; files Git ignores are
-  deleted with the worktree, and a worktree folder already removed does not stop
-  the deletion.
+  whose worktree has uncommitted changes or untracked files, has a submodule
+  with commits that are not pushed, or is on no branch, is not deleted, and the
+  error says why; files Git ignores are deleted with the worktree, and a
+  worktree folder already removed does not stop the deletion.
 - **Archiving a session.** While a session and every session beneath it are idle
   or parked, the user can archive it from its menu without confirmation, which
   archives the sessions beneath it too and stops their agents' processes,
@@ -467,16 +467,17 @@ title.
   source. The choice lasts while the tab stays open in its session.
 - **File tree expansion.** Each session keeps which folders are expanded through
   switching views and reconnecting; reloading the page collapses them.
-- **Changes view.** The top of the file tree shows the branch and the total
-  lines added and removed across every file in the selected session's directory,
-  or a draft's workspace directory, that differs from where the session's branch
-  left the workspace's branch (counting commits, uncommitted edits, and
-  untracked files but not files Git ignores). Clicking it opens the Changes tab,
-  which shows every file's diff. Under the composer, a session shows the same
-  branch and totals, and clicking them opens the Changes tab too. Clicking a
-  changed file's lines added and removed in the tree, or a deleted file's row,
-  opens the Changes tab scrolled to that file. When the directory is not in a
-  Git repository the top of the tree shows nothing and the Changes tab cannot be
+- **Changes view.** The top of the file tree shows the branch, or the commit
+  when no branch is checked out, and the total lines added and removed across
+  every file in the selected session's directory, or a draft's workspace
+  directory, that differs from where the session's branch left the workspace's
+  branch (counting commits, uncommitted edits, and untracked files but not files
+  Git ignores). Clicking it opens the Changes tab, which shows every file's
+  diff. Under the composer, a session shows the same branch or commit and
+  totals, and clicking them opens the Changes tab too. Clicking a changed file's
+  lines added and removed in the tree, or a deleted file's row, opens the
+  Changes tab scrolled to that file. When the directory is not in a Git
+  repository the top of the tree shows nothing and the Changes tab cannot be
   opened.
 - **Change diffs.** Each file in the Changes tab has a button that opens its
   file tab, unless it was deleted, and shows its changed lines with the lines

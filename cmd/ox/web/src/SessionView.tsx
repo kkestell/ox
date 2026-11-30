@@ -53,9 +53,9 @@ function Reasoning(props: { text: string }) {
 }
 
 // SessionView shows a session's transcript and composer. Below the composer's
-// box, its status line shows the session directory's current branch and the
-// total lines its changes add and remove, which open the Changes tab, and the
-// subscription usage.
+// box, its status line shows the session directory's current branch, or its
+// commit when HEAD is detached, and the total lines its changes add and
+// remove, which open the Changes tab, and the subscription usage.
 export function SessionView(props: {
   session: Session;
   snapshot: SessionSnapshot;
@@ -233,11 +233,11 @@ export function SessionView(props: {
             )}
           </PromptBox>
           <div class="status-line">
-            <Show when={props.listing.changes()?.branch}>
-              {(branch) => (
-                <button type="button" class="branch" onClick={() => props.onOpenChanges()}>
-                  <span class="icon git-branch" aria-hidden="true" />
-                  <span class="name">{branch()}</span>
+            <Show when={props.listing.changes()?.head}>
+              {(head) => (
+                <button type="button" class="head" onClick={() => props.onOpenChanges()}>
+                  <span class={`icon git-${head().type}`} aria-hidden="true" />
+                  <span class="name">{head().name}</span>
                   <Counts added={props.listing.total().added} removed={props.listing.total().removed} />
                 </button>
               )}

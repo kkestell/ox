@@ -84,7 +84,11 @@ export type ChangedFile = {
   counts?: { added: number; removed: number };
 } & ({ hunks: Hunk[]; reason?: never } | { hunks: null; reason: string });
 
-export type Changes = { branch?: string; files: ChangedFile[] };
+// Head is what a repository's HEAD is: a branch, or, when HEAD is detached,
+// a commit, named by its short hash.
+export type Head = { type: "branch" | "commit"; name: string };
+
+export type Changes = { head: Head; files: ChangedFile[] };
 
 // Account is a gh account on github.com; error says why its pull requests
 // could not be read.

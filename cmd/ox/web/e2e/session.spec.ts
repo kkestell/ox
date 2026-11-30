@@ -15,6 +15,7 @@ import {
   cutReply,
   errors,
   expect,
+  files,
   gitEnv,
   gitRepo,
   heading,
@@ -43,6 +44,7 @@ import {
   sessionItem,
   sessions,
   setSafeArea,
+  showFiles,
   showPage,
   stop,
   test,
@@ -1907,6 +1909,26 @@ test("a session shows the lines its branch adds and removes beside the branch", 
   writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
   await expect(count("+2")).toBeVisible();
   await expect(count("−1")).toBeVisible();
+});
+
+test("a detached HEAD shows its commit and totals under the composer and in the file tree", async ({
+  ox: page,
+  services,
+}) => {
+  gitRepo(services.workspace);
+  execFileSync("git", ["-C", services.workspace, "checkout", "-q", "--detach"], { env: gitEnv });
+  const commit = execFileSync("git", ["-C", services.workspace, "rev-parse", "--short", "HEAD"], { env: gitEnv })
+    .toString()
+    .trim();
+  writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
+  await newSession(page, "detached");
+  await showFiles(page);
+  await expect(files(page).getByRole("button", { name: `${commit} +2 −1` })).toBeVisible();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: `${commit} +2 −1` })
+    .click();
+  await expect(page.getByRole("tab", { name: /^Changes/ })).toHaveAttribute("aria-selected", "true");
 });
 
 test("clicking the branch under the composer opens Changes", async ({ ox: page, services }) => {

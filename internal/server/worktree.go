@@ -231,12 +231,13 @@ func discardWorktree(workspace, root string) error {
 }
 
 // removeWorktree removes the worktree at root of the session sessionID,
-// unless it has uncommitted changes or untracked files or is on no branch.
-// It keeps the branch. It reads the worktree's registration and folder live,
-// so it finishes what an earlier removal left: a registered worktree whose
-// folder is gone has its registration cleared, and a folder git no longer
-// lists is left. Git runs in the worktree while it is present, so a removal
-// needs no workspace folder, and otherwise in the workspace.
+// unless it has uncommitted changes or untracked files, has a submodule with
+// commits no remote holds, or is on no branch. It keeps the branch. It reads
+// the worktree's registration and folder live, so it finishes what an earlier
+// removal left: a registered worktree whose folder is gone has its
+// registration cleared, and a folder git no longer lists is left. Git runs in
+// the worktree while it is present, so a removal needs no workspace folder,
+// and otherwise in the workspace.
 func removeWorktree(sessionID, workspace, root string) error {
 	const step = "remove worktree"
 	present := exists(root)
@@ -274,6 +275,19 @@ func removeWorktree(sessionID, workspace, root string) error {
 		if status != "" {
 			return errors.New("worktree has uncommitted changes")
 		}
+		// A worktree's submodules keep their repositories in its admin
+		// folder, which removal deletes, so a commit made in one would be
+		// lost unless Git fetched it: a remote branch or tag reaches it, or,
+		// in a shallow clone, it is one of the commits fetched without
+		// their history, which the shallow file lists.
+		unpushed, err := git(step, "-C", root, "submodule", "foreach", "--quiet", "--recursive",
+			`git rev-list -n1 HEAD --not --remotes --tags $(cat "$(git rev-parse --git-path shallow)" 2>/dev/null)`)
+		if err != nil {
+			return err
+		}
+		if unpushed != "" {
+			return errors.New("worktree has submodule commits that are not pushed")
+		}
 	case registered:
 		// Git cannot resolve a path whose parent is gone.
 		if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
@@ -285,8 +299,9 @@ func removeWorktree(sessionID, workspace, root string) error {
 	default:
 		return nil
 	}
-	// Unforced, so git's own refusals pass through, and its recheck counts
-	// untracked files whatever the repository's status.showUntrackedFiles.
-	_, err = git(step, "-c", "status.showUntrackedFiles=all", "-C", dir, "worktree", "remove", root)
+	// Forced, since git refuses any worktree with submodules otherwise. Ox's
+	// checks above have passed, and the session's process has exited, so
+	// nothing changes the worktree between them and the removal.
+	_, err = git(step, "-C", dir, "worktree", "remove", "--force", root)
 	return err
 }
