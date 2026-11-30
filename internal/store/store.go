@@ -184,46 +184,7 @@ func Open(path string) (*Store, error) {
 		lock.Close()
 		return nil, err
 	}
-	if err := upgrade(db); err != nil {
-		db.Close()
-		lock.Close()
-		return nil, fmt.Errorf("upgrade database: %w", err)
-	}
-	// A session stored in a permission mode Ox no longer offers runs in
-	// manual.
-	if _, err := db.Exec(`UPDATE sessions SET permission_mode = 'manual' WHERE permission_mode NOT IN ('manual', 'auto')`); err != nil {
-		db.Close()
-		lock.Close()
-		return nil, err
-	}
 	return &Store{db, lock}, nil
-}
-
-// upgrade moves a database whose children alone stored a directory to one
-// where every session stores its own: a top-level session's is its
-// workspace's path.
-func upgrade(db *sql.DB) error {
-	var upgraded bool
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('sessions') WHERE name = 'directory'`).Scan(&upgraded); err != nil {
-		return err
-	}
-	if upgraded {
-		return nil
-	}
-	return withTx(db, func(tx *sql.Tx) error {
-		for _, statement := range []string{
-			`ALTER TABLE sessions ADD COLUMN directory TEXT NOT NULL DEFAULT ''`,
-			`UPDATE sessions SET directory = (SELECT path FROM workspaces WHERE id = sessions.workspace_id)`,
-			`UPDATE sessions SET directory = (SELECT directory FROM children WHERE session_id = sessions.id)
-				WHERE id IN (SELECT session_id FROM children)`,
-			`ALTER TABLE children DROP COLUMN directory`,
-		} {
-			if _, err := tx.Exec(statement); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }
 
 // withTx runs f in a transaction that commits only when f returns nil.
