@@ -123,7 +123,7 @@ export function NewSessionView(props: { draft: Draft; listing: Listing; onCreate
               class="icon send"
               aria-label="Send"
               title="Send"
-              disabled={!draft.control.canCreate()}
+              disabled={!draft.control.canCreate() || !draft.control.sendable()}
             />
           )}
         </PromptBox>
