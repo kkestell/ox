@@ -20,7 +20,7 @@ func ask(ctx context.Context, command, model, effort, instructions, text string)
 	args := []string{
 		"-p", "--output-format=json", "--safe-mode", "--no-session-persistence",
 		"--tools=", "--disallowedTools=mcp__*", "--strict-mcp-config", "--disable-slash-commands",
-		"--system-prompt", instructions, "--model=" + model,
+		"--system-prompt", instructions, "--model=" + model, "--settings=" + flagSettings,
 	}
 	if effort != "" {
 		args = append(args, "--effort="+effort)

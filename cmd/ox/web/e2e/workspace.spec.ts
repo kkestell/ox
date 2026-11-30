@@ -58,7 +58,9 @@ const folder = (page: Page, name: string) =>
     .filter({ has: page.getByRole("button", { name, exact: true }) });
 const viewer = (page: Page) => page.getByRole("region", { name: "File" });
 const changesTab = (page: Page) => page.getByRole("tab", { name: /^Changes/ });
-const pane = (page: Page) => viewer(page).getByRole("tabpanel");
+const pane = viewer;
+// scroller is the file's text, which scrolls inside the pane.
+const scroller = (page: Page) => viewer(page).getByRole("document");
 const wrapButton = (page: Page) => page.getByRole("button", { name: "Toggle word wrap" });
 const modes = (page: Page) => page.getByRole("group", { name: "Show as" });
 // modeButton is the tab strip's button that shows the file as label.
@@ -1194,7 +1196,7 @@ test.describe("on a wide screen", () => {
     await expect(groups(page)).toHaveCount(2);
     await expect(groups(page).first().getByRole("tab")).toHaveText(["first"]);
     await expect(groups(page).nth(1).getByRole("tab")).toHaveText(["a.txt"]);
-    await expect(groups(page).nth(1).getByRole("tabpanel")).toHaveText("a");
+    await expect(groups(page).nth(1).getByRole("tabpanel", { name: "a.txt" })).toHaveText("a");
   });
 
   test("the transcript keeps its scroll position when its group splits and when the split closes", async ({
@@ -1488,6 +1490,74 @@ test.describe("on a wide screen", () => {
     await near(nav, first[0]);
     await near(files(page), first[1]);
   });
+
+  // threeTabs opens a and b over the chat, so the first group holds the chat
+  // tab, a.txt, and b.txt.
+  async function threeTabs(page: Page) {
+    await newSession(page, "first");
+    await showFiles(page);
+    await openOverChat(page, "src/a.txt");
+    await entry(page, "b.txt").click();
+    await dropOn(fileTab(page, "b.txt"), groups(page).first(), middle);
+    await expect(groups(page).getByRole("tab")).toHaveText(["first", "a.txt", "b.txt"]);
+  }
+
+  test("arrow keys, Home, and End move to a tab of the strip and select it", async ({ ox: page }) => {
+    await threeTabs(page);
+    await fileTab(page, "first").click();
+    for (const [key, name] of [
+      ["ArrowRight", "a.txt"],
+      ["End", "b.txt"],
+      ["ArrowRight", "first"],
+      ["ArrowLeft", "b.txt"],
+      ["Home", "first"],
+    ]) {
+      await page.keyboard.press(key);
+      await expect(fileTab(page, name)).toBeFocused();
+      await expect(fileTab(page, name)).toHaveAttribute("aria-selected", "true");
+    }
+  });
+
+  test("Tab reaches only the selected tab of a strip, then its Close button", async ({ ox: page }) => {
+    await threeTabs(page);
+    await fileTab(page, "a.txt").click();
+    await page.keyboard.press("Tab");
+    await expect(closeButton(page, "a.txt")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(wrapButton(page)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(fileTab(page, "a.txt")).toBeFocused();
+  });
+
+  test("each tab controls its group's panel, which the selected tab names", async ({ ox: page }) => {
+    await threeTabs(page);
+    await fileTab(page, "a.txt").click();
+    const panel = page.getByRole("tabpanel", { name: "a.txt" });
+    await expect(panel.getByRole("region", { name: "File" })).toHaveText("a");
+    const id = await panel.getAttribute("id");
+    for (const name of ["first", "a.txt", "b.txt"]) {
+      await expect(fileTab(page, name)).toHaveAttribute("aria-controls", id ?? "");
+    }
+  });
+
+  test("closing a tab from its Close button focuses the tab its group selects next", async ({ ox: page }) => {
+    await threeTabs(page);
+    await closeButton(page, "b.txt").press("Enter");
+    await expect(fileTab(page, "b.txt")).toHaveCount(0);
+    await expect(fileTab(page, "a.txt")).toBeFocused();
+    await expect(fileTab(page, "a.txt")).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("closing a group's last tab focuses the chat tab", async ({ ox: page }) => {
+    await newSession(page, "first");
+    await showFiles(page);
+    await openFile(page, "src/a.txt");
+    await expect(groups(page)).toHaveCount(2);
+    await closeButton(page, "a.txt").press("Enter");
+    await expect(groups(page)).toHaveCount(1);
+    await expect(fileTab(page, "first")).toBeFocused();
+  });
 });
 
 test.describe("on a phone", () => {
@@ -1780,22 +1850,22 @@ clocked(
     await expect(pane(page)).toContainText("first");
     await pane(page).hover();
     await page.mouse.wheel(300, 2000);
-    await expect(pane(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(pane(page)).toHaveJSProperty("scrollLeft", 300);
+    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
+    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
 
     await answered(page, "workspace/read_file", "src/a.txt");
-    await expect(pane(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(pane(page)).toHaveJSProperty("scrollLeft", 300);
+    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
+    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
 
     await entry(page, "a.txt").click();
     await answered(page, "workspace/read_file", "src/a.txt");
-    await expect(pane(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(pane(page)).toHaveJSProperty("scrollLeft", 300);
+    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
+    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
 
     await newSessionButton(page).click();
     await answered(page, "workspace/read_file", "src/a.txt");
-    await expect(pane(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(pane(page)).toHaveJSProperty("scrollLeft", 300);
+    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
+    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
   },
 );
 
@@ -1875,14 +1945,14 @@ test("the wrap button wraps long lines to the pane", async ({ ox: page, services
   await expect(wrapButton(page)).toHaveAttribute("aria-pressed", "false");
   await pane(page).hover();
   await page.mouse.wheel(300, 0);
-  await expect(pane(page)).toHaveJSProperty("scrollLeft", 300);
+  await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
 
   await wrapButton(page).click();
   await expect(wrapButton(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(pane(page)).toHaveJSProperty("scrollLeft", 0);
+  await expect(scroller(page)).toHaveJSProperty("scrollLeft", 0);
   await pane(page).hover();
   await page.mouse.wheel(300, 0);
-  await expect(pane(page)).toHaveJSProperty("scrollLeft", 0);
+  await expect(scroller(page)).toHaveJSProperty("scrollLeft", 0);
 });
 
 test("the wrap choice holds for the next file and resets on reload", async ({ ox: page, services }) => {

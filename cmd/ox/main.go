@@ -61,20 +61,44 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	listeners := make([]net.Listener, len(addrs))
-	for i, a := range addrs {
-		if listeners[i], err = net.Listen("tcp", a); err != nil {
-			log.Fatal(err)
-		}
+	listeners, err := listen(addrs)
+	if err != nil {
+		log.Fatal(err)
 	}
-	for _, a := range addrs {
-		fmt.Printf("http://%s\n", a)
+	for _, l := range listeners {
+		fmt.Printf("http://%s\n", l.addr)
 	}
 	handler := r.handler(web)
 	for _, l := range listeners[1:] {
 		go func() { log.Fatal(http.Serve(l, handler)) }()
 	}
 	log.Fatal(http.Serve(listeners[0], handler))
+}
+
+// listener is a listener on a web address, which it keeps as configured.
+type listener struct {
+	addr string
+	net.Listener
+}
+
+// listen binds addrs, the local address first. A failure to bind the local
+// address is returned. A later address that cannot be bound, such as a
+// Tailscale address while Tailscale is down, is logged and left out, so the
+// local address still serves until the next start.
+func listen(addrs []string) ([]listener, error) {
+	var listeners []listener
+	for i, a := range addrs {
+		l, err := net.Listen("tcp", a)
+		if err != nil && i == 0 {
+			return nil, err
+		}
+		if err != nil {
+			log.Printf("serve %s: %v; serving the local address alone until ox restarts", a, err)
+			continue
+		}
+		listeners = append(listeners, listener{a, l})
+	}
+	return listeners, nil
 }
 
 // webAddrs returns the addresses ox serves the web UI on: addr, then tailnet
@@ -116,7 +140,17 @@ func (r *relay) handler(web fs.FS) http.Handler {
 	mux.HandleFunc("GET /images/{session_id}/{image_id}", r.image)
 	mux.HandleFunc("GET /workspace-image", r.workspaceImage)
 	mux.Handle("POST /rpc", http.NewCrossOriginProtection().Handler(http.HandlerFunc(r.rpc)))
-	return r.checkHost(mux)
+	return refuseFraming(r.checkHost(mux))
+}
+
+// refuseFraming tells the browser not to show any response in a frame, so
+// another page cannot overlay Ox and steer the user's clicks.
+func refuseFraming(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, req)
+	})
 }
 
 // checkHost refuses a request not addressed to a loopback name or a host ox

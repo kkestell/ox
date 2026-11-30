@@ -131,6 +131,10 @@ claude -p \
     `ANTHROPIC_*` endpoint and model variables, route Claude to another provider
     or model (from the 2.1.331 binary's strings, not observed live).
   - `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login, so the child keeps it.
+- A user, project, or local settings file's `env` block and `apiKeyHelper` set
+  the same overrides. `--settings` outranks them; in it, `"apiKeyHelper": ""`
+  and an `env` block mapping a variable to `""` unset each one. An `env` block
+  names variables one by one and cannot blank a prefix (2.1.332, observed).
 - `CLAUDE_CONFIG_DIR` (default `~/.claude`) isolates settings, history, plugins
   and most auth. `~/.claude.json` still holds global trust, account and MCP
   state.

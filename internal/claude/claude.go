@@ -79,7 +79,7 @@ func startProcess(command, workspace, oxSessionID, sessionID string, resume, thi
 	// an Ox child session instead of a subagent, and work in the worktree Ox
 	// gives them instead of one Claude Code creates. Without its plan tools,
 	// Claude's own mode never leaves manual.
-	args = append(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode", `--settings={"crossSessionInbound":"refuse"}`)
+	args = append(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode", "--settings="+flagSettings)
 
 	cmd := exec.Command(command, args...)
 	cmd.Dir = workspace
@@ -101,18 +101,39 @@ func parse(line []byte) agent.Event {
 	return plainText(strings.TrimSpace(string(line)))
 }
 
-// overrides are the variables, beyond the ANTHROPIC_ prefix, that run Claude
-// with another effort, provider, or account than Ox chooses.
+// overrides are the variables that run Claude with another effort, model,
+// provider, or account than Ox chooses. launchEnv strips them from Claude's
+// environment, and flagSettings blanks them in a settings file's env block,
+// which a prefix cannot reach.
 var overrides = []string{
 	// effort: beats --effort and the apply_flag_settings effort change
 	"CLAUDE_CODE_EFFORT_LEVEL",
+	// model: resolves an alias, or the small model, to another model
+	"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+	"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
 	// provider: sends Claude to another provider's billing
 	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
 	"CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
 	"CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_API_BASE_URL",
+	"ANTHROPIC_BASE_URL", "ANTHROPIC_UNIX_SOCKET",
 	// account: an API key, billed instead of the subscription
-	"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+	"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
 }
+
+// flagSettings is the --settings value every Claude call takes. Flag settings
+// outrank the user, project, and local settings files, so blanking overrides
+// and apiKeyHelper here keeps a settings file from choosing the effort, model,
+// provider, or account. It also refuses Claude Code's own cross-session
+// messages, which matters only to sessions.
+var flagSettings = func() string {
+	env := map[string]string{}
+	for _, name := range overrides {
+		env[name] = ""
+	}
+	// Strings always marshal.
+	data, _ := json.Marshal(map[string]any{"crossSessionInbound": "refuse", "apiKeyHelper": "", "env": env})
+	return string(data)
+}()
 
 // launchEnv is cmd's environment without anything that would run Claude with
 // another effort, model, provider, or account than Ox chooses: every
@@ -132,7 +153,7 @@ func launchEnv(cmd *exec.Cmd) []string {
 func discoverModels(command string) (map[string][]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, command, "-p", "--safe-mode", "--input-format=stream-json", "--output-format=stream-json", "--verbose")
+	cmd := exec.CommandContext(ctx, command, "-p", "--safe-mode", "--input-format=stream-json", "--output-format=stream-json", "--verbose", "--settings="+flagSettings)
 	cmd.Dir = os.TempDir()
 	cmd.Env = launchEnv(cmd)
 	cmd.Stdin = strings.NewReader(`{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}` + "\n")

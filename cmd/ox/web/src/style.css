@@ -1008,9 +1008,9 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
 .viewer pre span[style], .hunk span[style] { font-style: var(--shiki-light-font-style); font-weight: var(--shiki-light-font-weight); }
 
 /* Touch screens: rows tall enough to tap, row buttons that show without hover,
-   text at iOS's body size, the text fields included, and the composer's
-   pickers, code, and session path a step smaller. The viewport's
-   maximum-scale keeps Safari from zooming in on a field under 16px on focus. */
+   text at iOS's body size, the text fields included, the composer's pickers
+   at 16px, and code and the session path a step smaller. Every field is 16px
+   or larger, which keeps Safari from zooming in on it on focus. */
 @media (pointer: coarse) {
   body { font-size: var(--text-2xl); }
   textarea, select, input:not([type="radio"], [type="checkbox"], [type="range"]) { font-size: var(--text-2xl); }
@@ -1021,7 +1021,8 @@ aside.files .counts-button { padding: 0 var(--space-2); cursor: default; }
   nav li button.chevron-right { opacity: 1; }
   .tab [role="tab"], .markdown code { font-size: var(--text-lg); }
   .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
-  .composer .controls > button.picker, .composer :is(.select, .head, .usage) { height: var(--control-height); font-size: var(--text-lg); }
+  .composer .controls > button.picker, .composer .select { height: var(--control-height); font-size: var(--text-xl); }
+  .composer :is(.head, .usage) { height: var(--control-height); font-size: var(--text-lg); }
   .composer .status-line { min-height: var(--control-height); }
   .composer .select select { font-size: inherit; }
   aside.files .row, .hunk > button { height: var(--touch-height); }

@@ -47,21 +47,15 @@ export function FileView(props: { root: FileRoot; path: string; mode: FileMode; 
       fallback={
         <section class="viewer" aria-label="File">
           <Switch>
-            <Match when={error()}>
-              {(message) => (
-                <p role="tabpanel" class="message">
-                  {message()}
-                </p>
-              )}
-            </Match>
+            <Match when={error()}>{(message) => <p class="message">{message()}</p>}</Match>
             <Match when={props.mode === "preview"}>
-              <div role="tabpanel" class="preview">
+              <div role="document" class="preview">
                 <Markdown text={text() ?? ""} file />
               </div>
             </Match>
             <Match when={props.mode === "source"}>
               <pre
-                role="tabpanel"
+                role="document"
                 class={["source", { wrap: props.wrap }]}
                 style={{ "--digits": String(source().lines).length }}
               >
@@ -82,7 +76,7 @@ export function FileView(props: { root: FileRoot; path: string; mode: FileMode; 
 export function ImageView(props: { src: string; alt: string }) {
   return (
     <section class="viewer" aria-label="Image">
-      <div role="tabpanel" class="picture">
+      <div class="picture">
         <img src={props.src} alt={props.alt} />
       </div>
     </section>

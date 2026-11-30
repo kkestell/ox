@@ -364,7 +364,9 @@ title.
 - **Web access.** The web UI answers only requests addressed to Ox's local or
   configured hosts. When the user configures `tailscale_ip`, Ox also serves the
   web UI on that Tailscale address, at a port that stays the same across
-  restarts and local port changes, and prints that URL at startup.
+  restarts and local port changes, and prints that URL at startup. When that
+  address is unavailable as Ox starts, Ox still serves the local address and
+  says why, and serves the Tailscale address again from its next start.
 - **Home Screen app.** On an iPhone, Ox added to the Home Screen from Safari
   shows its icon and the name Ox, and opens full screen without Safari's
   toolbars, at the session list, over the same address the browser uses.

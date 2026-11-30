@@ -96,6 +96,66 @@ func tailnetRelay(t *testing.T) *relay {
 	return r
 }
 
+// Every response tells the browser not to show it in a frame, refusals
+// included, so another page cannot overlay Ox.
+func TestRelayRefusesFraming(t *testing.T) {
+	h := tailnetRelay(t).handler(fstest.MapFS{"index.html": {Data: []byte("ox")}})
+	for _, c := range []struct {
+		name, method, path, host string
+		code                     int
+	}{
+		{"page", "GET", "/", "localhost:8080", http.StatusOK},
+		{"page from a foreign host", "GET", "/", "attacker.example:8080", http.StatusForbidden},
+		{"rpc to an unknown connection", "POST", "/rpc?connection=unknown", "localhost:8080", http.StatusServiceUnavailable},
+	} {
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader(`{}`))
+		req.Host = c.host
+		if c.method == "POST" {
+			req.Header.Set("Origin", "http://"+c.host)
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, req)
+		if response.Code != c.code {
+			t.Errorf("%s returned %d, want %d", c.name, response.Code, c.code)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Errorf("%s: Content-Security-Policy %q", c.name, got)
+		}
+		if got := response.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s: X-Frame-Options %q", c.name, got)
+		}
+	}
+}
+
+// When the Tailscale address cannot be bound, ox still serves the local
+// address. When the local address cannot be bound, ox fails.
+func TestListenWithoutTailscale(t *testing.T) {
+	// 192.0.2.1 is a documentation address no host holds.
+	listeners, err := listen([]string{"127.0.0.1:0", "192.0.2.1:17840"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range listeners {
+		defer l.Close()
+	}
+	if len(listeners) != 1 || listeners[0].addr != "127.0.0.1:0" {
+		t.Errorf("listen returned %v, want the local address alone", listeners)
+	}
+
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	if listeners, err := listen([]string{taken.Addr().String()}); err == nil {
+		for _, l := range listeners {
+			l.Close()
+		}
+		t.Error("listen bound a local address already in use")
+	}
+}
+
 // Ox serves the web UI on the configured Tailscale address and port, whatever
 // the web address's port, and only at the web address without one.
 func TestWebAddrs(t *testing.T) {

@@ -487,7 +487,9 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 			t.Errorf("resume %v: Claude does not run in its own manual mode in Ox's auto: %q", resume, args)
 		}
 		var settings struct {
-			CrossSessionInbound string `json:"crossSessionInbound"`
+			CrossSessionInbound string            `json:"crossSessionInbound"`
+			APIKeyHelper        *string           `json:"apiKeyHelper"`
+			Env                 map[string]string `json:"env"`
 		}
 		j := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--settings=") })
 		if j < 0 {
@@ -495,6 +497,16 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(args[j], "--settings=")), &settings); err != nil || settings.CrossSessionInbound != "refuse" {
 			t.Errorf("resume %v: %s", resume, args[j])
+		}
+		// A settings file's apiKeyHelper or env block would otherwise choose
+		// the account, provider, model, or effort.
+		if settings.APIKeyHelper == nil || *settings.APIKeyHelper != "" {
+			t.Errorf("resume %v: --settings does not blank apiKeyHelper: %s", resume, args[j])
+		}
+		for _, name := range append([]string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_EFFORT_LEVEL"}, overrides...) {
+			if v, ok := settings.Env[name]; !ok || v != "" {
+				t.Errorf("resume %v: --settings does not blank %s: %s", resume, name, args[j])
+			}
 		}
 		k := slices.Index(args, "--append-system-prompt")
 		if k < 0 || k+1 >= len(args) {
@@ -544,8 +556,8 @@ const modelList = `{"type":"control_response","response":{"subtype":"success","r
 // Claude's model list, read once, decides which models and effort levels
 // the harness takes, in the configuration and in a session it starts.
 func TestClaudeModelList(t *testing.T) {
-	runs := filepath.Join(t.TempDir(), "runs")
-	script(t, "#!/bin/sh\necho run >> "+runs+"\necho '"+modelList+"'\n")
+	runs, argv := filepath.Join(t.TempDir(), "runs"), filepath.Join(t.TempDir(), "argv")
+	script(t, "#!/bin/sh\necho run >> "+runs+"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > "+argv+"\necho '"+modelList+"'\n")
 	h := Harness("claude", false)
 	five := []string{"low", "medium", "high", "xhigh", "max"}
 	for _, c := range []struct {
@@ -574,6 +586,9 @@ func TestClaudeModelList(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(runs); string(data) != "run\n" {
 		t.Errorf("Claude ran %d times, want once", strings.Count(string(data), "run"))
+	}
+	if data, _ := os.ReadFile(argv); !slices.Contains(strings.Split(string(data), "\n"), "--settings="+flagSettings) {
+		t.Errorf("model discovery arguments %q lack Ox's --settings", data)
 	}
 
 	for name, c := range map[string]struct{ script, reason string }{
