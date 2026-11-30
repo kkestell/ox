@@ -15,7 +15,7 @@ We test with `make dev`. Ox's test state is disposable.
 .
 ├── AGENTS.md                  # agent instructions
 ├── agents                     # workflow records
-│   ├── audits                 # audits from /ox-audit, /ox-sweep, and others
+│   ├── audits                 # /ox-audit, /ox-sweep, /ox-docs, and others
 │   ├── plans                  # plans from /ox-plan
 │   ├── reviews                # reviews from /ox-review
 │   └── scratch                # research notes
@@ -522,3 +522,8 @@ document only when the change alters a fact it owns. Correct or delete a wrong
 passage without expanding it. Add a document or a section only when asked.
 `make docs` formats the documents in `docs/` with dprint, and the pre-commit
 hook refuses a commit whose documents are unformatted.
+
+A periodic `/ox-docs` sweeps every document against these rules and fixes
+them, leaving each requirement change for the user to approve. Its top-level
+agent brings the user those changes, lands its edits to `AGENTS.md` and the
+skills on `main`, and its other edits by pull request.
