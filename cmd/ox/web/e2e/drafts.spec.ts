@@ -34,6 +34,18 @@ test("a draft lists first in its workspace, named by its prompt, or Untitled whi
   await expect(sessions(page).getByRole("listitem")).toHaveCount(2);
 });
 
+test("a draft's dashed circle is as wide as a session's status dot", async ({ ox: page }) => {
+  await newSession(page, "older");
+  await newDraft(page);
+  const width = (selector: string) =>
+    sessions(page)
+      .locator(selector)
+      .first()
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el, "::before").width));
+  // The circle spans 20 of the icon's 24 units.
+  expect(((await width(".circle-dashed")) * 20) / 24).toBeCloseTo(await width(".status"), 1);
+});
+
 test("leaving an empty draft removes its row; leaving one with text keeps it", async ({ ox: page }) => {
   await newSession(page, "older");
   await newDraft(page);
