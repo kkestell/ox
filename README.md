@@ -1,8 +1,8 @@
 # Ox
 
-Ox runs coding agent sessions side by side on your own machine in a web UI.
-Follow and approve work from your desk or phone, and let sessions delegate
-tasks to each other.
+Ox puts all your coding agent work in one place. Every project, every harness,
+every model, in one interface that works the same way whichever agent is behind
+it. You think about the work, not the tools.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
@@ -13,14 +13,18 @@ tasks to each other.
 
 - Run Claude Code with your Claude subscription alongside Ur, Ox's built-in
   harness for OpenRouter models.
-- Run sessions across your local repositories, or give a session its own Git
-  worktree on a new branch.
-- Let any session start child sessions on any harness, message other sessions,
-  and read their transcripts, and let the sessions you create start top-level
-  sessions too. The sessions it starts report each finished turn back
-  automatically.
+- Run sessions across your local repositories, each in its own Git worktree on
+  a new branch by default, so several sessions can change the same codebase at
+  once.
+- Let any session hand work to child sessions on any harness, and let the
+  sessions you create start top-level sessions too. Each reports its finished
+  turns back to the session that started it.
+- Let sessions message each other and read each other's transcripts, so agents
+  working in the same codebase can divide the work and settle what they share.
 - Approve tool calls, answer questions, send follow-up prompts mid-turn, and
-  browse each session's files beside its transcript.
+  browse each session's files and changes beside its transcript.
+- Keep an eye on your open pull requests and review requests, across every
+  GitHub account you're signed in to.
 - Keep sessions running after you close the browser. Transcripts survive
   restarts, and idle sessions park and resume automatically.
 - Stay in sync across every open tab, or serve the UI over Tailscale to check
