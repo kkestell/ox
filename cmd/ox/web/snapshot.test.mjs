@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply, awaitingOutput } from "./src/snapshot.ts";
+import { apply, awaitingOutput, promptTaken } from "./src/snapshot.ts";
 
 const empty = () => ({ settings: {}, entries: [], approvals: [], queued: [] });
 const use = (id) => ({ type: "tool_use", tool_use_id: id, tool_name: "Bash", input: {} });
@@ -63,4 +63,11 @@ test("output is awaited once every tool call has finished", () => {
 
 test("a stopped tool from an earlier turn does not hold output", () => {
   assert.equal(awaitingOutput(played([use("a"), result, sent])), true);
+});
+
+test("a prompt is taken from when the agent reports it until its turn ends", () => {
+  assert.equal(promptTaken(played([])), false);
+  assert.equal(promptTaken(played([sent, use("a")])), true);
+  assert.equal(promptTaken(played([sent, result])), false);
+  assert.equal(promptTaken(played([sent, { type: "exited", error: "x" }])), false);
 });

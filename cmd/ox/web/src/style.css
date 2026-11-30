@@ -636,7 +636,18 @@ details.tool pre { padding: var(--space-2) var(--space-3); overflow-x: auto; whi
 details.tool pre + pre { border-top: var(--border-width) solid var(--border); }
 /* A tool's images line up under its name, as its card does. */
 details.tool + .images { margin-left: var(--marker-width); }
-.log .working { color: var(--muted-foreground); animation: pulse var(--duration-loop) ease-in-out infinite alternate; }
+/* Working… sits in the transcript as a tool row does, so the row that replaces
+   it takes its place without moving the transcript. */
+.log .working {
+  display: flex; align-items: center; margin: calc(-1 * var(--space-1)) 0; padding: var(--space-1) 0;
+  color: var(--muted-foreground); animation: pulse var(--duration-loop) ease-in-out infinite alternate;
+}
+details.tool:not([open]) + .working { margin-top: calc(-1 * var(--space-3)); }
+/* The spinner centers on a tool row's status dot. */
+.working .spinner {
+  flex: none; width: var(--marker-width); padding-right: calc(var(--marker-width) - var(--status-dot) - 2 * var(--space-1));
+  text-align: center; font-family: var(--font-mono);
+}
 @keyframes pulse { from { opacity: 1; } to { opacity: var(--opacity-faint); } }
 
 .composer { flex: none; margin: var(--inset); margin-bottom: max(var(--inset), var(--bottom-inset)); }

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import type { Services } from "./services";
 import { fakeConfig } from "./services";
 import {
@@ -450,7 +450,8 @@ test("reasoning shows collapsed in the transcript, before and after a reload", a
 const working = (page: Page) => transcript(page).getByRole("status");
 
 // ignoreUpdates makes the page drop the session updates named in types, by
-// type, or as "state:<state>" for a state update.
+// type, as "state:<state>" for a state update, or as "prompt:<text>" for the
+// agent taking a prompt.
 const ignoreUpdates = async (page: Page, types: string[]) => {
   await page.addInitScript((types) => {
     const Original = window.EventSource;
@@ -460,7 +461,8 @@ const ignoreUpdates = async (page: Page, types: string[]) => {
         this.addEventListener("message", (event) => {
           const params = JSON.parse(event.data).params;
           const name = params?.type === "state" ? `state:${params.state}` : params?.type;
-          if (types.includes(name)) event.stopImmediatePropagation();
+          const prompt = params?.type === "prompt" ? `prompt:${params.text}` : "";
+          if (types.includes(name) || types.includes(prompt)) event.stopImmediatePropagation();
         });
       }
     };
@@ -472,7 +474,24 @@ test("Working shows while the agent works before any output", async ({ ox: page 
   await newDraft(page);
   await prompt(page).fill("wait 60000");
   await prompt(page).press("Enter");
-  await expect(working(page)).toHaveText("Working…");
+  await expect(working(page)).toContainText("Working…");
+});
+
+test("Working shows below a prompt the agent has yet to take", async ({ ox: page }) => {
+  // The page never hears the agent take the second prompt, so it stays pending.
+  await ignoreUpdates(page, ["prompt:wait 60000"]);
+  await newDraft(page);
+  await prompt(page).fill("hello");
+  await prompt(page).press("Enter");
+  await expect(replies(page)).toHaveText(["You said: hello"]);
+  await expect(stop(page)).toHaveCount(0);
+  await prompt(page).fill("wait 60000");
+  await prompt(page).press("Enter");
+  const pending = transcript(page).getByRole("region", { name: "Pending" });
+  await expect(pending.getByRole("article", { name: "Prompt" })).toBeVisible();
+  await expect(working(page)).toContainText("Working…");
+  const top = async (locator: Locator) => (await locator.boundingBox())?.y ?? 0;
+  expect(await top(working(page))).toBeGreaterThan(await top(pending));
 });
 
 test("Working goes once output arrives", async ({ ox: page }) => {
@@ -493,7 +512,10 @@ test("Working shows again once a tool call finishes", async ({ ox: page }) => {
   await prompt(page).fill("read image");
   await prompt(page).press("Enter");
   await expect(toolCall(page, "Read").getByRole("img", { name: "done" })).toBeVisible();
-  await expect(working(page)).toHaveText("Working…");
+  await expect(working(page)).toContainText("Working…");
+  // Working takes the height of the tool row that will replace it.
+  const height = async (locator: Locator) => (await locator.boundingBox())?.height;
+  expect(await height(working(page))).toBe(await height(toolCall(page, "Read").locator("summary")));
 });
 
 test("opening and closing a Thinking row keeps its summary in place", async ({ ox: page }) => {
