@@ -202,7 +202,7 @@ func init() {
 				"for help with your own task, use create_session. Only a session the user created can use it. " +
 				"title is its label in Ox, one line of at most 48 characters naming its task. " +
 				"workspace is the path of an Ox workspace as list_sessions reports it; without it, the session starts in yours. " +
-				"Ox makes a new git worktree of the workspace's repository, on a new branch from its current commit with only committed files, and runs the session there, " +
+				"Ox makes a new git worktree of the workspace's repository, on a new branch from its current commit, holding the committed files and the ignored files its .worktreeinclude lists, and runs the session there, " +
 				"unless worktree is false, which runs it in the workspace directory. " +
 				"The session takes your permission mode, and your harness, model, and effort unless harness, model, or effort is given; list_models lists the choices. " +
 				"The message reaches it as a message from you. It can start child sessions of its own. " +
