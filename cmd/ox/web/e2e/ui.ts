@@ -106,6 +106,9 @@ export const toolCall = (page: Page, tool: string) =>
 export const waiting = (page: Page) => page.getByRole("region", { name: "Waiting on you" });
 
 export const sessions = (page: Page) => page.getByRole("navigation", { name: "Sidebar" });
+// viewIcon is the icon in the activity bar that shows a view in the left panel.
+export const viewIcon = (page: Page, name: "Sessions" | "Pull requests") =>
+  page.getByRole("group", { name: "Views" }).getByRole("button", { name, exact: true });
 // workspaceSection is the session list's section for the workspace at path.
 export const workspaceSection = (page: Page, path: string) =>
   sessions(page).getByRole("region", { name: basename(path) || path, exact: true });

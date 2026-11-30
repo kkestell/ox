@@ -46,6 +46,7 @@ import {
   test,
   togglePanel,
   transcript,
+  viewIcon,
   waiting,
   workspaceSection,
 } from "./ui";
@@ -1088,24 +1089,13 @@ test.describe("on a wide screen", () => {
     await expect(heading(page).getByRole("img")).toHaveCount(0);
   });
 
-  test("the sessions toggle sits in the session list's header while it shows, and in the first tab strip while it is hidden", async ({
-    ox: page,
-  }) => {
-    const toggleSessions = page.getByRole("button", { name: "Toggle sessions" });
+  test("the activity bar stays on screen with the left panel closed, and reopens it", async ({ ox: page }) => {
     await newSession(page, "first");
-    await expect(sessions(page).getByRole("button", { name: "Toggle sessions" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(groups(page).getByRole("button", { name: "Toggle sessions" })).toHaveCount(0);
-    await toggleSessions.click();
+    await viewIcon(page, "Sessions").click();
     await expect(sessions(page)).toBeHidden();
-    await expect(groups(page).first().getByRole("button", { name: "Toggle sessions" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
     await expect(page.getByRole("separator", { name: "Resize sessions" })).toHaveCount(0);
-    await toggleSessions.click();
+    await expect(viewIcon(page, "Sessions")).toHaveAttribute("aria-pressed", "false");
+    await viewIcon(page, "Sessions").click();
     await expect(sessions(page)).toBeVisible();
   });
 
@@ -1125,17 +1115,11 @@ test.describe("on a wide screen", () => {
     await expect(files(page).getByRole("button", { name: "Toggle panel" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("each panel toggle stays in place as it moves between its panel's header and a tab strip", async ({
+  test("the panel toggle stays in place as it moves between the panel's header and a tab strip", async ({
     ox: page,
   }) => {
-    const toggleSessions = page.getByRole("button", { name: "Toggle sessions" });
     const at = async (button: Locator) => (await button.boundingBox())?.x;
     await newSession(page, "first");
-    const sessionsShown = await at(toggleSessions);
-    await toggleSessions.click();
-    await expect(groups(page).getByRole("button", { name: "Toggle sessions" })).toBeVisible();
-    expect(await at(toggleSessions)).toBe(sessionsShown);
-
     const panelShown = await at(togglePanel(page));
     await togglePanel(page).click();
     await expect(groups(page).getByRole("button", { name: "Toggle panel" })).toBeVisible();
@@ -1306,15 +1290,12 @@ test.describe("on a wide screen", () => {
     await expect(groups(page).nth(1).getByRole("tab")).toHaveText(["b.txt"]);
   });
 
-  test("the toggles move to the outer strips when groups split", async ({ ox: page }) => {
+  test("the panel toggle moves to the outer strip when groups split", async ({ ox: page }) => {
     await newSession(page, "first");
     await showFiles(page);
     await openFile(page, "src/a.txt");
     await dropOn(fileTab(page, "a.txt"), groups(page).first(), right);
     await expect(groups(page)).toHaveCount(2);
-    await sessions(page).getByRole("button", { name: "Toggle sessions" }).click();
-    await expect(groups(page).first().getByRole("button", { name: "Toggle sessions" })).toBeVisible();
-    await expect(groups(page).nth(1).getByRole("button", { name: "Toggle sessions" })).toHaveCount(0);
     await togglePanel(page).click();
     await expect(groups(page).nth(1).getByRole("button", { name: "Toggle panel" })).toBeVisible();
     await expect(groups(page).first().getByRole("button", { name: "Toggle panel" })).toHaveCount(0);
@@ -1429,8 +1410,8 @@ test.describe("on a wide screen", () => {
     await expect(fileTab(page, names[7])).toBeInViewport({ ratio: 1 });
   });
 
-  test("the blank page has no panel button", async ({ ox: page }) => {
-    await expect(page.getByRole("button", { name: "Toggle sessions" }).first()).toBeVisible();
+  test("the blank page has the activity bar and no panel button", async ({ ox: page }) => {
+    await expect(viewIcon(page, "Sessions")).toBeVisible();
     await expect(togglePanel(page)).toHaveCount(0);
   });
 
@@ -1517,7 +1498,7 @@ test.describe("on a phone", () => {
     writeFileSync(join(services.workspace, "src", "a.txt"), "a\n");
   });
 
-  const toggleSessions = (page: Page) => page.getByRole("button", { name: "Toggle sessions" });
+  const openSessions = (page: Page) => page.getByRole("button", { name: "Open sessions" });
   const bar = (page: Page) => page.getByRole("toolbar", { name: "Tabs" });
   const picker = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
   const label = (page: Page, name: string) => bar(page).getByText(name, { exact: true });
@@ -1565,24 +1546,42 @@ test.describe("on a phone", () => {
 
   test("the session list opens at load only when the URL names no session", async ({ ox: page }) => {
     await expect(sessions(page)).toBeVisible();
-    await expect(toggleSessions(page).last()).toHaveAttribute("aria-pressed", "true");
+    await expect(viewIcon(page, "Sessions")).toHaveAttribute("aria-pressed", "true");
     await newSession(page, "first");
     await page.reload();
     await expect(replies(page)).toHaveText(["You said: first"]);
     await expect(sessions(page)).toBeHidden();
-    await expect(toggleSessions(page)).toHaveAttribute("aria-pressed", "false");
+    await openSessions(page).tap();
+    await expect(viewIcon(page, "Sessions")).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("the session list closes on picking a session or tapping outside it", async ({ ox: page }) => {
+  test("the session list closes on picking a session, tapping outside it, or the showing view's icon", async ({
+    ox: page,
+  }) => {
     await newSession(page, "first");
     await expect(sessions(page)).toBeHidden();
-    await toggleSessions(page).tap();
+    await openSessions(page).tap();
     await expect(sessions(page)).toBeVisible();
     await tapBeside(page, sessions(page), "right");
     await expect(sessions(page)).toBeHidden();
-    await toggleSessions(page).tap();
+    await openSessions(page).tap();
+    await viewIcon(page, "Sessions").tap();
+    await expect(sessions(page)).toBeHidden();
+    await openSessions(page).tap();
     await sessionButton(page, "first").tap();
     await expect(sessions(page)).toBeHidden();
+  });
+
+  test("the other icon switches the session list drawer's view", async ({ ox: page }) => {
+    await newSession(page, "first");
+    await openSessions(page).tap();
+    await viewIcon(page, "Pull requests").tap();
+    await expect(viewIcon(page, "Pull requests")).toHaveAttribute("aria-pressed", "true");
+    await expect(viewIcon(page, "Sessions")).toHaveAttribute("aria-pressed", "false");
+    await expect(sessions(page).getByRole("region", { name: "Pull requests", exact: true })).toBeVisible();
+    await viewIcon(page, "Sessions").tap();
+    await expect(viewIcon(page, "Sessions")).toHaveAttribute("aria-pressed", "true");
+    await expect(sessions(page).getByRole("region", { name: "Sessions", exact: true })).toBeVisible();
   });
 
   test("the panel drawer closes on tapping outside, from its toggle by keyboard, or on opening a file", async ({
@@ -1669,7 +1668,7 @@ test.describe("on a phone", () => {
       location.hash = "";
     });
     await expect(togglePanel(page)).toHaveCount(0);
-    await toggleSessions(page).tap();
+    await openSessions(page).tap();
     await expect(sessions(page)).toBeVisible();
   });
 
@@ -1720,7 +1719,7 @@ test.describe("on a phone", () => {
   test("crossing the breakpoint closes the drawer, and a wide drag leaves the drawer's width", async ({ ox: page }) => {
     const nav = sessions(page);
     await newSession(page, "first");
-    await toggleSessions(page).tap();
+    await openSessions(page).tap();
     await expect(nav).toBeVisible();
     const drawer = await width(nav);
 
@@ -1733,9 +1732,9 @@ test.describe("on a phone", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(nav).toBeHidden();
-    await expect(toggleSessions(page)).toHaveAttribute("aria-pressed", "false");
-    await toggleSessions(page).tap();
+    await openSessions(page).tap();
     await expect(nav).toBeVisible();
+    await expect(viewIcon(page, "Sessions")).toHaveAttribute("aria-pressed", "true");
     await near(nav, drawer);
   });
 });

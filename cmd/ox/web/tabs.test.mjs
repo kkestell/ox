@@ -8,7 +8,6 @@ import {
   fits,
   groups,
   initial,
-  leftmostTop,
   openTab,
   placeTab,
   rightmostTop,
@@ -139,13 +138,11 @@ test("setMode keeps the mode on the tab through moves", () => {
   assert.equal(groups(layout.root)[1].tabs[0].mode, "source");
 });
 
-test("leftmostTop and rightmostTop name the groups at the top corners", () => {
+test("rightmostTop names the group at the top right", () => {
   let layout = placeTab(add(initial(), "a", "b"), file("a"), { kind: "zone", group: 1, zone: "right" });
   layout = placeTab(layout, file("b"), { kind: "zone", group: 2, zone: "bottom" });
-  assert.equal(leftmostTop(layout), 1);
   assert.equal(rightmostTop(layout), 2);
   layout = placeTab(layout, file("a"), { kind: "zone", group: 1, zone: "top" });
-  assert.equal(leftmostTop(layout), 4);
   assert.equal(rightmostTop(layout), 3);
 });
 

@@ -51,6 +51,7 @@ import {
   thumbnail,
   toolCall,
   transcript,
+  viewIcon,
   waiting,
   workspaceSection,
 } from "./ui";
@@ -2360,7 +2361,7 @@ test.describe("on a touch screen", () => {
   test("a parent's chevron works without hover and keeps the session list open", async ({ ox: page, services }) => {
     await newSession(page, "Parent");
     await createChild(services, sessionId(page), "Child");
-    await page.getByRole("button", { name: "Toggle sessions" }).tap();
+    await page.getByRole("button", { name: "Open sessions" }).tap();
     await expect(sessionButton(page, "Child")).toBeVisible();
     await chevron(page, "Parent").tap();
     await expect(sessionButton(page, "Child")).toHaveCount(0);
@@ -2380,13 +2381,13 @@ test.describe("on a touch screen", () => {
         "",
         "| Title | Location |",
         "| --- | --- |",
-        ...paths.map((path) => `| \`${path}\` | \`${path}\` |`),
+        ...paths.map((path) => `| \`${path}\` | \`${path.split("/").pop()}\` |`),
       ].join("\n"),
     );
     const table = markdown.getByRole("table");
     await expect(table.getByRole("row")).toHaveCount(paths.length + 1);
     const lastCell = table.getByRole("row").last().getByRole("cell").last();
-    await expect(lastCell).toHaveText(paths[paths.length - 1]);
+    await expect(lastCell).toHaveText("FileView.tsx:14");
     await expect(table).toBeInViewport({ ratio: 1 });
     await expect(lastCell).not.toBeInViewport({ ratio: 1 });
     await table.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
@@ -2613,10 +2614,9 @@ test("showing archived sessions lasts through hiding the session list", async ({
   await showArchived(page, services);
   const archived = sessionButton(page, "archive me");
   await expect(archived).toBeVisible();
-  const toggle = page.getByRole("button", { name: "Toggle sessions" });
-  await toggle.click();
+  await viewIcon(page, "Sessions").click();
   await expect(archived).toBeHidden();
-  await toggle.click();
+  await viewIcon(page, "Sessions").click();
   await expect(archived).toBeVisible();
   await expect(archived).toHaveAccessibleDescription("archived");
 });

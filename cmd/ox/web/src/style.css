@@ -214,7 +214,6 @@ body {
 .wrap-text { --icon: url(lucide-static/icons/wrap-text.svg); }
 .eye { --icon: url(lucide-static/icons/eye.svg); }
 .panel-left { --icon: url(lucide-static/icons/panel-left.svg); }
-.panel-right { --icon: url(lucide-static/icons/panel-right.svg); }
 .git-branch { --icon: url(lucide-static/icons/git-branch.svg); }
 .git-commit { --icon: url(lucide-static/icons/git-commit.svg); }
 .code { --icon: url(lucide-static/icons/code.svg); }
@@ -312,6 +311,9 @@ dialog [role="alert"] { margin-top: var(--space-3); }
   position: relative; display: flex; flex-direction: column; container-type: size;
 }
 .layout:not(.narrow) > .center:has(> .panes > aside.files) { --beside: clamp(var(--panel-min-width), var(--tree), var(--panel-max-width)); }
+/* The left panel: the activity bar and the session list. The wide layout lays
+   out its children in the page's row; the narrow layout slides it as a drawer. */
+.layout:not(.narrow) > .left-panel { display: contents; }
 .panes { flex: 1 1 0; min-height: 0; display: flex; }
 /* The page's alerts float over the tab area below its strip, clear of the
    panel at the right, as a stack of toasts, as shadcn/ui's Sonner shows them,
@@ -343,20 +345,27 @@ dialog [role="alert"] { margin-top: var(--space-3); }
 :root:has(.sash.resizing), :root:has(.sash.resizing) * { cursor: col-resize; user-select: none; }
 :root:has(.sash.horizontal.resizing), :root:has(.sash.horizontal.resizing) * { cursor: row-resize; }
 
-/* Panel toggles, after VS Code's layout controls: a shown panel's toggle is in
-   full color, a hidden one's dimmed. */
-button:is(.panel-left, .panel-right)[aria-pressed="false"] { color: var(--muted-foreground); }
+/* Panel toggles, after VS Code's layout controls: the right panel's toggle is
+   in full color while it shows and dimmed while hidden; the button that opens
+   the left panel is dimmed. */
+button.panel-right[aria-pressed="false"], button.panel-left { color: var(--muted-foreground); }
+/* The side panels' titles share one style, as VS Code's views do. */
+:is(nav > .bar, .files > header) h2 {
+  font-size: var(--text-2xs); font-weight: var(--font-normal); text-transform: uppercase; color: var(--muted-foreground);
+}
 
 /* Narrow screens show one tab at a time, as the ChatGPT and Claude mobile web
    apps do: the session list and the right panel are drawers over a dimmed
    page, opened from the strip's ends. */
-.narrow nav, .narrow aside.files.drawer {
+.narrow :is(.left-panel, aside.files.drawer) {
   position: absolute; top: 0; bottom: 0; z-index: var(--z-drawer); width: var(--drawer-width); height: auto;
   padding-top: env(safe-area-inset-top); box-shadow: var(--shadow-lg);
   transition: translate var(--duration), visibility var(--duration);
 }
-.narrow nav { left: 0; padding-left: env(safe-area-inset-left); }
-.narrow nav[hidden] { display: flex; visibility: hidden; translate: -100% 0; }
+.narrow .left-panel { left: 0; display: flex; padding-left: env(safe-area-inset-left); background: var(--sidebar); }
+.narrow .left-panel.closed { visibility: hidden; translate: -100% 0; }
+.narrow .left-panel > nav { flex: 1; min-width: 0; max-width: none; }
+.narrow nav[hidden] { display: flex; }
 .narrow aside.files.drawer { right: 0; padding-right: env(safe-area-inset-right); }
 @starting-style { .narrow aside.files.drawer { translate: 100% 0; } }
 .scrim { position: absolute; inset: 0; z-index: var(--z-overlay); background: var(--overlay); transition: opacity var(--duration); }
@@ -379,6 +388,22 @@ button:is(.panel-left, .panel-right)[aria-pressed="false"] { color: var(--muted-
 .menu [role="menuitem"]:disabled { opacity: 1; color: var(--muted-foreground); }
 .menu .reason { font-size: var(--text-xs); }
 
+/* Panels.tsx */
+/* The strip of view icons at the left edge; the showing view's icon has a bar
+   at its left, as in VS Code. Each icon's cell is as wide and tall as the
+   header, so the top icon lines up with the tab strip's icons. */
+.activity {
+  flex: none; width: var(--header-height); height: 100%; display: flex; flex-direction: column; min-inline-size: auto;
+  padding: 0; border: 0; background: var(--sidebar); border-right: var(--border-width) solid var(--border);
+}
+.activity button.icon {
+  width: 100%; height: var(--header-height); border-radius: 0; color: var(--muted-foreground); cursor: default;
+}
+.activity button.icon:hover { color: var(--foreground); background: none; }
+.activity button.icon[aria-pressed="true"] {
+  box-shadow: inset var(--border-width-lg) 0 0 var(--foreground); color: var(--foreground);
+}
+
 /* Sidebar.tsx */
 /* The session list: workspaces scroll under a header as tall as a tab strip. */
 nav {
@@ -391,18 +416,7 @@ nav > .bar {
   flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--header-height);
   padding: 0 var(--inset); border-bottom: var(--border-width) solid var(--border); color: var(--text);
 }
-nav > .bar > :first-child { margin-left: calc(-1 * var(--space-1-5)); }
 nav > .bar > button:last-child { margin-right: calc(-1 * var(--space-1-5)); }
-/* The tabs are icons with the selected one underlined, as VS Code's view
-   container icons are when its activity bar sits at the top. */
-nav .sidebar-tabs { flex: 1; align-self: stretch; display: flex; gap: var(--space-1); margin-left: var(--space-1); }
-nav .sidebar-tabs [role="tab"] {
-  height: 100%; border-radius: 0; color: var(--muted-foreground); cursor: default;
-}
-nav .sidebar-tabs [role="tab"]:hover { color: var(--foreground); background: none; }
-nav .sidebar-tabs [role="tab"][aria-selected="true"] {
-  box-shadow: inset 0 calc(-1 * var(--border-width-lg)) 0 var(--foreground); color: var(--foreground);
-}
 nav :is(.workspaces, .pull-requests-panel) { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
 nav header {
   --row-background: var(--sidebar);
@@ -878,7 +892,7 @@ aside.files {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: var(--header-height);
   padding: 0 var(--space-2); border-bottom: var(--border-width) solid var(--border);
 }
-.files > header h2 { padding-left: var(--space-2); font-size: var(--text-2xs); font-weight: var(--font-normal); text-transform: uppercase; color: var(--muted-foreground); }
+.files > header h2 { padding-left: var(--space-2); }
 .files > header > button.panel-right { margin-right: var(--space-0-5); color: var(--text); }
 
 /* FileTree.tsx */
