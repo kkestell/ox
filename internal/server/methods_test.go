@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,8 +150,11 @@ func TestHarnessListServesCatalog(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"defaults", "harnesses", "permission_modes"}) {
-		t.Errorf("harness/list result has %v, want defaults, harnesses, and permission_modes", keys)
+	if !slices.Equal(keys, []string{"defaults", "harnesses", "os", "permission_modes"}) {
+		t.Errorf("harness/list result has %v, want defaults, harnesses, os, and permission_modes", keys)
+	}
+	if system := string(result["os"]); system != `"`+runtime.GOOS+`"` {
+		t.Errorf("harness/list os %s, want %q", system, runtime.GOOS)
 	}
 	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)
@@ -1800,7 +1804,7 @@ func TestWorkspaceFiles(t *testing.T) {
 			t.Errorf("%s %v: %.200s %+v, want error %d %q", method, params, response.Result, response.Error, code, message)
 		}
 	}
-	for _, method := range []string{"workspace/list_folder", "workspace/read_file", "workspace/read_image", "workspace/list_changes"} {
+	for _, method := range []string{"workspace/list_folder", "workspace/read_file", "workspace/read_image", "workspace/reveal", "workspace/list_changes"} {
 		refusedParams(method, map[string]string{"workspace_id": "w", "session_id": "s", "path": "notes"}, -32602,
 			"exactly one of session_id and workspace_id is required")
 		refusedParams(method, map[string]string{"path": "notes"}, -32602, "exactly one of session_id and workspace_id is required")
@@ -1883,6 +1887,53 @@ func TestWorkspaceFiles(t *testing.T) {
 	refused("workspace/read_image", -32000, "w", "leak", "")
 	refused("workspace/read_image", -32602, "w", "../x", "path must be relative to the directory")
 	refused("workspace/read_image", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
+
+	// Stand-ins for open and xdg-open record each call.
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	for _, name := range []string{"open", "xdg-open"} {
+		script := "#!/bin/sh\nprintf '%s\\n' \"" + name + " $*\" >> '" + calls + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c.call("workspace/reveal", map[string]string{"workspace_id": "w", "path": "src/main.go"})
+	c.call("workspace/reveal", map[string]string{"session_id": "s", "path": "src"})
+	recorded, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCalls := "xdg-open " + dir + "/src\nxdg-open " + dir + "\n"
+	if runtime.GOOS == "darwin" {
+		wantCalls = "open -R " + dir + "/src/main.go\nopen -R " + dir + "/src\n"
+	}
+	if string(recorded) != wantCalls {
+		t.Errorf("reveal ran %q, want %q", recorded, wantCalls)
+	}
+	refused("workspace/reveal", -32602, "w", "", "path must be relative to the directory")
+	refused("workspace/reveal", -32602, "w", "../x", "path must be relative to the directory")
+	refused("workspace/reveal", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
+	refused("workspace/reveal", -32000, "w", "missing", "no such file or directory")
+	refused("workspace/reveal", -32000, "w", "outside/secret", "")
+	// A launcher that leaves a program holding its output still answers once
+	// it exits.
+	release := filepath.Join(bin, "release")
+	t.Cleanup(func() { os.WriteFile(release, nil, 0o644) })
+	for _, name := range []string{"open", "xdg-open"} {
+		script := "#!/bin/sh\n(while [ ! -e '" + release + "' ]; do sleep .02; done) &\nexit 0\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.call("workspace/reveal", map[string]string{"workspace_id": "w", "path": "src/main.go"})
+	for _, name := range []string{"open", "xdg-open"} {
+		script := "#!/bin/sh\necho 'no file manager' >&2\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("workspace/reveal", -32000, "w", "src/main.go", "no file manager")
 }
 
 // gatedReap is an agent whose processes are reaped only once its gate is

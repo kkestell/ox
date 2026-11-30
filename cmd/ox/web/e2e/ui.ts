@@ -155,6 +155,10 @@ export async function openMenu(scope: Locator) {
 // description.
 export const menuItem = (menu: Locator, label: string) => menu.getByRole("menuitem", { name: label, exact: true });
 
+// clipboard is the text on the clipboard, which a test reads once its
+// context has clipboard-read.
+export const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
 // location is the new-session draft's choice of where the session runs.
 export const location = (page: Page) => page.getByRole("combobox", { name: "Location" });
 

@@ -2,6 +2,8 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import type { Selection } from "./App";
 import { createAttempt } from "./attempt";
+import { copyText } from "./clipboard";
+import { Menu, type MenuAt, MenuButton, type MenuItem } from "./Menu";
 import type { Draft } from "./NewSessionView";
 import { directoryName, type Session, useOx, type Workspace } from "./ox";
 import { settled } from "./protocol";
@@ -255,94 +257,7 @@ function DraftRow(props: { draft: Draft; selected: boolean; onSelect(): void; on
   );
 }
 
-type MenuAt = { x: number; y: number };
 type MenuRequest = { target: { kind: "session" | "workspace" | "draft"; id: string } } & MenuAt;
-type MenuItem = { label: string; disabledBecause?: string; onChoose(): void };
-
-// MenuButton opens a menu below its bottom-right corner.
-function MenuButton(props: { label: string; onMenu(at: MenuAt): void }) {
-  return (
-    <button
-      type="button"
-      class="icon ellipsis"
-      aria-label={props.label}
-      title={props.label}
-      onClick={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        props.onMenu({ x: box.right, y: box.bottom });
-      }}
-    />
-  );
-}
-
-// Menu is a popover at the request's coordinates. Light dismiss and Escape
-// close it, as does choosing an item. A disabled item gives its reason.
-function Menu(props: { at: MenuAt; label: string; items: MenuItem[]; onClose(): void }) {
-  let menu!: HTMLDivElement;
-  onSettled(() => {
-    menu.showPopover();
-    // Keep the whole menu on screen, as near the request's point as it fits,
-    // as its size changes.
-    const place = () => {
-      const { width, height } = menu.getBoundingClientRect();
-      menu.style.left = `${Math.max(0, Math.min(props.at.x, innerWidth - width))}px`;
-      menu.style.top = `${Math.max(0, Math.min(props.at.y, innerHeight - height))}px`;
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(menu);
-    menu.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
-    return () => observer.disconnect();
-  });
-  return (
-    <div
-      ref={menu}
-      popover="auto"
-      role="menu"
-      aria-label={props.label}
-      class="menu"
-      onToggle={(event) => {
-        if (event.newState !== "open") props.onClose();
-      }}
-    >
-      <For each={props.items}>
-        {(item) => (
-          <MenuItemButton
-            item={item}
-            onChoose={() => {
-              menu.hidePopover();
-              item.onChoose();
-            }}
-          />
-        )}
-      </For>
-    </div>
-  );
-}
-
-// MenuItemButton is named by its label and described by its reason.
-function MenuItemButton(props: { item: MenuItem; onChoose(): void }) {
-  const id = createUniqueId();
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      disabled={props.item.disabledBecause !== undefined}
-      aria-labelledby={`${id}-label`}
-      aria-describedby={`${id}-reason`}
-      onClick={() => props.onChoose()}
-    >
-      <span id={`${id}-label`}>{props.item.label}</span>
-      <Show when={props.item.disabledBecause}>
-        {(reason) => (
-          <span id={`${id}-reason`} class="reason">
-            {reason()}
-          </span>
-        )}
-      </Show>
-    </button>
-  );
-}
 
 export function Sidebar(props: {
   selected?: Selection;
@@ -410,6 +325,8 @@ export function Sidebar(props: {
           },
         ];
     return [
+      { label: "Copy path", onChoose: () => attempt(copyText(session.directory)) },
+      { label: "Copy session ID", onChoose: () => attempt(copyText(session.id)) },
       ...pinItems,
       archiveItem,
       {
@@ -423,6 +340,7 @@ export function Sidebar(props: {
   const workspaceItems = (workspace: Workspace): MenuItem[] => {
     const showing = shown().has(workspace.id);
     return [
+      { label: "Copy path", onChoose: () => attempt(copyText(workspace.path)) },
       {
         label: showing ? "Hide archived" : "Show archived",
         onChoose: () =>

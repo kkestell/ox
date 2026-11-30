@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -32,13 +33,15 @@ type catalog struct {
 	Harnesses       map[string]config.Harness `json:"harnesses"`
 	PermissionModes []config.Option           `json:"permission_modes"`
 	Defaults        config.Defaults           `json:"defaults"`
+	// OS is the system oxd runs on, as Go names it, such as darwin or linux.
+	OS string `json:"os"`
 }
 
 // permissionModes are the permission modes Ox offers for every harness.
 var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}}
 
 func (s *Server) catalog() catalog {
-	return catalog{Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults}
+	return catalog{Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults, OS: runtime.GOOS}
 }
 
 // handle runs one request. Each method queues its own response through
@@ -58,6 +61,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.readFile(reply, id, params)
 	case "workspace/read_image":
 		s.readImage(reply, id, params)
+	case "workspace/reveal":
+		s.reveal(reply, id, params)
 	case "workspace/list_changes":
 		s.listChanges(reply, id, params)
 	case "harness/list":
@@ -409,6 +414,21 @@ func (s *Server) readImage(reply replyFunc, id, params json.RawMessage) {
 		MimeType string `json:"mime_type"`
 		Data     []byte `json:"data"`
 	}{image.MimeType, image.Data}))
+}
+
+// reveal shows a file or folder in a session's or workspace's directory in
+// the system's file manager. The command runs outside s.mu, so a slow file
+// manager holds up no other request.
+func (s *Server) reveal(reply replyFunc, id, params json.RawMessage) {
+	dir, path, ok := s.fileToRead(reply, id, params)
+	if !ok {
+		return
+	}
+	if err := reveal(dir, path); err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, struct{}{}))
 }
 
 // fileToRead checks a request to read a file and returns the directory it

@@ -8,6 +8,7 @@ import {
   addWorkspace,
   allow,
   ask,
+  clipboard,
   clocked,
   closeButton,
   cutReply,
@@ -238,6 +239,61 @@ test("a cancelled add cannot settle the next add dialog", async ({ page, service
   await expect(directory).toHaveValue(services.workspace);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(workspaceSection(page, services.workspace)).toBeVisible();
+});
+
+test.describe("with clipboard access", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("a workspace's Copy path copies its directory", async ({ ox: page, services }) => {
+    await menuItem(await openMenu(workspaceSection(page, services.workspace)), "Copy path").click();
+    await expect.poll(() => clipboard(page)).toBe(services.workspace);
+  });
+
+  test("a file's Copy path copies its absolute path", async ({ ox: page, services }) => {
+    mkdirSync(join(services.workspace, "src"));
+    writeFileSync(join(services.workspace, "src", "a.txt"), "");
+    await newDraft(page);
+    await showFiles(page);
+    await entry(page, "src").click();
+    await entry(page, "a.txt").click({ button: "right" });
+    await menuItem(page.getByRole("menu", { name: "File actions" }), "Copy path").click();
+    await expect.poll(() => clipboard(page)).toBe(join(services.workspace, "src", "a.txt"));
+  });
+
+  test("a file's Copy relative path copies its path within the tree's directory", async ({ ox: page, services }) => {
+    mkdirSync(join(services.workspace, "src"));
+    writeFileSync(join(services.workspace, "src", "a.txt"), "");
+    await newDraft(page);
+    await showFiles(page);
+    await entry(page, "src").click();
+    await entry(page, "a.txt").click({ button: "right" });
+    await menuItem(page.getByRole("menu", { name: "File actions" }), "Copy relative path").click();
+    await expect.poll(() => clipboard(page)).toBe("src/a.txt");
+  });
+});
+
+// revealLabel is the file tree's item that shows a file in the file manager
+// of the computer oxd runs on, which is the one the specs run on.
+const revealLabel = process.platform === "darwin" ? "Reveal in Finder" : "Open containing folder";
+
+test("a file's menu names its file manager item for the system oxd runs on", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "a.txt"), "");
+  await newDraft(page);
+  await showFiles(page);
+  await entry(page, "a.txt").click({ button: "right" });
+  await expect(menuItem(page.getByRole("menu", { name: "File actions" }), revealLabel)).toBeEnabled();
+});
+
+test("a refused reveal shows its error in the file tree", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "a.txt"), "");
+  await newDraft(page);
+  await showFiles(page);
+  const reveal = await hold(page, "workspace/reveal");
+  await entry(page, "a.txt").click({ button: "right" });
+  await menuItem(page.getByRole("menu", { name: "File actions" }), revealLabel).click();
+  await reveal.arrived;
+  reveal.fail("no file manager");
+  await expect(files(page).getByRole("alert")).toHaveText("no file manager");
 });
 
 test("Remove workspace gives its reason while sessions remain, archived ones included", async ({
@@ -800,6 +856,18 @@ test("a deleted file is a row in its folder that opens the Changes tab at its ca
   await files(page).getByRole("button", { name: "a.txt +0 −1" }).click();
   await expect(changesTab(page)).toHaveAttribute("aria-selected", "true");
   await expect(change(page, "src/a.txt")).toBeInViewport();
+});
+
+test("a deleted file's menu shows its file manager item unavailable", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "a.txt"), "a\n");
+  gitRepo(services.workspace);
+  rmSync(join(services.workspace, "a.txt"));
+  await newDraft(page);
+  await showFiles(page);
+  await files(page).getByRole("button", { name: "a.txt +0 −1" }).click({ button: "right" });
+  const item = menuItem(page.getByRole("menu", { name: "File actions" }), revealLabel);
+  await expect(item).toBeDisabled();
+  await expect(item).toHaveAccessibleDescription("Deleted");
 });
 
 clocked(

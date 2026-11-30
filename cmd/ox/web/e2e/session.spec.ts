@@ -10,6 +10,7 @@ import {
   allow,
   ask,
   attachPixel,
+  clipboard,
   clocked,
   cutReply,
   errors,
@@ -2430,6 +2431,22 @@ test("a child session's menu offers no Pin", async ({ ox: page, services }) => {
   await expect(menuItem(menu, "Pin")).toHaveCount(0);
 });
 
+test.describe("with clipboard access", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("a session's Copy path copies the directory it works in", async ({ ox: page, services }) => {
+    await newSession(page, "hello");
+    await menuItem(await openMenu(sessionItem(page, "hello")), "Copy path").click();
+    await expect.poll(() => clipboard(page)).toBe(services.workspace);
+  });
+
+  test("a session's Copy session ID copies its ID", async ({ ox: page }) => {
+    await newSession(page, "hello");
+    await menuItem(await openMenu(sessionItem(page, "hello")), "Copy session ID").click();
+    await expect.poll(() => clipboard(page)).toBe(sessionId(page));
+  });
+});
+
 test("deleting a family from the leaves up enables each parent's Delete", async ({ ox: page, services }) => {
   await family(page, services);
   for (const title of ["Parent", "Child"]) {
@@ -2543,7 +2560,7 @@ test("opening a menu while another is open shows the new one", async ({ ox: page
   await showArchived(page, services);
   await openMenu(sessionItem(page, "archive me"));
   const menu = await openMenu(workspaceSection(page, services.workspace));
-  await expect(menu.getByRole("menuitem")).toHaveText(["Hide archived", /^Remove workspace/]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Copy path", "Hide archived", /^Remove workspace/]);
   // Choosing from it shows it stayed open past the first menu's close.
   await menuItem(menu, "Hide archived").click();
   await expect(sessionButton(page, "archive me")).toHaveCount(0);
@@ -2554,6 +2571,7 @@ test("a menu opened near the bottom edge stays on screen as it grows", async ({ 
   await newSession(page, "menu row");
   await newSession(page, "above");
   await newSession(page, "further above");
+  await newSession(page, "furthest above");
   const item = sessionItem(page, "menu row");
   const viewport = page.viewportSize();
   const box = await item.boundingBox();

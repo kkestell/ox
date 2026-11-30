@@ -2,11 +2,16 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -76,6 +81,43 @@ func localName(name string) string {
 		return norm.NFC.String(name)
 	}
 	return name
+}
+
+// reveal shows the item at the slash-separated local path within dir in the
+// system's file manager: on macOS, Finder selects it; elsewhere, xdg-open
+// opens the folder that holds it, which shows it without opening it. os.Root
+// refuses a path that leads outside dir, and Lstat confirms the item exists
+// without following a final symlink.
+func reveal(dir, path string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	_, err = root.Lstat(path)
+	root.Close()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var cmd *exec.Cmd
+	if runtime.GOOS == "darwin" {
+		cmd = exec.CommandContext(ctx, "open", "-R", filepath.Join(dir, path))
+	} else {
+		cmd = exec.CommandContext(ctx, "xdg-open", filepath.Join(dir, filepath.Dir(path)))
+	}
+	// A launcher may start a program that keeps its output open. WaitDelay
+	// stops reading that output a second after the launcher exits, and a
+	// launcher that exited cleanly has done its work.
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		if message := strings.TrimSpace(string(out)); message != "" {
+			return errors.New(message)
+		}
+		return err
+	}
+	return nil
 }
 
 const (

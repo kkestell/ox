@@ -1,7 +1,10 @@
-import { createMemo, For, Match, Show, Switch, untrack } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { createAttempt } from "./attempt";
 import { Counts, type Listing } from "./Changes";
+import { copyText } from "./clipboard";
 import { treeEntries } from "./diff";
 import { fileDrag } from "./drag";
+import { Menu, type MenuAt, type MenuItem } from "./Menu";
 import { useOx } from "./ox";
 import { createPoll, type Polled } from "./poll";
 import type { FileRoot, FolderEntry } from "./protocol";
@@ -15,6 +18,17 @@ type Tree = {
   draggable: () => boolean;
   onOpen(path: string): void;
   onOpenChanges(path?: string): void;
+  onMenu(request: MenuRequest): void;
+};
+
+// MenuRequest is a right-click on a file's or folder's row. onDisk is false
+// for a deleted one.
+type MenuRequest = { path: string; folder: boolean; onDisk: boolean; at: MenuAt };
+
+// openMenu opens a row's menu at the pointer.
+const openMenu = (tree: Tree, path: string, folder: boolean, onDisk: boolean) => (event: MouseEvent) => {
+  event.preventDefault();
+  tree.onMenu({ path, folder, onDisk, at: { x: event.clientX, y: event.clientY } });
 };
 
 // FileTree shows the directory beneath root under a row with the branch and
@@ -25,6 +39,8 @@ type Tree = {
 // shows. A file's row can be dragged into the tab area unless draggable is
 // off. Each expanded folder on disk lists itself when it appears and on each
 // tick of the page's clock, so the page asks only for the folders it shows.
+// Right-clicking a row opens its menu, which copies its path and shows it in
+// the file manager of the computer oxd runs on.
 export function FileTree(props: {
   root: FileRoot;
   folders: Folders;
@@ -34,6 +50,9 @@ export function FileTree(props: {
   onOpen(path: string): void;
   onOpenChanges(path?: string): void;
 }) {
+  const ox = useOx();
+  const [menu, setMenu] = createSignal<MenuRequest>();
+  const [error, attempt] = createAttempt();
   // The tree is keyed by its selection, so its root never changes.
   const tree: Tree = {
     root: untrack(() => props.root),
@@ -43,9 +62,38 @@ export function FileTree(props: {
     draggable: () => props.draggable,
     onOpen: (path) => props.onOpen(path),
     onOpenChanges: (path) => props.onOpenChanges(path),
+    onMenu: setMenu,
   };
+  const items = (request: MenuRequest): MenuItem[] => [
+    {
+      label: ox.state.os === "darwin" ? "Reveal in Finder" : "Open containing folder",
+      disabledBecause: request.onDisk ? undefined : "Deleted",
+      onChoose: () => attempt(ox.reveal(tree.root, request.path)),
+    },
+    {
+      label: "Copy path",
+      onChoose: () => {
+        const directory = ox.directoryOf(tree.root);
+        if (directory !== undefined) attempt(copyText(`${directory}/${request.path}`));
+      },
+    },
+    { label: "Copy relative path", onChoose: () => attempt(copyText(request.path)) },
+  ];
   return (
     <div class="tree">
+      <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
+      {/* Keyed by request, so each opening gets its own popover; a stale
+          close leaves a newer request open. */}
+      <Show when={menu()} keyed>
+        {(current) => (
+          <Menu
+            at={current.at}
+            label={current.folder ? "Folder actions" : "File actions"}
+            items={items(current)}
+            onClose={() => setMenu((m) => (m === current ? undefined : m))}
+          />
+        )}
+      </Show>
       <Show when={tree.listing.changes()}>
         {(current) => (
           <button type="button" class="row summary" onClick={() => tree.onOpenChanges()}>
@@ -144,6 +192,7 @@ function FolderRow(props: { tree: Tree; path: string; name: string; depth: numbe
         data-status={props.tree.listing.folderStatus(props.path)}
         aria-expanded={open() ? "true" : "false"}
         onClick={() => props.tree.folders().setExpanded(props.path, !open())}
+        onContextMenu={openMenu(props.tree, props.path, true, props.onDisk)}
       >
         <span class={["icon", "chevron-right", { open: open() }]} />
         <span class={["icon", open() ? "folder-open" : "folder"]} />
@@ -178,6 +227,7 @@ function FileRow(props: { tree: Tree; path: string; name: string; depth: number 
           if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
         }}
         onClick={() => props.tree.onOpen(props.path)}
+        onContextMenu={openMenu(props.tree, props.path, false, true)}
       >
         <span class="icon file" />
         <span class="name">{props.name}</span>
@@ -211,6 +261,7 @@ function DeletedRow(props: { tree: Tree; path: string; name: string; depth: numb
         title={props.path}
         data-status={props.tree.listing.fileStatus(props.path)}
         onClick={() => props.tree.onOpenChanges(props.path)}
+        onContextMenu={openMenu(props.tree, props.path, false, false)}
       >
         <span class="icon file" />
         <span class="name">{props.name}</span>
