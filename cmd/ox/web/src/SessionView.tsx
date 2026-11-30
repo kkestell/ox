@@ -8,7 +8,7 @@ import { type Session, useOx } from "./ox";
 import type { Prompt, SessionState, Settings } from "./protocol";
 import { ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
-import type { Entry, SessionSnapshot } from "./snapshot";
+import { awaitingOutput, type Entry, type SessionSnapshot } from "./snapshot";
 import { openTab, type Tab } from "./tabs";
 import { toolInputJSON, toolLabel, toolSummary } from "./toolInput";
 import { Usage } from "./Usage";
@@ -250,11 +250,7 @@ export function SessionView(props: {
 // no output streaming or tool running, then every pending input, in order,
 // ending with the page's prompt in flight until oxd reports it.
 function Transcript(props: { sessionId: string; state: SessionState; snapshot: SessionSnapshot; outgoing?: Outgoing }) {
-  const working = () => {
-    if (props.state !== "running") return false;
-    const last = props.snapshot.entries.at(-1);
-    return !(last?.kind === "reply" || last?.kind === "reasoning" || (last?.kind === "tool" && !last.result));
-  };
+  const working = () => props.state === "running" && awaitingOutput(props.snapshot);
   const submitted = () => {
     const prompt = props.outgoing;
     if (!prompt) return;

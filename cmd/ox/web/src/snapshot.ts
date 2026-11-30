@@ -47,6 +47,15 @@ function stopTools(session: SessionSnapshot) {
   }
 }
 
+// awaitingOutput is whether a session has no reply or reasoning streaming in
+// and no tool call running, so a working agent's next output is still to come.
+// A tool without a result that is not stopped is running.
+export function awaitingOutput(session: SessionSnapshot) {
+  const last = session.entries.at(-1);
+  if (last?.kind === "reply" || last?.kind === "reasoning") return false;
+  return !session.entries.some((e) => e.kind === "tool" && !e.result && !e.stopped);
+}
+
 export function apply(session: SessionSnapshot, u: Update) {
   switch (u.type) {
     case "prompt":
