@@ -145,6 +145,9 @@ title.
   where it happened; expanding it shows the reasoning in full, streaming in as
   Markdown under the same rules as replies, and keeps its summary where it was
   on screen.
+- **Working.** While the agent works with no reply or reasoning streaming in and
+  no tool call running, the transcript ends with Working…, which goes as soon as
+  the agent's next output appears.
 - **Main conversation only.** The transcript shows the main conversation only,
   not the inner messages of Claude's subagents.
 - **Failed turns.** A failed turn shows its error in the transcript.

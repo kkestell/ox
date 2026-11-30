@@ -5,7 +5,7 @@ import { Counts, type Listing } from "./Changes";
 import { keepPromptFocus, PromptBox } from "./Composer";
 import { Markdown } from "./Markdown";
 import { type Session, useOx } from "./ox";
-import type { Prompt, Settings } from "./protocol";
+import type { Prompt, SessionState, Settings } from "./protocol";
 import { ModelPicker, Select } from "./SettingsFields";
 import type { Outgoing, SessionControl } from "./sessionControl";
 import type { Entry, SessionSnapshot } from "./snapshot";
@@ -134,6 +134,7 @@ export function SessionView(props: {
           <div class="transcript">
             <Transcript
               sessionId={props.session.id}
+              state={props.session.state}
               snapshot={props.snapshot}
               outgoing={control.submitting() ? control.outgoing() : undefined}
             />
@@ -245,9 +246,15 @@ export function SessionView(props: {
   );
 }
 
-// Transcript shows the conversation followed by every pending input, in order,
+// Transcript shows the conversation, then Working… while the agent works with
+// no output streaming or tool running, then every pending input, in order,
 // ending with the page's prompt in flight until oxd reports it.
-function Transcript(props: { sessionId: string; snapshot: SessionSnapshot; outgoing?: Outgoing }) {
+function Transcript(props: { sessionId: string; state: SessionState; snapshot: SessionSnapshot; outgoing?: Outgoing }) {
+  const working = () => {
+    if (props.state !== "running") return false;
+    const last = props.snapshot.entries.at(-1);
+    return !(last?.kind === "reply" || last?.kind === "reasoning" || (last?.kind === "tool" && !last.result));
+  };
   const submitted = () => {
     const prompt = props.outgoing;
     if (!prompt) return;
@@ -295,6 +302,11 @@ function Transcript(props: { sessionId: string; snapshot: SessionSnapshot; outgo
           </Switch>
         )}
       </For>
+      <Show when={working()}>
+        <p class="working" role="status">
+          Working…
+        </p>
+      </Show>
       <Show when={props.snapshot.queued.length || submitted()}>
         <section class="queue" aria-label="Pending">
           <For each={props.snapshot.queued}>

@@ -446,6 +446,55 @@ test("reasoning shows collapsed in the transcript, before and after a reload", a
   await expect(thinking.getByText("Count to three.")).toBeHidden();
 });
 
+const working = (page: Page) => transcript(page).getByRole("status");
+
+// ignoreUpdates makes the page drop the session updates named in types, by
+// type, or as "state:<state>" for a state update.
+const ignoreUpdates = async (page: Page, types: string[]) => {
+  await page.addInitScript((types) => {
+    const Original = window.EventSource;
+    window.EventSource = class extends Original {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        this.addEventListener("message", (event) => {
+          const params = JSON.parse(event.data).params;
+          const name = params?.type === "state" ? `state:${params.state}` : params?.type;
+          if (types.includes(name)) event.stopImmediatePropagation();
+        });
+      }
+    };
+  }, types);
+  await page.goto(page.url());
+};
+
+test("Working shows while the agent works before any output", async ({ ox: page }) => {
+  await newDraft(page);
+  await prompt(page).fill("wait 60000");
+  await prompt(page).press("Enter");
+  await expect(working(page)).toHaveText("Working…");
+});
+
+test("Working goes once output arrives", async ({ ox: page }) => {
+  // The page keeps the session running after its reply.
+  await ignoreUpdates(page, ["result", "state:idle"]);
+  await newDraft(page);
+  await prompt(page).fill("hello");
+  await prompt(page).press("Enter");
+  await expect(replies(page).last()).toHaveText("You said: hello");
+  await expect(stop(page)).toBeVisible();
+  await expect(working(page)).toHaveCount(0);
+});
+
+test("Working shows again once a tool call finishes", async ({ ox: page }) => {
+  // The page hears the tool call and its result, and nothing after them.
+  await ignoreUpdates(page, ["text_delta", "result", "state:idle"]);
+  await newDraft(page);
+  await prompt(page).fill("read image");
+  await prompt(page).press("Enter");
+  await expect(toolCall(page, "Read").getByRole("img", { name: "done" })).toBeVisible();
+  await expect(working(page)).toHaveText("Working…");
+});
+
 test("opening and closing a Thinking row keeps its summary in place", async ({ ox: page }) => {
   // A prompt and reasoning that overflow the transcript, so it follows its bottom.
   const lines = Array.from({ length: 12 }, (_, i) => `Sheep${i}.`).join("\n\n");
