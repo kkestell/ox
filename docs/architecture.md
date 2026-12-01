@@ -11,6 +11,9 @@ Ox builds four binaries into `bin/`:
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
 
+On macOS, `make mac` also builds **Ox.app** into `macos/build/`, a read-only
+[native client](#macos-app) of `oxd`.
+
 ## Runtime overview
 
 ```mermaid
@@ -569,3 +572,49 @@ The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
   [`workspace/list_changes`](protocol.md#workspacelist_changes) once per
   selection on the same 1-second clock, for the tree's top row, counts, colors,
   and deleted rows, the Changes tab's counts, and the Changes view.
+
+## macOS app
+
+Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
+Foundation and Synchronization and holds the wire types, the connection, the
+store, the sidebar tree, the transcript, and Markdown chunking. `Ox` is the
+SwiftUI app: its views, flags, and window snapshot. AppKit and ScreenCaptureKit
+appear only in `OxApp.swift` and `Snapshot.swift`.
+
+### One ordered stream
+
+The app applies oxd's lines in the order oxd sent them, on the main actor, with
+nothing asynchronous between a reply and the line after it. That order is what
+lets the app rely on the snapshot rules of
+[`session/get`](protocol.md#sessionget) and
+[`workspace/list`](protocol.md#workspacelist). Membership, archive, and pin
+events are queued under `Server.mu` with the listing, so the same rule holds for
+them.
+
+- **`Connection`** owns the socket and a reader thread. The reader splits each
+  read into lines and decodes them, replies included, into `Inbound` values, and
+  hands the read's values over as one batch. `send` records each request's reply
+  kind before writing it, so the reader decodes `workspace/list` into a
+  `Listing` and `session/get` into a `Transcript` off the main thread. The
+  socket has `SO_NOSIGPIPE`; a failed write shuts it down, and the reader then
+  delivers `.closed`.
+- **`Store`** is `@MainActor @Observable` and owns everything the views show:
+  the link, the listing, the selection, and the transcript load. Each batch
+  reaches `Store.apply` through `DispatchQueue.main`, which is FIFO. A batch
+  from a connection that is no longer the store's is ignored. A `workspace/list`
+  reply replaces the listing. While `session/get` is pending, the selected
+  session's updates are dropped; a reply whose ID is not the pending request is
+  ignored.
+- **Reconnect.** After a failed dial or `.closed`, the store dials again after a
+  second. Each new connection reissues `workspace/list` and, with a selection,
+  `session/get`; the previous transcript stays shown until the reply replaces
+  it.
+
+### Sidebar and transcript
+
+`sidebarTree` orders a workspace's unarchived sessions as the web UI's session
+list does, from oxd's order. `Transcript` is built by one reducer from both the
+`session/get` history and the live stream, so both give the same rows. A row is
+the unit the view lays out lazily: a prompt or reply is one row per Markdown
+chunk, split where a chunk parses on its own as it does within the whole text.
+Closed chunks are parsed once; the open reply's tail is parsed as it renders.

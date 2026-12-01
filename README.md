@@ -97,6 +97,18 @@ make live        # run live tests against Claude Code (Haiku) and Ur (OpenRouter
 make screenshots # capture the README's screenshots from docs/screenshots/hero.json
 make docs        # format docs/ with dprint
 make hooks       # install the git pre-commit hook
+make mac         # build the macOS app into macos/build/Ox.app
+make mac-test    # run the macOS app's tests
+```
+
+`make mac` and `make mac-test` need only the Command Line Tools. Ox.app is a
+read-only client of `oxd`: it lists every workspace's sessions and shows the
+selected session's transcript. It takes three flags:
+
+```sh
+macos/build/Ox.app/Contents/MacOS/Ox --socket PATH      # oxd's socket, instead of the default
+macos/build/Ox.app/Contents/MacOS/Ox --select ID        # select a session at launch
+macos/build/Ox.app/Contents/MacOS/Ox --snapshot out.png  # write the window to a PNG once loaded, and quit
 ```
 
 ## Documentation

@@ -6,3 +6,5 @@
 .DS_Store
 /.env
 /.state/
+/macos/.build/
+/macos/build/

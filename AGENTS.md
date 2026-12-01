@@ -150,6 +150,27 @@ We test with `make dev`. Ox's test state is disposable.
 │       ├── ur_test.go         # Ur tests
 │       └── wire
 │           └── wire.go        # stdio protocol between oxd and ur
+├── macos                      # Ox.app, the native macOS client
+│   ├── build.sh               # builds build/Ox.app
+│   ├── Info.plist             # app bundle metadata
+│   ├── Package.swift          # Swift package
+│   ├── test.sh                # runs OxKit's tests with swift-testing
+│   ├── Sources
+│   │   ├── Ox                 # the SwiftUI app
+│   │   │   ├── MarkdownView.swift # Markdown blocks
+│   │   │   ├── OxApp.swift    # scene, flags, and store wiring
+│   │   │   ├── SidebarView.swift # session list
+│   │   │   ├── Snapshot.swift # --snapshot window capture
+│   │   │   └── TranscriptView.swift # transcript and detail
+│   │   └── OxKit              # logic an iOS client can share
+│   │       ├── Connection.swift # socket, reader thread, and requests
+│   │       ├── Markdown.swift # Markdown chunks and blocks
+│   │       ├── Sidebar.swift  # session tree
+│   │       ├── Store.swift    # owner of what the app shows
+│   │       ├── Transcript.swift # transcript rows
+│   │       └── Wire.swift     # protocol types and decoding
+│   └── Tests
+│       └── OxKitTests         # OxKit tests and recorded fixtures
 ├── Makefile                   # build, test, run, and format docs
 ├── README.md                  # overview and quick start
 └── scripts

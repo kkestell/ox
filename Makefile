@@ -1,4 +1,4 @@
-.PHONY: dev restart build web test live lint format e2e screenshots metrics docs hooks skills
+.PHONY: dev restart build web test live lint format e2e screenshots metrics docs hooks skills mac mac-test
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -63,6 +63,14 @@ e2e: cmd/ox/web/node_modules
 # directories the page shows short.
 screenshots: cmd/ox/web/node_modules
 	TMPDIR=/tmp OX_SCREENSHOTS=1 npm --prefix cmd/ox/web run e2e -- hero
+
+# mac builds macos/build/Ox.app, and mac-test runs its tests, with the
+# Command Line Tools' Swift.
+mac:
+	macos/build.sh
+
+mac-test:
+	macos/test.sh
 
 web: cmd/ox/web/node_modules
 	npm --prefix cmd/ox/web run build
