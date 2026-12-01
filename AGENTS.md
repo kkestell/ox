@@ -135,7 +135,9 @@ We test with `make dev`. Ox's test state is disposable.
 │           └── wire.go        # stdio protocol between oxd and ur
 ├── macos                      # Ox.app, the native macOS client
 │   ├── build.sh               # builds build/Ox.app
+│   ├── icon.svg               # app icon source
 │   ├── Info.plist             # app bundle metadata
+│   ├── Ox.icns                # app icon, rendered from icon.svg with rsvg-convert and iconutil
 │   ├── Package.swift          # Swift package
 │   ├── test.sh                # runs OxKit's tests with swift-testing
 │   ├── Sources
