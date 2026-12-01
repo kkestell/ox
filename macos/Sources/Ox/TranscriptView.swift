@@ -53,14 +53,14 @@ struct DetailView: View {
             case .none:
                 ContentUnavailableView("No Session Selected", systemImage: "bubble.left.and.bubble.right")
             case .loading(_, _, let previous?):
-                TranscriptView(store: store, session: session?.id, transcript: previous, state: session?.state, pending: pending)
+                TranscriptView(transcript: previous, pending: pending)
             case .loading:
                 ProgressView()
             case .failed(_, let message):
                 ContentUnavailableView(
                     "Can’t Load Session", systemImage: "exclamationmark.triangle", description: Text(message))
             case .live(let id, let transcript):
-                TranscriptView(store: store, session: id, transcript: transcript, state: session?.state, pending: pending)
+                TranscriptView(transcript: transcript, pending: pending)
                     .id(id)
             }
         }
@@ -71,10 +71,7 @@ struct DetailView: View {
 // At its bottom it follows new output; scrolled up, it holds still and offers
 // a button back to the bottom.
 struct TranscriptView: View {
-    let store: Store
-    let session: String?
     let transcript: Transcript
-    let state: SessionState?
     // pending is the prompt sent and not yet taken, unless the transcript's
     // queue already shows it.
     let pending: Outgoing?
@@ -102,9 +99,6 @@ struct TranscriptView: View {
                 }
                 if let pending, !transcript.queued.contains(where: { $0.messageID == pending.id }) {
                     QueuedView(input: Input(messageID: pending.id, text: pending.text))
-                }
-                if working {
-                    ProgressView().controlSize(.small).padding(.top, 20)
                 }
             }
             .textSelection(.enabled)
@@ -143,20 +137,6 @@ struct TranscriptView: View {
                 .buttonStyle(.plain)
                 .padding(16)
             }
-        }
-    }
-
-    // working is whether the session is working with no output showing that
-    // it is: no reply or reasoning streaming and no tool running.
-    private var working: Bool {
-        // An approval waiting in the composer shows that the session waits.
-        guard state == .running || state == .requiresAction, session.map(store.waiting)?.isEmpty ?? true else {
-            return false
-        }
-        switch transcript.lastItem?.kind {
-        case .replyTail, .reasoning: return false
-        case .tool(let tool): return tool.outcome != .running
-        default: return true
         }
     }
 
