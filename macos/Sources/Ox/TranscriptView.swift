@@ -68,17 +68,17 @@ struct DetailView: View {
 }
 
 // TranscriptView lays out a transcript's rows lazily, starting at its bottom.
-// At its bottom it follows new output; scrolled up, it holds still and offers
-// a button back to the bottom.
+// At its bottom it follows new output. Opening a disclosure or scrolling up
+// holds it still, and it offers a button back to the bottom.
 struct TranscriptView: View {
     let transcript: Transcript
     // pending is the prompt sent and not yet taken, unless the transcript's
     // queue already shows it.
     let pending: Outgoing?
     @State private var position = ScrollPosition(edge: .bottom)
-    @State private var atBottom = true
-    // expanded holds the ids of the work groups the user opened. The lazy
-    // stack recycles row views, so the view cannot keep it.
+    @State private var follow = Follow()
+    // expanded holds the ids of the work groups and reasoning rows the user
+    // opened. The lazy stack recycles row views, so the views cannot keep it.
     @State private var expanded: Set<Int> = []
 
     var body: some View {
@@ -87,11 +87,10 @@ struct TranscriptView: View {
                 ForEach(Array(transcript.rows.enumerated()), id: \.element.id) { i, row in
                     let above = gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)
                     if case .work(let work) = row.kind {
-                        WorkView(work: work, space: above, expanded: Binding(
-                            get: { expanded.contains(row.id) },
-                            set: { if $0 { expanded.insert(row.id) } else { expanded.remove(row.id) } }))
+                        WorkView(
+                            work: work, space: above, expanded: expansion(of: row.id), expansion: expansion(of:))
                     } else {
-                        RowView(row: row, gap: above).equatable()
+                        RowView(row: row, gap: above, expanded: expansion(of: row.id)).equatable()
                     }
                 }
                 ForEach(Array(transcript.queued.enumerated()), id: \.offset) { _, input in
@@ -108,25 +107,19 @@ struct TranscriptView: View {
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .onScrollGeometryChange(for: Extent.self) { geometry in
-            Extent(
-                atBottom: geometry.visibleRect.maxY >= geometry.contentSize.height - 8,
-                visibleMaxY: geometry.visibleRect.maxY,
-                height: geometry.contentSize.height)
+        .onScrollGeometryChange(for: Follow.Extent.self) { geometry in
+            Follow.Extent(
+                visibleMaxY: Double(geometry.visibleRect.maxY),
+                height: Double(geometry.contentSize.height))
         } action: { old, new in
-            // Content that grows or is measured below a view that still
-            // shows the old bottom keeps the view at the bottom. A scroll up
-            // in the same update moves the visible rect off the old bottom,
-            // and the view stays where the user put it.
-            if new.height != old.height, new.visibleMaxY >= old.height - 8 {
+            // Follow compares the old and new geometry on every change, so
+            // the view scrolls only when it still showed the old bottom.
+            if follow.changed(from: old, to: new) {
                 position.scrollTo(edge: .bottom)
-                atBottom = true
-            } else {
-                atBottom = new.atBottom
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if !atBottom {
+            if follow.state == .away {
                 Button {
                     position.scrollTo(edge: .bottom)
                 } label: {
@@ -140,10 +133,20 @@ struct TranscriptView: View {
         }
     }
 
-    private struct Extent: Equatable {
-        let atBottom: Bool
-        let visibleMaxY: CGFloat
-        let height: CGFloat
+    // expansion binds a work group's or reasoning row's disclosure to
+    // expanded. Opening one holds the view still, so its content opens below
+    // its header.
+    private func expansion(of id: Int) -> Binding<Bool> {
+        Binding(
+            get: { expanded.contains(id) },
+            set: {
+                if $0 {
+                    expanded.insert(id)
+                    follow.opened()
+                } else {
+                    expanded.remove(id)
+                }
+            })
     }
 }
 
@@ -165,6 +168,12 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
 struct RowView: View, Equatable {
     let row: Row
     let gap: CGFloat
+    // expanded is whether a reasoning row is open. Other rows ignore it.
+    let expanded: Binding<Bool>
+
+    nonisolated static func == (a: RowView, b: RowView) -> Bool {
+        a.row == b.row && a.gap == b.gap && a.expanded.wrappedValue == b.expanded.wrappedValue
+    }
 
     var body: some View {
         content.padding(.top, gap)
@@ -191,7 +200,7 @@ struct RowView: View, Equatable {
                 MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):
-            DisclosureGroup {
+            DisclosureGroup(isExpanded: expanded) {
                 MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
             } label: {
                 Text("Reasoning").foregroundStyle(.secondary)
@@ -214,6 +223,8 @@ struct WorkView: View {
     let work: Work
     let space: CGFloat
     @Binding var expanded: Bool
+    // expansion binds the disclosure of a row in the group.
+    let expansion: (Int) -> Binding<Bool>
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -236,13 +247,18 @@ struct WorkView: View {
             if expanded {
                 let rows = work.items + work.final
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                    RowView(row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil)).equatable()
+                    RowView(
+                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil), expanded: expansion(row.id)
+                    ).equatable()
                 }
             } else if work.ended == nil {
                 if let latest = work.items.last(where: { !isBlankTail($0) }) { Latest(row: latest) }
             } else {
                 ForEach(Array(work.final.enumerated()), id: \.element.id) { i, row in
-                    RowView(row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil)).equatable()
+                    RowView(
+                        row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil),
+                        expanded: expansion(row.id)
+                    ).equatable()
                 }
             }
         }
