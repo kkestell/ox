@@ -1,0 +1,130 @@
+import Foundation
+import Testing
+@testable import OxKit
+
+// Reader starts a connection on one end of a socket pair and gathers its
+// batches, with the test's Peer on the other end.
+private struct Reader {
+    let connection: Connection
+    let peer: Peer
+    var batches: AsyncStream<[Inbound]>.AsyncIterator
+
+    init() {
+        let (ours, theirs) = socketPair()
+        connection = Connection(fd: ours)
+        peer = Peer(fd: theirs)
+        let (stream, continuation) = AsyncStream.makeStream(of: [Inbound].self)
+        connection.start { continuation.yield($0) }
+        batches = stream.makeAsyncIterator()
+    }
+
+    // next returns the next n values, across batches, and the batches' sizes.
+    mutating func next(_ n: Int) async -> (values: [Inbound], sizes: [Int]) {
+        var values: [Inbound] = []
+        var sizes: [Int] = []
+        while values.count < n, let batch = await batches.next() {
+            values += batch
+            sizes.append(batch.count)
+        }
+        return (values, sizes)
+    }
+}
+
+private func texts(_ values: [Inbound]) -> [String] {
+    values.compactMap { if case .update(_, .textDelta(let text), _) = $0 { text } else { nil } }
+}
+
+@Suite struct ConnectionTests {
+    @Test func splitLinesArriveWhole() async {
+        var reader = Reader()
+        let first = update("s", ["type": "text_delta", "text": "one"])
+        let second = update("s", ["type": "text_delta", "text": "two"])
+        let cut = second.index(second.startIndex, offsetBy: 20)
+        // The first line's arrival shows the reader has read the second
+        // line's start, so the second line arrives across two reads.
+        reader.peer.write(raw: first + "\n" + second[..<cut])
+        #expect(texts(await reader.next(1).values) == ["one"])
+        let third = update("s", ["type": "text_delta", "text": "three"])
+        reader.peer.write(raw: second[cut...] + "\n" + third + "\n")
+        #expect(texts(await reader.next(1).values) == ["two", "three"])
+    }
+
+    @Test func manyLinesInOneWriteArriveInOrderInOneBatch() async {
+        var reader = Reader()
+        let lines = (0..<50).map { update("s", ["type": "text_delta", "text": "\($0)"]) }
+        reader.peer.write(lines)
+        let (values, sizes) = await reader.next(50)
+        #expect(texts(values) == (0..<50).map { "\($0)" })
+        #expect(sizes.count < 50)
+    }
+
+    @Test func malformedLineIsSkipped() async {
+        var reader = Reader()
+        reader.peer.write([
+            update("s", ["type": "text_delta", "text": "a"]),
+            "not json",
+            update("s", ["type": "text_delta", "text": "b"]),
+        ])
+        let (values, _) = await reader.next(2)
+        #expect(texts(values) == ["a", "b"])
+    }
+
+    @Test func replyDecodesByTheKindRecordedAtSend() async {
+        var reader = Reader()
+        let list = reader.connection.send(.workspaceList)
+        let get = reader.connection.send(.sessionGet("s"))
+        let listRequest = reader.peer.request()
+        let getRequest = reader.peer.request()
+        #expect(listRequest.method == "workspace/list")
+        #expect(getRequest.method == "session/get")
+        #expect(getRequest.params["session_id"] as? String == "s")
+        reader.peer.write([
+            reply(getRequest.id, [
+                "model": "m", "effort": "low", "permission_mode": "manual", "queued": [],
+                "history": [["type": "prompt", "text": "Hi.", "time": "2026-11-30T00:00:00Z"]],
+            ]),
+            reply(listRequest.id, ["workspaces": []]),
+            reply(99, ["workspaces": []]),
+            update("s", ["type": "parked"]),
+        ])
+        let (values, _) = await reader.next(3)
+        guard values.count == 3,
+            case .reply(let first, .transcript(let transcript)) = values[0],
+            case .reply(let second, .listing(let listing)) = values[1],
+            case .update("s", .parked, _) = values[2]
+        else {
+            Issue.record("read \(values)")
+            return
+        }
+        #expect(first == get)
+        #expect(second == list)
+        #expect(transcript.rows.count == 1)
+        #expect(listing.workspaces.isEmpty)
+    }
+
+    @Test func closedIsLastAfterThePeerCloses() async {
+        var reader = Reader()
+        reader.peer.write(update("s", ["type": "parked"]))
+        reader.peer.shut()
+        let (values, _) = await reader.next(2)
+        guard values.count == 2, case .update = values[0], case .closed = values[1] else {
+            Issue.record("read \(values)")
+            return
+        }
+    }
+
+    @Test func sendAfterThePeerClosedDeliversClosed() async {
+        // The test runner ignores SIGPIPE; the app does not.
+        let ignored = signal(SIGPIPE, SIG_DFL)
+        defer { signal(SIGPIPE, ignored) }
+        var reader = Reader()
+        reader.peer.close()
+        reader.connection.send(.workspaceList)
+        reader.connection.send(.workspaceList)
+        let (values, _) = await reader.next(1)
+        guard case .closed? = values.last else {
+            Issue.record("read \(values)")
+            return
+        }
+    }
+}

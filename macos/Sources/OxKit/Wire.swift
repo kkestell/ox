@@ -1,0 +1,761 @@
+import Foundation
+
+// The types of oxd's protocol the app reads, decoded with the protocol's
+// snake_case names. See docs/protocol.md.
+
+public struct RequestID: Hashable, Sendable {
+    public let value: Int
+}
+
+// Request is a request the app sends: each one's reply is decoded by its kind.
+public enum Request: Sendable {
+    case workspaceList
+    case harnessList
+    case sessionGet(String)
+    case sessionSend(String, messageID: String, text: String)
+    case sessionConfigure(String, SettingsPatch)
+    case sessionInterrupt(String)
+    case sessionApprove(String, requestID: String, ApprovalResponse)
+
+    var kind: ReplyKind {
+        switch self {
+        case .workspaceList: .workspaceList
+        case .harnessList: .harnessList
+        case .sessionGet: .sessionGet
+        case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove: .done
+        }
+    }
+
+    func line(id: RequestID) -> Data {
+        let method: String
+        let params: [String: JSONValue]
+        switch self {
+        case .workspaceList:
+            (method, params) = ("workspace/list", [:])
+        case .harnessList:
+            (method, params) = ("harness/list", [:])
+        case .sessionGet(let sessionID):
+            (method, params) = ("session/get", ["session_id": .string(sessionID)])
+        case .sessionSend(let sessionID, let messageID, let text):
+            (method, params) = ("session/send", ["session_id": .string(sessionID), "message_id": .string(messageID), "text": .string(text)])
+        case .sessionConfigure(let sessionID, let patch):
+            (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field: .string(patch.value)])
+        case .sessionInterrupt(let sessionID):
+            (method, params) = ("session/interrupt", ["session_id": .string(sessionID)])
+        case .sessionApprove(let sessionID, let requestID, let response):
+            (method, params) = (
+                "session/approve",
+                ["session_id": .string(sessionID), "request_id": .string(requestID), "response": response.value]
+            )
+        }
+        var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
+        line.append(0x0A)
+        return line
+    }
+
+    private struct Envelope: Encodable {
+        let jsonrpc = "2.0"
+        let id: Int
+        let method: String
+        let params: [String: JSONValue]
+    }
+}
+
+// ApprovalResponse is the answer to an approval: allow with the input to run
+// the tool with, or deny with the message Claude reads.
+public enum ApprovalResponse: Sendable, Equatable {
+    case allow(updatedInput: JSONValue)
+    case deny(message: String)
+
+    var value: JSONValue {
+        switch self {
+        case .allow(let input): .object(["behavior": .string("allow"), "updatedInput": input])
+        case .deny(let message): .object(["behavior": .string("deny"), "message": .string(message)])
+        }
+    }
+}
+
+// Approval is a tool call waiting for the user's answer.
+public struct Approval: Sendable, Equatable, Identifiable, Decodable {
+    public let id: String
+    public let tool: String
+    public let input: [String: JSONValue]
+
+    public init(id: String, tool: String, input: [String: JSONValue]) {
+        self.id = id
+        self.tool = tool
+        self.input = input
+    }
+
+    private struct Call: Decodable {
+        let tool: String
+        let input: [String: JSONValue]
+        enum CodingKeys: String, CodingKey {
+            case tool = "tool_name"
+            case input
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id = "request_id"
+        case request
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        let call = try c.decode(Call.self, forKey: .request)
+        tool = call.tool
+        input = call.input
+    }
+}
+
+public enum ReplyKind: Sendable {
+    case workspaceList
+    case harnessList
+    case sessionGet
+    // done is the reply of a request with no result to read.
+    case done
+}
+
+// Reply is a request's result, decoded on the connection's reader thread.
+public enum Reply: Sendable {
+    case listing(Listing)
+    case transcript(Transcript)
+    case catalog(Catalog)
+    case done
+    case failure(String)
+}
+
+struct RPCError: Decodable {
+    let code: Int
+    let message: String
+}
+
+// Inbound is one line from oxd, or the end of the connection.
+public enum Inbound: Sendable {
+    case reply(RequestID, Reply)
+    case event(Event)
+    case update(String, Update, time: Date)
+    case closed(String)
+}
+
+// Event is a workspace or session event.
+public enum Event: Sendable, Equatable {
+    case workspaceCreated(Workspace)
+    case workspaceRemoved(String)
+    case sessionCreated(Session)
+    case sessionLabeled(String, label: String)
+    case sessionDestroyed(String)
+    case sessionArchived(String, Bool)
+    case sessionPinned(String, Bool)
+    case sessionConfigured(String, Settings)
+}
+
+public enum SessionState: String, Sendable, Decodable {
+    case running
+    case requiresAction = "requires_action"
+    case idle
+    case background
+    case parked
+}
+
+// Update is a session update, or a history entry, with what the app shows.
+// A tool_use carries its label and summary, never its input.
+public enum Update: Sendable, Equatable {
+    case prompt(Input)
+    case promptQueued(Input)
+    case promptCancelled(messageID: String?)
+    case textDelta(String)
+    case reasoningDelta(String)
+    case toolUse(id: String, label: String, summary: String)
+    case toolResult(id: String, isError: Bool)
+    case state(SessionState)
+    case approval(Approval)
+    // approvalEnded is an approval answered, here or elsewhere, or withdrawn.
+    case approvalEnded(String)
+    case result(isError: Bool, text: String)
+    case exited(String)
+    case parked
+    case other
+}
+
+// Timed is an update with its publication time, which oxd sends on every
+// update and history entry.
+public struct Timed: Sendable, Equatable, Decodable {
+    public let update: Update
+    public let time: Date
+
+    public init(_ update: Update, at time: Date) {
+        self.update = update
+        self.time = time
+    }
+
+    private enum CodingKeys: String, CodingKey { case time }
+
+    public init(from decoder: Decoder) throws {
+        update = try Update(from: decoder)
+        let text = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .time)
+        // Go omits a zero fraction, so a whole second has none.
+        guard let time = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+            ?? (try? Date.ISO8601FormatStyle().parse(text))
+        else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .time, in: try decoder.container(keyedBy: CodingKeys.self), debugDescription: "bad time \(text)")
+        }
+        self.time = time
+    }
+}
+
+// Input is a prompt, a message from another session, or session reports.
+public struct Input: Sendable, Equatable, Decodable {
+    public struct Report: Sendable, Equatable, Decodable {
+        public let fromLabel: String
+        public let text: String
+
+        enum CodingKeys: String, CodingKey {
+            case fromLabel = "from_label"
+            case text
+        }
+    }
+
+    public let messageID: String?
+    public let text: String
+    public let fromLabel: String?
+    public let reports: [Report]?
+
+    public init(messageID: String?, text: String, fromLabel: String? = nil, reports: [Report]? = nil) {
+        self.messageID = messageID
+        self.text = text
+        self.fromLabel = fromLabel
+        self.reports = reports
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+        case text
+        case fromLabel = "from_label"
+        case reports
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        messageID = try c.decodeIfPresent(String.self, forKey: .messageID)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        fromLabel = try c.decodeIfPresent(String.self, forKey: .fromLabel)
+        reports = try c.decodeIfPresent([Report].self, forKey: .reports)
+    }
+}
+
+public struct Workspace: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let path: String
+
+    public init(id: String, path: String) {
+        self.id = id
+        self.path = path
+    }
+}
+
+public struct Session: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let workspaceID: String
+    public var label: String
+    public let directory: String
+    public var state: SessionState
+    public let parentID: String?
+    public var archived: Bool
+    public var pinned: Bool
+    public let harness: String
+
+    public init(
+        id: String, workspaceID: String, label: String, directory: String, state: SessionState,
+        parentID: String? = nil, archived: Bool = false, pinned: Bool = false, harness: String
+    ) {
+        self.harness = harness
+        self.id = id
+        self.workspaceID = workspaceID
+        self.label = label
+        self.directory = directory
+        self.state = state
+        self.parentID = parentID
+        self.archived = archived
+        self.pinned = pinned
+    }
+}
+
+// Listing is workspace/list's result: the workspaces, their sessions, and
+// each workspace's session IDs, all in oxd's order.
+public struct Listing: Sendable, Equatable {
+    public var workspaces: [Workspace]
+    public var sessions: [String: Session]
+    public var order: [String: [String]]
+
+    public init(workspaces: [Workspace], sessions: [Session]) {
+        self.workspaces = workspaces
+        self.sessions = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        order = Dictionary(uniqueKeysWithValues: workspaces.map { ($0.id, [String]()) })
+        for session in sessions {
+            order[session.workspaceID, default: []].append(session.id)
+        }
+    }
+}
+
+// Settings are the model, effort, and permission mode a session uses. The
+// effort is empty for a model without effort levels.
+public struct Settings: Sendable, Equatable, Decodable {
+    public var model: String
+    public var effort: String
+    public var permissionMode: String
+
+    public init(model: String = "", effort: String = "", permissionMode: String = "") {
+        self.model = model
+        self.effort = effort
+        self.permissionMode = permissionMode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case model, effort
+        case permissionMode = "permission_mode"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decode(String.self, forKey: .model)
+        effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? ""
+        permissionMode = try c.decode(String.self, forKey: .permissionMode)
+    }
+}
+
+// SettingsPatch is the one setting a user changed. session/configure takes
+// only that field, and oxd applies it to the session's current settings.
+public enum SettingsPatch: Sendable, Equatable {
+    case model(String)
+    case effort(String)
+    case permissionMode(String)
+
+    public var field: String {
+        switch self {
+        case .model: "model"
+        case .effort: "effort"
+        case .permissionMode: "permission_mode"
+        }
+    }
+
+    var value: String {
+        switch self {
+        case .model(let v), .effort(let v), .permissionMode(let v): v
+        }
+    }
+
+    // applied is settings with the change laid over them.
+    func applied(to settings: Settings) -> Settings {
+        var settings = settings
+        switch self {
+        case .model(let v): settings.model = v
+        case .effort(let v): settings.effort = v
+        case .permissionMode(let v): settings.permissionMode = v
+        }
+        return settings
+    }
+}
+
+// Option is a choice harness/list offers: an effort level or a permission
+// mode.
+public struct Option: Sendable, Equatable, Decodable, Hashable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct Model: Sendable, Equatable, Decodable, Hashable {
+    public let id: String
+    public let name: String
+    public let efforts: [Option]
+
+    public init(id: String, name: String, efforts: [Option]) {
+        self.id = id
+        self.name = name
+        self.efforts = efforts
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, efforts }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        efforts = try c.decodeIfPresent([Option].self, forKey: .efforts) ?? []
+    }
+}
+
+// Catalog is harness/list's result: each harness's models, and the permission
+// modes every harness takes.
+public struct Catalog: Sendable, Equatable, Decodable {
+    public struct Harness: Sendable, Equatable, Decodable {
+        public let models: [Model]
+    }
+
+    public let harnesses: [String: Harness]
+    public let permissionModes: [Option]
+
+    enum CodingKeys: String, CodingKey {
+        case harnesses
+        case permissionModes = "permission_modes"
+    }
+}
+
+// Snapshot is session/get's result, with what the transcript reads.
+public struct Snapshot: Sendable, Decodable {
+    public let settings: Settings
+    public let queued: [Input]
+    public let history: [Timed]
+    public let approvals: [Approval]
+
+    public init(
+        settings: Settings = Settings(), queued: [Input], history: [Timed], approvals: [Approval] = []
+    ) {
+        self.settings = settings
+        self.queued = queued
+        self.history = history
+        self.approvals = approvals
+    }
+
+    enum CodingKeys: String, CodingKey { case queued, history, approvals }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        settings = try Settings(from: decoder)
+        queued = try c.decode([Input].self, forKey: .queued)
+        history = try c.decode([Timed].self, forKey: .history)
+        approvals = try c.decodeIfPresent([Approval].self, forKey: .approvals) ?? []
+    }
+}
+
+// decodeLine decodes one line from oxd. kinds takes the kind of the request a
+// reply answers out of the connection's record. It returns nil for a line the
+// app does not read, and throws for a line that is not JSON-RPC.
+func decodeLine(_ line: Data, kinds: @escaping @Sendable (RequestID) -> ReplyKind?) throws -> Inbound? {
+    let decoder = JSONDecoder()
+    decoder.userInfo[kindsKey] = KindLookup(take: kinds)
+    return try decoder.decode(Line.self, from: line).inbound
+}
+
+private let kindsKey = CodingUserInfoKey(rawValue: "kinds")!
+
+private final class KindLookup: Sendable {
+    let take: @Sendable (RequestID) -> ReplyKind?
+    init(take: @escaping @Sendable (RequestID) -> ReplyKind?) { self.take = take }
+}
+
+private struct Line: Decodable {
+    let inbound: Inbound?
+
+    enum CodingKeys: String, CodingKey {
+        case id, method, params, result, error
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let method = try c.decodeIfPresent(String.self, forKey: .method) {
+            inbound = try Self.notification(method, c)
+            return
+        }
+        let id = RequestID(value: try c.decode(Int.self, forKey: .id))
+        guard let kind = (decoder.userInfo[kindsKey] as? KindLookup)?.take(id) else {
+            inbound = nil
+            return
+        }
+        if let error = try c.decodeIfPresent(RPCError.self, forKey: .error) {
+            inbound = .reply(id, .failure(error.message))
+            return
+        }
+        do {
+            switch kind {
+            case .workspaceList:
+                inbound = .reply(id, .listing(try c.decode(ListingResult.self, forKey: .result).listing))
+            case .harnessList:
+                inbound = .reply(id, .catalog(try c.decode(Catalog.self, forKey: .result)))
+            case .done:
+                inbound = .reply(id, .done)
+            case .sessionGet:
+                inbound = .reply(id, .transcript(Transcript(snapshot: try c.decode(Snapshot.self, forKey: .result))))
+            }
+        } catch {
+            inbound = .reply(id, .failure("could not read the reply: \(error)"))
+        }
+    }
+
+    private static func notification(_ method: String, _ c: KeyedDecodingContainer<CodingKeys>) throws -> Inbound? {
+        func params<T: Decodable>(_: T.Type) throws -> T { try c.decode(T.self, forKey: .params) }
+        switch method {
+        case "session/update":
+            let p = try params(UpdateParams.self)
+            return .update(p.sessionID, p.update.update, time: p.update.time)
+        case "workspace/created":
+            let p = try params(WorkspaceFields.self)
+            return .event(.workspaceCreated(Workspace(id: p.workspaceID, path: p.path)))
+        case "workspace/removed":
+            return .event(.workspaceRemoved(try params(WorkspaceID.self).workspaceID))
+        case "session/created":
+            let p = try params(CreatedParams.self)
+            return .event(.sessionCreated(p.session.session(in: p.workspaceID)))
+        case "session/labeled":
+            let p = try params(LabeledParams.self)
+            return .event(.sessionLabeled(p.sessionID, label: p.label))
+        case "session/destroyed":
+            return .event(.sessionDestroyed(try params(SessionID.self).sessionID))
+        case "session/configured":
+            let p = try params(ConfiguredParams.self)
+            return .event(.sessionConfigured(p.sessionID, p.settings))
+        case "session/archived", "session/unarchived":
+            return .event(.sessionArchived(try params(SessionID.self).sessionID, method == "session/archived"))
+        case "session/pinned", "session/unpinned":
+            return .event(.sessionPinned(try params(SessionID.self).sessionID, method == "session/pinned"))
+        default:
+            return nil
+        }
+    }
+}
+
+private struct SessionID: Decodable {
+    let sessionID: String
+    enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
+}
+
+private struct ConfiguredParams: Decodable {
+    let sessionID: String
+    let settings: Settings
+
+    enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
+
+    init(from decoder: Decoder) throws {
+        sessionID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .sessionID)
+        settings = try Settings(from: decoder)
+    }
+}
+
+private struct WorkspaceID: Decodable {
+    let workspaceID: String
+    enum CodingKeys: String, CodingKey { case workspaceID = "workspace_id" }
+}
+
+private struct LabeledParams: Decodable {
+    let sessionID: String
+    let label: String
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case label
+    }
+}
+
+private struct WorkspaceFields: Decodable {
+    let workspaceID: String
+    let path: String
+    enum CodingKeys: String, CodingKey {
+        case workspaceID = "workspace_id"
+        case path
+    }
+}
+
+// SessionFields is a session as workspace/list and session/created give it.
+private struct SessionFields: Decodable {
+    struct Child: Decodable {
+        let parentID: String
+        enum CodingKeys: String, CodingKey { case parentID = "parent_id" }
+    }
+
+    let sessionID: String
+    let label: String
+    let directory: String
+    let state: SessionState
+    let child: Child?
+    let archived: Bool?
+    let pinned: Bool?
+    let harness: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case label, directory, state, child, archived, pinned, harness
+    }
+
+    func session(in workspaceID: String) -> Session {
+        Session(
+            id: sessionID, workspaceID: workspaceID, label: label, directory: directory, state: state,
+            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false, harness: harness
+        )
+    }
+}
+
+private struct CreatedParams: Decodable {
+    let workspaceID: String
+    let session: SessionFields
+
+    enum CodingKeys: String, CodingKey { case workspaceID = "workspace_id" }
+
+    init(from decoder: Decoder) throws {
+        workspaceID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .workspaceID)
+        session = try SessionFields(from: decoder)
+    }
+}
+
+private struct ListingResult: Decodable {
+    struct Entry: Decodable {
+        let workspaceID: String
+        let path: String
+        let sessions: [SessionFields]
+        enum CodingKeys: String, CodingKey {
+            case workspaceID = "workspace_id"
+            case path, sessions
+        }
+    }
+
+    let workspaces: [Entry]
+
+    var listing: Listing {
+        Listing(
+            workspaces: workspaces.map { Workspace(id: $0.workspaceID, path: $0.path) },
+            sessions: workspaces.flatMap { entry in entry.sessions.map { $0.session(in: entry.workspaceID) } }
+        )
+    }
+}
+
+private struct UpdateParams: Decodable {
+    let sessionID: String
+    let update: Timed
+
+    enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
+
+    init(from decoder: Decoder) throws {
+        sessionID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .sessionID)
+        update = try Timed(from: decoder)
+    }
+}
+
+extension Update: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case type, text, error, state, input, result
+        case requestID = "request_id"
+        case messageID = "message_id"
+        case toolUseID = "tool_use_id"
+        case toolName = "tool_name"
+    }
+
+    private struct Outcome: Decodable {
+        let text: String
+        let isError: Bool
+        enum CodingKeys: String, CodingKey {
+            case text
+            case isError = "is_error"
+        }
+    }
+
+    // A tool_result's result is read only for is_error, never its text.
+    private struct ErrorFlag: Decodable {
+        let isError: Bool
+        enum CodingKeys: String, CodingKey { case isError = "is_error" }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decode(String.self, forKey: .type) {
+        case "prompt":
+            self = .prompt(try Input(from: decoder))
+        case "prompt_queued":
+            self = .promptQueued(try Input(from: decoder))
+        case "prompt_cancelled":
+            self = .promptCancelled(messageID: try c.decodeIfPresent(String.self, forKey: .messageID))
+        case "text_delta":
+            self = .textDelta(try c.decode(String.self, forKey: .text))
+        case "reasoning_delta":
+            self = .reasoningDelta(try c.decode(String.self, forKey: .text))
+        case "tool_use":
+            let name = try c.decode(String.self, forKey: .toolName)
+            let input = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .input)
+            self = .toolUse(
+                id: try c.decode(String.self, forKey: .toolUseID),
+                label: toolLabel(name),
+                summary: toolSummary(name, input)
+            )
+        case "tool_result":
+            self = .toolResult(
+                id: try c.decode(String.self, forKey: .toolUseID),
+                isError: try c.decode(ErrorFlag.self, forKey: .result).isError
+            )
+        case "state":
+            self = .state(try c.decode(SessionState.self, forKey: .state))
+        case "result":
+            let outcome = try c.decode(Outcome.self, forKey: .result)
+            self = .result(isError: outcome.isError, text: outcome.text)
+        case "exited":
+            self = .exited(try c.decode(String.self, forKey: .error))
+        case "parked":
+            self = .parked
+        case "approval":
+            self = .approval(try Approval(from: decoder))
+        case "approval_answered", "approval_cancelled":
+            self = .approvalEnded(try c.decode(String.self, forKey: .requestID))
+        default:
+            self = .other
+        }
+    }
+}
+
+struct AnyKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+// Ox's own MCP tools, which Claude Code names with the mcp__ox__ prefix and
+// Ur names as Ox does.
+private let oxPrefix = "mcp__ox__"
+private let oxTools: Set = [
+    "list_models", "list_sessions", "send_message", "read_session", "create_session", "create_top_level_session",
+]
+
+// Ur's tools, shown by the name of Claude Code's matching tool.
+private let urLabels = ["shell": "Bash", "view_image": "View"]
+
+// The input field that summarizes an Ox tool call.
+let oxSubjectField = [
+    "send_message": "text", "create_session": "title", "create_top_level_session": "title",
+]
+
+// The fields that summarize other tools, in the order tools list them.
+let subjectFields = [
+    "command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill", "name",
+]
+
+func oxTool(_ tool: String) -> String? {
+    let name = tool.hasPrefix(oxPrefix) ? String(tool.dropFirst(oxPrefix.count)) : tool
+    return oxTools.contains(name) ? name : nil
+}
+
+// toolLabel is the name a tool call shows: Ur's tools by their Claude Code
+// names, Ox's tools in PascalCase, and every other tool as it arrives.
+func toolLabel(_ tool: String) -> String {
+    if let label = urLabels[tool] { return label }
+    guard let name = oxTool(tool) else { return tool }
+    return name.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
+}
+
+// toolSummary is the first nonblank line of what a tool call acts on, cut to
+// 120 characters: an Ox tool's subject field, a known field, or else the first
+// string field by name.
+func toolSummary(_ tool: String, _ input: KeyedDecodingContainer<AnyKey>?) -> String {
+    guard let input else { return "" }
+    func string(_ key: String) -> String? { try? input.decode(String.self, forKey: AnyKey(stringValue: key)) }
+    let field = oxTool(tool).flatMap { oxSubjectField[$0] }
+    let subject = field.flatMap(string)
+        ?? subjectFields.lazy.compactMap(string).first
+        ?? input.allKeys.map(\.stringValue).sorted().lazy.compactMap(string).first
+        ?? ""
+    let line = subject.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) } ?? ""
+    return String(line.prefix(120))
+}

@@ -1,0 +1,281 @@
+import Foundation
+import Testing
+@testable import OxKit
+
+private func decode(_ line: String, kind: ReplyKind? = nil) throws -> Inbound? {
+    try decodeLine(Data(line.utf8), kinds: { _ in kind })
+}
+
+private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
+    guard case .update(_, let update, _)? = try decode(
+        OxKitTests.update("s", ["type": "tool_use", "tool_use_id": "t", "tool_name": name, "input": input]))
+    else { throw Failure() }
+    return update
+}
+
+private struct Failure: Error {}
+
+@Suite struct WireTests {
+    @Test func updatesCarryTheirTime() throws {
+        guard case .update(_, _, let time)? = try decode(
+            line(["jsonrpc": "2.0", "method": "session/update", "params": [
+                "session_id": "s", "type": "parked", "time": "2026-12-01T03:35:30.5Z"]]))
+        else { throw Failure() }
+        guard case .update(_, _, let whole)? = try decode(
+            line(["jsonrpc": "2.0", "method": "session/update", "params": [
+                "session_id": "s", "type": "parked", "time": "2026-12-01T03:35:31Z"]]))
+        else { throw Failure() }
+        #expect(whole.timeIntervalSince(time) == 0.5)
+        #expect(throws: Error.self) {
+            try decode(line(["jsonrpc": "2.0", "method": "session/update", "params": [
+                "session_id": "s", "type": "parked"]]))
+        }
+    }
+
+    @Test func streamLinesDecode() throws {
+        for text in fixture("stream.jsonl") {
+            let object = json(text)
+            let method = object["method"] as! String
+            let params = object["params"] as! [String: Any]
+            let inbound = try #require(try decode(text), "\(method)")
+            switch (method, inbound) {
+            case ("session/update", .update(let session, let update, _)):
+                #expect(session == params["session_id"] as? String)
+                let type = params["type"] as! String
+                switch (type, update) {
+                case ("prompt", .prompt(let input)), ("prompt_queued", .promptQueued(let input)):
+                    #expect(input.text == params["text"] as? String)
+                case ("reasoning_delta", .reasoningDelta(let text)), ("text_delta", .textDelta(let text)):
+                    #expect(text == params["text"] as? String)
+                case ("tool_use", .toolUse(_, let label, let summary)):
+                    #expect(label == "Bash")
+                    #expect(summary == "ls")
+                case ("tool_result", .toolResult(_, let isError)):
+                    #expect(!isError)
+                case ("state", .state), ("result", .result(false, _)), ("usage", .other):
+                    break
+                default:
+                    Issue.record("\(type) decoded as \(update)")
+                }
+            case ("session/created", .event(.sessionCreated(let session))):
+                #expect(session.id == params["session_id"] as? String)
+                #expect(session.workspaceID == params["workspace_id"] as? String)
+                #expect(session.harness == params["harness"] as? String)
+            case ("session/labeled", .event(.sessionLabeled(_, let label))):
+                #expect(label == params["label"] as? String)
+            case ("session/pinned", .event(.sessionPinned(_, true))),
+                ("session/archived", .event(.sessionArchived(_, true))),
+                ("session/destroyed", .event(.sessionDestroyed)):
+                break
+            default:
+                Issue.record("\(method) decoded as \(inbound)")
+            }
+        }
+    }
+
+    @Test func listingReplyDecodes() throws {
+        let inbound = try decode(fixture("list.jsonl")[0], kind: .workspaceList)
+        guard case .reply(let id, .listing(let listing))? = inbound else {
+            Issue.record("decoded as \(String(describing: inbound))")
+            return
+        }
+        #expect(id == RequestID(value: 13))
+        #expect(listing.workspaces.map(\.path) == ["/tmp/oxfixture"])
+        let order = try #require(listing.order[listing.workspaces[0].id])
+        #expect(order == ["iEc9box6muF", "Pse3KU84w58", "Y18hoPbASeo", "C4wYpLfLEVk", "Tg1qhqfJq47"])
+        #expect(listing.sessions["Pse3KU84w58"]?.parentID == "iEc9box6muF")
+        #expect(listing.sessions["Y18hoPbASeo"]?.parentID == "Pse3KU84w58")
+        #expect(listing.sessions["C4wYpLfLEVk"]?.pinned == true)
+        #expect(listing.sessions["Tg1qhqfJq47"]?.archived == true)
+        #expect(listing.sessions["Tg1qhqfJq47"]?.state == .parked)
+        #expect(listing.sessions["iEc9box6muF"]?.directory != "/tmp/oxfixture")
+    }
+
+    @Test func snapshotReplyDecodes() throws {
+        let inbound = try decode(fixture("get.jsonl")[0], kind: .sessionGet)
+        guard case .reply(_, .transcript(let transcript))? = inbound else {
+            Issue.record("decoded as \(String(describing: inbound))")
+            return
+        }
+        #expect(transcript.rows.count == 2)
+        #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
+        #expect(transcript.taken == ["MGDmN7ZevAL"])
+    }
+
+    @Test func listingSessionsHaveTheirHarness() throws {
+        guard case .reply(_, .listing(let listing))? = try decode(fixture("list.jsonl")[0], kind: .workspaceList) else {
+            Issue.record("not a listing")
+            return
+        }
+        #expect(listing.sessions.values.allSatisfy { $0.harness == "claude" })
+    }
+
+    @Test func catalogReplyDecodes() throws {
+        guard case .reply(_, .catalog(let catalog))? = try decode(fixture("harness.jsonl")[0], kind: .harnessList) else {
+            Issue.record("not a catalog")
+            return
+        }
+        #expect(catalog.harnesses["claude"]?.models.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+        #expect(catalog.harnesses["claude"]?.models[0].efforts.map(\.id) == ["low", "medium", "high", "xhigh", "max"])
+        #expect(catalog.harnesses["ur"]?.models.count == 3)
+        #expect(catalog.permissionModes == [Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto")])
+    }
+
+    @Test func configuredDecodesToAnEvent() throws {
+        let lines = fixture("configured.jsonl")
+        #expect(lines.count == 2)
+        guard case .event(.sessionConfigured(let id, let settings))? = try decode(lines[1]) else {
+            Issue.record("not a configured event")
+            return
+        }
+        #expect(id == (json(lines[1])["params"] as! [String: Any])["session_id"] as? String)
+        #expect(settings == Settings(model: "claude-sonnet-5-5", effort: "low", permissionMode: "auto"))
+    }
+
+    @Test func requestsEncodeToTheirProtocolLines() throws {
+        func encoded(_ request: Request) -> (method: String, params: [String: String]) {
+            let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+            #expect(object["id"] as? Int == 7)
+            return (object["method"] as! String, object["params"] as! [String: String])
+        }
+        #expect(encoded(.harnessList) == ("harness/list", [:]))
+        let send = encoded(.sessionSend("s", messageID: "m", text: "Hi."))
+        #expect(send.method == "session/send")
+        #expect(send.params == ["session_id": "s", "message_id": "m", "text": "Hi."])
+        #expect(encoded(.sessionConfigure("s", .model("x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
+        #expect(encoded(.sessionConfigure("s", .effort("high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
+        #expect(encoded(.sessionConfigure("s", .permissionMode("auto")))
+            == ("session/configure", ["session_id": "s", "permission_mode": "auto"]))
+        #expect(encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
+    }
+
+    @Test func approvalsDecode() throws {
+        let lines = fixture("approvals.jsonl")
+        guard case .update(let session, .approval(let approval), _)? = try decode(lines[0]) else {
+            Issue.record("not an approval")
+            return
+        }
+        #expect(session == "17runGdbwcw")
+        #expect(approval.id == "LTWCVDTUZG4CZ7W6PITTKIUQSQ")
+        #expect(approval.tool == "Bash")
+        #expect(approval.input["command"] == .string("echo hi"))
+        #expect(approval.input["big"] == .number(Decimal(string: "12345678901234567890")!))
+        guard case .update(_, .approvalEnded(let ended), _)? = try decode(lines[1]) else {
+            Issue.record("not an answered approval")
+            return
+        }
+        #expect(ended == approval.id)
+        let cancelled = update("s", ["type": "approval_cancelled", "request_id": "r"])
+        guard case .update(_, .approvalEnded("r"), _)? = try decode(cancelled) else {
+            Issue.record("not a cancelled approval")
+            return
+        }
+    }
+
+    @Test func snapshotApprovalsDecode() throws {
+        guard case .reply(_, .transcript(let transcript))? = try decode(fixture("approvals.jsonl")[3], kind: .sessionGet)
+        else {
+            Issue.record("not a transcript")
+            return
+        }
+        #expect(transcript.approvals.map(\.tool) == ["AskUserQuestion"])
+        #expect(transcript.approvals[0].questions?.count == 2)
+    }
+
+    @Test func sessionApproveEncodesItsResponse() throws {
+        func encoded(_ response: ApprovalResponse) -> [String: Any] {
+            let line = String(decoding: Request.sessionApprove("s", requestID: "r", response).line(id: RequestID(value: 7)), as: UTF8.self)
+            let object = json(line)
+            #expect(object["method"] as? String == "session/approve")
+            let params = object["params"] as! [String: Any]
+            #expect(params["session_id"] as? String == "s")
+            #expect(params["request_id"] as? String == "r")
+            return params["response"] as! [String: Any]
+        }
+        let input: [String: JSONValue] = ["command": .string("echo hi"), "big": .number(Decimal(string: "12345678901234567890")!)]
+        let allow = Request.sessionApprove("s", requestID: "r", .allow(updatedInput: .object(input)))
+        #expect(String(decoding: allow.line(id: RequestID(value: 7)), as: UTF8.self).contains("12345678901234567890"))
+        let response = encoded(.allow(updatedInput: .object(input)))
+        #expect(response["behavior"] as? String == "allow")
+        #expect((response["updatedInput"] as! [String: Any])["command"] as? String == "echo hi")
+        let deny = encoded(.deny(message: "No."))
+        #expect(deny["behavior"] as? String == "deny")
+        #expect(deny["message"] as? String == "No.")
+        #expect(deny.count == 2)
+    }
+
+    @Test func jsonValueRoundTrips() throws {
+        let text = #"{"a":[1,2.5,true,null,"x",{"b":[]}],"c":{"d":12345678901234567890}}"#
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        let again = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+        #expect(again == value)
+        #expect(String(decoding: try JSONEncoder().encode(value), as: UTF8.self).contains("12345678901234567890"))
+    }
+
+    @Test func emptyResultDecodesAsDone() throws {
+        guard case .reply(_, .done)? = try decode(reply(3, [String: Any]()), kind: .done) else {
+            Issue.record("not done")
+            return
+        }
+    }
+
+    @Test func errorsFailEveryKind() throws {
+        for kind in [ReplyKind.done, .harnessList, .workspaceList] {
+            let inbound = try decode(
+                line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "refused"]]), kind: kind)
+            guard case .reply(_, .failure("refused"))? = inbound else {
+                Issue.record("\(kind) decoded as \(String(describing: inbound))")
+                return
+            }
+        }
+    }
+
+    @Test func replyWithoutRecordedKindIsSkipped() throws {
+        #expect(try decode(fixture("list.jsonl")[0], kind: nil) == nil)
+    }
+
+    @Test func errorReplyIsFailure() throws {
+        let inbound = try decode(
+            line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "unknown session"]]),
+            kind: .sessionGet)
+        guard case .reply(_, .failure(let message))? = inbound else {
+            Issue.record("decoded as \(String(describing: inbound))")
+            return
+        }
+        #expect(message == "unknown session")
+    }
+
+    @Test func unknownMethodIsSkipped() throws {
+        #expect(try decode(event("something/new", [:])) == nil)
+    }
+
+    @Test func malformedLineThrows() {
+        #expect(throws: (any Error).self) { try decode("not json") }
+        #expect(throws: (any Error).self) { try decode(#"{"jsonrpc":"2.0"}"#) }
+        #expect(throws: (any Error).self) {
+            try decode(update("s", ["type": "state", "state": "sleeping"]))
+        }
+    }
+
+    @Test func largeToolInputYieldsLabelAndSummary() throws {
+        let content = String(repeating: "x", count: 1 << 20)
+        let update = try toolUse("Write", ["content": content, "file_path": "/tmp/a.txt", "nested": ["deep": [1, 2]]])
+        #expect(update == .toolUse(id: "t", label: "Write", summary: "/tmp/a.txt"))
+    }
+
+    @Test(arguments: [
+        ("mcp__ox__send_message", #"{"to":"abc","text":"\n  \nhello\nworld"}"#, "SendMessage", "hello"),
+        ("send_message", #"{"text":"hi","to":"abc"}"#, "SendMessage", "hi"),
+        ("mcp__ox__create_session", #"{"name":"n","title":"Plan it","brief":"b"}"#, "CreateSession", "Plan it"),
+        ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", "Top"),
+        ("mcp__ox__list_sessions", "{}", "ListSessions", ""),
+        ("shell", #"{"command":"go test ./..."}"#, "Bash", "go test ./..."),
+        ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
+        ("mcp__other__tool", #"{"zeta":"z","alpha":1,"beta":"b"}"#, "mcp__other__tool", "b"),
+        ("Bash", #"{"description":"List","command":"ls"}"#, "Bash", "ls"),
+        ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
+    ])
+    func toolNames(name: String, input: String, label: String, summary: String) throws {
+        #expect(try toolUse(name, json(input)) == .toolUse(id: "t", label: label, summary: summary))
+    }
+}

@@ -11,6 +11,9 @@ Ox builds four binaries into `bin/`:
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
 
+On macOS, `make mac` also builds **Ox.app** into `macos/build/`, a
+[native client](#macos-app) of `oxd`.
+
 ## Runtime overview
 
 ```mermaid
@@ -569,3 +572,128 @@ The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
   [`workspace/list_changes`](protocol.md#workspacelist_changes) once per
   selection on the same 1-second clock, for the tree's top row, counts, colors,
   and deleted rows, the Changes tab's counts, and the Changes view.
+
+## macOS app
+
+Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
+Foundation, Observation, and Synchronization and holds the wire types, the
+connection, the store, the sidebar tree, the transcript, the approval drafts,
+and Markdown chunking. `Ox` is the SwiftUI app: its views, flags, window
+snapshot, and notifications. AppKit, ScreenCaptureKit, and UserNotifications
+appear only in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, and
+`ComposerView.swift`, which reads an input method's marked text from the editor.
+
+### One ordered stream
+
+The app applies oxd's lines in the order oxd sent them, on the main actor, with
+nothing asynchronous between a reply and the line after it. That order is what
+lets the app rely on the snapshot rules of
+[`session/get`](protocol.md#sessionget) and
+[`workspace/list`](protocol.md#workspacelist). Membership, archive, and pin
+events are queued under `Server.mu` with the listing, so the same rule holds for
+them.
+
+- **`Connection`** owns the socket and a reader thread. The reader splits each
+  read into lines and decodes them, replies included, into `Inbound` values, and
+  hands the read's values over as one batch. `send` records each request's reply
+  kind before writing it, so the reader decodes `workspace/list` into a
+  `Listing`, `harness/list` into a `Catalog`, and `session/get` into a
+  `Transcript` off the main thread. The socket has `SO_NOSIGPIPE`; a failed
+  write shuts it down, and the reader then delivers `.closed`.
+- **`Store`** is `@MainActor @Observable` and owns everything the views show:
+  the link, the listing, the catalog, the selection, the transcript load, and
+  each session's chat. Each batch reaches `Store.apply` through
+  `DispatchQueue.main`, which is FIFO. A batch from a connection that is no
+  longer the store's is ignored. A `workspace/list` reply replaces the listing,
+  and a `harness/list` reply the catalog. While `session/get` is pending, the
+  selected session's updates are dropped; a reply whose ID is not the pending
+  request is ignored.
+- **Reconnect.** After a failed dial or `.closed`, the store dials again after a
+  second. Each new connection reissues `workspace/list`, `harness/list`, and,
+  with a selection, `session/get`; the previous transcript stays shown until the
+  reply replaces it.
+
+### Sidebar and transcript
+
+`sidebarTree` orders a workspace's unarchived sessions as the web UI's session
+list does, from oxd's order. `Store.collapsed` holds the sessions whose children
+the sidebar hides, and `sidebarOrder` lists the shown sessions from top to
+bottom for Previous and Next Session. `Transcript` is built by one reducer from
+both the `session/get` history and the live stream, so both give the same rows.
+A row is the unit the view lays out lazily: a prompt or reply is one row per
+Markdown chunk, split where a chunk parses on its own as it does within the
+whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
+renders. A turn's reasoning and tool calls fold into one work row, timed from
+the updates' `time`, which holds the turn's items and, once the turn ends, its
+final reply.
+
+### Chat
+
+`Store.chats` holds one `Chat` per session the user has acted on: its draft, its
+outgoing prompt, its one request in flight, and that request's error. It lasts
+for the app's life and ends with `session/destroyed`. The store sends only on
+the user's Send, Return, Stop, or settings change.
+
+- **One request per session.** `ChatRequest` is a send, a configuration, or a
+  Stop, so the three exclude one another and oxd takes them in the order the
+  user made them. A configuration's patch lives in its request, and the shown
+  settings are the transcript's, from `session/get` and `session/configured`,
+  with that patch laid over them. A reply settles the request whose ID it
+  carries; `.closed` fails every request in flight with `lost connection to
+  oxd`.
+- **Outgoing prompt.** Send moves the draft into `outgoing` under a message ID
+  the app chooses, and the transcript shows it as pending. A `prompt` update
+  with that ID ends it, and a `prompt_cancelled` update, a refusal, or a lost
+  connection returns its text ahead of the draft. The store applies these
+  updates to the chat of every session, selected or not. A send's success reply,
+  and a `session/get` reply while no request is in flight, reconcile the
+  outgoing prompt with the transcript: queued keeps it, taken ends it, and
+  absent returns it.
+- **Availability.** Send, Stop, and settings need the link up, the session's
+  transcript live, the session unarchived, and no request in flight. Send also
+  needs an empty queue, Stop a running or waiting session, and settings an idle,
+  background, or parked one.
+
+### Approvals
+
+`Transcript.approvals` is the only holder of pending approvals, in arrival
+order: the `session/get` snapshot sets it, an `approval` update appends unless
+the ID is present, and `approval_answered` and `approval_cancelled` remove by
+`request_id`. An approval's `input` is a `JSONValue`, so Allow sends it back to
+oxd as received.
+
+`Chat` keeps two facts per approval, keyed by approval ID, since an approval
+belongs to one session:
+
+- **`drafts`** are the unsent answers, a card's or a form's, so they survive
+  selecting another session and a refused answer. An `approval_answered` or
+  `approval_cancelled` update ends the draft for any session, and a
+  `session/get` reply drops the drafts of approvals it no longer holds.
+- **`answering`** maps an approval to its `session/approve` request in flight,
+  and `Store.waiting` is the live transcript's approvals without them. A refusal
+  removes the entry, so the approval returns with its draft and the error shows
+  in the chat. A success leaves it until the approval ends, so the approval
+  stays hidden whether `approval_answered` arrives before or after the reply.
+  `.closed` clears every entry, and the reload shows which approvals are still
+  pending. Several approvals are answered at once; each has its own request.
+
+### Menu commands
+
+The Session menu and the buttons read the same rules in `Store`: `canSend`,
+`canStop`, `settingMenus` (choices, current value, and whether each setting can
+change), `front` (the top waiting approval), `canAllow` and `canDeny` with
+`allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
+declines a question form. The menu acts on the selected session.
+
+### Notifications
+
+`Store` decides each notice, and a `Notifier` shows it: `AppNotifier` posts a
+macOS notification and bounces the Dock icon while the app is in the background.
+An `approval` update that arrives while the app runs, for an unarchived session
+in the listing, posts one, unless the session is selected and the app is
+frontmost. Approvals pending at launch or after a reconnect post nothing, and
+each approval posts once. An approval that ends withdraws its notification, and
+a click selects its session. The first notice asks macOS for authorization, and
+every notice waits for that answer; a notice whose approval ends first is
+dropped. Without an app bundle, and under `--snapshot`, `AppNotifier` does
+nothing.
