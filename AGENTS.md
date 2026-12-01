@@ -140,13 +140,16 @@ We test with `make dev`. Ox's test state is disposable.
 │   ├── test.sh                # runs OxKit's tests with swift-testing
 │   ├── Sources
 │   │   ├── Ox                 # the SwiftUI app
+│   │   │   ├── ImageViews.swift # attachment thumbnails, transcript images, and the image sheet
 │   │   │   ├── MarkdownView.swift # Markdown blocks
 │   │   │   ├── NewSessionView.swift # new-session sheet
 │   │   │   ├── OxApp.swift    # scene, flags, and store wiring
+│   │   │   ├── PromptEditor.swift # prompt text view that takes pasted and dropped images
 │   │   │   ├── SidebarView.swift # session list
 │   │   │   ├── Snapshot.swift # --snapshot window capture
 │   │   │   └── TranscriptView.swift # transcript and detail
 │   │   └── OxKit              # logic an iOS client can share
+│   │       ├── Attachment.swift # images attached to an unsent prompt
 │   │       ├── Connection.swift # socket, reader thread, and requests
 │   │       ├── Follow.swift   # when the transcript keeps to its bottom
 │   │       ├── Markdown.swift # Markdown chunks and blocks
