@@ -165,6 +165,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   │   └── TranscriptView.swift # transcript and detail
 │   │   └── OxKit              # logic an iOS client can share
 │   │       ├── Connection.swift # socket, reader thread, and requests
+│   │       ├── Follow.swift   # when the transcript keeps to its bottom
 │   │       ├── Markdown.swift # Markdown chunks and blocks
 │   │       ├── NewSession.swift # new-session form and its states
 │   │       ├── Sidebar.swift  # session tree
