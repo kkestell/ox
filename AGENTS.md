@@ -335,27 +335,19 @@ small.
 
 Plans and reviews are proportional to the change. A plan or review covers only
 the concerns the change touches, at the length they need. Every change that is
-not small still takes each step below in its own child session. A
-presentation change, one that alters only how a client lays out, styles, or
-words what it already shows, and touches no state owner in `oxd` or a client,
-no connection, protocol, persistence, or harness driving, runs those child
-sessions on Claude with Sonnet 5.5 at medium effort, and its planning and
-reviewing sessions start no children of their own. A client's store, its
-connection, and its transcript are state owners.
+not small takes each step below in its own child session, on Claude with Opus
+5.5 at high effort.
 
 When a decision the user approved turns out to need machinery the plan did not
 include, the top-level agent brings the user its cost and the simpler
 alternative before any session builds it.
 
-1. A child session on Claude with Opus 5.5 at high effort runs `/ox-plan`. The
-   user approves the plan's requirement changes with its other product
-   questions.
+1. A child session runs `/ox-plan`. The user approves the plan's requirement
+   changes with its other product questions.
 2. The top-level agent sanity-checks the plan with a quick look at the code it
    names, without redoing the planning.
-3. A child session on Claude with Sonnet 5.5 or Opus 5.5, chosen by the
-   change's complexity, runs `/ox-work` on the plan.
-4. A child session on Claude with Opus 5.5 runs `/ox-review` on the
-   uncommitted changes for the plan.
+3. A child session runs `/ox-work` on the plan.
+4. A child session runs `/ox-review` on the uncommitted changes for the plan.
 5. The implementing session runs `/ox-work fix` on the review.
 6. The reviewing session runs `/ox-review verify` on its review. Open
    findings or new regressions go back to the implementing session, until
