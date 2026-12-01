@@ -31,6 +31,7 @@ Gaps:
 | ID | Severity | Category     | Action | Status | Title                                                           |
 | -- | -------- | ------------ | ------ | ------ | --------------------------------------------------------------- |
 | F1 | Low      | Construction | Fix    | Resolved | Opening a one-item running group shows a dead jump-to-bottom button |
+| F2 | Low      | Correctness  | Fix    | Resolved | `RowView`'s equality cannot see a Reasoning row toggle             |
 
 ## F1. Opening a one-item running group shows a dead jump-to-bottom button
 
@@ -73,6 +74,33 @@ Test in `FollowTests`: `opened()` at the bottom with no change leaves the view
 not away; the next growth below does not scroll and leaves it away. Keep
 `openingHoldsStillUntilTheBottom` for the growing case.
 
+## F2. `RowView`'s equality cannot see a Reasoning row toggle
+
+Low · Correctness · Fix · `macos/Sources/Ox/TranscriptView.swift:174`
+
+Raised by Coral on #294, at `0dd3a2f`. `RowView` held its expansion as a
+`Binding<Bool>`, and `==` compared `expanded.wrappedValue` on the old and new
+views. Both bindings read the same `@State` set, so by the time SwiftUI
+compares them both return the value after the toggle, and `==` reports them
+equal. `.equatable()` then has no input that changes when a Reasoning row
+opens, so the row's re-render depends on SwiftUI tracking the binding inside
+`DisclosureGroup`, which the comparison was meant to make unnecessary.
+
+### Evidence
+
+From the source: both `wrappedValue` reads go through
+`expanded.contains(id)` on the same `TranscriptView` state. A Reasoning row
+failing to open was not reproduced, so the cost is a re-render that rests on
+SwiftUI internals rather than an observed failure.
+
+### Action
+
+`RowView` takes `expanded` as a `Bool` read from the set when the parent
+renders, and a `setExpanded` action that `TranscriptView.setExpanded` handles,
+so `==` compares the values before and after the toggle. `WorkView` takes the
+set and the same action. No test layer reaches `.equatable()`: `macos/test.sh`
+cannot run views. The probe that opens and closes a Reasoning row is its check.
+
 ## Checks run
 
 - `macos/test.sh`: 150 tests in 11 suites passed, including `FollowTests`.
@@ -104,6 +132,27 @@ tests in 11 suites passed. `macos/build.sh`: built.
 
 No new findings. The hand checks listed under Checks run remain for the user.
 
+## Verification 2
+
+Commit `0dd3a2f` plus the uncommitted `RowView` change in
+`macos/Sources/Ox/TranscriptView.swift`. `macos/test.sh`: 152 tests in 11
+suites passed. `macos/build.sh`: built. The probe from Scope, extended to open
+and close a Reasoning row, ran on the reviewed tree and was reverted. In the
+ended 33-item group, opening Reasoning row 404 grew the content from 4,195 to
+4,227 points and closing it returned it to 4,195, so a toggle re-renders the
+row. Opening the group held its header still (visible bottom unchanged at
+2,975 while the content grew to 4,195), and jump returned to the bottom and
+following.
+
+| ID | Status   | Evidence                                                                                                                       |
+| -- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| F1 | Resolved | Unchanged since Verification 1.                                                                                                |
+| F2 | Resolved | `RowView.expanded` is a `Bool` and `==` compares it; the probe shows a Reasoning row opening and closing through `setExpanded`. |
+
+No new findings. Still to check by hand: live output arriving while an opened
+group holds still, and a Reasoning row keeping its expansion after scrolling
+away and back.
+
 ## Verdict
 
-`Ready to commit`. F1 is resolved.
+`Ready to commit`. F1 and F2 are resolved.

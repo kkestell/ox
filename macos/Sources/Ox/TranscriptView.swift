@@ -88,9 +88,12 @@ struct TranscriptView: View {
                     let above = gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)
                     if case .work(let work) = row.kind {
                         WorkView(
-                            work: work, space: above, expanded: expansion(of: row.id), expansion: expansion(of:))
+                            id: row.id, work: work, space: above, expanded: expanded, setExpanded: setExpanded)
                     } else {
-                        RowView(row: row, gap: above, expanded: expansion(of: row.id)).equatable()
+                        RowView(
+                            row: row, gap: above, expanded: expanded.contains(row.id),
+                            setExpanded: { setExpanded(row.id, $0) }
+                        ).equatable()
                     }
                 }
                 ForEach(Array(transcript.queued.enumerated()), id: \.offset) { _, input in
@@ -133,20 +136,15 @@ struct TranscriptView: View {
         }
     }
 
-    // expansion binds a work group's or reasoning row's disclosure to
-    // expanded. Opening one holds the view still, so its content opens below
-    // its header.
-    private func expansion(of id: Int) -> Binding<Bool> {
-        Binding(
-            get: { expanded.contains(id) },
-            set: {
-                if $0 {
-                    expanded.insert(id)
-                    follow.opened()
-                } else {
-                    expanded.remove(id)
-                }
-            })
+    // setExpanded opens or closes a work group or reasoning row. Opening one
+    // holds the view still, so its content opens below its header.
+    private func setExpanded(_ id: Int, _ open: Bool) {
+        if open {
+            expanded.insert(id)
+            follow.opened()
+        } else {
+            expanded.remove(id)
+        }
     }
 }
 
@@ -168,11 +166,14 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
 struct RowView: View, Equatable {
     let row: Row
     let gap: CGFloat
-    // expanded is whether a reasoning row is open. Other rows ignore it.
-    let expanded: Binding<Bool>
+    // expanded is whether a reasoning row is open, and setExpanded opens or
+    // closes it. Other rows ignore both. expanded is a value, so == sees a
+    // toggle and the row re-renders.
+    let expanded: Bool
+    let setExpanded: (Bool) -> Void
 
     nonisolated static func == (a: RowView, b: RowView) -> Bool {
-        a.row == b.row && a.gap == b.gap && a.expanded.wrappedValue == b.expanded.wrappedValue
+        a.row == b.row && a.gap == b.gap && a.expanded == b.expanded
     }
 
     var body: some View {
@@ -200,7 +201,7 @@ struct RowView: View, Equatable {
                 MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):
-            DisclosureGroup(isExpanded: expanded) {
+            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { setExpanded($0) })) {
                 MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
             } label: {
                 Text("Reasoning").foregroundStyle(.secondary)
@@ -220,35 +221,39 @@ struct RowView: View, Equatable {
 // latest item while the turn runs and the final reply once it has ended.
 // Expanded, it shows every item and then the final reply.
 struct WorkView: View {
+    let id: Int
     let work: Work
     let space: CGFloat
-    @Binding var expanded: Bool
-    // expansion binds the disclosure of a row in the group.
-    let expansion: (Int) -> Binding<Bool>
+    // expanded holds the ids of the open work groups and reasoning rows, and
+    // setExpanded opens or closes one.
+    let expanded: Set<Int>
+    let setExpanded: (Int, Bool) -> Void
 
     var body: some View {
+        let open = expanded.contains(id)
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                expanded.toggle()
+                setExpanded(id, !open)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .rotationEffect(.degrees(open ? 90 : 0))
                     title
                 }
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if expanded || !work.final.isEmpty || work.ended == nil {
+            if open || !work.final.isEmpty || work.ended == nil {
                 Divider()
             }
-            if expanded {
+            if open {
                 let rows = work.items + work.final
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                     RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil), expanded: expansion(row.id)
+                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil),
+                        expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
             } else if work.ended == nil {
@@ -257,7 +262,7 @@ struct WorkView: View {
                 ForEach(Array(work.final.enumerated()), id: \.element.id) { i, row in
                     RowView(
                         row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil),
-                        expanded: expansion(row.id)
+                        expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
             }
