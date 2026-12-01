@@ -5,7 +5,7 @@ import Testing
 private func session(_ id: String, parent: String? = nil, pinned: Bool = false, archived: Bool = false) -> Session {
     Session(
         id: id, workspaceID: "w", label: id, directory: "/w", state: .idle, parentID: parent, archived: archived,
-        pinned: pinned)
+        pinned: pinned, harness: "claude")
 }
 
 // ids lays a tree out as "id(children)" strings.

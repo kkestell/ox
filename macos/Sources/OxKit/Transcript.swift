@@ -38,6 +38,12 @@ public struct Row: Sendable, Equatable, Identifiable {
 public struct Transcript: Sendable {
     public private(set) var rows: [Row] = []
     public private(set) var queued: [Input] = []
+    // settings are the session's settings, which oxd sends with the snapshot
+    // and in session/configured.
+    public var settings = Settings()
+    // taken holds the message_id of every prompt applied, which the chat reads
+    // to tell a prompt its snapshot shows from one oxd dropped.
+    public private(set) var taken: Set<String> = []
     // reply holds the open reply's text not yet closed into chunks. While it
     // is set, the last row is its .replyTail.
     private var reply: MarkdownChunker?
@@ -47,6 +53,7 @@ public struct Transcript: Sendable {
     public init() {}
 
     public init(snapshot: Snapshot) {
+        settings = snapshot.settings
         for update in snapshot.history { apply(update) }
         queued = snapshot.queued
     }
@@ -56,6 +63,7 @@ public struct Transcript: Sendable {
         case .prompt(let input):
             closeReply()
             appendInput(input)
+            if let id = input.messageID { taken.insert(id) }
             queued.removeAll { $0.messageID == input.messageID }
         case .promptQueued(let input):
             queued.append(input)

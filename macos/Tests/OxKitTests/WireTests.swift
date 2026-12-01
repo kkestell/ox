@@ -44,6 +44,7 @@ private struct Failure: Error {}
             case ("session/created", .event(.sessionCreated(let session))):
                 #expect(session.id == params["session_id"] as? String)
                 #expect(session.workspaceID == params["workspace_id"] as? String)
+                #expect(session.harness == params["harness"] as? String)
             case ("session/labeled", .event(.sessionLabeled(_, let label))):
                 #expect(label == params["label"] as? String)
             case ("session/pinned", .event(.sessionPinned(_, true))),
@@ -81,6 +82,73 @@ private struct Failure: Error {}
             return
         }
         #expect(transcript.rows.count > 3)
+        #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
+        #expect(transcript.taken == ["MGDmN7ZevAL"])
+    }
+
+    @Test func listingSessionsHaveTheirHarness() throws {
+        guard case .reply(_, .listing(let listing))? = try decode(fixture("list.jsonl")[0], kind: .workspaceList) else {
+            Issue.record("not a listing")
+            return
+        }
+        #expect(listing.sessions.values.allSatisfy { $0.harness == "claude" })
+    }
+
+    @Test func catalogReplyDecodes() throws {
+        guard case .reply(_, .catalog(let catalog))? = try decode(fixture("harness.jsonl")[0], kind: .harnessList) else {
+            Issue.record("not a catalog")
+            return
+        }
+        #expect(catalog.harnesses["claude"]?.models.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+        #expect(catalog.harnesses["claude"]?.models[0].efforts.map(\.id) == ["low", "medium", "high", "xhigh", "max"])
+        #expect(catalog.harnesses["ur"]?.models.count == 3)
+        #expect(catalog.permissionModes == [Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto")])
+    }
+
+    @Test func configuredDecodesToAnEvent() throws {
+        let lines = fixture("configured.jsonl")
+        #expect(lines.count == 2)
+        guard case .event(.sessionConfigured(let id, let settings))? = try decode(lines[1]) else {
+            Issue.record("not a configured event")
+            return
+        }
+        #expect(id == (json(lines[1])["params"] as! [String: Any])["session_id"] as? String)
+        #expect(settings == Settings(model: "claude-sonnet-5-5", effort: "low", permissionMode: "auto"))
+    }
+
+    @Test func requestsEncodeToTheirProtocolLines() throws {
+        func encoded(_ request: Request) -> (method: String, params: [String: String]) {
+            let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+            #expect(object["id"] as? Int == 7)
+            return (object["method"] as! String, object["params"] as! [String: String])
+        }
+        #expect(encoded(.harnessList) == ("harness/list", [:]))
+        let send = encoded(.sessionSend("s", messageID: "m", text: "Hi."))
+        #expect(send.method == "session/send")
+        #expect(send.params == ["session_id": "s", "message_id": "m", "text": "Hi."])
+        #expect(encoded(.sessionConfigure("s", .model("x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
+        #expect(encoded(.sessionConfigure("s", .effort("high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
+        #expect(encoded(.sessionConfigure("s", .permissionMode("auto")))
+            == ("session/configure", ["session_id": "s", "permission_mode": "auto"]))
+        #expect(encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
+    }
+
+    @Test func emptyResultDecodesAsDone() throws {
+        guard case .reply(_, .done)? = try decode(reply(3, [String: Any]()), kind: .done) else {
+            Issue.record("not done")
+            return
+        }
+    }
+
+    @Test func errorsFailEveryKind() throws {
+        for kind in [ReplyKind.done, .harnessList, .workspaceList] {
+            let inbound = try decode(
+                line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "refused"]]), kind: kind)
+            guard case .reply(_, .failure("refused"))? = inbound else {
+                Issue.record("\(kind) decoded as \(String(describing: inbound))")
+                return
+            }
+        }
     }
 
     @Test func replyWithoutRecordedKindIsSkipped() throws {
@@ -99,7 +167,6 @@ private struct Failure: Error {}
     }
 
     @Test func unknownMethodIsSkipped() throws {
-        #expect(try decode(event("session/configured", ["session_id": "s", "model": "m"])) == nil)
         #expect(try decode(event("something/new", [:])) == nil)
     }
 

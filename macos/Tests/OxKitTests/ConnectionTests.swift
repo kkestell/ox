@@ -79,7 +79,10 @@ private func texts(_ values: [Inbound]) -> [String] {
         #expect(getRequest.method == "session/get")
         #expect(getRequest.params["session_id"] as? String == "s")
         reader.peer.write([
-            reply(getRequest.id, ["queued": [], "history": [["type": "prompt", "text": "Hi."]]]),
+            reply(getRequest.id, [
+                "model": "m", "effort": "low", "permission_mode": "manual", "queued": [],
+                "history": [["type": "prompt", "text": "Hi."]],
+            ]),
             reply(listRequest.id, ["workspaces": []]),
             reply(99, ["workspaces": []]),
             update("s", ["type": "parked"]),

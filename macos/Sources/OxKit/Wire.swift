@@ -10,23 +10,39 @@ public struct RequestID: Hashable, Sendable {
 // Request is a request the app sends: each one's reply is decoded by its kind.
 public enum Request: Sendable {
     case workspaceList
+    case harnessList
     case sessionGet(String)
+    case sessionSend(String, messageID: String, text: String)
+    case sessionConfigure(String, SettingsPatch)
+    case sessionInterrupt(String)
 
     var kind: ReplyKind {
         switch self {
         case .workspaceList: .workspaceList
+        case .harnessList: .harnessList
         case .sessionGet: .sessionGet
+        case .sessionSend, .sessionConfigure, .sessionInterrupt: .done
         }
     }
 
     func line(id: RequestID) -> Data {
-        var line: Data
+        let method: String
+        let params: [String: String]
         switch self {
         case .workspaceList:
-            line = try! JSONEncoder().encode(Envelope(id: id.value, method: "workspace/list", params: [String: String]()))
+            (method, params) = ("workspace/list", [:])
+        case .harnessList:
+            (method, params) = ("harness/list", [:])
         case .sessionGet(let sessionID):
-            line = try! JSONEncoder().encode(Envelope(id: id.value, method: "session/get", params: ["session_id": sessionID]))
+            (method, params) = ("session/get", ["session_id": sessionID])
+        case .sessionSend(let sessionID, let messageID, let text):
+            (method, params) = ("session/send", ["session_id": sessionID, "message_id": messageID, "text": text])
+        case .sessionConfigure(let sessionID, let patch):
+            (method, params) = ("session/configure", ["session_id": sessionID, patch.field: patch.value])
+        case .sessionInterrupt(let sessionID):
+            (method, params) = ("session/interrupt", ["session_id": sessionID])
         }
+        var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
         line.append(0x0A)
         return line
     }
@@ -41,13 +57,18 @@ public enum Request: Sendable {
 
 public enum ReplyKind: Sendable {
     case workspaceList
+    case harnessList
     case sessionGet
+    // done is the reply of a request with no result to read.
+    case done
 }
 
 // Reply is a request's result, decoded on the connection's reader thread.
 public enum Reply: Sendable {
     case listing(Listing)
     case transcript(Transcript)
+    case catalog(Catalog)
+    case done
     case failure(String)
 }
 
@@ -64,8 +85,7 @@ public enum Inbound: Sendable {
     case closed(String)
 }
 
-// Event is a workspace and session event, other than session/configured,
-// which the app does not show.
+// Event is a workspace or session event.
 public enum Event: Sendable, Equatable {
     case workspaceCreated(Workspace)
     case workspaceRemoved(String)
@@ -74,6 +94,7 @@ public enum Event: Sendable, Equatable {
     case sessionDestroyed(String)
     case sessionArchived(String, Bool)
     case sessionPinned(String, Bool)
+    case sessionConfigured(String, Settings)
 }
 
 public enum SessionState: String, Sendable, Decodable {
@@ -160,11 +181,13 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let parentID: String?
     public var archived: Bool
     public var pinned: Bool
+    public let harness: String
 
     public init(
         id: String, workspaceID: String, label: String, directory: String, state: SessionState,
-        parentID: String? = nil, archived: Bool = false, pinned: Bool = false
+        parentID: String? = nil, archived: Bool = false, pinned: Bool = false, harness: String
     ) {
+        self.harness = harness
         self.id = id
         self.workspaceID = workspaceID
         self.label = label
@@ -193,14 +216,133 @@ public struct Listing: Sendable, Equatable {
     }
 }
 
+// Settings are the model, effort, and permission mode a session uses. The
+// effort is empty for a model without effort levels.
+public struct Settings: Sendable, Equatable, Decodable {
+    public var model: String
+    public var effort: String
+    public var permissionMode: String
+
+    public init(model: String = "", effort: String = "", permissionMode: String = "") {
+        self.model = model
+        self.effort = effort
+        self.permissionMode = permissionMode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case model, effort
+        case permissionMode = "permission_mode"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decode(String.self, forKey: .model)
+        effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? ""
+        permissionMode = try c.decode(String.self, forKey: .permissionMode)
+    }
+}
+
+// SettingsPatch is the one setting a user changed. session/configure takes
+// only that field, and oxd applies it to the session's current settings.
+public enum SettingsPatch: Sendable, Equatable {
+    case model(String)
+    case effort(String)
+    case permissionMode(String)
+
+    public var field: String {
+        switch self {
+        case .model: "model"
+        case .effort: "effort"
+        case .permissionMode: "permission_mode"
+        }
+    }
+
+    var value: String {
+        switch self {
+        case .model(let v), .effort(let v), .permissionMode(let v): v
+        }
+    }
+
+    // applied is settings with the change laid over them.
+    func applied(to settings: Settings) -> Settings {
+        var settings = settings
+        switch self {
+        case .model(let v): settings.model = v
+        case .effort(let v): settings.effort = v
+        case .permissionMode(let v): settings.permissionMode = v
+        }
+        return settings
+    }
+}
+
+// Option is a choice harness/list offers: an effort level or a permission
+// mode.
+public struct Option: Sendable, Equatable, Decodable, Hashable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct Model: Sendable, Equatable, Decodable, Hashable {
+    public let id: String
+    public let name: String
+    public let efforts: [Option]
+
+    public init(id: String, name: String, efforts: [Option]) {
+        self.id = id
+        self.name = name
+        self.efforts = efforts
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, efforts }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        efforts = try c.decodeIfPresent([Option].self, forKey: .efforts) ?? []
+    }
+}
+
+// Catalog is harness/list's result: each harness's models, and the permission
+// modes every harness takes.
+public struct Catalog: Sendable, Equatable, Decodable {
+    public struct Harness: Sendable, Equatable, Decodable {
+        public let models: [Model]
+    }
+
+    public let harnesses: [String: Harness]
+    public let permissionModes: [Option]
+
+    enum CodingKeys: String, CodingKey {
+        case harnesses
+        case permissionModes = "permission_modes"
+    }
+}
+
 // Snapshot is session/get's result, with what the transcript reads.
 public struct Snapshot: Sendable, Decodable {
+    public let settings: Settings
     public let queued: [Input]
     public let history: [Update]
 
-    public init(queued: [Input], history: [Update]) {
+    public init(settings: Settings = Settings(), queued: [Input], history: [Update]) {
+        self.settings = settings
         self.queued = queued
         self.history = history
+    }
+
+    enum CodingKeys: String, CodingKey { case queued, history }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        settings = try Settings(from: decoder)
+        queued = try c.decode([Input].self, forKey: .queued)
+        history = try c.decode([Update].self, forKey: .history)
     }
 }
 
@@ -246,6 +388,10 @@ private struct Line: Decodable {
             switch kind {
             case .workspaceList:
                 inbound = .reply(id, .listing(try c.decode(ListingResult.self, forKey: .result).listing))
+            case .harnessList:
+                inbound = .reply(id, .catalog(try c.decode(Catalog.self, forKey: .result)))
+            case .done:
+                inbound = .reply(id, .done)
             case .sessionGet:
                 inbound = .reply(id, .transcript(Transcript(snapshot: try c.decode(Snapshot.self, forKey: .result))))
             }
@@ -273,6 +419,9 @@ private struct Line: Decodable {
             return .event(.sessionLabeled(p.sessionID, label: p.label))
         case "session/destroyed":
             return .event(.sessionDestroyed(try params(SessionID.self).sessionID))
+        case "session/configured":
+            let p = try params(ConfiguredParams.self)
+            return .event(.sessionConfigured(p.sessionID, p.settings))
         case "session/archived", "session/unarchived":
             return .event(.sessionArchived(try params(SessionID.self).sessionID, method == "session/archived"))
         case "session/pinned", "session/unpinned":
@@ -286,6 +435,18 @@ private struct Line: Decodable {
 private struct SessionID: Decodable {
     let sessionID: String
     enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
+}
+
+private struct ConfiguredParams: Decodable {
+    let sessionID: String
+    let settings: Settings
+
+    enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
+
+    init(from decoder: Decoder) throws {
+        sessionID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .sessionID)
+        settings = try Settings(from: decoder)
+    }
 }
 
 private struct WorkspaceID: Decodable {
@@ -325,16 +486,17 @@ private struct SessionFields: Decodable {
     let child: Child?
     let archived: Bool?
     let pinned: Bool?
+    let harness: String
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
-        case label, directory, state, child, archived, pinned
+        case label, directory, state, child, archived, pinned, harness
     }
 
     func session(in workspaceID: String) -> Session {
         Session(
             id: sessionID, workspaceID: workspaceID, label: label, directory: directory, state: state,
-            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false
+            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false, harness: harness
         )
     }
 }

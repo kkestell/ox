@@ -22,7 +22,9 @@ public enum TranscriptLoad: Sendable {
 // oxd sent them, on the main actor. A session/get reply includes every update
 // oxd sent before it, so the store drops the selected session's updates while
 // the reply is pending and applies those after it. A workspace/list reply
-// replaces the listing whole.
+// replaces the listing whole, and a harness/list reply the catalog. Each
+// session has one chat holding its unsent text and its one request in flight;
+// the store sends only on the user's say.
 @MainActor
 @Observable
 public final class Store {
@@ -30,10 +32,14 @@ public final class Store {
     public private(set) var listing: Listing?
     public private(set) var selection: String?
     public private(set) var transcript: TranscriptLoad = .none
+    public private(set) var catalog: Catalog?
+    // chats is each session's chat, from the user's first action on it.
+    public private(set) var chats: [String: Chat] = [:]
 
     // listRequest is the pending workspace/list, whose reply replaces the
     // listing.
     @ObservationIgnored private var listRequest: RequestID?
+    @ObservationIgnored private var catalogRequest: RequestID?
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private let dial: @MainActor () throws -> Int32
     @ObservationIgnored private let retryDelay: Duration
@@ -67,6 +73,7 @@ public final class Store {
             }
         }
         listRequest = connection.send(.workspaceList)
+        catalogRequest = connection.send(.harnessList)
         switch transcript {
         case .none:
             break
@@ -90,6 +97,79 @@ public final class Store {
         var request: RequestID?
         if case .up(let connection) = link { request = connection.send(.sessionGet(id)) }
         transcript = .loading(id, request: request, previous: nil)
+    }
+
+    // chat is the session's chat.
+    public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }
+
+    // setDraft changes the session's unsent text.
+    public func setDraft(_ id: String, _ text: String) {
+        chats[id, default: Chat()].draft = text
+    }
+
+    private func session(_ id: String) -> Session? { listing?.sessions[id] }
+
+    // free is whether the link is up, the session's transcript is live, the
+    // session is not archived, and no request of the session's is in flight.
+    private func free(_ id: String) -> Bool {
+        guard case .up = link, case .live(id, _) = transcript, let session = session(id), !session.archived else {
+            return false
+        }
+        return chat(id).request == nil
+    }
+
+    // canSend is whether a prompt can go: nothing is in flight and the harness
+    // has taken every input before it.
+    public func canSend(_ id: String) -> Bool {
+        guard free(id), case .live(_, let live) = transcript else { return false }
+        return live.queued.isEmpty && chat(id).sendable
+    }
+
+    // canStop is whether the session works and nothing is in flight.
+    public func canStop(_ id: String) -> Bool {
+        free(id) && isWorking(id)
+    }
+
+    // isWorking is whether the session runs a turn or waits on an approval.
+    public func isWorking(_ id: String) -> Bool {
+        session(id)?.state == .running || session(id)?.state == .requiresAction
+    }
+
+    // canConfigure is whether a setting can change: oxd refuses one while a
+    // turn runs.
+    public func canConfigure(_ id: String) -> Bool {
+        guard free(id), let state = session(id)?.state else { return false }
+        return state == .idle || state == .background || state == .parked
+    }
+
+    // settings are the settings the session shows: oxd's, with the change in
+    // flight laid over them.
+    public func settings(_ id: String) -> Settings? {
+        guard case .live(id, let live) = transcript else { return nil }
+        return chat(id).pending?.applied(to: live.settings) ?? live.settings
+    }
+
+    // send takes the draft out of the composer and sends it as a prompt.
+    public func send(_ id: String) {
+        guard canSend(id), case .up(let connection) = link else { return }
+        let prompt = chats[id]!.take()
+        let request = connection.send(.sessionSend(id, messageID: prompt.id, text: prompt.text))
+        chats[id]!.request = .send(request)
+        chats[id]!.error = nil
+    }
+
+    // configure changes one setting of the session.
+    public func configure(_ id: String, _ patch: SettingsPatch) {
+        guard canConfigure(id), case .up(let connection) = link else { return }
+        chats[id, default: Chat()].request = .configure(connection.send(.sessionConfigure(id, patch)), patch)
+        chats[id]!.error = nil
+    }
+
+    // interrupt asks the session to stop its turn.
+    public func interrupt(_ id: String) {
+        guard canStop(id), case .up(let connection) = link else { return }
+        chats[id, default: Chat()].request = .interrupt(connection.send(.sessionInterrupt(id)))
+        chats[id]!.error = nil
     }
 
     private func scheduleRetry() {
@@ -116,6 +196,7 @@ public final class Store {
         for inbound in batch {
             if case .update(let id, let update) = inbound {
                 applyToListing(id, update)
+                applyToChat(id, update)
                 guard id == selection else { continue }
                 if held == nil, case .live(let liveID, let live) = transcript {
                     transcript = .none
@@ -131,6 +212,7 @@ public final class Store {
             case .event(let event):
                 applyEvent(event)
             case .closed(let reason):
+                failRequests()
                 link = .down(error: reason)
                 scheduleRetry()
             case .update:
@@ -148,21 +230,81 @@ public final class Store {
         }
     }
 
+    // applyToChat ends or returns the chat's outgoing prompt when oxd says the
+    // harness took it or dropped it.
+    private func applyToChat(_ id: String, _ update: Update) {
+        switch update {
+        case .prompt(let input):
+            if chats[id]?.outgoing?.id == input.messageID { chats[id]!.outgoing = nil }
+        case .promptCancelled(let messageID):
+            if chats[id]?.outgoing?.id == messageID { chats[id]!.restore() }
+        default:
+            break
+        }
+    }
+
+    // failRequests fails every request in flight, as the connection that would
+    // answer them is gone. A send's prompt returns to the draft.
+    private func failRequests() {
+        for (id, chat) in chats where chat.request != nil {
+            if case .send = chat.request { chats[id]!.restore() }
+            chats[id]!.request = nil
+            chats[id]!.error = "lost connection to oxd"
+        }
+    }
+
     private func applyReply(_ id: RequestID, _ reply: Reply) {
+        if id == catalogRequest {
+            catalogRequest = nil
+            switch reply {
+            case .catalog(let new): catalog = new
+            case .failure(let message): FileHandle.standardError.write(Data("ox: harness/list: \(message)\n".utf8))
+            default: break
+            }
+            return
+        }
+        if let session = chats.first(where: { $0.value.request?.id == id })?.key {
+            applyChatReply(session, reply)
+            return
+        }
         if id == listRequest {
             listRequest = nil
             switch reply {
             case .listing(let new): listing = new
             case .failure(let message): FileHandle.standardError.write(Data("ox: workspace/list: \(message)\n".utf8))
-            case .transcript: break
+            default: break
             }
             return
         }
         guard case .loading(let session, id, _) = transcript else { return }
         switch reply {
-        case .transcript(let loaded): transcript = .live(session, loaded)
+        case .transcript(let loaded):
+            transcript = .live(session, loaded)
+            if chats[session]?.request == nil {
+                chats[session]?.reconcile(queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken)
+            }
         case .failure(let message): transcript = .failed(session, message)
-        case .listing: break
+        default: break
+        }
+    }
+
+    // applyChatReply settles the session's request. A refused send returns its
+    // prompt to the draft; an accepted one stays pending until the harness
+    // takes it, and is reconciled now with what the live transcript shows, as
+    // a prompt_cancelled may have come first.
+    private func applyChatReply(_ id: String, _ reply: Reply) {
+        let request = chats[id]!.request
+        chats[id]!.request = nil
+        switch reply {
+        case .failure(let message):
+            chats[id]!.error = message
+            if case .send = request { chats[id]!.restore() }
+        case .done:
+            if case .send = request, case .live(id, let live) = transcript {
+                chats[id]!.reconcile(queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken)
+            }
+        default:
+            break
         }
     }
 
@@ -183,7 +325,14 @@ public final class Store {
             listing!.order[session.workspaceID]!.append(session.id)
         case .sessionLabeled(let id, let label):
             listing!.sessions[id]?.label = label
+        case .sessionConfigured(let id, let settings):
+            if case .live(id, var live) = transcript {
+                transcript = .none
+                live.settings = settings
+                transcript = .live(id, live)
+            }
         case .sessionDestroyed(let id):
+            chats.removeValue(forKey: id)
             if let session = listing!.sessions.removeValue(forKey: id) {
                 listing!.order[session.workspaceID]?.removeAll { $0 == id }
             }

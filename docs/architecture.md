@@ -11,7 +11,7 @@ Ox builds four binaries into `bin/`:
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
 
-On macOS, `make mac` also builds **Ox.app** into `macos/build/`, a read-only
+On macOS, `make mac` also builds **Ox.app** into `macos/build/`, a
 [native client](#macos-app) of `oxd`.
 
 ## Runtime overview
@@ -579,7 +579,8 @@ Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
 Foundation and Synchronization and holds the wire types, the connection, the
 store, the sidebar tree, the transcript, and Markdown chunking. `Ox` is the
 SwiftUI app: its views, flags, and window snapshot. AppKit and ScreenCaptureKit
-appear only in `OxApp.swift` and `Snapshot.swift`.
+appear only in `OxApp.swift`, `Snapshot.swift`, and `ComposerView.swift`, which
+reads an input method's marked text from the editor.
 
 ### One ordered stream
 
@@ -595,20 +596,21 @@ them.
   read into lines and decodes them, replies included, into `Inbound` values, and
   hands the read's values over as one batch. `send` records each request's reply
   kind before writing it, so the reader decodes `workspace/list` into a
-  `Listing` and `session/get` into a `Transcript` off the main thread. The
-  socket has `SO_NOSIGPIPE`; a failed write shuts it down, and the reader then
-  delivers `.closed`.
+  `Listing`, `harness/list` into a `Catalog`, and `session/get` into a
+  `Transcript` off the main thread. The socket has `SO_NOSIGPIPE`; a failed
+  write shuts it down, and the reader then delivers `.closed`.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
-  the link, the listing, the selection, and the transcript load. Each batch
-  reaches `Store.apply` through `DispatchQueue.main`, which is FIFO. A batch
-  from a connection that is no longer the store's is ignored. A `workspace/list`
-  reply replaces the listing. While `session/get` is pending, the selected
-  session's updates are dropped; a reply whose ID is not the pending request is
-  ignored.
+  the link, the listing, the catalog, the selection, the transcript load, and
+  each session's chat. Each batch reaches `Store.apply` through
+  `DispatchQueue.main`, which is FIFO. A batch from a connection that is no
+  longer the store's is ignored. A `workspace/list` reply replaces the listing,
+  and a `harness/list` reply the catalog. While `session/get` is pending, the
+  selected session's updates are dropped; a reply whose ID is not the pending
+  request is ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
-  second. Each new connection reissues `workspace/list` and, with a selection,
-  `session/get`; the previous transcript stays shown until the reply replaces
-  it.
+  second. Each new connection reissues `workspace/list`, `harness/list`, and,
+  with a selection, `session/get`; the previous transcript stays shown until the
+  reply replaces it.
 
 ### Sidebar and transcript
 
@@ -618,3 +620,30 @@ list does, from oxd's order. `Transcript` is built by one reducer from both the
 the unit the view lays out lazily: a prompt or reply is one row per Markdown
 chunk, split where a chunk parses on its own as it does within the whole text.
 Closed chunks are parsed once; the open reply's tail is parsed as it renders.
+
+### Chat
+
+`Store.chats` holds one `Chat` per session the user has acted on: its draft, its
+outgoing prompt, its one request in flight, and that request's error. It lasts
+for the app's life and ends with `session/destroyed`. The store sends only on
+the user's Send, Return, Stop, or settings change.
+
+- **One request per session.** `ChatRequest` is a send, a configuration, or a
+  Stop, so the three exclude one another and oxd takes them in the order the
+  user made them. A configuration's patch lives in its request, and the shown
+  settings are the transcript's, from `session/get` and `session/configured`,
+  with that patch laid over them. A reply settles the request whose ID it
+  carries; `.closed` fails every request in flight with `lost connection to
+  oxd`.
+- **Outgoing prompt.** Send moves the draft into `outgoing` under a message ID
+  the app chooses, and the transcript shows it as pending. A `prompt` update
+  with that ID ends it, and a `prompt_cancelled` update, a refusal, or a lost
+  connection returns its text ahead of the draft. The store applies these
+  updates to the chat of every session, selected or not. A send's success reply,
+  and a `session/get` reply while no request is in flight, reconcile the
+  outgoing prompt with the transcript: queued keeps it, taken ends it, and
+  absent returns it.
+- **Availability.** Send, Stop, and settings need the link up, the session's
+  transcript live, the session unarchived, and no request in flight. Send also
+  needs an empty queue, Stop a running or waiting session, and settings an idle,
+  background, or parked one.

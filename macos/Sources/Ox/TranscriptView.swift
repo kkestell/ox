@@ -8,6 +8,11 @@ struct DetailView: View {
 
     var body: some View {
         content
+            .safeAreaInset(edge: .bottom) {
+                if let session, !session.archived, composing {
+                    ComposerView(store: store, session: session)
+                }
+            }
             .navigationTitle(session?.label ?? "Ox")
             .navigationSubtitle(session?.directory ?? "")
     }
@@ -15,6 +20,16 @@ struct DetailView: View {
     private var session: Session? {
         store.selection.flatMap { store.listing?.sessions[$0] }
     }
+
+    // composing is whether a transcript shows, which the composer sits under.
+    private var composing: Bool {
+        switch store.transcript {
+        case .live, .loading(_, _, _?): true
+        default: false
+        }
+    }
+
+    private var pending: Outgoing? { session.flatMap { store.chat($0.id).outgoing } }
 
     @ViewBuilder private var content: some View {
         if store.listing == nil {
@@ -29,14 +44,14 @@ struct DetailView: View {
             case .none:
                 ContentUnavailableView("No Session Selected", systemImage: "bubble.left.and.bubble.right")
             case .loading(_, _, let previous?):
-                TranscriptView(transcript: previous, state: session?.state)
+                TranscriptView(transcript: previous, state: session?.state, pending: pending)
             case .loading:
                 ProgressView()
             case .failed(_, let message):
                 ContentUnavailableView(
                     "Can’t Load Session", systemImage: "exclamationmark.triangle", description: Text(message))
             case .live(let id, let transcript):
-                TranscriptView(transcript: transcript, state: session?.state)
+                TranscriptView(transcript: transcript, state: session?.state, pending: pending)
                     .id(id)
             }
         }
@@ -49,6 +64,9 @@ struct DetailView: View {
 struct TranscriptView: View {
     let transcript: Transcript
     let state: SessionState?
+    // pending is the prompt sent and not yet taken, unless the transcript's
+    // queue already shows it.
+    let pending: Outgoing?
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var atBottom = true
 
@@ -60,6 +78,9 @@ struct TranscriptView: View {
                 }
                 ForEach(Array(transcript.queued.enumerated()), id: \.offset) { _, input in
                     QueuedView(input: input)
+                }
+                if let pending, !transcript.queued.contains(where: { $0.messageID == pending.id }) {
+                    QueuedView(input: Input(messageID: pending.id, text: pending.text))
                 }
                 if working {
                     ProgressView().controlSize(.small).padding(.vertical, 8)

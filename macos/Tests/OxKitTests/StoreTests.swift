@@ -28,7 +28,10 @@ private final class Harness {
         let request = peer.request()
         #expect(request.method == "workspace/list")
         peer.write(reply(request.id, listing))
-        await waitUntil { self.store.listing != nil }
+        let catalog = peer.request()
+        #expect(catalog.method == "harness/list")
+        peer.write(reply(catalog.id, catalogFixture))
+        await waitUntil { self.store.listing != nil && self.store.catalog != nil }
     }
 
     // open selects a session and answers its session/get with history.
@@ -37,8 +40,15 @@ private final class Harness {
         let request = peer.request()
         #expect(request.method == "session/get")
         #expect(request.params["session_id"] as? String == session)
-        peer.write(reply(request.id, ["queued": [], "history": history]))
+        peer.write(reply(request.id, snapshot(history)))
         await waitUntil { self.live != nil }
+    }
+
+    // reconnect closes oxd's end and waits for the store's next connection.
+    func reconnect() async {
+        guard case .up(let first) = store.link else { return }
+        peer.shut()
+        await waitUntil { if case .up(let c) = self.store.link { c !== first } else { false } }
     }
 
     var live: Transcript? {
@@ -50,6 +60,16 @@ private final class Harness {
 
 // listingFixture is list.jsonl's workspace/list result.
 private var listingFixture: [String: Any] { json(fixture("list.jsonl")[0])["result"] as! [String: Any] }
+
+// catalogFixture is harness.jsonl's harness/list result.
+private var catalogFixture: [String: Any] { json(fixture("harness.jsonl")[0])["result"] as! [String: Any] }
+
+// snapshot is a session/get result with the session's settings.
+private func snapshot(
+    _ history: [[String: Any]] = [], queued: [[String: Any]] = [], model: String = "claude-haiku-5-5"
+) -> [String: Any] {
+    ["model": model, "effort": "low", "permission_mode": "manual", "state": "idle", "queued": queued, "history": history]
+}
 
 private let workspace = "8hshwfpcuC3"
 private let pinned = "C4wYpLfLEVk"
@@ -67,7 +87,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let request = h.peer.request()
         h.peer.write([
             update(pinned, delta("A")),
-            reply(request.id, ["queued": [], "history": [prompt("Go."), delta("A")]]),
+            reply(request.id, snapshot([prompt("Go."), delta("A")])),
             update(pinned, delta("B")),
         ])
         await waitUntil { h.live != nil }
@@ -103,7 +123,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.select(pinned)
         let second = h.peer.request()
         h.peer.write([
-            reply(first.id, ["queued": [], "history": [prompt("First.")]]),
+            reply(first.id, snapshot([prompt("First.")])),
             event("session/labeled", ["session_id": pinned, "label": "Marked"]),
         ])
         await waitUntil { h.session[pinned]?.label == "Marked" }
@@ -111,7 +131,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             Issue.record("transcript is \(h.store.transcript)")
             return
         }
-        h.peer.write(reply(second.id, ["queued": [], "history": [prompt("Second.")]]))
+        h.peer.write(reply(second.id, snapshot([prompt("Second.")])))
         await waitUntil { h.live != nil }
         #expect(h.live?.rows.map(\.kind) == [
             .input(header: nil, chunk: [.paragraph(AttributedString("Second."))], first: true)
@@ -140,8 +160,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await waitUntil { if case .up(let c) = h.store.link { c !== first } else { false } }
         #expect(h.errorAtDial == [nil, "oxd closed the connection"])
         let list = h.peer.request()
+        let catalog = h.peer.request()
         let get = h.peer.request()
         #expect(list.method == "workspace/list")
+        #expect(catalog.method == "harness/list")
         #expect(get.method == "session/get")
         #expect(get.params["session_id"] as? String == pinned)
         guard case .loading(pinned, _, let previous?) = h.store.transcript else {
@@ -151,7 +173,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(previous.rows == before)
         h.peer.write([
             reply(list.id, listingFixture),
-            reply(get.id, ["queued": [], "history": [prompt("Before."), delta("After.")]]),
+            reply(catalog.id, catalogFixture),
+            reply(get.id, snapshot([prompt("Before."), delta("After.")])),
         ])
         await waitUntil { h.live?.rows.count == 2 }
     }
@@ -203,5 +226,249 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ])
         await waitUntil { h.session["Tg1qhqfJq47"]?.archived == false }
         #expect(h.session[pinned]?.state == .parked)
+    }
+
+    // MARK: Chat
+
+    private func sentPrompt(_ h: Harness, _ text: String = "Go.") async -> (id: String, request: Int) {
+        h.store.setDraft(pinned, text)
+        h.store.send(pinned)
+        let request = h.peer.request()
+        #expect(request.method == "session/send")
+        #expect(request.params["session_id"] as? String == pinned)
+        #expect(request.params["text"] as? String == text)
+        let id = request.params["message_id"] as! String
+        #expect(id == h.store.chat(pinned).outgoing?.id)
+        return (id, request.id)
+    }
+
+    @Test func sendClearsTheDraftAndTheUpdateSettlesIt() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        #expect(h.store.canSend(pinned) == false)
+        h.store.setDraft(pinned, "Go.")
+        #expect(h.store.canSend(pinned))
+        let (id, request) = await sentPrompt(h)
+        #expect(h.store.chat(pinned).draft == "")
+        #expect(h.store.chat(pinned).outgoing?.text == "Go.")
+        #expect(!h.store.canSend(pinned))
+        h.store.setDraft(pinned, "More.")
+        #expect(!h.store.canSend(pinned), "one request at a time")
+        h.peer.write([
+            update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]),
+            reply(request, [String: Any]()),
+        ])
+        await waitUntil { h.store.chat(pinned).request == nil }
+        #expect(h.store.chat(pinned).outgoing?.id == id, "pending until the harness takes it")
+        #expect(h.live?.queued.map(\.messageID) == [id])
+        h.peer.write([
+            update(pinned, ["type": "prompt", "message_id": id, "text": "Go."]),
+            event("session/labeled", ["session_id": pinned, "label": "Marked"]),
+        ])
+        await waitUntil { h.session[pinned]?.label == "Marked" }
+        #expect(h.store.chat(pinned).outgoing == nil)
+        #expect(h.store.chat(pinned).draft == "More.")
+    }
+
+    @Test func refusedSendReturnsTheTextWithTheError() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        let (_, request) = await sentPrompt(h, "/model x")
+        h.store.setDraft(pinned, "Typed since.")
+        h.peer.write(line(["jsonrpc": "2.0", "id": request, "error": ["code": -32602, "message": "use configure"]]))
+        await waitUntil { h.store.chat(pinned).request == nil }
+        #expect(h.store.chat(pinned).draft == "/model x\nTyped since.")
+        #expect(h.store.chat(pinned).error == "use configure")
+        #expect(h.store.chat(pinned).outgoing == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func cancelledPromptReturnsOnceWhicheverComesFirst(updateFirst: Bool) async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        let (id, request) = await sentPrompt(h)
+        let cancelled = update(pinned, ["type": "prompt_cancelled", "message_id": id])
+        h.peer.write(updateFirst ? [cancelled, reply(request, [String: Any]())] : [reply(request, [String: Any]()), cancelled])
+        await waitUntil { h.store.chat(pinned).request == nil && h.store.chat(pinned).outgoing == nil }
+        #expect(h.store.chat(pinned).draft == "Go.")
+        #expect(h.store.chat(pinned).error == nil)
+    }
+
+    @Test func draftSurvivesSwitchingAndReconnecting() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        h.store.setDraft(pinned, "Unsent.")
+        h.store.select(top)
+        let get = h.peer.request()
+        h.peer.write(reply(get.id, snapshot()))
+        await waitUntil { if case .live(top, _) = h.store.transcript { true } else { false } }
+        #expect(h.store.chat(top).draft == "")
+        h.store.select(pinned)
+        #expect(h.store.chat(pinned).draft == "Unsent.")
+        let again = h.peer.request()
+        h.peer.write(reply(again.id, snapshot()))
+        await waitUntil { if case .live(pinned, _) = h.store.transcript { true } else { false } }
+        await h.reconnect()
+        #expect(h.store.chat(pinned).draft == "Unsent.")
+    }
+
+    @Test func configureShowsTheRequestedValueUntilOxdSaysSo() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        #expect(h.store.settings(pinned)?.model == "claude-haiku-5-5")
+        #expect(h.store.canConfigure(pinned))
+        h.store.configure(pinned, .model("claude-opus-5-5"))
+        let request = h.peer.request()
+        #expect(request.method == "session/configure")
+        #expect(request.params as? [String: String] == ["session_id": pinned, "model": "claude-opus-5-5"])
+        #expect(h.store.settings(pinned)?.model == "claude-opus-5-5")
+        #expect(h.live?.settings.model == "claude-haiku-5-5")
+        #expect(!h.store.canConfigure(pinned))
+        h.peer.write([
+            event("session/configured", [
+                "session_id": pinned, "model": "claude-opus-5-5", "effort": "medium", "permission_mode": "manual",
+            ]),
+            reply(request.id, [String: Any]()),
+        ])
+        await waitUntil { h.store.chat(pinned).request == nil }
+        #expect(h.store.settings(pinned) == Settings(model: "claude-opus-5-5", effort: "medium", permissionMode: "manual"))
+        h.store.configure(pinned, .effort("high"))
+        let effort = h.peer.request()
+        #expect(effort.params as? [String: String] == ["session_id": pinned, "effort": "high"])
+        h.peer.write(line(["jsonrpc": "2.0", "id": effort.id, "error": ["code": -32000, "message": "not accepted"]]))
+        await waitUntil { h.store.chat(pinned).request == nil }
+        #expect(h.store.settings(pinned)?.effort == "medium")
+        #expect(h.store.chat(pinned).error == "not accepted")
+    }
+
+    @Test func configuredByAnotherClientChangesTheShownSettings() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        h.peer.write(event("session/configured", [
+            "session_id": pinned, "model": "claude-sonnet-5-5", "effort": "low", "permission_mode": "auto",
+        ]))
+        h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
+        await waitUntil { h.session[pinned]?.label == "Marked" }
+        #expect(h.store.settings(pinned) == Settings(model: "claude-sonnet-5-5", effort: "low", permissionMode: "auto"))
+    }
+
+    @Test func lostConnectionFailsASendAndReturnsItsText() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        _ = await sentPrompt(h)
+        await h.reconnect()
+        #expect(h.store.chat(pinned).draft == "Go.")
+        #expect(h.store.chat(pinned).error == "lost connection to oxd")
+        #expect(h.store.chat(pinned).request == nil)
+        #expect(!h.store.canSend(pinned), "the transcript is loading")
+    }
+
+    @Test(arguments: ["queued", "taken", "dropped"])
+    func acceptedPromptReconcilesAtTheNextSnapshot(outcome: String) async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        let (id, request) = await sentPrompt(h)
+        h.peer.write([
+            update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]),
+            reply(request, [String: Any]()),
+        ])
+        await waitUntil { h.store.chat(pinned).request == nil }
+        #expect(h.store.chat(pinned).outgoing?.id == id)
+        // oxd accepted the prompt and the harness has not taken it; a reconnect
+        // asks again.
+        await h.reconnect()
+        _ = h.peer.request()
+        _ = h.peer.request()
+        let get = h.peer.request()
+        let input: [String: Any] = ["message_id": id, "text": "Go."]
+        switch outcome {
+        case "queued": h.peer.write(reply(get.id, snapshot(queued: [input])))
+        case "taken": h.peer.write(reply(get.id, snapshot([["type": "prompt"].merging(input) { a, _ in a }])))
+        default: h.peer.write(reply(get.id, snapshot()))
+        }
+        await waitUntil { h.live != nil }
+        switch outcome {
+        case "queued": #expect(h.store.chat(pinned).outgoing?.id == id)
+        case "taken": #expect(h.store.chat(pinned).outgoing == nil && h.store.chat(pinned).draft == "")
+        default: #expect(h.store.chat(pinned).outgoing == nil && h.store.chat(pinned).draft == "Go.")
+        }
+    }
+
+    @Test func stopIsOfferedWhileWorkingAndHoldsEverythingElse() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        #expect(!h.store.canStop(pinned))
+        h.peer.write(update(pinned, ["type": "state", "state": "running"]))
+        await waitUntil { h.session[pinned]?.state == .running }
+        #expect(h.store.canStop(pinned))
+        #expect(!h.store.canConfigure(pinned))
+        h.store.setDraft(pinned, "Queued.")
+        let (id, send) = await sentPrompt(h, "Queued.")
+        h.peer.write([
+            update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Queued."]),
+            reply(send, [String: Any]()),
+        ])
+        await waitUntil { h.store.chat(pinned).request == nil }
+        h.store.interrupt(pinned)
+        let stop = h.peer.request()
+        #expect(stop.method == "session/interrupt")
+        #expect(!h.store.canStop(pinned) && !h.store.canSend(pinned) && !h.store.canConfigure(pinned))
+        h.peer.write([
+            update(pinned, ["type": "prompt_cancelled", "message_id": id]),
+            update(pinned, ["type": "state", "state": "idle"]),
+            reply(stop.id, [String: Any]()),
+        ])
+        await waitUntil { h.store.chat(pinned).request == nil && h.session[pinned]?.state == .idle }
+        #expect(h.store.chat(pinned).draft == "Queued.")
+        #expect(h.store.canConfigure(pinned))
+    }
+
+    @Test func nothingSendsWhileTheQueueHoldsInputOrTheSessionIsArchived() async {
+        let h = Harness()
+        await h.connect()
+        h.store.select(pinned)
+        let get = h.peer.request()
+        h.store.setDraft(pinned, "Go.")
+        #expect(!h.store.canSend(pinned), "loading")
+        h.peer.write(reply(get.id, snapshot(queued: [["message_id": "q", "text": "Held."]])))
+        await waitUntil { h.live != nil }
+        #expect(!h.store.canSend(pinned), "inputs wait to be taken")
+        h.store.send(pinned)
+        h.peer.write(update(pinned, ["type": "prompt", "message_id": "q", "text": "Held."]))
+        await waitUntil { h.live?.queued.isEmpty == true }
+        #expect(h.store.canSend(pinned))
+        h.peer.write(event("session/archived", ["session_id": pinned]))
+        await waitUntil { h.session[pinned]?.archived == true }
+        #expect(!h.store.canSend(pinned) && !h.store.canConfigure(pinned))
+    }
+
+    @Test func destroyingASessionRemovesItsChat() async {
+        let h = Harness()
+        await h.connect()
+        h.store.setDraft(pinned, "Unsent.")
+        #expect(h.store.chats[pinned] != nil)
+        h.peer.write(event("session/destroyed", ["session_id": pinned]))
+        await waitUntil { h.session[pinned] == nil }
+        #expect(h.store.chats[pinned] == nil)
+    }
+
+    @Test func connectionsAskOnlyForTheListsAndTheSelectedSession() async throws {
+        let h = Harness()
+        h.store.start()
+        h.store.select(pinned)
+        try #require([h.peer.request().method, h.peer.request().method] == ["workspace/list", "harness/list"])
+        #expect(h.peer.request().method == "session/get")
+        await h.reconnect()
+        #expect([h.peer.request().method, h.peer.request().method, h.peer.request().method]
+            == ["workspace/list", "harness/list", "session/get"])
     }
 }
