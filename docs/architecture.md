@@ -578,11 +578,11 @@ The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
 Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
 Foundation, Observation, and Synchronization and holds the wire types, the
 connection, the store, the sidebar tree, the new-session form, the transcript,
-the approval drafts, and Markdown chunking. `Ox` is the SwiftUI app: its views,
-flags, window snapshot, and notifications. AppKit, ScreenCaptureKit, and
-UserNotifications appear only in `OxApp.swift`, `Snapshot.swift`,
-`Notifier.swift`, and `ComposerView.swift`, which reads an input method's marked
-text from the editor.
+the approval drafts, Markdown chunking, and the rule for when the transcript
+keeps to its bottom. `Ox` is the SwiftUI app: its views, flags, window snapshot,
+and notifications. AppKit, ScreenCaptureKit, and UserNotifications appear only
+in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, and `ComposerView.swift`,
+which reads an input method's marked text from the editor.
 
 ### One ordered stream
 
