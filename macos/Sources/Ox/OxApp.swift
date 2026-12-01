@@ -2,12 +2,30 @@ import AppKit
 import OxKit
 import SwiftUI
 
+// launcher starts the oxd bundled beside Ox.app's executable, and every dial
+// goes through it, so a start that fails shows why.
+@MainActor private let launcher = DaemonLauncher()
+
 @main
 struct OxApp: App {
     @State private var store = Store(
-        dial: { try dial(path: Options.socket) }, retryDelay: .seconds(1), notifier: AppNotifier.shared)
+        dial: { try launcher.dial(path: Options.socketPath) }, retryDelay: .seconds(1),
+        notifier: AppNotifier.shared)
     // addingWorkspace is whether the folder panel for Add Workspace is open.
     @State private var addingWorkspace = false
+
+    // Without --socket, Ox.app owns the default socket: at launch, when
+    // nothing answers there, it starts its own oxd.
+    init() {
+        guard Options.socket == nil else { return }
+        if let fd = try? dial(path: Options.socketPath) {
+            close(fd)
+            return
+        }
+        launcher.start(
+            oxd: Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "oxd").path,
+            socket: Options.socketPath, log: defaultLogPath(environment: ProcessInfo.processInfo.environment))
+    }
 
     var body: some Scene {
         Window("Ox", id: "main") {
@@ -26,11 +44,15 @@ struct OxApp: App {
     }
 }
 
-// Options are the command-line flags: --socket chooses oxd's socket, --select
-// selects a session, and --snapshot writes the window to a PNG and quits.
+// Options are the command-line flags: --socket dials oxd at that socket and
+// never starts one, --select selects a session, and --snapshot writes the
+// window to a PNG and quits.
 enum Options {
-    static var socket: String {
-        value(of: "--socket") ?? defaultSocketPath(environment: ProcessInfo.processInfo.environment)
+    static var socket: String? { value(of: "--socket") }
+
+    // socketPath is the socket Ox.app dials: --socket's, or the default.
+    static var socketPath: String {
+        socket ?? defaultSocketPath(environment: ProcessInfo.processInfo.environment)
     }
 
     static var select: String? { value(of: "--select") }

@@ -184,6 +184,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(message == "unknown session")
     }
 
+    @Test func aStartingOxdShowsNoErrorUntilADialFails() {
+        var errors: [any Error] = [LaunchError.starting, DialError.failed("/s", "No such file or directory")]
+        let store = Store(dial: { throw errors.removeFirst() }, retryDelay: .seconds(3600))
+        store.start()
+        guard case .down(error: nil) = store.link else {
+            Issue.record("link is \(store.link)")
+            return
+        }
+        store.start()
+        guard case .down(error: "could not connect to /s: No such file or directory"?) = store.link else {
+            Issue.record("link is \(store.link)")
+            return
+        }
+    }
+
     @Test func reconnectsAndReloads() async {
         let h = Harness()
         await h.connect()

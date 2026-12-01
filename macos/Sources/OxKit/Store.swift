@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 // Link is the store's connection to oxd: down with the last dial's error, or
-// up.
+// with none before the first dial and while the oxd Ox.app started has not
+// answered, or up.
 public enum Link {
     case down(error: String?)
     case up(Connection)
@@ -172,6 +173,12 @@ public final class Store {
         let fd: Int32
         do {
             fd = try dial()
+        } catch LaunchError.starting {
+            // The oxd the app started has not answered yet, which is no
+            // failure, so the link stays down without an error.
+            link = .down(error: nil)
+            scheduleRetry()
+            return
         } catch {
             link = .down(error: "\(error)")
             scheduleRetry()

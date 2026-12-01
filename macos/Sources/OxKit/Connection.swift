@@ -147,7 +147,18 @@ public func defaultSocketPath(environment: [String: String]) -> String {
     if let runtime = environment["XDG_RUNTIME_DIR"], !runtime.isEmpty {
         return runtime + "/ox/oxd.sock"
     }
+    return stateDirectory(environment: environment) + "/oxd.sock"
+}
+
+// defaultLogPath is the log of an oxd that Ox.app starts, beneath
+// $XDG_STATE_HOME or ~/.local/state.
+public func defaultLogPath(environment: [String: String]) -> String {
+    stateDirectory(environment: environment) + "/oxd.log"
+}
+
+// stateDirectory is Ox's directory beneath $XDG_STATE_HOME or ~/.local/state.
+private func stateDirectory(environment: [String: String]) -> String {
     let state = environment["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : $0 }
         ?? NSHomeDirectory() + "/.local/state"
-    return state + "/ox/oxd.sock"
+    return state + "/ox"
 }
