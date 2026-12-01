@@ -55,6 +55,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listWorkspaces(reply, id)
 	case "workspace/remove":
 		s.removeWorkspace(reply, id, params)
+	case "workspace/get":
+		s.getWorkspace(reply, id, params)
 	case "workspace/list_folder":
 		s.listFolder(reply, id, params)
 	case "workspace/read_file":
@@ -306,6 +308,31 @@ func (s *Server) removeWorkspace(reply replyFunc, id, params json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	replyEmpty(reply, id)(s.removeWorkspaceLocked(input.WorkspaceID))
+}
+
+// getWorkspace reports whether a workspace's directory is in a Git
+// repository, the first check a worktree's creation makes. Git runs outside
+// s.mu, so a slow git holds up no other request. Any git failure is false.
+func (s *Server) getWorkspace(reply replyFunc, id, params json.RawMessage) {
+	var input struct {
+		WorkspaceID string `json:"workspace_id"`
+	}
+	if err := json.Unmarshal(params, &input); err != nil || input.WorkspaceID == "" {
+		reply(invalidParams(id, "workspace_id is required"))
+		return
+	}
+	s.mu.Lock()
+	w := s.workspace(input.WorkspaceID)
+	s.mu.Unlock()
+	if w == nil {
+		reply(failure(id, errWorkspaceNotFound))
+		return
+	}
+	// A workspace's path never changes.
+	_, err := git("check repository", "-C", w.path, "rev-parse", "--show-toplevel")
+	reply(jsonrpc.Success(id, struct {
+		Repository bool `json:"repository"`
+	}{err == nil}))
 }
 
 // removeWorkspaceLocked removes a workspace that has no sessions and tells

@@ -174,6 +174,19 @@ func addWorkspace(t *testing.T, c *client, path string) string {
 	return workspace.WorkspaceID
 }
 
+// repository is workspace/get's report of whether the workspace is in a Git
+// repository.
+func repository(t *testing.T, c *client, workspaceID string) bool {
+	t.Helper()
+	var result struct {
+		Repository *bool `json:"repository"`
+	}
+	if err := json.Unmarshal(c.call("workspace/get", map[string]string{"workspace_id": workspaceID}), &result); err != nil || result.Repository == nil {
+		t.Fatalf("workspace/get returned no repository: %v", err)
+	}
+	return *result.Repository
+}
+
 // createParams are session/create's params for the fake harness in a
 // worktree.
 func createParams(workspaceID, sessionID string) map[string]any {
@@ -261,7 +274,11 @@ func TestWorktreeSession(t *testing.T) {
 	worktrees := t.TempDir()
 	s := worktreeServer(t, openStore(t), worktrees)
 	c := connect(t, s)
-	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	subWorkspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
+	if !repository(t, c, subWorkspace) {
+		t.Fatal("workspace/get reported a repository's subfolder outside a repository")
+	}
+	sess := worktreeSession(t, c, subWorkspace)
 
 	physical, err := filepath.EvalSymlinks(worktrees)
 	if err != nil {
@@ -381,6 +398,16 @@ func TestWorktreeCreationFails(t *testing.T) {
 		{"unreadable listed file", unreadable, t.TempDir(), "copy .env", unreadable},
 		{"copy through a symlink", linked, t.TempDir(), "outside the worktree", linked},
 	}
+	t.Run("workspace/get", func(t *testing.T) {
+		c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+		if repository(t, c, addWorkspace(t, c, plain)) {
+			t.Fatal("workspace/get reported a directory outside any repository as in one")
+		}
+		if response := c.request("workspace/get", map[string]string{"workspace_id": "1AfUXwLfh7d"}); response.Error == nil ||
+			response.Error.Message != "workspace not found" {
+			t.Fatalf("workspace/get for an unknown workspace returned %+v", response)
+		}
+	})
 	for _, failure := range failures {
 		t.Run(failure.name, func(t *testing.T) {
 			if failure.name == "unreadable listed file" && os.Geteuid() == 0 {

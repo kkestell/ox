@@ -65,18 +65,12 @@ struct ComposerView: View {
                     .scrollContentBackground(.hidden)
                     .focused($focused)
                     .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isEmpty, !composing else { return .ignored }
+                        guard press.modifiers.isEmpty, !inputMethodComposing() else { return .ignored }
                         store.send(session.id)
                         return .handled
                     }
             }
             .onAppear { focused = true }
-    }
-
-    // composing is whether an input method holds marked text in the focused
-    // editor, which SwiftUI does not expose.
-    private var composing: Bool {
-        (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
     }
 
     // actionButton is Stop while the session works and the draft is blank, and
@@ -92,6 +86,14 @@ struct ComposerView: View {
         .buttonStyle(.plain)
         .disabled(stopping ? !store.canStop(session.id) : !store.canSend(session.id))
     }
+}
+
+// inputMethodComposing is whether an input method holds marked text in the
+// focused editor, which SwiftUI does not expose. A Return that ends a
+// composition belongs to the input method.
+@MainActor
+func inputMethodComposing() -> Bool {
+    (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
 }
 
 // SettingsMenus are the model, effort, and permission mode menus. A change in

@@ -51,6 +51,42 @@ public struct Notice: Sendable, Equatable {
     public let body: String
 }
 
+// ListAction is a sidebar request in flight, by its target.
+public enum ListAction: Sendable, Equatable {
+    case archive(String)
+    case unarchive(String)
+    case pin(String)
+    case unpin(String)
+    case destroy(String)
+    case addWorkspace
+    case removeWorkspace(String)
+
+    var target: String? {
+        switch self {
+        case .archive(let id), .unarchive(let id), .pin(let id), .unpin(let id), .destroy(let id),
+            .removeWorkspace(let id):
+            id
+        case .addWorkspace: nil
+        }
+    }
+
+    // hides is whether the target leaves the sidebar while the request is in
+    // flight.
+    var hides: Bool {
+        switch self {
+        case .destroy, .removeWorkspace: true
+        default: false
+        }
+    }
+}
+
+// Confirmation is the question waiting on the user before a destructive
+// action.
+public enum Confirmation: Sendable, Equatable {
+    case destroy(String)
+    case removeWorkspace(String)
+}
+
 // Notifier shows a Notice outside the app, and takes it back.
 @MainActor
 public protocol Notifier {
@@ -64,7 +100,9 @@ public protocol Notifier {
 // the reply is pending and applies those after it. A workspace/list reply
 // replaces the listing whole, and a harness/list reply the catalog. Each
 // session has one chat holding its unsent text and its one request in flight;
-// the store sends only on the user's say.
+// the store sends only on the user's say. The new-session sheet and each
+// sidebar action in flight live here too, and every request ends by its reply
+// or by the lost connection.
 @MainActor
 @Observable
 public final class Store {
@@ -81,6 +119,17 @@ public final class Store {
     // reports. An approval for the session the user is looking at in the
     // frontmost app posts no notice.
     public var frontmost = false
+    // newSession is the new-session sheet, while it is open.
+    public private(set) var newSession: NewSession?
+    // actions are the sidebar requests in flight.
+    public private(set) var actions: [RequestID: ListAction] = [:]
+    // showArchived are the workspaces whose archived sessions the sidebar
+    // shows.
+    public private(set) var showArchived: Set<String> = []
+    // failure is the alert's message: why oxd refused an action.
+    public private(set) var failure: String?
+    // confirmation is the question waiting on the user.
+    public private(set) var confirmation: Confirmation?
 
     // listRequest is the pending workspace/list, whose reply replaces the
     // listing.
@@ -125,6 +174,9 @@ public final class Store {
         }
         listRequest = connection.send(.workspaceList)
         catalogRequest = connection.send(.harnessList)
+        if let creation = newSession, case .unknown = creation.repository {
+            newSession!.repository = .unknown(connection.send(.workspaceGet(creation.form.workspaceID)))
+        }
         switch transcript {
         case .none:
             break
@@ -154,11 +206,33 @@ public final class Store {
         if collapsed.remove(id) == nil { collapsed.insert(id) }
     }
 
+    public func toggleShowArchived(_ workspace: String) {
+        if showArchived.remove(workspace) == nil { showArchived.insert(workspace) }
+    }
+
+    // hidden are the workspaces and sessions the sidebar leaves out while
+    // their removal is in flight.
+    public var hidden: Set<String> {
+        Set(actions.values.filter(\.hides).compactMap(\.target))
+    }
+
+    // shownWorkspaces are the workspaces the sidebar shows.
+    public var shownWorkspaces: [Workspace] {
+        let hidden = hidden
+        return listing?.workspaces.filter { !hidden.contains($0.id) } ?? []
+    }
+
+    // tree is the sessions the sidebar shows in a workspace.
+    public func tree(_ workspace: String) -> [SessionNode] {
+        guard let listing else { return [] }
+        return sidebarTree(listing, workspace: workspace, showArchived: showArchived.contains(workspace), hidden: hidden)
+    }
+
     // sidebarNeighbor is the shown session beside the selection, or the first
     // or last shown one when the selection is not shown.
     private func sidebarNeighbor(forward: Bool) -> String? {
         guard let listing else { return nil }
-        let order = sidebarOrder(listing, collapsed: collapsed)
+        let order = sidebarOrder(listing, collapsed: collapsed, showArchived: showArchived, hidden: hidden)
         guard let at = selection.flatMap({ order.firstIndex(of: $0) }) else {
             return forward ? order.first : order.last
         }
@@ -335,6 +409,228 @@ public final class Store {
         if case .card(let card) = draft(id, approval) { card } else { CardDraft() }
     }
 
+    // MARK: New session
+
+    private var connection: Connection? {
+        if case .up(let connection) = link { connection } else { nil }
+    }
+
+    private var up: Bool { connection != nil }
+
+    // canNewSession is whether the sheet can open: the catalog is loaded, a
+    // workspace is shown, and the sheet is not already open.
+    public var canNewSession: Bool {
+        newSession == nil && catalog != nil && !shownWorkspaces.isEmpty
+    }
+
+    // openNewSession opens the sheet in workspace, or else in the selected
+    // session's, or else the first, and asks oxd whether it is in a
+    // repository.
+    public func openNewSession(workspace: String? = nil) {
+        guard canNewSession, let catalog else { return }
+        let shown = shownWorkspaces
+        let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
+        let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
+        newSession = NewSession(
+            sessionID: newID(), form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
+            repository: .unknown(connection?.send(.workspaceGet(id))), phase: .editing(error: nil))
+    }
+
+    // editNewSession replaces the sheet's form while it is editing. A new
+    // workspace takes a new session ID, as oxd refuses an ID one workspace
+    // used in another, and a new question about its repository; the answer
+    // about the old one no longer matches and is ignored.
+    public func editNewSession(_ form: NewSessionForm) {
+        guard var creation = newSession, case .editing = creation.phase else { return }
+        if form.workspaceID != creation.form.workspaceID {
+            creation.sessionID = newID()
+            creation.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
+        }
+        creation.form = form
+        newSession = creation
+    }
+
+    // cancelNewSession closes the sheet, unless a creation is in flight.
+    public func cancelNewSession() {
+        guard let creation = newSession, case .editing = creation.phase else { return }
+        newSession = nil
+    }
+
+    // canCreate is whether the sheet can create: the link is up, nothing is in
+    // flight, the text is not blank, and oxd has said whether the workspace is
+    // in a repository.
+    public var canCreate: Bool {
+        guard up, let creation = newSession, case .editing = creation.phase, case .known = creation.repository else {
+            return false
+        }
+        return !creation.form.blank
+    }
+
+    // create sends session/create with the sheet's settings, and a worktree
+    // only when the user chose one in a repository.
+    public func create() {
+        guard canCreate, let connection, var creation = newSession else { return }
+        let form = creation.form
+        let request = connection.send(
+            .sessionCreate(
+                Creation(
+                    sessionID: creation.sessionID, workspaceID: form.workspaceID, harness: form.harness,
+                    model: form.model, effort: form.effort, permissionMode: form.permissionMode,
+                    worktree: form.worktree && creation.offersWorktree)))
+        creation.phase = .creating(request, from: selection)
+        newSession = creation
+    }
+
+    // applyCreationReply settles the creation. A new session gets the text
+    // as its first prompt, through its chat as any send; a session oxd already
+    // had opens with the text unsent; a refusal keeps the sheet with the
+    // error. Either success selects the session only if the selection has not
+    // changed since the creation was sent.
+    private func applyCreationReply(_ creation: NewSession, from: String?, _ reply: Reply) {
+        switch reply {
+        case .created(existing: false):
+            var chat = Chat()
+            chat.draft = creation.form.text
+            let prompt = chat.take()
+            if let connection {
+                chat.request = .send(
+                    connection.send(.sessionSend(creation.sessionID, messageID: prompt.id, text: prompt.text)))
+            }
+            chats[creation.sessionID] = chat
+            newSession = nil
+            if selection == from { select(creation.sessionID) }
+        case .created(existing: true):
+            recover(creation, open: selection == from)
+        case .failure(let message):
+            newSession!.phase = .editing(error: message)
+        default:
+            break
+        }
+    }
+
+    // recover closes the sheet whose session oxd already has, and gives the
+    // session the text unsent, asking the user to review its settings.
+    private func recover(_ creation: NewSession, open: Bool) {
+        chats[creation.sessionID, default: Chat()].draft = creation.form.text
+        chats[creation.sessionID]!.error = "check this session's settings, then send"
+        newSession = nil
+        if open { select(creation.sessionID) }
+    }
+
+    // recoverIfCreated recovers a creation whose reply was lost, once oxd
+    // shows its session.
+    private func recoverIfCreated(_ sessionID: String) {
+        guard let creation = newSession, creation.sessionID == sessionID, case .editing = creation.phase else { return }
+        recover(creation, open: true)
+    }
+
+    // MARK: Sidebar actions
+
+    // busy is whether an action on target is in flight.
+    public func busy(_ target: String) -> Bool {
+        actions.values.contains { $0.target == target }
+    }
+
+    // family is the session and every session beneath it.
+    private func family(_ session: Session) -> [Session] {
+        [session] + children(session.id).flatMap(family)
+    }
+
+    private func children(_ id: String) -> [Session] {
+        listing?.sessions.values.filter { $0.parentID == id } ?? []
+    }
+
+    // canArchive is whether the session and every session beneath it are
+    // idle, background, or parked.
+    public func canArchive(_ id: String) -> Bool {
+        guard up, !busy(id), let session = session(id), !session.archived else { return false }
+        return family(session).allSatisfy { [.idle, .background, .parked].contains($0.state) }
+    }
+
+    // canUnarchive is whether the session is archived and its parent is not.
+    public func canUnarchive(_ id: String) -> Bool {
+        guard up, !busy(id), let session = session(id), session.archived else { return false }
+        return session.parentID.flatMap { self.session($0)?.archived } != true
+    }
+
+    // canPin is whether the session is top-level, which pins and unpins.
+    public func canPin(_ id: String) -> Bool {
+        guard up, !busy(id), let session = session(id) else { return false }
+        return session.parentID == nil
+    }
+
+    // canDestroy is whether the session has no child sessions.
+    public func canDestroy(_ id: String) -> Bool {
+        guard up, !busy(id), session(id) != nil else { return false }
+        return children(id).isEmpty
+    }
+
+    // canRemoveWorkspace is whether the workspace has no sessions, archived
+    // ones included.
+    public func canRemoveWorkspace(_ id: String) -> Bool {
+        guard up, !busy(id), let order = listing?.order[id] else { return false }
+        return order.isEmpty
+    }
+
+    public var canAddWorkspace: Bool { up && !actions.values.contains(.addWorkspace) }
+
+    private func act(_ request: Request, _ action: ListAction) {
+        guard let connection else { return }
+        actions[connection.send(request)] = action
+    }
+
+    public func archive(_ id: String) {
+        if canArchive(id) { act(.sessionArchive(id), .archive(id)) }
+    }
+
+    public func unarchive(_ id: String) {
+        if canUnarchive(id) { act(.sessionUnarchive(id), .unarchive(id)) }
+    }
+
+    public func pin(_ id: String) {
+        if canPin(id), session(id)?.pinned == false { act(.sessionPin(id), .pin(id)) }
+    }
+
+    public func unpin(_ id: String) {
+        if canPin(id), session(id)?.pinned == true { act(.sessionUnpin(id), .unpin(id)) }
+    }
+
+    public func addWorkspace(path: String) {
+        if canAddWorkspace { act(.workspaceCreate(path: path), .addWorkspace) }
+    }
+
+    // askToDestroy asks the user to confirm deleting the session.
+    public func askToDestroy(_ id: String) {
+        if canDestroy(id) { confirmation = .destroy(id) }
+    }
+
+    // askToRemoveWorkspace asks the user to confirm removing the workspace.
+    public func askToRemoveWorkspace(_ id: String) {
+        if canRemoveWorkspace(id) { confirmation = .removeWorkspace(id) }
+    }
+
+    // confirm answers the question yes, and acts if the action is still
+    // available.
+    public func confirm() {
+        guard let question = confirmation else { return }
+        confirmation = nil
+        switch question {
+        case .destroy(let id):
+            if canDestroy(id) { act(.sessionDestroy(id), .destroy(id)) }
+        case .removeWorkspace(let id):
+            if canRemoveWorkspace(id) { act(.workspaceRemove(id), .removeWorkspace(id)) }
+        }
+    }
+
+    // dismissConfirmation answers the question no.
+    public func dismissConfirmation() {
+        confirmation = nil
+    }
+
+    public func dismissFailure() {
+        failure = nil
+    }
+
     private func scheduleRetry() {
         let delay = retryDelay
         retry = Task { [weak self] in
@@ -434,6 +730,15 @@ public final class Store {
             chats[id]!.request = nil
             chats[id]!.error = "lost connection to oxd"
         }
+        if !actions.isEmpty {
+            actions.removeAll()
+            failure = "lost connection to oxd"
+        }
+        if var creation = newSession {
+            if case .creating = creation.phase { creation.phase = .editing(error: "lost connection to oxd") }
+            if case .unknown = creation.repository { creation.repository = .unknown(nil) }
+            newSession = creation
+        }
     }
 
     private func applyReply(_ id: RequestID, _ reply: Reply) {
@@ -463,10 +768,36 @@ public final class Store {
         if id == listRequest {
             listRequest = nil
             switch reply {
-            case .listing(let new): listing = new
+            case .listing(let new):
+                listing = new
+                if let creation = newSession {
+                    if new.order[creation.form.workspaceID] == nil {
+                        newSession = nil
+                    } else if new.sessions[creation.sessionID] != nil {
+                        recoverIfCreated(creation.sessionID)
+                    }
+                }
             case .failure(let message): FileHandle.standardError.write(Data("ox: workspace/list: \(message)\n".utf8))
             default: break
             }
+            return
+        }
+        if let creation = newSession, case .creating(id, let from) = creation.phase {
+            applyCreationReply(creation, from: from, reply)
+            return
+        }
+        if newSession?.repository == .unknown(id) {
+            if case .repository(let repository) = reply {
+                newSession!.repository = .known(repository)
+            } else {
+                // oxd could not say, as for a workspace removed meanwhile:
+                // the session runs in the workspace directory.
+                newSession!.repository = .known(false)
+            }
+            return
+        }
+        if actions.removeValue(forKey: id) != nil {
+            if case .failure(let message) = reply { failure = message }
             return
         }
         guard case .loading(let session, id, _) = transcript else { return }
@@ -514,6 +845,7 @@ public final class Store {
             listing!.workspaces.append(workspace)
             listing!.order[workspace.id] = []
         case .workspaceRemoved(let id):
+            if newSession?.form.workspaceID == id { newSession = nil }
             listing!.workspaces.removeAll { $0.id == id }
             for session in listing!.order.removeValue(forKey: id) ?? [] {
                 listing!.sessions.removeValue(forKey: session)
@@ -522,6 +854,7 @@ public final class Store {
             guard listing!.order[session.workspaceID] != nil else { return }
             listing!.sessions[session.id] = session
             listing!.order[session.workspaceID]!.append(session.id)
+            recoverIfCreated(session.id)
         case .sessionLabeled(let id, let label):
             listing!.sessions[id]?.label = label
         case .sessionConfigured(let id, let settings):

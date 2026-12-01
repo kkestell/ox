@@ -821,7 +821,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async {
         let h = Harness()
         await h.connect()
-        let order = sidebarOrder(h.store.listing!, collapsed: [])
+        let order = sidebarOrder(h.store.listing!, collapsed: [], showArchived: [], hidden: [])
         #expect(order.first == pinned && order.count > 2)
         #expect(h.store.canSelectNext && h.store.canSelectPrevious)
         h.store.selectNext()
@@ -845,14 +845,427 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aSelectionHiddenByACollapseMovesToTheEnds() async {
         let h = Harness()
         await h.connect()
-        let order = sidebarOrder(h.store.listing!, collapsed: [])
+        let order = sidebarOrder(h.store.listing!, collapsed: [], showArchived: [], hidden: [])
         h.store.select(order.last)
         h.store.toggleCollapsed(top)
-        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed).contains(order.last!))
+        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, showArchived: [], hidden: []).contains(order.last!))
         h.store.selectNext()
         #expect(h.store.selection == pinned)
         h.store.select(order.last)
         h.store.selectPrevious()
-        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed).last)
+        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, showArchived: [], hidden: []).last)
+    }
+
+    // MARK: New session
+
+    // openSheet opens the new-session sheet, answers its workspace/get with
+    // repository, and types text.
+    private func openSheet(_ h: Harness, repository: Bool, text: String = "Go.") async {
+        h.store.openNewSession()
+        let probe = h.peer.request()
+        #expect(probe.method == "workspace/get")
+        #expect(probe.params["workspace_id"] as? String == workspace)
+        h.peer.write(reply(probe.id, ["repository": repository]))
+        await waitUntil { h.store.newSession?.repository == .known(repository) }
+        type(h, text)
+    }
+
+    private func type(_ h: Harness, _ text: String) {
+        var form = h.store.newSession!.form
+        form.text = text
+        h.store.editNewSession(form)
+    }
+
+    private func refuse(_ id: Int, _ message: String) -> String {
+        line(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]])
+    }
+
+    private func created(_ session: String, in workspaceID: String = workspace) -> String {
+        event("session/created", [
+            "workspace_id": workspaceID, "session_id": session, "label": session, "harness": "claude",
+            "directory": "/tmp/oxfixture", "state": "parked",
+        ])
+    }
+
+    // creating opens the sheet, creates, and returns the session/create
+    // request.
+    private func creating(_ h: Harness, repository: Bool = false) async -> (id: Int, params: [String: Any]) {
+        await openSheet(h, repository: repository)
+        h.store.create()
+        let request = h.peer.request()
+        #expect(request.method == "session/create")
+        return (request.id, request.params)
+    }
+
+    // listing is the fixture's listing, with a session in its workspace and
+    // more workspaces.
+    private func listing(adding session: String? = nil, workspaces more: [[String: Any]] = []) -> [String: Any] {
+        var listing = listingFixture
+        var workspaces = listing["workspaces"] as! [[String: Any]]
+        if let session {
+            workspaces[0]["sessions"] = (workspaces[0]["sessions"] as! [[String: Any]]) + [[
+                "session_id": session, "label": session, "harness": "claude", "directory": "/tmp/oxfixture",
+                "state": "parked",
+            ]]
+        }
+        listing["workspaces"] = workspaces + more
+        return listing
+    }
+
+    @Test func outsideARepositoryNoWorktreeIsOfferedOrSent() async {
+        let h = Harness()
+        await h.connect()
+        h.store.openNewSession()
+        let probe = h.peer.request()
+        type(h, "Go.")
+        #expect(!h.store.canCreate, "the probe has not answered")
+        h.peer.write(reply(probe.id, ["repository": false]))
+        await waitUntil { h.store.newSession?.repository == .known(false) }
+        #expect(!h.store.newSession!.offersWorktree)
+        type(h, " \n")
+        #expect(!h.store.canCreate, "blank text")
+        type(h, "Go.")
+        #expect(h.store.canCreate)
+        let sessionID = h.store.newSession!.sessionID
+        h.store.create()
+        let request = h.peer.request()
+        #expect(request.method == "session/create")
+        #expect(request.params as? [String: String] == [
+            "session_id": sessionID, "workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5",
+            "effort": "low", "permission_mode": "manual",
+        ])
+        #expect(!h.store.canCreate, "one creation at a time")
+    }
+
+    @Test func inARepositoryTheWorktreeChoiceIsSent() async {
+        let h = Harness()
+        await h.connect()
+        let (_, params) = await creating(h, repository: true)
+        #expect(h.store.newSession!.offersWorktree)
+        #expect(params["worktree"] as? Bool == true)
+    }
+
+    @Test func changingTheWorkspaceAsksAgainWithANewID() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        h.store.openNewSession()
+        let first = h.peer.request()
+        let firstID = h.store.newSession!.sessionID
+        var form = h.store.newSession!.form
+        form.workspaceID = "other"
+        h.store.editNewSession(form)
+        let second = h.peer.request()
+        #expect(second.method == "workspace/get")
+        #expect(second.params["workspace_id"] as? String == "other")
+        #expect(h.store.newSession!.sessionID != firstID)
+        h.peer.write([reply(first.id, ["repository": true]), reply(second.id, ["repository": false])])
+        await waitUntil { if case .known = h.store.newSession!.repository { true } else { false } }
+        #expect(h.store.newSession!.repository == .known(false), "the first workspace's answer is ignored")
+    }
+
+    @Test func creationSendsThePromptAndOpensTheSession() async {
+        let h = Harness()
+        await h.connect()
+        let (id, params) = await creating(h)
+        let session = params["session_id"] as! String
+        h.peer.write([created(session), reply(id, ["session_id": session])])
+        await waitUntil { h.store.newSession == nil }
+        let send = h.peer.request()
+        #expect(send.method == "session/send")
+        #expect(send.params["session_id"] as? String == session)
+        #expect(send.params["text"] as? String == "Go.")
+        #expect(send.params["message_id"] as? String == h.store.chat(session).outgoing?.id)
+        #expect(h.peer.request().method == "session/get")
+        #expect(h.store.newSession == nil)
+        #expect(h.store.selection == session)
+        #expect(h.store.chat(session).draft == "")
+    }
+
+    @Test func creationKeepsASelectionMadeMeanwhile() async {
+        let h = Harness()
+        await h.connect()
+        let (id, params) = await creating(h)
+        let session = params["session_id"] as! String
+        h.store.select(top)
+        #expect(h.peer.request().method == "session/get")
+        h.peer.write([created(session), reply(id, ["session_id": session])])
+        await waitUntil { h.store.newSession == nil }
+        #expect(h.peer.request().method == "session/send")
+        #expect(h.store.selection == top)
+    }
+
+    @Test func aRefusedCreationKeepsTheSheetAndItsID() async {
+        let h = Harness()
+        await h.connect()
+        let (id, params) = await creating(h)
+        h.peer.write(refuse(id, "model is not offered"))
+        await waitUntil { h.store.newSession?.error != nil }
+        #expect(h.store.newSession!.error == "model is not offered")
+        #expect(h.store.newSession!.form.text == "Go.")
+        #expect(h.store.newSession!.sessionID == params["session_id"] as? String)
+        h.store.create()
+        let retry = h.peer.request()
+        #expect(retry.params["session_id"] as? String == params["session_id"] as? String)
+        #expect(h.store.newSession!.error == nil)
+    }
+
+    @Test func anExistingSessionOpensWithThePromptUnsent() async {
+        let h = Harness()
+        await h.connect()
+        let (id, params) = await creating(h)
+        let session = params["session_id"] as! String
+        h.peer.write(reply(id, ["session_id": session, "existing": true]))
+        await waitUntil { h.store.newSession == nil }
+        #expect(h.peer.request().method == "session/get", "no session/send")
+        #expect(h.store.newSession == nil)
+        #expect(h.store.selection == session)
+        #expect(h.store.chat(session).draft == "Go.")
+        #expect(h.store.chat(session).error == "check this session's settings, then send")
+        #expect(h.store.chat(session).request == nil)
+    }
+
+    @Test(arguments: ["listed", "created", "absent"])
+    func aLostCreationReplyRecoversOnceOxdShowsTheSession(outcome: String) async {
+        let h = Harness()
+        await h.connect()
+        let (_, params) = await creating(h)
+        let session = params["session_id"] as! String
+        await h.reconnect()
+        #expect(h.store.newSession?.error == "lost connection to oxd")
+        #expect(!h.store.newSession!.creating)
+        let list = h.peer.request()
+        let catalog = h.peer.request()
+        h.peer.write([
+            reply(list.id, outcome == "listed" ? listing(adding: session) : listingFixture),
+            reply(catalog.id, catalogFixture),
+        ])
+        if outcome == "created" { h.peer.write(created(session)) }
+        h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
+        await waitUntil { h.session[top]?.label == "Marked" }
+        if outcome == "absent" {
+            #expect(h.store.newSession?.form.text == "Go.")
+            #expect(h.store.selection == nil)
+        } else {
+            #expect(h.store.newSession == nil)
+            #expect(h.store.selection == session)
+            #expect(h.store.chat(session).draft == "Go.")
+            #expect(h.store.chat(session).error == "check this session's settings, then send")
+            #expect(h.peer.request().method == "session/get", "no session/send")
+        }
+    }
+
+    @Test func aPendingProbeIsAskedAgainOnTheNextConnection() async {
+        let h = Harness()
+        await h.connect()
+        h.store.openNewSession()
+        #expect(h.peer.request().method == "workspace/get")
+        await h.reconnect()
+        #expect([h.peer.request().method, h.peer.request().method, h.peer.request().method]
+            == ["workspace/list", "harness/list", "workspace/get"])
+    }
+
+    @Test func aRefusedFirstSendReturnsTheTextToTheSession() async {
+        let h = Harness()
+        await h.connect()
+        let (id, params) = await creating(h)
+        let session = params["session_id"] as! String
+        h.peer.write([created(session), reply(id, ["session_id": session])])
+        await waitUntil { h.store.newSession == nil }
+        let send = h.peer.request()
+        h.peer.write(refuse(send.id, "claude is not installed"))
+        await waitUntil { h.store.chat(session).error != nil }
+        #expect(h.store.chat(session).draft == "Go.")
+        #expect(h.store.chat(session).error == "claude is not installed")
+    }
+
+    @Test func removingTheSheetsWorkspaceClosesIt() async {
+        let h = Harness()
+        await h.connect()
+        await openSheet(h, repository: false)
+        h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
+        await waitUntil { h.store.newSession == nil }
+    }
+
+    @Test func aListingWithoutTheSheetsWorkspaceClosesIt() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        await openSheet(h, repository: false)
+        await h.reconnect()
+        let list = h.peer.request()
+        let catalog = h.peer.request()
+        var without = listingFixture
+        without["workspaces"] = [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]
+        h.peer.write([reply(list.id, without), reply(catalog.id, catalogFixture)])
+        await waitUntil { h.store.listing?.order[workspace] == nil }
+        #expect(h.store.newSession == nil)
+    }
+
+    @Test func aRefusedProbeLeavesTheSheetWithoutAWorktree() async {
+        let h = Harness()
+        await h.connect()
+        h.store.openNewSession()
+        let probe = h.peer.request()
+        type(h, "Go.")
+        h.peer.write(refuse(probe.id, "workspace not found"))
+        await waitUntil { h.store.newSession?.repository == .known(false) }
+        #expect(!h.store.newSession!.offersWorktree)
+        #expect(h.store.canCreate)
+    }
+
+    // MARK: Sidebar actions
+
+    @Test func archivingNeedsAQuietFamily() async {
+        let h = Harness()
+        await h.connect()
+        #expect(h.store.canArchive(top) && h.store.canArchive(pinned))
+        h.peer.write(update("Y18hoPbASeo", ["type": "state", "state": "running"]))
+        await waitUntil { h.session["Y18hoPbASeo"]?.state == .running }
+        #expect(!h.store.canArchive(top), "a grandchild runs")
+        #expect(!h.store.canArchive("Pse3KU84w58"))
+        #expect(h.store.canArchive(pinned))
+        #expect(!h.store.canArchive("Tg1qhqfJq47"), "already archived")
+    }
+
+    @Test func unarchivingNeedsAnUnarchivedParent() async {
+        let h = Harness()
+        await h.connect()
+        #expect(h.store.canUnarchive("Tg1qhqfJq47"))
+        #expect(!h.store.canUnarchive(top), "not archived")
+        h.peer.write([
+            event("session/archived", ["session_id": top]),
+            event("session/archived", ["session_id": "Pse3KU84w58"]),
+        ])
+        await waitUntil { h.session["Pse3KU84w58"]?.archived == true }
+        #expect(h.store.canUnarchive(top))
+        #expect(!h.store.canUnarchive("Pse3KU84w58"))
+    }
+
+    @Test func pinningAndDeletingFollowTheFamily() async {
+        let h = Harness()
+        await h.connect()
+        #expect(h.store.canPin(top) && h.store.canPin(pinned))
+        #expect(!h.store.canPin("Pse3KU84w58"), "a child")
+        #expect(!h.store.canDestroy(top) && !h.store.canDestroy("Pse3KU84w58"), "they have children")
+        #expect(h.store.canDestroy("Y18hoPbASeo") && h.store.canDestroy("Tg1qhqfJq47"))
+    }
+
+    @Test func aWorkspaceWithAnArchivedSessionCannotBeRemoved() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [
+            ["workspace_id": "empty", "path": "/tmp/empty", "sessions": []],
+            ["workspace_id": "old", "path": "/tmp/old", "sessions": [[
+                "session_id": "o", "label": "o", "harness": "claude", "directory": "/tmp/old", "state": "parked",
+                "archived": true,
+            ]]],
+        ]))
+        #expect(h.store.canRemoveWorkspace("empty"))
+        #expect(!h.store.canRemoveWorkspace("old"))
+        #expect(!h.store.canRemoveWorkspace(workspace))
+    }
+
+    @Test func nothingActsWhileTheLinkIsDown() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))
+        h.peer.close()
+        await waitUntil { if case .down = h.store.link { true } else { false } }
+        #expect(!h.store.canArchive(pinned) && !h.store.canPin(pinned) && !h.store.canDestroy("Y18hoPbASeo"))
+        #expect(!h.store.canUnarchive("Tg1qhqfJq47") && !h.store.canRemoveWorkspace("empty"))
+        #expect(!h.store.canAddWorkspace)
+    }
+
+    @Test func eachActionSendsItsRequestAndSettlesByItsReply() async {
+        let h = Harness()
+        await h.connect()
+        let actions: [(() -> Void, String, [String: String])] = [
+            ({ h.store.archive(pinned) }, "session/archive", ["session_id": pinned]),
+            ({ h.store.unarchive("Tg1qhqfJq47") }, "session/unarchive", ["session_id": "Tg1qhqfJq47"]),
+            ({ h.store.unpin(pinned) }, "session/unpin", ["session_id": pinned]),
+            ({ h.store.pin(top) }, "session/pin", ["session_id": top]),
+            ({ h.store.addWorkspace(path: "/tmp/new") }, "workspace/create", ["path": "/tmp/new"]),
+        ]
+        for (act, method, params) in actions {
+            act()
+            let request = h.peer.request()
+            #expect(request.method == method)
+            #expect(request.params as? [String: String] == params)
+            h.peer.write(reply(request.id, [String: Any]()))
+            await waitUntil { h.store.actions.isEmpty }
+        }
+        #expect(h.store.failure == nil)
+    }
+
+    @Test func aBusyTargetOffersNothingAndARefusalRaisesTheAlert() async {
+        let h = Harness()
+        await h.connect()
+        h.store.archive(pinned)
+        let request = h.peer.request()
+        #expect(h.store.busy(pinned))
+        #expect(!h.store.canArchive(pinned) && !h.store.canPin(pinned) && !h.store.canDestroy(pinned))
+        h.peer.write(refuse(request.id, "session is busy"))
+        await waitUntil { h.store.failure != nil }
+        #expect(h.store.failure == "session is busy")
+        #expect(!h.store.busy(pinned) && h.store.canArchive(pinned))
+        h.store.dismissFailure()
+        #expect(h.store.failure == nil)
+    }
+
+    @Test func deletingHidesTheSessionUntilOxdAnswers() async {
+        let h = Harness()
+        await h.connect()
+        h.store.askToDestroy("Y18hoPbASeo")
+        #expect(h.store.confirmation == .destroy("Y18hoPbASeo"))
+        h.store.confirm()
+        let request = h.peer.request()
+        #expect(request.method == "session/destroy")
+        #expect(request.params as? [String: String] == ["session_id": "Y18hoPbASeo"])
+        #expect(h.store.confirmation == nil)
+        #expect(h.store.hidden == ["Y18hoPbASeo"])
+        func shown(_ nodes: [SessionNode]) -> [String] { nodes.flatMap { [$0.id] + shown($0.children ?? []) } }
+        #expect(!shown(h.store.tree(workspace)).contains("Y18hoPbASeo"))
+        h.peer.write(refuse(request.id, "worktree has uncommitted changes"))
+        await waitUntil { h.store.failure != nil }
+        #expect(h.store.hidden.isEmpty)
+    }
+
+    @Test func removingAWorkspaceHidesItUntilOxdAnswers() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))
+        h.store.askToRemoveWorkspace("empty")
+        h.store.confirm()
+        let request = h.peer.request()
+        #expect(request.method == "workspace/remove")
+        #expect(request.params as? [String: String] == ["workspace_id": "empty"])
+        #expect(!h.store.shownWorkspaces.contains { $0.id == "empty" })
+        h.peer.write(refuse(request.id, "workspace has sessions"))
+        await waitUntil { h.store.failure != nil }
+        #expect(h.store.shownWorkspaces.contains { $0.id == "empty" })
+    }
+
+    @Test func confirmingAnActionNoLongerAvailableSendsNothing() async {
+        let h = Harness()
+        await h.connect()
+        h.store.askToDestroy(pinned)
+        h.peer.write(created("child").replacingOccurrences(of: "\"state\"", with: "\"child\":{\"parent_id\":\"\(pinned)\"},\"state\""))
+        await waitUntil { h.session["child"] != nil }
+        h.store.confirm()
+        #expect(h.store.confirmation == nil)
+        h.store.archive(top)
+        #expect(h.peer.request().method == "session/archive", "the destroy was not sent")
+    }
+
+    @Test func aLostConnectionEndsEveryActionWithTheAlert() async {
+        let h = Harness()
+        await h.connect()
+        h.store.archive(pinned)
+        h.store.askToDestroy("Y18hoPbASeo")
+        h.store.confirm()
+        _ = h.peer.request()
+        _ = h.peer.request()
+        #expect(h.store.actions.count == 2)
+        await h.reconnect()
+        #expect(h.store.actions.isEmpty)
+        #expect(h.store.hidden.isEmpty)
+        #expect(h.store.failure == "lost connection to oxd")
     }
 }
+

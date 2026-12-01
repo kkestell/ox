@@ -52,7 +52,7 @@ public struct Chat: Sendable, Equatable {
     }
 
     // take moves the draft into a new outgoing prompt.
-    mutating func take(id: String = newMessageID()) -> Outgoing {
+    mutating func take(id: String = newID()) -> Outgoing {
         let prompt = Outgoing(id: id, text: draft)
         outgoing = prompt
         draft = ""
@@ -78,14 +78,14 @@ public struct Chat: Sendable, Equatable {
 
 private let base58 = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 
-// newMessageID is 8 random bytes in Bitcoin's base58, the form oxd takes for a
-// client's message_id: each leading zero byte is a "1", and the rest is the
-// number in base 58.
-func newMessageID() -> String {
-    encodeMessageID(.random(in: .min ... .max))
+// newID is 8 random bytes in Bitcoin's base58, the form oxd takes for a
+// client's message_id and session_id: each leading zero byte is a "1", and the
+// rest is the number in base 58.
+func newID() -> String {
+    encodeID(.random(in: .min ... .max))
 }
 
-func encodeMessageID(_ number: UInt64) -> String {
+func encodeID(_ number: UInt64) -> String {
     var value = number
     var digits: [Character] = []
     while value > 0 {

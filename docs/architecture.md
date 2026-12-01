@@ -577,11 +577,12 @@ The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
 
 Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
 Foundation, Observation, and Synchronization and holds the wire types, the
-connection, the store, the sidebar tree, the transcript, the approval drafts,
-and Markdown chunking. `Ox` is the SwiftUI app: its views, flags, window
-snapshot, and notifications. AppKit, ScreenCaptureKit, and UserNotifications
-appear only in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, and
-`ComposerView.swift`, which reads an input method's marked text from the editor.
+connection, the store, the sidebar tree, the new-session form, the transcript,
+the approval drafts, and Markdown chunking. `Ox` is the SwiftUI app: its views,
+flags, window snapshot, and notifications. AppKit, ScreenCaptureKit, and
+UserNotifications appear only in `OxApp.swift`, `Snapshot.swift`,
+`Notifier.swift`, and `ComposerView.swift`, which reads an input method's marked
+text from the editor.
 
 ### One ordered stream
 
@@ -601,38 +602,42 @@ them.
   `Transcript` off the main thread. The socket has `SO_NOSIGPIPE`; a failed
   write shuts it down, and the reader then delivers `.closed`.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
-  the link, the listing, the catalog, the selection, the transcript load, and
-  each session's chat. Each batch reaches `Store.apply` through
-  `DispatchQueue.main`, which is FIFO. A batch from a connection that is no
-  longer the store's is ignored. A `workspace/list` reply replaces the listing,
-  and a `harness/list` reply the catalog. While `session/get` is pending, the
-  selected session's updates are dropped; a reply whose ID is not the pending
-  request is ignored.
+  the link, the listing, the catalog, the selection, the transcript load, each
+  session's chat, the new-session sheet, the sidebar actions in flight, the
+  workspaces whose archived sessions show, the alert, and the confirmation
+  waiting on the user. All of it is in memory and ends with the app. Each batch
+  reaches `Store.apply` through `DispatchQueue.main`, which is FIFO. A batch
+  from a connection that is no longer the store's is ignored. A `workspace/list`
+  reply replaces the listing, and a `harness/list` reply the catalog. While
+  `session/get` is pending, the selected session's updates are dropped; a reply
+  whose ID is not the pending request is ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
-  second. Each new connection reissues `workspace/list`, `harness/list`, and,
-  with a selection, `session/get`; the previous transcript stays shown until the
-  reply replaces it.
+  second. Each new connection reissues `workspace/list`, `harness/list`, with a
+  selection `session/get`, and with the sheet still waiting on it
+  `workspace/get`; the previous transcript stays shown until the reply replaces
+  it.
 
 ### Sidebar and transcript
 
 `sidebarTree` orders a workspace's unarchived sessions as the web UI's session
-list does, from oxd's order. `Store.collapsed` holds the sessions whose children
-the sidebar hides, and `sidebarOrder` lists the shown sessions from top to
-bottom for Previous and Next Session. `Transcript` is built by one reducer from
-both the `session/get` history and the live stream, so both give the same rows.
-A row is the unit the view lays out lazily: a prompt or reply is one row per
-Markdown chunk, split where a chunk parses on its own as it does within the
-whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
-renders. A turn's reasoning and tool calls fold into one work row, timed from
-the updates' `time`, which holds the turn's items and, once the turn ends, its
-final reply.
+list does, from oxd's order. A workspace in `Store.showArchived` shows its
+archived sessions in place, and the targets of a delete or workspace removal in
+flight are left out. `Store.collapsed` holds the sessions whose children the
+sidebar hides, and `sidebarOrder` lists the shown sessions from top to bottom
+for Previous and Next Session. `Transcript` is built by one reducer from both
+the `session/get` history and the live stream, so both give the same rows. A row
+is the unit the view lays out lazily: a prompt or reply is one row per Markdown
+chunk, split where a chunk parses on its own as it does within the whole text.
+Closed chunks are parsed once; the open reply's tail is parsed as it renders. A
+turn's reasoning and tool calls fold into one work row, timed from the updates'
+`time`, which holds the turn's items and, once the turn ends, its final reply.
 
 ### Chat
 
 `Store.chats` holds one `Chat` per session the user has acted on: its draft, its
 outgoing prompt, its one request in flight, and that request's error. It lasts
 for the app's life and ends with `session/destroyed`. The store sends only on
-the user's Send, Return, Stop, or settings change.
+the user's Send, Return, Stop, settings change, or Create.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, or a
   Stop, so the three exclude one another and oxd takes them in the order the
@@ -653,6 +658,25 @@ the user's Send, Return, Stop, or settings change.
   transcript live, the session unarchived, and no request in flight. Send also
   needs an empty queue, Stop a running or waiting session, and settings an idle,
   background, or parked one.
+
+`Store.newSession` exists exactly while the sheet is open. It holds the form,
+the session ID the creation sends, whether the workspace is in a repository, and
+the phase: editing, with the last creation's error, or creating, with the
+request and the selection when it was sent. The form changes only through
+`editNewSession`, which does nothing while creating, and the model only through
+`NewSessionForm.choose`, which keeps the effort valid for it. A new workspace
+takes a new session ID and a new [`workspace/get`](protocol.md#workspaceget); an
+answer about the old one no longer matches and is ignored. `create` sends a
+worktree only when the user chose one and oxd reported a repository.
+
+The creation is two requests, `session/create` and then `session/send`. On
+success the text becomes the new session's outgoing prompt in its chat, sent as
+any prompt is, and the session is selected if the selection has not changed.
+`"existing":true`, or a lost reply followed by a listing or `session/created`
+that holds the sheet's session ID, closes the sheet and opens the session with
+the text unsent and an error asking the user to review its settings. A refusal
+or a lost connection keeps the sheet with the error. `workspace/removed` for the
+sheet's workspace closes it.
 
 ### Approvals
 
@@ -684,6 +708,18 @@ The Session menu and the buttons read the same rules in `Store`: `canSend`,
 change), `front` (the top waiting approval), `canAllow` and `canDeny` with
 `allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
 declines a question form. The menu acts on the selected session.
+
+The context menus, the Session and File menus, the toolbar, and the detail's
+Unarchive button read the sidebar rules in `Store`. Each needs the link up and
+its target without an action in flight: `canArchive` (the session and every
+session beneath it idle, background, or parked), `canUnarchive` (its parent not
+archived), `canPin` (top-level), `canDestroy` (no child sessions),
+`canRemoveWorkspace` (no sessions, archived ones included), and
+`canAddWorkspace`. `canNewSession` needs the catalog and a workspace, and
+`canCreate` an editing sheet with text and a known repository. `Store.actions`
+maps each sidebar request in flight to its target; only its reply or `.closed`
+removes it. A refusal or `.closed` raises the alert. Delete and Remove Workspace
+set `Store.confirmation`, and `confirm` checks the rule again before it sends.
 
 ### Notifications
 
