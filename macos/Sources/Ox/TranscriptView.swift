@@ -40,6 +40,8 @@ struct DetailView: View {
 
     private var pending: Outgoing? { session.flatMap { store.chat($0.id).outgoing } }
 
+    private var awaiting: Set<String> { session.map { store.awaiting($0.id) } ?? [] }
+
     @ViewBuilder private var content: some View {
         if store.listing == nil {
             if case .down(let error?) = store.link {
@@ -53,14 +55,14 @@ struct DetailView: View {
             case .none:
                 ContentUnavailableView("No Session Selected", systemImage: "bubble.left.and.bubble.right")
             case .loading(_, _, let previous?):
-                TranscriptView(transcript: previous, pending: pending)
+                TranscriptView(transcript: previous, pending: pending, awaiting: awaiting)
             case .loading:
                 ProgressView()
             case .failed(_, let message):
                 ContentUnavailableView(
                     "Can’t Load Session", systemImage: "exclamationmark.triangle", description: Text(message))
             case .live(let id, let transcript):
-                TranscriptView(transcript: transcript, pending: pending)
+                TranscriptView(transcript: transcript, pending: pending, awaiting: awaiting)
                     .id(id)
             }
         }
@@ -75,6 +77,8 @@ struct TranscriptView: View {
     // pending is the prompt sent and not yet taken, unless the transcript's
     // queue already shows it.
     let pending: Outgoing?
+    // awaiting holds the tool calls whose approvals wait on the user.
+    let awaiting: Set<String>
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var follow = Follow()
     // expanded holds the ids of the work groups and reasoning rows the user
@@ -88,10 +92,11 @@ struct TranscriptView: View {
                     let above = gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)
                     if case .work(let work) = row.kind {
                         WorkView(
-                            id: row.id, work: work, space: above, expanded: expanded, setExpanded: setExpanded)
+                            id: row.id, work: work, space: above, awaiting: awaiting, expanded: expanded,
+                            setExpanded: setExpanded)
                     } else {
                         RowView(
-                            row: row, gap: above, expanded: expanded.contains(row.id),
+                            row: row, gap: above, awaiting: awaiting, expanded: expanded.contains(row.id),
                             setExpanded: { setExpanded(row.id, $0) }
                         ).equatable()
                     }
@@ -166,6 +171,9 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
 struct RowView: View, Equatable {
     let row: Row
     let gap: CGFloat
+    // awaiting holds the tool calls whose approvals wait on the user. It is a
+    // value, so == sees an approval arrive or end and a tool row re-renders.
+    let awaiting: Set<String>
     // expanded is whether a reasoning row is open, and setExpanded opens or
     // closes it. Other rows ignore both. expanded is a value, so == sees a
     // toggle and the row re-renders.
@@ -173,7 +181,7 @@ struct RowView: View, Equatable {
     let setExpanded: (Bool) -> Void
 
     nonisolated static func == (a: RowView, b: RowView) -> Bool {
-        a.row == b.row && a.gap == b.gap && a.expanded == b.expanded
+        a.row == b.row && a.gap == b.gap && a.awaiting == b.awaiting && a.expanded == b.expanded
     }
 
     var body: some View {
@@ -207,7 +215,7 @@ struct RowView: View, Equatable {
                 Text("Reasoning").foregroundStyle(.secondary)
             }
         case .tool(let tool):
-            ToolView(tool: tool)
+            ToolView(tool: tool, awaiting: awaiting)
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
@@ -224,6 +232,7 @@ struct WorkView: View {
     let id: Int
     let work: Work
     let space: CGFloat
+    let awaiting: Set<String>
     // expanded holds the ids of the open work groups and reasoning rows, and
     // setExpanded opens or closes one.
     let expanded: Set<Int>
@@ -252,16 +261,16 @@ struct WorkView: View {
                 let rows = work.items + work.final
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                     RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil),
+                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil), awaiting: awaiting,
                         expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
             } else if work.ended == nil {
-                if let latest = work.items.last(where: { !isBlankTail($0) }) { Latest(row: latest) }
+                if let latest = work.items.last(where: { !isBlankTail($0) }) { Latest(row: latest, awaiting: awaiting) }
             } else {
                 ForEach(Array(work.final.enumerated()), id: \.element.id) { i, row in
                     RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil),
+                        row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil), awaiting: awaiting,
                         expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
@@ -288,11 +297,12 @@ struct WorkView: View {
 // Latest is the newest item of a running turn, shown in one compact form.
 private struct Latest: View {
     let row: Row
+    let awaiting: Set<String>
 
     var body: some View {
         switch row.kind {
         case .tool(let tool):
-            ToolView(tool: tool)
+            ToolView(tool: tool, awaiting: awaiting)
         case .reasoning:
             Text("Reasoning").foregroundStyle(.secondary)
         case .reply(let chunk):
@@ -305,20 +315,26 @@ private struct Latest: View {
     }
 }
 
+// ToolView is a tool call's row. Its icon's shape says how far along the call
+// is, and its color whether it needs the user.
 struct ToolView: View {
     let tool: Tool
+    let awaiting: Set<String>
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            switch tool.outcome {
+            switch tool.status(awaiting: awaiting) {
             case .running:
-                ProgressView().controlSize(.mini)
+                Image(systemName: "circle.circle.fill").foregroundStyle(Color.accentColor)
+                    .symbolEffect(.pulse)
+            case .waiting:
+                Image(systemName: "circle.fill").foregroundStyle(.orange)
             case .done:
-                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                Image(systemName: "circle.fill").foregroundStyle(.secondary)
             case .failed:
-                Image(systemName: "xmark.circle").foregroundStyle(.red)
+                Image(systemName: "circle.fill").foregroundStyle(.red)
             case .stopped:
-                Image(systemName: "stop.circle").foregroundStyle(.secondary)
+                Image(systemName: "circle").foregroundStyle(.secondary)
             }
             Text(tool.label).fontWeight(.medium)
             Text(tool.summary)

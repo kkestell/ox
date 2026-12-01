@@ -89,8 +89,12 @@ private func snapshot(
     ]
 }
 
-private func approvalFields(_ id: String, _ tool: String = "Bash", _ input: [String: Any] = ["command": "ls"]) -> [String: Any] {
-    ["request_id": id, "request": ["tool_name": tool, "input": input, "subtype": "can_use_tool"]]
+private func approvalFields(
+    _ id: String, _ tool: String = "Bash", _ input: [String: Any] = ["command": "ls"], toolUseID: String? = nil
+) -> [String: Any] {
+    var request: [String: Any] = ["tool_name": tool, "input": input, "subtype": "can_use_tool"]
+    if let toolUseID { request["tool_use_id"] = toolUseID }
+    return ["request_id": id, "request": request]
 }
 
 private func asked(_ session: String, _ id: String, _ tool: String = "Bash", _ input: [String: Any] = ["command": "ls"]) -> String {
@@ -515,6 +519,38 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await waitUntil { waiting(h) == ["a", "b"] }
         h.peer.write([ended(pinned, "a"), ended(pinned, "b", "approval_cancelled")])
         await waitUntil { waiting(h).isEmpty }
+    }
+
+    @Test func toolWaitsWhileItsApprovalWaitsOnTheUser() async {
+        let h = Harness()
+        await h.connect()
+        let use: [String: Any] = [
+            "type": "tool_use", "tool_use_id": "toolu_1", "tool_name": "Bash", "input": ["command": "ls"],
+        ]
+        await h.open(pinned, history: [prompt("Go."), use], approvals: [approvalFields("a", toolUseID: "toolu_1")])
+        func status() -> Tool.Status? {
+            guard case .work(let work)? = h.live?.rows.last?.kind, case .tool(let tool)? = work.items.last?.kind
+            else { return nil }
+            return tool.status(awaiting: h.store.awaiting(pinned))
+        }
+        #expect(h.store.awaiting(pinned) == ["toolu_1"])
+        #expect(status() == .waiting)
+        let a = h.store.waiting(pinned)[0]
+        h.store.answer(pinned, a, .allow(updatedInput: .object(a.input)))
+        let request = h.peer.request()
+        #expect(h.store.awaiting(pinned).isEmpty)
+        #expect(status() == .running, "the row leaves waiting with the card")
+        h.peer.write(refuse(request.id, "approval is no longer pending"))
+        await waitUntil { h.store.chat(pinned).error != nil }
+        #expect(status() == .waiting, "a refused answer returns the row to waiting")
+        h.store.answer(pinned, a, .allow(updatedInput: .object(a.input)))
+        let retry = h.peer.request()
+        h.peer.write([
+            reply(retry.id, [String: Any]()), ended(pinned, "a"),
+            update(pinned, ["type": "tool_result", "tool_use_id": "toolu_1", "result": ["text": "", "is_error": false]]),
+        ])
+        await waitUntil { status() == .done }
+        #expect(h.store.awaiting(pinned).isEmpty)
     }
 
     private func approval(_ id: String = "a") -> Approval { Approval(id: id, tool: "Bash", input: ["command": .string("ls")]) }

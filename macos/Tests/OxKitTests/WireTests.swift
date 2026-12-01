@@ -202,6 +202,16 @@ private struct Failure: Error {}
         #expect(approval.tool == "Bash")
         #expect(approval.input["command"] == .string("echo hi"))
         #expect(approval.input["big"] == .number(Decimal(string: "12345678901234567890")!))
+        #expect(approval.toolUseID == "XUT3HZSD6NS3FFIR4DGTGQ6V5I")
+        let bare = update("s", [
+            "type": "approval", "request_id": "r",
+            "request": ["subtype": "can_use_tool", "tool_name": "Bash", "input": [String: Any]()],
+        ])
+        guard case .update(_, .approval(let untied), _)? = try decode(bare) else {
+            Issue.record("not an approval without a tool_use_id")
+            return
+        }
+        #expect(untied.toolUseID == nil)
         guard case .update(_, .approvalEnded(let ended), _)? = try decode(lines[1]) else {
             Issue.record("not an answered approval")
             return
