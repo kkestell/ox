@@ -15,7 +15,7 @@ The problem, and what should happen when the change is done. Link the issue it r
 Choices that may not be clear from the tasks, and what each concern the change touches requires. Omit the concerns it does not touch.
 
 - **Requirements:** each functional requirement by title, and how it holds through the request lifecycle.
-- **Settings:** how the process keeps running with what the page shows.
+- **Settings:** how the process keeps running with what Ox.app shows.
 - **Settling:** each new wait, and what ends it.
 - **Process I/O:** how output, exit, and failure reasons reach their reader.
 - **Construction:** each invariant and the type, owner, or single source that enforces it.
@@ -33,7 +33,7 @@ Product questions only, most consequential first, or `None.`. Write them in the 
 
 ## Test plan
 
-- Behavior or failure case, its layer (Claude harness, server, e2e, or live), and the existing test that gets the assertion. For a new test, the behavior it guards and why no existing test can carry it.
+- Behavior or failure case, its layer (Claude harness, server, Ox.app, or live), and the existing test that gets the assertion. For a new test, the behavior it guards and why no existing test can carry it.
 
 ## Implementation plan
 

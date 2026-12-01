@@ -1,7 +1,7 @@
 # Ox
 
-Ox runs coding agent sessions, in Claude Code and Ur, side by side in a web
-UI.
+Ox runs coding agent sessions, in Claude Code and Ur, side by side in Ox.app,
+a native macOS app.
 
 Optimize for learning and code that is cheap to change.
 
@@ -30,35 +30,26 @@ We test with `make dev`. Ox's test state is disposable.
 ├── .golangci.yml              # Go linters
 ├── .worktreeinclude           # ignored files copied into new worktrees
 ├── bin                        # build output
-│   ├── ox
 │   ├── ox-mcp
 │   ├── oxd
 │   └── ur
 ├── cmd
-│   ├── ox                     # web UI server
-│   │   ├── main_test.go       # relay tests
-│   │   ├── main.go            # web UI and its relay to oxd
-│   │   └── web                # web client
 │   ├── ox-mcp                 # MCP forwarder
 │   │   ├── main_test.go       # forwarder tests
 │   │   └── main.go            # stdio forwarder to oxd
 │   ├── oxd                    # daemon
 │   │   ├── main_test.go       # startup tests
-│   │   ├── main.go            # daemon startup
-│   │   ├── noscene.go         # no scene player in normal builds
-│   │   └── scene.go           # -scene flag in screenshots builds
+│   │   └── main.go            # daemon startup
 │   └── ur                     # Ur program
 │       └── main.go            # runs the engine
 ├── docs
-│   ├── architecture.md        # how oxd and ox are built
+│   ├── architecture.md        # how oxd and Ox.app are built
 │   ├── configuration.md       # the configuration file
 │   ├── functional-requirements.md # what users see and rely on
 │   ├── harnesses
 │   │   └── claude-code.md     # observed Claude Code behavior
-│   ├── images                 # README screenshots
 │   ├── orchestration.md       # running several sessions on one goal
-│   ├── protocol.md            # the interface oxd serves
-│   └── screenshots            # README screenshot scene and fixture repos
+│   └── protocol.md            # the interface oxd serves
 ├── dprint.json                # Markdown formatting for docs
 ├── go.mod                     # Go module
 ├── go.sum                     # dependency checksums
@@ -90,12 +81,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   ├── config.go          # user configuration
 │   │   └── default.json       # built-in configuration
 │   ├── fake
-│   │   ├── fake.go            # echo harness
-│   │   ├── scene_test.go      # scene tests
-│   │   └── scene.go           # scripted harness that plays a scene
-│   ├── github
-│   │   ├── github_test.go     # pull request listing tests
-│   │   └── github.go          # gh accounts and their open pull requests
+│   │   └── fake.go            # echo harness
 │   ├── jsonrpc
 │   │   └── jsonrpc.go         # JSON-RPC messages
 │   ├── paths
@@ -105,12 +91,9 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   └── process.go         # harness process I/O
 │   ├── server
 │   │   ├── archive.go         # archiving a session and its family
-│   │   ├── changes_test.go    # Changes listing tests
-│   │   ├── changes.go         # Changes listing against the base
 │   │   ├── client_test.go     # test client
 │   │   ├── conn.go            # client connections
 │   │   ├── create.go          # session creation and publication
-│   │   ├── files.go           # workspace folder listing and file reads
 │   │   ├── history_test.go    # history tests
 │   │   ├── history.go         # session history
 │   │   ├── id_test.go         # ID tests
@@ -177,7 +160,10 @@ We test with `make dev`. Ox's test state is disposable.
 ├── Makefile                   # build, test, run, and format docs
 ├── README.md                  # overview and quick start
 └── scripts
-    └── metrics.py             # prints size and complexity
+    ├── dev.mjs                # make dev's runner
+    ├── metrics.py             # prints size and complexity
+    ├── stack.mjs              # runs, rebuilds, and stops make dev's services
+    └── stack.test.mjs         # stack tests
 ```
 
 ## Implementation
@@ -223,11 +209,12 @@ need them cannot happen.
 - Make illegal states unrepresentable. Fields that are valid only together,
   or only in one state, live in one value that exists only while they are
   valid, instead of beside a flag or as zero values every reader must check.
-  In TypeScript, a state with its own fields is a discriminated union.
+  In Swift, a state with its own fields is an enum case with associated
+  values.
 - Give each fact one source. Derive whatever can be derived from it instead of
   storing a copy and keeping the copy in sync. Two places that must agree
-  become one place that the other reads. A request the page has sent and
-  `oxd` has not answered is the page's own fact, not a copy of `oxd`'s state.
+  become one place that the other reads. A request a client has sent and
+  `oxd` has not answered is the client's own fact, not a copy of `oxd`'s state.
 - Decide each rule in one place. When several callers handle the same case,
   such as a parked session, the case belongs to the state's owner, and the
   callers take its answer.
@@ -243,15 +230,13 @@ need them cannot happen.
   `internal/paths` is the one place that resolves them. Whoever creates a file
   creates its directory.
 - A setting or field has one name everywhere: configuration, protocol, store,
-  Go, and the web client all use the protocol's name, such as
+  Go, and Ox.app all use the protocol's name, such as
   `permission_mode`.
 - `oxd` checks every request against the configuration it serves, the way it
   checks the configuration's defaults.
 - Error messages from `oxd` follow Go style: lowercase, no trailing period.
   The standard JSON-RPC messages keep the specification's text.
 - A log line about a session names it by its ID.
-- The web client shows a request's error with `createAttempt` and asks for
-  confirmation with a `<dialog>`.
 
 ## Defects
 
@@ -259,7 +244,7 @@ need them cannot happen.
   broken, or a failure that loses the user's work, lets anyone but the user
   reach Ox, or leaves a session unusable until a restart. Normal use is the
   workflows in `docs/functional-requirements.md`, done as their requirements
-  describe, on a typical macOS or Linux setup. Behavior reached only by an
+  describe, on a typical macOS setup. Behavior reached only by an
   injected fault, a contrived sequence of actions, or an unusual environment
   is not a defect, however reproducible.
 - Fix every confirmed defect. A defect is confirmed live, from the source, or
@@ -327,7 +312,7 @@ The steps scale with what the change can break. A small change is one whose
 whole effect a single check observes, that leaves no design decision open, and
 that touches no state owner, protocol, persistence, or harness driving: a style
 rule, copy, a contained bug fix with an obvious cause, or a contained change in
-how the page shows something. A small change may alter a requirement; the
+how Ox.app shows something. A small change may alter a requirement; the
 top-level agent brings the user the new text and commits it once the user
 approves. The top-level agent makes a small change itself in its worktree,
 with a test of it, runs the checks that observe it, and opens
@@ -445,8 +430,8 @@ request has merged.
 
 **Files:**
 
-- `internal/server/changes.go` (modified)
-- `internal/server/changes_test.go` (modified)
+- `internal/server/worktree.go` (modified)
+- `internal/server/worktree_test.go` (modified)
 
 **Blocked:** `make live`: what blocks it.
 ```
@@ -463,9 +448,9 @@ that can observe the change ran.
   implementation.
 - Prefer small live tests against real Claude Code processes, using Haiku only.
   Check observable protocol behavior rather than exact model wording. They live
-  in `TestLive` and the web client's `approval.spec.ts`, and run with
-  `make live`. Ur's live test, `TestLiveUr`, uses the built-in DeepSeek model
-  through OpenRouter with `OPENROUTER_API_KEY` from `.env`.
+  in `TestLive`, and run with `make live`. Ur's live test, `TestLiveUr`, uses
+  the built-in DeepSeek model through OpenRouter with `OPENROUTER_API_KEY` from
+  `.env`.
 - Keep test setup simple; avoid elaborate mocks and fake runtimes.
 - A test passes or fails on the behavior it checks alone; a test that can
   fail without a defect in the code is itself a defect. Each step waits for
@@ -473,14 +458,12 @@ that can observe the change ran.
   A stand-in process moves on when the test tells it to, and a deadline only
   bounds a wait for an event that comes on its own. A stand-in that handles
   signals is a Node or Go program, whose handlers see every signal delivered.
-- One session at a time runs `make e2e` or Playwright in a worktree.
-- `make test`, `make e2e`, and `make dev` build with the race detector. A data race fails
+- `make test` and `make dev` build with the race detector. A data race fails
   the test, or stops `oxd` with the race's report.
 - A change is done once the checks that can observe it have run: `make test`
-  for Go and the Node suites; `make e2e` when it changes what the page does;
-  `make live` when it changes how Ox drives Claude Code; a check in headless
-  Chrome through `make dev` in the change's worktree when it changes how the
-  page reaches `oxd`; and the user's phone for behavior only a phone shows. A
+  for Go and the dev runner; `make live` when it changes how Ox drives Claude
+  Code; `make mac-test` when it changes Ox.app; and a look at Ox.app through
+  `make dev` in the change's worktree when it changes what the app shows. A
   check that cannot observe the change is skipped. A check that can observe it
   is reported as not run only when something the agent cannot change blocks
   it, named in the report.
@@ -494,11 +477,9 @@ facts listed for it:
 - `README.md`: what Ox is, what it needs, how to run and develop it, and where
   `oxd` keeps its files.
 - `AGENTS.md`: instructions for agents working anywhere in the repository.
-- `cmd/ox/web/AGENTS.md`: instructions for agents working on the web client,
-  and the Solid 2.0 reference.
-- `docs/configuration.md`: the configuration file `oxd` and `ox` read: its
+- `docs/configuration.md`: the configuration file `oxd` reads: its
   location, fields, and the rules `oxd` checks at startup.
-- `docs/architecture.md`: how `oxd` and `ox` are built: their components, the
+- `docs/architecture.md`: how `oxd` and Ox.app are built: their components, the
   boundaries between them, the owner of each piece of state, and the rules that
   span components, such as lock order and ownership transfers. Behavior a
   client or user observes belongs to `docs/protocol.md` or
