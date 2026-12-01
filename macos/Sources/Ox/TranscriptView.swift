@@ -228,6 +228,7 @@ struct RowView: View, Equatable {
         case .reasoning(let text):
             DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { setExpanded($0) })) {
                 MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } label: {
                 Text("Reasoning").foregroundStyle(.secondary)
             }
