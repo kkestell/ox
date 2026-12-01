@@ -28,6 +28,11 @@ struct ComposerView<Settings: View>: View {
                 }
                 box
             }
+            HStack(spacing: 8) {
+                settings
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 4)
         }
         .frame(maxWidth: 800)
         .frame(maxWidth: .infinity)
@@ -35,22 +40,34 @@ struct ComposerView<Settings: View>: View {
         .background(.bar)
     }
 
+    // box holds the attach button, the attached images over the prompt, and
+    // the action button, with both buttons on the prompt's last line.
     private var box: some View {
-        VStack(spacing: 4) {
-            if !chat.images.isEmpty {
-                AttachmentsView(images: chat.images) { store.detach(session, $0) }
+        HStack(alignment: .bottom, spacing: 8) {
+            AttachButton { store.attach(session, $0) }
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: composerButtonHeight, height: composerButtonHeight)
+            VStack(spacing: 4) {
+                if !chat.images.isEmpty {
+                    AttachmentsView(images: chat.images) { store.detach(session, $0) }
+                        .padding(.top, 6)
+                }
+                editor
+                    .padding(.vertical, 6)
             }
-            editor
-            HStack(spacing: 8) {
-                AttachButton { store.attach(session, $0) }
-                settings
-                Spacer()
-                actionButton
-            }
+            actionButton
+                .frame(width: composerButtonHeight, height: composerButtonHeight)
         }
-        .padding(10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator))
+        .padding(boxInset)
+        .background(Color(nsColor: boxBackground), in: boxShape)
+        .overlay(boxShape.strokeBorder(Color(nsColor: .separatorColor)))
+        .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
+    }
+
+    // boxShape rounds a one-line box's ends fully, around the buttons.
+    private var boxShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: composerButtonHeight / 2 + boxInset)
     }
 
     // editor grows with its text from one line to eight. A hidden copy of the
@@ -177,4 +194,18 @@ struct NewSessionMenus: View {
 private struct ModelChoice: Hashable {
     let harness: String
     let model: String
+}
+
+// composerButtonHeight is the height of the composer's buttons and of a
+// one-line prompt, so the buttons line up with the prompt's last line.
+private let composerButtonHeight: CGFloat = 28
+
+// boxInset is the space between the composer's box and its buttons.
+private let boxInset: CGFloat = 6
+
+// boxBackground sets the composer's box apart from the bar around it: darker
+// in dark mode, and the text background in light mode.
+private let boxBackground = NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor.black.withAlphaComponent(0.2) : .textBackgroundColor
 }
