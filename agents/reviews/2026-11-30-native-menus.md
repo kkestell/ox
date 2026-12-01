@@ -13,7 +13,7 @@ Gaps:
 
 | ID | Severity | Category      | Action | Status | Title                                  |
 | -- | -------- | ------------- | ------ | ------ | -------------------------------------- |
-| F1 | Low      | Documentation | Fix    | Open   | README sentence runs past the wrap     |
+| F1 | Low      | Documentation | Fix    | Resolved | README sentence runs past the wrap     |
 
 ## F1. README sentence runs past the wrap
 
@@ -37,6 +37,10 @@ Rewrap the paragraph. No test.
 
 Read and found correct: one source in `Store` for send, stop, settings, approvals, and neighbours; Deny covers forms; `collapsed` toggling in the sidebar binding; the notifier's single authorization task and `waiting` drop; no requirement change, matching the plan.
 
+## Verification 1
+
+F1 resolved: `README.md` lines 104–107 are rewrapped within 80 columns.
+
 ## Verdict
 
-`Fixes needed`: F1.
+Ready to commit.
