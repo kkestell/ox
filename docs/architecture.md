@@ -484,9 +484,11 @@ Session. `Transcript` is built by one reducer from both the `session/get`
 history and the live stream, so both give the same rows. A row is the unit the
 view lays out lazily: a prompt or reply is one row per Markdown chunk, split
 where a chunk parses on its own as it does within the whole text. Closed chunks
-are parsed once; the open reply's tail is parsed as it renders. A turn's
-reasoning and tool calls fold into one work row, timed from the updates' `time`,
-which holds the turn's items and, once the turn ends, its final reply.
+are parsed once; the open reply's tail is parsed as it renders. While a turn
+runs, each run of reasoning and tool calls between its replies folds into its
+own work row, timed from the updates' `time`. When the turn ends, its work rows
+and the replies between them fold into one work row, which holds the turn's
+items and its final reply.
 
 ### Chat
 
