@@ -31,6 +31,7 @@ func main() {
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
 	urDir := flag.String("ur", "", "override Ur's directory in the user state directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
+	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
 	flag.Parse()
 	defaultPath(socketPath, paths.Socket)
 	defaultPath(dbPath, paths.Database)
@@ -66,19 +67,29 @@ func main() {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
 
-	if err := run(*dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees); err != nil {
+	// Bind before showing the menu bar item, so only the oxd that owns the
+	// socket shows one.
+	listener, err := listen(socket)
+	if err != nil {
+		log.Fatal(err)
+	}
+	serve := func() error {
+		return run(listener, *dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees)
+	}
+	if *menuBar {
+		err = runInMenuBar(serve)
+	} else {
+		err = serve()
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
-	// Hold the socket until every session has stopped and every child
-	// process has exited. The store's lock on the database protects the
-	// history repair that loading the server does.
-	listener, err := listen(mcp.Socket)
-	if err != nil {
-		return err
-	}
+// run serves listener until a stop signal. It holds the socket until every
+// session has stopped and every child process has exited. The store's lock on
+// the database protects the history repair that loading the server does.
+func run(listener net.Listener, dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
 	defer listener.Close()
 	st, err := store.Open(dbPath)
 	if err != nil {

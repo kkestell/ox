@@ -39,7 +39,9 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   └── main.go            # stdio forwarder to oxd
 │   ├── oxd                    # daemon
 │   │   ├── main_test.go       # startup tests
-│   │   └── main.go            # daemon startup
+│   │   ├── main.go            # daemon startup
+│   │   ├── menubar.go         # menu bar item with Quit
+│   │   └── menubar.png        # menu bar icon, rendered from icon.svg's ring with rsvg-convert
 │   └── ur                     # Ur program
 │       └── main.go            # runs the engine
 ├── docs
@@ -152,6 +154,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   └── OxKit              # logic an iOS client can share
 │   │       ├── Attachment.swift # images attached to an unsent prompt
 │   │       ├── Connection.swift # socket, reader thread, and requests
+│   │       ├── Daemon.swift   # starting oxd and reporting why it exited
 │   │       ├── Follow.swift   # when the transcript keeps to its bottom
 │   │       ├── Markdown.swift # Markdown chunks and blocks
 │   │       ├── NewSession.swift # the new-session draft's settings
@@ -161,7 +164,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │       └── Wire.swift     # protocol types and decoding
 │   └── Tests
 │       └── OxKitTests         # OxKit tests and recorded fixtures
-├── Makefile                   # build, test, run, and format docs
+├── Makefile                   # build, test, run, install, and format docs
 ├── README.md                  # overview and quick start
 └── scripts
     ├── dev.mjs                # make dev's runner

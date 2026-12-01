@@ -127,4 +127,10 @@ private func texts(_ values: [Inbound]) -> [String] {
             return
         }
     }
+
+    @Test func logPathIsBeneathTheStateDirectory() {
+        #expect(defaultLogPath(environment: ["XDG_STATE_HOME": "/state"]) == "/state/ox/oxd.log")
+        #expect(defaultLogPath(environment: ["XDG_STATE_HOME": "", "XDG_RUNTIME_DIR": "/run"])
+            == NSHomeDirectory() + "/.local/state/ox/oxd.log")
+    }
 }

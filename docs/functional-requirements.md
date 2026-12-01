@@ -383,6 +383,12 @@ title.
   Starting a second `oxd` while one runs fails and leaves the running one alone,
   and `oxd` never overwrites another file at its socket's path.
 - **Ox's own files.** Ox's own bookkeeping writes only its database, its socket,
-  the configuration it writes on first start, and Ur's saved conversations. In
-  the user's repositories, Ox writes only the worktrees and branches of worktree
-  sessions.
+  the configuration it writes on first start, Ur's saved conversations, and the
+  log of an `oxd` that Ox.app started. In the user's repositories, Ox writes
+  only the worktrees and branches of worktree sessions.
+- **Starting oxd from Ox.app.** Opening Ox.app connects to the `oxd` already
+  running, or starts one with the user's login shell environment when none is.
+  Quitting Ox.app leaves that `oxd` running, and if it fails to start, Ox.app
+  shows why.
+- **oxd in the menu bar.** An `oxd` that Ox.app started shows in the menu bar
+  while it runs, and quitting it there stops it as any other stop request does.

@@ -1,30 +1,25 @@
-import { lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runStack } from "./stack.mjs";
 
-// The main checkout's stack uses the default socket. A linked worktree's .git
-// is a file. Its stack keeps its configuration, state, and socket under the
-// checkout's .state, so it runs beside the main checkout's stack and the
-// user's Ox. The paths go by flag rather than XDG variables, so the Claude
+// Every checkout's stack keeps its configuration, state, and socket under the
+// checkout's .state, so it runs beside other checkouts' stacks and the
+// installed Ox. The paths go by flag rather than XDG variables, so the Claude
 // sessions oxd starts, and their tools, keep the user's environment. Its
 // session worktrees go outside every checkout, since oxd refuses a worktree
-// directory inside the repository.
+// directory inside the repository. Ox.app given --socket dials only that
+// socket and never starts an oxd of its own.
 const checkout = join(import.meta.dirname, "..");
-const oxdArgs = [];
-const appArgs = [];
-if (lstatSync(join(checkout, ".git")).isFile()) {
-  const state = join(checkout, ".state");
-  const socket = join(state, "oxd.sock");
-  oxdArgs.push(
-    `-config=${join(state, "config.json")}`,
-    `-socket=${socket}`,
-    `-db=${join(state, "ox.db")}`,
-    `-ur=${join(state, "ur")}`,
-    `-worktrees=${join(tmpdir(), "ox-dev-worktrees")}`,
-  );
-  appArgs.push("--socket", socket);
-}
+const state = join(checkout, ".state");
+const socket = join(state, "oxd.sock");
+const oxdArgs = [
+  `-config=${join(state, "config.json")}`,
+  `-socket=${socket}`,
+  `-db=${join(state, "ox.db")}`,
+  `-ur=${join(state, "ur")}`,
+  `-worktrees=${join(tmpdir(), "ox-dev-worktrees")}`,
+];
+const appArgs = ["--socket", socket];
 
 // oxd's exit stops the stack. Ox.app runs detached: quitting it leaves oxd
 // and its sessions running, and a rebuild opens it again. Ox.app redials oxd

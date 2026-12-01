@@ -90,24 +90,24 @@ flowchart TD
   server --> agent
 ```
 
-| Package      | Owns                                                                                                                                                                                                                    |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cmd/ox-mcp` | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                              |
-| `cmd/ur`     | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                              |
-| `cmd/oxd`    | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. |
-| `paths`      | Resolving Ox's [file locations](../README.md#files).                                                                                                                                                                    |
-| `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                            |
-| `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                      |
-| `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.            |
-| `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                             |
-| `agent`      | The `Agent` interface, `Start` and one-shot `Ask` functions, prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                    |
-| `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                      |
-| `process`    | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                |
-| `claude`     | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                               |
-| `ur`         | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                     |
-| `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                            |
-| `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                              |
-| `fake`       | In-process echo harness used by tests.                                                                                                                                                                                  |
+| Package      | Owns                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cmd/ox-mcp` | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                                                                                                                                                                                   |
+| `cmd/ur`     | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                                                                                                                                                                                   |
+| `cmd/oxd`    | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. With `-menu-bar`, it binds the socket, then shows a menu bar item on the main thread while it serves; Quit sends `oxd` SIGINT, the same stop signal. |
+| `paths`      | Resolving Ox's [file locations](../README.md#files).                                                                                                                                                                                                                                                                                                                         |
+| `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
+| `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
+| `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                                                 |
+| `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                  |
+| `agent`      | The `Agent` interface, `Start` and one-shot `Ask` functions, prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                                                                                                                                                                         |
+| `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                                                                                                                           |
+| `process`    | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                                                                                                                                                                     |
+| `claude`     | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                    |
+| `ur`         | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                                                                                                                                                                          |
+| `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                                                                                                                                                                                 |
+| `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                                                                                                                                                                                   |
+| `fake`       | In-process echo harness used by tests.                                                                                                                                                                                                                                                                                                                                       |
 
 ## Sessions
 
@@ -429,13 +429,13 @@ words) with its image count. Recognizes these test prompts:
 
 Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
 Foundation, Observation, and Synchronization and holds the wire types, the
-connection, the store, the sidebar tree, the new-session draft, the transcript,
-the approval drafts, Markdown chunking, and the rule for when the transcript
-keeps to its bottom. `Ox` is the SwiftUI app: its views, flags, window snapshot,
-and notifications. AppKit, ScreenCaptureKit, and UserNotifications appear only
-in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, `PromptEditor.swift`,
-whose text view takes pasted and dropped images, and `ImageViews.swift`, which
-picks image files and draws images.
+connection, the `oxd` launcher, the store, the sidebar tree, the new-session
+draft, the transcript, the approval drafts, Markdown chunking, and the rule for
+when the transcript keeps to its bottom. `Ox` is the SwiftUI app: its views,
+flags, window snapshot, and notifications. AppKit, ScreenCaptureKit, and
+UserNotifications appear only in `OxApp.swift`, `Snapshot.swift`,
+`Notifier.swift`, `PromptEditor.swift`, whose text view takes pasted and dropped
+images, and `ImageViews.swift`, which picks image files and draws images.
 
 ### One ordered stream
 
@@ -471,6 +471,29 @@ them.
   selection `session/get`, with the draft still waiting on it `workspace/get`,
   and `session/image` for each image load in flight; the previous transcript
   stays shown until the reply replaces it.
+
+### Starting oxd
+
+Ox.app without `--socket` owns the default socket. At launch it dials that
+socket once, and when nothing answers, `DaemonLauncher` starts the `oxd` beside
+Ox's executable in `Contents/MacOS` as `<login shell> -l -i -c "exec '<oxd>'
+-menu-bar '-socket=<socket>'"`, so `oxd` gets the user's environment and agrees
+with the app on the socket. It spawns with `POSIX_SPAWN_SETSID`, stdin on
+`/dev/null`, and stdout and stderr appended to the
+[`oxd` log](../README.md#files), so no pipe or process group ties `oxd` to the
+app. With `--socket`, the app only dials.
+
+`DaemonLauncher` owns the one process it starts and its state: `idle`,
+`starting(pid)`, or `failed(reason)`. Every dial of the `Store` goes through it.
+A process-exit source on the main queue reaps the process; an exit while
+`starting` becomes `failed` with the exit status and the log's last line. A
+failed dial throws `LaunchError.starting` while `starting`, which the `Store`
+treats as a link down with no error, and the `failed` reason in place of the
+dial error once the start has failed, so it shows under "Can't Connect to oxd".
+A successful dial moves it to `idle`, after which an exit only reaps, and the
+`Store` shows the lost connection as for any `oxd`. Both run on the main queue,
+so a dial and the exit never interleave. An app that quits first leaves the
+reaping to launchd.
 
 ### Sidebar and transcript
 

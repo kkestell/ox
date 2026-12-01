@@ -35,7 +35,20 @@ full behavior Ox guarantees.
 
 ## Quick start
 
-Run `oxd` and Ox.app together in development mode:
+Build Ox.app with `oxd` inside it, install it in `/Applications`, and open it:
+
+```sh
+make install
+open /Applications/Ox.app
+```
+
+Opening Ox.app connects to the `oxd` serving the default socket, or starts the
+`oxd` inside the app through your login shell, so it gets your `PATH` and other
+environment. That `oxd` shows a menu bar item while it runs; its Quit stops it
+and its sessions. Quitting Ox.app leaves `oxd` running. `make install` refuses
+while the installed Ox.app or its `oxd` runs.
+
+To develop Ox, run `oxd` and Ox.app built from the checkout:
 
 ```sh
 make dev
@@ -44,8 +57,9 @@ make dev
 This builds `oxd` and Ox.app and opens the app on that `oxd`. Quitting the app
 leaves `oxd` and its sessions running. Press Enter in the `make dev` terminal,
 or run `make restart`, to rebuild, restart whichever changed, and reopen the
-app. Ctrl-C stops both. In a linked git worktree, `make dev` keeps its
-configuration, state, and socket under `.state/`, and the app uses that socket.
+app. Ctrl-C stops both. Every checkout's `make dev` keeps its configuration,
+state, and socket under `.state/`, and the app uses that socket, so it runs
+beside the installed Ox and other checkouts.
 
 To build and run them directly:
 
@@ -57,7 +71,8 @@ open macos/build/Ox.app
 ```
 
 `oxd` requires `ox-mcp` and `ur` in the same directory. Run `bin/oxd -help` for
-its flags.
+its flags; `-menu-bar` shows the menu bar item, which Ox.app passes to the
+`oxd` it starts.
 
 ## Files
 
@@ -71,8 +86,10 @@ beneath an `ox` directory, and each has a flag that chooses another path:
 | Ur conversations  | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                    | `-ur`        |
 | Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `oxd.sock` beside the database     | `-socket`    |
 | Session worktrees | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)       | `-worktrees` |
+| `oxd` log         | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)            |              |
 
-Ox.app takes `--socket`.
+Ox.app takes `--socket`. The `oxd` log is Ox.app's: the output of each `oxd`
+it starts, appended across runs.
 
 ## Development
 
@@ -84,6 +101,7 @@ make docs        # format docs/ with dprint
 make hooks       # install the git pre-commit hook
 make mac         # build the macOS app into macos/build/Ox.app
 make mac-test    # run the macOS app's tests
+make install     # build Ox.app with oxd inside, into /Applications
 ```
 
 `make mac` and `make mac-test` need only the Command Line Tools. Ox.app is Ox's
@@ -95,7 +113,7 @@ buttons or the menu bar. It notifies you when a session asks while you are
 elsewhere. It takes three flags, passed through `open`:
 
 ```sh
-open -n -W macos/build/Ox.app --args --socket PATH             # oxd's socket, instead of the default
+open -n -W macos/build/Ox.app --args --socket PATH             # dial oxd at PATH, and never start one
 open -n -W macos/build/Ox.app --args --select ID               # select a session at launch
 open -n -W macos/build/Ox.app --args --snapshot "$PWD/out.png" # write the window to a PNG once loaded, and quit
 ```
