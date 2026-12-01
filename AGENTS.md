@@ -335,11 +335,13 @@ small.
 
 Plans and reviews are proportional to the change. A plan or review covers only
 the concerns the change touches, at the length they need. Every change that is
-not small still takes each step below in its own child session. A contained
-change, one that touches no state owner in `oxd`, protocol, persistence, or
-harness driving, such as a change to the web client alone, runs those child
+not small still takes each step below in its own child session. A
+presentation change, one that alters only how a client lays out, styles, or
+words what it already shows, and touches no state owner in `oxd` or a client,
+no connection, protocol, persistence, or harness driving, runs those child
 sessions on Claude with Sonnet 5.5 at medium effort, and its planning and
-reviewing sessions start no children of their own.
+reviewing sessions start no children of their own. A client's store, its
+connection, and its transcript are state owners.
 
 When a decision the user approved turns out to need machinery the plan did not
 include, the top-level agent brings the user its cost and the simpler
