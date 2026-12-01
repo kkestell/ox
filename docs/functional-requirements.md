@@ -141,9 +141,9 @@ title.
   shows as text, images are not loaded, unsafe links are not links, and links
   open in a new tab.
 - **Tool calls.** Each tool call shows its name, a summary of its input, and
-  whether it is running, done, failed, or stopped, with any images its result
-  returns, such as a picture the agent read, shown beneath it; expanding it
-  shows the full input and the result's text.
+  whether it is running, waiting on the user's approval, done, failed, or
+  stopped, with any images its result returns, such as a picture the agent read,
+  shown beneath it; expanding it shows the full input and the result's text.
 - **Images in the transcript.** Clicking an image in the transcript, attached to
   a prompt or returned by a tool call, opens it as a tab showing the image as
   the agent received it; clicking it again shows that tab.

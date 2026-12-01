@@ -353,6 +353,11 @@ public final class Store {
         return live.approvals.filter { answering[$0.id] == nil }
     }
 
+    // awaiting is the tool calls whose approvals wait on the user.
+    public func awaiting(_ id: String) -> Set<String> {
+        Set(waiting(id).compactMap(\.toolUseID))
+    }
+
     // draft is the approval's unsent answer, empty until the user changes it.
     public func draft(_ id: String, _ approval: Approval) -> ApprovalDraft {
         chats[id]?.drafts[approval.id] ?? ApprovalDraft(for: approval)

@@ -92,6 +92,18 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         #expect(tools(transcript.rows) == [.done, .failed])
     }
 
+    @Test func onlyARunningToolWithAWaitingApprovalWaits() {
+        func status(_ outcome: Tool.Outcome, _ awaiting: Set<String>) -> Tool.Status {
+            Tool(id: "t", label: "Bash", summary: "ls", outcome: outcome).status(awaiting: awaiting)
+        }
+        #expect(status(.running, ["t"]) == .waiting)
+        #expect(status(.running, ["other"]) == .running)
+        #expect(status(.running, []) == .running)
+        #expect(status(.done, ["t"]) == .done)
+        #expect(status(.failed, ["t"]) == .failed)
+        #expect(status(.stopped, ["t"]) == .stopped)
+    }
+
     @Test(arguments: [Update.result(isError: false, text: "ok"), .parked, .exited("killed")])
     func endStopsRunningTools(end: Update) {
         let transcript = built([

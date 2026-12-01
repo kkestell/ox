@@ -134,19 +134,25 @@ public struct Approval: Sendable, Equatable, Identifiable, Decodable {
     public let id: String
     public let tool: String
     public let input: [String: JSONValue]
+    // toolUseID is the tool call the approval is for. A subagent's call
+    // carries the subagent tool's ID, which no top-level row has.
+    public let toolUseID: String?
 
-    public init(id: String, tool: String, input: [String: JSONValue]) {
+    public init(id: String, tool: String, input: [String: JSONValue], toolUseID: String? = nil) {
         self.id = id
         self.tool = tool
         self.input = input
+        self.toolUseID = toolUseID
     }
 
     private struct Call: Decodable {
         let tool: String
         let input: [String: JSONValue]
+        let toolUseID: String?
         enum CodingKeys: String, CodingKey {
             case tool = "tool_name"
             case input
+            case toolUseID = "tool_use_id"
         }
     }
 
@@ -161,6 +167,7 @@ public struct Approval: Sendable, Equatable, Identifiable, Decodable {
         let call = try c.decode(Call.self, forKey: .request)
         tool = call.tool
         input = call.input
+        toolUseID = call.toolUseID
     }
 }
 

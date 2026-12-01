@@ -5,10 +5,26 @@ public struct Tool: Sendable, Equatable {
         case running, done, failed, stopped
     }
 
+    // Status is what a tool row shows: its outcome, or waiting while it runs
+    // and an approval waiting on the user names it.
+    public enum Status: Sendable, Equatable {
+        case running, waiting, done, failed, stopped
+    }
+
     public let id: String
     public let label: String
     public let summary: String
     public var outcome: Outcome
+
+    // status takes the IDs of the tool calls whose approvals wait on the user.
+    public func status(awaiting: Set<String>) -> Status {
+        switch outcome {
+        case .running: awaiting.contains(id) ? .waiting : .running
+        case .done: .done
+        case .failed: .failed
+        case .stopped: .stopped
+        }
+    }
 }
 
 // Work is a turn's reasoning, tool calls, and intermediate replies, folded
