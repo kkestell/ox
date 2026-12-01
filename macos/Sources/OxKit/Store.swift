@@ -43,6 +43,14 @@ public struct SettingMenu: Sendable, Equatable {
     public let enabled: Bool
 }
 
+// ImageLoad is a stored image the transcript shows: loading, with its
+// session/image request or nil while the link is down, loaded, or refused.
+public enum ImageLoad: Sendable, Equatable {
+    case loading(RequestID?)
+    case loaded(Data)
+    case failed(String)
+}
+
 // Notice is a notification: a session waits on an approval.
 public struct Notice: Sendable, Equatable {
     public let sessionID: String
@@ -130,6 +138,11 @@ public final class Store {
     public private(set) var failure: String?
     // confirmation is the question waiting on the user.
     public private(set) var confirmation: Confirmation?
+    // images are the selected session's stored images the transcript has
+    // shown, by image ID, loaded on demand.
+    public private(set) var images: [String: ImageLoad] = [:]
+    // shownImage is the stored image open at full size.
+    public private(set) var shownImage: String?
 
     // listRequest is the pending workspace/list, whose reply replaces the
     // listing.
@@ -177,6 +190,9 @@ public final class Store {
         if let creation = newSession, case .unknown = creation.repository {
             newSession!.repository = .unknown(connection.send(.workspaceGet(creation.form.workspaceID)))
         }
+        for (image, load) in images where load == .loading(nil) {
+            images[image] = .loading(connection.send(.sessionImage(selection!, imageID: image)))
+        }
         switch transcript {
         case .none:
             break
@@ -189,10 +205,13 @@ public final class Store {
         }
     }
 
-    // select selects a session, or none, and loads its transcript.
+    // select selects a session, or none, and loads its transcript. The
+    // previous session's images are dropped.
     public func select(_ id: String?) {
         guard id != selection else { return }
         selection = id
+        images = [:]
+        shownImage = nil
         guard let id else {
             transcript = .none
             return
@@ -251,6 +270,23 @@ public final class Store {
     // setDraft changes the session's unsent text.
     public func setDraft(_ id: String, _ text: String) {
         chats[id, default: Chat()].draft = text
+    }
+
+    // attach adds images to the session's draft, or shows why they were
+    // refused.
+    public func attach(_ id: String, _ data: Result<[Data], AttachError>) {
+        switch data.flatMap({ OxKit.attach($0, to: chat(id).images) }) {
+        case .success(let images):
+            chats[id, default: Chat()].images = images
+            chats[id]!.error = nil
+        case .failure(let error):
+            chats[id, default: Chat()].error = error.message
+        }
+    }
+
+    // detach removes an image from the session's draft.
+    public func detach(_ id: String, _ image: String) {
+        chats[id]?.images.removeAll { $0.id == image }
     }
 
     private func session(_ id: String) -> Session? { listing?.sessions[id] }
@@ -326,7 +362,7 @@ public final class Store {
     public func send(_ id: String) {
         guard canSend(id), case .up(let connection) = link else { return }
         let prompt = chats[id]!.take()
-        let request = connection.send(.sessionSend(id, messageID: prompt.id, text: prompt.text))
+        let request = connection.send(prompt.request(id))
         chats[id]!.request = .send(request)
         chats[id]!.error = nil
     }
@@ -414,6 +450,24 @@ public final class Store {
         if case .card(let card) = draft(id, approval) { card } else { CardDraft() }
     }
 
+    // MARK: Images
+
+    // loadImage asks oxd for one of the selected session's stored images,
+    // unless it is loading or loaded. While the link is down, it is asked for
+    // on the next connection.
+    public func loadImage(_ image: String) {
+        guard let selection, images[image] == nil else { return }
+        images[image] = .loading(connection?.send(.sessionImage(selection, imageID: image)))
+    }
+
+    public func showImage(_ image: String) {
+        shownImage = image
+    }
+
+    public func dismissImage() {
+        shownImage = nil
+    }
+
     // MARK: New session
 
     private var connection: Connection? {
@@ -461,8 +515,29 @@ public final class Store {
         newSession = nil
     }
 
+    // attachToNewSession adds images to the sheet's prompt while it is
+    // editing, or shows why they were refused.
+    public func attachToNewSession(_ data: Result<[Data], AttachError>) {
+        guard var creation = newSession, case .editing = creation.phase else { return }
+        switch data.flatMap({ OxKit.attach($0, to: creation.form.images) }) {
+        case .success(let images):
+            creation.form.images = images
+            creation.phase = .editing(error: nil)
+        case .failure(let error):
+            creation.phase = .editing(error: error.message)
+        }
+        newSession = creation
+    }
+
+    // detachFromNewSession removes an image from the sheet's prompt while it
+    // is editing.
+    public func detachFromNewSession(_ image: String) {
+        guard let creation = newSession, case .editing = creation.phase else { return }
+        newSession!.form.images.removeAll { $0.id == image }
+    }
+
     // canCreate is whether the sheet can create: the link is up, nothing is in
-    // flight, the text is not blank, and oxd has said whether the workspace is
+    // flight, the prompt has text or images, and oxd has said whether the workspace is
     // in a repository.
     public var canCreate: Bool {
         guard up, let creation = newSession, case .editing = creation.phase, case .known = creation.repository else {
@@ -487,8 +562,8 @@ public final class Store {
     }
 
     // applyCreationReply settles the creation. A new session gets the text
-    // as its first prompt, through its chat as any send; a session oxd already
-    // had opens with the text unsent; a refusal keeps the sheet with the
+    // and images as its first prompt, through its chat as any send; a session
+    // oxd already had opens with them unsent; a refusal keeps the sheet with the
     // error. Either success selects the session only if the selection has not
     // changed since the creation was sent.
     private func applyCreationReply(_ creation: NewSession, from: String?, _ reply: Reply) {
@@ -496,11 +571,9 @@ public final class Store {
         case .created(existing: false):
             var chat = Chat()
             chat.draft = creation.form.text
+            chat.images = creation.form.images
             let prompt = chat.take()
-            if let connection {
-                chat.request = .send(
-                    connection.send(.sessionSend(creation.sessionID, messageID: prompt.id, text: prompt.text)))
-            }
+            if let connection { chat.request = .send(connection.send(prompt.request(creation.sessionID))) }
             chats[creation.sessionID] = chat
             newSession = nil
             if selection == from { select(creation.sessionID) }
@@ -514,9 +587,11 @@ public final class Store {
     }
 
     // recover closes the sheet whose session oxd already has, and gives the
-    // session the text unsent, asking the user to review its settings.
+    // session the text and images unsent, asking the user to review its
+    // settings.
     private func recover(_ creation: NewSession, open: Bool) {
         chats[creation.sessionID, default: Chat()].draft = creation.form.text
+        chats[creation.sessionID]!.images = creation.form.images
         chats[creation.sessionID]!.error = "check this session's settings, then send"
         newSession = nil
         if open { select(creation.sessionID) }
@@ -727,8 +802,12 @@ public final class Store {
     }
 
     // failRequests fails every request in flight, as the connection that would
-    // answer them is gone. A send's prompt returns to the draft.
+    // answer them is gone. A send's prompt returns to the draft, and each image
+    // load waits for the next connection.
     private func failRequests() {
+        for (image, load) in images {
+            if case .loading = load { images[image] = .loading(nil) }
+        }
         for id in chats.keys { chats[id]!.answering.removeAll() }
         for (id, chat) in chats where chat.request != nil {
             if case .send = chat.request { chats[id]!.restore() }
@@ -803,6 +882,15 @@ public final class Store {
         }
         if actions.removeValue(forKey: id) != nil {
             if case .failure(let message) = reply { failure = message }
+            return
+        }
+        // A reply for a load the selection change cleared matches no entry.
+        if let image = images.first(where: { $0.value == .loading(id) })?.key {
+            switch reply {
+            case .image(let data): images[image] = .loaded(data)
+            case .failure(let message): images[image] = .failed(message)
+            default: break
+            }
             return
         }
         guard case .loading(let session, id, _) = transcript else { return }

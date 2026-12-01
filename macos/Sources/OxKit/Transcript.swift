@@ -15,6 +15,8 @@ public struct Tool: Sendable, Equatable {
     public let label: String
     public let summary: String
     public var outcome: Outcome
+    // images are the IDs of the images the tool's result returned.
+    public var images: [String] = []
 
     // status takes the IDs of the tool calls whose approvals wait on the user.
     public func status(awaiting: Set<String>) -> Status {
@@ -53,6 +55,9 @@ public struct Row: Sendable, Equatable, Identifiable {
         // input is a chunk of a prompt. first marks an input's first chunk,
         // and header names the sender of a message or report.
         case input(header: String?, chunk: MarkdownChunk, first: Bool)
+        // inputImages are a prompt's image IDs, after its text. first marks a
+        // prompt with blank text, whose images are its first row.
+        case inputImages([String], first: Bool)
         case reply(MarkdownChunk)
         // replyTail is the reply's open text, which the view parses.
         case replyTail(String)
@@ -130,8 +135,8 @@ public struct Transcript: Sendable {
             openWork(at: time)
             closeReply()
             append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running)))
-        case .toolResult(let id, let isError):
-            setTools(where: { $0.id == id }, to: isError ? .failed : .done)
+        case .toolResult(let id, let isError, let images):
+            setTools(where: { $0.id == id }, to: isError ? .failed : .done, images: images)
         case .result(let isError, let text):
             // A successful result's text already arrived as text_delta.
             end(at: time)
@@ -203,7 +208,7 @@ public struct Transcript: Sendable {
         guard openIndex == nil else { return }
         let start = rows.lastIndex {
             switch $0.kind {
-            case .input, .work, .error: true
+            case .input, .inputImages, .work, .error: true
             default: false
             }
         }.map { $0 + 1 } ?? 0
@@ -257,8 +262,9 @@ public struct Transcript: Sendable {
         setTools(where: { $0.outcome == .running }, to: .stopped)
     }
 
-    // setTools gives every tool in a work group that matches the outcome.
-    private mutating func setTools(where matches: (Tool) -> Bool, to outcome: Tool.Outcome) {
+    // setTools gives every tool in a work group that matches the outcome, and
+    // the result's images when it has them.
+    private mutating func setTools(where matches: (Tool) -> Bool, to outcome: Tool.Outcome, images: [String] = []) {
         for i in rows.indices {
             guard case .work(let work) = rows[i].kind else { continue }
             let hits = work.items.indices.filter {
@@ -271,6 +277,7 @@ public struct Transcript: Sendable {
             for j in hits {
                 if case .tool(var tool) = work.items[j].kind {
                     tool.outcome = outcome
+                    if !images.isEmpty { tool.images = images }
                     work.items[j].kind = .tool(tool)
                 }
             }
@@ -279,14 +286,16 @@ public struct Transcript: Sendable {
     }
 
     // appendInput adds a prompt's rows: a message is headed with its sender's
-    // label, and each session report with its own.
+    // label, and each session report with its own. A prompt's images follow
+    // its text, and a prompt of images with blank text shows only them.
     private mutating func appendInput(_ input: Input) {
         var first = true
         if let reports = input.reports {
             for report in reports { appendInputText(report.text, header: report.fromLabel, first: &first) }
-        } else {
+        } else if input.images.isEmpty || !input.text.allSatisfy(\.isWhitespace) {
             appendInputText(input.text, header: input.fromLabel, first: &first)
         }
+        if !input.images.isEmpty { append(.inputImages(input.images, first: first)) }
     }
 
     private mutating func appendInputText(_ text: String, header: String?, first: inout Bool) {

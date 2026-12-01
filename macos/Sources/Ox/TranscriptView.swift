@@ -3,7 +3,8 @@ import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label
 // and directory, with the composer beneath it, or for an archived session an
-// Unarchive button.
+// Unarchive button. Images dropped on it attach to the composer's prompt, and
+// a stored image the user opens shows in a sheet.
 struct DetailView: View {
     let store: Store
 
@@ -22,6 +23,15 @@ struct DetailView: View {
                     }
                 }
             }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let session, composing, !session.archived else { return false }
+                store.attach(session.id, imageData(from: urls))
+                return true
+            }
+            .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
+                ImageSheet(store: store)
+            }
+            .environment(store)
             .navigationTitle(session?.label ?? "Ox")
             .navigationSubtitle(session?.directory ?? "")
     }
@@ -105,7 +115,7 @@ struct TranscriptView: View {
                     QueuedView(input: input)
                 }
                 if let pending, !transcript.queued.contains(where: { $0.messageID == pending.id }) {
-                    QueuedView(input: Input(messageID: pending.id, text: pending.text))
+                    QueuedView(input: Input(messageID: pending.id, text: pending.text), attachments: pending.images)
                 }
             }
             .textSelection(.enabled)
@@ -161,7 +171,7 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
     guard let previous else { return 0 }
     switch (previous.kind, row.kind) {
     case (_, .replyTail(let text)) where text.allSatisfy(\.isWhitespace): return 0
-    case (.input, .input(_, _, false)): return 0
+    case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 0
     case (.reply, .reply), (.reply, .replyTail): return 10
     case (.tool, .tool), (.tool, .reasoning), (.reasoning, .tool), (.reasoning, .reasoning): return 6
     default: return 20
@@ -202,6 +212,13 @@ struct RowView: View, Equatable {
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.fill.quaternary)
+        case .inputImages(let ids, let first):
+            StoredImagesView(ids: ids)
+                .padding(.horizontal, 12)
+                .padding(.top, first ? 10 : 0)
+                .padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.fill.quaternary)
         case .reply(let chunk):
             MarkdownView(blocks: chunk)
         case .replyTail(let text):
@@ -215,7 +232,10 @@ struct RowView: View, Equatable {
                 Text("Reasoning").foregroundStyle(.secondary)
             }
         case .tool(let tool):
-            ToolView(tool: tool, awaiting: awaiting)
+            VStack(alignment: .leading, spacing: 6) {
+                ToolView(tool: tool, awaiting: awaiting)
+                if !tool.images.isEmpty { StoredImagesView(ids: tool.images) }
+            }
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
@@ -347,9 +367,11 @@ struct ToolView: View {
     }
 }
 
-// QueuedView is an input the harness has not taken yet, dimmed.
+// QueuedView is an input the harness has not taken yet, dimmed, with its
+// stored images, or for the prompt on its way, its attachments.
 struct QueuedView: View {
     let input: Input
+    var attachments: [Attachment] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -362,7 +384,13 @@ struct QueuedView: View {
                 if let from = input.fromLabel {
                     Text(from).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                Text(input.text)
+                if !input.text.allSatisfy(\.isWhitespace) { Text(input.text) }
+            }
+            if !input.images.isEmpty { StoredImagesView(ids: input.images) }
+            if !attachments.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(attachments) { Thumbnail(attachment: $0).equatable() }
+                }
             }
         }
         .padding(12)

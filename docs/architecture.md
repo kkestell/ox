@@ -433,8 +433,9 @@ connection, the store, the sidebar tree, the new-session form, the transcript,
 the approval drafts, Markdown chunking, and the rule for when the transcript
 keeps to its bottom. `Ox` is the SwiftUI app: its views, flags, window snapshot,
 and notifications. AppKit, ScreenCaptureKit, and UserNotifications appear only
-in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, and `ComposerView.swift`,
-which reads an input method's marked text from the editor.
+in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, `PromptEditor.swift`,
+whose text view takes pasted and dropped images, and `ImageViews.swift`, which
+picks image files and draws images.
 
 ### One ordered stream
 
@@ -456,18 +457,20 @@ them.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session sheet, the sidebar actions in flight, the
-  workspaces whose archived sessions show, the alert, and the confirmation
-  waiting on the user. All of it is in memory and ends with the app. Each batch
-  reaches `Store.apply` through `DispatchQueue.main`, which is FIFO. A batch
-  from a connection that is no longer the store's is ignored. A `workspace/list`
-  reply replaces the listing, and a `harness/list` reply the catalog. While
-  `session/get` is pending, the selected session's updates are dropped; a reply
-  whose ID is not the pending request is ignored.
+  workspaces whose archived sessions show, the alert, the confirmation waiting
+  on the user, the selected session's image loads, and the image shown. All of
+  it is in memory and ends with the app; the image loads and the image shown
+  also end when the selection changes. Each batch reaches `Store.apply` through
+  `DispatchQueue.main`, which is FIFO. A batch from a connection that is no
+  longer the store's is ignored. A `workspace/list` reply replaces the listing,
+  and a `harness/list` reply the catalog. While `session/get` is pending, the
+  selected session's updates are dropped; a reply whose ID is not the pending
+  request is ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
-  selection `session/get`, and with the sheet still waiting on it
-  `workspace/get`; the previous transcript stays shown until the reply replaces
-  it.
+  selection `session/get`, with the sheet still waiting on it `workspace/get`,
+  and `session/image` for each image load in flight; the previous transcript
+  stays shown until the reply replaces it.
 
 ### Sidebar and transcript
 
@@ -487,10 +490,11 @@ which holds the turn's items and, once the turn ends, its final reply.
 
 ### Chat
 
-`Store.chats` holds one `Chat` per session the user has acted on: its draft, its
-outgoing prompt, its one request in flight, and that request's error. It lasts
-for the app's life and ends with `session/destroyed`. The store sends only on
-the user's Send, Return, Stop, settings change, or Create.
+`Store.chats` holds one `Chat` per session the user has acted on: its draft and
+the images attached to it, its outgoing prompt, its one request in flight, and
+the error the composer shows: that request's, or why images were not attached.
+It lasts for the app's life and ends with `session/destroyed`. The store sends
+only on the user's Send, Return, Stop, settings change, or Create.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, or a
   Stop, so the three exclude one another and oxd takes them in the order the
@@ -502,9 +506,9 @@ the user's Send, Return, Stop, settings change, or Create.
 - **Outgoing prompt.** Send moves the draft into `outgoing` under a message ID
   the app chooses, and the transcript shows it as pending. A `prompt` update
   with that ID ends it, and a `prompt_cancelled` update, a refusal, or a lost
-  connection returns its text ahead of the draft. The store applies these
-  updates to the chat of every session, selected or not. A send's success reply,
-  and a `session/get` reply while no request is in flight, reconcile the
+  connection returns its text and images ahead of the draft's. The store applies
+  these updates to the chat of every session, selected or not. A send's success
+  reply, and a `session/get` reply while no request is in flight, reconcile the
   outgoing prompt with the transcript: queued keeps it, taken ends it, and
   absent returns it.
 - **Availability.** Send, Stop, and settings need the link up, the session's
@@ -569,10 +573,11 @@ session beneath it idle, background, or parked), `canUnarchive` (its parent not
 archived), `canPin` (top-level), `canDestroy` (no child sessions),
 `canRemoveWorkspace` (no sessions, archived ones included), and
 `canAddWorkspace`. `canNewSession` needs the catalog and a workspace, and
-`canCreate` an editing sheet with text and a known repository. `Store.actions`
-maps each sidebar request in flight to its target; only its reply or `.closed`
-removes it. A refusal or `.closed` raises the alert. Delete and Remove Workspace
-set `Store.confirmation`, and `confirm` checks the rule again before it sends.
+`canCreate` an editing sheet with text or images and a known repository.
+`Store.actions` maps each sidebar request in flight to its target; only its
+reply or `.closed` removes it. A refusal or `.closed` raises the alert. Delete
+and Remove Workspace set `Store.confirmation`, and `confirm` checks the rule
+again before it sends.
 
 ### Notifications
 

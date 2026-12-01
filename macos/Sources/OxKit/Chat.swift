@@ -1,11 +1,17 @@
 import Foundation
 
 // Outgoing is the prompt the app has taken from the composer for a session/send,
-// from the moment it is taken until the harness takes it, it drops, or oxd
-// refuses it.
+// its text and images, from the moment it is taken until the harness takes it,
+// it drops, or oxd refuses it.
 public struct Outgoing: Sendable, Equatable {
     public let id: String
     public let text: String
+    public let images: [Attachment]
+
+    // request is the session/send that sends this prompt to the session.
+    func request(_ sessionID: String) -> Request {
+        .sessionSend(sessionID, messageID: id, text: text, images: images.map(\.data))
+    }
 }
 
 // ChatRequest is the one request the app has in flight for a session. A send,
@@ -24,14 +30,18 @@ public enum ChatRequest: Sendable, Equatable {
     }
 }
 
-// Chat is the app's side of one session: its unsent text, its prompt on the
-// way, its request in flight, and that request's error, and the unsent
-// answers to its approvals and the answers on the way. It lasts for the app's
-// life, so switching sessions and reconnecting keep the text and the answers.
+// Chat is the app's side of one session: its unsent text and images, its
+// prompt on the way, its request in flight, the error the composer shows, and
+// the unsent answers to its approvals and the answers on the way. It lasts for
+// the app's life, so switching sessions and reconnecting keep the text and the
+// answers.
 public struct Chat: Sendable, Equatable {
     public var draft = ""
+    // images are the images attached to the draft.
+    public internal(set) var images: [Attachment] = []
     public internal(set) var request: ChatRequest?
     public internal(set) var outgoing: Outgoing?
+    // error is the last request's error, or why images were not attached.
     public internal(set) var error: String?
     // drafts are the unsent answers to approvals, by approval ID.
     public internal(set) var drafts: [String: ApprovalDraft] = [:]
@@ -41,9 +51,9 @@ public struct Chat: Sendable, Equatable {
 
     public init() {}
 
-    // sendable is whether the draft holds more than whitespace.
+    // sendable is whether the draft holds more than whitespace or an image.
     public var sendable: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !images.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     // pending is the change in flight, if the request is a configuration.
@@ -51,20 +61,22 @@ public struct Chat: Sendable, Equatable {
         if case .configure(_, let patch) = request { patch } else { nil }
     }
 
-    // take moves the draft into a new outgoing prompt.
+    // take moves the draft and its images into a new outgoing prompt.
     mutating func take(id: String = newID()) -> Outgoing {
-        let prompt = Outgoing(id: id, text: draft)
+        let prompt = Outgoing(id: id, text: draft, images: images)
         outgoing = prompt
         draft = ""
+        images = []
         return prompt
     }
 
-    // restore returns the outgoing prompt to the draft, ahead of anything
-    // typed since.
+    // restore returns the outgoing prompt to the draft, its text and images
+    // ahead of anything typed or attached since.
     mutating func restore() {
         guard let prompt = outgoing else { return }
         outgoing = nil
         draft = draft.isEmpty ? prompt.text : prompt.text + "\n" + draft
+        images = prompt.images + images
     }
 
     // reconcile settles the outgoing prompt by what a snapshot shows: queued

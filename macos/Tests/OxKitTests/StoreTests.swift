@@ -264,13 +264,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     // MARK: Chat
 
-    private func sentPrompt(_ h: Harness, _ text: String = "Go.") async -> (id: String, request: Int) {
+    // sentPrompt sends text with images attached, and returns the prompt's
+    // message ID and the request's ID.
+    private func sentPrompt(_ h: Harness, _ text: String = "Go.", images: [Data] = []) async -> (id: String, request: Int) {
         h.store.setDraft(pinned, text)
+        if !images.isEmpty { h.store.attach(pinned, .success(images)) }
+        let attached = h.store.chat(pinned).images.map { $0.data.base64EncodedString() }
         h.store.send(pinned)
         let request = h.peer.request()
         #expect(request.method == "session/send")
         #expect(request.params["session_id"] as? String == pinned)
         #expect(request.params["text"] as? String == text)
+        #expect(request.params["images"] as? [String] == (attached.isEmpty ? nil : attached))
         let id = request.params["message_id"] as! String
         #expect(id == h.store.chat(pinned).outgoing?.id)
         return (id, request.id)
@@ -283,9 +288,17 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canSend(pinned) == false)
         h.store.setDraft(pinned, "Go.")
         #expect(h.store.canSend(pinned))
+        h.store.attach(pinned, .success([Data("not an image".utf8)]))
+        #expect(h.store.chat(pinned).error == AttachError.notImages.message)
+        #expect(h.store.chat(pinned).images.isEmpty)
+        h.store.attach(pinned, .success([gif, png]))
+        h.store.detach(pinned, h.store.chat(pinned).images[0].id)
         let (id, request) = await sentPrompt(h)
         #expect(h.store.chat(pinned).draft == "")
+        #expect(h.store.chat(pinned).images.isEmpty)
+        #expect(h.store.chat(pinned).error == nil)
         #expect(h.store.chat(pinned).outgoing?.text == "Go.")
+        #expect(h.store.chat(pinned).outgoing?.images.map(\.data) == [png])
         #expect(!h.store.canSend(pinned))
         h.store.setDraft(pinned, "More.")
         #expect(!h.store.canSend(pinned), "one request at a time")
@@ -309,11 +322,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = Harness()
         await h.connect()
         await h.open(pinned, history: [])
-        let (_, request) = await sentPrompt(h, "/model x")
+        let (_, request) = await sentPrompt(h, "/model x", images: [png])
+        let sent = h.store.chat(pinned).outgoing!.images
         h.store.setDraft(pinned, "Typed since.")
+        h.store.attach(pinned, .success([png]))
+        let since = h.store.chat(pinned).images
         h.peer.write(line(["jsonrpc": "2.0", "id": request, "error": ["code": -32602, "message": "use configure"]]))
         await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.chat(pinned).draft == "/model x\nTyped since.")
+        #expect(h.store.chat(pinned).images == sent + since)
         #expect(h.store.chat(pinned).error == "use configure")
         #expect(h.store.chat(pinned).outgoing == nil)
     }
@@ -323,11 +340,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = Harness()
         await h.connect()
         await h.open(pinned, history: [])
-        let (id, request) = await sentPrompt(h)
+        let (id, request) = await sentPrompt(h, images: [png])
+        let sent = h.store.chat(pinned).outgoing!.images
+        h.store.attach(pinned, .success([png]))
+        let since = h.store.chat(pinned).images
         let cancelled = update(pinned, ["type": "prompt_cancelled", "message_id": id])
         h.peer.write(updateFirst ? [cancelled, reply(request, [String: Any]())] : [reply(request, [String: Any]()), cancelled])
         await waitUntil { h.store.chat(pinned).request == nil && h.store.chat(pinned).outgoing == nil }
         #expect(h.store.chat(pinned).draft == "Go.")
+        #expect(h.store.chat(pinned).images == sent + since)
         #expect(h.store.chat(pinned).error == nil)
     }
 
@@ -336,18 +357,23 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [])
         h.store.setDraft(pinned, "Unsent.")
+        h.store.attach(pinned, .success([png]))
+        let attached = h.store.chat(pinned).images
         h.store.select(top)
         let get = h.peer.request()
         h.peer.write(reply(get.id, snapshot()))
         await waitUntil { if case .live(top, _) = h.store.transcript { true } else { false } }
         #expect(h.store.chat(top).draft == "")
+        #expect(h.store.chat(top).images.isEmpty)
         h.store.select(pinned)
         #expect(h.store.chat(pinned).draft == "Unsent.")
+        #expect(h.store.chat(pinned).images == attached)
         let again = h.peer.request()
         h.peer.write(reply(again.id, snapshot()))
         await waitUntil { if case .live(pinned, _) = h.store.transcript { true } else { false } }
         await h.reconnect()
         #expect(h.store.chat(pinned).draft == "Unsent.")
+        #expect(h.store.chat(pinned).images == attached)
     }
 
     @Test func configureShowsTheRequestedValueUntilOxdSaysSo() async {
@@ -396,9 +422,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = Harness()
         await h.connect()
         await h.open(pinned, history: [])
-        _ = await sentPrompt(h)
+        _ = await sentPrompt(h, images: [png])
+        let sent = h.store.chat(pinned).outgoing!.images
+        h.store.attach(pinned, .success([png]))
+        let since = h.store.chat(pinned).images
         await h.reconnect()
         #expect(h.store.chat(pinned).draft == "Go.")
+        #expect(h.store.chat(pinned).images == sent + since)
         #expect(h.store.chat(pinned).error == "lost connection to oxd")
         #expect(h.store.chat(pinned).request == nil)
         #expect(!h.store.canSend(pinned), "the transcript is loading")
@@ -480,9 +510,56 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.peer.write(update(pinned, ["type": "prompt", "message_id": "q", "text": "Held."]))
         await waitUntil { h.live?.queued.isEmpty == true }
         #expect(h.store.canSend(pinned))
+        h.store.setDraft(pinned, " ")
+        #expect(!h.store.canSend(pinned), "blank text and no images")
+        h.store.attach(pinned, .success([png]))
+        #expect(h.store.canSend(pinned), "images with blank text")
         h.peer.write(event("session/archived", ["session_id": pinned]))
         await waitUntil { h.session[pinned]?.archived == true }
         #expect(!h.store.canSend(pinned) && !h.store.canConfigure(pinned))
+    }
+
+    @Test func imagesLoadForTheSelectedSession() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [["type": "prompt", "message_id": "m", "text": "", "images": ["a", "b"]]])
+        h.store.loadImage("a")
+        let a = h.peer.request()
+        #expect(a.method == "session/image")
+        #expect(a.params as? [String: String] == ["session_id": pinned, "image_id": "a"])
+        h.store.loadImage("a")
+        h.store.loadImage("b")
+        let b = h.peer.request()
+        #expect(b.params["image_id"] as? String == "b", "a second load of a sends nothing")
+        h.peer.write([
+            reply(a.id, ["mime_type": "image/png", "data": png.base64EncodedString()]),
+            line(["jsonrpc": "2.0", "id": b.id, "error": ["code": -32001, "message": "image not found"]]),
+        ])
+        await waitUntil { h.store.images["b"] != nil && h.store.images["b"] != .loading(RequestID(value: b.id)) }
+        #expect(h.store.images["a"] == .loaded(png))
+        #expect(h.store.images["b"] == .failed("image not found"))
+        h.store.showImage("a")
+        #expect(h.store.shownImage == "a")
+
+        // A reply after the selection changed finds nothing.
+        h.store.loadImage("c")
+        let c = h.peer.request()
+        h.store.select(top)
+        #expect(h.store.images.isEmpty && h.store.shownImage == nil)
+        let get = h.peer.request()
+        h.peer.write([reply(c.id, ["mime_type": "image/png", "data": png.base64EncodedString()]), reply(get.id, snapshot())])
+        await waitUntil { if case .live(top, _) = h.store.transcript { true } else { false } }
+        #expect(h.store.images.isEmpty)
+
+        // A load pending at a lost connection is sent on the next.
+        h.store.loadImage("d")
+        #expect(h.peer.request().params["image_id"] as? String == "d")
+        await h.reconnect()
+        let methods = (0..<4).map { _ in h.peer.request() }
+        let again = methods.first { $0.method == "session/image" }
+        #expect(again?.params as? [String: String] == ["session_id": top, "image_id": "d"])
+        h.peer.write(reply(again!.id, ["mime_type": "image/png", "data": png.base64EncodedString()]))
+        await waitUntil { h.store.images["d"] == .loaded(png) }
     }
 
     @Test func destroyingASessionRemovesItsChat() async {
@@ -906,6 +983,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         type(h, text)
     }
 
+    // attachToSheet attaches a PNG to the sheet's prompt and returns the
+    // sheet's images.
+    private func attachToSheet(_ h: Harness) -> [OxKit.Attachment] {
+        h.store.attachToNewSession(.success([png]))
+        return h.store.newSession!.form.images
+    }
+
     private func type(_ h: Harness, _ text: String) {
         var form = h.store.newSession!.form
         form.text = text
@@ -1002,14 +1086,26 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func creationSendsThePromptAndOpensTheSession() async {
         let h = Harness()
         await h.connect()
-        let (id, params) = await creating(h)
-        let session = params["session_id"] as! String
-        h.peer.write([created(session), reply(id, ["session_id": session])])
+        await openSheet(h, repository: false, text: " ")
+        #expect(!h.store.canCreate, "blank text and no images")
+        h.store.attachToNewSession(.success([gif, png]))
+        h.store.detachFromNewSession(h.store.newSession!.form.images[0].id)
+        let attached = h.store.newSession!.form.images
+        #expect(attached.map(\.data) == [png])
+        #expect(h.store.canCreate, "images with blank text")
+        type(h, "Go.")
+        h.store.create()
+        let request = h.peer.request()
+        let session = request.params["session_id"] as! String
+        h.peer.write([created(session), reply(request.id, ["session_id": session])])
         await waitUntil { h.store.newSession == nil }
         let send = h.peer.request()
         #expect(send.method == "session/send")
         #expect(send.params["session_id"] as? String == session)
         #expect(send.params["text"] as? String == "Go.")
+        #expect(send.params["images"] as? [String] == [png.base64EncodedString()])
+        #expect(h.store.chat(session).outgoing?.images == attached)
+        #expect(h.store.chat(session).images.isEmpty)
         #expect(send.params["message_id"] as? String == h.store.chat(session).outgoing?.id)
         #expect(h.peer.request().method == "session/get")
         #expect(h.store.newSession == nil)
@@ -1033,11 +1129,19 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aRefusedCreationKeepsTheSheetAndItsID() async {
         let h = Harness()
         await h.connect()
-        let (id, params) = await creating(h)
+        await openSheet(h, repository: false)
+        h.store.attachToNewSession(.success([Data("not an image".utf8)]))
+        #expect(h.store.newSession!.error == AttachError.notImages.message)
+        let attached = attachToSheet(h)
+        #expect(h.store.newSession!.error == nil)
+        h.store.create()
+        let request = h.peer.request()
+        let (id, params) = (request.id, request.params)
         h.peer.write(refuse(id, "model is not offered"))
         await waitUntil { h.store.newSession?.error != nil }
         #expect(h.store.newSession!.error == "model is not offered")
         #expect(h.store.newSession!.form.text == "Go.")
+        #expect(h.store.newSession!.form.images == attached)
         #expect(h.store.newSession!.sessionID == params["session_id"] as? String)
         h.store.create()
         let retry = h.peer.request()
@@ -1048,14 +1152,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func anExistingSessionOpensWithThePromptUnsent() async {
         let h = Harness()
         await h.connect()
-        let (id, params) = await creating(h)
-        let session = params["session_id"] as! String
-        h.peer.write(reply(id, ["session_id": session, "existing": true]))
+        await openSheet(h, repository: false)
+        let attached = attachToSheet(h)
+        h.store.create()
+        let request = h.peer.request()
+        let session = request.params["session_id"] as! String
+        h.peer.write(reply(request.id, ["session_id": session, "existing": true]))
         await waitUntil { h.store.newSession == nil }
         #expect(h.peer.request().method == "session/get", "no session/send")
         #expect(h.store.newSession == nil)
         #expect(h.store.selection == session)
         #expect(h.store.chat(session).draft == "Go.")
+        #expect(h.store.chat(session).images == attached)
         #expect(h.store.chat(session).error == "check this session's settings, then send")
         #expect(h.store.chat(session).request == nil)
     }
@@ -1103,14 +1211,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aRefusedFirstSendReturnsTheTextToTheSession() async {
         let h = Harness()
         await h.connect()
-        let (id, params) = await creating(h)
-        let session = params["session_id"] as! String
-        h.peer.write([created(session), reply(id, ["session_id": session])])
+        await openSheet(h, repository: false)
+        let attached = attachToSheet(h)
+        h.store.create()
+        let request = h.peer.request()
+        let session = request.params["session_id"] as! String
+        h.peer.write([created(session), reply(request.id, ["session_id": session])])
         await waitUntil { h.store.newSession == nil }
         let send = h.peer.request()
         h.peer.write(refuse(send.id, "claude is not installed"))
         await waitUntil { h.store.chat(session).error != nil }
         #expect(h.store.chat(session).draft == "Go.")
+        #expect(h.store.chat(session).images == attached)
         #expect(h.store.chat(session).error == "claude is not installed")
     }
 
