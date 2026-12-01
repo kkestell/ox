@@ -104,9 +104,9 @@ make mac-test    # run the macOS app's tests
 `make mac` and `make mac-test` need only the Command Line Tools. Ox.app is a
 client of `oxd`: it lists every workspace's sessions, shows the selected
 session's transcript, sends it prompts, stops it, changes its model, effort,
-and permission mode, and answers its tool approvals and questions. It notifies
-you when a session asks while you are elsewhere. It takes three flags, passed
-through `open`:
+and permission mode, and answers its tool approvals and questions, from buttons
+or the menu bar. It notifies you when a session asks while you are elsewhere.
+It takes three flags, passed through `open`:
 
 ```sh
 open -n -W macos/build/Ox.app --args --socket PATH             # oxd's socket, instead of the default

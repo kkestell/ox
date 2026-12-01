@@ -19,3 +19,13 @@ public func sidebarTree(_ listing: Listing, workspace: String) -> [SessionNode] 
     let top = (byParent[""] ?? []).reversed()
     return (top.filter(\.pinned) + top.filter { !$0.pinned }).map(node)
 }
+
+// sidebarOrder is the IDs of the sessions the sidebar shows, from top to
+// bottom: each workspace's tree in order, without the children of a collapsed
+// session.
+public func sidebarOrder(_ listing: Listing, collapsed: Set<String>) -> [String] {
+    func visible(_ nodes: [SessionNode]) -> [String] {
+        nodes.flatMap { [$0.id] + (collapsed.contains($0.id) ? [] : visible($0.children ?? [])) }
+    }
+    return listing.workspaces.flatMap { visible(sidebarTree(listing, workspace: $0.id)) }
+}

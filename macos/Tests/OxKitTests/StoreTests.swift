@@ -708,4 +708,151 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await waitUntil { !h.notices.withdrawn.isEmpty }
         #expect(h.notices.withdrawn == ["a"])
     }
+
+    // MARK: menu rules
+
+    @Test func settingMenusOfferTheCatalogAndTheCurrentValue() async {
+        let h = Harness()
+        await h.connect()
+        #expect(h.store.settingMenus(pinned).isEmpty)
+        await h.open(pinned, history: [])
+        var menus = h.store.settingMenus(pinned)
+        #expect(menus.map(\.title) == ["Model", "Effort", "Permission Mode"])
+        #expect(menus.map(\.current) == ["claude-haiku-5-5", "low", "manual"])
+        #expect(menus[0].choices.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+        #expect(menus[2].choices.map(\.id) == ["manual", "auto"])
+        #expect(menus.allSatisfy(\.enabled) && menus.allSatisfy { !$0.pending })
+        #expect(menus[1].field.patch("high") == .effort("high"))
+        h.peer.write(event("session/configured", [
+            "session_id": pinned, "model": "retired", "effort": "low", "permission_mode": "manual",
+        ]))
+        await waitUntil { h.store.settings(pinned)?.model == "retired" }
+        menus = h.store.settingMenus(pinned)
+        #expect(menus[0].choices.last == Option(id: "retired", name: "retired"))
+        #expect(!menus[1].enabled, "an unknown model offers no efforts")
+    }
+
+    @Test func settingMenusHoldWhileARequestIsInFlightAndNamePendingField() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        h.store.configure(pinned, .permissionMode("auto"))
+        _ = h.peer.request()
+        let menus = h.store.settingMenus(pinned)
+        #expect(menus.allSatisfy { !$0.enabled })
+        #expect(menus.map(\.pending) == [false, false, true])
+        #expect(menus[2].current == "auto")
+    }
+
+    @Test func settingMenusHoldWhileATurnRuns() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        h.peer.write(update(pinned, ["type": "state", "state": "running"]))
+        await waitUntil { h.store.isWorking(pinned) }
+        #expect(h.store.settingMenus(pinned).allSatisfy { !$0.enabled })
+    }
+
+    @Test func frontIsTheFirstWaitingApproval() async {
+        let h = Harness()
+        await h.connect()
+        #expect(h.store.front(pinned) == nil)
+        await h.open(pinned, history: [], approvals: [approvalFields("a"), approvalFields("b")])
+        #expect(h.store.front(pinned)?.id == "a")
+        let a = h.store.front(pinned)!
+        h.store.deny(pinned, a)
+        _ = h.peer.request()
+        #expect(h.store.front(pinned)?.id == "b")
+    }
+
+    @Test func allowAndDenyFollowTheCardsDraft() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [], approvals: [approvalFields("a")])
+        let a = h.store.front(pinned)!
+        #expect(h.store.canAllow(pinned, a) && h.store.canDeny(pinned, a))
+        h.store.setDraft(pinned, a, .card(CardDraft(reply: "Use rg.")))
+        #expect(!h.store.canAllow(pinned, a), "a typed reply only denies")
+        h.store.allow(pinned, a)
+        h.store.deny(pinned, a)
+        let request = h.peer.request()
+        let response = request.params["response"] as! [String: Any]
+        #expect(response["behavior"] as? String == "deny")
+        #expect(response["message"] as? String == "Use rg.")
+        #expect(!h.store.canDeny(pinned, a), "one answer in flight")
+        h.store.allow(pinned, a)
+    }
+
+    @Test func allowSendsTheCallsInput() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [], approvals: [approvalFields("a")])
+        h.store.allow(pinned, h.store.front(pinned)!)
+        let response = h.peer.request().params["response"] as! [String: Any]
+        #expect(response["behavior"] as? String == "allow")
+    }
+
+    @Test func denyDeclinesAFormAndAllowIsUnavailable() async {
+        let h = Harness()
+        await h.connect()
+        let input: [String: Any] = [
+            "questions": [["question": "Which?", "header": "H", "options": [["label": "A", "description": "a"]], "multiSelect": false]],
+        ]
+        await h.open(pinned, history: [], approvals: [approvalFields("q", "AskUserQuestion", input)])
+        let form = h.store.front(pinned)!
+        #expect(form.questions != nil)
+        #expect(!h.store.canAllow(pinned, form))
+        h.store.deny(pinned, form)
+        let response = h.peer.request().params["response"] as! [String: Any]
+        #expect(response["behavior"] as? String == "deny")
+        #expect(response["message"] as? String == "User declined to answer")
+    }
+
+    @Test func nothingAnswersWhileTheLinkIsDown() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [], approvals: [approvalFields("a")])
+        let a = h.store.front(pinned)!
+        h.peer.close()
+        await waitUntil { if case .down = h.store.link { true } else { false } }
+        #expect(!h.store.canAllow(pinned, a) && !h.store.canDeny(pinned, a))
+    }
+
+    @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async {
+        let h = Harness()
+        await h.connect()
+        let order = sidebarOrder(h.store.listing!, collapsed: [])
+        #expect(order.first == pinned && order.count > 2)
+        #expect(h.store.canSelectNext && h.store.canSelectPrevious)
+        h.store.selectNext()
+        #expect(h.store.selection == pinned, "no selection starts at the top")
+        #expect(!h.store.canSelectPrevious)
+        _ = h.peer.request()
+        h.store.selectNext()
+        #expect(h.store.selection == order[1])
+        h.store.toggleCollapsed(top)
+        h.store.selectNext()
+        #expect(h.store.selection == order[1], "the collapsed group's children are skipped")
+        h.store.selectPrevious()
+        #expect(h.store.selection == pinned)
+        h.store.toggleCollapsed(top)
+        h.store.select(order.last)
+        #expect(!h.store.canSelectNext)
+        h.store.selectNext()
+        #expect(h.store.selection == order.last)
+    }
+
+    @Test func aSelectionHiddenByACollapseMovesToTheEnds() async {
+        let h = Harness()
+        await h.connect()
+        let order = sidebarOrder(h.store.listing!, collapsed: [])
+        h.store.select(order.last)
+        h.store.toggleCollapsed(top)
+        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed).contains(order.last!))
+        h.store.selectNext()
+        #expect(h.store.selection == pinned)
+        h.store.select(order.last)
+        h.store.selectPrevious()
+        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed).last)
+    }
 }

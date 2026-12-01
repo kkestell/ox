@@ -18,6 +18,31 @@ public enum TranscriptLoad: Sendable {
     case live(String, Transcript)
 }
 
+// SettingMenu is one of a session's settings as a menu: its choices, the
+// current one, and whether it can change now. A current value the catalog no
+// longer offers is one of the choices.
+public struct SettingMenu: Sendable, Equatable {
+    public enum Field: Sendable, Equatable {
+        case model, effort, permissionMode
+
+        public func patch(_ value: String) -> SettingsPatch {
+            switch self {
+            case .model: .model(value)
+            case .effort: .effort(value)
+            case .permissionMode: .permissionMode(value)
+            }
+        }
+    }
+
+    public let field: Field
+    public let title: String
+    public let choices: [Option]
+    public let current: String
+    // pending is whether a change to this setting is in flight.
+    public let pending: Bool
+    public let enabled: Bool
+}
+
 // Notice is a notification: a session waits on an approval.
 public struct Notice: Sendable, Equatable {
     public let sessionID: String
@@ -48,6 +73,8 @@ public final class Store {
     public private(set) var selection: String?
     public private(set) var transcript: TranscriptLoad = .none
     public private(set) var catalog: Catalog?
+    // collapsed are the sessions whose children the sidebar hides.
+    public private(set) var collapsed: Set<String> = []
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
     // frontmost is whether the app is the active application, which the app
@@ -123,6 +150,27 @@ public final class Store {
         transcript = .loading(id, request: request, previous: nil)
     }
 
+    public func toggleCollapsed(_ id: String) {
+        if collapsed.remove(id) == nil { collapsed.insert(id) }
+    }
+
+    // sidebarNeighbor is the shown session beside the selection, or the first
+    // or last shown one when the selection is not shown.
+    private func sidebarNeighbor(forward: Bool) -> String? {
+        guard let listing else { return nil }
+        let order = sidebarOrder(listing, collapsed: collapsed)
+        guard let at = selection.flatMap({ order.firstIndex(of: $0) }) else {
+            return forward ? order.first : order.last
+        }
+        let next = forward ? at + 1 : at - 1
+        return order.indices.contains(next) ? order[next] : nil
+    }
+
+    public var canSelectNext: Bool { sidebarNeighbor(forward: true).map { $0 != selection } ?? false }
+    public var canSelectPrevious: Bool { sidebarNeighbor(forward: false).map { $0 != selection } ?? false }
+    public func selectNext() { if let id = sidebarNeighbor(forward: true) { select(id) } }
+    public func selectPrevious() { if let id = sidebarNeighbor(forward: false) { select(id) } }
+
     // chat is the session's chat.
     public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }
 
@@ -171,6 +219,33 @@ public final class Store {
     public func settings(_ id: String) -> Settings? {
         guard case .live(id, let live) = transcript else { return nil }
         return chat(id).pending?.applied(to: live.settings) ?? live.settings
+    }
+
+    // settingMenus are the session's model, effort, and permission mode menus.
+    // Effort changes only with two or more efforts to choose from.
+    public func settingMenus(_ id: String) -> [SettingMenu] {
+        guard let session = session(id), let settings = settings(id), let catalog else { return [] }
+        let models = catalog.harnesses[session.harness]?.models ?? []
+        let efforts = models.first { $0.id == settings.model }?.efforts ?? []
+        let pending = chat(id).pending?.field
+        let enabled = canConfigure(id)
+        func menu(
+            _ field: SettingMenu.Field, _ title: String, _ choices: [Option], _ current: String, _ key: String,
+            _ enabled: Bool
+        ) -> SettingMenu {
+            let shown = current.isEmpty || choices.contains { $0.id == current }
+                ? choices : choices + [Option(id: current, name: current)]
+            return SettingMenu(
+                field: field, title: title, choices: shown, current: current, pending: pending == key,
+                enabled: enabled)
+        }
+        return [
+            menu(.model, "Model", models.map { Option(id: $0.id, name: $0.name) }, settings.model, "model", enabled),
+            menu(.effort, "Effort", efforts, settings.effort, "effort", enabled && efforts.count >= 2),
+            menu(
+                .permissionMode, "Permission Mode", catalog.permissionModes, settings.permissionMode,
+                "permission_mode", enabled),
+        ]
     }
 
     // send takes the draft out of the composer and sends it as a prompt.
@@ -226,6 +301,38 @@ public final class Store {
         chats[id, default: Chat()].answering[approval.id] = connection.send(
             .sessionApprove(id, requestID: approval.id, response))
         chats[id]!.error = nil
+    }
+
+    // front is the session's top approval card.
+    public func front(_ id: String) -> Approval? { waiting(id).first }
+
+    // canAllow is whether the approval can be allowed: it is a permission
+    // card, not a form, and no reply is typed.
+    public func canAllow(_ id: String, _ approval: Approval) -> Bool {
+        guard canAnswer(id, approval), approval.questions == nil else { return false }
+        if case .card(let card) = draft(id, approval) { return !card.replied }
+        return true
+    }
+
+    // canDeny is whether the approval can be denied, or for a form, declined.
+    public func canDeny(_ id: String, _ approval: Approval) -> Bool { canAnswer(id, approval) }
+
+    public func allow(_ id: String, _ approval: Approval) {
+        guard canAllow(id, approval) else { return }
+        answer(id, approval, cardDraft(id, approval).response(.allow, input: approval.input))
+    }
+
+    // deny denies with the typed reply, or declines a form.
+    public func deny(_ id: String, _ approval: Approval) {
+        guard canDeny(id, approval) else { return }
+        answer(
+            id, approval,
+            approval.questions == nil
+                ? cardDraft(id, approval).response(.deny, input: approval.input) : FormDraft.decline)
+    }
+
+    private func cardDraft(_ id: String, _ approval: Approval) -> CardDraft {
+        if case .card(let card) = draft(id, approval) { card } else { CardDraft() }
     }
 
     private func scheduleRetry() {

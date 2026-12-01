@@ -56,10 +56,6 @@ struct PermissionCardView: View {
         if case .card(let draft) = store.draft(session, approval) { draft } else { CardDraft() }
     }
 
-    private func send(_ choice: CardDraft.Choice) {
-        store.answer(session, approval, draft.response(choice, input: approval.input))
-    }
-
     var body: some View {
         let enabled = store.canAnswer(session, approval)
         VStack(alignment: .leading, spacing: 10) {
@@ -100,13 +96,13 @@ struct PermissionCardView: View {
                         set: { store.setDraft(session, approval, .card(CardDraft(reply: $0))) })
                 )
                 .textFieldStyle(.roundedBorder)
-                .onSubmit { if draft.replied { send(.deny) } }
-                Button("Deny") { send(.deny) }
+                .onSubmit { if draft.replied { store.deny(session, approval) } }
+                Button("Deny") { store.deny(session, approval) }
                     .controlSize(.large)
-                Button("Allow") { send(.allow) }
+                Button("Allow") { store.allow(session, approval) }
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(draft.replied)
+                    .disabled(!store.canAllow(session, approval))
             }
             .disabled(!enabled)
         }
@@ -195,7 +191,7 @@ struct QuestionFormView: View {
                     Text("\(page + 1) of \(questions.count)").foregroundStyle(.secondary).monospacedDigit()
                 }
                 Spacer()
-                Button("Decline") { store.answer(session, approval, FormDraft.decline) }
+                Button("Decline") { store.deny(session, approval) }
                     .controlSize(.large)
                 if questions.count > 1 {
                     Button("Back") { change { $0.page = page - 1 } }

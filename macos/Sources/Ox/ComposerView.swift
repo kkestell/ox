@@ -95,49 +95,28 @@ struct ComposerView: View {
 }
 
 // SettingsMenus are the model, effort, and permission mode menus. A change in
-// flight shows its requested value and a spinner. A model or effort the
-// catalog no longer offers is added as an entry.
+// flight shows its requested value and a spinner.
 private struct SettingsMenus: View {
     let store: Store
     let session: Session
 
     var body: some View {
-        if let settings = store.settings(session.id), let catalog = store.catalog {
-            let models = catalog.harnesses[session.harness]?.models ?? []
-            let efforts = models.first { $0.id == settings.model }?.efforts ?? []
-            let pending = store.chat(session.id).pending?.field
-            let enabled = store.canConfigure(session.id)
-            menu(
-                "Model", choices: models.map { Option(id: $0.id, name: $0.name) }, current: settings.model,
-                pending: pending == "model"
-            ) { store.configure(session.id, .model($0)) }
-            .disabled(!enabled)
-            menu(
-                "Effort", choices: efforts, current: settings.effort,
-                pending: pending == "effort"
-            ) { store.configure(session.id, .effort($0)) }
-            .disabled(!enabled || efforts.count < 2)
-            menu(
-                "Permission Mode", choices: catalog.permissionModes, current: settings.permissionMode,
-                pending: pending == "permission_mode"
-            ) { store.configure(session.id, .permissionMode($0)) }
-            .disabled(!enabled)
-        }
-    }
-
-    private func menu(
-        _ title: String, choices: [Option], current: String, pending: Bool, change: @escaping (String) -> Void
-    ) -> some View {
-        let shown = current.isEmpty || choices.contains { $0.id == current }
-            ? choices : choices + [Option(id: current, name: current)]
-        return HStack(spacing: 4) {
-            Picker(title, selection: Binding(get: { current }, set: { if $0 != current { change($0) } })) {
-                ForEach(shown, id: \.id) { Text($0.name).tag($0.id) }
+        ForEach(store.settingMenus(session.id), id: \.title) { menu in
+            HStack(spacing: 4) {
+                Picker(
+                    menu.title,
+                    selection: Binding(
+                        get: { menu.current },
+                        set: { if $0 != menu.current { store.configure(session.id, menu.field.patch($0)) } })
+                ) {
+                    ForEach(menu.choices, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(!menu.enabled)
+                if menu.pending { ProgressView().controlSize(.mini) }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
-            if pending { ProgressView().controlSize(.mini) }
         }
     }
 }

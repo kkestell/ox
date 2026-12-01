@@ -5,14 +5,13 @@ import SwiftUI
 // section named by its directory, with children nested beneath their parents.
 struct SidebarView: View {
     let store: Store
-    @State private var collapsed: Set<String> = []
 
     var body: some View {
         List(selection: Binding(get: { store.selection }, set: { store.select($0) })) {
             if let listing = store.listing {
                 ForEach(listing.workspaces) { workspace in
                     Section((workspace.path as NSString).lastPathComponent) {
-                        SessionRows(nodes: sidebarTree(listing, workspace: workspace.id), collapsed: $collapsed)
+                        SessionRows(nodes: sidebarTree(listing, workspace: workspace.id), store: store)
                     }
                 }
             }
@@ -34,13 +33,13 @@ struct SidebarView: View {
 // A session with children is expanded unless the user collapsed it.
 struct SessionRows: View {
     let nodes: [SessionNode]
-    @Binding var collapsed: Set<String>
+    let store: Store
 
     var body: some View {
         ForEach(nodes) { node in
             if let children = node.children {
                 DisclosureGroup(isExpanded: expanded(node.id)) {
-                    SessionRows(nodes: children, collapsed: $collapsed)
+                    SessionRows(nodes: children, store: store)
                 } label: {
                     SessionRow(session: node.session).equatable()
                 }
@@ -54,8 +53,8 @@ struct SessionRows: View {
 
     private func expanded(_ id: String) -> Binding<Bool> {
         Binding(
-            get: { !collapsed.contains(id) },
-            set: { if $0 { collapsed.remove(id) } else { collapsed.insert(id) } }
+            get: { !store.collapsed.contains(id) },
+            set: { if $0 == store.collapsed.contains(id) { store.toggleCollapsed(id) } }
         )
     }
 }

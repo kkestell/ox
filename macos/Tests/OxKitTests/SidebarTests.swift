@@ -51,4 +51,18 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
         listing.order["w"]!.append("z")
         #expect(ids(sidebarTree(listing, workspace: "w")) == ["z", "b", "a"])
     }
+
+    @Test func orderIsTopToBottomWithoutCollapsedChildren() {
+        var listing = Listing(workspaces: [Workspace(id: "w", path: "/w"), Workspace(id: "v", path: "/v")], sessions: [
+            session("a"), session("p", pinned: true), session("a1", parent: "a"), session("a1x", parent: "a1"),
+            session("old", archived: true),
+        ])
+        listing.sessions["v1"] = Session(
+            id: "v1", workspaceID: "v", label: "v1", directory: "/v", state: .idle, parentID: nil, archived: false,
+            pinned: false, harness: "claude")
+        listing.order["v"] = ["v1"]
+        #expect(sidebarOrder(listing, collapsed: []) == ["p", "a", "a1", "a1x", "v1"])
+        #expect(sidebarOrder(listing, collapsed: ["a1"]) == ["p", "a", "a1", "v1"])
+        #expect(sidebarOrder(listing, collapsed: ["a"]) == ["p", "a", "v1"])
+    }
 }

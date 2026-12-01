@@ -13,8 +13,14 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     private let center: UNUserNotificationCenter? =
         Bundle.main.bundleIdentifier == nil || Options.snapshot != nil ? nil : .current()
     private var select: ((String) -> Void)?
+    // authorization is the user's answer to the permission prompt, asked at
+    // the first notice. macOS remembers the answer, so a later launch's
+    // request returns at once.
+    private var authorization: Task<Bool, Never>?
+    // waiting are the approvals whose notice awaits the answer.
+    private var waiting: Set<String> = []
 
-    // attach asks for authorization, reports whether the app is frontmost to
+    // attach reports whether the app is frontmost to
     // the store, and selects a clicked notice's session in it.
     func attach(_ store: Store) {
         store.frontmost = NSApp.isActive
@@ -29,31 +35,44 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
         select = { store.select($0) }
         guard let center else { return }
         center.delegate = self
-        Task {
-            do {
-                if try await center.requestAuthorization(options: [.alert, .sound]) == false {
-                    log("notifications are not authorized")
+    }
+
+    private func authorized(_ center: UNUserNotificationCenter) async -> Bool {
+        if authorization == nil {
+            authorization = Task {
+                do {
+                    let granted = try await center.requestAuthorization(options: [.alert, .sound])
+                    if !granted { log("notifications are not authorized") }
+                    return granted
+                } catch {
+                    log("notifications: \(error.localizedDescription)")
+                    return false
                 }
-            } catch {
-                log("notifications: \(error.localizedDescription)")
             }
         }
+        return await authorization!.value
     }
 
     func post(_ notice: Notice) {
         guard let center else { return }
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-        let content = UNMutableNotificationContent()
-        content.title = notice.title
-        content.body = notice.body
-        content.sound = .default
-        content.userInfo = ["session_id": notice.sessionID]
-        center.add(UNNotificationRequest(identifier: notice.approvalID, content: content, trigger: nil)) { error in
-            if let error { log("notification: \(error.localizedDescription)") }
+        waiting.insert(notice.approvalID)
+        Task {
+            let granted = await authorized(center)
+            guard waiting.remove(notice.approvalID) != nil, granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = notice.title
+            content.body = notice.body
+            content.sound = .default
+            content.userInfo = ["session_id": notice.sessionID]
+            center.add(UNNotificationRequest(identifier: notice.approvalID, content: content, trigger: nil)) { error in
+                if let error { log("notification: \(error.localizedDescription)") }
+            }
         }
     }
 
     func withdraw(approvalID: String) {
+        waiting.remove(approvalID)
         center?.removeDeliveredNotifications(withIdentifiers: [approvalID])
     }
 

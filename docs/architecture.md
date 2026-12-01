@@ -616,11 +616,14 @@ them.
 ### Sidebar and transcript
 
 `sidebarTree` orders a workspace's unarchived sessions as the web UI's session
-list does, from oxd's order. `Transcript` is built by one reducer from both the
-`session/get` history and the live stream, so both give the same rows. A row is
-the unit the view lays out lazily: a prompt or reply is one row per Markdown
-chunk, split where a chunk parses on its own as it does within the whole text.
-Closed chunks are parsed once; the open reply's tail is parsed as it renders.
+list does, from oxd's order. `Store.collapsed` holds the sessions whose children
+the sidebar hides, and `sidebarOrder` lists the shown sessions from top to
+bottom for Previous and Next Session. `Transcript` is built by one reducer from
+both the `session/get` history and the live stream, so both give the same rows.
+A row is the unit the view lays out lazily: a prompt or reply is one row per
+Markdown chunk, split where a chunk parses on its own as it does within the
+whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
+renders.
 
 ### Chat
 
@@ -672,6 +675,14 @@ belongs to one session:
   `.closed` clears every entry, and the reload shows which approvals are still
   pending. Several approvals are answered at once; each has its own request.
 
+### Menu commands
+
+The Session menu and the buttons read the same rules in `Store`: `canSend`,
+`canStop`, `settingMenus` (choices, current value, and whether each setting can
+change), `front` (the top waiting approval), `canAllow` and `canDeny` with
+`allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
+declines a question form. The menu acts on the selected session.
+
 ### Notifications
 
 `Store` decides each notice, and a `Notifier` shows it: `AppNotifier` posts a
@@ -680,5 +691,7 @@ An `approval` update that arrives while the app runs, for an unarchived session
 in the listing, posts one, unless the session is selected and the app is
 frontmost. Approvals pending at launch or after a reconnect post nothing, and
 each approval posts once. An approval that ends withdraws its notification, and
-a click selects its session. Without an app bundle, and under `--snapshot`,
-`AppNotifier` does nothing.
+a click selects its session. The first notice asks macOS for authorization, and
+every notice waits for that answer; a notice whose approval ends first is
+dropped. Without an app bundle, and under `--snapshot`, `AppNotifier` does
+nothing.
