@@ -28,8 +28,10 @@ ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 restart:
 	@pkill -USR2 $(ANCESTORS) -xf '$(DEV)' ||{ echo "make dev is not running in $(CURDIR)" >&2; exit 1; }
 
+# build leaves the commit out of the binaries, so a binary changes only with
+# its code, and restart leaves a service whose code is unchanged running.
 build:
-	go build -race -o bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	go build -race -buildvcs=false -o bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 test: lint
 	go test -race ./...
