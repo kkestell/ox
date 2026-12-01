@@ -226,12 +226,12 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         ])
         transcript.apply(.reasoningDelta("Next"), at: epoch)
         transcript.apply(.reasoningDelta(" step"), at: epoch)
-        #expect(kinds(transcript.rows) == ["input", "work"])
-        #expect(groups(transcript)[0].items.map(\.kind) == [
+        #expect(kinds(transcript.rows) == ["input", "reply", "reply", "work"])
+        #expect(transcript.rows[1...2].map(\.kind) == [
             .reply([.paragraph(AttributedString("One."))]),
             .reply([.paragraph(AttributedString("Two."))]),
-            .reasoning("Next step"),
         ])
+        #expect(groups(transcript)[0].items.map(\.kind) == [.reasoning("Next step")])
         let ids = allIDs(transcript.rows)
         #expect(ids.count == 5 && Set(ids).count == 5)
     }
@@ -241,14 +241,38 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         #expect(kinds(transcript.rows) == ["input", "reply"])
     }
 
-    @Test func groupAbsorbsReplyShownBeforeTheFirstTool() {
-        let transcript = built([prompt, .textDelta("Let me look."), .toolUse(id: "a", label: "Bash", summary: "ls")])
-        let work = groups(transcript)[0]
+    @Test func eachRunOfWorkBetweenRepliesIsItsOwnGroupUntilTheTurnEnds() {
+        var transcript = built([
+            prompt,
+            .textDelta("Let me look."),
+            .toolUse(id: "a", label: "Bash", summary: "ls"),
+            .toolResult(id: "a", isError: false, images: []),
+            .textDelta(" \n"),
+            .textDelta("Now I will fix it."),
+            .reasoningDelta("Think."),
+            .toolUse(id: "b", label: "Bash", summary: "make"),
+        ])
+        #expect(kinds(transcript.rows) == ["input", "reply", "work", "reply", "work"])
+        var all = groups(transcript)
+        #expect(all[0].started == epoch + 1)
+        #expect(all[0].phase == .paused(ended: epoch + 5))
+        #expect(kinds(all[0].items) == ["tool"])
+        #expect(all[1].started == epoch + 5)
+        #expect(all[1].phase == .running)
+        #expect(kinds(all[1].items) == ["reasoning", "tool"])
+
+        let first = transcript.rows[2].id
+        transcript.apply(.textDelta("Fixed."), at: epoch + 8)
+        transcript.apply(.result(isError: false, text: "Fixed."), at: epoch + 9)
         #expect(kinds(transcript.rows) == ["input", "work"])
-        #expect(kinds(work.items) == ["reply", "tool"])
-        #expect(work.started == epoch)
-        #expect(work.ended == nil)
-        #expect(work.final.isEmpty)
+        #expect(transcript.rows[1].id == first)
+        all = groups(transcript)
+        #expect(all[0].started == epoch)
+        #expect(all[0].ended == epoch + 9)
+        #expect(kinds(all[0].items) == ["reply", "tool", "reply", "reasoning", "tool"])
+        #expect(all[0].final.map(\.kind) == [.reply([.paragraph(AttributedString("Fixed."))])])
+        let ids = allIDs(transcript.rows)
+        #expect(Set(ids).count == ids.count)
     }
 
     @Test(arguments: [
@@ -309,7 +333,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
 
     @Test func aTurnWithoutAPromptStartsAtItsFirstItem() {
         let transcript = built([.textDelta("Hm."), .reasoningDelta("A")])
-        #expect(groups(transcript)[0].started == epoch + 1)
+        #expect(groups(transcript)[0].started == epoch)
     }
 
     @Test func durationsRoundDown() {

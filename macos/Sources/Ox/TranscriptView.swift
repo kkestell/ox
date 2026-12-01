@@ -309,9 +309,10 @@ struct RowView: View, Equatable {
     }
 }
 
-// WorkView is a turn's work folded under a header. Collapsed, it shows the
-// latest item while the turn runs and the final reply once it has ended.
-// Expanded, it shows every item and then the final reply.
+// WorkView is a work group folded under a header. Collapsed, a running group
+// shows its latest item, a paused group shows only its header, and a turn's
+// ended group shows its final reply. Expanded, it shows every item and then
+// the final reply.
 struct WorkView: View {
     let id: Int
     let work: Work
