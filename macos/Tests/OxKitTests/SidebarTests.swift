@@ -23,7 +23,7 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             Issue.record("no listing")
             return
         }
-        let tree = sidebarTree(listing, workspace: listing.workspaces[0].id)
+        let tree = sidebarTree(listing, workspace: listing.workspaces[0].id, showArchived: false, hidden: [])
         #expect(ids(tree) == ["C4wYpLfLEVk", "iEc9box6muF(Pse3KU84w58(Y18hoPbASeo))"])
     }
 
@@ -40,7 +40,7 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             session("old1", parent: "old", archived: true),
             session("a1y", parent: "a1"),
         ])
-        #expect(ids(sidebarTree(listing, workspace: "w")) == ["p2", "p1", "b", "a(a1(a1x a1y) a2)"])
+        #expect(ids(sidebarTree(listing, workspace: "w", showArchived: false, hidden: [])) == ["p2", "p1", "b", "a(a1(a1x a1y) a2)"])
     }
 
     @Test func followsOxdOrderNotCreationTime() {
@@ -49,7 +49,7 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
         var listing = Listing(workspaces: [Workspace(id: "w", path: "/w")], sessions: [session("a"), session("b")])
         listing.sessions["z"] = session("z")
         listing.order["w"]!.append("z")
-        #expect(ids(sidebarTree(listing, workspace: "w")) == ["z", "b", "a"])
+        #expect(ids(sidebarTree(listing, workspace: "w", showArchived: false, hidden: [])) == ["z", "b", "a"])
     }
 
     @Test func orderIsTopToBottomWithoutCollapsedChildren() {
@@ -61,8 +61,32 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             id: "v1", workspaceID: "v", label: "v1", directory: "/v", state: .idle, parentID: nil, archived: false,
             pinned: false, harness: "claude")
         listing.order["v"] = ["v1"]
-        #expect(sidebarOrder(listing, collapsed: []) == ["p", "a", "a1", "a1x", "v1"])
-        #expect(sidebarOrder(listing, collapsed: ["a1"]) == ["p", "a", "a1", "v1"])
-        #expect(sidebarOrder(listing, collapsed: ["a"]) == ["p", "a", "v1"])
+        #expect(sidebarOrder(listing, collapsed: [], showArchived: [], hidden: []) == ["p", "a", "a1", "a1x", "v1"])
+        #expect(sidebarOrder(listing, collapsed: ["a1"], showArchived: [], hidden: []) == ["p", "a", "a1", "v1"])
+        #expect(sidebarOrder(listing, collapsed: ["a"], showArchived: [], hidden: []) == ["p", "a", "v1"])
+    }
+
+    @Test func shownArchivedSessionsTakeTheirPlace() {
+        let listing = Listing(workspaces: [Workspace(id: "w", path: "/w"), Workspace(id: "v", path: "/v")], sessions: [
+            session("a"),
+            session("old", archived: true),
+            session("old1", parent: "old", archived: true),
+            session("b"),
+            session("b1", parent: "b", archived: true),
+        ])
+        #expect(ids(sidebarTree(listing, workspace: "w", showArchived: true, hidden: [])) == ["b(b1)", "old(old1)", "a"])
+        #expect(sidebarOrder(listing, collapsed: [], showArchived: ["w"], hidden: []) == ["b", "b1", "old", "old1", "a"])
+        #expect(sidebarOrder(listing, collapsed: [], showArchived: ["v"], hidden: []) == ["b", "a"])
+    }
+
+    @Test func hiddenSessionsAndWorkspacesAreLeftOut() {
+        var listing = Listing(workspaces: [Workspace(id: "w", path: "/w"), Workspace(id: "v", path: "/v")], sessions: [
+            session("a"), session("b"), session("b1", parent: "b"),
+        ])
+        listing.sessions["v1"] = Session(
+            id: "v1", workspaceID: "v", label: "v1", directory: "/v", state: .idle, harness: "claude")
+        listing.order["v"] = ["v1"]
+        #expect(ids(sidebarTree(listing, workspace: "w", showArchived: false, hidden: ["a"])) == ["b(b1)"])
+        #expect(sidebarOrder(listing, collapsed: [], showArchived: [], hidden: ["b1", "v"]) == ["b", "a"])
     }
 }

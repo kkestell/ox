@@ -2,15 +2,24 @@ import OxKit
 import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label
-// and directory.
+// and directory, with the composer beneath it, or for an archived session an
+// Unarchive button.
 struct DetailView: View {
     let store: Store
 
     var body: some View {
         content
             .safeAreaInset(edge: .bottom) {
-                if let session, !session.archived, composing {
-                    ComposerView(store: store, session: session)
+                if let session, composing {
+                    if session.archived {
+                        Button("Unarchive") { store.unarchive(session.id) }
+                            .disabled(!store.canUnarchive(session.id))
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(.bar)
+                    } else {
+                        ComposerView(store: store, session: session)
+                    }
                 }
             }
             .navigationTitle(session?.label ?? "Ox")

@@ -9,8 +9,8 @@ title.
   of an existing directory; adding the same directory again changes nothing. The
   session list shows it by its directory's name.
 - **Removing a workspace.** A workspace can be removed only when it has no
-  sessions, archived ones included; otherwise Ox says why it cannot be removed.
-  Removing it asks first, and leaves the directory on disk.
+  sessions, archived ones included. Removing it asks first, and leaves the
+  directory on disk.
 
 ## Session list
 
@@ -35,17 +35,11 @@ title.
   closes the open session, and reloading the page shows them all again.
 - **Session URL.** The URL names the selected session, so reloading the page
   reopens it.
-- **Menus.** Sessions, drafts, workspaces, and files and folders in the file
-  tree each have a menu of actions; an unavailable action says why.
+- **Menus.** Sessions, workspaces, and files and folders in the file tree each
+  have a menu of actions; an unavailable action cannot be chosen.
 - **Copying paths and IDs.** A workspace's menu copies its directory's path, and
   a session's menu copies the path of the directory it works in and its session
   ID, whether the page is open on this computer or over the Tailscale address.
-- **Drafts in the sidebar.** A workspace's new-session draft shows in the
-  sidebar above its sessions, named by the prompt typed so far. Leaving a draft
-  with nothing typed removes it from the sidebar; one with text stays until it
-  is sent or discarded. The user can discard a draft, which removes the draft
-  and its text. A draft's text and settings (harness, model, effort, permission
-  mode, and where it runs) survive a reload; attached images do not.
 
 ## Pull requests
 
@@ -69,8 +63,7 @@ title.
 - **New-session defaults.** A new session starts with the configured default
   harness, model, effort, and permission mode.
 - **New-session choices.** Before sending, the user can pick any offered
-  harness, model, effort, and permission mode for a new session. The user finds
-  a model by typing part of its name or its harness's.
+  harness, model, effort, and permission mode for a new session.
 - **Worktrees.** Before sending, in a workspace that is in a git repository, the
   user can choose to run a new session in its own git worktree or in the
   workspace directory; in any other workspace, a new session runs in the
@@ -84,9 +77,8 @@ title.
   prompt exactly once.
 - **Creation keeps the user's view.** A session whose creation finishes after
   the user has moved to another view does not take them away from it.
-- **Failed creation.** If creating a session fails, its text and images return
-  to the draft with its settings and the error, with a way back to the draft's
-  chat from any other view, and the user can submit again.
+- **Failed creation.** If creating a session fails, its text and settings stay
+  where the user wrote them, with the error, and the user can submit again.
 - **Lost creation reply.** If the page loses the reply to a creation but the
   session exists, the page opens the session with the prompt unsent and asks the
   user to review its settings and send.
@@ -99,11 +91,9 @@ title.
   send is never retried automatically.
 - **Send cut off.** A send cut off by a lost connection shows an error even if
   the agent received the prompt; the transcript shows whether it did.
-- **Unsent text.** Unsent text, in a session or in a workspace's new-session
-  draft, and an approval's unsent answers survive switching views and
-  reconnecting; a question form stays on the question the user left it on.
-  Reloading the page discards them, except what a draft keeps (see Drafts in the
-  sidebar), and removing a workspace discards its draft.
+- **Unsent text.** Unsent text in a session and an approval's unsent answers
+  survive switching views and reconnecting; a question form stays on the
+  question the user left it on. Reloading the page discards them.
 - **Composer after a send.** Sending clears the composer at once. If the send
   fails, its text and images return to the composer ahead of anything typed
   since.

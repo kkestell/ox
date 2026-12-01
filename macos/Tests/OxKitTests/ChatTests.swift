@@ -64,16 +64,16 @@ import Testing
         #expect(dropped.draft == "Go.")
     }
 
-    @Test func messageIDsAreBase58OfEightBytes() {
+    @Test func idsAreBase58OfEightBytes() {
         // Each leading zero byte is a "1", as internal/server/id.go writes it.
-        #expect(encodeMessageID(0) == "11111111")
-        #expect(encodeMessageID(57) == "1111111z")
-        #expect(encodeMessageID(58) == "111111121")
-        #expect(encodeMessageID(1 << 48).hasPrefix("1"))
-        #expect(!encodeMessageID(1 << 56).hasPrefix("1"))
+        #expect(encodeID(0) == "11111111")
+        #expect(encodeID(57) == "1111111z")
+        #expect(encodeID(58) == "111111121")
+        #expect(encodeID(1 << 48).hasPrefix("1"))
+        #expect(!encodeID(1 << 56).hasPrefix("1"))
         let alphabet = Set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
         for _ in 0..<100 {
-            let id = newMessageID()
+            let id = newID()
             #expect(id.count <= 11 && id.allSatisfy(alphabet.contains))
         }
     }

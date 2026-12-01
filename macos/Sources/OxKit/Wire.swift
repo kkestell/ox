@@ -16,13 +16,26 @@ public enum Request: Sendable {
     case sessionConfigure(String, SettingsPatch)
     case sessionInterrupt(String)
     case sessionApprove(String, requestID: String, ApprovalResponse)
+    case workspaceCreate(path: String)
+    case workspaceRemove(String)
+    case workspaceGet(String)
+    case sessionCreate(Creation)
+    case sessionArchive(String)
+    case sessionUnarchive(String)
+    case sessionPin(String)
+    case sessionUnpin(String)
+    case sessionDestroy(String)
 
     var kind: ReplyKind {
         switch self {
         case .workspaceList: .workspaceList
         case .harnessList: .harnessList
         case .sessionGet: .sessionGet
-        case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove: .done
+        case .workspaceGet: .repository
+        case .sessionCreate: .created
+        case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
+            .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy:
+            .done
         }
     }
 
@@ -47,6 +60,24 @@ public enum Request: Sendable {
                 "session/approve",
                 ["session_id": .string(sessionID), "request_id": .string(requestID), "response": response.value]
             )
+        case .workspaceCreate(let path):
+            (method, params) = ("workspace/create", ["path": .string(path)])
+        case .workspaceRemove(let workspaceID):
+            (method, params) = ("workspace/remove", ["workspace_id": .string(workspaceID)])
+        case .workspaceGet(let workspaceID):
+            (method, params) = ("workspace/get", ["workspace_id": .string(workspaceID)])
+        case .sessionCreate(let creation):
+            (method, params) = ("session/create", creation.params)
+        case .sessionArchive(let sessionID):
+            (method, params) = ("session/archive", ["session_id": .string(sessionID)])
+        case .sessionUnarchive(let sessionID):
+            (method, params) = ("session/unarchive", ["session_id": .string(sessionID)])
+        case .sessionPin(let sessionID):
+            (method, params) = ("session/pin", ["session_id": .string(sessionID)])
+        case .sessionUnpin(let sessionID):
+            (method, params) = ("session/unpin", ["session_id": .string(sessionID)])
+        case .sessionDestroy(let sessionID):
+            (method, params) = ("session/destroy", ["session_id": .string(sessionID)])
         }
         var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
         line.append(0x0A)
@@ -58,6 +89,29 @@ public enum Request: Sendable {
         let id: Int
         let method: String
         let params: [String: JSONValue]
+    }
+}
+
+// Creation is a session/create: the client-chosen session ID, the workspace,
+// and the settings. An empty effort is left out, and worktree is sent only
+// when true.
+public struct Creation: Sendable, Equatable {
+    public let sessionID: String
+    public let workspaceID: String
+    public let harness: String
+    public let model: String
+    public let effort: String
+    public let permissionMode: String
+    public let worktree: Bool
+
+    var params: [String: JSONValue] {
+        var params: [String: JSONValue] = [
+            "session_id": .string(sessionID), "workspace_id": .string(workspaceID), "harness": .string(harness),
+            "model": .string(model), "permission_mode": .string(permissionMode),
+        ]
+        if !effort.isEmpty { params["effort"] = .string(effort) }
+        if worktree { params["worktree"] = .bool(true) }
+        return params
     }
 }
 
@@ -114,6 +168,8 @@ public enum ReplyKind: Sendable {
     case workspaceList
     case harnessList
     case sessionGet
+    case created
+    case repository
     // done is the reply of a request with no result to read.
     case done
 }
@@ -123,6 +179,12 @@ public enum Reply: Sendable {
     case listing(Listing)
     case transcript(Transcript)
     case catalog(Catalog)
+    // created is session/create's success; existing is a session already made
+    // with the ID.
+    case created(existing: Bool)
+    // repository is workspace/get's answer: whether the workspace is in a git
+    // repository.
+    case repository(Bool)
     case done
     case failure(String)
 }
@@ -393,18 +455,58 @@ public struct Model: Sendable, Equatable, Decodable, Hashable {
     }
 }
 
-// Catalog is harness/list's result: each harness's models, and the permission
-// modes every harness takes.
+// Catalog is harness/list's result: each harness's models, the permission
+// modes every harness takes, and the settings a new session starts with.
 public struct Catalog: Sendable, Equatable, Decodable {
     public struct Harness: Sendable, Equatable, Decodable {
         public let models: [Model]
+
+        public init(models: [Model]) {
+            self.models = models
+        }
+    }
+
+    // Defaults are the configured harness, model, effort, and permission mode
+    // of a new session. The effort is empty for a model without effort levels.
+    public struct Defaults: Sendable, Equatable, Decodable {
+        public let harness: String
+        public let model: String
+        public let effort: String
+        public let permissionMode: String
+
+        public init(harness: String, model: String, effort: String, permissionMode: String) {
+            self.harness = harness
+            self.model = model
+            self.effort = effort
+            self.permissionMode = permissionMode
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case harness, model, effort
+            case permissionMode = "permission_mode"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            harness = try c.decode(String.self, forKey: .harness)
+            model = try c.decode(String.self, forKey: .model)
+            effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? ""
+            permissionMode = try c.decode(String.self, forKey: .permissionMode)
+        }
     }
 
     public let harnesses: [String: Harness]
     public let permissionModes: [Option]
+    public let defaults: Defaults
+
+    public init(harnesses: [String: Harness], permissionModes: [Option], defaults: Defaults) {
+        self.harnesses = harnesses
+        self.permissionModes = permissionModes
+        self.defaults = defaults
+    }
 
     enum CodingKeys: String, CodingKey {
-        case harnesses
+        case harnesses, defaults
         case permissionModes = "permission_modes"
     }
 }
@@ -484,6 +586,10 @@ private struct Line: Decodable {
                 inbound = .reply(id, .done)
             case .sessionGet:
                 inbound = .reply(id, .transcript(Transcript(snapshot: try c.decode(Snapshot.self, forKey: .result))))
+            case .created:
+                inbound = .reply(id, .created(existing: try c.decode(CreatedResult.self, forKey: .result).existing ?? false))
+            case .repository:
+                inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
             }
         } catch {
             inbound = .reply(id, .failure("could not read the reply: \(error)"))
@@ -520,6 +626,14 @@ private struct Line: Decodable {
             return nil
         }
     }
+}
+
+private struct CreatedResult: Decodable {
+    let existing: Bool?
+}
+
+private struct RepositoryResult: Decodable {
+    let repository: Bool
 }
 
 private struct SessionID: Decodable {

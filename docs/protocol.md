@@ -191,6 +191,22 @@ has sessions`; destroy its sessions first.
 {"jsonrpc":"2.0","id":3,"result":{}}
 ```
 
+### `workspace/get`
+
+Requires `workspace_id`. Returns `repository`: whether the workspace's directory
+is in a git repository, so a [`session/create`](#sessioncreate) with `worktree`
+can make a worktree of it. The daemon asks git each time; any git failure is
+`false`. A repository without a commit is `true`, and a worktree creation in it
+fails with git's reason.
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"workspace/get","params":{"workspace_id":"workspace-id"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":4,"result":{"repository":true}}
+```
+
 ### `workspace/list_folder`
 
 Requires exactly one of `session_id` or `workspace_id`, which names the

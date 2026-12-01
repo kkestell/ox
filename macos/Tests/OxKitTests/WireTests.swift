@@ -119,6 +119,48 @@ private struct Failure: Error {}
         #expect(catalog.harnesses["claude"]?.models[0].efforts.map(\.id) == ["low", "medium", "high", "xhigh", "max"])
         #expect(catalog.harnesses["ur"]?.models.count == 3)
         #expect(catalog.permissionModes == [Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto")])
+        #expect(catalog.defaults == Catalog.Defaults(
+            harness: "claude", model: "claude-haiku-5-5", effort: "low", permissionMode: "manual"))
+    }
+
+    @Test func listRequestsEncodeToTheirProtocolLines() throws {
+        func encoded(_ request: Request) -> (method: String, params: [String: AnyHashable]) {
+            let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+            return (object["method"] as! String, object["params"] as! [String: AnyHashable])
+        }
+        #expect(encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
+        #expect(encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
+        #expect(encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
+        #expect(encoded(.sessionArchive("s")) == ("session/archive", ["session_id": "s"]))
+        #expect(encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
+        #expect(encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
+        #expect(encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
+        #expect(encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
+        let creation = Creation(
+            sessionID: "s", workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
+            worktree: false)
+        #expect(encoded(.sessionCreate(creation)) == ("session/create", [
+            "session_id": "s", "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
+        ]))
+        let worktree = Creation(
+            sessionID: "s", workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
+            worktree: true)
+        #expect(encoded(.sessionCreate(worktree)) == ("session/create", [
+            "session_id": "s", "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
+            "permission_mode": "auto", "worktree": true,
+        ]))
+    }
+
+    @Test func createdAndRepositoryRepliesDecode() throws {
+        guard case .reply(_, .created(existing: false))? = try decode(reply(3, ["session_id": "s"]), kind: .created),
+            case .reply(_, .created(existing: true))? = try decode(
+                reply(3, ["session_id": "s", "existing": true]), kind: .created),
+            case .reply(_, .repository(true))? = try decode(reply(3, ["repository": true]), kind: .repository),
+            case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository)
+        else {
+            Issue.record("a reply decoded wrong")
+            return
+        }
     }
 
     @Test func configuredDecodesToAnEvent() throws {
