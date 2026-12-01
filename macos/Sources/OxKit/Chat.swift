@@ -17,15 +17,17 @@ public struct Outgoing: Sendable, Equatable {
 // ChatRequest is the one request the app has in flight for a session. A send,
 // a configuration, and a Stop exclude one another, so oxd receives them in the
 // order the user made them, and the pending change exists only while its
-// request does.
+// request does. A creation is the new-session draft's session/create, whose
+// outgoing prompt is sent once oxd has made the session.
 public enum ChatRequest: Sendable, Equatable {
     case send(RequestID)
     case configure(RequestID, SettingsPatch)
     case interrupt(RequestID)
+    case create(RequestID)
 
     var id: RequestID {
         switch self {
-        case .send(let id), .configure(let id, _), .interrupt(let id): id
+        case .send(let id), .configure(let id, _), .interrupt(let id), .create(let id): id
         }
     }
 }
@@ -34,7 +36,8 @@ public enum ChatRequest: Sendable, Equatable {
 // prompt on the way, its request in flight, the error the composer shows, and
 // the unsent answers to its approvals and the answers on the way. It lasts for
 // the app's life, so switching sessions and reconnecting keep the text and the
-// answers.
+// answers. The new-session draft's chat is keyed by the session ID its
+// creation sends, and becomes the session's chat once oxd makes it.
 public struct Chat: Sendable, Equatable {
     public var draft = ""
     // images are the images attached to the draft.

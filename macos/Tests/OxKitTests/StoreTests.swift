@@ -971,29 +971,26 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     // MARK: New session
 
-    // openSheet opens the new-session sheet, answers its workspace/get with
+    // draftID is the new-session draft's session ID.
+    private func draftID(_ h: Harness) -> String { h.store.newSession!.sessionID }
+
+    // openDraft starts the new-session draft, answers its workspace/get with
     // repository, and types text.
-    private func openSheet(_ h: Harness, repository: Bool, text: String = "Go.") async {
+    private func openDraft(_ h: Harness, repository: Bool, text: String = "Go.") async {
         h.store.openNewSession()
         let probe = h.peer.request()
         #expect(probe.method == "workspace/get")
         #expect(probe.params["workspace_id"] as? String == workspace)
         h.peer.write(reply(probe.id, ["repository": repository]))
         await waitUntil { h.store.newSession?.repository == .known(repository) }
-        type(h, text)
+        h.store.setDraft(draftID(h), text)
     }
 
-    // attachToSheet attaches a PNG to the sheet's prompt and returns the
-    // sheet's images.
-    private func attachToSheet(_ h: Harness) -> [OxKit.Attachment] {
-        h.store.attachToNewSession(.success([png]))
-        return h.store.newSession!.form.images
-    }
-
-    private func type(_ h: Harness, _ text: String) {
-        var form = h.store.newSession!.form
-        form.text = text
-        h.store.editNewSession(form)
+    // attachToDraft attaches a PNG to the draft's prompt and returns the
+    // draft's images.
+    private func attachToDraft(_ h: Harness) -> [OxKit.Attachment] {
+        h.store.attach(draftID(h), .success([png]))
+        return h.store.chat(draftID(h)).images
     }
 
     private func refuse(_ id: Int, _ message: String) -> String {
@@ -1007,10 +1004,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ])
     }
 
-    // creating opens the sheet, creates, and returns the session/create
+    // creating starts the draft, creates, and returns the session/create
     // request.
     private func creating(_ h: Harness, repository: Bool = false) async -> (id: Int, params: [String: Any]) {
-        await openSheet(h, repository: repository)
+        await openDraft(h, repository: repository)
         h.store.create()
         let request = h.peer.request()
         #expect(request.method == "session/create")
@@ -1036,25 +1033,31 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = Harness()
         await h.connect()
         h.store.openNewSession()
+        #expect(h.store.shownNewSession != nil)
+        #expect(h.store.shownNewSession == h.store.newSession)
         let probe = h.peer.request()
-        type(h, "Go.")
+        let id = draftID(h)
+        h.store.setDraft(id, "Go.")
         #expect(!h.store.canCreate, "the probe has not answered")
+        #expect(!h.store.canSend(id))
         h.peer.write(reply(probe.id, ["repository": false]))
         await waitUntil { h.store.newSession?.repository == .known(false) }
         #expect(!h.store.newSession!.offersWorktree)
-        type(h, " \n")
+        h.store.setDraft(id, " \n")
         #expect(!h.store.canCreate, "blank text")
-        type(h, "Go.")
+        #expect(!h.store.canSend(id))
+        h.store.setDraft(id, "Go.")
         #expect(h.store.canCreate)
-        let sessionID = h.store.newSession!.sessionID
-        h.store.create()
+        #expect(h.store.canSend(id))
+        h.store.send(id)
         let request = h.peer.request()
         #expect(request.method == "session/create")
         #expect(request.params as? [String: String] == [
-            "session_id": sessionID, "workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5",
+            "session_id": id, "workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5",
             "effort": "low", "permission_mode": "manual",
         ])
         #expect(!h.store.canCreate, "one creation at a time")
+        #expect(!h.store.canSend(id))
     }
 
     @Test func inARepositoryTheWorktreeChoiceIsSent() async {
@@ -1083,77 +1086,125 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.newSession!.repository == .known(false), "the first workspace's answer is ignored")
     }
 
+    @Test func leavingTheDraftKeepsIt() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        await openDraft(h, repository: false)
+        let id = draftID(h)
+        await h.open(top, history: [])
+        #expect(h.store.shownNewSession == nil)
+        #expect(h.store.newSession?.sessionID == id)
+        h.store.openNewSession()
+        #expect(h.store.selection == nil)
+        #expect(h.store.shownNewSession?.sessionID == id)
+        #expect(h.store.chat(id).draft == "Go.")
+        h.store.openNewSession(workspace: "other")
+        // The next request is the moved draft's; reopening the kept one asked
+        // nothing.
+        let probe = h.peer.request()
+        #expect(probe.method == "workspace/get")
+        #expect(probe.params["workspace_id"] as? String == "other")
+        let moved = draftID(h)
+        #expect(moved != id)
+        #expect(h.store.newSession?.form.workspaceID == "other")
+        #expect(h.store.chat(moved).draft == "Go.")
+        #expect(h.store.chats[id] == nil)
+    }
+
     @Test func creationSendsThePromptAndOpensTheSession() async {
         let h = Harness()
         await h.connect()
-        await openSheet(h, repository: false, text: " ")
+        await openDraft(h, repository: false, text: " ")
+        let id = draftID(h)
         #expect(!h.store.canCreate, "blank text and no images")
-        h.store.attachToNewSession(.success([gif, png]))
-        h.store.detachFromNewSession(h.store.newSession!.form.images[0].id)
-        let attached = h.store.newSession!.form.images
+        h.store.attach(id, .success([gif, png]))
+        h.store.detach(id, h.store.chat(id).images[0].id)
+        let attached = h.store.chat(id).images
         #expect(attached.map(\.data) == [png])
         #expect(h.store.canCreate, "images with blank text")
-        type(h, "Go.")
+        h.store.setDraft(id, "Go.")
         h.store.create()
         let request = h.peer.request()
-        let session = request.params["session_id"] as! String
-        h.peer.write([created(session), reply(request.id, ["session_id": session])])
+        #expect(request.params["session_id"] as? String == id)
+        #expect(h.store.creatingNewSession)
+        #expect(h.store.chat(id).outgoing?.text == "Go.")
+        #expect(h.store.chat(id).outgoing?.images == attached)
+        #expect(h.store.chat(id).draft == "")
+        #expect(h.store.chat(id).images.isEmpty)
+        let message = h.store.chat(id).outgoing!.id
+        h.peer.write([created(id), reply(request.id, ["session_id": id])])
         await waitUntil { h.store.newSession == nil }
         let send = h.peer.request()
         #expect(send.method == "session/send")
-        #expect(send.params["session_id"] as? String == session)
+        #expect(send.params["session_id"] as? String == id)
         #expect(send.params["text"] as? String == "Go.")
         #expect(send.params["images"] as? [String] == [png.base64EncodedString()])
-        #expect(h.store.chat(session).outgoing?.images == attached)
-        #expect(h.store.chat(session).images.isEmpty)
-        #expect(send.params["message_id"] as? String == h.store.chat(session).outgoing?.id)
+        #expect(send.params["message_id"] as? String == message)
+        #expect(h.store.chat(id).outgoing?.id == message)
         #expect(h.peer.request().method == "session/get")
-        #expect(h.store.newSession == nil)
-        #expect(h.store.selection == session)
-        #expect(h.store.chat(session).draft == "")
+        #expect(h.store.selection == id)
+        if case .loading(id, _, let previous?) = h.store.transcript {
+            #expect(previous.rows.isEmpty)
+        } else {
+            Issue.record("the session is not loading with an empty transcript shown")
+        }
     }
 
-    @Test func creationKeepsASelectionMadeMeanwhile() async {
+    @Test(arguments: [false, true])
+    func creationKeepsASelectionMadeMeanwhile(lostReply: Bool) async {
         let h = Harness()
         await h.connect()
         let (id, params) = await creating(h)
         let session = params["session_id"] as! String
         h.store.select(top)
         #expect(h.peer.request().method == "session/get")
-        h.peer.write([created(session), reply(id, ["session_id": session])])
-        await waitUntil { h.store.newSession == nil }
-        #expect(h.peer.request().method == "session/send")
+        if lostReply {
+            await h.reconnect()
+            let list = h.peer.request()
+            let catalog = h.peer.request()
+            #expect(h.peer.request().method == "session/get")
+            h.peer.write([reply(list.id, listing(adding: session)), reply(catalog.id, catalogFixture)])
+            await waitUntil { h.store.newSession == nil }
+            #expect(h.store.chat(session).draft == "Go.")
+            #expect(h.store.chat(session).error == "check this session's settings, then send")
+        } else {
+            h.peer.write([created(session), reply(id, ["session_id": session])])
+            await waitUntil { h.store.newSession == nil }
+            #expect(h.peer.request().method == "session/send")
+        }
         #expect(h.store.selection == top)
     }
 
-    @Test func aRefusedCreationKeepsTheSheetAndItsID() async {
+    @Test func aRefusedCreationReturnsThePromptToTheDraft() async {
         let h = Harness()
         await h.connect()
-        await openSheet(h, repository: false)
-        h.store.attachToNewSession(.success([Data("not an image".utf8)]))
-        #expect(h.store.newSession!.error == AttachError.notImages.message)
-        let attached = attachToSheet(h)
-        #expect(h.store.newSession!.error == nil)
+        await openDraft(h, repository: false)
+        let id = draftID(h)
+        h.store.attach(id, .success([Data("not an image".utf8)]))
+        #expect(h.store.chat(id).error == AttachError.notImages.message)
+        let attached = attachToDraft(h)
+        #expect(h.store.chat(id).error == nil)
         h.store.create()
         let request = h.peer.request()
-        let (id, params) = (request.id, request.params)
-        h.peer.write(refuse(id, "model is not offered"))
-        await waitUntil { h.store.newSession?.error != nil }
-        #expect(h.store.newSession!.error == "model is not offered")
-        #expect(h.store.newSession!.form.text == "Go.")
-        #expect(h.store.newSession!.form.images == attached)
-        #expect(h.store.newSession!.sessionID == params["session_id"] as? String)
+        #expect(request.params["session_id"] as? String == id)
+        h.peer.write(refuse(request.id, "model is not offered"))
+        await waitUntil { h.store.chat(id).error != nil }
+        #expect(h.store.chat(id).error == "model is not offered")
+        #expect(h.store.chat(id).draft == "Go.")
+        #expect(h.store.chat(id).images == attached)
+        #expect(h.store.chat(id).outgoing == nil)
+        #expect(h.store.shownNewSession?.sessionID == id)
         h.store.create()
         let retry = h.peer.request()
-        #expect(retry.params["session_id"] as? String == params["session_id"] as? String)
-        #expect(h.store.newSession!.error == nil)
+        #expect(retry.params["session_id"] as? String == id)
+        #expect(h.store.chat(id).error == nil)
     }
 
     @Test func anExistingSessionOpensWithThePromptUnsent() async {
         let h = Harness()
         await h.connect()
-        await openSheet(h, repository: false)
-        let attached = attachToSheet(h)
+        await openDraft(h, repository: false)
+        let attached = attachToDraft(h)
         h.store.create()
         let request = h.peer.request()
         let session = request.params["session_id"] as! String
@@ -1175,8 +1226,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let (_, params) = await creating(h)
         let session = params["session_id"] as! String
         await h.reconnect()
-        #expect(h.store.newSession?.error == "lost connection to oxd")
-        #expect(!h.store.newSession!.creating)
+        #expect(h.store.chat(session).error == "lost connection to oxd")
+        #expect(h.store.chat(session).draft == "Go.")
+        #expect(!h.store.creatingNewSession)
         let list = h.peer.request()
         let catalog = h.peer.request()
         h.peer.write([
@@ -1187,7 +1239,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
         await waitUntil { h.session[top]?.label == "Marked" }
         if outcome == "absent" {
-            #expect(h.store.newSession?.form.text == "Go.")
+            #expect(h.store.shownNewSession?.sessionID == session)
+            #expect(h.store.chat(session).draft == "Go.")
             #expect(h.store.selection == nil)
         } else {
             #expect(h.store.newSession == nil)
@@ -1211,8 +1264,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aRefusedFirstSendReturnsTheTextToTheSession() async {
         let h = Harness()
         await h.connect()
-        await openSheet(h, repository: false)
-        let attached = attachToSheet(h)
+        await openDraft(h, repository: false)
+        let attached = attachToDraft(h)
         h.store.create()
         let request = h.peer.request()
         let session = request.params["session_id"] as! String
@@ -1226,18 +1279,22 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(session).error == "claude is not installed")
     }
 
-    @Test func removingTheSheetsWorkspaceClosesIt() async {
+    @Test func removingTheDraftsWorkspaceEndsIt() async {
         let h = Harness()
         await h.connect()
-        await openSheet(h, repository: false)
+        await openDraft(h, repository: false)
+        let id = draftID(h)
+        #expect(h.store.chats[id] != nil)
         h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
         await waitUntil { h.store.newSession == nil }
+        #expect(h.store.chats[id] == nil)
     }
 
-    @Test func aListingWithoutTheSheetsWorkspaceClosesIt() async {
+    @Test func aListingWithoutTheDraftsWorkspaceEndsIt() async {
         let h = Harness()
         await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        await openSheet(h, repository: false)
+        await openDraft(h, repository: false)
+        let id = draftID(h)
         await h.reconnect()
         let list = h.peer.request()
         let catalog = h.peer.request()
@@ -1246,14 +1303,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.peer.write([reply(list.id, without), reply(catalog.id, catalogFixture)])
         await waitUntil { h.store.listing?.order[workspace] == nil }
         #expect(h.store.newSession == nil)
+        #expect(h.store.chats[id] == nil)
     }
 
-    @Test func aRefusedProbeLeavesTheSheetWithoutAWorktree() async {
+    @Test func aRefusedProbeLeavesTheDraftWithoutAWorktree() async {
         let h = Harness()
         await h.connect()
         h.store.openNewSession()
         let probe = h.peer.request()
-        type(h, "Go.")
+        h.store.setDraft(draftID(h), "Go.")
         h.peer.write(refuse(probe.id, "workspace not found"))
         await waitUntil { h.store.newSession?.repository == .known(false) }
         #expect(!h.store.newSession!.offersWorktree)

@@ -429,7 +429,7 @@ words) with its image count. Recognizes these test prompts:
 
 Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
 Foundation, Observation, and Synchronization and holds the wire types, the
-connection, the store, the sidebar tree, the new-session form, the transcript,
+connection, the store, the sidebar tree, the new-session draft, the transcript,
 the approval drafts, Markdown chunking, and the rule for when the transcript
 keeps to its bottom. `Ox` is the SwiftUI app: its views, flags, window snapshot,
 and notifications. AppKit, ScreenCaptureKit, and UserNotifications appear only
@@ -456,7 +456,7 @@ them.
   write shuts it down, and the reader then delivers `.closed`.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
-  session's chat, the new-session sheet, the sidebar actions in flight, the
+  session's chat, the new-session draft, the sidebar actions in flight, the
   workspaces whose archived sessions show, the alert, the confirmation waiting
   on the user, the selected session's image loads, and the image shown. All of
   it is in memory and ends with the app; the image loads and the image shown
@@ -468,7 +468,7 @@ them.
   request is ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
-  selection `session/get`, with the sheet still waiting on it `workspace/get`,
+  selection `session/get`, with the draft still waiting on it `workspace/get`,
   and `session/image` for each image load in flight; the previous transcript
   stays shown until the reply replaces it.
 
@@ -493,16 +493,17 @@ which holds the turn's items and, once the turn ends, its final reply.
 `Store.chats` holds one `Chat` per session the user has acted on: its draft and
 the images attached to it, its outgoing prompt, its one request in flight, and
 the error the composer shows: that request's, or why images were not attached.
-It lasts for the app's life and ends with `session/destroyed`. The store sends
-only on the user's Send, Return, Stop, settings change, or Create.
+It lasts for the app's life and ends with `session/destroyed`; the new-session
+draft's chat ends with its workspace. The store sends only on the user's Send,
+Return, Stop, or settings change.
 
-- **One request per session.** `ChatRequest` is a send, a configuration, or a
-  Stop, so the three exclude one another and oxd takes them in the order the
-  user made them. A configuration's patch lives in its request, and the shown
-  settings are the transcript's, from `session/get` and `session/configured`,
-  with that patch laid over them. A reply settles the request whose ID it
-  carries; `.closed` fails every request in flight with `lost connection to
-  oxd`.
+- **One request per session.** `ChatRequest` is a send, a configuration, a Stop,
+  or the draft's creation, so they exclude one another and oxd takes them in the
+  order the user made them. A configuration's patch lives in its request, and
+  the shown settings are the transcript's, from `session/get` and
+  `session/configured`, with that patch laid over them. A reply settles the
+  request whose ID it carries; `.closed` fails every request in flight with
+  `lost connection to oxd`.
 - **Outgoing prompt.** Send moves the draft into `outgoing` under a message ID
   the app chooses, and the transcript shows it as pending. A `prompt` update
   with that ID ends it, and a `prompt_cancelled` update, a refusal, or a lost
@@ -516,24 +517,30 @@ only on the user's Send, Return, Stop, settings change, or Create.
   needs an empty queue, Stop a running or waiting session, and settings an idle,
   background, or parked one.
 
-`Store.newSession` exists exactly while the sheet is open. It holds the form,
-the session ID the creation sends, whether the workspace is in a repository, and
-the phase: editing, with the last creation's error, or creating, with the
-request and the selection when it was sent. The form changes only through
-`editNewSession`, which does nothing while creating, and the model only through
-`NewSessionForm.choose`, which keeps the effort valid for it. A new workspace
-takes a new session ID and a new [`workspace/get`](protocol.md#workspaceget); an
-answer about the old one no longer matches and is ignored. `create` sends a
-worktree only when the user chose one and oxd reported a repository.
+`Store.newSession` is the new-session draft, from New Session until its session
+is created or its workspace is removed. It holds the form, the session ID the
+creation sends, and whether the workspace is in a repository. `shownNewSession`
+derives when it shows: while nothing is selected, so selecting a session leaves
+the draft and New Session, which makes one only if there is none, shows it
+again. Its text, images, error, and creation live in the chat for its session
+ID, so the composer works on it as on any session's. The form changes only
+through `editNewSession`, which does nothing while the creation is in flight,
+and the model only through `NewSessionForm.choose`, which keeps the effort valid
+for it. A new workspace takes a new session ID, to which the chat moves, and a
+new [`workspace/get`](protocol.md#workspaceget); an answer about the old one no
+longer matches and is ignored. `create` sends a worktree only when the user
+chose one and oxd reported a repository.
 
-The creation is two requests, `session/create` and then `session/send`. On
-success the text becomes the new session's outgoing prompt in its chat, sent as
-any prompt is, and the session is selected if the selection has not changed.
-`"existing":true`, or a lost reply followed by a listing or `session/created`
-that holds the sheet's session ID, closes the sheet and opens the session with
-the text unsent and an error asking the user to review its settings. A refusal
-or a lost connection keeps the sheet with the error. `workspace/removed` for the
-sheet's workspace closes it.
+The creation is the draft chat's request, `session/create`, then `session/send`.
+Send takes the prompt into the chat's outgoing prompt, so the draft shows it at
+once. On success the same prompt goes as `session/send`, the draft ends, and the
+session is selected if the draft is shown, with an empty transcript shown until
+`session/get` answers. `"existing":true`, or a lost reply followed by a listing
+or `session/created` that holds the draft's session ID, ends the draft and
+leaves the session with the prompt unsent and an error asking the user to review
+its settings, selected if the draft is shown. A refusal or a lost connection
+returns the prompt to the draft with the error. `workspace/removed` for the
+draft's workspace, or a listing without it, ends the draft and its chat.
 
 ### Approvals
 
@@ -564,7 +571,8 @@ The Session menu and the buttons read the same rules in `Store`: `canSend`,
 `canStop`, `settingMenus` (choices, current value, and whether each setting can
 change), `front` (the top waiting approval), `canAllow` and `canDeny` with
 `allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
-declines a question form. The menu acts on the selected session.
+declines a question form. The menu acts on the selected session, or on the
+new-session draft while it shows, whose Send creates.
 
 The context menus, the Session and File menus, the toolbar, and the detail's
 Unarchive button read the sidebar rules in `Store`. Each needs the link up and
@@ -573,11 +581,11 @@ session beneath it idle, background, or parked), `canUnarchive` (its parent not
 archived), `canPin` (top-level), `canDestroy` (no child sessions),
 `canRemoveWorkspace` (no sessions, archived ones included), and
 `canAddWorkspace`. `canNewSession` needs the catalog and a workspace, and
-`canCreate` an editing sheet with text or images and a known repository.
-`Store.actions` maps each sidebar request in flight to its target; only its
-reply or `.closed` removes it. A refusal or `.closed` raises the alert. Delete
-and Remove Workspace set `Store.confirmation`, and `confirm` checks the rule
-again before it sends.
+`canCreate` a draft with text or images, a known repository, and no creation in
+flight. `Store.actions` maps each sidebar request in flight to its target; only
+its reply or `.closed` removes it. A refusal or `.closed` raises the alert.
+Delete and Remove Workspace set `Store.confirmation`, and `confirm` checks the
+rule again before it sends.
 
 ### Notifications
 

@@ -4,11 +4,20 @@ import SwiftUI
 // DetailView shows the selected session's transcript, titled with its label
 // and directory, with the composer beneath it, or for an archived session an
 // Unarchive button. Images dropped on it attach to the composer's prompt, and
-// a stored image the user opens shows in a sheet.
+// a stored image the user opens shows in a sheet. With nothing selected, it
+// shows the new-session draft if there is one.
 struct DetailView: View {
     let store: Store
 
     var body: some View {
+        if let draft = store.shownNewSession, let catalog = store.catalog {
+            DraftView(store: store, draft: draft, catalog: catalog)
+        } else {
+            sessionView
+        }
+    }
+
+    private var sessionView: some View {
         content
             .safeAreaInset(edge: .bottom) {
                 if let session, composing {
@@ -19,7 +28,9 @@ struct DetailView: View {
                             .padding(12)
                             .background(.bar)
                     } else {
-                        ComposerView(store: store, session: session)
+                        ComposerView(store: store, session: session.id) {
+                            SettingsMenus(store: store, session: session.id)
+                        }
                     }
                 }
             }
@@ -76,6 +87,56 @@ struct DetailView: View {
                     .id(id)
             }
         }
+    }
+}
+
+// DraftView is the new-session draft: an empty transcript that shows the prompt
+// being created, titled New Session with its workspace's path, and the
+// composer with the new session's settings. A toolbar menu changes the
+// workspace. Images dropped on it attach to the draft's prompt.
+private struct DraftView: View {
+    let store: Store
+    let draft: NewSession
+    let catalog: Catalog
+
+    var body: some View {
+        TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
+            .safeAreaInset(edge: .bottom) {
+                ComposerView(store: store, session: draft.sessionID) {
+                    NewSessionMenus(store: store, draft: draft, catalog: catalog)
+                }
+                // A new identity gives the editor focus each time the draft
+                // appears.
+                .id(draft.sessionID)
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                store.attach(draft.sessionID, imageData(from: urls))
+                return true
+            }
+            .navigationTitle("New Session")
+            .navigationSubtitle(store.listing?.workspaces.first { $0.id == draft.form.workspaceID }?.path ?? "")
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Picker("Workspace", selection: workspace) {
+                        ForEach(store.shownWorkspaces) { workspace in
+                            Text((workspace.path as NSString).lastPathComponent).tag(workspace.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .help("Workspace")
+                    .disabled(store.creatingNewSession)
+                }
+            }
+    }
+
+    private var workspace: Binding<String> {
+        Binding(
+            get: { store.newSession?.form.workspaceID ?? draft.form.workspaceID },
+            set: { id in
+                guard var form = store.newSession?.form else { return }
+                form.workspaceID = id
+                store.editNewSession(form)
+            })
     }
 }
 
