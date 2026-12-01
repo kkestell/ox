@@ -99,17 +99,28 @@ struct PermissionCardView: View {
         }
     }
 
-    // call is the tool call's subject, which expands to its full input.
+    // call is the tool call's subject, with a shell call's command beneath a
+    // subject that is not the command, which expands to its full input.
     private var call: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 expanded.toggle()
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(approval.subject)
-                        .font(.body.monospaced())
-                        .lineLimit(expanded ? nil : 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let command = approval.command {
+                            Text(approval.subject)
+                            Text(command)
+                                .font(.callout.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(expanded ? nil : 3)
+                        } else {
+                            Text(approval.subject)
+                                .font(.body.monospaced())
+                                .lineLimit(expanded ? nil : 3)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)

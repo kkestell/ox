@@ -11,12 +11,33 @@ public struct Tool: Sendable, Equatable {
         case running, waiting, done, failed, stopped
     }
 
+    // Shell is a shell call's command and, once it returns, its result's
+    // text, which its row shows expanded.
+    public struct Shell: Sendable, Equatable {
+        public let command: String
+        public var output: String?
+    }
+
     public let id: String
     public let label: String
     public let summary: String
     public var outcome: Outcome
     // images are the IDs of the images the tool's result returned.
     public var images: [String] = []
+    // shell is set for a shell call only. Other calls keep neither input nor
+    // result text.
+    public var shell: Shell?
+
+    public init(
+        id: String, label: String, summary: String, outcome: Outcome, images: [String] = [], shell: Shell? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.summary = summary
+        self.outcome = outcome
+        self.images = images
+        self.shell = shell
+    }
 
     // status takes the IDs of the tool calls whose approvals wait on the user.
     public func status(awaiting: Set<String>) -> Status {
@@ -131,12 +152,17 @@ public struct Transcript: Sendable {
             } else {
                 append(.reasoning(text))
             }
-        case .toolUse(let id, let label, let summary):
+        case .toolUse(let id, let label, let summary, let command):
             openWork(at: time)
             closeReply()
-            append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running)))
-        case .toolResult(let id, let isError, let images):
-            setTools(where: { $0.id == id }, to: isError ? .failed : .done, images: images)
+            let shell = command.map { Tool.Shell(command: $0) }
+            append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running, shell: shell)))
+        case .toolResult(let id, let isError, let text, let images):
+            updateTools(where: { $0.id == id }) { tool in
+                tool.outcome = isError ? .failed : .done
+                if !images.isEmpty { tool.images = images }
+                tool.shell?.output = text
+            }
         case .result(let isError, let text):
             // A successful result's text already arrived as text_delta.
             end(at: time)
@@ -259,12 +285,11 @@ public struct Transcript: Sendable {
     // stopTools marks the tools still running as stopped, in closed groups
     // too: a mid-turn prompt closes the group of a turn that goes on.
     private mutating func stopTools() {
-        setTools(where: { $0.outcome == .running }, to: .stopped)
+        updateTools(where: { $0.outcome == .running }) { $0.outcome = .stopped }
     }
 
-    // setTools gives every tool in a work group that matches the outcome, and
-    // the result's images when it has them.
-    private mutating func setTools(where matches: (Tool) -> Bool, to outcome: Tool.Outcome, images: [String] = []) {
+    // updateTools applies change to every tool in a work group that matches.
+    private mutating func updateTools(where matches: (Tool) -> Bool, _ change: (inout Tool) -> Void) {
         for i in rows.indices {
             guard case .work(let work) = rows[i].kind else { continue }
             let hits = work.items.indices.filter {
@@ -276,8 +301,7 @@ public struct Transcript: Sendable {
             rows[i].kind = .error("")
             for j in hits {
                 if case .tool(var tool) = work.items[j].kind {
-                    tool.outcome = outcome
-                    if !images.isEmpty { tool.images = images }
+                    change(&tool)
                     work.items[j].kind = .tool(tool)
                 }
             }

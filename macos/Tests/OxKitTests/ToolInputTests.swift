@@ -10,7 +10,12 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
     @Test func subjectAndLabel() {
         let bash = approval("Bash", ["command": .string("echo hi"), "description": .string("Say hi")])
         #expect(bash.label == "Bash")
-        #expect(bash.subject == "echo hi")
+        #expect(bash.subject == "Say hi")
+        #expect(bash.command == "echo hi")
+        #expect(approval("Bash", ["command": .string("echo hi")]).subject == "echo hi")
+        #expect(approval("Bash", ["command": .string("echo hi")]).command == nil)
+        #expect(approval("shell", ["command": .string("ls")]).command == nil)
+        #expect(approval("Read", ["file_path": .string("/a"), "description": .string("x")]).command == nil)
         #expect(approval("shell", ["command": .string("ls")]).label == "Bash")
         #expect(approval("mcp__ox__send_message", ["to": .string("x"), "text": .string("Hello")]).subject == "Hello")
         #expect(approval("mcp__ox__send_message", [:]).label == "SendMessage")

@@ -91,8 +91,9 @@ struct TranscriptView: View {
     let awaiting: Set<String>
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var follow = Follow()
-    // expanded holds the ids of the work groups and reasoning rows the user
-    // opened. The lazy stack recycles row views, so the views cannot keep it.
+    // expanded holds the ids of the work groups, reasoning rows, and shell
+    // call rows the user opened. The lazy stack recycles row views, so the
+    // views cannot keep it.
     @State private var expanded: Set<Int> = []
 
     var body: some View {
@@ -151,8 +152,9 @@ struct TranscriptView: View {
         }
     }
 
-    // setExpanded opens or closes a work group or reasoning row. Opening one
-    // holds the view still, so its content opens below its header.
+    // setExpanded opens or closes a work group, reasoning row, or shell call
+    // row. Opening one holds the view still, so its content opens below its
+    // header.
     private func setExpanded(_ id: Int, _ open: Bool) {
         if open {
             expanded.insert(id)
@@ -184,8 +186,8 @@ struct RowView: View, Equatable {
     // awaiting holds the tool calls whose approvals wait on the user. It is a
     // value, so == sees an approval arrive or end and a tool row re-renders.
     let awaiting: Set<String>
-    // expanded is whether a reasoning row is open, and setExpanded opens or
-    // closes it. Other rows ignore both. expanded is a value, so == sees a
+    // expanded is whether a reasoning or shell call row is open, and
+    // setExpanded opens or closes it. Other rows ignore both. expanded is a value, so == sees a
     // toggle and the row re-renders.
     let expanded: Bool
     let setExpanded: (Bool) -> Void
@@ -233,7 +235,7 @@ struct RowView: View, Equatable {
             }
         case .tool(let tool):
             VStack(alignment: .leading, spacing: 6) {
-                ToolView(tool: tool, awaiting: awaiting)
+                ToolView(tool: tool, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
                 if !tool.images.isEmpty { StoredImagesView(ids: tool.images) }
             }
         case .error(let text):
@@ -253,8 +255,8 @@ struct WorkView: View {
     let work: Work
     let space: CGFloat
     let awaiting: Set<String>
-    // expanded holds the ids of the open work groups and reasoning rows, and
-    // setExpanded opens or closes one.
+    // expanded holds the ids of the open work groups, reasoning rows, and
+    // shell call rows, and setExpanded opens or closes one.
     let expanded: Set<Int>
     let setExpanded: (Int, Bool) -> Void
 
@@ -336,12 +338,33 @@ private struct Latest: View {
 }
 
 // ToolView is a tool call's row, its status icon followed by its name and
-// input summary.
+// input summary. A shell call's row, given setExpanded, opens on a click to
+// its command and output.
 struct ToolView: View {
     let tool: Tool
     let awaiting: Set<String>
+    var expanded = false
+    var setExpanded: ((Bool) -> Void)? = nil
 
     var body: some View {
+        if let shell = tool.shell, let setExpanded {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    setExpanded(!expanded)
+                } label: {
+                    line.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if expanded {
+                    ShellView(shell: shell)
+                }
+            }
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             switch tool.status(awaiting: awaiting) {
             case .running:
@@ -364,6 +387,27 @@ struct ToolView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
+    }
+}
+
+// ShellView is a shell call's command and, once it returns, its output.
+private struct ShellView: View {
+    let shell: Tool.Shell
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(shell.command)
+                .padding(10)
+            if let output = shell.output, !output.isEmpty {
+                Divider()
+                Text(output)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+            }
+        }
+        .font(.callout.monospaced())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
