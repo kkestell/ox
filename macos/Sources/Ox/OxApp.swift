@@ -43,8 +43,8 @@ enum Options {
     }
 }
 
-// ContentView is the window: the sidebar and the detail, with the
-// new-session sheet, the folder panel, the confirmation dialog, and the alert.
+// ContentView is the window: the sidebar and the detail, with the folder
+// panel, the confirmation dialog, and the alert.
 struct ContentView: View {
     let store: Store
     @Binding var addingWorkspace: Bool
@@ -66,13 +66,6 @@ struct ContentView: View {
                 .help("New Session")
                 .disabled(!store.canNewSession)
             }
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { store.newSession != nil },
-                set: { if !$0 { store.cancelNewSession() } })
-        ) {
-            NewSessionView(store: store)
         }
         .fileImporter(isPresented: $addingWorkspace, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { store.addWorkspace(path: url.standardizedFileURL.path) }

@@ -108,7 +108,7 @@ public protocol Notifier {
 // the reply is pending and applies those after it. A workspace/list reply
 // replaces the listing whole, and a harness/list reply the catalog. Each
 // session has one chat holding its unsent text and its one request in flight;
-// the store sends only on the user's say. The new-session sheet and each
+// the store sends only on the user's say. The new-session draft and each
 // sidebar action in flight live here too, and every request ends by its reply
 // or by the lost connection.
 @MainActor
@@ -127,7 +127,7 @@ public final class Store {
     // reports. An approval for the session the user is looking at in the
     // frontmost app posts no notice.
     public var frontmost = false
-    // newSession is the new-session sheet, while it is open.
+    // newSession is the new-session draft, shown while nothing is selected.
     public private(set) var newSession: NewSession?
     // actions are the sidebar requests in flight.
     public private(set) var actions: [RequestID: ListAction] = [:]
@@ -205,9 +205,9 @@ public final class Store {
         }
     }
 
-    // select selects a session, or none, and loads its transcript. The
-    // previous session's images are dropped.
-    public func select(_ id: String?) {
+    // select selects a session, or none, and loads its transcript, showing
+    // previous until it loads. The previous session's images are dropped.
+    public func select(_ id: String?, previous: Transcript? = nil) {
         guard id != selection else { return }
         selection = id
         images = [:]
@@ -218,7 +218,7 @@ public final class Store {
         }
         var request: RequestID?
         if case .up(let connection) = link { request = connection.send(.sessionGet(id)) }
-        transcript = .loading(id, request: request, previous: nil)
+        transcript = .loading(id, request: request, previous: previous)
     }
 
     public func toggleCollapsed(_ id: String) {
@@ -301,8 +301,10 @@ public final class Store {
     }
 
     // canSend is whether a prompt can go: nothing is in flight and the harness
-    // has taken every input before it.
+    // has taken every input before it. The new-session draft sends by
+    // creating its session.
     public func canSend(_ id: String) -> Bool {
+        if id == newSession?.sessionID { return canCreate }
         guard free(id), case .live(_, let live) = transcript else { return false }
         return live.queued.isEmpty && chat(id).sendable
     }
@@ -360,6 +362,7 @@ public final class Store {
 
     // send takes the draft out of the composer and sends it as a prompt.
     public func send(_ id: String) {
+        if id == newSession?.sessionID { return create() }
         guard canSend(id), case .up(let connection) = link else { return }
         let prompt = chats[id]!.take()
         let request = connection.send(prompt.request(id))
@@ -476,132 +479,135 @@ public final class Store {
 
     private var up: Bool { connection != nil }
 
-    // canNewSession is whether the sheet can open: the catalog is loaded, a
-    // workspace is shown, and the sheet is not already open.
-    public var canNewSession: Bool {
-        newSession == nil && catalog != nil && !shownWorkspaces.isEmpty
+    // shownNewSession is the new-session draft while it is shown: nothing is
+    // selected.
+    public var shownNewSession: NewSession? { selection == nil ? newSession : nil }
+
+    // creatingNewSession is whether the draft's creation is in flight.
+    public var creatingNewSession: Bool {
+        guard let draft = newSession, case .create = chats[draft.sessionID]?.request else { return false }
+        return true
     }
 
-    // openNewSession opens the sheet in workspace, or else in the selected
-    // session's, or else the first, and asks oxd whether it is in a
-    // repository.
+    // canNewSession is whether the draft can show: the catalog is loaded and a
+    // workspace is shown.
+    public var canNewSession: Bool {
+        catalog != nil && !shownWorkspaces.isEmpty
+    }
+
+    // openNewSession shows the draft. Without one, it starts one in workspace,
+    // or else in the selected session's, or else the first, and asks oxd
+    // whether it is in a repository. A kept draft moves to workspace when one
+    // is given.
     public func openNewSession(workspace: String? = nil) {
         guard canNewSession, let catalog else { return }
         let shown = shownWorkspaces
-        let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
-        let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
-        newSession = NewSession(
-            sessionID: newID(), form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
-            repository: .unknown(connection?.send(.workspaceGet(id))), phase: .editing(error: nil))
+        if var form = newSession?.form {
+            if let workspace, shown.contains(where: { $0.id == workspace }) {
+                form.workspaceID = workspace
+                editNewSession(form)
+            }
+        } else {
+            let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
+            let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
+            newSession = NewSession(
+                sessionID: newID(), form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
+                repository: .unknown(connection?.send(.workspaceGet(id))))
+        }
+        select(nil)
     }
 
-    // editNewSession replaces the sheet's form while it is editing. A new
-    // workspace takes a new session ID, as oxd refuses an ID one workspace
-    // used in another, and a new question about its repository; the answer
-    // about the old one no longer matches and is ignored.
+    // editNewSession replaces the draft's form while no creation is in
+    // flight. A new workspace takes a new session ID, as oxd refuses an ID one
+    // workspace used in another, and the draft's chat moves to it. It also
+    // takes a new question about its repository; the answer about the old
+    // one no longer matches and is ignored.
     public func editNewSession(_ form: NewSessionForm) {
-        guard var creation = newSession, case .editing = creation.phase else { return }
-        if form.workspaceID != creation.form.workspaceID {
-            creation.sessionID = newID()
-            creation.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
+        guard var draft = newSession, !creatingNewSession else { return }
+        if form.workspaceID != draft.form.workspaceID {
+            let chat = chats.removeValue(forKey: draft.sessionID)
+            draft.sessionID = newID()
+            chats[draft.sessionID] = chat
+            draft.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
         }
-        creation.form = form
-        newSession = creation
+        draft.form = form
+        newSession = draft
     }
 
-    // cancelNewSession closes the sheet, unless a creation is in flight.
-    public func cancelNewSession() {
-        guard let creation = newSession, case .editing = creation.phase else { return }
-        newSession = nil
-    }
-
-    // attachToNewSession adds images to the sheet's prompt while it is
-    // editing, or shows why they were refused.
-    public func attachToNewSession(_ data: Result<[Data], AttachError>) {
-        guard var creation = newSession, case .editing = creation.phase else { return }
-        switch data.flatMap({ OxKit.attach($0, to: creation.form.images) }) {
-        case .success(let images):
-            creation.form.images = images
-            creation.phase = .editing(error: nil)
-        case .failure(let error):
-            creation.phase = .editing(error: error.message)
-        }
-        newSession = creation
-    }
-
-    // detachFromNewSession removes an image from the sheet's prompt while it
-    // is editing.
-    public func detachFromNewSession(_ image: String) {
-        guard let creation = newSession, case .editing = creation.phase else { return }
-        newSession!.form.images.removeAll { $0.id == image }
-    }
-
-    // canCreate is whether the sheet can create: the link is up, nothing is in
-    // flight, the prompt has text or images, and oxd has said whether the workspace is
-    // in a repository.
+    // canCreate is whether the draft can create its session: the link is up,
+    // nothing is in flight, the prompt has text or images, and oxd has said
+    // whether the workspace is in a repository.
     public var canCreate: Bool {
-        guard up, let creation = newSession, case .editing = creation.phase, case .known = creation.repository else {
-            return false
-        }
-        return !creation.form.blank
+        guard up, let draft = newSession, case .known = draft.repository else { return false }
+        let chat = chat(draft.sessionID)
+        return chat.request == nil && chat.sendable
     }
 
-    // create sends session/create with the sheet's settings, and a worktree
-    // only when the user chose one in a repository.
+    // create takes the draft's prompt and sends session/create with its
+    // settings, and a worktree only when the user chose one in a repository.
     public func create() {
-        guard canCreate, let connection, var creation = newSession else { return }
-        let form = creation.form
+        guard canCreate, let connection, let draft = newSession else { return }
+        let id = draft.sessionID
+        let form = draft.form
+        _ = chats[id, default: Chat()].take()
         let request = connection.send(
             .sessionCreate(
                 Creation(
-                    sessionID: creation.sessionID, workspaceID: form.workspaceID, harness: form.harness,
+                    sessionID: id, workspaceID: form.workspaceID, harness: form.harness,
                     model: form.model, effort: form.effort, permissionMode: form.permissionMode,
-                    worktree: form.worktree && creation.offersWorktree)))
-        creation.phase = .creating(request, from: selection)
-        newSession = creation
+                    worktree: form.worktree && draft.offersWorktree)))
+        chats[id]!.request = .create(request)
+        chats[id]!.error = nil
     }
 
-    // applyCreationReply settles the creation. A new session gets the text
-    // and images as its first prompt, through its chat as any send; a session
-    // oxd already had opens with them unsent; a refusal keeps the sheet with the
-    // error. Either success selects the session only if the selection has not
-    // changed since the creation was sent.
-    private func applyCreationReply(_ creation: NewSession, from: String?, _ reply: Reply) {
+    // applyCreationReply settles the draft's creation. A new session gets the
+    // taken prompt as its first send; a session oxd already had gets it back
+    // unsent; a refusal returns it to the draft with the error. Either success
+    // ends the draft, and selects the session only if the draft is shown.
+    private func applyCreationReply(_ id: String, _ reply: Reply) {
         switch reply {
         case .created(existing: false):
-            var chat = Chat()
-            chat.draft = creation.form.text
-            chat.images = creation.form.images
-            let prompt = chat.take()
-            if let connection { chat.request = .send(connection.send(prompt.request(creation.sessionID))) }
-            chats[creation.sessionID] = chat
+            if let connection, let prompt = chats[id]!.outgoing {
+                chats[id]!.request = .send(connection.send(prompt.request(id)))
+            }
+            let shown = shownNewSession != nil
             newSession = nil
-            if selection == from { select(creation.sessionID) }
+            // The empty transcript keeps the pending prompt and the composer
+            // in view until session/get answers.
+            if shown { select(id, previous: Transcript()) }
         case .created(existing: true):
-            recover(creation, open: selection == from)
+            recover(id)
         case .failure(let message):
-            newSession!.phase = .editing(error: message)
+            chats[id]!.restore()
+            chats[id]!.error = message
         default:
             break
         }
     }
 
-    // recover closes the sheet whose session oxd already has, and gives the
-    // session the text and images unsent, asking the user to review its
-    // settings.
-    private func recover(_ creation: NewSession, open: Bool) {
-        chats[creation.sessionID, default: Chat()].draft = creation.form.text
-        chats[creation.sessionID]!.images = creation.form.images
-        chats[creation.sessionID]!.error = "check this session's settings, then send"
+    // recover ends the draft whose session oxd already has, and gives the
+    // session the prompt unsent, asking the user to review its settings. It
+    // selects the session only if the draft is shown.
+    private func recover(_ id: String) {
+        chats[id, default: Chat()].restore()
+        chats[id]!.error = "check this session's settings, then send"
+        let shown = shownNewSession != nil
         newSession = nil
-        if open { select(creation.sessionID) }
+        if shown { select(id) }
     }
 
     // recoverIfCreated recovers a creation whose reply was lost, once oxd
     // shows its session.
     private func recoverIfCreated(_ sessionID: String) {
-        guard let creation = newSession, creation.sessionID == sessionID, case .editing = creation.phase else { return }
-        recover(creation, open: true)
+        guard newSession?.sessionID == sessionID, !creatingNewSession else { return }
+        recover(sessionID)
+    }
+
+    // dropNewSession ends the draft and its chat, as its workspace is gone.
+    private func dropNewSession() {
+        guard let draft = newSession else { return }
+        chats.removeValue(forKey: draft.sessionID)
+        newSession = nil
     }
 
     // MARK: Sidebar actions
@@ -802,15 +808,18 @@ public final class Store {
     }
 
     // failRequests fails every request in flight, as the connection that would
-    // answer them is gone. A send's prompt returns to the draft, and each image
-    // load waits for the next connection.
+    // answer them is gone. A send's or a creation's prompt returns to the
+    // draft, and each image load waits for the next connection.
     private func failRequests() {
         for (image, load) in images {
             if case .loading = load { images[image] = .loading(nil) }
         }
         for id in chats.keys { chats[id]!.answering.removeAll() }
         for (id, chat) in chats where chat.request != nil {
-            if case .send = chat.request { chats[id]!.restore() }
+            switch chat.request {
+            case .send, .create: chats[id]!.restore()
+            default: break
+            }
             chats[id]!.request = nil
             chats[id]!.error = "lost connection to oxd"
         }
@@ -818,11 +827,7 @@ public final class Store {
             actions.removeAll()
             failure = "lost connection to oxd"
         }
-        if var creation = newSession {
-            if case .creating = creation.phase { creation.phase = .editing(error: "lost connection to oxd") }
-            if case .unknown = creation.repository { creation.repository = .unknown(nil) }
-            newSession = creation
-        }
+        if case .unknown = newSession?.repository { newSession!.repository = .unknown(nil) }
     }
 
     private func applyReply(_ id: RequestID, _ reply: Reply) {
@@ -854,20 +859,16 @@ public final class Store {
             switch reply {
             case .listing(let new):
                 listing = new
-                if let creation = newSession {
-                    if new.order[creation.form.workspaceID] == nil {
-                        newSession = nil
-                    } else if new.sessions[creation.sessionID] != nil {
-                        recoverIfCreated(creation.sessionID)
+                if let draft = newSession {
+                    if new.order[draft.form.workspaceID] == nil {
+                        dropNewSession()
+                    } else if new.sessions[draft.sessionID] != nil {
+                        recoverIfCreated(draft.sessionID)
                     }
                 }
             case .failure(let message): FileHandle.standardError.write(Data("ox: workspace/list: \(message)\n".utf8))
             default: break
             }
-            return
-        }
-        if let creation = newSession, case .creating(id, let from) = creation.phase {
-            applyCreationReply(creation, from: from, reply)
             return
         }
         if newSession?.repository == .unknown(id) {
@@ -914,10 +915,12 @@ public final class Store {
     // applyChatReply settles the session's request. A refused send returns its
     // prompt to the draft; an accepted one stays pending until the harness
     // takes it, and is reconciled now with what the live transcript shows, as
-    // a prompt_cancelled may have come first.
+    // a prompt_cancelled may have come first. A creation settles as
+    // applyCreationReply says.
     private func applyChatReply(_ id: String, _ reply: Reply) {
         let request = chats[id]!.request
         chats[id]!.request = nil
+        if case .create = request { return applyCreationReply(id, reply) }
         switch reply {
         case .failure(let message):
             chats[id]!.error = message
@@ -938,7 +941,7 @@ public final class Store {
             listing!.workspaces.append(workspace)
             listing!.order[workspace.id] = []
         case .workspaceRemoved(let id):
-            if newSession?.form.workspaceID == id { newSession = nil }
+            if newSession?.form.workspaceID == id { dropNewSession() }
             listing!.workspaces.removeAll { $0.id == id }
             for session in listing!.order.removeValue(forKey: id) ?? [] {
                 listing!.sessions.removeValue(forKey: session)

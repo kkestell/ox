@@ -2,8 +2,9 @@ import OxKit
 import SwiftUI
 
 // OxCommands are New Session and Add Workspace in the File menu, and the
-// Session menu: the actions of the selected session, each enabled by the rule
-// its button uses in the store.
+// Session menu: the actions of the selected session, or of the new-session
+// draft while it is shown, each enabled by the rule its button uses in the
+// store.
 struct OxCommands: Commands {
     let store: Store
     let addWorkspace: () -> Void
@@ -17,7 +18,7 @@ struct OxCommands: Commands {
                 .disabled(!store.canAddWorkspace)
         }
         CommandMenu("Session") {
-            let id = store.selection
+            let id = store.selection ?? store.shownNewSession?.sessionID
             Button("Send") { if let id { store.send(id) } }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(id.map { !store.canSend($0) } ?? true)

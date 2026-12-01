@@ -23,7 +23,6 @@ private let catalog = Catalog(
         #expect(form.workspaceID == "w")
         #expect([form.harness, form.model, form.effort, form.permissionMode] == ["claude", "haiku", "high", "manual"])
         #expect(form.worktree)
-        #expect(form.blank)
     }
 
     @Test func choosingAModelKeepsAnOfferedEffort() {

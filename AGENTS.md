@@ -142,7 +142,6 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   ├── Ox                 # the SwiftUI app
 │   │   │   ├── ImageViews.swift # attachment thumbnails, transcript images, and the image sheet
 │   │   │   ├── MarkdownView.swift # Markdown blocks
-│   │   │   ├── NewSessionView.swift # new-session sheet
 │   │   │   ├── OxApp.swift    # scene, flags, and store wiring
 │   │   │   ├── PromptEditor.swift # prompt text view that takes pasted and dropped images
 │   │   │   ├── SidebarView.swift # session list
@@ -153,7 +152,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │       ├── Connection.swift # socket, reader thread, and requests
 │   │       ├── Follow.swift   # when the transcript keeps to its bottom
 │   │       ├── Markdown.swift # Markdown chunks and blocks
-│   │       ├── NewSession.swift # new-session form and its states
+│   │       ├── NewSession.swift # the new-session draft's settings
 │   │       ├── Sidebar.swift  # session tree
 │   │       ├── Store.swift    # owner of what the app shows
 │   │       ├── Transcript.swift # transcript rows
