@@ -35,7 +35,8 @@ const Sessions = "A message from another session arrives as input headed \"Messa
 	"`send_message` returns once the message is queued. " +
 	"Answers arrive later as new input, and when a session you started ends its turn, Ox sends you its final reply, " +
 	"so end your turn instead of waiting or polling with `read_session`.\n\n" +
-	"A parked session has no running process, and a message starts it. Message one only when you need it."
+	"A parked session has no running process, and a message starts it. Message one only when you need it.\n\n" +
+	"Ox shows the user every session's name, model, and state, so leave those out of your replies."
 
 // Agent runs one harness instance. The session goroutine owns all method
 // calls and runs the Options callbacks during those calls.
