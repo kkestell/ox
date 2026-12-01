@@ -31,7 +31,7 @@ private struct Reader {
 }
 
 private func texts(_ values: [Inbound]) -> [String] {
-    values.compactMap { if case .update(_, .textDelta(let text)) = $0 { text } else { nil } }
+    values.compactMap { if case .update(_, .textDelta(let text), _) = $0 { text } else { nil } }
 }
 
 @Suite struct ConnectionTests {
@@ -81,7 +81,7 @@ private func texts(_ values: [Inbound]) -> [String] {
         reader.peer.write([
             reply(getRequest.id, [
                 "model": "m", "effort": "low", "permission_mode": "manual", "queued": [],
-                "history": [["type": "prompt", "text": "Hi."]],
+                "history": [["type": "prompt", "text": "Hi.", "time": "2026-11-30T00:00:00Z"]],
             ]),
             reply(listRequest.id, ["workspaces": []]),
             reply(99, ["workspaces": []]),
@@ -91,7 +91,7 @@ private func texts(_ values: [Inbound]) -> [String] {
         guard values.count == 3,
             case .reply(let first, .transcript(let transcript)) = values[0],
             case .reply(let second, .listing(let listing)) = values[1],
-            case .update("s", .parked) = values[2]
+            case .update("s", .parked, _) = values[2]
         else {
             Issue.record("read \(values)")
             return

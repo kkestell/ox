@@ -357,7 +357,7 @@ public final class Store {
             }
         }
         for inbound in batch {
-            if case .update(let id, let update) = inbound {
+            if case .update(let id, let update, let time) = inbound {
                 applyToListing(id, update)
                 applyToChat(id, update)
                 guard id == selection else { continue }
@@ -365,7 +365,7 @@ public final class Store {
                     transcript = .none
                     held = (liveID, live)
                 }
-                held?.transcript.apply(update)
+                held?.transcript.apply(update, at: time)
                 continue
             }
             putBack()

@@ -71,12 +71,22 @@ struct TranscriptView: View {
     let pending: Outgoing?
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var atBottom = true
+    // expanded holds the ids of the work groups the user opened. The lazy
+    // stack recycles row views, so the view cannot keep it.
+    @State private var expanded: Set<Int> = []
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(transcript.rows.enumerated()), id: \.element.id) { i, row in
-                    RowView(row: row, gap: gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)).equatable()
+                    let above = gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)
+                    if case .work(let work) = row.kind {
+                        WorkView(work: work, space: above, expanded: Binding(
+                            get: { expanded.contains(row.id) },
+                            set: { if $0 { expanded.insert(row.id) } else { expanded.remove(row.id) } }))
+                    } else {
+                        RowView(row: row, gap: above).equatable()
+                    }
                 }
                 ForEach(Array(transcript.queued.enumerated()), id: \.offset) { _, input in
                     QueuedView(input: input)
@@ -134,7 +144,7 @@ struct TranscriptView: View {
         guard state == .running || state == .requiresAction, session.map(store.waiting)?.isEmpty ?? true else {
             return false
         }
-        switch transcript.rows.last?.kind {
+        switch transcript.lastItem?.kind {
         case .replyTail, .reasoning: return false
         case .tool(let tool): return tool.outcome != .running
         default: return true
@@ -202,6 +212,85 @@ struct RowView: View, Equatable {
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
+        case .work:
+            EmptyView()
+        }
+    }
+}
+
+// WorkView is a turn's work folded under a header. Collapsed, it shows the
+// latest item while the turn runs and the final reply once it has ended.
+// Expanded, it shows every item and then the final reply.
+struct WorkView: View {
+    let work: Work
+    let space: CGFloat
+    @Binding var expanded: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    title
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded || !work.final.isEmpty || work.ended == nil {
+                Divider()
+            }
+            if expanded {
+                let rows = work.items + work.final
+                ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                    RowView(row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil)).equatable()
+                }
+            } else if work.ended == nil {
+                if let latest = work.items.last(where: { !isBlankTail($0) }) { Latest(row: latest) }
+            } else {
+                ForEach(Array(work.final.enumerated()), id: \.element.id) { i, row in
+                    RowView(row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil)).equatable()
+                }
+            }
+        }
+        .padding(.top, space)
+    }
+
+    @ViewBuilder private var title: some View {
+        if let ended = work.ended {
+            Text("Worked for \(formatDuration(ended.timeIntervalSince(work.started)))")
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("Working for \(formatDuration(context.date.timeIntervalSince(work.started)))")
+            }
+        }
+    }
+
+    private func isBlankTail(_ row: Row) -> Bool {
+        if case .replyTail(let text) = row.kind { text.allSatisfy(\.isWhitespace) } else { false }
+    }
+}
+
+// Latest is the newest item of a running turn, shown in one compact form.
+private struct Latest: View {
+    let row: Row
+
+    var body: some View {
+        switch row.kind {
+        case .tool(let tool):
+            ToolView(tool: tool)
+        case .reasoning:
+            Text("Reasoning").foregroundStyle(.secondary)
+        case .reply(let chunk):
+            MarkdownView(blocks: chunk).lineLimit(3)
+        case .replyTail(let text):
+            MarkdownView(blocks: parseMarkdown(text)).lineLimit(3)
+        default:
+            EmptyView()
         }
     }
 }

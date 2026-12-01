@@ -85,7 +85,7 @@ private func snapshot(
 ) -> [String: Any] {
     [
         "model": model, "effort": "low", "permission_mode": "manual", "state": "idle", "queued": queued,
-        "history": history, "approvals": approvals,
+        "history": history.map { ["time": "2026-11-30T00:00:00Z"].merging($0) { $1 } }, "approvals": approvals,
     ]
 }
 

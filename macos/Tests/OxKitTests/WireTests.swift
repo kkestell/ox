@@ -7,7 +7,7 @@ private func decode(_ line: String, kind: ReplyKind? = nil) throws -> Inbound? {
 }
 
 private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
-    guard case .update(_, let update)? = try decode(
+    guard case .update(_, let update, _)? = try decode(
         OxKitTests.update("s", ["type": "tool_use", "tool_use_id": "t", "tool_name": name, "input": input]))
     else { throw Failure() }
     return update
@@ -16,6 +16,22 @@ private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
 private struct Failure: Error {}
 
 @Suite struct WireTests {
+    @Test func updatesCarryTheirTime() throws {
+        guard case .update(_, _, let time)? = try decode(
+            line(["jsonrpc": "2.0", "method": "session/update", "params": [
+                "session_id": "s", "type": "parked", "time": "2026-12-01T03:35:30.5Z"]]))
+        else { throw Failure() }
+        guard case .update(_, _, let whole)? = try decode(
+            line(["jsonrpc": "2.0", "method": "session/update", "params": [
+                "session_id": "s", "type": "parked", "time": "2026-12-01T03:35:31Z"]]))
+        else { throw Failure() }
+        #expect(whole.timeIntervalSince(time) == 0.5)
+        #expect(throws: Error.self) {
+            try decode(line(["jsonrpc": "2.0", "method": "session/update", "params": [
+                "session_id": "s", "type": "parked"]]))
+        }
+    }
+
     @Test func streamLinesDecode() throws {
         for text in fixture("stream.jsonl") {
             let object = json(text)
@@ -23,7 +39,7 @@ private struct Failure: Error {}
             let params = object["params"] as! [String: Any]
             let inbound = try #require(try decode(text), "\(method)")
             switch (method, inbound) {
-            case ("session/update", .update(let session, let update)):
+            case ("session/update", .update(let session, let update, _)):
                 #expect(session == params["session_id"] as? String)
                 let type = params["type"] as! String
                 switch (type, update) {
@@ -81,7 +97,7 @@ private struct Failure: Error {}
             Issue.record("decoded as \(String(describing: inbound))")
             return
         }
-        #expect(transcript.rows.count > 3)
+        #expect(transcript.rows.count == 2)
         #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
         #expect(transcript.taken == ["MGDmN7ZevAL"])
     }
@@ -135,7 +151,7 @@ private struct Failure: Error {}
 
     @Test func approvalsDecode() throws {
         let lines = fixture("approvals.jsonl")
-        guard case .update(let session, .approval(let approval))? = try decode(lines[0]) else {
+        guard case .update(let session, .approval(let approval), _)? = try decode(lines[0]) else {
             Issue.record("not an approval")
             return
         }
@@ -144,13 +160,13 @@ private struct Failure: Error {}
         #expect(approval.tool == "Bash")
         #expect(approval.input["command"] == .string("echo hi"))
         #expect(approval.input["big"] == .number(Decimal(string: "12345678901234567890")!))
-        guard case .update(_, .approvalEnded(let ended))? = try decode(lines[1]) else {
+        guard case .update(_, .approvalEnded(let ended), _)? = try decode(lines[1]) else {
             Issue.record("not an answered approval")
             return
         }
         #expect(ended == approval.id)
         let cancelled = update("s", ["type": "approval_cancelled", "request_id": "r"])
-        guard case .update(_, .approvalEnded("r"))? = try decode(cancelled) else {
+        guard case .update(_, .approvalEnded("r"), _)? = try decode(cancelled) else {
             Issue.record("not a cancelled approval")
             return
         }
