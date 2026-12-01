@@ -3,8 +3,7 @@
 `oxd` reads `ox/config.json` beneath `$XDG_CONFIG_HOME`, or beneath `~/.config`
 when that is unset; `-config /absolute/path/to/config.json` chooses a different
 file. A missing file is written with the built-in catalog of Claude Code and Ur,
-creating its directory, and then read. `ox` reads the same file, for
-`web_address`, `tailscale_ip`, and `tailscale_port`.
+creating its directory, and then read.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code and `ur` for
 Ur. Each lists at least one model, each with the effort levels it takes. Every
@@ -32,13 +31,7 @@ parked and unused before `oxd` archives it, for every workspace; 0 turns
 auto-archive off, and the built-in configuration sets 60. The required
 `auto_park_minutes`, 0 or more, is how many minutes a session's harness stays
 unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0 turns
-parking off, and the built-in configuration sets 5. The required `web_address`
-is the `host:port` `ox` serves the web UI on, naming a host rather than every
-interface; the built-in configuration sets `localhost:8080`, and `ox
--web-address` overrides it. The optional `tailscale_ip`, this machine's
-Tailscale IPv4 address within `100.64.0.0/10`, and `tailscale_port`, from 1 to
-65535, are set together; see [Web UI](architecture.md#web-ui) for what setting
-them does.
+parking off, and the built-in configuration sets 5.
 
 `oxd` refuses to start when `harnesses` names a harness it does not have, when a
 default or titling choice is not configured, when Claude lacks `command` or
@@ -79,9 +72,6 @@ list, or when an effort level is one Claude does not list for that model; see
   },
   "max_child_depth": 2,
   "auto_archive_minutes": 60,
-  "auto_park_minutes": 5,
-  "web_address": "localhost:8080",
-  "tailscale_ip": "100.101.102.103",
-  "tailscale_port": 17840
+  "auto_park_minutes": 5
 }
 ```

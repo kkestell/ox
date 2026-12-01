@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -33,15 +32,13 @@ type catalog struct {
 	Harnesses       map[string]config.Harness `json:"harnesses"`
 	PermissionModes []config.Option           `json:"permission_modes"`
 	Defaults        config.Defaults           `json:"defaults"`
-	// OS is the system oxd runs on, as Go names it, such as darwin or linux.
-	OS string `json:"os"`
 }
 
 // permissionModes are the permission modes Ox offers for every harness.
 var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}}
 
 func (s *Server) catalog() catalog {
-	return catalog{Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults, OS: runtime.GOOS}
+	return catalog{Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults}
 }
 
 // handle runs one request. Each method queues its own response through
@@ -57,25 +54,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.removeWorkspace(reply, id, params)
 	case "workspace/get":
 		s.getWorkspace(reply, id, params)
-	case "workspace/list_folder":
-		s.listFolder(reply, id, params)
-	case "workspace/read_file":
-		s.readFile(reply, id, params)
-	case "workspace/read_image":
-		s.readImage(reply, id, params)
-	case "workspace/reveal":
-		s.reveal(reply, id, params)
-	case "workspace/list_changes":
-		s.listChanges(reply, id, params)
 	case "harness/list":
 		reply(jsonrpc.Success(id, s.catalog()))
-	case "github/list_pull_requests":
-		listing, err := s.github.PullRequests()
-		if err != nil {
-			reply(failure(id, err))
-			return
-		}
-		reply(jsonrpc.Success(id, listing))
 	case "session/create":
 		s.createSession(reply, id, params)
 	case "session/get":
@@ -357,154 +337,6 @@ func (s *Server) removeWorkspaceLocked(workspaceID string) error {
 		WorkspaceID string `json:"workspace_id"`
 	}{w.id})
 	return nil
-}
-
-// fileParams are the params of the file methods: a path relative to the
-// directory of exactly one session or workspace.
-type fileParams struct {
-	SessionID   string `json:"session_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Path        string `json:"path"`
-}
-
-// fileRoot returns the directory a file request reads beneath, its
-// session's directory or its workspace's path, and the workspace's path.
-func (s *Server) fileRoot(input fileParams) (dir, workspace string, err error) {
-	if (input.SessionID == "") == (input.WorkspaceID == "") {
-		return "", "", &codedError{jsonrpc.InvalidParams, "exactly one of session_id and workspace_id is required"}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if input.SessionID != "" {
-		sess := s.sessions[input.SessionID]
-		if sess == nil {
-			return "", "", errSessionNotFound
-		}
-		return sess.directory, sess.workspace, nil
-	}
-	w := s.workspace(input.WorkspaceID)
-	if w == nil {
-		return "", "", errWorkspaceNotFound
-	}
-	return w.path, w.path, nil
-}
-
-// listFolder lists a folder in a session's or workspace's directory. The
-// directory is read outside s.mu, so a slow disk holds up no other request.
-func (s *Server) listFolder(reply replyFunc, id, params json.RawMessage) {
-	var input fileParams
-	if err := json.Unmarshal(params, &input); err != nil {
-		reply(invalidParams(id, "exactly one of session_id and workspace_id is required"))
-		return
-	}
-	if input.Path != "" && !filepath.IsLocal(input.Path) {
-		reply(invalidParams(id, "path must be relative to the directory"))
-		return
-	}
-	dir, _, err := s.fileRoot(input)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	entries, err := listFolder(dir, input.Path)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, struct {
-		Entries []folderEntry `json:"entries"`
-	}{entries}))
-}
-
-// readFile returns the text of a file in a session's or workspace's
-// directory, or its version when it is an image. The file is read outside
-// s.mu, so a slow disk holds up no other request.
-func (s *Server) readFile(reply replyFunc, id, params json.RawMessage) {
-	dir, path, ok := s.fileToRead(reply, id, params)
-	if !ok {
-		return
-	}
-	content, err := readFile(dir, path)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, content))
-}
-
-// readImage returns an image file in a session's or workspace's directory.
-// The file is read outside s.mu, so a slow disk holds up no other request.
-func (s *Server) readImage(reply replyFunc, id, params json.RawMessage) {
-	dir, path, ok := s.fileToRead(reply, id, params)
-	if !ok {
-		return
-	}
-	image, err := readImage(dir, path)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, struct {
-		MimeType string `json:"mime_type"`
-		Data     []byte `json:"data"`
-	}{image.MimeType, image.Data}))
-}
-
-// reveal shows a file or folder in a session's or workspace's directory in
-// the system's file manager. The command runs outside s.mu, so a slow file
-// manager holds up no other request.
-func (s *Server) reveal(reply replyFunc, id, params json.RawMessage) {
-	dir, path, ok := s.fileToRead(reply, id, params)
-	if !ok {
-		return
-	}
-	if err := reveal(dir, path); err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, struct{}{}))
-}
-
-// fileToRead checks a request to read a file and returns the directory it
-// reads beneath and the file's path, or replies with why it cannot be read.
-func (s *Server) fileToRead(reply replyFunc, id, params json.RawMessage) (dir, path string, ok bool) {
-	var input fileParams
-	if err := json.Unmarshal(params, &input); err != nil {
-		reply(invalidParams(id, "exactly one of session_id and workspace_id is required"))
-		return "", "", false
-	}
-	if !filepath.IsLocal(input.Path) {
-		reply(invalidParams(id, "path must be relative to the directory"))
-		return "", "", false
-	}
-	dir, _, err := s.fileRoot(input)
-	if err != nil {
-		reply(failure(id, err))
-		return "", "", false
-	}
-	return dir, input.Path, true
-}
-
-// listChanges lists the changed files in a session's or workspace's
-// directory. Git runs outside s.mu, so a large repository holds up no other
-// request.
-func (s *Server) listChanges(reply replyFunc, id, params json.RawMessage) {
-	var input fileParams
-	if err := json.Unmarshal(params, &input); err != nil {
-		reply(invalidParams(id, "exactly one of session_id and workspace_id is required"))
-		return
-	}
-	dir, workspace, err := s.fileRoot(input)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	result, err := listChanges(workspace, dir)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, result))
 }
 
 // createSession creates a top-level session from a client's request.

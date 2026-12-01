@@ -156,7 +156,7 @@ var worktreeConfig = &config.Config{
 // worktrees.
 func worktreeServer(t *testing.T, st *store.Store, worktrees string) *Server {
 	t.Helper()
-	s, err := New(st, worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, nil)
+	s, err := New(st, worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,14 +304,8 @@ func TestWorktreeSession(t *testing.T) {
 	if exists(filepath.Join(sess.Worktree, "build.log")) {
 		t.Fatal("build.log is not listed in .worktreeinclude and was copied")
 	}
-	var folder struct {
-		Entries []struct {
-			Name string `json:"name"`
-		} `json:"entries"`
-	}
-	json.Unmarshal(c.call("workspace/list_folder", map[string]string{"session_id": sess.SessionID, "path": ""}), &folder)
-	if len(folder.Entries) != 2 || folder.Entries[0].Name != "file.txt" || folder.Entries[1].Name != "local.log" {
-		t.Fatalf("the worktree's folder listed %+v", folder.Entries)
+	if names := dirNames(t, sess.Directory); !slices.Equal(names, []string{"file.txt", "local.log"}) {
+		t.Fatalf("the worktree's folder holds %v", names)
 	}
 
 	if response := c.request("workspace/create", map[string]string{"path": sess.Directory}); response.Error == nil ||

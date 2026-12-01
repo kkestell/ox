@@ -315,8 +315,8 @@ private struct Latest: View {
     }
 }
 
-// ToolView is a tool call's row. Its icon's shape says how far along the call
-// is, and its color whether it needs the user.
+// ToolView is a tool call's row, its status icon followed by its name and
+// input summary.
 struct ToolView: View {
     let tool: Tool
     let awaiting: Set<String>
@@ -325,16 +325,17 @@ struct ToolView: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             switch tool.status(awaiting: awaiting) {
             case .running:
-                Image(systemName: "circle.circle.fill").foregroundStyle(Color.accentColor)
-                    .symbolEffect(.pulse)
+                // The spinner takes a hidden symbol's size and baseline, so
+                // the name beside it lines up with the other rows'.
+                Image(systemName: "checkmark.circle").hidden().overlay { ProgressView().controlSize(.mini) }
             case .waiting:
-                Image(systemName: "circle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
             case .done:
-                Image(systemName: "circle.fill").foregroundStyle(.secondary)
+                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
             case .failed:
-                Image(systemName: "circle.fill").foregroundStyle(.red)
+                Image(systemName: "xmark.circle").foregroundStyle(.red)
             case .stopped:
-                Image(systemName: "circle").foregroundStyle(.secondary)
+                Image(systemName: "stop.circle").foregroundStyle(.secondary)
             }
             Text(tool.label).fontWeight(.medium)
             Text(tool.summary)

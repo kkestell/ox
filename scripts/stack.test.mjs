@@ -71,8 +71,9 @@ async function until(condition) {
 // start runs the stack with a build that appends a comment to each file named
 // in changed, or exits nonzero when fail is set: a service's script, or ur,
 // which oxd lists in starts. Each service runs with the handlers handlers
-// names for it, and the stack takes signals.
-async function start({ changed = [], fail = false, handlers = {}, signals } = {}) {
+// names for it, the services named in detached are detached, and the stack
+// takes signals.
+async function start({ changed = [], fail = false, handlers = {}, detached = [], signals } = {}) {
   const paths = Object.fromEntries(["oxd", "ox"].map((name) => [name, script(name, handlers[name])]));
   const ur = join(dir, "ur");
   writeFileSync(ur, "", { mode: 0o755 });
@@ -83,6 +84,7 @@ async function start({ changed = [], fail = false, handlers = {}, signals } = {}
       name,
       command,
       starts: name === "oxd" ? [ur] : [],
+      detached: detached.includes(name),
     })),
     build: fail ? "exit 1" : edits || ":",
     input,
@@ -146,6 +148,29 @@ test("an exit the stack did not cause stops the stack", async () => {
   assert.equal(await stack, 3);
   assert.deepEqual(lines, []);
   assert.ok(!alive(oxd));
+});
+
+test("a detached service's exit leaves the stack running", async () => {
+  const paths = await start({ detached: ["ox"], handlers: { ox: exitOn("SIGUSR2", 3) } });
+  const oxd = Number(pid(paths.oxd));
+  process.kill(Number(pid(paths.ox)), "SIGUSR2");
+  await until(() => lines.includes("ox exited"));
+  assert.ok(alive(oxd));
+  stack.stop(0);
+  finish();
+  assert.equal(await stack, 0);
+  assert.deepEqual(lines, ["ox exited"]);
+});
+
+test("a rebuild starts a detached service that is not running", async () => {
+  const paths = await start({ detached: ["ox"], handlers: { ox: exitOn("SIGUSR2", 0) } });
+  const before = snapshot(paths);
+  process.kill(Number(before.ox), "SIGUSR2");
+  await until(() => lines.includes("ox exited"));
+  input.write("\n");
+  await until(() => lines.includes("started ox") && pid(paths.ox) !== before.ox);
+  assert.equal(pid(paths.oxd), before.oxd);
+  assert.equal(lines.includes("nothing changed"), false);
 });
 
 test("an exit after a restart stops the stack", async () => {

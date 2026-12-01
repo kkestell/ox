@@ -6,12 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"maps"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +21,6 @@ import (
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
-	"github.com/kkestell/ox/internal/github"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -122,13 +118,14 @@ func TestInvalidLines(t *testing.T) {
 // harness/list serves the choices a client offers, with the permission modes
 // every harness takes, and none of the configuration's other fields.
 func TestHarnessListServesCatalog(t *testing.T) {
+	park := 5
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{"h": {
 			Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
 		}},
-		Titling:       config.Titling{Model: "m", Effort: "low"},
-		MaxChildDepth: 2,
-		TailscaleIP:   netip.MustParseAddr("100.101.102.103"),
+		Titling:         config.Titling{Model: "m", Effort: "low"},
+		MaxChildDepth:   2,
+		AutoParkMinutes: &park,
 	}
 	s, err := newServer(openStore(t), cfg, 0, nil, MCP{})
 	if err != nil {
@@ -151,42 +148,14 @@ func TestHarnessListServesCatalog(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"defaults", "harnesses", "os", "permission_modes"}) {
-		t.Errorf("harness/list result has %v, want defaults, harnesses, os, and permission_modes", keys)
-	}
-	if system := string(result["os"]); system != `"`+runtime.GOOS+`"` {
-		t.Errorf("harness/list os %s, want %q", system, runtime.GOOS)
+	if !slices.Equal(keys, []string{"defaults", "harnesses", "permission_modes"}) {
+		t.Errorf("harness/list result has %v, want defaults, harnesses, and permission_modes", keys)
 	}
 	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)
 	}
 	if strings.Contains(string(result["harnesses"]), "permission_modes") {
 		t.Errorf("a harness lists its own permission modes: %s", result["harnesses"])
-	}
-}
-
-// github/list_pull_requests answers with the GitHub client's listing.
-func TestListPullRequests(t *testing.T) {
-	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gh := filepath.Join(t.TempDir(), "gh")
-	if err := os.WriteFile(gh, []byte("#!/bin/sh\necho '{\"hosts\":{}}'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s.github = github.Start(gh, "http://127.0.0.1:1", time.Hour)
-	t.Cleanup(s.github.Close)
-	response := answer(s, `{"jsonrpc":"2.0","id":1,"method":"github/list_pull_requests","params":{}}`)
-	if response.Error != nil {
-		t.Fatal(response.Error)
-	}
-	encoded, err := json.Marshal(response.Result)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(encoded) != `{"accounts":[],"pull_requests":[]}` {
-		t.Errorf("github/list_pull_requests result %s", encoded)
 	}
 }
 
@@ -505,7 +474,7 @@ func TestToolResultImages(t *testing.T) {
 }
 
 // A client that missed its create reply can identify the same parked
-// session without overwriting settings another page has since changed.
+// session without overwriting settings another client has since changed.
 func TestRepeatSessionCreation(t *testing.T) {
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "no-config.json"))
 	if err != nil {
@@ -1046,7 +1015,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := New(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), nil)
+	_, err := New(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir())
 	if err == nil || err.Error() != `titling harness "fake" cannot title sessions` {
 		t.Fatalf("New returned %v", err)
 	}
@@ -1715,253 +1684,6 @@ func TestSameDirectoryIsOneWorkspace(t *testing.T) {
 	}
 }
 
-// A workspace's or session's directory is listed and read through its root,
-// which nothing leads outside of.
-func TestWorkspaceFiles(t *testing.T) {
-	dir, outside := t.TempDir(), t.TempDir()
-	for _, folder := range []string{"src", "src/nested", ".git", "empty"} {
-		if err := os.Mkdir(filepath.Join(dir, folder), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	files := map[string]string{
-		".DS_Store": "", ".gitignore": "ignored.log\n", "ignored.log": "", "src/main.go": "package main\n", "src/.git": "",
-		"bin.dat": "a\x00b", "big.txt": strings.Repeat("x", 1<<20+1), "latin1.txt": "caf\xe9",
-		"pic.png": pngSignature + "pixels", "big.png": pngSignature + strings.Repeat("x", 10<<20),
-	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("secret\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for link, target := range map[string]string{
-		"inside": "src", "outside": outside, "absolute": filepath.Join(dir, "src"), "notes": ".gitignore",
-		"leak": filepath.Join(outside, "secret"),
-	} {
-		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink("nested", filepath.Join(dir, "src", "sibling")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join("src", "nested"), filepath.Join(dir, "alias")); err != nil {
-		t.Fatal(err)
-	}
-	st := openStore(t)
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Harness: "fake", Directory: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	s, err := newServer(st, &config.Config{}, 0, nil, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-
-	listIn := func(selector, id, path string) map[string]bool {
-		t.Helper()
-		var result struct {
-			Entries []folderEntry `json:"entries"`
-		}
-		raw := c.call("workspace/list_folder", map[string]string{selector: id, "path": path})
-		if err := json.Unmarshal(raw, &result); err != nil || result.Entries == nil {
-			t.Fatalf("listing %q returned %s", path, raw)
-		}
-		folders := map[string]bool{}
-		for _, e := range result.Entries {
-			folders[e.Name] = e.Folder
-		}
-		return folders
-	}
-	list := func(path string) map[string]bool {
-		t.Helper()
-		return listIn("workspace_id", "w", path)
-	}
-	want := map[string]bool{
-		"src": true, "empty": true, "inside": true, "alias": true, "outside": false, "absolute": false, "notes": false,
-		".gitignore": false, "ignored.log": false, "bin.dat": false, "big.txt": false, "latin1.txt": false,
-		"pipe": false, "leak": false, "pic.png": false, "big.png": false,
-	}
-	if got := list(""); !maps.Equal(got, want) {
-		t.Errorf("root listed %v, want %v", got, want)
-	}
-	if got := listIn("session_id", "s", ""); !maps.Equal(got, want) {
-		t.Errorf("the session's root listed %v, want %v", got, want)
-	}
-	srcWant := map[string]bool{"main.go": false, "nested": true, "sibling": true}
-	if got := list("src"); !maps.Equal(got, srcWant) {
-		t.Errorf("src listed %v, want %v", got, srcWant)
-	}
-	// ".." after a link leaves the link's target, so a link beside the target is
-	// classified in the target's parent.
-	if got := list("alias/.."); !maps.Equal(got, srcWant) {
-		t.Errorf("alias/.. listed %v, want %v", got, srcWant)
-	}
-	if got := list("empty"); len(got) != 0 {
-		t.Errorf("empty folder listed %v", got)
-	}
-
-	refused := func(method string, code int, workspaceID, path, message string) {
-		t.Helper()
-		response := c.request(method, map[string]string{"workspace_id": workspaceID, "path": path})
-		if response.Error == nil || response.Error.Code != code || !strings.Contains(response.Error.Message, message) {
-			t.Errorf("%s %q in %q: %.200s %+v, want error %d %q", method, path, workspaceID, response.Result, response.Error, code, message)
-		}
-	}
-	refused("workspace/list_folder", -32602, "w", "../x", "")
-	refused("workspace/list_folder", -32602, "w", outside, "")
-	refused("workspace/list_folder", -32000, "w", "outside", "")
-	refused("workspace/list_folder", -32000, "w", ".gitignore", "")
-	refused("workspace/list_folder", -32001, "missing", "", "")
-	refusedParams := func(method string, params map[string]string, code int, message string) {
-		t.Helper()
-		response := c.request(method, params)
-		if response.Error == nil || response.Error.Code != code || response.Error.Message != message {
-			t.Errorf("%s %v: %.200s %+v, want error %d %q", method, params, response.Result, response.Error, code, message)
-		}
-	}
-	for _, method := range []string{"workspace/list_folder", "workspace/read_file", "workspace/read_image", "workspace/reveal", "workspace/list_changes"} {
-		refusedParams(method, map[string]string{"workspace_id": "w", "session_id": "s", "path": "notes"}, -32602,
-			"exactly one of session_id and workspace_id is required")
-		refusedParams(method, map[string]string{"path": "notes"}, -32602, "exactly one of session_id and workspace_id is required")
-		refusedParams(method, map[string]string{"session_id": "missing", "path": "notes"}, -32001, "session not found")
-	}
-
-	read := func(path string) string {
-		var result struct {
-			Text *string `json:"text"`
-		}
-		raw := c.call("workspace/read_file", map[string]string{"workspace_id": "w", "path": path})
-		if err := json.Unmarshal(raw, &result); err != nil || result.Text == nil {
-			t.Fatalf("reading %q returned %s", path, raw)
-		}
-		return *result.Text
-	}
-	if got := read("src/main.go"); got != "package main\n" {
-		t.Errorf("src/main.go read %q", got)
-	}
-	if got := read("notes"); got != "ignored.log\n" {
-		t.Errorf("notes read %q", got)
-	}
-	var fromSession struct {
-		Text string `json:"text"`
-	}
-	json.Unmarshal(c.call("workspace/read_file", map[string]string{"session_id": "s", "path": "src/main.go"}), &fromSession)
-	if fromSession.Text != "package main\n" {
-		t.Errorf("src/main.go read through the session %q", fromSession.Text)
-	}
-	refused("workspace/read_file", -32000, "w", "bin.dat", "file is binary")
-	refused("workspace/read_file", -32000, "w", "big.txt", "file is larger than 1 MiB")
-	refused("workspace/read_file", -32000, "w", "latin1.txt", "file is not UTF-8 text")
-	refused("workspace/read_file", -32000, "w", "src", "not a regular file")
-	refused("workspace/read_file", -32000, "w", "pipe", "not a regular file")
-	refused("workspace/read_file", -32000, "w", "leak", "")
-	refused("workspace/read_file", -32000, "w", "missing.txt", "no such file or directory")
-	refused("workspace/read_file", -32602, "w", "", "path must be relative to the directory")
-	refused("workspace/read_file", -32602, "w", "../x", "path must be relative to the directory")
-	refused("workspace/read_file", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
-	refused("workspace/read_file", -32001, "missing", "notes", "workspace not found")
-
-	version := func() string {
-		t.Helper()
-		var result struct {
-			Text         *string `json:"text"`
-			ImageVersion string  `json:"image_version"`
-		}
-		raw := c.call("workspace/read_file", map[string]string{"workspace_id": "w", "path": "pic.png"})
-		if err := json.Unmarshal(raw, &result); err != nil || result.Text != nil || result.ImageVersion == "" {
-			t.Fatalf("reading pic.png returned %s", raw)
-		}
-		return result.ImageVersion
-	}
-	first := version()
-	if again := version(); again != first {
-		t.Errorf("pic.png read as %q, then %q unchanged", first, again)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte(pngSignature+"other pixels"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if changed := version(); changed == first {
-		t.Errorf("pic.png read as %q after it changed", changed)
-	}
-	refused("workspace/read_file", -32000, "w", "big.png", "image is larger than 10 MiB")
-
-	for _, selector := range []map[string]string{{"workspace_id": "w"}, {"session_id": "s"}} {
-		var image struct {
-			MimeType string `json:"mime_type"`
-			Data     []byte `json:"data"`
-		}
-		params := maps.Clone(selector)
-		params["path"] = "pic.png"
-		raw := c.call("workspace/read_image", params)
-		if err := json.Unmarshal(raw, &image); err != nil || image.MimeType != "image/png" || string(image.Data) != pngSignature+"other pixels" {
-			t.Errorf("reading pic.png's image through %v returned %.200s", selector, raw)
-		}
-	}
-	refused("workspace/read_image", -32000, "w", "src/main.go", "file is not an image")
-	refused("workspace/read_image", -32000, "w", "big.png", "image is larger than 10 MiB")
-	refused("workspace/read_image", -32000, "w", "leak", "")
-	refused("workspace/read_image", -32602, "w", "../x", "path must be relative to the directory")
-	refused("workspace/read_image", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
-
-	// Stand-ins for open and xdg-open record each call.
-	bin := t.TempDir()
-	calls := filepath.Join(bin, "calls")
-	for _, name := range []string{"open", "xdg-open"} {
-		script := "#!/bin/sh\nprintf '%s\\n' \"" + name + " $*\" >> '" + calls + "'\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	c.call("workspace/reveal", map[string]string{"workspace_id": "w", "path": "src/main.go"})
-	c.call("workspace/reveal", map[string]string{"session_id": "s", "path": "src"})
-	recorded, err := os.ReadFile(calls)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantCalls := "xdg-open " + dir + "/src\nxdg-open " + dir + "\n"
-	if runtime.GOOS == "darwin" {
-		wantCalls = "open -R " + dir + "/src/main.go\nopen -R " + dir + "/src\n"
-	}
-	if string(recorded) != wantCalls {
-		t.Errorf("reveal ran %q, want %q", recorded, wantCalls)
-	}
-	refused("workspace/reveal", -32602, "w", "", "path must be relative to the directory")
-	refused("workspace/reveal", -32602, "w", "../x", "path must be relative to the directory")
-	refused("workspace/reveal", -32602, "w", filepath.Join(outside, "secret"), "path must be relative to the directory")
-	refused("workspace/reveal", -32000, "w", "missing", "no such file or directory")
-	refused("workspace/reveal", -32000, "w", "outside/secret", "")
-	// A launcher that leaves a program holding its output still answers once
-	// it exits.
-	release := filepath.Join(bin, "release")
-	t.Cleanup(func() { os.WriteFile(release, nil, 0o644) })
-	for _, name := range []string{"open", "xdg-open"} {
-		script := "#!/bin/sh\n(while [ ! -e '" + release + "' ]; do sleep .02; done) &\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c.call("workspace/reveal", map[string]string{"workspace_id": "w", "path": "src/main.go"})
-	for _, name := range []string{"open", "xdg-open"} {
-		script := "#!/bin/sh\necho 'no file manager' >&2\nexit 1\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refused("workspace/reveal", -32000, "w", "src/main.go", "no file manager")
-}
-
 // gatedReap is an agent whose processes are reaped only once its gate is
 // closed.
 type gatedReap struct {
@@ -2461,7 +2183,7 @@ func TestModelChangeKeepsCurrentEffort(t *testing.T) {
 	c2.call("session/configure", map[string]string{"session_id": id, "effort": "high"})
 	c1.call("session/configure", map[string]string{"session_id": id, "model": "a"})
 	if got := settings(); got != "a/high" {
-		t.Fatalf("a model alone after another page's effort change left %s, not a/high", got)
+		t.Fatalf("a model alone after another client's effort change left %s, not a/high", got)
 	}
 }
 

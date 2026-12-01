@@ -1,4 +1,4 @@
-.PHONY: dev restart build web test live lint format e2e screenshots metrics docs hooks skills mac mac-test
+.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -13,11 +13,11 @@ GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
 
-# dev runs dev.mjs by its absolute path, which restart matches to find this
-# checkout's stack.
-DEV := node $(CURDIR)/cmd/ox/web/dev.mjs
+# dev runs oxd and Ox.app built from this checkout. It runs dev.mjs by its
+# absolute path, which restart matches to find this checkout's stack.
+DEV := node $(CURDIR)/scripts/dev.mjs
 
-dev: build
+dev: build mac
 	GORACE=halt_on_error=1 $(DEV)
 
 # restart rebuilds and restarts what changed in this checkout's make dev. On
@@ -28,41 +28,27 @@ ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 restart:
 	@pkill -USR2 $(ANCESTORS) -xf '$(DEV)' ||{ echo "make dev is not running in $(CURDIR)" >&2; exit 1; }
 
-build: web
-	go build -race -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+build:
+	go build -race -o bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 test: lint
 	go test -race ./...
-	node --test cmd/ox/web/stack.test.mjs cmd/ox/web/highlight.test.mjs cmd/ox/web/toolInput.test.mjs cmd/ox/web/id.test.mjs cmd/ox/web/diff.test.mjs cmd/ox/web/markdown.test.mjs cmd/ox/web/tabs.test.mjs cmd/ox/web/snapshot.test.mjs cmd/ox/web/drafts.test.mjs cmd/ox/web/style.test.mjs
+	node --test scripts/stack.test.mjs
 
-lint: web $(GOLANGCI_LINT)
+lint: $(GOLANGCI_LINT)
 	gofmt -l . | (! grep .)
 	go mod tidy -diff
 	go fix -diff ./...
 	$(GOLANGCI_LINT) run ./...
-	go vet -tags screenshots ./cmd/oxd
-	npm --prefix cmd/ox/web run lint
 
-# format rewrites the Go and TypeScript in the style lint checks.
-format: cmd/ox/web/node_modules
+# format rewrites the Go in the style lint checks.
+format:
 	gofmt -w .
-	npm --prefix cmd/ox/web run format
 
-# live drives real Claude Code processes with Haiku, through oxd and through
-# the web client, and Ur through OpenRouter.
-live: cmd/ox/web/node_modules
+# live drives real Claude Code processes with Haiku through oxd, and Ur
+# through OpenRouter.
+live:
 	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
-	OX_LIVE=1 npm --prefix cmd/ox/web run e2e -- approval
-
-# e2e drives the web client in headless Chromium against oxd and the fake harness.
-e2e: cmd/ox/web/node_modules
-	npm --prefix cmd/ox/web run e2e
-
-# screenshots plays docs/screenshots/hero.json through oxd and the web client,
-# and captures the README's screenshots in docs/images. /tmp keeps the session
-# directories the page shows short.
-screenshots: cmd/ox/web/node_modules
-	TMPDIR=/tmp OX_SCREENSHOTS=1 npm --prefix cmd/ox/web run e2e -- hero
 
 # mac builds macos/build/Ox.app, and mac-test runs its tests, with the
 # Command Line Tools' Swift.
@@ -72,11 +58,8 @@ mac:
 mac-test:
 	macos/test.sh
 
-web: cmd/ox/web/node_modules
-	npm --prefix cmd/ox/web run build
-
 # metrics prints size and complexity of the files staged for commit.
-metrics: cmd/ox/web/node_modules
+metrics:
 	@python3 scripts/metrics.py
 
 docs:
@@ -96,7 +79,3 @@ $(GOLANGCI_LINT):
 	curl -fsSL https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/$$release.tar.gz \
 		| tar -xzO $$release/golangci-lint > $@
 	chmod +x $@
-
-cmd/ox/web/node_modules: cmd/ox/web/package-lock.json
-	npm --prefix cmd/ox/web ci
-	touch $@

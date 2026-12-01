@@ -309,7 +309,7 @@ func TestCreateSession(t *testing.T) {
 		return child
 	}
 	// createdChild returns the child and directory session/created carried,
-	// which is the first the page hears of the child.
+	// which is the first a client hears of the child.
 	createdChild := func(c *client, id string) (store.Child, string) {
 		t.Helper()
 		var params struct {
@@ -320,7 +320,7 @@ func TestCreateSession(t *testing.T) {
 		}
 		first := c.next(func(m message) bool { return m.Method != "" && m.sessionID() == id })
 		if first.Method != "session/created" {
-			t.Fatalf("the page heard %s about child %s before session/created", first.Method, id)
+			t.Fatalf("the client heard %s about child %s before session/created", first.Method, id)
 		}
 		json.Unmarshal(first.Params, &params)
 		if params.State != "running" {
@@ -341,7 +341,7 @@ func TestCreateSession(t *testing.T) {
 	}
 
 	// firstMessage returns the prompt a child's history starts with. The child
-	// holds it before it is published, so the page reads it from session/get.
+	// holds it before it is published, so a client reads it from session/get.
 	firstMessage := func(id string) agent.Update {
 		t.Helper()
 		var got struct {
@@ -439,14 +439,8 @@ func TestCreateSession(t *testing.T) {
 	if listed := listWorkspace(c); listed[len(listed)-1].SessionID != sub.SessionID || listed[len(listed)-1].Directory != dir+"/sub" {
 		t.Fatalf("workspace/list listed the child in sub as %+v", listed[len(listed)-1])
 	}
-	var folder struct {
-		Entries []struct {
-			Name string `json:"name"`
-		} `json:"entries"`
-	}
-	json.Unmarshal(c.call("workspace/list_folder", map[string]string{"session_id": sub.SessionID, "path": ""}), &folder)
-	if len(folder.Entries) != 1 || folder.Entries[0].Name != "only-in-sub.txt" {
-		t.Fatalf("the child in sub's folder listed %+v", folder.Entries)
+	if names := dirNames(t, sub.Directory); !slices.Equal(names, []string{"only-in-sub.txt"}) {
+		t.Fatalf("the child in sub's folder holds %v", names)
 	}
 	reportsTaken(t, c, a, map[string]int{worker.SessionID: 2, other: 1, low: 1, abs: 1, sub.SessionID: 1})
 	// A child on any harness takes its parent's permission mode.
@@ -887,7 +881,7 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 }
 
 // A child whose agent refuses its first message is never published: the
-// caller gets the error, the page hears nothing of it, nothing is stored, and
+// caller gets the error, clients hear nothing of it, nothing is stored, and
 // the name stays free for a retry.
 func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
@@ -957,7 +951,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 		t.Fatalf("a refused child was published: %+v", created)
 	}
 	if heard := c.received(refusedID); len(heard) != 0 {
-		t.Fatalf("the page heard of the refused child: %+v", heard)
+		t.Fatalf("the client heard of the refused child: %+v", heard)
 	}
 
 	if text, isError := fromParent.tool("create_session", arguments); isError {
@@ -1287,7 +1281,7 @@ func TestAutoArchive(t *testing.T) {
 		Titling: config.Titling{Harness: "fake", Model: "m"}, MaxChildDepth: 1}
 	harnesses := map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}
 	st := openStore(t)
-	s, err := New(st, cfg, 10*time.Millisecond, archiveAfter, harnesses, MCP{}, os.TempDir(), nil)
+	s, err := New(st, cfg, 10*time.Millisecond, archiveAfter, harnesses, MCP{}, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1452,7 +1446,7 @@ func TestAutoArchive(t *testing.T) {
 	t.Log("a pin survives a restart")
 	c.call("session/pin", map[string]string{"session_id": a})
 	s.Close()
-	restarted, err := New(st, cfg, 0, 0, harnesses, MCP{}, os.TempDir(), nil)
+	restarted, err := New(st, cfg, 0, 0, harnesses, MCP{}, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1811,7 +1805,7 @@ func TestRefusedDeleteKeepsReports(t *testing.T) {
 		}
 		return reapGateAgent{a, gate}, nil
 	}
-	s, err := New(openStore(t), worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: startAgent, Ask: fake.Ask}}, MCP{}, t.TempDir(), nil)
+	s, err := New(openStore(t), worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: startAgent, Ask: fake.Ask}}, MCP{}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2033,7 +2027,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	st := openStore(t)
 	serve := func() (*Server, *client) {
 		t.Helper()
-		s, err := New(st, cfg, 0, 0, harnesses, MCP{}, worktrees, nil)
+		s, err := New(st, cfg, 0, 0, harnesses, MCP{}, worktrees)
 		if err != nil {
 			t.Fatal(err)
 		}

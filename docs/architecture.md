@@ -1,36 +1,29 @@
 # Ox architecture
 
-Ox builds four binaries into `bin/`:
+Ox is four programs. `make build` builds the first three into `bin/`, and `make
+mac` builds Ox.app into `macos/build/`:
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
   processes, and serves the [protocol](protocol.md) over a Unix socket.
-- **`ox`**: the HTTP server that embeds the [web UI](#web-ui) and relays each
-  browser tab to `oxd`.
 - **`ox-mcp`**: the stdio MCP forwarder `oxd` gives each harness so it can reach
   Ox's inter-session tools.
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
-
-On macOS, `make mac` also builds **Ox.app** into `macos/build/`, a
-[native client](#macos-app) of `oxd`.
+- **Ox.app**: the [macOS client](#macos-app), which connects to `oxd`'s socket.
 
 ## Runtime overview
 
 ```mermaid
 flowchart LR
-  browser["Browser (cmd/ox/web)"]
-  ox["ox (HTTP relay + embedded UI)"]
+  app["Ox.app (macos)"]
   oxd["oxd (daemon)"]
   db[("SQLite (ox.db)")]
   claude["Claude Code (claude -p)"]
   oxmcp["ox-mcp (stdio forwarder)"]
   ur["ur (OpenRouter + local shell)"]
   urfiles[("Ur JSONL files")]
-  fake["Fake harness"]
-  github["GitHub (gh + api.github.com)"]
 
-  browser -- "SSE /events, POST /rpc, GET /images, GET /workspace-image" --> ox
-  ox -- "Unix socket (JSON-RPC 2.0)" --> oxd
+  app -- "Unix socket (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
   claude -- "MCP stdio" --> oxmcp
@@ -38,8 +31,6 @@ flowchart LR
   oxd -- "JSON lines on stdio" --> ur
   ur -- "MCP stdio" --> oxmcp
   ur --> urfiles
-  oxd --> fake
-  oxd -- "gh CLI, GraphQL over HTTPS" --> github
 ```
 
 ## Packages
@@ -67,7 +58,6 @@ flowchart TD
   process["internal/process"]
   server["internal/server"]
   jsonrpc["internal/jsonrpc"]
-  github["internal/github"]
   agent["internal/agent"]
 
   oxd --> paths
@@ -75,10 +65,8 @@ flowchart TD
   oxd --> store
   oxd --> children
   oxd --> claude
-  oxd --> fake
   oxd --> ur
   oxd --> server
-  oxd --> github
   oxd --> agent
   config --> agent
   store --> agent
@@ -100,7 +88,6 @@ flowchart TD
   server --> store
   server --> jsonrpc
   server --> agent
-  server --> github
 ```
 
 | Package      | Owns                                                                                                                                                                                                                    |
@@ -108,7 +95,7 @@ flowchart TD
 | `cmd/ox-mcp` | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                              |
 | `cmd/ur`     | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                              |
 | `cmd/oxd`    | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. |
-| `paths`      | Resolving Ox's [file locations](../README.md#files); `cmd/ox` uses it for the socket and config.                                                                                                                        |
+| `paths`      | Resolving Ox's [file locations](../README.md#files).                                                                                                                                                                    |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                            |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                      |
 | `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.            |
@@ -120,8 +107,7 @@ flowchart TD
 | `ur`         | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                     |
 | `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                            |
 | `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                              |
-| `fake`       | In-process echo harness used by tests, and scene player for the README's screenshots.                                                                                                                                   |
-| `github`     | Reading the gh CLI's github.com accounts and their open pull requests through GitHub's GraphQL API, answering with the [latest fetch](protocol.md#githublist_pull_requests).                                            |
+| `fake`       | In-process echo harness used by tests.                                                                                                                                                                                  |
 
 ## Sessions
 
@@ -217,7 +203,7 @@ the same transaction as its session row.
 6. Start the child's goroutine (requests posted to the child wait until then).
 
 Any failure before publication stops the agent and deletes the row. Only a
-member session's updates are broadcast, so the page first hears of a child in
+member session's updates are broadcast, so a client first hears of a child in
 `session/created`, which carries its state with its first message.
 
 A session belongs to its builder until its goroutine starts. Because children
@@ -439,140 +425,6 @@ words) with its image count. Recognizes these test prompts:
 | `usage reset`                 | Reports the same windows with the 5-hour window already reset.                 |
 | `read image`                  | Calls `Read` on `red.png`, whose result is an 8×8 red PNG, before the reply.   |
 
-Its scripted mode plays a scene's turns in place of a model: each session's
-first input binds it to the scene session whose prompt or message it holds, and
-each input plays that session's next turn. `oxd` built with `-tags screenshots`
-runs the scripted mode as `claude` and `ur`, playing the scene file named by
-`-scene`.
-
-## Web UI
-
-The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
-`cmd/ox/web/dist` (`make web`) and embedded in `ox` (`make build`).
-
-### Relay endpoints and security
-
-| Route                                 | Purpose                                                                                                                                                                                                  |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /events`                         | Opens a dedicated `oxd` socket connection for the page and relays socket lines as Server-Sent Events.                                                                                                    |
-| `POST /rpc`                           | Posts JSON-RPC requests to that page's `oxd` socket (24 MiB cap leaves room for JSON escaping and base64 under [decoded prompt limits](protocol.md#sessionsend)). Returns `503` when the socket is gone. |
-| `GET /images/{session_id}/{image_id}` | Fetches an image via [`session/image`](protocol.md#sessionimage) on its own socket so image data never travels `/events`.                                                                                |
-| `GET /workspace-image`                | Fetches an image file via [`workspace/read_image`](protocol.md#workspaceread_image) on its own socket, from the query's `path` and `session_id` or `workspace_id`; its `v` only changes the URL.         |
-
-- **Host and origin checks:** `ox` answers every route only when `Host` matches
-  `localhost`, `127.0.0.1`, `[::1]`, the host of
-  [`web_address`](configuration.md) (or `-web-address`), or the configured
-  `tailscale_ip`, and refuses cross-origin `POST` to `/rpc`, preventing DNS
-  rebinding from reaching `oxd`.
-- **Tailscale listener:** When `tailscale_ip` is configured, `ox` also binds
-  that address on `tailscale_port` alongside the web address; both listeners
-  serve the same relay and UI.
-
-### Client modules
-
-| File                                                                                                                                                                                                                                                                                                                                            | Owns                                                                                                                                                                                                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocol.ts`                                                                                                                                                                                                                                                                                                                                   | Types for `oxd` methods, updates, and notifications.                                                                                                                                                                                                                |
-| `connection.ts`                                                                                                                                                                                                                                                                                                                                 | Opening and reopening `/events`, sending `/rpc` requests, matching replies, and reporting stream errors.                                                                                                                                                            |
-| `ox.tsx`                                                                                                                                                                                                                                                                                                                                        | Provider that reloads catalog, workspaces, and the shown session on each connection (updating its snapshot in place), applies notifications, exposes RPC calls, tracks list actions in flight, and owns per-session controls.                                       |
-| `attempt.ts`                                                                                                                                                                                                                                                                                                                                    | `createAttempt`: a request in flight and its error.                                                                                                                                                                                                                 |
-| `sessionControl.ts`                                                                                                                                                                                                                                                                                                                             | A session's controls (composer text and images, pending approval answers, expanded folders, tab layout, in-flight requests) and the prompt it sends.                                                                                                                |
-| `snapshot.ts`                                                                                                                                                                                                                                                                                                                                   | A session's entries, approvals, and settings, built from its updates.                                                                                                                                                                                               |
-| `drafts.ts`                                                                                                                                                                                                                                                                                                                                     | New-session drafts saved in browser storage.                                                                                                                                                                                                                        |
-| `markdownIt.ts`                                                                                                                                                                                                                                                                                                                                 | The Markdown renderers for chat and files, and incremental rendering of streamed text.                                                                                                                                                                              |
-| `clipboard.ts`                                                                                                                                                                                                                                                                                                                                  | Copying text.                                                                                                                                                                                                                                                       |
-| `index.tsx`                                                                                                                                                                                                                                                                                                                                     | The entry point: `render(<App />)`.                                                                                                                                                                                                                                 |
-| `poll.ts`                                                                                                                                                                                                                                                                                                                                       | Repeating a request on each tick of the provider's clock, or every given number of ticks, while the page is connected, at most one in flight at a time.                                                                                                             |
-| `highlight.ts`                                                                                                                                                                                                                                                                                                                                  | Syntax highlighting: registered languages and file-name matching, and diff rows with line numbers.                                                                                                                                                                  |
-| `diff.ts`                                                                                                                                                                                                                                                                                                                                       | Diff line counts, changed files' and folders' statuses, each folder's deleted files and folders, and the file tree's entries.                                                                                                                                       |
-| `tabs.ts`, `drag.ts`                                                                                                                                                                                                                                                                                                                            | The tab layout as one value: tabs, groups, splits, and the operations on them (open, close, move, split by edge drop, sizes), and the drop zone of a pointer; the data types a drag carries.                                                                        |
-| `id.ts`                                                                                                                                                                                                                                                                                                                                         | The random IDs the page gives the sessions and prompts it creates.                                                                                                                                                                                                  |
-| `toolInput.ts`                                                                                                                                                                                                                                                                                                                                  | Readers of tool calls: label, subject, `AskUserQuestion` questions, and JSON input.                                                                                                                                                                                 |
-| `App.tsx`, `Panels.tsx`, `Sidebar.tsx`, `Menu.tsx`, `SessionView.tsx`, `NewSessionView.tsx`, `Attachments.tsx`, `Workspace.tsx`, `TabArea.tsx`, `TabPicker.tsx`, `FileTree.tsx`, `FileView.tsx`, `Changes.tsx`, `PullRequests.tsx`, `ApprovalRequest.tsx`, `SettingsFields.tsx`, `HarnessIcon.tsx`, `Markdown.tsx`, `Usage.tsx`, `Composer.tsx` | UI components. `Layout` in `App.tsx`, through `createPanels`, owns which view the left panel shows and the right panel's visibility (wide layout), the panel widths, the open drawer (narrow layout, `< 768 px`), and file view word wrap for the life of the page. |
-
-### Connection and reload
-
-- **Reconnect:** Reopens `/events` one second after a drop, or immediately when
-  the page becomes visible while disconnected. An `/rpc` that cannot reach `ox`,
-  or that `ox` answers with `503`, drops the connection like a stream error; any
-  other failed `/rpc` fails only its own request. Stream errors show while
-  reconnecting; if `ox` refuses the stream, the page asks for a reload.
-- **Stream-scoped reload:** Each stream's reload sends its requests (and
-  1-second retries on failure) only on that stream and stops when it drops.
-  Reload errors show as the page error until answered, and only the current
-  stream's reload marks the page caught up.
-- **Shown session:** The page loads the snapshot of the session it shows and no
-  other, and drops a session's snapshot when it shows another. Its `session/get`
-  repeats each second until answered, the page shows another session, or the
-  stream drops; each failure shows in that session's view.
-- **Early status:** A session's state comes from `workspace/list`,
-  `session/created`, and `state`/`parked` updates, so it renders before the
-  session's snapshot loads. After a reconnect, each session waits for its own
-  snapshot before allowing another send or settings change.
-
-### Session control, drafts, and optimistic state
-
-- **Session control:** Outlives the session's view and reconnects. Owns composer
-  text and attached images, each pending approval's unsent answers, expanded
-  folders, the tab layout (tabs, groups, splits, and their sizes), and in-flight
-  requests (creation, sends, configuration, interrupts, approvals, and their
-  errors).
-  - Applies actions optimistically until `oxd` answers: a sent prompt clears the
-    composer and shows pending under the page's ID; Stop hides; an approval
-    being answered disappears and returns with its answers if refused. A refusal
-    reverts to `oxd`'s state with the error.
-  - A creation, send, settings change, and Stop exclude one another: the control
-    holds one in flight, so `oxd` receives them in the order the user made them.
-    Settings changes send a patch to
-    [`session/configure`](protocol.md#sessionconfigure), show requested values
-    with spinners on changed fields, and disable Send until settled.
-  - Remembers the last prompt sent so a prompt refused or dropped before Claude
-    took it returns (with its images) to the sending page's composer ahead of
-    anything typed since.
-- **List actions:** The provider tracks at most one in-flight delete, remove,
-  archive, unarchive, pin, or unpin per session or workspace and applies it
-  optimistically (including descendants on archive/unarchive). Available menu
-  actions follow `oxd`'s store.
-- **Workspace drafts:** One draft per workspace; its ID and composer carry over
-  to the created session, sending submitted text once. If the create reply is
-  lost, the page recognizes the session after reconnect, restores the composer,
-  and lets the user decide when to send. A failed creation in another view links
-  back to the draft.
-
-### Tab area and right panel
-
-- **Tab layout:** `SessionControl` owns one `Layout` value (`tabs.ts`): groups
-  of tabs in splits, the focused group, and each split's sizes. The chat tab is
-  in every layout and is never closed; a tab is in one group; an emptied group
-  is removed. The tab area reads it; operations return a new layout. Dragging is
-  HTML5 drag and drop onto a group's strip, middle, or edge; the drop zone under
-  the pointer is the tab area's own signal, cleared when the drag ends.
-- **Chat tab:** Its view stays mounted while another tab of its group shows, so
-  the transcript keeps its scroll position. The tab is marked while hidden and
-  its chat holds an error, a notice, or a waiting approval. File and Changes
-  tabs mount while active. The narrow layout shows the focused group's active
-  tab under a bar with a tab picker, and no splits.
-- **Workspace:** Keyed by selection, it creates the selection's listing and
-  shows the tab area with the right panel, which lists the file tree.
-- **File tree:** Lists the selected session's directory (or draft's workspace)
-  and each expanded folder present in its parent's latest listing via
-  [`workspace/list_folder`](protocol.md#workspacelist_folder). Polls on mount
-  and once per second while visible and connected, one request in flight per
-  folder. Each folder's entries are its disk listing merged with the deleted
-  files and folders the changes listing records beneath it; a deleted folder is
-  never listed from disk. A file row can be dragged into the tab area.
-  Right-clicking a row opens its menu (`Menu.tsx`, shared with the session
-  list), which copies the row's path on the page and reveals it through
-  [`workspace/reveal`](protocol.md#workspacereveal), named for the `os`
-  [`harness/list`](protocol.md#harnesslist) reports.
-- **File viewer:** Reads a file tab's file via
-  [`workspace/read_file`](protocol.md#workspaceread_file) on the same 1-second
-  clock, keyed by selection and path so rendered text always matches the file.
-- **Changes:** While the selection shows, it polls
-  [`workspace/list_changes`](protocol.md#workspacelist_changes) once per
-  selection on the same 1-second clock, for the tree's top row, counts, colors,
-  and deleted rows, the Changes tab's counts, and the Changes view.
-
 ## macOS app
 
 Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
@@ -619,18 +471,19 @@ them.
 
 ### Sidebar and transcript
 
-`sidebarTree` orders a workspace's unarchived sessions as the web UI's session
-list does, from oxd's order. A workspace in `Store.showArchived` shows its
-archived sessions in place, and the targets of a delete or workspace removal in
-flight are left out. `Store.collapsed` holds the sessions whose children the
-sidebar hides, and `sidebarOrder` lists the shown sessions from top to bottom
-for Previous and Next Session. `Transcript` is built by one reducer from both
-the `session/get` history and the live stream, so both give the same rows. A row
-is the unit the view lays out lazily: a prompt or reply is one row per Markdown
-chunk, split where a chunk parses on its own as it does within the whole text.
-Closed chunks are parsed once; the open reply's tail is parsed as it renders. A
-turn's reasoning and tool calls fold into one work row, timed from the updates'
-`time`, which holds the turn's items and, once the turn ends, its final reply.
+`sidebarTree` orders a workspace's unarchived sessions as
+[Session order](functional-requirements.md#session-list) says, from oxd's order.
+A workspace in `Store.showArchived` shows its archived sessions in place, and
+the targets of a delete or workspace removal in flight are left out.
+`Store.collapsed` holds the sessions whose children the sidebar hides, and
+`sidebarOrder` lists the shown sessions from top to bottom for Previous and Next
+Session. `Transcript` is built by one reducer from both the `session/get`
+history and the live stream, so both give the same rows. A row is the unit the
+view lays out lazily: a prompt or reply is one row per Markdown chunk, split
+where a chunk parses on its own as it does within the whole text. Closed chunks
+are parsed once; the open reply's tail is parsed as it renders. A turn's
+reasoning and tool calls fold into one work row, timed from the updates' `time`,
+which holds the turn's items and, once the turn ends, its final reply.
 
 ### Chat
 

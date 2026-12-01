@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -631,7 +632,7 @@ func TestLive(t *testing.T) {
 			l.t.Errorf("a prompt interrupted on arrival ended with %+v", r)
 		}
 
-		// A tool call an interrupt stopped gets no tool_result, so the page
+		// A tool call an interrupt stopped gets no tool_result, so a client
 		// shows it stopped.
 		b := l.create("manual")
 		l.c.forget(b)
@@ -743,6 +744,73 @@ func TestLive(t *testing.T) {
 		}
 		if requiresAction != len(asked) {
 			l.t.Errorf("the session waited on the user %d times for %d approvals", requiresAction, len(asked))
+		}
+	})
+
+	section("approvals", func(l *live) {
+		// results returns the text of each result of a call to tool in session
+		// id's history.
+		results := func(id, tool string) []string {
+			l.t.Helper()
+			var got struct {
+				History []agent.Update `json:"history"`
+			}
+			json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": id}), &got)
+			calls := map[string]bool{}
+			var texts []string
+			for _, u := range got.History {
+				switch {
+				case u.Type == agent.UpdateToolUse && u.ToolName == tool:
+					calls[u.ToolUseID] = true
+				case u.Type == agent.UpdateToolResult && calls[u.ToolUseID]:
+					texts = append(texts, u.Result.Text)
+				}
+			}
+			return texts
+		}
+
+		allowed := l.create("manual")
+		if tools := l.turn(allowed, "Run the Bash command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "Bash") {
+			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(allowed)))
+		}
+		if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
+			l.t.Errorf("the allowed command did not run: %v", err)
+		}
+
+		denied := l.create("manual")
+		const reason = "Do not create files."
+		tools := l.turn(denied, "Run the Bash command `touch denied.txt`. If it is denied, reply with just the word stopped.", func(r liveRequest) any {
+			if r.ToolName == "Bash" {
+				return map[string]any{"behavior": "deny", "message": reason}
+			}
+			return allow(r)
+		})
+		if !slices.Contains(tools, "Bash") {
+			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(denied)))
+		}
+		if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
+			l.t.Errorf("the denied command ran: %v", err)
+		}
+		if texts := results(denied, "Bash"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
+			l.t.Errorf("the denied Bash call's results %q lack the reply", texts)
+		}
+
+		asked := l.create("manual")
+		const question = "Which color?"
+		tools = l.turn(asked, "Use the AskUserQuestion tool to ask me one single-select question, \""+question+"\", with the options Red and Blue. Then reply with just the color I chose.", func(r liveRequest) any {
+			if r.ToolName != "AskUserQuestion" {
+				return allow(r)
+			}
+			var input map[string]any
+			json.Unmarshal(r.Input, &input)
+			input["answers"] = map[string]string{question: "Red"}
+			return map[string]any{"behavior": "allow", "updatedInput": input}
+		})
+		if !slices.Contains(tools, "AskUserQuestion") {
+			l.t.Fatalf("Haiku did not call AskUserQuestion (%v); run again: %s", tools, describe(l.c.received(asked)))
+		}
+		if texts := results(asked, "AskUserQuestion"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, "Red") }) {
+			l.t.Errorf("the AskUserQuestion results %q lack the answer", texts)
 		}
 	})
 

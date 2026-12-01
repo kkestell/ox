@@ -37,12 +37,14 @@ export function stopProcess(proc, signal = "SIGTERM") {
 
 // runStack runs the services as one stack and returns a promise of its exit
 // code, with a stop(code) method. An exit the stack did not cause stops every
-// service. The code resolves once every process the stack stopped, on a
-// restart or a shutdown, has exited, and is 1 when any of them failed. Each
-// line of input, and each SIGUSR2, rebuilds with the build command line and
-// restarts the services whose binary changed, or any of the executables a
-// service lists in starts. A service's current process and hash belong to its
-// record here, and only a restart replaces them.
+// service, except the exit of a service whose spec sets detached, which is
+// logged and leaves the others running. The code resolves once every process
+// the stack stopped, on a restart or a shutdown, has exited, and is 1 when any
+// of them failed. Each line of input, and each SIGUSR2, rebuilds with the
+// build command line, restarts the services whose binary changed, or any of
+// the executables a service lists in starts, and starts each detached service
+// that is not running. A service's current process and hash belong to its
+// record here, and only a start or restart replaces them.
 //
 // signals, such as process, delivers the stack's own SIGINT, SIGTERM, and
 // SIGHUP. The services run in their own process groups, so the stack sends
@@ -103,7 +105,8 @@ export function runStack({ services, build, input, signals, log = console.log })
     proc.on("exit", (code) => {
       if (record.proc !== proc) return;
       record.proc = null;
-      stop(code ?? 1);
+      if (record.spec.detached) log(`${record.spec.name} exited`);
+      else stop(code ?? 1);
     });
   }
 
@@ -138,6 +141,13 @@ export function runStack({ services, build, input, signals, log = console.log })
     let changed = false;
     for (const record of records) {
       if (stopping) return;
+      // Only a detached service is not running while the stack runs.
+      if (!record.proc) {
+        changed = true;
+        start(record);
+        log(`started ${record.spec.name}`);
+        continue;
+      }
       if (serviceHash(record.spec) === record.hash) continue;
       changed = true;
       await restart(record);
