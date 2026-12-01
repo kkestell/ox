@@ -1,22 +1,53 @@
 import OxKit
 import SwiftUI
 
-// PendingView is the approvals waiting on an answer, on a card tucked beneath
-// the composer's box, as the web client shows them. Each is a permission card
-// or, for an AskUserQuestion call, a form. A tall card scrolls.
+// PendingView is the session's oldest waiting approval, on a card tucked
+// beneath the composer's box. It is a permission card or, for an
+// AskUserQuestion call, a form. Once it is answered or withdrawn, the next
+// waiting approval takes its place.
 struct PendingView: View {
     let store: Store
     let session: String
-    let approvals: [Approval]
-    // height is the list's height, which the card takes up to its limit.
+    let approval: Approval
+
+    var body: some View {
+        Group {
+            if let questions = approval.questions {
+                QuestionFormView(store: store, session: session, approval: approval, questions: questions)
+            } else {
+                PermissionCardView(store: store, session: session, approval: approval)
+            }
+        }
+        // The next approval starts with its own expansion and scroll offset.
+        .id(approval.id)
+    }
+}
+
+// ApprovalCard is the card an approval shows on: its content, which scrolls
+// once it grows past the card's limit, above its buttons, which stay in view,
+// as a Mac sheet keeps its buttons beneath its content.
+private struct ApprovalCard<Content: View, Buttons: View>: View {
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let buttons: () -> Buttons
+    // height is the content's height, which the scroll view takes up to its
+    // limit.
     @State private var height: CGFloat = 0
 
     var body: some View {
-        ScrollView {
-            list.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                content()
+                    .padding([.horizontal, .top], 16)
+                    .padding(.bottom, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(height, 300))
+            buttons()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 30)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(height, 360))
         .background(.background.secondary, in: shape)
         .overlay(shape.stroke(.separator))
         .padding(.horizontal, 12)
@@ -25,21 +56,6 @@ struct PendingView: View {
 
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12)
-    }
-
-    private var list: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(approvals) { approval in
-                if let questions = approval.questions {
-                    QuestionFormView(store: store, session: session, approval: approval, questions: questions)
-                } else {
-                    PermissionCardView(store: store, session: session, approval: approval)
-                }
-            }
-        }
-        .padding(16)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -57,37 +73,12 @@ struct PermissionCardView: View {
     }
 
     var body: some View {
-        let enabled = store.canAnswer(session, approval)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Allow \(approval.label)?").font(.headline)
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    expanded.toggle()
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(approval.subject)
-                            .font(.body.monospaced())
-                            .lineLimit(expanded ? nil : 3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(10)
-                if expanded {
-                    Divider()
-                    Text(approval.inputJSON)
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                }
+        ApprovalCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Allow \(approval.label)?").font(.headline)
+                call
             }
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        } buttons: {
             HStack(spacing: 8) {
                 TextField(
                     "Tell Claude what to do instead",
@@ -104,8 +95,40 @@ struct PermissionCardView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!store.canAllow(session, approval))
             }
-            .disabled(!enabled)
+            .disabled(!store.canAnswer(session, approval))
         }
+    }
+
+    // call is the tool call's subject, which expands to its full input.
+    private var call: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(approval.subject)
+                        .font(.body.monospaced())
+                        .lineLimit(expanded ? nil : 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(10)
+            if expanded {
+                Divider()
+                Text(approval.inputJSON)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+        }
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -144,48 +167,50 @@ struct QuestionFormView: View {
     var body: some View {
         let question = questions[page]
         let answer = draft.answers[page]
-        let enabled = store.canAnswer(session, approval)
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                if let header = question.header {
-                    Text(header.uppercased()).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        ApprovalCard {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let header = question.header {
+                        Text(header.uppercased()).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    Text(question.text).font(.headline)
                 }
-                Text(question.text).font(.headline)
-            }
-            VStack(spacing: 2) {
-                ForEach(question.options.indices, id: \.self) { j in
-                    let option = question.options[j]
-                    let on = answer.labels.contains(option.label)
-                    OptionRow(on: on) {
-                        change { $0.pick(option.label, on: !on, question: question, at: page) }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option.label)
-                            if let description = option.description {
-                                Text(description).font(.callout).foregroundStyle(.secondary)
-                            }
-                            if let preview = option.preview {
-                                MarkdownView(blocks: parseMarkdown(preview)).padding(.top, 4)
+                VStack(spacing: 2) {
+                    ForEach(question.options.indices, id: \.self) { j in
+                        let option = question.options[j]
+                        let on = answer.labels.contains(option.label)
+                        OptionRow(on: on) {
+                            change { $0.pick(option.label, on: !on, question: question, at: page) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.label)
+                                if let description = option.description {
+                                    Text(description).font(.callout).foregroundStyle(.secondary)
+                                }
+                                if let preview = option.preview {
+                                    MarkdownView(blocks: parseMarkdown(preview)).padding(.top, 4)
+                                }
                             }
                         }
                     }
-                }
-                HStack(spacing: 8) {
-                    TextField(
-                        "Other",
-                        text: Binding(
-                            get: { answer.text },
-                            set: { text in change { $0.setText(text, question: question, at: page) } })
-                    )
-                    .textFieldStyle(.plain)
-                    .onSubmit(advance)
-                    Check(on: answer.other) {
-                        change { $0.setOther(!answer.other, question: question, at: page) }
+                    HStack(spacing: 8) {
+                        TextField(
+                            "Other",
+                            text: Binding(
+                                get: { answer.text },
+                                set: { text in change { $0.setText(text, question: question, at: page) } })
+                        )
+                        .textFieldStyle(.plain)
+                        .onSubmit(advance)
+                        Check(on: answer.other) {
+                            change { $0.setOther(!answer.other, question: question, at: page) }
+                        }
+                        .accessibilityLabel("Other")
                     }
-                    .accessibilityLabel("Other")
+                    .optionRow(on: answer.other)
                 }
-                .optionRow(on: answer.other)
             }
+        } buttons: {
             HStack(spacing: 8) {
                 if questions.count > 1 {
                     Text("\(page + 1) of \(questions.count)").foregroundStyle(.secondary).monospacedDigit()
@@ -203,7 +228,7 @@ struct QuestionFormView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(last ? !draft.allAnswered(questions) : !draft.currentAnswered(questions))
             }
-            .disabled(!enabled)
+            .disabled(!store.canAnswer(session, approval))
         }
     }
 }

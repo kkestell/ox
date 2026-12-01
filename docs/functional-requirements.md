@@ -151,9 +151,8 @@ title.
   turned on in the configuration, the transcript shows the reasoning, collapsed,
   where it happened; expanding it shows the reasoning in full, streaming in as
   Markdown under the same rules as replies.
-- **Working.** While the agent works with no reply or reasoning streaming in and
-  no tool call running, the transcript shows that the agent is working, until
-  its next output appears.
+- **Working.** While the agent works, its session shows that it is working,
+  until the turn ends.
 - **Main conversation only.** The transcript shows the main conversation only,
   not the inner messages of Claude's subagents.
 - **Failed turns.** A failed turn shows its error in the transcript.
@@ -198,7 +197,8 @@ title.
 ## Approvals
 
 - **Permission requests.** A tool permission request appears in its session on
-  every page, including after a reload, until it is answered or withdrawn.
+  every page, including after a reload, until it is answered or withdrawn. When
+  several wait, they appear one at a time, oldest first.
 - **Permission modes.** Every session, of any harness, runs in Manual or Auto.
   In Manual the user approves each tool call the agent asks about; Claude reads
   files, runs read-only commands, and makes the calls the user's Claude settings

@@ -25,9 +25,8 @@ struct ComposerView: View {
                     .foregroundStyle(.red)
             }
             VStack(spacing: 0) {
-                let approvals = store.waiting(session.id)
-                if !approvals.isEmpty {
-                    PendingView(store: store, session: session.id, approvals: approvals)
+                if let approval = store.front(session.id) {
+                    PendingView(store: store, session: session.id, approval: approval)
                 }
                 box
             }

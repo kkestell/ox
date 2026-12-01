@@ -149,7 +149,7 @@ public struct Transcript: Sendable {
     }
 
     // lastItem is the transcript's newest row, inside the open group if there is one.
-    public var lastItem: Row? {
+    private var lastItem: Row? {
         if case .work(let work)? = rows.last?.kind, work.ended == nil { work.items.last } else { rows.last }
     }
 
