@@ -158,6 +158,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   ├── Sources
 │   │   ├── Ox                 # the SwiftUI app
 │   │   │   ├── MarkdownView.swift # Markdown blocks
+│   │   │   ├── NewSessionView.swift # new-session sheet
 │   │   │   ├── OxApp.swift    # scene, flags, and store wiring
 │   │   │   ├── SidebarView.swift # session list
 │   │   │   ├── Snapshot.swift # --snapshot window capture
@@ -165,6 +166,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   └── OxKit              # logic an iOS client can share
 │   │       ├── Connection.swift # socket, reader thread, and requests
 │   │       ├── Markdown.swift # Markdown chunks and blocks
+│   │       ├── NewSession.swift # new-session form and its states
 │   │       ├── Sidebar.swift  # session tree
 │   │       ├── Store.swift    # owner of what the app shows
 │   │       ├── Transcript.swift # transcript rows
