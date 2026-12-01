@@ -48,6 +48,8 @@ public struct NewSessionForm: Sendable, Equatable {
     public var permissionMode: String
     public var worktree = true
     public var text = ""
+    // images are the images attached to the first prompt.
+    public internal(set) var images: [Attachment] = []
 
     public init(workspaceID: String, defaults: Catalog.Defaults) {
         self.workspaceID = workspaceID
@@ -71,6 +73,7 @@ public struct NewSessionForm: Sendable, Equatable {
         catalog.harnesses[harness]?.models.first { $0.id == model }?.efforts ?? []
     }
 
-    // blank is whether the text holds only whitespace.
-    public var blank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    // blank is whether the text holds only whitespace and no image is
+    // attached.
+    public var blank: Bool { images.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }

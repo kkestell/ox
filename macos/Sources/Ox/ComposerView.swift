@@ -1,15 +1,12 @@
-import AppKit
 import OxKit
 import SwiftUI
 
-// ComposerView is the box under the transcript: the prompt, the session's
-// settings, and one button that is Send while the session is idle and Stop
-// while it works. Return sends and Shift+Return starts a line; a Return that
-// an input method takes to end a composition stays the input method's.
+// ComposerView is the box under the transcript: the prompt and its attached
+// images, the attach button, the session's settings, and one button that is
+// Send while the session is idle and Stop while it works.
 struct ComposerView: View {
     let store: Store
     let session: Session
-    @FocusState private var focused: Bool
 
     private var chat: Chat { store.chat(session.id) }
 
@@ -39,8 +36,12 @@ struct ComposerView: View {
 
     private var box: some View {
         VStack(spacing: 4) {
+            if !chat.images.isEmpty {
+                AttachmentsView(images: chat.images) { store.detach(session.id, $0) }
+            }
             editor
             HStack(spacing: 8) {
+                AttachButton { store.attach(session.id, $0) }
                 SettingsMenus(store: store, session: session)
                 Spacer()
                 actionButton
@@ -60,16 +61,8 @@ struct ComposerView: View {
             .hidden()
             .padding(.horizontal, 5)
             .overlay {
-                TextEditor(text: draft)
-                    .scrollContentBackground(.hidden)
-                    .focused($focused)
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isEmpty, !inputMethodComposing() else { return .ignored }
-                        store.send(session.id)
-                        return .handled
-                    }
+                PromptEditor(text: draft, submit: { store.send(session.id) }, attach: { store.attach(session.id, $0) })
             }
-            .onAppear { focused = true }
     }
 
     // actionButton is Stop while the session works and the draft is blank, and
@@ -85,14 +78,6 @@ struct ComposerView: View {
         .buttonStyle(.plain)
         .disabled(stopping ? !store.canStop(session.id) : !store.canSend(session.id))
     }
-}
-
-// inputMethodComposing is whether an input method holds marked text in the
-// focused editor, which SwiftUI does not expose. A Return that ends a
-// composition belongs to the input method.
-@MainActor
-func inputMethodComposing() -> Bool {
-    (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
 }
 
 // SettingsMenus are the model, effort, and permission mode menus. A change in

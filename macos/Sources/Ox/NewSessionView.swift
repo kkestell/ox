@@ -3,11 +3,10 @@ import SwiftUI
 
 // NewSessionView is the new-session sheet: the workspace, the model grouped by
 // harness, the effort, the permission mode, the worktree choice in a
-// repository, and the first prompt. Return creates and Shift+Return starts a
-// line. While the creation is in flight, nothing can change.
+// repository, and the first prompt with its images. Return creates. While
+// the creation is in flight, nothing can change.
 struct NewSessionView: View {
     let store: Store
-    @FocusState private var focused: Bool
 
     var body: some View {
         if let creation = store.newSession, let catalog = store.catalog {
@@ -47,19 +46,25 @@ struct NewSessionView: View {
                     }
                 }
                 Section {
-                    TextEditor(text: binding(form, \.text))
-                        .font(.body)
-                        .frame(minHeight: 120)
-                        .focused($focused)
-                        .onKeyPress(.return, phases: .down) { press in
-                            guard press.modifiers.isEmpty, !inputMethodComposing() else { return .ignored }
-                            store.create()
-                            return .handled
+                    PromptEditor(
+                        text: binding(form, \.text), submit: { store.create() },
+                        attach: { store.attachToNewSession($0) }
+                    )
+                    .frame(minHeight: 120)
+                    HStack(alignment: .bottom, spacing: 8) {
+                        AttachButton { store.attachToNewSession($0) }
+                        if !form.images.isEmpty {
+                            AttachmentsView(images: form.images) { store.detachFromNewSession($0) }
                         }
+                    }
                 }
             }
             .formStyle(.grouped)
             .disabled(creation.creating)
+            .dropDestination(for: URL.self) { urls, _ in
+                store.attachToNewSession(imageData(from: urls))
+                return true
+            }
             HStack {
                 if let error = creation.error {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -79,7 +84,6 @@ struct NewSessionView: View {
         }
         .frame(width: 520)
         .interactiveDismissDisabled(creation.creating)
-        .onAppear { focused = true }
     }
 
     // binding edits one field of the form through the store. It reads the

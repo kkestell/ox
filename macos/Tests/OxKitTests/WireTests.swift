@@ -50,8 +50,9 @@ private struct Failure: Error {}
                 case ("tool_use", .toolUse(_, let label, let summary)):
                     #expect(label == "Bash")
                     #expect(summary == "ls")
-                case ("tool_result", .toolResult(_, let isError)):
+                case ("tool_result", .toolResult(_, let isError, let images)):
                     #expect(!isError)
+                    #expect(images.isEmpty)
                 case ("state", .state), ("result", .result(false, _)), ("usage", .other):
                     break
                 default:
@@ -70,6 +71,22 @@ private struct Failure: Error {}
             default:
                 Issue.record("\(method) decoded as \(inbound)")
             }
+        }
+        for type in ["prompt", "prompt_queued"] {
+            let inbound = try decode(update("s", ["type": type, "message_id": "m", "text": "", "images": ["i1", "i2"]]))
+            switch inbound {
+            case .update(_, .prompt(let input), _)?, .update(_, .promptQueued(let input), _)?:
+                #expect(input.images == ["i1", "i2"])
+            default:
+                Issue.record("\(type) decoded as \(String(describing: inbound))")
+            }
+        }
+        let result = try decode(update("s", [
+            "type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false], "images": ["i3"],
+        ]))
+        guard case .update(_, .toolResult("t", false, ["i3"]), _)? = result else {
+            Issue.record("tool_result decoded as \(String(describing: result))")
+            return
         }
     }
 
@@ -156,7 +173,9 @@ private struct Failure: Error {}
             case .reply(_, .created(existing: true))? = try decode(
                 reply(3, ["session_id": "s", "existing": true]), kind: .created),
             case .reply(_, .repository(true))? = try decode(reply(3, ["repository": true]), kind: .repository),
-            case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository)
+            case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository),
+            case .reply(_, .image(Data([1, 2, 3])))? = try decode(
+                reply(3, ["mime_type": "image/png", "data": "AQID"]), kind: .image)
         else {
             Issue.record("a reply decoded wrong")
             return
@@ -181,9 +200,16 @@ private struct Failure: Error {}
             return (object["method"] as! String, object["params"] as! [String: String])
         }
         #expect(encoded(.harnessList) == ("harness/list", [:]))
-        let send = encoded(.sessionSend("s", messageID: "m", text: "Hi."))
+        let send = encoded(.sessionSend("s", messageID: "m", text: "Hi.", images: []))
         #expect(send.method == "session/send")
-        #expect(send.params == ["session_id": "s", "message_id": "m", "text": "Hi."])
+        #expect(send.params == ["session_id": "s", "message_id": "m", "text": "Hi."], "no images, no images field")
+        let withImages = json(String(
+            decoding: Request.sessionSend("s", messageID: "m", text: "", images: [Data([1, 2, 3]), Data([4])])
+                .line(id: RequestID(value: 7)), as: UTF8.self))
+        #expect(withImages["params"] as? [String: AnyHashable] == [
+            "session_id": "s", "message_id": "m", "text": "", "images": ["AQID", "BA=="],
+        ])
+        #expect(encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
         #expect(encoded(.sessionConfigure("s", .model("x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
         #expect(encoded(.sessionConfigure("s", .effort("high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
         #expect(encoded(.sessionConfigure("s", .permissionMode("auto")))
@@ -272,7 +298,7 @@ private struct Failure: Error {}
     }
 
     @Test func errorsFailEveryKind() throws {
-        for kind in [ReplyKind.done, .harnessList, .workspaceList] {
+        for kind in [ReplyKind.done, .harnessList, .workspaceList, .image] {
             let inbound = try decode(
                 line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "refused"]]), kind: kind)
             guard case .reply(_, .failure("refused"))? = inbound else {

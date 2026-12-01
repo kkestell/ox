@@ -58,8 +58,9 @@ title.
   prompt exactly once.
 - **Creation keeps the user's view.** A session whose creation finishes after
   the user has moved to another view does not take them away from it.
-- **Failed creation.** If creating a session fails, its text and settings stay
-  where the user wrote them, with the error, and the user can submit again.
+- **Failed creation.** If creating a session fails, its text, images, and
+  settings stay where the user wrote them, with the error, and the user can
+  submit again.
 - **Lost creation reply.** If Ox.app loses the reply to a creation but the
   session exists, it opens the session with the prompt unsent and asks the user
   to review its settings and send.

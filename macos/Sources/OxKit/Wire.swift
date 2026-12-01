@@ -12,7 +12,8 @@ public enum Request: Sendable {
     case workspaceList
     case harnessList
     case sessionGet(String)
-    case sessionSend(String, messageID: String, text: String)
+    // sessionSend's images are each image's bytes, sent as base64.
+    case sessionSend(String, messageID: String, text: String, images: [Data])
     case sessionConfigure(String, SettingsPatch)
     case sessionInterrupt(String)
     case sessionApprove(String, requestID: String, ApprovalResponse)
@@ -25,6 +26,7 @@ public enum Request: Sendable {
     case sessionPin(String)
     case sessionUnpin(String)
     case sessionDestroy(String)
+    case sessionImage(String, imageID: String)
 
     var kind: ReplyKind {
         switch self {
@@ -33,6 +35,7 @@ public enum Request: Sendable {
         case .sessionGet: .sessionGet
         case .workspaceGet: .repository
         case .sessionCreate: .created
+        case .sessionImage: .image
         case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
             .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy:
             .done
@@ -49,8 +52,12 @@ public enum Request: Sendable {
             (method, params) = ("harness/list", [:])
         case .sessionGet(let sessionID):
             (method, params) = ("session/get", ["session_id": .string(sessionID)])
-        case .sessionSend(let sessionID, let messageID, let text):
-            (method, params) = ("session/send", ["session_id": .string(sessionID), "message_id": .string(messageID), "text": .string(text)])
+        case .sessionSend(let sessionID, let messageID, let text, let images):
+            var send: [String: JSONValue] = [
+                "session_id": .string(sessionID), "message_id": .string(messageID), "text": .string(text),
+            ]
+            if !images.isEmpty { send["images"] = .array(images.map { .string($0.base64EncodedString()) }) }
+            (method, params) = ("session/send", send)
         case .sessionConfigure(let sessionID, let patch):
             (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field: .string(patch.value)])
         case .sessionInterrupt(let sessionID):
@@ -78,6 +85,8 @@ public enum Request: Sendable {
             (method, params) = ("session/unpin", ["session_id": .string(sessionID)])
         case .sessionDestroy(let sessionID):
             (method, params) = ("session/destroy", ["session_id": .string(sessionID)])
+        case .sessionImage(let sessionID, let imageID):
+            (method, params) = ("session/image", ["session_id": .string(sessionID), "image_id": .string(imageID)])
         }
         var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
         line.append(0x0A)
@@ -177,6 +186,7 @@ public enum ReplyKind: Sendable {
     case sessionGet
     case created
     case repository
+    case image
     // done is the reply of a request with no result to read.
     case done
 }
@@ -192,6 +202,8 @@ public enum Reply: Sendable {
     // repository is workspace/get's answer: whether the workspace is in a git
     // repository.
     case repository(Bool)
+    // image is session/image's answer: the image's bytes.
+    case image(Data)
     case done
     case failure(String)
 }
@@ -238,7 +250,8 @@ public enum Update: Sendable, Equatable {
     case textDelta(String)
     case reasoningDelta(String)
     case toolUse(id: String, label: String, summary: String)
-    case toolResult(id: String, isError: Bool)
+    // toolResult's images are the IDs of the images the result returned.
+    case toolResult(id: String, isError: Bool, images: [String])
     case state(SessionState)
     case approval(Approval)
     // approvalEnded is an approval answered, here or elsewhere, or withdrawn.
@@ -277,6 +290,7 @@ public struct Timed: Sendable, Equatable, Decodable {
 }
 
 // Input is a prompt, a message from another session, or session reports.
+// images are the IDs of a prompt's images.
 public struct Input: Sendable, Equatable, Decodable {
     public struct Report: Sendable, Equatable, Decodable {
         public let fromLabel: String
@@ -292,12 +306,16 @@ public struct Input: Sendable, Equatable, Decodable {
     public let text: String
     public let fromLabel: String?
     public let reports: [Report]?
+    public let images: [String]
 
-    public init(messageID: String?, text: String, fromLabel: String? = nil, reports: [Report]? = nil) {
+    public init(
+        messageID: String?, text: String, fromLabel: String? = nil, reports: [Report]? = nil, images: [String] = []
+    ) {
         self.messageID = messageID
         self.text = text
         self.fromLabel = fromLabel
         self.reports = reports
+        self.images = images
     }
 
     enum CodingKeys: String, CodingKey {
@@ -305,6 +323,7 @@ public struct Input: Sendable, Equatable, Decodable {
         case text
         case fromLabel = "from_label"
         case reports
+        case images
     }
 
     public init(from decoder: Decoder) throws {
@@ -313,6 +332,7 @@ public struct Input: Sendable, Equatable, Decodable {
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         fromLabel = try c.decodeIfPresent(String.self, forKey: .fromLabel)
         reports = try c.decodeIfPresent([Report].self, forKey: .reports)
+        images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
     }
 }
 
@@ -597,6 +617,8 @@ private struct Line: Decodable {
                 inbound = .reply(id, .created(existing: try c.decode(CreatedResult.self, forKey: .result).existing ?? false))
             case .repository:
                 inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
+            case .image:
+                inbound = .reply(id, .image(try c.decode(ImageResult.self, forKey: .result).data))
             }
         } catch {
             inbound = .reply(id, .failure("could not read the reply: \(error)"))
@@ -641,6 +663,11 @@ private struct CreatedResult: Decodable {
 
 private struct RepositoryResult: Decodable {
     let repository: Bool
+}
+
+// ImageResult is session/image's result; JSONDecoder reads its base64 data.
+private struct ImageResult: Decodable {
+    let data: Data
 }
 
 private struct SessionID: Decodable {
@@ -759,7 +786,7 @@ private struct UpdateParams: Decodable {
 
 extension Update: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case type, text, error, state, input, result
+        case type, text, error, state, input, result, images
         case requestID = "request_id"
         case messageID = "message_id"
         case toolUseID = "tool_use_id"
@@ -805,7 +832,8 @@ extension Update: Decodable {
         case "tool_result":
             self = .toolResult(
                 id: try c.decode(String.self, forKey: .toolUseID),
-                isError: try c.decode(ErrorFlag.self, forKey: .result).isError
+                isError: try c.decode(ErrorFlag.self, forKey: .result).isError,
+                images: try c.decodeIfPresent([String].self, forKey: .images) ?? []
             )
         case "state":
             self = .state(try c.decode(SessionState.self, forKey: .state))

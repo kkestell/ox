@@ -7,6 +7,15 @@ func fixture(_ name: String) -> [String] {
     return try! String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
 }
 
+// png is the shortest data that passes as a PNG image: its signature.
+let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+
+// gif is the shortest data that passes as a GIF image.
+let gif = Data("GIF89a".utf8)
+
+// image is an attachment of a PNG.
+func image() -> Attachment { Attachment(data: png)! }
+
 // json parses a line into an object, and line serializes one.
 func json(_ line: String) -> [String: Any] {
     try! JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
