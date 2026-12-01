@@ -44,14 +44,14 @@ struct DetailView: View {
             case .none:
                 ContentUnavailableView("No Session Selected", systemImage: "bubble.left.and.bubble.right")
             case .loading(_, _, let previous?):
-                TranscriptView(transcript: previous, state: session?.state, pending: pending)
+                TranscriptView(store: store, session: session?.id, transcript: previous, state: session?.state, pending: pending)
             case .loading:
                 ProgressView()
             case .failed(_, let message):
                 ContentUnavailableView(
                     "Can’t Load Session", systemImage: "exclamationmark.triangle", description: Text(message))
             case .live(let id, let transcript):
-                TranscriptView(transcript: transcript, state: session?.state, pending: pending)
+                TranscriptView(store: store, session: id, transcript: transcript, state: session?.state, pending: pending)
                     .id(id)
             }
         }
@@ -62,6 +62,8 @@ struct DetailView: View {
 // At its bottom it follows new output; scrolled up, it holds still and offers
 // a button back to the bottom.
 struct TranscriptView: View {
+    let store: Store
+    let session: String?
     let transcript: Transcript
     let state: SessionState?
     // pending is the prompt sent and not yet taken, unless the transcript's
@@ -73,8 +75,8 @@ struct TranscriptView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(transcript.rows) { row in
-                    RowView(row: row).equatable()
+                ForEach(Array(transcript.rows.enumerated()), id: \.element.id) { i, row in
+                    RowView(row: row, gap: gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)).equatable()
                 }
                 ForEach(Array(transcript.queued.enumerated()), id: \.offset) { _, input in
                     QueuedView(input: input)
@@ -83,7 +85,7 @@ struct TranscriptView: View {
                     QueuedView(input: Input(messageID: pending.id, text: pending.text))
                 }
                 if working {
-                    ProgressView().controlSize(.small).padding(.vertical, 8)
+                    ProgressView().controlSize(.small).padding(.top, 20)
                 }
             }
             .textSelection(.enabled)
@@ -128,7 +130,10 @@ struct TranscriptView: View {
     // working is whether the session is working with no output showing that
     // it is: no reply or reasoning streaming and no tool running.
     private var working: Bool {
-        guard state == .running || state == .requiresAction else { return false }
+        // An approval waiting in the composer shows that the session waits.
+        guard state == .running || state == .requiresAction, session.map(store.waiting)?.isEmpty ?? true else {
+            return false
+        }
         switch transcript.rows.last?.kind {
         case .replyTail, .reasoning: return false
         case .tool(let tool): return tool.outcome != .running
@@ -143,10 +148,30 @@ struct TranscriptView: View {
     }
 }
 
+// gap is the space above a row. A reply's chunks sit as far apart as the
+// blocks within a chunk, and a run of tool calls and reasoning stays compact.
+// Any other change from one item to the next opens a wider gap, so separate
+// items read as separate.
+private func gap(above row: Row, after previous: Row?) -> CGFloat {
+    guard let previous else { return 0 }
+    switch (previous.kind, row.kind) {
+    case (_, .replyTail(let text)) where text.allSatisfy(\.isWhitespace): return 0
+    case (.input, .input(_, _, false)): return 0
+    case (.reply, .reply), (.reply, .replyTail): return 10
+    case (.tool, .tool), (.tool, .reasoning), (.reasoning, .tool), (.reasoning, .reasoning): return 6
+    default: return 20
+    }
+}
+
 struct RowView: View, Equatable {
     let row: Row
+    let gap: CGFloat
 
     var body: some View {
+        content.padding(.top, gap)
+    }
+
+    @ViewBuilder private var content: some View {
         switch row.kind {
         case .input(let header, let chunk, let first):
             VStack(alignment: .leading, spacing: 6) {
@@ -160,12 +185,11 @@ struct RowView: View, Equatable {
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.fill.quaternary)
-            .padding(.top, first ? 12 : 0)
         case .reply(let chunk):
-            MarkdownView(blocks: chunk).padding(.vertical, 6)
+            MarkdownView(blocks: chunk)
         case .replyTail(let text):
             if !text.allSatisfy(\.isWhitespace) {
-                MarkdownView(blocks: parseMarkdown(text)).padding(.vertical, 6)
+                MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):
             DisclosureGroup {
@@ -173,13 +197,11 @@ struct RowView: View, Equatable {
             } label: {
                 Text("Reasoning").foregroundStyle(.secondary)
             }
-            .padding(.vertical, 6)
         case .tool(let tool):
-            ToolView(tool: tool).padding(.vertical, 4)
+            ToolView(tool: tool)
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
-                .padding(.vertical, 6)
         }
     }
 }
@@ -231,6 +253,6 @@ struct QueuedView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.fill.quaternary)
         .opacity(0.5)
-        .padding(.top, 12)
+        .padding(.top, 20)
     }
 }

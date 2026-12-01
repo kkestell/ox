@@ -576,11 +576,12 @@ The web UI in `cmd/ox/web` is a Solid 2.0 TypeScript app built with Vite into
 ## macOS app
 
 Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
-Foundation and Synchronization and holds the wire types, the connection, the
-store, the sidebar tree, the transcript, and Markdown chunking. `Ox` is the
-SwiftUI app: its views, flags, and window snapshot. AppKit and ScreenCaptureKit
-appear only in `OxApp.swift`, `Snapshot.swift`, and `ComposerView.swift`, which
-reads an input method's marked text from the editor.
+Foundation, Observation, and Synchronization and holds the wire types, the
+connection, the store, the sidebar tree, the transcript, the approval drafts,
+and Markdown chunking. `Ox` is the SwiftUI app: its views, flags, window
+snapshot, and notifications. AppKit, ScreenCaptureKit, and UserNotifications
+appear only in `OxApp.swift`, `Snapshot.swift`, `Notifier.swift`, and
+`ComposerView.swift`, which reads an input method's marked text from the editor.
 
 ### One ordered stream
 
@@ -647,3 +648,37 @@ the user's Send, Return, Stop, or settings change.
   transcript live, the session unarchived, and no request in flight. Send also
   needs an empty queue, Stop a running or waiting session, and settings an idle,
   background, or parked one.
+
+### Approvals
+
+`Transcript.approvals` is the only holder of pending approvals, in arrival
+order: the `session/get` snapshot sets it, an `approval` update appends unless
+the ID is present, and `approval_answered` and `approval_cancelled` remove by
+`request_id`. An approval's `input` is a `JSONValue`, so Allow sends it back to
+oxd as received.
+
+`Chat` keeps two facts per approval, keyed by approval ID, since an approval
+belongs to one session:
+
+- **`drafts`** are the unsent answers, a card's or a form's, so they survive
+  selecting another session and a refused answer. An `approval_answered` or
+  `approval_cancelled` update ends the draft for any session, and a
+  `session/get` reply drops the drafts of approvals it no longer holds.
+- **`answering`** maps an approval to its `session/approve` request in flight,
+  and `Store.waiting` is the live transcript's approvals without them. A refusal
+  removes the entry, so the approval returns with its draft and the error shows
+  in the chat. A success leaves it until the approval ends, so the approval
+  stays hidden whether `approval_answered` arrives before or after the reply.
+  `.closed` clears every entry, and the reload shows which approvals are still
+  pending. Several approvals are answered at once; each has its own request.
+
+### Notifications
+
+`Store` decides each notice, and a `Notifier` shows it: `AppNotifier` posts a
+macOS notification and bounces the Dock icon while the app is in the background.
+An `approval` update that arrives while the app runs, for an unarchived session
+in the listing, posts one, unless the session is selected and the app is
+frontmost. Approvals pending at launch or after a reconnect post nothing, and
+each approval posts once. An approval that ends withdraws its notification, and
+a click selects its session. Without an app bundle, and under `--snapshot`,
+`AppNotifier` does nothing.

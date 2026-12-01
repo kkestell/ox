@@ -4,12 +4,14 @@ import SwiftUI
 
 @main
 struct OxApp: App {
-    @State private var store = Store(dial: { try dial(path: Options.socket) }, retryDelay: .seconds(1))
+    @State private var store = Store(
+        dial: { try dial(path: Options.socket) }, retryDelay: .seconds(1), notifier: AppNotifier.shared)
 
     var body: some Scene {
         Window("Ox", id: "main") {
             ContentView(store: store)
                 .task {
+                    AppNotifier.shared.attach(store)
                     store.start()
                     if let id = Options.select { store.select(id) }
                     if let path = Options.snapshot {

@@ -24,22 +24,32 @@ struct ComposerView: View {
                     .font(.callout)
                     .foregroundStyle(.red)
             }
-            VStack(spacing: 4) {
-                editor
-                HStack(spacing: 8) {
-                    SettingsMenus(store: store, session: session)
-                    Spacer()
-                    actionButton
+            VStack(spacing: 0) {
+                let approvals = store.waiting(session.id)
+                if !approvals.isEmpty {
+                    PendingView(store: store, session: session.id, approvals: approvals)
                 }
+                box
             }
-            .padding(10)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator))
         }
         .frame(maxWidth: 800)
         .frame(maxWidth: .infinity)
         .padding(12)
         .background(.bar)
+    }
+
+    private var box: some View {
+        VStack(spacing: 4) {
+            editor
+            HStack(spacing: 8) {
+                SettingsMenus(store: store, session: session)
+                Spacer()
+                actionButton
+            }
+        }
+        .padding(10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator))
     }
 
     // editor grows with its text from one line to eight. A hidden copy of the

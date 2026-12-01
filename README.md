@@ -103,14 +103,19 @@ make mac-test    # run the macOS app's tests
 
 `make mac` and `make mac-test` need only the Command Line Tools. Ox.app is a
 client of `oxd`: it lists every workspace's sessions, shows the selected
-session's transcript, sends it prompts, stops it, and changes its model,
-effort, and permission mode. It takes three flags:
+session's transcript, sends it prompts, stops it, changes its model, effort,
+and permission mode, and answers its tool approvals and questions. It notifies
+you when a session asks while you are elsewhere. It takes three flags, passed
+through `open`:
 
 ```sh
-macos/build/Ox.app/Contents/MacOS/Ox --socket PATH      # oxd's socket, instead of the default
-macos/build/Ox.app/Contents/MacOS/Ox --select ID        # select a session at launch
-macos/build/Ox.app/Contents/MacOS/Ox --snapshot out.png  # write the window to a PNG once loaded, and quit
+open -n -W macos/build/Ox.app --args --socket PATH             # oxd's socket, instead of the default
+open -n -W macos/build/Ox.app --args --select ID               # select a session at launch
+open -n -W macos/build/Ox.app --args --snapshot "$PWD/out.png" # write the window to a PNG once loaded, and quit
 ```
+
+`open` launches Ox.app in front, so a snapshot shows the focused window. The
+app runs from `/`, so paths are absolute.
 
 ## Documentation
 

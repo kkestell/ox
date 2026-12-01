@@ -131,4 +131,21 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         ])
         #expect(transcript.rows.map(\.id) == Array(0..<4))
     }
+
+    @Test func approvalsAppendDeduplicateAndEnd() {
+        func ask(_ id: String) -> Update { .approval(Approval(id: id, tool: "Bash", input: ["command": .string(id)])) }
+        var transcript = built([ask("a"), ask("b"), ask("a")])
+        #expect(transcript.approvals.map(\.id) == ["a", "b"])
+        transcript.apply(.approvalEnded("a"))
+        #expect(transcript.approvals.map(\.id) == ["b"])
+        transcript.apply(.approvalEnded("b"))
+        transcript.apply(.approvalEnded("b"))
+        #expect(transcript.approvals.isEmpty)
+    }
+
+    @Test func snapshotApprovalsWinOverReplayedHistory() {
+        let kept = Approval(id: "kept", tool: "Bash", input: [:])
+        let snapshot = Snapshot(queued: [], history: [.approval(Approval(id: "gone", tool: "Bash", input: [:]))], approvals: [kept])
+        #expect(Transcript(snapshot: snapshot).approvals == [kept])
+    }
 }

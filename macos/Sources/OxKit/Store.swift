@@ -18,6 +18,21 @@ public enum TranscriptLoad: Sendable {
     case live(String, Transcript)
 }
 
+// Notice is a notification: a session waits on an approval.
+public struct Notice: Sendable, Equatable {
+    public let sessionID: String
+    public let approvalID: String
+    public let title: String
+    public let body: String
+}
+
+// Notifier shows a Notice outside the app, and takes it back.
+@MainActor
+public protocol Notifier {
+    func post(_ notice: Notice)
+    func withdraw(approvalID: String)
+}
+
 // Store owns everything the app shows, and applies oxd's lines in the order
 // oxd sent them, on the main actor. A session/get reply includes every update
 // oxd sent before it, so the store drops the selected session's updates while
@@ -35,6 +50,10 @@ public final class Store {
     public private(set) var catalog: Catalog?
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
+    // frontmost is whether the app is the active application, which the app
+    // reports. An approval for the session the user is looking at in the
+    // frontmost app posts no notice.
+    public var frontmost = false
 
     // listRequest is the pending workspace/list, whose reply replaces the
     // listing.
@@ -43,12 +62,17 @@ public final class Store {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private let dial: @MainActor () throws -> Int32
     @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private let notifier: Notifier?
+    // notified holds each approval with a notice posted and not yet
+    // withdrawn, and its session.
+    @ObservationIgnored private var notified: [String: String] = [:]
 
     // dial returns a connected socket to oxd. After a failed dial or a lost
     // connection, the store dials again after retryDelay.
-    public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration) {
+    public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration, notifier: Notifier? = nil) {
         self.dial = dial
         self.retryDelay = retryDelay
+        self.notifier = notifier
     }
 
     // start dials oxd, and on success loads the listing and the selected
@@ -172,6 +196,38 @@ public final class Store {
         chats[id]!.error = nil
     }
 
+    // waiting are the live transcript's approvals not yet answered: those with
+    // an answer in flight are hidden.
+    public func waiting(_ id: String) -> [Approval] {
+        guard case .live(id, let live) = transcript else { return [] }
+        let answering = chat(id).answering
+        return live.approvals.filter { answering[$0.id] == nil }
+    }
+
+    // draft is the approval's unsent answer, empty until the user changes it.
+    public func draft(_ id: String, _ approval: Approval) -> ApprovalDraft {
+        chats[id]?.drafts[approval.id] ?? ApprovalDraft(for: approval)
+    }
+
+    public func setDraft(_ id: String, _ approval: Approval, _ draft: ApprovalDraft) {
+        chats[id, default: Chat()].drafts[approval.id] = draft
+    }
+
+    // canAnswer is whether the link is up and the approval waits.
+    public func canAnswer(_ id: String, _ approval: Approval) -> Bool {
+        guard case .up = link else { return false }
+        return waiting(id).contains { $0.id == approval.id }
+    }
+
+    // answer sends the user's answer to an approval. The approval leaves the
+    // list until oxd replies, and returns with its draft if oxd refuses.
+    public func answer(_ id: String, _ approval: Approval, _ response: ApprovalResponse) {
+        guard canAnswer(id, approval), case .up(let connection) = link else { return }
+        chats[id, default: Chat()].answering[approval.id] = connection.send(
+            .sessionApprove(id, requestID: approval.id, response))
+        chats[id]!.error = nil
+    }
+
     private func scheduleRetry() {
         let delay = retryDelay
         retry = Task { [weak self] in
@@ -230,6 +286,19 @@ public final class Store {
         }
     }
 
+    // notify posts a notice for an approval that arrived live, unless the user
+    // is looking at its session in the frontmost app.
+    private func notify(_ id: String, _ approval: Approval) {
+        guard let notifier, let session = session(id), !session.archived, notified[approval.id] == nil,
+            !(selection == id && frontmost)
+        else { return }
+        notified[approval.id] = id
+        notifier.post(
+            Notice(
+                sessionID: id, approvalID: approval.id, title: session.label,
+                body: "Allow \(approval.label)? \(approval.subject)"))
+    }
+
     // applyToChat ends or returns the chat's outgoing prompt when oxd says the
     // harness took it or dropped it.
     private func applyToChat(_ id: String, _ update: Update) {
@@ -238,6 +307,12 @@ public final class Store {
             if chats[id]?.outgoing?.id == input.messageID { chats[id]!.outgoing = nil }
         case .promptCancelled(let messageID):
             if chats[id]?.outgoing?.id == messageID { chats[id]!.restore() }
+        case .approval(let approval):
+            notify(id, approval)
+        case .approvalEnded(let approvalID):
+            chats[id]?.drafts.removeValue(forKey: approvalID)
+            chats[id]?.answering.removeValue(forKey: approvalID)
+            if notified.removeValue(forKey: approvalID) != nil { notifier?.withdraw(approvalID: approvalID) }
         default:
             break
         }
@@ -246,6 +321,7 @@ public final class Store {
     // failRequests fails every request in flight, as the connection that would
     // answer them is gone. A send's prompt returns to the draft.
     private func failRequests() {
+        for id in chats.keys { chats[id]!.answering.removeAll() }
         for (id, chat) in chats where chat.request != nil {
             if case .send = chat.request { chats[id]!.restore() }
             chats[id]!.request = nil
@@ -267,6 +343,16 @@ public final class Store {
             applyChatReply(session, reply)
             return
         }
+        if let (session, approval) = chats.lazy.compactMap({ chat in
+            chat.value.answering.first { $0.value == id }.map { (chat.key, $0.key) }
+        }).first {
+            // A success stays in answering until the approval ends.
+            if case .failure(let message) = reply {
+                chats[session]!.answering.removeValue(forKey: approval)
+                chats[session]!.error = message
+            }
+            return
+        }
         if id == listRequest {
             listRequest = nil
             switch reply {
@@ -280,6 +366,12 @@ public final class Store {
         switch reply {
         case .transcript(let loaded):
             transcript = .live(session, loaded)
+            let held = Set(loaded.approvals.map(\.id))
+            if var chat = chats[session] {
+                chat.drafts = chat.drafts.filter { held.contains($0.key) }
+                chat.answering = chat.answering.filter { held.contains($0.key) }
+                chats[session] = chat
+            }
             if chats[session]?.request == nil {
                 chats[session]?.reconcile(queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken)
             }
@@ -333,6 +425,11 @@ public final class Store {
             }
         case .sessionDestroyed(let id):
             chats.removeValue(forKey: id)
+            // A destroyed session's approvals end with no update.
+            for (approval, session) in notified where session == id {
+                notified.removeValue(forKey: approval)
+                notifier?.withdraw(approvalID: approval)
+            }
             if let session = listing!.sessions.removeValue(forKey: id) {
                 listing!.order[session.workspaceID]?.removeAll { $0 == id }
             }

@@ -38,6 +38,8 @@ public struct Row: Sendable, Equatable, Identifiable {
 public struct Transcript: Sendable {
     public private(set) var rows: [Row] = []
     public private(set) var queued: [Input] = []
+    // approvals are the tool calls waiting for an answer, in arrival order.
+    public private(set) var approvals: [Approval] = []
     // settings are the session's settings, which oxd sends with the snapshot
     // and in session/configured.
     public var settings = Settings()
@@ -56,6 +58,7 @@ public struct Transcript: Sendable {
         settings = snapshot.settings
         for update in snapshot.history { apply(update) }
         queued = snapshot.queued
+        approvals = snapshot.approvals
     }
 
     public mutating func apply(_ update: Update) {
@@ -101,6 +104,10 @@ public struct Transcript: Sendable {
             append(.error(error))
         case .parked:
             stopTools()
+        case .approval(let approval):
+            if !approvals.contains(where: { $0.id == approval.id }) { approvals.append(approval) }
+        case .approvalEnded(let id):
+            approvals.removeAll { $0.id == id }
         case .state, .other:
             break
         }

@@ -25,13 +25,19 @@ public enum ChatRequest: Sendable, Equatable {
 }
 
 // Chat is the app's side of one session: its unsent text, its prompt on the
-// way, its request in flight, and that request's error. It lasts for the app's
-// life, so switching sessions and reconnecting keep the text.
+// way, its request in flight, and that request's error, and the unsent
+// answers to its approvals and the answers on the way. It lasts for the app's
+// life, so switching sessions and reconnecting keep the text and the answers.
 public struct Chat: Sendable, Equatable {
     public var draft = ""
     public internal(set) var request: ChatRequest?
     public internal(set) var outgoing: Outgoing?
     public internal(set) var error: String?
+    // drafts are the unsent answers to approvals, by approval ID.
+    public internal(set) var drafts: [String: ApprovalDraft] = [:]
+    // answering is the session/approve in flight for each approval, by approval
+    // ID. Approvals are answered independently of the one request above.
+    public internal(set) var answering: [String: RequestID] = [:]
 
     public init() {}
 

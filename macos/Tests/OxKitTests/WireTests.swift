@@ -133,6 +133,69 @@ private struct Failure: Error {}
         #expect(encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
     }
 
+    @Test func approvalsDecode() throws {
+        let lines = fixture("approvals.jsonl")
+        guard case .update(let session, .approval(let approval))? = try decode(lines[0]) else {
+            Issue.record("not an approval")
+            return
+        }
+        #expect(session == "17runGdbwcw")
+        #expect(approval.id == "LTWCVDTUZG4CZ7W6PITTKIUQSQ")
+        #expect(approval.tool == "Bash")
+        #expect(approval.input["command"] == .string("echo hi"))
+        #expect(approval.input["big"] == .number(Decimal(string: "12345678901234567890")!))
+        guard case .update(_, .approvalEnded(let ended))? = try decode(lines[1]) else {
+            Issue.record("not an answered approval")
+            return
+        }
+        #expect(ended == approval.id)
+        let cancelled = update("s", ["type": "approval_cancelled", "request_id": "r"])
+        guard case .update(_, .approvalEnded("r"))? = try decode(cancelled) else {
+            Issue.record("not a cancelled approval")
+            return
+        }
+    }
+
+    @Test func snapshotApprovalsDecode() throws {
+        guard case .reply(_, .transcript(let transcript))? = try decode(fixture("approvals.jsonl")[3], kind: .sessionGet)
+        else {
+            Issue.record("not a transcript")
+            return
+        }
+        #expect(transcript.approvals.map(\.tool) == ["AskUserQuestion"])
+        #expect(transcript.approvals[0].questions?.count == 2)
+    }
+
+    @Test func sessionApproveEncodesItsResponse() throws {
+        func encoded(_ response: ApprovalResponse) -> [String: Any] {
+            let line = String(decoding: Request.sessionApprove("s", requestID: "r", response).line(id: RequestID(value: 7)), as: UTF8.self)
+            let object = json(line)
+            #expect(object["method"] as? String == "session/approve")
+            let params = object["params"] as! [String: Any]
+            #expect(params["session_id"] as? String == "s")
+            #expect(params["request_id"] as? String == "r")
+            return params["response"] as! [String: Any]
+        }
+        let input: [String: JSONValue] = ["command": .string("echo hi"), "big": .number(Decimal(string: "12345678901234567890")!)]
+        let allow = Request.sessionApprove("s", requestID: "r", .allow(updatedInput: .object(input)))
+        #expect(String(decoding: allow.line(id: RequestID(value: 7)), as: UTF8.self).contains("12345678901234567890"))
+        let response = encoded(.allow(updatedInput: .object(input)))
+        #expect(response["behavior"] as? String == "allow")
+        #expect((response["updatedInput"] as! [String: Any])["command"] as? String == "echo hi")
+        let deny = encoded(.deny(message: "No."))
+        #expect(deny["behavior"] as? String == "deny")
+        #expect(deny["message"] as? String == "No.")
+        #expect(deny.count == 2)
+    }
+
+    @Test func jsonValueRoundTrips() throws {
+        let text = #"{"a":[1,2.5,true,null,"x",{"b":[]}],"c":{"d":12345678901234567890}}"#
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        let again = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+        #expect(again == value)
+        #expect(String(decoding: try JSONEncoder().encode(value), as: UTF8.self).contains("12345678901234567890"))
+    }
+
     @Test func emptyResultDecodesAsDone() throws {
         guard case .reply(_, .done)? = try decode(reply(3, [String: Any]()), kind: .done) else {
             Issue.record("not done")

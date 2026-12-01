@@ -15,32 +15,38 @@ public enum Request: Sendable {
     case sessionSend(String, messageID: String, text: String)
     case sessionConfigure(String, SettingsPatch)
     case sessionInterrupt(String)
+    case sessionApprove(String, requestID: String, ApprovalResponse)
 
     var kind: ReplyKind {
         switch self {
         case .workspaceList: .workspaceList
         case .harnessList: .harnessList
         case .sessionGet: .sessionGet
-        case .sessionSend, .sessionConfigure, .sessionInterrupt: .done
+        case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove: .done
         }
     }
 
     func line(id: RequestID) -> Data {
         let method: String
-        let params: [String: String]
+        let params: [String: JSONValue]
         switch self {
         case .workspaceList:
             (method, params) = ("workspace/list", [:])
         case .harnessList:
             (method, params) = ("harness/list", [:])
         case .sessionGet(let sessionID):
-            (method, params) = ("session/get", ["session_id": sessionID])
+            (method, params) = ("session/get", ["session_id": .string(sessionID)])
         case .sessionSend(let sessionID, let messageID, let text):
-            (method, params) = ("session/send", ["session_id": sessionID, "message_id": messageID, "text": text])
+            (method, params) = ("session/send", ["session_id": .string(sessionID), "message_id": .string(messageID), "text": .string(text)])
         case .sessionConfigure(let sessionID, let patch):
-            (method, params) = ("session/configure", ["session_id": sessionID, patch.field: patch.value])
+            (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field: .string(patch.value)])
         case .sessionInterrupt(let sessionID):
-            (method, params) = ("session/interrupt", ["session_id": sessionID])
+            (method, params) = ("session/interrupt", ["session_id": .string(sessionID)])
+        case .sessionApprove(let sessionID, let requestID, let response):
+            (method, params) = (
+                "session/approve",
+                ["session_id": .string(sessionID), "request_id": .string(requestID), "response": response.value]
+            )
         }
         var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
         line.append(0x0A)
@@ -51,7 +57,56 @@ public enum Request: Sendable {
         let jsonrpc = "2.0"
         let id: Int
         let method: String
-        let params: [String: String]
+        let params: [String: JSONValue]
+    }
+}
+
+// ApprovalResponse is the answer to an approval: allow with the input to run
+// the tool with, or deny with the message Claude reads.
+public enum ApprovalResponse: Sendable, Equatable {
+    case allow(updatedInput: JSONValue)
+    case deny(message: String)
+
+    var value: JSONValue {
+        switch self {
+        case .allow(let input): .object(["behavior": .string("allow"), "updatedInput": input])
+        case .deny(let message): .object(["behavior": .string("deny"), "message": .string(message)])
+        }
+    }
+}
+
+// Approval is a tool call waiting for the user's answer.
+public struct Approval: Sendable, Equatable, Identifiable, Decodable {
+    public let id: String
+    public let tool: String
+    public let input: [String: JSONValue]
+
+    public init(id: String, tool: String, input: [String: JSONValue]) {
+        self.id = id
+        self.tool = tool
+        self.input = input
+    }
+
+    private struct Call: Decodable {
+        let tool: String
+        let input: [String: JSONValue]
+        enum CodingKeys: String, CodingKey {
+            case tool = "tool_name"
+            case input
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id = "request_id"
+        case request
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        let call = try c.decode(Call.self, forKey: .request)
+        tool = call.tool
+        input = call.input
     }
 }
 
@@ -116,6 +171,9 @@ public enum Update: Sendable, Equatable {
     case toolUse(id: String, label: String, summary: String)
     case toolResult(id: String, isError: Bool)
     case state(SessionState)
+    case approval(Approval)
+    // approvalEnded is an approval answered, here or elsewhere, or withdrawn.
+    case approvalEnded(String)
     case result(isError: Bool, text: String)
     case exited(String)
     case parked
@@ -329,20 +387,25 @@ public struct Snapshot: Sendable, Decodable {
     public let settings: Settings
     public let queued: [Input]
     public let history: [Update]
+    public let approvals: [Approval]
 
-    public init(settings: Settings = Settings(), queued: [Input], history: [Update]) {
+    public init(
+        settings: Settings = Settings(), queued: [Input], history: [Update], approvals: [Approval] = []
+    ) {
         self.settings = settings
         self.queued = queued
         self.history = history
+        self.approvals = approvals
     }
 
-    enum CodingKeys: String, CodingKey { case queued, history }
+    enum CodingKeys: String, CodingKey { case queued, history, approvals }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         settings = try Settings(from: decoder)
         queued = try c.decode([Input].self, forKey: .queued)
         history = try c.decode([Update].self, forKey: .history)
+        approvals = try c.decodeIfPresent([Approval].self, forKey: .approvals) ?? []
     }
 }
 
@@ -549,6 +612,7 @@ private struct UpdateParams: Decodable {
 extension Update: Decodable {
     private enum CodingKeys: String, CodingKey {
         case type, text, error, state, input, result
+        case requestID = "request_id"
         case messageID = "message_id"
         case toolUseID = "tool_use_id"
         case toolName = "tool_name"
@@ -604,6 +668,10 @@ extension Update: Decodable {
             self = .exited(try c.decode(String.self, forKey: .error))
         case "parked":
             self = .parked
+        case "approval":
+            self = .approval(try Approval(from: decoder))
+        case "approval_answered", "approval_cancelled":
+            self = .approvalEnded(try c.decode(String.self, forKey: .requestID))
         default:
             self = .other
         }
@@ -628,16 +696,16 @@ private let oxTools: Set = [
 private let urLabels = ["shell": "Bash", "view_image": "View"]
 
 // The input field that summarizes an Ox tool call.
-private let oxSubjectField = [
+let oxSubjectField = [
     "send_message": "text", "create_session": "title", "create_top_level_session": "title",
 ]
 
 // The fields that summarize other tools, in the order tools list them.
-private let subjectFields = [
+let subjectFields = [
     "command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill", "name",
 ]
 
-private func oxTool(_ tool: String) -> String? {
+func oxTool(_ tool: String) -> String? {
     let name = tool.hasPrefix(oxPrefix) ? String(tool.dropFirst(oxPrefix.count)) : tool
     return oxTools.contains(name) ? name : nil
 }
