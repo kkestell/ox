@@ -122,6 +122,26 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         #expect(toolImages(transcript.rows) == [["i"], []])
     }
 
+    @Test func shellCallsKeepTheirCommandAndOutput() {
+        let transcript = built([
+            prompt,
+            .toolUse(id: "a", label: "Bash", summary: "List files", command: "ls"),
+            .toolUse(id: "b", label: "Read", summary: "x"),
+            .toolResult(id: "a", isError: false, text: "README.md"),
+            .toolResult(id: "b", isError: false, text: "contents"),
+        ])
+        func all(_ rows: [Row]) -> [Tool] {
+            rows.flatMap { row -> [Tool] in
+                switch row.kind {
+                case .tool(let tool): [tool]
+                case .work(let work): all(work.items)
+                default: []
+                }
+            }
+        }
+        #expect(all(transcript.rows).map(\.shell) == [Tool.Shell(command: "ls", output: "README.md"), nil])
+    }
+
     @Test func onlyARunningToolWithAWaitingApprovalWaits() {
         func status(_ outcome: Tool.Outcome, _ awaiting: Set<String>) -> Tool.Status {
             Tool(id: "t", label: "Bash", summary: "ls", outcome: outcome).status(awaiting: awaiting)

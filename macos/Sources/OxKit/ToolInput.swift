@@ -18,22 +18,20 @@ extension Approval {
     // label is the name of the tool being approved.
     public var label: String { toolLabel(tool) }
 
-    // subject is what the call acts on: an Ox tool's subject field, a known
-    // field, or the first string in the input, and "Input" for an input with
-    // none.
+    // subject is the call's summary, as its transcript row shows it, and
+    // "Input" for an input with none.
     public var subject: String {
-        if input.isEmpty { return "Input" }
-        let line = firstLine(of: subjectText)
+        let line = toolSummary(tool, keys: Array(input.keys)) { input[$0]?.string }
         return line.isEmpty ? "Input" : line
     }
 
-    private var subjectText: String {
-        func string(_ key: String) -> String? { input[key]?.string }
-        let field = oxTool(tool).flatMap { oxSubjectField[$0] }
-        return field.flatMap(string)
-            ?? subjectFields.lazy.compactMap(string).first
-            ?? input.keys.sorted().lazy.compactMap(string).first
-            ?? ""
+    // command is a shell call's whole command when the subject is something
+    // else, such as the call's description, and nil otherwise.
+    public var command: String? {
+        guard let command = toolCommand(tool, { input[$0]?.string }), firstLine(of: command) != subject else {
+            return nil
+        }
+        return command
     }
 
     // inputJSON is the whole input, indented, with its keys sorted.

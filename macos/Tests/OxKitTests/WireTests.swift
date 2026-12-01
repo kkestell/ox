@@ -47,11 +47,13 @@ private struct Failure: Error {}
                     #expect(input.text == params["text"] as? String)
                 case ("reasoning_delta", .reasoningDelta(let text)), ("text_delta", .textDelta(let text)):
                     #expect(text == params["text"] as? String)
-                case ("tool_use", .toolUse(_, let label, let summary)):
+                case ("tool_use", .toolUse(_, let label, let summary, let command)):
                     #expect(label == "Bash")
-                    #expect(summary == "ls")
-                case ("tool_result", .toolResult(_, let isError, let images)):
+                    #expect(summary == "List files in current directory")
+                    #expect(command == "ls")
+                case ("tool_result", .toolResult(_, let isError, let text, let images)):
                     #expect(!isError)
+                    #expect(text == "README.md")
                     #expect(images.isEmpty)
                 case ("state", .state), ("result", .result(false, _)), ("usage", .other):
                     break
@@ -84,7 +86,7 @@ private struct Failure: Error {}
         let result = try decode(update("s", [
             "type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false], "images": ["i3"],
         ]))
-        guard case .update(_, .toolResult("t", false, ["i3"]), _)? = result else {
+        guard case .update(_, .toolResult("t", false, "", ["i3"]), _)? = result else {
             Issue.record("tool_result decoded as \(String(describing: result))")
             return
         }
@@ -347,13 +349,24 @@ private struct Failure: Error {}
         ("mcp__ox__create_session", #"{"name":"n","title":"Plan it","brief":"b"}"#, "CreateSession", "Plan it"),
         ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", "Top"),
         ("mcp__ox__list_sessions", "{}", "ListSessions", ""),
-        ("shell", #"{"command":"go test ./..."}"#, "Bash", "go test ./..."),
-        ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
+                ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
         ("mcp__other__tool", #"{"zeta":"z","alpha":1,"beta":"b"}"#, "mcp__other__tool", "b"),
-        ("Bash", #"{"description":"List","command":"ls"}"#, "Bash", "ls"),
-        ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
+                ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
     ])
     func toolNames(name: String, input: String, label: String, summary: String) throws {
         #expect(try toolUse(name, json(input)) == .toolUse(id: "t", label: label, summary: summary))
+    }
+
+    @Test(arguments: [
+        ("Bash", #"{"description":"List","command":"ls"}"#, "List"),
+        ("Bash", #"{"description":" \n","command":"ls"}"#, "ls"),
+        ("Bash", #"{"command":"ls"}"#, "ls"),
+        ("shell", #"{"command":"go test ./..."}"#, "go test ./..."),
+    ])
+    func shellCallsCarryTheirCommand(name: String, input: String, summary: String) throws {
+        let command = try #require(try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])["command"]
+        #expect(
+            try toolUse(name, json(input))
+                == .toolUse(id: "t", label: "Bash", summary: summary, command: command as? String))
     }
 }

@@ -242,16 +242,17 @@ public enum SessionState: String, Sendable, Decodable {
 }
 
 // Update is a session update, or a history entry, with what the app shows.
-// A tool_use carries its label and summary, never its input.
+// A tool_use carries its label and summary, and a shell call's command, never
+// its whole input.
 public enum Update: Sendable, Equatable {
     case prompt(Input)
     case promptQueued(Input)
     case promptCancelled(messageID: String?)
     case textDelta(String)
     case reasoningDelta(String)
-    case toolUse(id: String, label: String, summary: String)
+    case toolUse(id: String, label: String, summary: String, command: String? = nil)
     // toolResult's images are the IDs of the images the result returned.
-    case toolResult(id: String, isError: Bool, images: [String])
+    case toolResult(id: String, isError: Bool, text: String = "", images: [String] = [])
     case state(SessionState)
     case approval(Approval)
     // approvalEnded is an approval answered, here or elsewhere, or withdrawn.
@@ -802,12 +803,6 @@ extension Update: Decodable {
         }
     }
 
-    // A tool_result's result is read only for is_error, never its text.
-    private struct ErrorFlag: Decodable {
-        let isError: Bool
-        enum CodingKeys: String, CodingKey { case isError = "is_error" }
-    }
-
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         switch try c.decode(String.self, forKey: .type) {
@@ -824,17 +819,18 @@ extension Update: Decodable {
         case "tool_use":
             let name = try c.decode(String.self, forKey: .toolName)
             let input = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .input)
+            func string(_ key: String) -> String? { try? input?.decode(String.self, forKey: AnyKey(stringValue: key)) }
             self = .toolUse(
                 id: try c.decode(String.self, forKey: .toolUseID),
                 label: toolLabel(name),
-                summary: toolSummary(name, input)
+                summary: toolSummary(name, keys: input?.allKeys.map(\.stringValue) ?? [], string),
+                command: toolCommand(name, string)
             )
         case "tool_result":
+            let outcome = try c.decode(Outcome.self, forKey: .result)
             self = .toolResult(
-                id: try c.decode(String.self, forKey: .toolUseID),
-                isError: try c.decode(ErrorFlag.self, forKey: .result).isError,
-                images: try c.decodeIfPresent([String].self, forKey: .images) ?? []
-            )
+                id: try c.decode(String.self, forKey: .toolUseID), isError: outcome.isError, text: outcome.text,
+                images: try c.decodeIfPresent([String].self, forKey: .images) ?? [])
         case "state":
             self = .state(try c.decode(SessionState.self, forKey: .state))
         case "result":
@@ -871,13 +867,15 @@ private let oxTools: Set = [
 // Ur's tools, shown by the name of Claude Code's matching tool.
 private let urLabels = ["shell": "Bash", "view_image": "View"]
 
-// The input field that summarizes an Ox tool call.
-let oxSubjectField = [
+// The input field that summarizes a tool call ahead of the known fields, by
+// the tool's name, Ox's tools without their prefix.
+private let subjectField = [
+    "Bash": "description",
     "send_message": "text", "create_session": "title", "create_top_level_session": "title",
 ]
 
 // The fields that summarize other tools, in the order tools list them.
-let subjectFields = [
+private let subjectFields = [
     "command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill", "name",
 ]
 
@@ -895,16 +893,19 @@ func toolLabel(_ tool: String) -> String {
 }
 
 // toolSummary is the first nonblank line of what a tool call acts on, cut to
-// 120 characters: an Ox tool's subject field, a known field, or else the first
-// string field by name.
-func toolSummary(_ tool: String, _ input: KeyedDecodingContainer<AnyKey>?) -> String {
-    guard let input else { return "" }
-    func string(_ key: String) -> String? { try? input.decode(String.self, forKey: AnyKey(stringValue: key)) }
-    let field = oxTool(tool).flatMap { oxSubjectField[$0] }
-    let subject = field.flatMap(string)
-        ?? subjectFields.lazy.compactMap(string).first
-        ?? input.allKeys.map(\.stringValue).sorted().lazy.compactMap(string).first
-        ?? ""
-    let line = subject.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) } ?? ""
-    return String(line.prefix(120))
+// 120 characters: from the tool's subject field, a known field, or else the
+// string fields by name, the first that has one. keys are the input's fields,
+// and string reads one as a string.
+func toolSummary(_ tool: String, keys: [String], _ string: (String) -> String?) -> String {
+    let fields = (subjectField[oxTool(tool) ?? tool].map { [$0] } ?? []) + subjectFields + keys.sorted()
+    for field in fields {
+        if let line = string(field).map(firstLine), !line.isEmpty { return line }
+    }
+    return ""
+}
+
+// toolCommand is a shell call's command, which its row shows expanded, or nil
+// for any other tool.
+func toolCommand(_ tool: String, _ string: (String) -> String?) -> String? {
+    toolLabel(tool) == "Bash" ? string("command") : nil
 }
