@@ -173,11 +173,13 @@ struct TranscriptView: View {
                         ).equatable()
                     }
                 }
-                ForEach(Array(transcript.queued.enumerated()), id: \.offset) { _, input in
-                    QueuedView(input: input)
+                ForEach(Array(transcript.queued.enumerated()), id: \.offset) { i, input in
+                    QueuedView(input: input, gap: transcript.rows.isEmpty && i == 0 ? 0 : 20)
                 }
                 if let pending, !transcript.queued.contains(where: { $0.messageID == pending.id }) {
-                    QueuedView(input: Input(messageID: pending.id, text: pending.text), attachments: pending.images)
+                    QueuedView(
+                        input: Input(messageID: pending.id, text: pending.text), attachments: pending.images,
+                        gap: transcript.rows.isEmpty && transcript.queued.isEmpty ? 0 : 20)
                 }
             }
             .textSelection(.enabled)
@@ -475,10 +477,13 @@ private struct ShellView: View {
 }
 
 // QueuedView is an input the harness has not taken yet, dimmed, with its
-// stored images, or for the prompt on its way, its attachments.
+// stored images, or for the prompt on its way, its attachments. gap is the
+// space above it, none at the top of the transcript, as for the input row it
+// becomes.
 struct QueuedView: View {
     let input: Input
     var attachments: [Attachment] = []
+    let gap: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -500,10 +505,11 @@ struct QueuedView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.fill.quaternary)
         .opacity(0.5)
-        .padding(.top, 20)
+        .padding(.top, gap)
     }
 }
