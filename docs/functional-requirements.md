@@ -28,35 +28,16 @@ title.
   background work Claude started still runs, running, waiting on the user, or
   archived, as soon as the session list shows it.
 - **Pinning sessions.** The user pins or unpins a top-level session from its
-  menu. A pinned session is marked as pinned and stays pinned on every page and
-  through `oxd` restarts.
+  menu. A pinned session is marked as pinned and stays pinned through `oxd`
+  restarts.
 - **Collapsing child sessions.** The user hides or shows every session beneath
   one that has children; children created while hidden stay hidden, hiding never
-  closes the open session, and reloading the page shows them all again.
-- **Session URL.** The URL names the selected session, so reloading the page
-  reopens it.
-- **Menus.** Sessions, workspaces, and files and folders in the file tree each
-  have a menu of actions; an unavailable action cannot be chosen.
+  closes the open session, and they all show again the next time Ox.app opens.
+- **Menus.** Sessions and workspaces each have a menu of actions; an unavailable
+  action cannot be chosen.
 - **Copying paths and IDs.** A workspace's menu copies its directory's path, and
   a session's menu copies the path of the directory it works in and its session
-  ID, whether the page is open on this computer or over the Tailscale address.
-
-## Pull requests
-
-- **Pull request list.** The Pull requests view lists the open pull requests of
-  every account signed in to the GitHub CLI on github.com, in three groups: the
-  user's own pull requests that have merge conflicts, failing checks, changes
-  requested since their last push, a branch behind its base, or are ready to
-  merge, each saying which; pull requests that ask the user or one of their
-  teams for a review, with their author; and the user's other open pull
-  requests. Each group lists the most recently updated first, up to 50 per
-  account of the user's own and 50 of review requests. Clicking a pull request
-  opens it on GitHub in a new tab.
-- **Pull request updates.** Opening the Pull requests view shows the list at
-  once, and the list stays current with GitHub while it shows.
-- **GitHub sign-in.** Without the GitHub CLI, or with no account signed in, the
-  Pull requests view says so. An account whose pull requests cannot be read
-  shows why, beside the other accounts' pull requests.
+  ID.
 
 ## Creating sessions
 
@@ -79,21 +60,21 @@ title.
   the user has moved to another view does not take them away from it.
 - **Failed creation.** If creating a session fails, its text and settings stay
   where the user wrote them, with the error, and the user can submit again.
-- **Lost creation reply.** If the page loses the reply to a creation but the
-  session exists, the page opens the session with the prompt unsent and asks the
-  user to review its settings and send.
+- **Lost creation reply.** If Ox.app loses the reply to a creation but the
+  session exists, it opens the session with the prompt unsent and asks the user
+  to review its settings and send.
 
 ## Sending prompts
 
 - **Only the user sends.** A prompt is sent only when the user submits it, and a
   message only when another session sends it or Ox reports a child's turn to its
-  parent: showing a view, reconnecting, or reloading sends nothing, and a failed
-  send is never retried automatically.
+  parent: showing a view, reconnecting, or reopening Ox.app sends nothing, and a
+  failed send is never retried automatically.
 - **Send cut off.** A send cut off by a lost connection shows an error even if
   the agent received the prompt; the transcript shows whether it did.
 - **Unsent text.** Unsent text in a session and an approval's unsent answers
   survive switching views and reconnecting; a question form stays on the
-  question the user left it on. Reloading the page discards them.
+  question the user left it on. Quitting Ox.app discards them.
 - **Composer after a send.** Sending clears the composer at once. If the send
   fails, its text and images return to the composer ahead of anything typed
   since.
@@ -105,9 +86,8 @@ title.
 - **Attached images in the composer.** Attached images survive switching views
   and reconnecting as unsent text does, clear with the text after a send, and
   return to the composer with a dropped prompt's text.
-- **Enter to send.** On a computer, Enter sends and Shift+Enter starts a new
-  line; Enter while composing with an input method does not send. On a phone or
-  tablet, Return starts a new line and only Send sends.
+- **Enter to send.** Return sends and Shift+Return starts a new line; Return
+  while composing with an input method does not send.
 - **Prompt size limit.** A prompt over 1 MiB is refused with an error and stays
   in the composer.
 - **One prompt at a time.** While the agent works, the user can send a prompt,
@@ -118,35 +98,32 @@ title.
   normal prompt where the agent took it.
 - **Stop.** While the agent works, the user can stop the turn. Stop ends the
   turn, the transcript shows it was interrupted, and the session takes prompts
-  again; a pending prompt is dropped, and its text returns to the composer of
-  the page that sent it, ahead of anything typed since. Messages from other
-  sessions that the agent has not taken are dropped, and their senders are not
-  told.
+  again; a pending prompt is dropped, and its text returns to the composer it
+  was sent from, ahead of anything typed since. Messages from other sessions
+  that the agent has not taken are dropped, and their senders are not told.
 
 ## Transcript
 
-- **Session header.** A session's chat tab shows its label and the directory it
-  works in.
+- **Session header.** A session shows its label and the directory it works in.
 - **Prompts as sent.** Prompts show in the transcript rendered as Markdown under
   the same rules as replies, followed by the images attached to them.
 - **Messages in the transcript.** A message shows in the recipient's transcript
   rendered as Markdown under the same rules as replies, headed with the label of
   the session that sent it, pending at the end of the transcript until the agent
-  takes it, on every page and after a reload.
+  takes it.
 - **Messages sent.** A message the agent sends to another session shows in the
   sender's transcript as a message, rendered as Markdown and headed with the
   recipient's label, rather than as a tool call. A send that fails or is stopped
   shows as a tool call that says which.
 - **Replies as Markdown.** The agent's replies stream in as Markdown. Raw HTML
   shows as text, images are not loaded, unsafe links are not links, and links
-  open in a new tab.
+  open in the browser.
 - **Tool calls.** Each tool call shows its name, a summary of its input, and
   whether it is running, waiting on the user's approval, done, failed, or
   stopped, with any images its result returns, such as a picture the agent read,
   shown beneath it; expanding it shows the full input and the result's text.
 - **Images in the transcript.** Clicking an image in the transcript, attached to
-  a prompt or returned by a tool call, opens it as a tab showing the image as
-  the agent received it; clicking it again shows that tab.
+  a prompt or returned by a tool call, opens the image as the agent received it.
 - **Reasoning.** When Ur reasons, or Claude reasons with thinking summaries
   turned on in the configuration, the transcript shows the reasoning, collapsed,
   where it happened; expanding it shows the reasoning in full, streaming in as
@@ -168,8 +145,8 @@ title.
 - **Claude's own turns.** Turns Claude starts itself, from a schedule or a
   finished background task, run and appear in the transcript like any other
   turn.
-- **One transcript.** The transcript is the same on every page and after a
-  reload.
+- **One transcript.** The transcript is the same after reconnecting and after
+  reopening Ox.app.
 
 ## Settings
 
@@ -180,9 +157,9 @@ title.
   model and effort change only through the session's settings. Other slash
   commands are sent as typed.
 - **Pending setting changes.** A settings change reaches the agent before the
-  next prompt. While it is pending, the page marks the changed setting as
-  pending and holds Send. If it fails, the page shows the error and the settings
-  the agent actually has.
+  next prompt. While it is pending, Ox.app marks the changed setting as pending
+  and holds Send. If it fails, Ox.app shows the error and the settings the agent
+  actually has.
 - **Setting changes keep the rest.** Changing a setting keeps the conversation
   and leaves the other settings alone.
 - **When settings can change.** Settings can change only while the session is
@@ -196,9 +173,9 @@ title.
 
 ## Approvals
 
-- **Permission requests.** A tool permission request appears in its session on
-  every page, including after a reload, until it is answered or withdrawn. When
-  several wait, they appear one at a time, oldest first.
+- **Permission requests.** A tool permission request appears in its session,
+  including after reconnecting or reopening Ox.app, until it is answered or
+  withdrawn. When several wait, they appear one at a time, oldest first.
 - **Permission modes.** Every session, of any harness, runs in Manual or Auto.
   In Manual the user approves each tool call the agent asks about; Claude reads
   files, runs read-only commands, and makes the calls the user's Claude settings
@@ -213,10 +190,10 @@ title.
   answers, moves on only once the shown question is answered, submits from the
   last question, and can decline from any question.
 - **Approvals wait.** An approval waits for an answer, and the session does not
-  park meanwhile. It is withdrawn on every page when the agent cancels it, goes
-  idle, or exits.
-- **One answer per approval.** An approval already answered, from this page or
-  another, refuses a second answer with an error.
+  park meanwhile. It is withdrawn when the agent cancels it, goes idle, or
+  exits.
+- **One answer per approval.** An approval already answered refuses a second
+  answer with an error.
 
 ## Sessions working together
 
@@ -294,11 +271,11 @@ title.
   it has no child sessions. Deleting it asks first, then stops its agent and
   waits for it to exit, deletes Ox's history of it, removes its worktree if it
   has one, leaves Claude's transcript, Ur's saved conversation, the session's
-  branch, and the workspace on disk, and removes it from every page. A session
-  whose worktree has uncommitted changes or untracked files, has a submodule
-  with commits that are not pushed, or is on no branch, is not deleted, and the
-  error says why; files Git ignores are deleted with the worktree, and a
-  worktree folder already removed does not stop the deletion.
+  branch, and the workspace on disk, and removes it from the session list. A
+  session whose worktree has uncommitted changes or untracked files, has a
+  submodule with commits that are not pushed, or is on no branch, is not
+  deleted, and the error says why; files Git ignores are deleted with the
+  worktree, and a worktree folder already removed does not stop the deletion.
 - **Archiving a session.** While a session and every session beneath it are idle
   or parked, the user can archive it from its menu without confirmation, which
   archives the sessions beneath it too and stops their agents' processes,
@@ -313,129 +290,35 @@ title.
   still be archived by hand.
 - **Archived sessions.** An archived session keeps its transcript and shows it,
   can be unarchived from it, refuses prompts, messages, and setting changes, and
-  stays archived through `oxd` restarts and on every page. Its unsent text
-  returns when it is unarchived.
+  stays archived through `oxd` restarts. Its unsent text returns when it is
+  unarchived.
 - **Showing archived sessions.** A workspace's archived sessions are hidden
   until the user shows them from the workspace's menu, a choice that lasts until
-  the page reloads; shown, they keep their place, marked as archived. An
-  archived session's URL opens it even while it is hidden.
+  Ox.app quits; shown, they keep their place, marked as archived.
 
-## Pages and connection
+## Connection
 
-- **Every page in sync.** Changes made from another page, to workspaces,
-  sessions, settings, or a conversation, appear on every page as they happen.
-- **Actions show at once.** Each action shows its result on the page as soon as
+- **Live updates.** Changes made elsewhere, by a session or another client, to
+  workspaces, sessions, settings, or a conversation, appear in Ox.app as they
+  happen.
+- **Actions show at once.** Each action shows its result in Ox.app as soon as
   the user takes it, and adding a workspace as soon as Ox has checked the
-  directory. If Ox refuses an action, the page goes back to how things stand and
+  directory. If Ox refuses an action, Ox.app goes back to how things stand and
   shows why where the action was taken.
 - **Every request settles.** Every request ends in its result or an error, shown
   in the view that made it. The error stays until that view's next request, even
   if a later request finishes first.
-- **Lost connection.** When the connection drops, the page says so, fails its
-  pending requests, and holds Send and settings until it has caught up. It
-  reconnects by itself, unless `oxd` is still down when it tries, in which case
-  it offers to reload.
-- **Work outlives the page.** Closing every page leaves prompts, approvals, and
+- **Lost connection.** When the connection to `oxd` drops, Ox.app says so, fails
+  its pending requests, and holds Send and settings until it has caught up. It
+  reconnects by itself once `oxd` is back.
+- **Work outlives the app.** Quitting Ox.app leaves prompts, approvals, and
   Claude's own turns running.
-- **Web access.** The web UI answers only requests addressed to Ox's local or
-  configured hosts. When the user configures a Tailscale address, Ox also serves
-  the web UI on that Tailscale address, at a port that stays the same across
-  restarts and local port changes, and prints that URL at startup. When that
-  address is unavailable as Ox starts, Ox still serves the local address and
-  says why, and serves the Tailscale address again from its next start.
-- **Home Screen app.** On an iPhone, Ox added to the Home Screen from Safari
-  shows its icon and the name Ox, and opens full screen without Safari's
-  toolbars, at the session list, over the same address the browser uses.
-
-## Layout
-
-- **Side panels.** The user shows and hides the left panel, switching it between
-  Sessions and Pull requests, and the Files panel, and can see which is showing.
-- **Tabs.** Each session and draft has a chat tab that cannot be closed, and
-  opens files, the Changes view, and transcript images as tabs beside it.
-  Opening something already open shows its tab, and opening a tab never hides
-  the chat when there is room to keep it in view. Each session and draft keeps
-  its tabs through switching views and reconnecting, a draft's tabs carry to the
-  session it creates, and reloading resets them.
-- **Splitting tab groups.** On a wide screen the user splits the tab area by
-  dragging a tab or a file from the file tree, and moves tabs between groups. A
-  group whose last tab closes disappears.
-- **Chat status behind other tabs.** While another tab hides a session's or
-  draft's chat, its chat tab is marked when the chat shows an error, a notice,
-  or an approval waiting on the user, and selecting it shows them.
-- **Resizing panels.** On a wide screen, dragging the boundary beside the
-  session list, the Files panel, or between tab groups resizes them.
-- **Layout through navigation.** Whether the session list and the Files panel
-  show, which view the left panel shows, if any, and the side panels' widths,
-  are the same for every session; each session and new-session draft keeps its
-  own tabs and groups (see Tabs). The layout lasts through switching views and
-  reconnecting. Reloading the page restores the default layout.
-- **Narrow screens.** On a narrow screen the page shows one tab at a time, with
-  a way to pick among and close the session's tabs, and the side panels open
-  over the page and close when the user picks something in them or taps outside.
-  Switching between narrow and wide keeps the tabs. When the URL names no
-  session, the page opens on the session list.
-- **Touch screens.** On a touch screen everything can be tapped, nothing needs
-  hover, focusing a text field does not zoom the page, and no control hides
-  behind the notch, rounded corners, or browser toolbars.
-
-## Files
-
-- **File tree.** The Files panel shows the directory the selected session works
-  in, or a new-session draft's workspace directory, as a tree whose folders
-  expand and collapse. It hides version-control folders and operating-system
-  metadata files at any depth, such as `.git` and `.DS_Store`, shows files Git
-  ignores, lists nothing outside that directory, and shows why a folder cannot
-  be read. Each changed file, and each folder above one, shows how it changed,
-  and a changed file shows its lines added and removed. Deleted files and
-  folders show where they were.
-- **File tree updates.** While the page is visible, the tree shows changes on
-  disk to the folders it shows as they happen.
-- **File viewer.** Clicking a file in the file tree opens it as a tab. The pane
-  shows the file's text, or the picture for a PNG, JPEG, GIF, or WebP image up
-  to 10 MiB, or why, when the file is any other binary file, text larger than 1
-  MiB, not UTF-8 text, or cannot be read, and reads nothing outside the file
-  tree's directory.
-- **File actions.** A file's or folder's menu in the file tree copies its
-  absolute path or its path within the tree's directory. When Ox runs on a Mac,
-  the menu shows it selected in Finder there; when Ox runs on Linux, the menu
-  opens the folder that holds it in the desktop's file manager. A deleted file
-  or folder shows that action unavailable.
-- **File viewer updates.** While the page is visible, the open file shows
-  changes on disk as they happen; a file deleted or renamed keeps its tab and
-  shows why it cannot be read until it returns.
-- **Syntax highlighting.** The file viewer colors a file's text by its language,
-  chosen from the file's name; a file whose language Ox does not recognize shows
-  as plain text.
-- **Line numbers.** The file viewer numbers each line of a file's text, and
-  copying text from the pane copies none of the numbers.
-- **Word wrap.** The user can wrap long lines in a file's source and the Changes
-  view. The choice holds for every file until the page reloads.
-- **File view modes.** A Markdown file can show its source or its rendering, and
-  opens rendered; any other file shows its source. The choice lasts while the
-  tab stays open in its session.
-- **File tree expansion.** Each session keeps which folders are expanded through
-  switching views and reconnecting; reloading the page collapses them.
-- **Changes view.** The Changes view shows every file's diff against where the
-  session's branch left the workspace's branch, counting commits, uncommitted
-  edits, and untracked files but not ignored files, with the branch or commit
-  and the total lines added and removed. The file tree shows the same totals and
-  opens the view; opening it from a changed file goes to that file. Outside a
-  Git repository there is no Changes view.
-- **Change diffs.** Each file in the Changes view shows its changed lines in
-  context, numbered and highlighted as the file viewer highlights them, with a
-  way to open the file unless it was deleted, and can be collapsed. A binary
-  file, or one whose diff is larger than 1 MiB or not UTF-8 text, says so
-  instead.
-- **Changes updates.** While the page is visible, the Changes view, and the file
-  tree's changes and counts, show changes on disk and new commits as they
-  happen.
 
 ## Claude Code
 
 - **Failed startup.** A failed Claude startup does not hang and shows why, in
   Claude's own words when it gives a reason. The prompt that started it is
-  dropped, and its text returns to the composer of the page that sent it.
+  dropped, and its text returns to the composer it was sent from.
 - **Working directory.** Claude works in the session's directory: the workspace
   directory, its copy in the session's worktree, or for a child session, the
   directory it was created in. A session whose directory no longer exists

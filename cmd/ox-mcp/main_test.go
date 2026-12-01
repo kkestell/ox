@@ -107,13 +107,13 @@ func (l *lines) ends() {
 	}
 }
 
-type page struct {
+type client struct {
 	conn  net.Conn
 	lines *lines
 	id    int
 }
 
-func (p *page) send(method string, params any) int {
+func (p *client) send(method string, params any) int {
 	p.id++
 	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": p.id, "method": method, "params": params})
 	if _, err := p.conn.Write(append(line, '\n')); err != nil {
@@ -123,7 +123,7 @@ func (p *page) send(method string, params any) int {
 }
 
 // call sends a request and returns its response, skipping notifications.
-func (p *page) call(method string, params any) reply {
+func (p *client) call(method string, params any) reply {
 	id := p.send(method, params)
 	for {
 		m := p.lines.next()
@@ -135,9 +135,9 @@ func (p *page) call(method string, params any) reply {
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
-// startOxd serves a real socket in-process and returns its path and a page
+// startOxd serves a real socket in-process and returns its path and a client
 // connected to it, with a parked session.
-func startOxd(t *testing.T) (s *server.Server, socket string, p *page, sessionID string) {
+func startOxd(t *testing.T) (s *server.Server, socket string, p *client, sessionID string) {
 	t.Helper()
 	// t.TempDir is too long for a socket path on macOS.
 	dir, err := os.MkdirTemp("", "oxmcp")
@@ -155,7 +155,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *page, sessionID
 	}
 	// The built-in configuration titles with Claude; this one echoes.
 	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Ask: fake.Ask}}
-	s, err = server.New(st, cfg, 0, 0, harnesses, server.MCP{}, t.TempDir(), nil)
+	s, err = server.New(st, cfg, 0, 0, harnesses, server.MCP{}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *page, sessionID
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	p = &page{conn: conn, lines: readLines(t, conn)}
+	p = &client{conn: conn, lines: readLines(t, conn)}
 	var w struct {
 		ID string `json:"workspace_id"`
 	}
@@ -274,7 +274,7 @@ func TestForwarder(t *testing.T) {
 		t.Fatalf("ping returned %s, %+v", r.Result, r.Error)
 	}
 
-	// The page sees this notification; the forwarder must not.
+	// The client sees this notification; the forwarder must not.
 	dir := t.TempDir()
 	p.call("workspace/create", map[string]string{"path": dir})
 	r = f.call("tools/list", map[string]any{})
@@ -331,7 +331,7 @@ func TestForwarder(t *testing.T) {
 		t.Fatalf("harness/list answered %s, %+v", r.Result, r.Error)
 	}
 	if r := p.call("mcp/attach", map[string]string{"session_id": sessionID}); r.Error == nil || r.Error.Code != -32601 {
-		t.Fatalf("a page's late mcp/attach answered %s, %+v", r.Result, r.Error)
+		t.Fatalf("a client's late mcp/attach answered %s, %+v", r.Result, r.Error)
 	}
 
 	s.Close()
@@ -452,7 +452,7 @@ func (o *openRouter) requestsOf(sessionID string) []map[string]any {
 	return mine
 }
 
-// notice is a notification a page receives.
+// notice is a notification a client receives.
 type notice struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
@@ -464,7 +464,7 @@ type sessionUpdate struct {
 	agent.Update
 }
 
-// watcher is a page connection that keeps every notification.
+// watcher is a client connection that keeps every notification.
 type watcher struct {
 	t       *testing.T
 	notices chan notice
@@ -602,7 +602,7 @@ func TestUr(t *testing.T) {
 		"ur":   ur.Harness(urCommand, endpoint.URL, filepath.Join(dir, "conversations"), nil),
 	}
 	socket := filepath.Join(dir, "s.sock")
-	s, err := server.New(st, cfg, 0, 0, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir(), nil)
+	s, err := server.New(st, cfg, 0, 0, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,7 +618,7 @@ func TestUr(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	p := &page{conn: conn, lines: readLines(t, conn)}
+	p := &client{conn: conn, lines: readLines(t, conn)}
 
 	var workspace struct {
 		ID string `json:"workspace_id"`

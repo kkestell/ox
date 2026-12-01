@@ -146,7 +146,7 @@ func (sess *session) snapshot() agent.Snapshot {
 
 // sendPrompt refuses a user prompt while any input waits for the agent to
 // take it; a message waits its turn instead. It stores the prompt's images
-// before sending, so a page can load them as soon as it sees the prompt, and
+// before sending, so a client can load them as soon as it sees the prompt, and
 // deletes them when the send fails.
 // An empty messageID gets a generated one.
 func (sess *session) sendPrompt(messageID, text string, images []agent.Image) (string, error) {
@@ -208,7 +208,7 @@ func (sess *session) interrupt(done func(error)) {
 }
 
 // configure applies patch to the session's settings. A model alone takes the
-// session's current effort when the model offers it, so a page need not know
+// session's current effort when the model offers it, so a client need not know
 // the effort. A parked session adopts the settings at once, unless it is
 // archived; a running one hands the patch to its agent.
 func (sess *session) configure(patch agent.SettingsPatch, done func(error)) {

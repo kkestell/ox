@@ -19,8 +19,6 @@ import (
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
-	"github.com/kkestell/ox/internal/fake"
-	"github.com/kkestell/ox/internal/github"
 	"github.com/kkestell/ox/internal/paths"
 	"github.com/kkestell/ox/internal/server"
 	"github.com/kkestell/ox/internal/store"
@@ -33,7 +31,6 @@ func main() {
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
 	urDir := flag.String("ur", "", "override Ur's directory in the user state directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
-	githubAPI := flag.String("github-api", github.API, "override GitHub's GraphQL endpoint")
 	flag.Parse()
 	defaultPath(socketPath, paths.Socket)
 	defaultPath(dbPath, paths.Database)
@@ -65,17 +62,16 @@ func main() {
 		log.Fatalf("ur not found beside oxd: %v", err)
 	}
 	harnesses := newHarnesses(cfg, urPath, *urDir)
-	playScene(harnesses)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
 
-	if err := run(*dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, *githubAPI); err != nil {
+	if err := run(*dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, githubAPI string) error {
+func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
 	// Hold the socket until every session has stopped and every child
 	// process has exited. The store's lock on the database protects the
 	// history repair that loading the server does.
@@ -89,9 +85,7 @@ func run(dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duratio
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	gh := github.Start("gh", githubAPI, 15*time.Second)
-	defer gh.Close()
-	s, err := server.New(st, cfg, parkAfter, archiveAfter, harnesses, mcp, worktrees, gh)
+	s, err := server.New(st, cfg, parkAfter, archiveAfter, harnesses, mcp, worktrees)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}
@@ -140,7 +134,6 @@ func newHarnesses(cfg *config.Config, urPath, urDir string) map[string]agent.Har
 	c := cfg.Harnesses["claude"]
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries != nil && *c.ThinkingSummaries),
-		"fake":   {Start: fake.Start, Ask: fake.Ask},
 		"ur":     ur.Harness(urPath, "", urDir, cfg.Harnesses["ur"].Providers()),
 	}
 }

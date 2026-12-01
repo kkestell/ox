@@ -138,20 +138,19 @@ struct SessionRow: View, Equatable {
                 Text(session.label).lineLimit(1)
             } icon: {
                 if session.archived {
-                    Image(systemName: "circle").foregroundStyle(.tertiary)
+                    Image(systemName: "archivebox")
                 } else {
                     switch session.state {
                     case .running:
-                        Image(systemName: "circle.circle.fill").foregroundStyle(Color.accentColor)
-                            .symbolEffect(.pulse)
+                        ProgressView().controlSize(.small)
                     case .requiresAction:
-                        Image(systemName: "circle.fill").foregroundStyle(.orange)
+                        Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
                     case .background:
-                        Image(systemName: "circle.circle").foregroundStyle(.secondary)
+                        Image(systemName: "clock")
                     case .idle:
-                        Image(systemName: "circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "bubble.left.fill")
                     case .parked:
-                        Image(systemName: "circle").foregroundStyle(.secondary)
+                        Image(systemName: "bubble.left")
                     }
                 }
             }

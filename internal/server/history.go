@@ -52,7 +52,7 @@ func (h *history) append(update agent.Update) {
 
 // entries returns the recorded updates, with consecutive text_delta or
 // reasoning_delta fragments of one message joined into one timed by its first
-// fragment, as the page joins them live.
+// fragment, as a client joins them live.
 func (h *history) entries() ([]agent.Update, error) {
 	events, err := h.store.Events(h.sessionID)
 	if err != nil {

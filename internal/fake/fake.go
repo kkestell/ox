@@ -33,8 +33,6 @@ type Agent struct {
 	approval *agent.Approval // pending until answered, interrupted, or stopped
 	config   *configured     // the configuration awaiting its tick
 	exited   bool
-
-	script *script // what a scripted agent plays; nil for an echo agent
 }
 
 // step is the delay between a turn's steps.
@@ -187,10 +185,6 @@ func (a *Agent) begin() {
 	input := a.tracker.Take()
 	a.prompt = input.MessageID
 	a.pace = step
-	if a.script != nil {
-		a.play(input)
-		return
-	}
 	reply := "You said: " + input.Content
 	if len(input.Images) > 0 {
 		reply += fmt.Sprintf(" [images: %d]", len(input.Images))

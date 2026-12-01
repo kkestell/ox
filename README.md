@@ -1,13 +1,8 @@
 # Ox
 
 Ox puts all your coding agent work in one place. Every project, every harness,
-every model, in one interface that works the same way whichever agent is behind
-it. You think about the work, not the tools.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="Ox with sessions across three workspaces: a working Claude session with two child sessions, one reporting back, a parked session, a session waiting on approval, and an archived session, beside the transcript and an open file">
-</picture>
+every model, in one native macOS app that works the same way whichever agent is
+behind it. You think about the work, not the tools.
 
 ## Features
 
@@ -21,27 +16,18 @@ it. You think about the work, not the tools.
   turns back to the session that started it.
 - Let sessions message each other and read each other's transcripts, so agents
   working in the same codebase can divide the work and settle what they share.
-- Approve tool calls, answer questions, send follow-up prompts mid-turn, and
-  browse each session's files and changes beside its transcript.
-- Keep an eye on your open pull requests and review requests, across every
-  GitHub account you're signed in to.
-- Keep sessions running after you close the browser. Transcripts survive
-  restarts, and idle sessions park and resume automatically.
-- Stay in sync across every open tab, or serve the UI over Tailscale to check
-  in and approve work from your phone.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-phone-dark.png">
-  <img src="docs/images/hero-phone-light.png" width="300" alt="Ox on a phone, showing a Claude session asking to run a Bash command">
-</picture>
+- Approve tool calls, answer questions, and send follow-up prompts mid-turn.
+- Keep sessions running after you quit Ox.app. Transcripts survive restarts,
+  and idle sessions park and resume automatically.
 
 See [docs/functional-requirements.md](docs/functional-requirements.md) for the
 full behavior Ox guarantees.
 
 ## Requirements
 
+- macOS with the Command Line Tools, for Ox.app
 - Go (see `go.mod` for the version)
-- Node.js and npm (for building the web UI)
+- Node.js, for `make dev`
 - Claude Code (`claude` on `PATH`) for Claude sessions
 - `OPENROUTER_API_KEY` in `oxd`'s environment (or in `.env` when running via
   `make`) for Ur sessions
@@ -49,28 +35,29 @@ full behavior Ox guarantees.
 
 ## Quick start
 
-Run `oxd` and `ox` together in development mode:
+Run `oxd` and Ox.app together in development mode:
 
 ```sh
 make dev
 ```
 
-This builds the web UI and Go binaries into `bin/` and serves the UI at the
-configured [`web_address`](docs/configuration.md), printing its URL. Press Enter
-in the `make dev` terminal, or run `make restart`, to rebuild and restart
-whichever binary changed. In a linked git worktree, `make dev` keeps its
-configuration, state, and socket under `.state/` and serves on a free port.
+This builds `oxd` and Ox.app and opens the app on that `oxd`. Quitting the app
+leaves `oxd` and its sessions running. Press Enter in the `make dev` terminal,
+or run `make restart`, to rebuild, restart whichever changed, and reopen the
+app. Ctrl-C stops both. In a linked git worktree, `make dev` keeps its
+configuration, state, and socket under `.state/`, and the app uses that socket.
 
-To build and run the binaries directly:
+To build and run them directly:
 
 ```sh
 make build
 bin/oxd   # in one terminal
-bin/ox    # in another terminal
+make mac
+open macos/build/Ox.app
 ```
 
-`oxd` requires `ox-mcp` and `ur` in the same directory. Run `bin/oxd -help` or
-`bin/ox -help` for their flags.
+`oxd` requires `ox-mcp` and `ur` in the same directory. Run `bin/oxd -help` for
+its flags.
 
 ## Files
 
@@ -85,28 +72,27 @@ beneath an `ox` directory, and each has a flag that chooses another path:
 | Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `oxd.sock` beside the database     | `-socket`    |
 | Session worktrees | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)       | `-worktrees` |
 
-`ox` takes the same `-socket` flag.
+Ox.app takes `--socket`.
 
 ## Development
 
 ```sh
-make build       # build the web UI and Go binaries into bin/
-make test        # run linters, Go tests (with -race), and web unit tests
-make e2e         # run Playwright end-to-end tests against the fake harness
+make build       # build the Go binaries into bin/
+make test        # run linters, Go tests (with -race), and the dev runner's tests
 make live        # run live tests against Claude Code (Haiku) and Ur (OpenRouter)
-make screenshots # capture the README's screenshots from docs/screenshots/hero.json
 make docs        # format docs/ with dprint
 make hooks       # install the git pre-commit hook
 make mac         # build the macOS app into macos/build/Ox.app
 make mac-test    # run the macOS app's tests
 ```
 
-`make mac` and `make mac-test` need only the Command Line Tools. Ox.app is a
-client of `oxd`: it lists every workspace's sessions, shows the selected
-session's transcript, sends it prompts, stops it, changes its model, effort,
-and permission mode, and answers its tool approvals and questions, from buttons
-or the menu bar. It notifies you when a session asks while you are elsewhere.
-It takes three flags, passed through `open`:
+`make mac` and `make mac-test` need only the Command Line Tools. Ox.app is Ox's
+UI, a client of `oxd`. It adds and removes workspaces, lists every workspace's
+sessions, creates sessions, and pins, archives, and deletes them. It shows the
+selected session's transcript, sends it prompts, stops it, changes its model,
+effort, and permission mode, and answers its tool approvals and questions, from
+buttons or the menu bar. It notifies you when a session asks while you are
+elsewhere. It takes three flags, passed through `open`:
 
 ```sh
 open -n -W macos/build/Ox.app --args --socket PATH             # oxd's socket, instead of the default
@@ -120,7 +106,7 @@ app runs from `/`, so paths are absolute.
 ## Documentation
 
 - [docs/functional-requirements.md](docs/functional-requirements.md) — user-facing behavior
-- [docs/architecture.md](docs/architecture.md) — package layout, concurrency, and web UI structure
+- [docs/architecture.md](docs/architecture.md) — package layout, concurrency, and Ox.app structure
 - [docs/configuration.md](docs/configuration.md) — the configuration file
 - [docs/orchestration.md](docs/orchestration.md) — running several sessions on one goal
 - [docs/protocol.md](docs/protocol.md) — `oxd` JSON-RPC protocol and MCP tools

@@ -65,8 +65,11 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
             content.body = notice.body
             content.sound = .default
             content.userInfo = ["session_id": notice.sessionID]
-            center.add(UNNotificationRequest(identifier: notice.approvalID, content: content, trigger: nil)) { error in
-                if let error { log("notification: \(error.localizedDescription)") }
+            do {
+                try await center.add(
+                    UNNotificationRequest(identifier: notice.approvalID, content: content, trigger: nil))
+            } catch {
+                log("notification: \(error.localizedDescription)")
             }
         }
     }

@@ -30,7 +30,7 @@ func main() {
 		log.Fatalf("connect to oxd at %q: %v", socket, err)
 	}
 
-	// Everything before the attach result is a notification meant for pages.
+	// Everything before the attach result is a notification meant for clients.
 	reader := bufio.NewReader(conn)
 	for {
 		line, err := reader.ReadBytes('\n')

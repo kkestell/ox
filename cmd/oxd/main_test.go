@@ -310,28 +310,6 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	}
 }
 
-// The screenshots build, which plays a scene in place of every harness, takes
-// the built-in configuration with thinking summaries on.
-func TestSceneTakesThinkingSummaries(t *testing.T) {
-	cfg, err := config.Load(filepath.Join(t.TempDir(), "missing.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	claudeCfg := cfg.Harnesses["claude"]
-	on := true
-	claudeCfg.ThinkingSummaries = &on
-	cfg.Harnesses["claude"] = claudeCfg
-	scene := &fake.Scene{}
-	harnesses := newHarnesses(cfg, "ur", t.TempDir())
-	scripted := map[string]agent.Harness{
-		"claude": fake.Scripted(scene, harnesses["claude"]),
-		"ur":     fake.Scripted(scene, harnesses["ur"]),
-	}
-	if err := checkConfig(cfg, scripted); err != nil {
-		t.Fatalf("the scene refused the configuration: %v", err)
-	}
-}
-
 // TestMain runs oxd itself when a test starts this binary as oxd.
 func TestMain(m *testing.M) {
 	if os.Getenv("OXD_TEST_MAIN") == "1" {

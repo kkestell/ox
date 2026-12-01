@@ -34,8 +34,8 @@ limited backlog; a client that stops reading loses its connection.
 ## Workspaces and sessions
 
 A workspace is a directory. A session is a conversation with a harness in a
-workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
-`ur`, and `fake`; see [architecture](architecture.md#ox-architecture) for their
+workspace. Its harness is chosen at creation. The daemon recognizes `claude` and
+`ur`; see [architecture](architecture.md#ox-architecture) for their
 implementations. The daemon stores workspaces, sessions, and session history in
 its [database](../README.md#files), and they outlive the daemon. Each workspace
 and session records when it was created, as `created_at`, an RFC 3339 timestamp.
@@ -81,10 +81,8 @@ For Ur, it means idle with no input.
 Returns `harnesses`, the configured harnesses with their models and effort
 levels as the [configuration file](configuration.md) lists them;
 `permission_modes`, the permission modes every harness takes, `manual` and
-`auto`; `defaults`, the harness, model, effort, and permission mode a new
-session starts with; and `os`, the system the daemon runs on as Go names it,
-such as `darwin` or `linux`, which decides what
-[`workspace/reveal`](#workspacereveal) runs.
+`auto`; and `defaults`, the harness, model, effort, and permission mode a new
+session starts with.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
@@ -99,45 +97,7 @@ Claude does not take fails to start; see
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"os":"darwin"}}
-```
-
-## GitHub methods
-
-### `github/list_pull_requests`
-
-Takes no parameters. Returns the open pull requests of every account the GitHub
-CLI (`gh`) is signed in to on github.com. `accounts` lists each account's
-`login`, with `error` when its pull requests could not be read, such as `github
-refused the account's token` or the first message of a GraphQL error.
-`pull_requests` holds every account's pull requests in one list, most recently
-updated first. Each has `account`, `url`, `repository` (`owner/name`), `number`,
-`title`, `author` (empty for a deleted account), `draft`, `group`, and `reason`
-when there is one. Each account contributes up to 50 of its own pull requests
-and 50 that request its review. The same pull request can appear once per
-account.
-
-`group` is `review` for a pull request that requests the account's or one of its
-teams' review. The account's own pull requests are `attention` with a `reason`
-of `conflicts`, `checks_failed`, `changes_requested` (a change request on the
-head commit), `behind`, or `ready_to_merge`; or `authored`, with a `reason` of
-`checks_running` or `waiting_for_review`, or none. A draft is `authored` with no
-reason.
-
-The daemon fetches at startup and every 15 seconds, and answers with its latest
-fetch's listing or error; only a call made before the first fetch lands waits
-for it. The request fails with `gh is not installed` when `gh` is not on the
-daemon's `PATH`, and with `gh auth status: ` and gh's error output when gh
-cannot list its accounts. A signed-out gh gives no accounts. The daemon posts
-its queries to `https://api.github.com/graphql`; `-github-api URL` chooses a
-different endpoint.
-
-```json
-{"jsonrpc":"2.0","id":1,"method":"github/list_pull_requests","params":{}}
-```
-
-```json
-{"jsonrpc":"2.0","id":1,"result":{"accounts":[{"login":"octocat"},{"login":"other","error":"github refused the account's token"}],"pull_requests":[{"account":"octocat","url":"https://github.com/o/r/pull/12","repository":"o/r","number":12,"title":"Add a flag","author":"octocat","draft":false,"group":"attention","reason":"ready_to_merge"}]}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}}
 ```
 
 ## Workspace methods
@@ -205,168 +165,6 @@ fails with git's reason.
 
 ```json
 {"jsonrpc":"2.0","id":4,"result":{"repository":true}}
-```
-
-### `workspace/list_folder`
-
-Requires exactly one of `session_id` or `workspace_id`, which names the
-directory: the session's `directory`, or the workspace's. `path` is a
-slash-separated path relative to that directory, empty or omitted for the
-directory itself. Returns the folder's entries in directory order, each with its
-`name` and whether it is a `folder`. `.git`, `.svn`, `.hg`, `.hypercube`,
-`.DS_Store`, and `Thumbs.db` are left out. A symlink is a folder when its
-relative target leads to a folder inside the directory; one with an absolute
-target, one that leads outside the directory, and one that leads nowhere are
-not. On macOS, names are reported in composed Unicode form, as Git reports them.
-
-Both `session_id` and `workspace_id`, or neither, returns `-32602` `exactly one
-of session_id and workspace_id is required`. A `path` that is absolute or leaves
-the directory returns `-32602` `path must be relative to the directory`. An
-unknown session returns `-32001` `session not found`, and an unknown workspace
-`-32001` `workspace not found`. A folder that cannot be listed, including one
-reached through a symlink that leads outside the directory, returns `-32000`
-with the reason.
-
-```json
-{"jsonrpc":"2.0","id":4,"method":"workspace/list_folder","params":{"session_id":"session-id","path":"cmd"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":4,"result":{"entries":[{"name":"ox","folder":true},{"name":"README.md","folder":false}]}}
-```
-
-### `workspace/read_file`
-
-Requires `path`, a slash-separated path to a file, and exactly one of
-`session_id` or `workspace_id`, which names the directory `path` is relative to,
-as for [`workspace/list_folder`](#workspacelist_folder). Returns the file's
-`text`, or, for a PNG, JPEG, GIF, or WebP file up to 10 MiB, typed from its
-bytes, its `image_version` instead: an opaque string that changes whenever the
-file does. [`workspace/read_image`](#workspaceread_image) returns the image's
-bytes.
-
-The selector errors are those of `workspace/list_folder`. A `path` that is
-empty, absolute, or leaves the directory returns `-32602` `path must be relative
-to the directory`. Each of these returns `-32000` with the reason: a path that
-is not a regular file (`not a regular file`), an image larger than 10 MiB
-(`image is larger than 10 MiB`), any other file larger than 1 MiB (`file is
-larger than 1 MiB`), one with a NUL byte in its first 8000 bytes (`file is
-binary`), one that is not valid UTF-8 (`file is not UTF-8 text`), and one that
-cannot be read, including one reached through a symlink that leads outside the
-directory.
-
-```json
-{"jsonrpc":"2.0","id":5,"method":"workspace/read_file","params":{"workspace_id":"workspace-id","path":"go.mod"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":5,"result":{"text":"module github.com/kkestell/ox\n"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":6,"method":"workspace/read_file","params":{"workspace_id":"workspace-id","path":"logo.png"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":6,"result":{"image_version":"1764331200000000000-4096"}}
-```
-
-### `workspace/read_image`
-
-Takes the params of [`workspace/read_file`](#workspaceread_file) and returns the
-file as an image: its `mime_type` and its `data` as base64. The selector and
-path errors are those of `workspace/read_file`. A file that is not a PNG, JPEG,
-GIF, or WebP image returns `-32000` `file is not an image`, one larger than 10
-MiB returns `-32000` `image is larger than 10 MiB`, and one that cannot be read
-returns `-32000` with the reason.
-
-```json
-{"jsonrpc":"2.0","id":7,"method":"workspace/read_image","params":{"workspace_id":"workspace-id","path":"logo.png"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":7,"result":{"mime_type":"image/png","data":"iVBORw0KGgo..."}}
-```
-
-### `workspace/reveal`
-
-Takes the params of [`workspace/read_file`](#workspaceread_file), with `path`
-naming a file or folder, and shows it in the file manager of the computer the
-daemon runs on. On macOS it runs `open -R` on the item, which selects it in
-Finder. On any other system it runs `xdg-open` on the folder that holds the
-item, the directory itself for an item at its top, which opens that folder in
-the desktop's file manager. A final symlink is revealed as the link. The command
-runs for at most 10 seconds.
-
-The selector and path errors are those of `workspace/read_file`. An item that
-does not exist, or that is reached through a symlink that leads outside the
-directory, returns `-32000` with the reason. A command that fails, or is
-missing, returns `-32000` with its output, or with its error when it printed
-nothing.
-
-```json
-{"jsonrpc":"2.0","id":8,"method":"workspace/reveal","params":{"session_id":"session-id","path":"cmd/ox/main.go"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":8,"result":{}}
-```
-
-### `workspace/list_changes`
-
-Requires exactly one of `session_id` or `workspace_id`, which names the
-directory, as for [`workspace/list_folder`](#workspacelist_folder). Returns the
-files in the directory that differ from its base, with their diffs.
-
-The base is the merge base of the directory's `HEAD` and the workspace's `HEAD`:
-the newest commit both branches contain, where the directory's branch last left
-the workspace's branch. For a session in the workspace directory, and for a
-workspace, it is `HEAD` itself, so only uncommitted edits and untracked files
-show. In a repository with no commits, the base is the empty tree, so every file
-shows as added. The listing counts commits since the base, uncommitted edits,
-and untracked files Git does not ignore, and leaves out files outside the
-directory. Each path shows once, with its change from the base, including a file
-removed from the index but kept on disk and a file staged while the listing
-runs. A renamed file shows as its old path deleted and its new path added. A
-file whose type changed, such as a regular file that became a symlink, shows as
-modified, its old content removed and its new content added. A submodule shows
-as a change to the commit it records. An untracked Git repository inside the
-directory shows as one added entry at its folder's path. Listing writes nothing
-in the repository.
-
-The result holds `head`, always present, which names what `HEAD` is: `type`
-`branch` with the branch's `name`, or, when `HEAD` is detached, `type` `commit`
-with the commit's short hash as `name`. It also holds `files`, sorted by `path`.
-Each file has:
-
-| Field    | Meaning                                                                                                                                                                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `path`   | The file's slash-separated path relative to the directory, as `workspace/read_file` takes it.                                                                                                                                                    |
-| `status` | `added`, `modified`, or `deleted`.                                                                                                                                                                                                               |
-| `counts` | The lines the change adds and removes, as `added` and `removed`, counted over the whole file even when `reason` is present, an untracked file's lines all counted as added; omitted for a binary file and an untracked file that cannot be read. |
-| `hunks`  | The diff's hunks, three lines of context around each change; `null` exactly when `reason` is present.                                                                                                                                            |
-| `reason` | Why the diff is not shown: `file is binary`, `diff is larger than 1 MiB`, `file is not UTF-8 text`, `folder is a Git repository`, or why an untracked file cannot be read, as for `workspace/read_file`.                                         |
-
-Each hunk has `old_start` and `new_start`, the line numbers where it starts in
-the base and in the directory, and `lines`, each keeping Git's one-character
-prefix: a space for context, `-` for a removed line, `+` for an added one. An
-untracked file is one hunk of added lines starting at line 1, and an empty one
-has no hunks; an untracked symlink's one line is its target. The repository's
-diff configuration does not change the hunks. On macOS, paths are reported in
-composed Unicode form, as Git reports them.
-
-The selector errors are those of `workspace/list_folder`. A directory outside a
-Git repository returns `-32000` `not a git repository`, and one whose branch
-shares no commit with the workspace's returns `-32000` `no commit in common with
-the workspace's branch`. Any other Git failure returns `-32000` with Git's
-reason.
-
-```json
-{"jsonrpc":"2.0","id":6,"method":"workspace/list_changes","params":{"session_id":"session-id"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":6,"result":{"head":{"type":"branch","name":"ox/abc"},"files":[{"path":"go.mod","status":"modified","counts":{"added":1,"removed":1},"hunks":[{"old_start":1,"new_start":1,"lines":[" module github.com/kkestell/ox","-go 1.26","+go 1.27"]}]},{"path":"logo.png","status":"added","hunks":null,"reason":"file is binary"}]}}
 ```
 
 ## Session methods

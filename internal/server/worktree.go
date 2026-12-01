@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"log"
 	"os"
 	"os/exec"
@@ -304,4 +305,15 @@ func removeWorktree(sessionID, workspace, root string) error {
 	// nothing changes the worktree between them and the removal.
 	_, err = git(step, "-C", dir, "worktree", "remove", "--force", root)
 	return err
+}
+
+// nulSeparated yields each path in git's NUL-terminated output.
+func nulSeparated(out string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for path := range strings.SplitSeq(out, "\x00") {
+			if path != "" && !yield(path) {
+				return
+			}
+		}
+	}
 }

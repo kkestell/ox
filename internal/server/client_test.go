@@ -30,7 +30,7 @@ func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, har
 		}
 		harnesses["titler"] = agent.Harness{Ask: fake.Ask}
 	}
-	return New(st, cfg, parkAfter, 0, harnesses, mcp, os.TempDir(), nil)
+	return New(st, cfg, parkAfter, 0, harnesses, mcp, os.TempDir())
 }
 
 type message struct {
@@ -234,4 +234,18 @@ func (c *client) toolUse(toolUseID, name string, arguments any) (string, bool) {
 		c.t.Fatalf("%s returned %s", name, raw)
 	}
 	return result.Content[0].Text, result.IsError
+}
+
+// dirNames lists the names in dir, in order.
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.Name()
+	}
+	return names
 }
