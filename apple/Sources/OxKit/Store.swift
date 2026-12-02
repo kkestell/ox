@@ -40,6 +40,19 @@ public enum ImageLoad: Sendable, Equatable {
     case failed(String)
 }
 
+// Loaded is a reply the file browser shows: its value, or why oxd refused
+// it.
+public enum Loaded<Value: Sendable & Equatable>: Sendable, Equatable {
+    case value(Value)
+    case failed(String)
+}
+
+// FileTarget is what a file browser request lists or reads.
+private enum FileTarget: Hashable {
+    case folder(String)
+    case file(String)
+}
+
 // Notice is a notification: a session waits on an approval.
 public struct Notice: Sendable, Equatable {
     public let sessionID: String
@@ -132,12 +145,26 @@ public final class Store {
     public private(set) var images: [String: ImageLoad] = [:]
     // shownImage is the stored image open at full size.
     public private(set) var shownImage: String?
+    // folders are the selected session's folders the file tree has listed,
+    // by path relative to its directory, "" for the directory itself; a
+    // folder not yet listed is missing. Each listing is in fileOrder.
+    public private(set) var folders: [String: Loaded<[FolderEntry]>] = [:]
+    // expanded are the folders the file tree shows open.
+    public private(set) var expanded: Set<String> = []
+    // openFile is the path of the selected session's file shown, and
+    // fileText its text, nil until it is read.
+    public private(set) var openFile: String?
+    public private(set) var fileText: Loaded<String>?
 
     // listRequest is the pending workspace/list, whose reply replaces the
     // listing.
     @ObservationIgnored private var listRequest: RequestID?
     @ObservationIgnored private var catalogRequest: RequestID?
     @ObservationIgnored private var retry: Task<Void, Never>?
+    // fileRequests are the file browser's requests in flight, and
+    // unsentFiles those that wait for the next connection.
+    @ObservationIgnored private var fileRequests: [RequestID: FileTarget] = [:]
+    @ObservationIgnored private var unsentFiles: Set<FileTarget> = []
     private enum Endpoint {
         #if os(macOS)
         case unix(@MainActor () throws -> Int32)
@@ -248,6 +275,7 @@ public final class Store {
         for (image, load) in images where load == .loading(nil) {
             images[image] = .loading(connection.send(.sessionImage(selection!, imageID: image)))
         }
+        for target in unsentFiles { fetch(target) }
         switch transcript {
         case .none:
             break
@@ -261,12 +289,19 @@ public final class Store {
     }
 
     // select selects a session, or none, and loads its transcript, showing
-    // previous until it loads. The previous session's images are dropped.
+    // previous until it loads. The previous session's images and files are
+    // dropped.
     public func select(_ id: String?, previous: Transcript? = nil) {
         guard id != selection else { return }
         selection = id
         images = [:]
         shownImage = nil
+        folders = [:]
+        expanded = []
+        openFile = nil
+        fileText = nil
+        fileRequests = [:]
+        unsentFiles = []
         guard let id else {
             transcript = .none
             return
@@ -527,6 +562,75 @@ public final class Store {
 
     public func dismissImage() {
         shownImage = nil
+    }
+
+    // MARK: Files
+
+    // refreshFiles lists the selected session's directory and each expanded
+    // folder again, keeping what the tree shows until the new listings
+    // arrive.
+    public func refreshFiles() {
+        fetch(.folder(""))
+        for path in expanded { fetch(.folder(path)) }
+    }
+
+    // setExpanded opens or closes a folder in the file tree. An opened folder
+    // is listed again.
+    public func setExpanded(_ path: String, _ open: Bool) {
+        if open {
+            expanded.insert(path)
+            fetch(.folder(path))
+        } else {
+            expanded.remove(path)
+        }
+    }
+
+    // showFile reads a file of the selected session's and shows it.
+    public func showFile(_ path: String) {
+        guard selection != nil else { return }
+        if openFile != path {
+            closeFile()
+            openFile = path
+        }
+        fetch(.file(path))
+    }
+
+    public func closeFile() {
+        openFile = nil
+        fileText = nil
+        fileRequests = fileRequests.filter { if case .file = $0.value { false } else { true } }
+        unsentFiles = unsentFiles.filter { if case .file = $0 { false } else { true } }
+    }
+
+    // fetch sends the request for target unless one is in flight. While the
+    // link is down, it is sent on the next connection.
+    private func fetch(_ target: FileTarget) {
+        guard let selection, !fileRequests.values.contains(target) else { return }
+        guard let connection else {
+            unsentFiles.insert(target)
+            return
+        }
+        unsentFiles.remove(target)
+        let request: Request = switch target {
+        case .folder(let path): .sessionListFolder(selection, path: path)
+        case .file(let path): .sessionReadFile(selection, path: path)
+        }
+        fileRequests[connection.send(request)] = target
+    }
+
+    private func applyFileReply(_ target: FileTarget, _ reply: Reply) {
+        switch (target, reply) {
+        case (.folder(let path), .folder(let entries)):
+            folders[path] = .value(fileOrder(entries))
+        case (.folder(let path), .failure(let message)):
+            folders[path] = .failed(message)
+        case (.file(let path), .file(let text)) where path == openFile:
+            fileText = .value(text)
+        case (.file(let path), .failure(let message)) where path == openFile:
+            fileText = .failed(message)
+        default:
+            break
+        }
     }
 
     // MARK: New session
@@ -856,6 +960,8 @@ public final class Store {
         for (image, load) in images {
             if case .loading = load { images[image] = .loading(nil) }
         }
+        unsentFiles.formUnion(fileRequests.values)
+        fileRequests = [:]
         for (id, var chat) in chats where chat.request != nil || !chat.answering.isEmpty {
             if chat.request != nil || chat.answering.values.contains(where: {
                 if case .sending = $0 { return true }
@@ -935,6 +1041,10 @@ public final class Store {
         }
         if actions.removeValue(forKey: id) != nil {
             if case .failure(let message) = reply { failure = message }
+            return
+        }
+        if let target = fileRequests.removeValue(forKey: id) {
+            applyFileReply(target, reply)
             return
         }
         // A reply for a load the selection change cleared matches no entry.

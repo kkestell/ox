@@ -50,6 +50,9 @@ def main():
         new = state / "New Project"
         existing.mkdir()
         new.mkdir()
+        (existing / "notes.txt").write_text("Hello from Ox.\n")
+        (existing / "src").mkdir()
+        (existing / "src" / "main.go").write_text("package main\n")
         with socket.socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             host, port = reserved.getsockname()

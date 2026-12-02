@@ -675,6 +675,67 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await waitUntil { h.store.images["d"] == .loaded(png) }
     }
 
+    @Test func filesListAndReadForTheSelectedSession() async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [])
+        h.store.refreshFiles()
+        let root = h.peer.request()
+        #expect(root.method == "session/list_folder")
+        #expect(root.params as? [String: String] == ["session_id": pinned, "path": ""])
+        h.store.refreshFiles()
+        h.peer.write(reply(root.id, ["entries": [
+            ["name": "b.txt", "folder": false], ["name": "src", "folder": true], ["name": "a10.txt", "folder": false],
+            ["name": "a9.txt", "folder": false],
+        ]]))
+        await waitUntil { h.store.folders[""] != nil }
+        #expect(h.store.folders[""] == .value([
+            FolderEntry(name: "src", folder: true), FolderEntry(name: "a9.txt", folder: false),
+            FolderEntry(name: "a10.txt", folder: false), FolderEntry(name: "b.txt", folder: false),
+        ]), "a second refresh while the first is in flight sends nothing")
+
+        h.store.setExpanded("src", true)
+        let src = h.peer.request()
+        #expect(src.params["path"] as? String == "src")
+        h.peer.write(line(["jsonrpc": "2.0", "id": src.id, "error": ["code": -32000, "message": "permission denied"]]))
+        await waitUntil { h.store.folders["src"] != nil }
+        #expect(h.store.folders["src"] == .failed("permission denied"))
+
+        // A refresh lists the directory and each expanded folder again.
+        h.store.refreshFiles()
+        #expect(Set([h.peer.request(), h.peer.request()].map { $0.params["path"] as! String }) == ["", "src"])
+
+        h.store.showFile("b.txt")
+        let read = h.peer.request()
+        #expect(read.method == "session/read_file")
+        #expect(read.params as? [String: String] == ["session_id": pinned, "path": "b.txt"])
+        h.peer.write(reply(read.id, ["text": "bee\n"]))
+        await waitUntil { h.store.fileText != nil }
+        #expect(h.store.openFile == "b.txt" && h.store.fileText == .value("bee\n"))
+
+        // A read for a file closed since finds nothing.
+        h.store.showFile("a9.txt")
+        let stale = h.peer.request()
+        h.store.showFile("a10.txt")
+        let current = h.peer.request()
+        h.peer.write([reply(stale.id, ["text": "nine"]), reply(current.id, ["text": "ten"])])
+        await waitUntil { h.store.fileText != nil }
+        #expect(h.store.openFile == "a10.txt" && h.store.fileText == .value("ten"))
+        h.store.closeFile()
+        #expect(h.store.openFile == nil && h.store.fileText == nil)
+
+        // A read pending at a lost connection is sent on the next.
+        h.store.showFile("b.txt")
+        _ = h.peer.request()
+        await h.reconnect()
+        let again = (0..<4).map { _ in h.peer.request() }.first { $0.method == "session/read_file" }
+        #expect(again?.params["path"] as? String == "b.txt")
+
+        // Selecting another session drops the files.
+        h.store.select(top)
+        #expect(h.store.folders.isEmpty && h.store.expanded.isEmpty && h.store.openFile == nil)
+    }
+
     @Test func destroyingASessionRemovesItsChat() async {
         let h = Harness()
         await h.connect()

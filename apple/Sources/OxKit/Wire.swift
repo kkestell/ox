@@ -27,6 +27,10 @@ public enum Request: Sendable {
     case sessionUnpin(String)
     case sessionDestroy(String)
     case sessionImage(String, imageID: String)
+    // sessionListFolder and sessionReadFile take a path relative to the
+    // session's directory, empty for the directory itself.
+    case sessionListFolder(String, path: String)
+    case sessionReadFile(String, path: String)
 
     var kind: ReplyKind {
         switch self {
@@ -36,6 +40,8 @@ public enum Request: Sendable {
         case .workspaceGet: .repository
         case .sessionCreate: .created
         case .sessionImage: .image
+        case .sessionListFolder: .folder
+        case .sessionReadFile: .file
         case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
             .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy:
             .done
@@ -87,6 +93,10 @@ public enum Request: Sendable {
             (method, params) = ("session/destroy", ["session_id": .string(sessionID)])
         case .sessionImage(let sessionID, let imageID):
             (method, params) = ("session/image", ["session_id": .string(sessionID), "image_id": .string(imageID)])
+        case .sessionListFolder(let sessionID, let path):
+            (method, params) = ("session/list_folder", ["session_id": .string(sessionID), "path": .string(path)])
+        case .sessionReadFile(let sessionID, let path):
+            (method, params) = ("session/read_file", ["session_id": .string(sessionID), "path": .string(path)])
         }
         var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
         line.append(0x0A)
@@ -187,6 +197,8 @@ public enum ReplyKind: Sendable {
     case created
     case repository
     case image
+    case folder
+    case file
     // done is the reply of a request with no result to read.
     case done
 }
@@ -204,6 +216,10 @@ public enum Reply: Sendable {
     case repository(Bool)
     // image is session/image's answer: the image's bytes.
     case image(Data)
+    // folder is session/list_folder's answer: the folder's entries.
+    case folder([FolderEntry])
+    // file is session/read_file's answer: the file's text.
+    case file(String)
     case done
     case failure(String)
 }
@@ -333,6 +349,17 @@ public struct Input: Sendable, Equatable, Decodable {
         fromLabel = try c.decodeIfPresent(String.self, forKey: .fromLabel)
         reports = try c.decodeIfPresent([Report].self, forKey: .reports)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
+    }
+}
+
+// FolderEntry is a file or folder in a session's directory.
+public struct FolderEntry: Sendable, Equatable, Decodable {
+    public let name: String
+    public let folder: Bool
+
+    public init(name: String, folder: Bool) {
+        self.name = name
+        self.folder = folder
     }
 }
 
@@ -615,6 +642,10 @@ private struct Line: Decodable {
                 inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
             case .image:
                 inbound = .reply(id, .image(try c.decode(ImageResult.self, forKey: .result).data))
+            case .folder:
+                inbound = .reply(id, .folder(try c.decode(FolderResult.self, forKey: .result).entries))
+            case .file:
+                inbound = .reply(id, .file(try c.decode(FileResult.self, forKey: .result).text))
             }
         } catch {
             inbound = .reply(id, .failure("could not read the reply: \(error)"))
@@ -664,6 +695,14 @@ private struct RepositoryResult: Decodable {
 // ImageResult is session/image's result; JSONDecoder reads its base64 data.
 private struct ImageResult: Decodable {
     let data: Data
+}
+
+private struct FolderResult: Decodable {
+    let entries: [FolderEntry]
+}
+
+private struct FileResult: Decodable {
+    let text: String
 }
 
 private struct SessionID: Decodable {

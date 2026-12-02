@@ -16,6 +16,21 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(existingSession.waitForExistence(timeout: 10))
         existingSession.tap()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 10))
+
+        app.buttons["Files"].tap()
+        let src = app.staticTexts["src"]
+        XCTAssertTrue(src.waitForExistence(timeout: 10))
+        src.tap()
+        XCTAssertTrue(app.staticTexts["main.go"].waitForExistence(timeout: 10))
+        attach(app, "Files")
+        app.staticTexts["notes.txt"].tap()
+        XCTAssertTrue(app.staticTexts["Hello from Ox.\n"].waitForExistence(timeout: 10))
+        attach(app, "File")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["main.go"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 10))
+
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(existingSession.waitForExistence(timeout: 10))
 
@@ -44,5 +59,13 @@ final class PhoneUITests: XCTestCase {
         editor.typeText(draft)
         XCTAssertEqual(editor.value as? String, draft)
         XCTAssertTrue(app.buttons["Send"].firstMatch.isEnabled)
+    }
+
+    @MainActor
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 }

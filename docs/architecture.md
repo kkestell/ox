@@ -447,18 +447,20 @@ them.
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session draft, the sidebar actions in flight, the
   workspaces whose archived sessions show, the alert, the confirmation waiting
-  on the user, the selected session's image loads, and the image shown. All of
-  it is in memory and ends with the app; the image loads and the image shown
-  also end when the selection changes. Each batch reaches `Store.apply` through
-  `DispatchQueue.main`, which is FIFO. A batch from a connection that is no
-  longer the store's is ignored. A `workspace/list` reply replaces the listing,
-  and a `harness/list` reply the catalog. While `session/get` is pending, the
-  selected session's updates are dropped; a reply whose ID is not the pending
-  request is ignored.
+  on the user, the selected session's image loads, the image shown, and the
+  selected session's file tree and file shown. All of it is in memory and ends
+  with the app; the image loads, the image shown, the file tree, and the file
+  shown also end when the selection changes. Each batch reaches `Store.apply`
+  through `DispatchQueue.main`, which is FIFO. A batch from a connection that is
+  no longer the store's is ignored. A `workspace/list` reply replaces the
+  listing, and a `harness/list` reply the catalog. While `session/get` is
+  pending, the selected session's updates are dropped; a reply whose ID is not
+  the pending request is ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,
-  and `session/image` for each image load in flight; the previous transcript
+  `session/image` for each image load in flight, and `session/list_folder` or
+  `session/read_file` for each file request in flight; the previous transcript
   stays shown until the reply replaces it. On iPhone the scene suspends the
   store's connection and retry in the background and starts it in the
   foreground. The link distinguishes pending and ready connections, so callbacks

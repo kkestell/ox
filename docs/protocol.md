@@ -281,6 +281,50 @@ or that the session does not have, returns `-32001` `image not found`.
 {"jsonrpc":"2.0","id":6,"result":{"mime_type":"image/png","data":"iVBORw0KGgo..."}}
 ```
 
+### `session/list_folder`
+
+Requires `session_id`. `path` is a slash-separated path relative to the
+session's `directory`, empty or omitted for the directory itself. Returns the
+folder's entries in directory order, each with its `name` and whether it is a
+`folder`. `.git`, `.svn`, `.hg`, `.DS_Store`, and `Thumbs.db` are left out. A
+symlink is a folder when its relative target leads to a folder inside the
+directory; one with an absolute target, one that leads outside the directory,
+and one that leads nowhere are not.
+
+A `path` that is absolute or leaves the directory returns `-32602` `path must be
+relative to the directory`. An unknown session returns `-32001` `session not
+found`. A folder that cannot be listed, including one reached through a symlink
+that leads outside the directory, returns `-32000` with the reason.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"session/list_folder","params":{"session_id":"session-id","path":"cmd"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":7,"result":{"entries":[{"name":"oxd","folder":true},{"name":"README.md","folder":false}]}}
+```
+
+### `session/read_file`
+
+Requires `session_id` and `path`, a slash-separated path to a file relative to
+the session's `directory`. Returns the file's `text`.
+
+A `path` that is empty, absolute, or leaves the directory returns `-32602` `path
+must be relative to the directory`. An unknown session returns `-32001` `session
+not found`. Each of these returns `-32000` with the reason: a path that is not a
+regular file (`not a regular file`), a file larger than 1 MiB (`file is larger
+than 1 MiB`), one with a NUL byte in its first 8000 bytes (`file is binary`),
+one that is not valid UTF-8 (`file is not UTF-8 text`), and one that cannot be
+read, including one reached through a symlink that leads outside the directory.
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"session/read_file","params":{"session_id":"session-id","path":"go.mod"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":8,"result":{"text":"module github.com/kkestell/ox\n"}}
+```
+
 ### `session/get`
 
 Requires `session_id`. Returns the session's settings, its conversation so far,

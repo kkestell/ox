@@ -5,22 +5,80 @@ import SwiftUI
 // and, on the Mac, its directory, with the composer beneath it, or for an archived session an
 // Unarchive button. Images dropped on it attach to the composer's prompt, and
 // a stored image the user opens shows in a sheet. With nothing selected, it
-// shows the new-session draft if there is one.
+// shows the new-session draft if there is one. The Files button shows the
+// session's file tree: on the Mac in the inspector, with the file opened from
+// it in place of the transcript, and on iPhone pushed over the session, with
+// the file opened from it pushed over the tree.
 struct DetailView: View {
     let store: Store
+#if os(macOS)
+    @State private var showingFiles = false
+#else
+    @State private var route: [FileRoute] = []
+#endif
 
     var body: some View {
+#if os(macOS)
         Group {
             if let draft = store.shownNewSession, let catalog = store.catalog {
                 DraftView(store: store, draft: draft, catalog: catalog)
+            } else if let path = store.openFile {
+                FileView(store: store, path: path)
+                    .toolbar {
+                        ToolbarItem(placement: .navigation) {
+                            Button(action: store.closeFile) {
+                                Label("Back", systemImage: "chevron.left")
+                            }
+                            .help("Back")
+                            .keyboardShortcut("[", modifiers: .command)
+                        }
+                    }
             } else {
                 sessionView
             }
         }
-#if os(iOS)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Toggle(isOn: $showingFiles) {
+                    Label("Files", systemImage: "folder")
+                }
+                .help("Files")
+                .disabled(session == nil)
+            }
+        }
+        .inspector(isPresented: $showingFiles) {
+            FileTreeView(store: store)
+                .inspectorColumnWidth(min: 200, ideal: 260)
+        }
+#else
+        NavigationStack(path: $route) {
+            Group {
+                if let draft = store.shownNewSession, let catalog = store.catalog {
+                    DraftView(store: store, draft: draft, catalog: catalog)
+                } else {
+                    sessionView
+                        .toolbar {
+                            if session != nil {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    NavigationLink(value: FileRoute.tree) {
+                                        Label("Files", systemImage: "folder")
+                                    }
+                                }
+                            }
+                        }
+                }
+            }
+            .navigationDestination(for: FileRoute.self) { route in
+                switch route {
+                case .tree: FileTreeView(store: store)
+                case .file(let path): FileView(store: store, path: path)
+                }
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             ReconnectingLabel(store: store)
         }
+        .onChange(of: store.selection) { route = [] }
 #endif
     }
 

@@ -212,6 +212,8 @@ private struct Failure: Error {}
             "session_id": "s", "message_id": "m", "text": "", "images": ["AQID", "BA=="],
         ])
         #expect(encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
+        #expect(encoded(.sessionListFolder("s", path: "")) == ("session/list_folder", ["session_id": "s", "path": ""]))
+        #expect(encoded(.sessionReadFile("s", path: "a/b")) == ("session/read_file", ["session_id": "s", "path": "a/b"]))
         #expect(encoded(.sessionConfigure("s", SettingsPatch(.model, "x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
         #expect(encoded(.sessionConfigure("s", SettingsPatch(.effort, "high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
         #expect(encoded(.sessionConfigure("s", SettingsPatch(.permissionMode, "auto")))

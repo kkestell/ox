@@ -151,6 +151,19 @@ title.
 - **One transcript.** The transcript is the same after reconnecting and after
   reopening Ox.app.
 
+## Files
+
+- **File tree.** A session's Files button shows the folders and files in the
+  directory it works in, folders first, then files, each by name. Folders expand
+  in place. On the Mac the tree shows in the inspector beside the session; on
+  iPhone it opens over the session, and Back returns to it. The tree lists the
+  directory again each time it opens and each time a folder expands.
+- **Viewing a file.** Choosing a file shows its text, unwrapped, in a monospaced
+  font. On the Mac it shows in place of the transcript, and Back returns to the
+  session; on iPhone it opens over the tree, and Back returns to the tree. One
+  file shows at a time. A file that is not a regular file, is larger than 1 MiB,
+  is binary, or is not UTF-8 text shows why it cannot be shown.
+
 ## Settings
 
 - **Settings shown are settings used.** The settings shown for a session are the
