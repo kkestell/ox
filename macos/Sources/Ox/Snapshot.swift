@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import OxKit
 import ScreenCaptureKit
@@ -51,3 +52,4 @@ private func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("snapshot: \(message)\n".utf8))
     exit(1)
 }
+#endif

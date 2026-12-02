@@ -8,6 +8,7 @@ import SwiftUI
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
+    let openNewSession: (String?) -> Void
 
     var body: some View {
         List(selection: Binding(get: { store.selection }, set: { store.select($0) })) {
@@ -15,35 +16,78 @@ struct SidebarView: View {
                 Section {
                     SessionRows(nodes: store.tree(workspace.id), store: store)
                 } header: {
-                    Text((workspace.path as NSString).lastPathComponent)
-                        .contextMenu { WorkspaceMenu(store: store, workspace: workspace.id) }
+                    heading(workspace)
                 }
             }
         }
         .listStyle(.sidebar)
+#if os(macOS)
         .contextMenu(forSelectionType: String.self) { ids in
             if ids.count == 1, let id = ids.first {
                 SessionActions(store: store, session: id, inContextMenu: true)
             }
         }
+#else
+        .overlay {
+            if store.listing == nil {
+                if case .down(let error?) = store.link {
+                    ContentUnavailableView(
+                        "Can’t Connect to Mac", systemImage: "bolt.horizontal.circle", description: Text(error))
+                } else {
+                    ProgressView()
+                }
+            }
+        }
+#endif
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
                 Button(action: addWorkspace) {
                     Image(systemName: "plus")
+#if os(iOS)
+                        .frame(minWidth: 44, minHeight: 44)
+#endif
                 }
                 .buttonStyle(.borderless)
                 .help("Add Workspace")
                 .accessibilityLabel("Add Workspace")
                 .disabled(!store.canAddWorkspace)
-                if store.listing != nil, case .down = store.link {
-                    Label("Reconnecting to oxd…", systemImage: "bolt.horizontal.circle")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                ReconnectingLabel(store: store)
                 Spacer()
             }
             .padding(10)
         }
+    }
+
+    @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
+        let name = (workspace.path as NSString).lastPathComponent
+        let actions = WorkspaceMenu(store: store, workspace: workspace.id, openNewSession: openNewSession)
+#if os(macOS)
+        Text(name).contextMenu { actions }
+#else
+        HStack {
+            Text(name)
+            Spacer()
+            Menu { actions } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Actions for \(name)")
+        }
+#endif
+    }
+}
+
+struct ReconnectingLabel: View {
+    let store: Store
+
+    var body: some View {
+        if store.listing != nil, isReconnecting {
+            Label("Reconnecting to oxd…", systemImage: "bolt.horizontal.circle")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var isReconnecting: Bool {
+        if case .up = store.link { return false }
+        return true
     }
 }
 
@@ -51,9 +95,10 @@ struct SidebarView: View {
 private struct WorkspaceMenu: View {
     let store: Store
     let workspace: String
+    let openNewSession: (String?) -> Void
 
     var body: some View {
-        Button("New Session…") { store.openNewSession(workspace: workspace) }
+        Button("New Session…") { openNewSession(workspace) }
             .disabled(!store.canNewSession)
         Toggle(
             "Show Archived Sessions",
@@ -111,14 +156,25 @@ struct SessionRows: View {
                 DisclosureGroup(isExpanded: expanded(node.id)) {
                     SessionRows(nodes: children, store: store)
                 } label: {
-                    SessionRow(session: node.session).equatable()
+                    row(node.session)
                 }
                 .tag(node.id)
             } else {
-                SessionRow(session: node.session).equatable()
+                row(node.session)
                     .tag(node.id)
             }
         }
+    }
+
+    @ViewBuilder private func row(_ session: Session) -> some View {
+#if os(iOS)
+        NavigationLink(value: session.id) {
+            SessionRow(session: session).equatable()
+        }
+        .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
+#else
+        SessionRow(session: session).equatable()
+#endif
     }
 
     private func expanded(_ id: String) -> Binding<Bool> {

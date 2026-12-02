@@ -33,6 +33,10 @@ auto-archive off, and the built-in configuration sets 60. The required
 unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0 turns
 parking off, and the built-in configuration sets 5.
 
+The optional `iphone_port` is a TCP port from 1024 through 65535 on `127.0.0.1`,
+for the [iPhone connection](../README.md#iphone). The built-in configuration
+omits it. When configured, `oxd` refuses to start if the port is already in use.
+
 `oxd` refuses to start when `harnesses` names a harness it does not have, when a
 default or titling choice is not configured, when Claude lacks `command` or
 `thinking_summaries`, or when Ur sets either. When the configuration offers

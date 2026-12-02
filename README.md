@@ -1,8 +1,8 @@
 # Ox
 
 Ox puts all your coding agent work in one place. Every project, every harness,
-every model, in one native macOS app that works the same way whichever agent is
-behind it. You think about the work, not the tools.
+every model, in one native app for Mac and iPhone. Sessions run on the Mac and
+are available on either device.
 
 ## Features
 
@@ -25,7 +25,8 @@ full behavior Ox guarantees.
 
 ## Requirements
 
-- macOS with the Command Line Tools, for Ox.app
+- macOS with the Command Line Tools, for Ox on Mac
+- Xcode, iOS 18 or later, and Tailscale on both devices, for Ox on iPhone
 - Go (see `go.mod` for the version)
 - Node.js, for `make dev`
 - Claude Code (`claude` on `PATH`) for Claude sessions
@@ -74,6 +75,28 @@ open macos/build/Ox.app
 its flags; `-menu-bar` shows the menu bar item, which Ox.app passes to the
 `oxd` it starts.
 
+## iPhone
+
+On the Mac that runs Ox, set [`iphone_port`](docs/configuration.md) to a free
+port such as `17840` and restart `oxd`. In Tailscale on the same Mac, forward
+that port privately using [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve#use-a-tcp-forwarder):
+
+```sh
+tailscale serve --bg --tcp=17840 tcp://127.0.0.1:17840
+```
+
+The standalone Tailscale app includes the CLI at
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale` if `tailscale` is
+unavailable in your shell.
+
+Use this setup on your own Mac and private tailnet. Anyone who can connect
+through your Tailscale rules or through loopback on the Mac can control the
+sessions. To stop the forwarding, run `tailscale serve --tcp=17840 off`.
+
+Open `macos/Ox.xcodeproj` in Xcode, select your signing team and your iPhone,
+and run the iPhone app. With Tailscale connected on the phone, enter the Mac's
+Tailscale name or IP and the forwarded port in Ox.
+
 ## Files
 
 [docs/configuration.md](docs/configuration.md) gives the configuration file's
@@ -103,6 +126,11 @@ make mac         # build the macOS app into macos/build/Ox.app
 make mac-test    # run the macOS app's tests
 make install     # build Ox.app with oxd inside, into /Applications
 ```
+
+`macos/iOS/test.py <simulator-id>` uses Xcode and an installed iPhone simulator
+to check opening a session, adding a workspace, and writing a multiline
+draft. It starts a disposable daemon without model credentials. Use
+`xcrun simctl list devices` to find the simulator ID.
 
 `make mac` and `make mac-test` need only the Command Line Tools. Ox.app is Ox's
 UI, a client of `oxd`. It adds and removes workspaces, lists every workspace's

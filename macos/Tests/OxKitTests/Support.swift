@@ -101,3 +101,41 @@ final class Peer {
         shutdown(fd, SHUT_RDWR)
     }
 }
+
+// TCPPeerListener accepts the same Peer used for Unix tests on a real
+// loopback TCP socket. The OS chooses the port so tests can run in parallel.
+final class TCPPeerListener {
+    private let fd: Int32
+    let port: UInt16
+
+    init() {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        precondition(fd >= 0)
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) { address in
+            address.withMemoryRebound(to: sockaddr.self, capacity: 1) { addr in
+                precondition(bind(fd, addr, length) == 0)
+                return getsockname(fd, addr, &length)
+            }
+        }
+        precondition(result == 0 && listen(fd, 2) == 0)
+        self.fd = fd
+        port = UInt16(bigEndian: address.sin_port)
+    }
+
+    deinit { Darwin.close(fd) }
+
+    func accept() -> Peer {
+        var pending = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        precondition(poll(&pending, 1, 5000) == 1, "no connection reached the test listener")
+        let socket = Darwin.accept(fd, nil, nil)
+        precondition(socket >= 0)
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        precondition(setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0)
+        return Peer(fd: socket)
+    }
+}

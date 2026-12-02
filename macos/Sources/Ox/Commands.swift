@@ -1,3 +1,4 @@
+#if os(macOS)
 import OxKit
 import SwiftUI
 
@@ -58,3 +59,4 @@ struct OxCommands: Commands {
         SidebarCommands()
     }
 }
+#endif

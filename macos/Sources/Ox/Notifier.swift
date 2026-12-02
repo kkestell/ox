@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import OxKit
 import UserNotifications
@@ -100,3 +101,4 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
 private func log(_ message: String) {
     FileHandle.standardError.write(Data("ox: \(message)\n".utf8))
 }
+#endif

@@ -1,6 +1,7 @@
-import AppKit
 import OxKit
 import SwiftUI
+#if os(macOS)
+import AppKit
 
 // PromptEditor is the plain-text editor of a prompt. Return submits and
 // Shift+Return starts a line; a Return that an input method takes to end a
@@ -10,7 +11,7 @@ import SwiftUI
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
-    let attach: (Result<[Data], AttachError>) -> Void
+    let attach: @MainActor (Result<[Data], AttachError>) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -80,7 +81,7 @@ struct PromptEditor: NSViewRepresentable {
 // PromptTextView takes images from a paste or a drop before NSTextView sees
 // them, and takes focus when it first appears.
 final class PromptTextView: NSTextView {
-    var attach: (Result<[Data], AttachError>) -> Void = { _ in }
+    var attach: @MainActor (Result<[Data], AttachError>) -> Void = { _ in }
     private var focused = false
 
     // Image types make Paste available for a copied image.
@@ -134,16 +135,69 @@ func imageData(from pasteboard: NSPasteboard) -> Result<[Data], AttachError>? {
     }
 }
 
-// imageData reads files to attach. A URL that is not a file is not an image,
-// and a file that cannot be read refuses the whole attach.
-func imageData(from urls: [URL]) -> Result<[Data], AttachError> {
-    var images: [Data] = []
-    for url in urls {
-        guard url.isFileURL else { return .failure(.notImages) }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-            return .failure(AttachError("could not read \(url.lastPathComponent)"))
-        }
-        images.append(data)
+#else
+import UIKit
+
+// UIKit handles multiline typing and text paste. Image paste attaches to the
+// prompt instead of putting an attachment into the text buffer.
+struct PromptEditor: UIViewRepresentable {
+    @Binding var text: String
+    let submit: () -> Void
+    let attach: @MainActor (Result<[Data], AttachError>) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> PromptTextView {
+        let view = PromptTextView()
+        view.backgroundColor = .clear
+        view.accessibilityLabel = "Prompt"
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textContainerInset = .zero
+        view.text = text
+        view.delegate = context.coordinator
+        view.attach = attach
+        return view
     }
-    return .success(images)
+
+    func updateUIView(_ view: PromptTextView, context: Context) {
+        context.coordinator.parent = self
+        view.attach = attach
+        view.isEditable = context.environment.isEnabled
+        if view.text != text, view.markedTextRange == nil {
+            view.text = text
+        }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: PromptEditor
+
+        init(_ parent: PromptEditor) {
+            self.parent = parent
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            if textView.text != parent.text { parent.text = textView.text }
+        }
+    }
 }
+
+final class PromptTextView: UITextView {
+    var attach: @MainActor (Result<[Data], AttachError>) -> Void = { _ in }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), isEditable, UIPasteboard.general.hasImages { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        let board = UIPasteboard.general
+        if board.hasStrings || !board.hasImages {
+            super.paste(sender)
+            return
+        }
+        let images = board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier("public.image") }
+        attachImages(from: images, to: attach)
+    }
+}
+#endif

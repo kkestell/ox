@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 // DaemonLauncher starts oxd for Ox.app and dials it, reporting why a started
@@ -152,3 +153,4 @@ private func lastLine(of path: String, from offset: UInt64) -> String? {
     guard let data = try? file.readToEnd() else { return nil }
     return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).last.map(String.init)
 }
+#endif

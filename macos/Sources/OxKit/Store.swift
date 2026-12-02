@@ -1,11 +1,11 @@
 import Foundation
 import Observation
 
-// Link is the store's connection to oxd: down with the last dial's error, or
-// with none before the first dial and while the oxd Ox.app started has not
-// answered, or up.
+// Link is the store's connection to oxd. Only a live connection can send
+// requests. A connection in progress is held so the store can cancel it.
 public enum Link {
     case down(error: String?)
+    case connecting(Connection)
     case up(Connection)
 }
 
@@ -150,48 +150,106 @@ public final class Store {
     @ObservationIgnored private var listRequest: RequestID?
     @ObservationIgnored private var catalogRequest: RequestID?
     @ObservationIgnored private var retry: Task<Void, Never>?
-    @ObservationIgnored private let dial: @MainActor () throws -> Int32
+    private enum Endpoint {
+        #if os(macOS)
+        case unix(@MainActor () throws -> Int32)
+        #endif
+        case tcp(host: String, port: UInt16)
+    }
+
+    @ObservationIgnored private let endpoint: Endpoint
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let notifier: Notifier?
     // notified holds each approval with a notice posted and not yet
     // withdrawn, and its session.
     @ObservationIgnored private var notified: [String: String] = [:]
 
-    // dial returns a connected socket to oxd. After a failed dial or a lost
-    // connection, the store dials again after retryDelay.
+    #if os(macOS)
     public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration, notifier: Notifier? = nil) {
-        self.dial = dial
+        endpoint = .unix(dial)
         self.retryDelay = retryDelay
         self.notifier = notifier
     }
+    #endif
 
-    // start dials oxd, and on success loads the listing and the selected
-    // session's transcript.
+    public init(host: String, port: UInt16, retryDelay: Duration) {
+        endpoint = .tcp(host: host, port: port)
+        self.retryDelay = retryDelay
+        notifier = nil
+    }
+
     public func start() {
+        guard case .down = link else { return }
         retry?.cancel()
         retry = nil
-        let fd: Int32
-        do {
-            fd = try dial()
-        } catch LaunchError.starting {
-            // The oxd the app started has not answered yet, which is no
-            // failure, so the link stays down without an error.
-            link = .down(error: nil)
-            scheduleRetry()
-            return
-        } catch {
-            link = .down(error: "\(error)")
-            scheduleRetry()
-            return
+        switch endpoint {
+        #if os(macOS)
+        case .unix(let dial):
+            do {
+                let connection = Connection(fd: try dial())
+                read(connection)
+                connected(connection)
+            } catch LaunchError.starting {
+                link = .down(error: nil)
+                scheduleRetry()
+            } catch {
+                link = .down(error: "\(error)")
+                scheduleRetry()
+            }
+        #endif
+        case .tcp(let host, let port):
+            let connection = Connection(host: host, port: port)
+            link = .connecting(connection)
+            read(connection, ready: { [weak self, weak connection] in
+                DispatchQueue.main.async {
+                    guard let self, let connection, case .connecting(let current) = self.link,
+                        current === connection else { return }
+                    self.connected(connection)
+                }
+            })
         }
-        let connection = Connection(fd: fd)
-        link = .up(connection)
-        connection.start { [weak self] batch in
+    }
+
+    public func suspend() {
+        retry?.cancel()
+        retry = nil
+        switch link {
+        case .connecting(let connection), .up(let connection):
+            link = .down(error: nil)
+            failRequests()
+            connection.cancel()
+        case .down:
+            link = .down(error: nil)
+        }
+    }
+
+    private func read(_ connection: Connection, ready: @escaping @Sendable () -> Void = {}) {
+        connection.start(ready: ready) { [weak self, weak connection] batch in
             // The main queue is FIFO, so batches apply in the order read.
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.apply(batch, from: connection) }
+                guard let connection else { return }
+                self?.apply(batch, from: connection)
             }
         }
+    }
+
+    private func scheduleRetry() {
+        let delay = retryDelay
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.start()
+        }
+    }
+
+    private func disconnected(_ reason: String) {
+        link = .down(error: reason)
+        failRequests()
+        scheduleRetry()
+    }
+
+    private func connected(_ connection: Connection) {
+        link = .up(connection)
         listRequest = connection.send(.workspaceList)
         catalogRequest = connection.send(.harnessList)
         if let creation = newSession, case .unknown = creation.repository {
@@ -279,9 +337,24 @@ public final class Store {
         chats[id, default: Chat()].draft = text
     }
 
+    // The image source can finish later. Follow the same draft to its new
+    // workspace, and discard a result if its composer no longer exists.
+    public func attachmentReceiver(_ id: String) -> @MainActor (Result<[Data], AttachError>) -> Void {
+        let draftID = newSession.flatMap { $0.sessionID == id ? $0.id : nil }
+        return { [weak self] result in
+            guard let self else { return }
+            if let draftID {
+                guard let draft = self.newSession, draft.id == draftID else { return }
+                self.attach(draft.sessionID, result)
+            } else if self.session(id) != nil {
+                self.attach(id, result)
+            }
+        }
+    }
+
     // attach adds images to the session's draft, or shows why they were
     // refused.
-    public func attach(_ id: String, _ data: Result<[Data], AttachError>) {
+    func attach(_ id: String, _ data: Result<[Data], AttachError>) {
         switch data.flatMap({ OxKit.attach($0, to: chat(id).images) }) {
         case .success(let images):
             chats[id, default: Chat()].images = images
@@ -423,8 +496,8 @@ public final class Store {
     // list until oxd replies, and returns with its draft if oxd refuses.
     public func answer(_ id: String, _ approval: Approval, _ response: ApprovalResponse) {
         guard canAnswer(id, approval), case .up(let connection) = link else { return }
-        chats[id, default: Chat()].answering[approval.id] = connection.send(
-            .sessionApprove(id, requestID: approval.id, response))
+        let request = connection.send(.sessionApprove(id, requestID: approval.id, response))
+        chats[id, default: Chat()].answering[approval.id] = .sending(request)
         chats[id]!.error = nil
     }
 
@@ -724,19 +797,14 @@ public final class Store {
         failure = nil
     }
 
-    private func scheduleRetry() {
-        let delay = retryDelay
-        retry = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            self?.start()
-        }
-    }
-
     // apply applies a batch read from connection. A batch from a connection
     // that is no longer the store's is ignored. The live transcript is taken
     // out while the batch's updates apply, so its rows change in place.
     func apply(_ batch: [Inbound], from connection: Connection) {
+        if case .connecting(let current) = link, current === connection {
+            if case .closed(let reason)? = batch.last { disconnected(reason) }
+            return
+        }
         guard case .up(let current) = link, current === connection else { return }
         var held: (id: String, transcript: Transcript)?
         func putBack() {
@@ -764,9 +832,7 @@ public final class Store {
             case .event(let event):
                 applyEvent(event)
             case .closed(let reason):
-                failRequests()
-                link = .down(error: reason)
-                scheduleRetry()
+                disconnected(reason)
             case .update:
                 break
             }
@@ -821,14 +887,20 @@ public final class Store {
         for (image, load) in images {
             if case .loading = load { images[image] = .loading(nil) }
         }
-        for id in chats.keys { chats[id]!.answering.removeAll() }
-        for (id, chat) in chats where chat.request != nil {
+        for (id, var chat) in chats where chat.request != nil || !chat.answering.isEmpty {
+            if chat.request != nil || chat.answering.values.contains(where: {
+                if case .sending = $0 { return true }
+                return false
+            }) {
+                chat.error = "lost connection to oxd"
+            }
             switch chat.request {
-            case .send, .create: chats[id]!.restore()
+            case .send, .create: chat.restore()
             default: break
             }
-            chats[id]!.request = nil
-            chats[id]!.error = "lost connection to oxd"
+            chat.request = nil
+            chat.answering.removeAll()
+            chats[id] = chat
         }
         if !actions.isEmpty {
             actions.removeAll()
@@ -852,12 +924,16 @@ public final class Store {
             return
         }
         if let (session, approval) = chats.lazy.compactMap({ chat in
-            chat.value.answering.first { $0.value == id }.map { (chat.key, $0.key) }
+            chat.value.answering.first { $0.value == .sending(id) }.map { (chat.key, $0.key) }
         }).first {
-            // A success stays in answering until the approval ends.
-            if case .failure(let message) = reply {
+            switch reply {
+            case .done:
+                chats[session]!.answering[approval] = .accepted
+            case .failure(let message):
                 chats[session]!.answering.removeValue(forKey: approval)
                 chats[session]!.error = message
+            default:
+                break
             }
             return
         }

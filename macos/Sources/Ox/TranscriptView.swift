@@ -10,15 +10,24 @@ struct DetailView: View {
     let store: Store
 
     var body: some View {
-        if let draft = store.shownNewSession, let catalog = store.catalog {
-            DraftView(store: store, draft: draft, catalog: catalog)
-        } else {
-            sessionView
+        Group {
+            if let draft = store.shownNewSession, let catalog = store.catalog {
+                DraftView(store: store, draft: draft, catalog: catalog)
+            } else {
+                sessionView
+            }
         }
+#if os(iOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ReconnectingLabel(store: store)
+        }
+#endif
     }
 
     private var sessionView: some View {
-        content
+        let session = session
+        let attach = session.map { store.attachmentReceiver($0.id) }
+        return content
             .safeAreaInset(edge: .bottom) {
                 if let session, composing {
                     if session.archived {
@@ -34,17 +43,14 @@ struct DetailView: View {
                     }
                 }
             }
-            .dropDestination(for: URL.self) { urls, _ in
-                guard let session, composing, !session.archived else { return false }
-                store.attach(session.id, imageData(from: urls))
-                return true
+            .droppingImages(enabled: session != nil && composing && session?.archived == false) { result in
+                attach?(result)
             }
             .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
                 ImageSheet(store: store)
             }
             .environment(store)
-            .navigationTitle(session?.label ?? "Ox")
-            .navigationSubtitle(session?.directory ?? "")
+            .sessionTitle(session?.label ?? "Ox", directory: session?.directory)
     }
 
     private var session: Session? {
@@ -105,18 +111,14 @@ private struct DraftView: View {
                 ComposerView(store: store, session: draft.sessionID) {
                     NewSessionMenus(store: store, draft: draft, catalog: catalog)
                 }
-                // A new identity gives the editor focus each time the draft
-                // appears.
+                // A new session ID gets a fresh text editor.
                 .id(draft.sessionID)
             }
-            .dropDestination(for: URL.self) { urls, _ in
-                store.attach(draft.sessionID, imageData(from: urls))
-                return true
-            }
-            .navigationTitle("New Session")
-            .navigationSubtitle(store.listing?.workspaces.first { $0.id == draft.form.workspaceID }?.path ?? "")
+            .droppingImages(attach: store.attachmentReceiver(draft.sessionID))
+            .sessionTitle(
+                "New Session", directory: store.listing?.workspaces.first { $0.id == draft.form.workspaceID }?.path)
             .toolbar {
-                ToolbarItem(placement: .navigation) {
+                ToolbarItem(placement: workspaceChooserPlacement) {
                     Picker("Workspace", selection: workspace) {
                         ForEach(store.shownWorkspaces) { workspace in
                             Text((workspace.path as NSString).lastPathComponent).tag(workspace.id)
@@ -129,6 +131,14 @@ private struct DraftView: View {
             }
     }
 
+    private var workspaceChooserPlacement: ToolbarItemPlacement {
+#if os(macOS)
+        .navigation
+#else
+        .primaryAction
+#endif
+    }
+
     private var workspace: Binding<String> {
         Binding(
             get: { store.newSession?.form.workspaceID ?? draft.form.workspaceID },
@@ -137,6 +147,28 @@ private struct DraftView: View {
                 form.workspaceID = id
                 store.editNewSession(form)
             })
+    }
+}
+
+private extension View {
+    @ViewBuilder func sessionTitle(_ title: String, directory: String?) -> some View {
+#if os(macOS)
+        navigationTitle(title).navigationSubtitle(directory ?? "")
+#else
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let directory {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 1) {
+                            Text(title).font(.headline).lineLimit(1)
+                            Text(directory).font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.head)
+                        }
+                    }
+                }
+            }
+#endif
     }
 }
 
@@ -187,6 +219,9 @@ struct TranscriptView: View {
             .frame(maxWidth: 800, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+#if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+#endif
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .onScrollGeometryChange(for: Follow.Extent.self) { geometry in

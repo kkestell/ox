@@ -1,0 +1,48 @@
+import XCTest
+
+final class PhoneUITests: XCTestCase {
+    @MainActor
+    func testOpenSessionsAndComposeWithReturn() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        let endpoint = try XCTUnwrap(environment["OX_TEST_ENDPOINT"], "Run macos/iOS/test.py with an iPhone simulator ID")
+        let path = try XCTUnwrap(environment["OX_TEST_WORKSPACE"])
+        let existingLabel = try XCTUnwrap(environment["OX_TEST_SESSION_LABEL"])
+        let app = XCUIApplication()
+        app.launchArguments = ["-macEndpoint", endpoint]
+        app.launch()
+
+        let existingSession = app.staticTexts[existingLabel].firstMatch
+        XCTAssertTrue(existingSession.waitForExistence(timeout: 10))
+        existingSession.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(existingSession.waitForExistence(timeout: 10))
+
+        let add = app.buttons["Add Workspace"]
+        XCTAssertTrue(add.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        add.tap()
+        let dialog = app.alerts["Add Workspace"]
+        let folder = dialog.textFields.firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+        folder.typeText(path)
+        dialog.buttons["Add"].tap()
+
+        let workspace = URL(fileURLWithPath: path).lastPathComponent
+        let actions = app.buttons["Actions for \(workspace)"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        actions.tap()
+        let new = app.buttons["New Session…"].firstMatch
+        XCTAssertTrue(new.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        new.tap()
+
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        let draft = "First line.\nSecond line."
+        editor.typeText(draft)
+        XCTAssertEqual(editor.value as? String, draft)
+        XCTAssertTrue(app.buttons["Send"].firstMatch.isEnabled)
+    }
+}

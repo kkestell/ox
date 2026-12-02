@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/children"
@@ -67,14 +66,19 @@ func main() {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
 
-	// Bind before showing the menu bar item, so only the oxd that owns the
-	// socket shows one.
+	// Bind before showing the menu bar item, so only an oxd that owns its
+	// listening addresses shows one.
 	listener, err := listen(socket)
 	if err != nil {
 		log.Fatal(err)
 	}
+	iphone, err := listenIPhone(cfg.IPhonePort)
+	if err != nil {
+		listener.Close()
+		log.Fatal(err)
+	}
 	serve := func() error {
-		return run(listener, *dbPath, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees)
+		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve)
@@ -86,17 +90,28 @@ func main() {
 	}
 }
 
-// run serves listener until a stop signal. It holds the socket until every
-// session has stopped and every child process has exited. The store's lock on
-// the database protects the history repair that loading the server does.
-func run(listener net.Listener, dbPath string, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
+// listenIPhone binds only loopback so Tailscale Serve controls off-host access.
+func listenIPhone(port *uint16) (net.Listener, error) {
+	if port == nil {
+		return nil, nil
+	}
+	return net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(*port)})
+}
+
+// run holds the listeners until every session has stopped and every child
+// process has exited. The database lock protects the history repair that
+// loading the server does.
+func run(listener, iphone net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
 	defer listener.Close()
+	if iphone != nil {
+		defer iphone.Close()
+	}
 	st, err := store.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	s, err := server.New(st, cfg, parkAfter, archiveAfter, harnesses, mcp, worktrees)
+	s, err := server.New(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}
@@ -104,8 +119,11 @@ func run(listener net.Listener, dbPath string, cfg *config.Config, parkAfter, ar
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	serving := make(chan error, 1)
+	serving := make(chan error, 2)
 	go func() { serving <- s.Serve(listener) }()
+	if iphone != nil {
+		go func() { serving <- s.ServeRemote(iphone) }()
+	}
 	select {
 	case err = <-serving:
 	case <-signals:

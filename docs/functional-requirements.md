@@ -87,8 +87,9 @@ title.
 - **Attached images in the composer.** Attached images survive switching views
   and reconnecting as unsent text does, clear with the text after a send, and
   return to the composer with a dropped prompt's text.
-- **Enter to send.** Return sends and Shift+Return starts a new line; Return
-  while composing with an input method does not send.
+- **Enter to send.** On Mac, Return sends and Shift+Return starts a new line.
+  Return while composing with an input method does not send. On iPhone, Return
+  starts a new line and the Send button sends.
 - **Prompt size limit.** A prompt over 1 MiB is refused with an error and stays
   in the composer.
 - **One prompt at a time.** While the agent works, the user can send a prompt,
@@ -299,6 +300,10 @@ title.
 
 ## Connection
 
+- **Ox on iPhone.** On iPhone, Ox connects to the Mac over the user's private
+  Tailscale network, where the user can open and control the same workspaces and
+  sessions without an Ox login or credential. A workspace added on iPhone uses a
+  directory path on the Mac.
 - **Live updates.** Changes made elsewhere, by a session or another client, to
   workspaces, sessions, settings, or a conversation, appear in Ox.app as they
   happen.

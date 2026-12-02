@@ -15,6 +15,34 @@ private final class RecordingNotifier: Notifier {
     func withdraw(approvalID: String) { withdrawn.append(approvalID) }
 }
 
+// The drop handler must request its data synchronously, even though the
+// providers can deliver later. These providers finish when the test tells them.
+private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable {
+    private var loaded: (@Sendable (Data?, (any Error)?) -> Void)?
+    var started: Bool { loaded != nil }
+
+    override init() {
+        super.init()
+        registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { _ in nil }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    override func loadDataRepresentation(
+        forTypeIdentifier typeIdentifier: String,
+        completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void
+    ) -> Progress {
+        loaded = completionHandler
+        return Progress(totalUnitCount: 1)
+    }
+
+    func finish(_ bytes: Data) {
+        let completion = loaded
+        loaded = nil
+        completion?(bytes, nil)
+    }
+}
+
 // Harness runs a store whose every dial makes a socket pair; the test drives
 // the other end of each as oxd.
 @MainActor
@@ -114,6 +142,72 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct StoreTests {
+    @Test func tcpReconnectReadsFreshStateAndKeepsAnInterruptedSendAsADraft() async {
+        let listener = TCPPeerListener()
+        let store = Store(host: "127.0.0.1", port: listener.port, retryDelay: .zero)
+        store.start()
+        defer { store.suspend() }
+        await waitUntil { if case .up = store.link { true } else { false } }
+        guard case .up(let original) = store.link else { return }
+        let peer = listener.accept()
+        let initialList = peer.request()
+        let initialCatalog = peer.request()
+        peer.write([reply(initialList.id, listingFixture), reply(initialCatalog.id, catalogFixture)])
+        await waitUntil { store.listing != nil && store.catalog != nil }
+        store.select(pinned)
+        let initialGet = peer.request()
+        #expect(initialGet.method == "session/get")
+        peer.write(reply(initialGet.id, snapshot([prompt("Before.")])))
+        await waitUntil { if case .live = store.transcript { true } else { false } }
+        store.setDraft(pinned, "Kept when the connection drops.")
+        store.send(pinned)
+        #expect(peer.request().method == "session/send")
+        peer.shut()
+
+        await waitUntil { if case .up(let current) = store.link { current !== original } else { false } }
+        let nextPeer = listener.accept()
+        let list = nextPeer.request()
+        let catalog = nextPeer.request()
+        let get = nextPeer.request()
+        #expect([list.method, catalog.method, get.method] == ["workspace/list", "harness/list", "session/get"])
+        nextPeer.write([
+            reply(list.id, listingFixture),
+            reply(catalog.id, catalogFixture),
+            reply(get.id, snapshot([prompt("After.")], approvals: [approvalFields("while-away")])),
+        ])
+        await waitUntil { store.waiting(pinned).map(\.id) == ["while-away"] }
+        guard case .live(_, let current) = store.transcript else {
+            Issue.record("expected an updated transcript")
+            return
+        }
+        #expect(current.rows.first?.kind == .input(header: nil, chunk: [.paragraph(AttributedString("After."))], first: true))
+        #expect(store.chat(pinned).draft == "Kept when the connection drops.")
+        #expect(store.chat(pinned).error == "lost connection to oxd")
+    }
+
+    @Test func suspendingAnInProgressTCPConnectionLetsTheReplacementConnect() async {
+        let listener = TCPPeerListener()
+        let store = Store(host: "127.0.0.1", port: listener.port, retryDelay: .zero)
+        store.start()
+        defer { store.suspend() }
+        guard case .connecting(let first) = store.link else {
+            Issue.record("expected a connection in progress")
+            return
+        }
+        store.suspend()
+        guard case .down = store.link else {
+            Issue.record("expected a suspended store")
+            return
+        }
+        store.start()
+        guard case .connecting(let replacement) = store.link else {
+            Issue.record("expected a replacement in progress")
+            return
+        }
+        #expect(replacement !== first)
+        await waitUntil { if case .up(let current) = store.link { current === replacement } else { false } }
+    }
+
     @Test func updatesBeforeTheSnapshotAreInItAndAfterApply() async {
         let h = Harness()
         await h.connect()
@@ -768,6 +862,42 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(pinned).drafts.keys.sorted() == ["b"])
     }
 
+    @Test(arguments: [false, true])
+    func suspendingSettlesAnApprovalAnswerBeforeReconnect(accepted: Bool) async {
+        let h = Harness()
+        await h.connect()
+        await h.open(pinned, history: [], approvals: [approvalFields("a")])
+        let approval = h.store.waiting(pinned)[0]
+        let draft = ApprovalDraft.card(CardDraft(reply: "Use rg."))
+        h.store.setDraft(pinned, approval, draft)
+        h.store.answer(pinned, approval, .deny(message: "Use rg."))
+        let answer = h.peer.request()
+        #expect(answer.method == "session/approve")
+        if accepted {
+            h.peer.write(reply(answer.id, [String: Any]()))
+            await waitUntil { h.store.chat(pinned).answering[approval.id] == .accepted }
+        }
+
+        h.store.suspend()
+        #expect(h.store.chat(pinned).answering.isEmpty)
+        #expect(h.store.chat(pinned).error == (accepted ? nil : "lost connection to oxd"))
+        h.store.start()
+        let list = h.peer.request()
+        let catalog = h.peer.request()
+        let get = h.peer.request()
+        #expect([list.method, catalog.method, get.method] == ["workspace/list", "harness/list", "session/get"])
+        h.peer.write([
+            reply(list.id, listingFixture), reply(catalog.id, catalogFixture),
+            reply(get.id, snapshot(approvals: accepted ? [] : [approvalFields("a")])),
+        ])
+        await waitUntil { h.live != nil }
+        #expect(waiting(h) == (accepted ? [] : ["a"]))
+        #expect(h.store.chat(pinned).drafts[approval.id] == (accepted ? nil : draft))
+        #expect(h.store.chat(pinned).error == (accepted ? nil : "lost connection to oxd"))
+        h.store.openNewSession()
+        #expect(h.peer.request().method == "workspace/get", "reconnect does not resend the approval")
+    }
+
     @Test func twoApprovalsAreAnsweredIndependently() async {
         let h = Harness()
         await h.connect()
@@ -1099,6 +1229,55 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.peer.write([reply(first.id, ["repository": true]), reply(second.id, ["repository": false])])
         await waitUntil { if case .known = h.store.newSession!.repository { true } else { false } }
         #expect(h.store.newSession!.repository == .known(false), "the first workspace's answer is ignored")
+    }
+
+    @Test func anAttachmentInFlightFollowsTheDraftToItsNewWorkspace() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        await openDraft(h, repository: false)
+        let initial = draftID(h)
+        let finish = h.store.attachmentReceiver(initial)
+        h.store.openNewSession(workspace: "other")
+        #expect(h.peer.request().params["workspace_id"] as? String == "other")
+        let moved = draftID(h)
+        #expect(moved != initial)
+        finish(.success([png]))
+
+        #expect(h.store.chat(moved).images.map(\.data) == [png])
+        #expect(h.store.chats[initial] == nil)
+    }
+
+    @Test func aDiscardedDraftsAttachmentDoesNotReachItsReplacement() async {
+        let h = Harness()
+        await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        await openDraft(h, repository: false)
+        let discarded = draftID(h)
+        let finish = h.store.attachmentReceiver(discarded)
+        h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
+        await waitUntil { h.store.newSession == nil }
+        h.store.openNewSession(workspace: "other")
+        #expect(h.peer.request().params["workspace_id"] as? String == "other")
+        let replacement = draftID(h)
+        finish(.success([png]))
+
+        #expect(h.store.chat(replacement).images.isEmpty)
+        #expect(h.store.chats[discarded] == nil)
+    }
+
+    @Test func allProviderLoadsStartBeforeTheDropReturnsAndAttachInOrder() async throws {
+        let h = Harness()
+        await h.connect()
+        await openDraft(h, repository: false)
+        let first = ControlledImageProvider()
+        let second = ControlledImageProvider()
+
+        loadImageProviders([first, second], completion: h.store.attachmentReceiver(draftID(h)))
+
+        try #require(first.started && second.started)
+        second.finish(gif)
+        first.finish(png)
+        await waitUntil { h.store.chat(draftID(h)).images.count == 2 }
+        #expect(h.store.chat(draftID(h)).images.map(\.data) == [png, gif])
     }
 
     @Test func leavingTheDraftKeepsIt() async {

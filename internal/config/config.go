@@ -34,6 +34,8 @@ type Config struct {
 	// before oxd stops it, 0 for never. A pointer, so a missing field is told
 	// from 0.
 	AutoParkMinutes *int `json:"auto_park_minutes"`
+	// IPhonePort is the optional loopback TCP port for the iPhone client.
+	IPhonePort *uint16 `json:"iphone_port,omitempty"`
 }
 
 type Defaults struct {
@@ -119,6 +121,9 @@ func Load(path string) (*Config, error) {
 	}
 	if *config.AutoParkMinutes < 0 {
 		return nil, fmt.Errorf("%s: auto_park_minutes must be 0 or more", path)
+	}
+	if config.IPhonePort != nil && *config.IPhonePort < 1024 {
+		return nil, fmt.Errorf("%s: iphone_port must be at least 1024", path)
 	}
 	return &config, nil
 }

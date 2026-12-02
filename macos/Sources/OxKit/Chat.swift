@@ -48,9 +48,14 @@ public struct Chat: Sendable, Equatable {
     public internal(set) var error: String?
     // drafts are the unsent answers to approvals, by approval ID.
     public internal(set) var drafts: [String: ApprovalDraft] = [:]
-    // answering is the session/approve in flight for each approval, by approval
-    // ID. Approvals are answered independently of the one request above.
-    public internal(set) var answering: [String: RequestID] = [:]
+    public enum ApprovalAnswer: Sendable, Equatable {
+        case sending(RequestID)
+        case accepted
+    }
+
+    // Keep each answer hidden until oxd ends the approval. Only an answer
+    // still waiting on its reply can be cut off.
+    public internal(set) var answering: [String: ApprovalAnswer] = [:]
 
     public init() {}
 

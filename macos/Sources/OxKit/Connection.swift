@@ -1,16 +1,15 @@
 import Foundation
 import Synchronization
 
-// Connection is one connection to oxd: newline-delimited JSON-RPC over a
-// stream socket. Its reader thread decodes each read's lines, replies
-// included, and delivers them as one batch, in the order oxd sent them. After
-// the connection ends it delivers a last batch ending in .closed. The file
-// descriptor closes when the connection is released.
+// Connection owns the request IDs and JSON-RPC decoding for one ordered
+// stream to oxd. Each transport delivers its reads on one reader.
 public final class Connection: Sendable {
-    private let fd: Int32
-    // state holds the next request ID and the kind of each request whose
-    // reply has not arrived. send records a kind before writing, and the
-    // reader takes it when the reply arrives.
+    private enum Transport: Sendable {
+        case unix(Int32)
+        case tcp(TCPConnection)
+    }
+
+    private let transport: Transport
     private let state = Mutex(State())
 
     private struct State {
@@ -18,28 +17,49 @@ public final class Connection: Sendable {
         var kinds: [Int: ReplyKind] = [:]
     }
 
-    // init takes a connected stream socket. A write to a closed peer returns
-    // EPIPE rather than raising SIGPIPE.
+    // init takes ownership of a connected Unix socket.
     public init(fd: Int32) {
-        self.fd = fd
+        transport = .unix(fd)
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
+    init(host: String, port: UInt16) {
+        transport = .tcp(TCPConnection(host: host, port: port))
+    }
+
     deinit {
-        close(fd)
+        switch transport {
+        case .unix(let fd): close(fd)
+        case .tcp(let tcp): tcp.cancel()
+        }
     }
 
-    // start starts the reader thread, which hands deliver each batch.
-    public func start(deliver: @escaping @Sendable ([Inbound]) -> Void) {
-        let thread = Thread { self.read(deliver: deliver) }
-        // Replies are decoded and reduced on this thread, Markdown included.
-        thread.stackSize = 8 << 20
-        thread.start()
+    public func start(ready: @escaping @Sendable () -> Void = {}, deliver: @escaping @Sendable ([Inbound]) -> Void) {
+        switch transport {
+        case .unix(let fd):
+            let thread = Thread { self.readUnix(fd, deliver: deliver) }
+            // The reader also reduces the snapshot, including its Markdown.
+            thread.stackSize = 8 << 20
+            ready()
+            thread.start()
+        case .tcp(let tcp):
+            tcp.start(ready: ready, receive: { [weak self] frame, bytes in
+                guard let self else { return }
+                self.deliver(bytes, frame: &frame, to: deliver)
+            }, closed: { deliver([.closed($0)]) })
+        }
     }
 
-    // send writes a request and returns its ID. A failed write shuts the
-    // socket down, which ends the reader, which delivers .closed.
+    func cancel() {
+        switch transport {
+        case .unix(let fd): shutdown(fd, SHUT_RDWR)
+        case .tcp(let tcp): tcp.cancel()
+        }
+    }
+
+    // Record the reply kind before writing, so the reader can decode it even
+    // if oxd's response arrives before the caller has processed the ID.
     @discardableResult
     public func send(_ request: Request) -> RequestID {
         let id = state.withLock { state in
@@ -49,64 +69,79 @@ public final class Connection: Sendable {
             return id
         }
         let line = request.line(id: id)
+        switch transport {
+        case .unix(let fd): writeUnix(fd, line)
+        case .tcp(let tcp): tcp.send(line)
+        }
+        return id
+    }
+
+    private func writeUnix(_ fd: Int32, _ line: Data) {
         let written = line.withUnsafeBytes { bytes in
             var offset = 0
             while offset < bytes.count {
                 let n = write(fd, bytes.baseAddress! + offset, bytes.count - offset)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    return false
-                }
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { return false }
                 offset += n
             }
             return true
         }
         if !written { shutdown(fd, SHUT_RDWR) }
-        return id
     }
 
-    private func read(deliver: @Sendable ([Inbound]) -> Void) {
-        let kinds: @Sendable (RequestID) -> ReplyKind? = { id in
-            self.state.withLock { $0.kinds.removeValue(forKey: id.value) }
-        }
-        var buffer: [UInt8] = []
-        var scanned = 0
+    private func readUnix(_ fd: Int32, deliver: @Sendable ([Inbound]) -> Void) {
+        var frame = LineFramer()
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-        let reason: String
         while true {
             let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
-            if n == 0 {
-                reason = "oxd closed the connection"
-                break
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else {
+                let reason = n == 0 ? "oxd closed the connection" : String(cString: strerror(errno))
+                deliver([.closed(reason)])
+                return
             }
-            if n < 0 {
-                if errno == EINTR { continue }
-                reason = String(cString: strerror(errno))
-                break
-            }
-            buffer.append(contentsOf: chunk[0..<n])
-            var batch: [Inbound] = []
-            var start = 0
-            while let newline = buffer[scanned...].firstIndex(of: 0x0A) {
-                let line = Data(buffer[start..<newline])
-                start = newline + 1
-                scanned = start
-                guard !line.isEmpty else { continue }
-                do {
-                    if let inbound = try decodeLine(line, kinds: kinds) { batch.append(inbound) }
-                } catch {
-                    let head = String(decoding: line.prefix(200), as: UTF8.self)
-                    FileHandle.standardError.write(Data("ox: skipped a line from oxd (\(error)): \(head)\n".utf8))
-                }
-            }
-            buffer.removeFirst(start)
-            scanned = buffer.count
-            if !batch.isEmpty { deliver(batch) }
+            self.deliver(chunk.prefix(n), frame: &frame, to: deliver)
         }
-        deliver([.closed(reason)])
+    }
+
+    private func deliver(_ bytes: some Sequence<UInt8>, frame: inout LineFramer, to deliver: ([Inbound]) -> Void) {
+        let batch = frame.decode(bytes) { line in
+            do {
+                return try decodeLine(line) { id in self.state.withLock { $0.kinds.removeValue(forKey: id.value) } }
+            } catch {
+                let head = String(decoding: line.prefix(200), as: UTF8.self)
+                FileHandle.standardError.write(Data("ox: skipped a line from oxd (\(error)): \(head)\n".utf8))
+                return nil
+            }
+        }
+        if !batch.isEmpty { deliver(batch) }
     }
 }
 
+// Only the transport's reader mutates this partial line. Bytes already
+// scanned for a newline are skipped if a line spans more than one read.
+struct LineFramer {
+    private var buffer: [UInt8] = []
+
+    mutating func decode(_ bytes: some Sequence<UInt8>, line: (Data) -> Inbound?) -> [Inbound] {
+        var scanned = buffer.count
+        var start = 0
+        var batch: [Inbound] = []
+        buffer.append(contentsOf: bytes)
+        while let newline = buffer[scanned...].firstIndex(of: 0x0A) {
+            if start != newline, let value = line(Data(buffer[start..<newline])) {
+                batch.append(value)
+            }
+            start = newline + 1
+            scanned = start
+        }
+        buffer.removeFirst(start)
+        return batch
+    }
+}
+
+#if os(macOS)
 public enum DialError: Error, CustomStringConvertible {
     case pathTooLong(String)
     case failed(String, String)
@@ -162,3 +197,4 @@ private func stateDirectory(environment: [String: String]) -> String {
         ?? NSHomeDirectory() + "/.local/state"
     return state + "/ox"
 }
+#endif

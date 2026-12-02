@@ -1,13 +1,8 @@
 package server
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"log"
-	"net"
 	"slices"
 	"sync"
 	"time"
@@ -108,66 +103,6 @@ func New(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Durat
 		close(s.swept)
 	}
 	return s, nil
-}
-
-func (s *Server) Serve(listener net.Listener) error {
-	for {
-		c, err := listener.Accept()
-		if errors.Is(err, net.ErrClosed) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		go s.serveConn(c)
-	}
-}
-
-// serveConn handles each request on its own goroutine, so a slow session
-// holds up only the requests waiting for it.
-func (s *Server) serveConn(netConn net.Conn) {
-	c := newConn(netConn)
-	s.connsMu.Lock()
-	s.conns[c] = struct{}{}
-	s.connsMu.Unlock()
-	defer func() {
-		s.connsMu.Lock()
-		delete(s.conns, c)
-		s.connsMu.Unlock()
-		c.close()
-	}()
-	reply := func(response *jsonrpc.Response) { c.queue(response) }
-	reader := bufio.NewReader(netConn)
-	var mcpSession string // set by an mcp/attach first line
-	for first := true; ; first = false {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			if err != io.EOF {
-				log.Printf("client: %v", err)
-			}
-			return
-		}
-		request, invalid := jsonrpc.Parse(line)
-		if invalid != nil {
-			reply(invalid)
-			continue
-		}
-		// Operations require a request ID so the client receives the outcome.
-		if len(request.ID) == 0 {
-			continue
-		}
-		if first {
-			if id, handled := s.attach(c, reply, request); handled {
-				mcpSession = id
-				continue
-			}
-		}
-		if mcpSession != "" {
-			go s.handleMCP(reply, mcpSession, request)
-		} else {
-			go s.handle(reply, request)
-		}
-	}
 }
 
 func (s *Server) Close() {

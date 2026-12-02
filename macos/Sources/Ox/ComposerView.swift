@@ -1,5 +1,8 @@
 import OxKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 // ComposerView is the box under the transcript: the prompt and its attached
 // images, the attach button, the settings row, and one button that is Send
@@ -28,9 +31,7 @@ struct ComposerView<Settings: View>: View {
                 }
                 box
             }
-            HStack(spacing: 8) {
-                settings
-            }
+            settingsRow
             .controlSize(.small)
             .padding(.horizontal, 4)
         }
@@ -40,11 +41,22 @@ struct ComposerView<Settings: View>: View {
         .background(.bar)
     }
 
+    @ViewBuilder private var settingsRow: some View {
+#if os(iOS)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) { settings }
+        }
+        .scrollIndicators(.hidden)
+#else
+        HStack(spacing: 8) { settings }
+#endif
+    }
+
     // box holds the attach button, the attached images over the prompt, and
     // the action button, with both buttons on the prompt's last line.
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            AttachButton { store.attach(session, $0) }
+            AttachButton(attach: store.attachmentReceiver(session))
                 .font(.title2)
                 .foregroundStyle(.secondary)
                 .frame(width: composerButtonHeight, height: composerButtonHeight)
@@ -60,8 +72,8 @@ struct ComposerView<Settings: View>: View {
                 .frame(width: composerButtonHeight, height: composerButtonHeight)
         }
         .padding(boxInset)
-        .background(Color(nsColor: boxBackground), in: boxShape)
-        .overlay(boxShape.strokeBorder(Color(nsColor: .separatorColor)))
+        .background(boxBackground, in: boxShape)
+        .overlay(boxShape.strokeBorder(boxSeparator))
         .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
     }
 
@@ -75,11 +87,14 @@ struct ComposerView<Settings: View>: View {
     private var editor: some View {
         Text(chat.draft.isEmpty ? " " : chat.draft)
             .lineLimit(8)
+#if os(iOS)
+            .fixedSize(horizontal: false, vertical: true)
+#endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .hidden()
             .padding(.horizontal, 5)
             .overlay {
-                PromptEditor(text: draft, submit: { store.send(session) }, attach: { store.attach(session, $0) })
+                PromptEditor(text: draft, submit: { store.send(session) }, attach: store.attachmentReceiver(session))
             }
     }
 
@@ -95,6 +110,7 @@ struct ComposerView<Settings: View>: View {
         }
         .buttonStyle(.plain)
         .disabled(stopping ? !store.canStop(session) : !store.canSend(session))
+        .accessibilityLabel(stopping ? "Stop" : "Send")
     }
 }
 
@@ -205,7 +221,13 @@ private let boxInset: CGFloat = 6
 
 // boxBackground sets the composer's box apart from the bar around it: darker
 // in dark mode, and the text background in light mode.
-private let boxBackground = NSColor(name: nil) { appearance in
+#if os(macOS)
+private let boxBackground = Color(nsColor: NSColor(name: nil) { appearance in
     appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         ? NSColor.black.withAlphaComponent(0.2) : .textBackgroundColor
-}
+})
+private let boxSeparator = Color(nsColor: .separatorColor)
+#else
+private let boxBackground = Color(uiColor: .systemBackground)
+private let boxSeparator = Color(uiColor: .separator)
+#endif

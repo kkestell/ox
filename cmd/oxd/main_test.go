@@ -26,6 +26,34 @@ import (
 	"github.com/kkestell/ox/internal/ur"
 )
 
+func TestListenIPhone(t *testing.T) {
+	listener, err := listenIPhone(nil)
+	if listener != nil || err != nil {
+		t.Fatalf("without iphone_port: got %v, %v", listener, err)
+	}
+
+	// Let the system select an unused port, then try to bind it a second time.
+	var port uint16
+	listener, err = listenIPhone(&port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().(*net.TCPAddr)
+	if !address.IP.Equal(net.IPv4(127, 0, 0, 1)) {
+		t.Fatalf("iPhone listener bound to %s", address.IP)
+	}
+	port = uint16(address.Port)
+	second, err := listenIPhone(&port)
+	if err == nil {
+		second.Close()
+		t.Fatal("a second iPhone listener bound to the same port")
+	}
+	if !strings.Contains(err.Error(), address.String()) {
+		t.Fatalf("the bind error did not name %s: %v", address, err)
+	}
+}
+
 // A ".." after a symlink names the symlink target's parent, which is where
 // ox and ox-mcp find the socket when they dial the path.
 func TestSocketPathResolvesLinksBeforeDotDot(t *testing.T) {

@@ -1,25 +1,10 @@
-import AppKit
 import OxKit
 import SwiftUI
-
-// AttachButton picks PNG, JPEG, GIF, or WebP files to attach.
-struct AttachButton: View {
-    let attach: (Result<[Data], AttachError>) -> Void
-
-    var body: some View {
-        Button {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.png, .jpeg, .gif, .webP]
-            panel.allowsMultipleSelection = true
-            panel.canChooseDirectories = false
-            if panel.runModal() == .OK { attach(imageData(from: panel.urls)) }
-        } label: {
-            Image(systemName: "paperclip")
-        }
-        .buttonStyle(.plain)
-        .help("Attach Images")
-    }
-}
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 // AttachmentsView is the images attached to an unsent prompt, each with a
 // button that removes it.
@@ -44,6 +29,7 @@ struct AttachmentsView: View {
                             .buttonStyle(.plain)
                             .padding(3)
                             .help("Remove")
+                            .accessibilityLabel("Remove Attachment")
                         }
                 }
             }
@@ -62,8 +48,8 @@ struct Thumbnail: View, Equatable {
 
     var body: some View {
         Group {
-            if let image = NSImage(data: attachment.data) {
-                Image(nsImage: image).resizable().scaledToFill()
+            if let (image, _) = displayImage(attachment.data) {
+                image.resizable().scaledToFill()
             } else {
                 Color.secondary
             }
@@ -125,9 +111,9 @@ private struct LoadedImage: View, Equatable {
     nonisolated static func == (a: LoadedImage, b: LoadedImage) -> Bool { a.id == b.id }
 
     var body: some View {
-        if let image = NSImage(data: data) {
-            let size = fitted(image.size, in: CGSize(width: 240, height: 160))
-            Image(nsImage: image)
+        if let (image, originalSize) = displayImage(data) {
+            let size = fitted(originalSize, in: CGSize(width: 240, height: 160))
+            image
                 .resizable()
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -145,14 +131,10 @@ struct ImageSheet: View {
     let store: Store
 
     var body: some View {
+#if os(macOS)
+        let window = NSApp.mainWindow?.contentLayoutRect.size ?? CGSize(width: 840, height: 700)
         VStack(spacing: 12) {
-            if let id = store.shownImage, case .loaded(let data)? = store.images[id], let image = NSImage(data: data) {
-                let window = NSApp.mainWindow?.contentLayoutRect.size ?? CGSize(width: 840, height: 700)
-                let size = fitted(image.size, in: CGSize(width: window.width - 80, height: window.height - 100))
-                Image(nsImage: image)
-                    .resizable()
-                    .frame(width: size.width, height: size.height)
-            }
+            preview(in: CGSize(width: window.width - 80, height: window.height - 100))
             HStack {
                 Spacer()
                 Button("Done") { store.dismissImage() }
@@ -160,7 +142,40 @@ struct ImageSheet: View {
             }
         }
         .padding(20)
+#else
+        NavigationStack {
+            GeometryReader { geometry in
+                preview(in: CGSize(width: geometry.size.width - 32, height: geometry.size.height - 32))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .navigationTitle("Image")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { store.dismissImage() }
+                }
+            }
+        }
+#endif
     }
+
+    @ViewBuilder private func preview(in bound: CGSize) -> some View {
+        if let id = store.shownImage, case .loaded(let data)? = store.images[id],
+           let (image, originalSize) = displayImage(data) {
+            let size = fitted(originalSize, in: bound)
+            image.resizable().frame(width: size.width, height: size.height)
+        }
+    }
+}
+
+private func displayImage(_ data: Data) -> (Image, CGSize)? {
+#if os(macOS)
+    guard let image = NSImage(data: data) else { return nil }
+    return (Image(nsImage: image), image.size)
+#else
+    guard let image = UIImage(data: data) else { return nil }
+    return (Image(uiImage: image), image.size)
+#endif
 }
 
 // fitted is size scaled down to fit within bound, never up.

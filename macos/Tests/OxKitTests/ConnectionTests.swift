@@ -8,14 +8,21 @@ private struct Reader {
     let connection: Connection
     let peer: Peer
     var batches: AsyncStream<[Inbound]>.AsyncIterator
+    var readiness: AsyncStream<Void>.AsyncIterator
 
     init() {
         let (ours, theirs) = socketPair()
-        connection = Connection(fd: ours)
-        peer = Peer(fd: theirs)
+        self.init(Connection(fd: ours), peer: { Peer(fd: theirs) })
+    }
+
+    init(_ connection: Connection, peer: () -> Peer) {
+        self.connection = connection
         let (stream, continuation) = AsyncStream.makeStream(of: [Inbound].self)
-        connection.start { continuation.yield($0) }
+        let (ready, readyContinuation) = AsyncStream.makeStream(of: Void.self)
+        connection.start(ready: { readyContinuation.yield(()) }) { continuation.yield($0) }
+        self.peer = peer()
         batches = stream.makeAsyncIterator()
+        readiness = ready.makeAsyncIterator()
     }
 
     // next returns the next n values, across batches, and the batches' sizes.
@@ -56,6 +63,33 @@ private func texts(_ values: [Inbound]) -> [String] {
         let (values, sizes) = await reader.next(50)
         #expect(texts(values) == (0..<50).map { "\($0)" })
         #expect(sizes.count < 50)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func tcpFramingOrdersRepliesAndUpdates() async {
+        let listener = TCPPeerListener()
+        var reader = Reader(Connection(host: "127.0.0.1", port: listener.port), peer: listener.accept)
+        _ = await reader.readiness.next()
+        let id = reader.connection.send(.workspaceList)
+        let listRequest = reader.peer.request()
+        #expect(listRequest.method == "workspace/list")
+        let listing = reply(listRequest.id, ["workspaces": []])
+        let cut = listing.index(listing.startIndex, offsetBy: 20)
+        reader.peer.write(raw: update("s", ["type": "text_delta", "text": "one"]) + "\n" + listing[..<cut])
+        #expect(texts(await reader.next(1).values) == ["one"])
+        reader.peer.write(raw: listing[cut...] + "\n" + update("s", ["type": "text_delta", "text": "two"]) + "\n")
+        let values = await reader.next(2).values
+        guard case .reply(let listed, .listing(let result))? = values.first else {
+            Issue.record("expected listing followed by an update: \(values)")
+            return
+        }
+        #expect(listed == id)
+        #expect(result.workspaces.isEmpty)
+        #expect(texts(values) == ["two"])
+        reader.peer.shut()
+        guard case .closed? = await reader.next(1).values.last else {
+            Issue.record("the TCP connection did not close")
+            return
+        }
     }
 
     @Test func malformedLineIsSkipped() async {
