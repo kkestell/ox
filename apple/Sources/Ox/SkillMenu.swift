@@ -33,6 +33,7 @@ struct SkillMenu: View {
             ForEach(Array(skills.enumerated()), id: \.element.name) { index, skill in
                 Button { choose(skill) } label: { row(skill, highlighted: index == highlighted) }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(index == highlighted ? .isSelected : [])
                     .id(skill.name)
             }
         }

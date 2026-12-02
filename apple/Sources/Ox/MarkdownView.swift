@@ -23,6 +23,8 @@ struct BlockView: View {
             Text(text)
         case .heading(let level, let text):
             Text(text).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(level == 1 ? .h1 : level == 2 ? .h2 : .h3)
         case .list(let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(items.indices, id: \.self) { i in

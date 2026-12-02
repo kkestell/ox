@@ -443,6 +443,7 @@ struct RowView: View, Equatable {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if expanded {
                     MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -478,6 +479,7 @@ struct ToolView: View {
                     line.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if expanded {
                     ShellView(shell: shell)
                 }
@@ -597,7 +599,10 @@ struct QueuedView: View {
             if !input.images.isEmpty { StoredImagesView(ids: input.images) }
             if !attachments.isEmpty {
                 HStack(spacing: 8) {
-                    ForEach(attachments) { Thumbnail(attachment: $0).equatable() }
+                    ForEach(Array(attachments.enumerated()), id: \.element.id) { index, attachment in
+                        Thumbnail(attachment: attachment).equatable()
+                            .accessibilityLabel("Image \(index + 1) of \(attachments.count)")
+                    }
                 }
             }
         }

@@ -16,9 +16,10 @@ struct AttachmentsView: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(images) { image in
+                ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
                     Thumbnail(attachment: image)
                         .equatable()
+                        .accessibilityLabel("Image \(index + 1) of \(images.count)")
                         .overlay(alignment: .topTrailing) {
                             Button {
                                 remove(image.id)
@@ -30,7 +31,7 @@ struct AttachmentsView: View {
                             .buttonStyle(.plain)
                             .padding(3)
                             .help("Remove")
-                            .accessibilityLabel("Remove Attachment")
+                            .accessibilityLabel("Remove Image \(index + 1)")
                         }
                 }
             }
@@ -65,6 +66,8 @@ struct Thumbnail: View, Equatable {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
     }
 }
 
@@ -75,7 +78,9 @@ struct StoredImagesView: View {
     var body: some View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 8) {
-                ForEach(ids, id: \.self) { StoredImageView(id: $0) }
+                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                    StoredImageView(id: id, label: "Image \(index + 1) of \(ids.count)")
+                }
             }
         }
         .scrollIndicators(.hidden)
@@ -87,6 +92,8 @@ struct StoredImagesView: View {
 struct StoredImageView: View {
     @Environment(Store.self) private var store
     let id: String
+    // label names the image by its place in its row.
+    let label: String
 
     var body: some View {
         Group {
@@ -99,12 +106,14 @@ struct StoredImageView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Open Image")
+                .accessibilityLabel(label)
             case .failed(let message)?:
                 Label(message, systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             case .loading?, nil:
                 ProgressView().controlSize(.small).frame(width: 56, height: 56)
+                    .accessibilityLabel("Loading \(label)")
             }
         }
         .onAppear { store.loadImage(id) }
