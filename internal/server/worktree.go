@@ -236,9 +236,8 @@ func discardWorktree(workspace, root string) error {
 // commits no remote holds, or is on no branch. It keeps the branch. It reads
 // the worktree's registration and folder live, so it finishes what an earlier
 // removal left: a registered worktree whose folder is gone has its
-// registration cleared, and a folder git no longer lists is left. Git runs in
-// the worktree while it is present, so a removal needs no workspace folder,
-// and otherwise in the workspace.
+// registration cleared. Git runs in the worktree while it is present, so a
+// removal needs no workspace folder, and otherwise in the workspace.
 func removeWorktree(sessionID, workspace, root string) error {
 	const step = "remove worktree"
 	present := exists(root)
@@ -252,12 +251,6 @@ func removeWorktree(sessionID, workspace, root string) error {
 		dir = workspace
 	}
 	listed, err := worktreePaths(step, dir)
-	if err != nil && present {
-		// Git cannot run in a folder whose registration is gone, so the
-		// workspace's repository says whether it is registered.
-		dir = workspace
-		listed, err = worktreePaths(step, dir)
-	}
 	if err != nil {
 		return err
 	}
@@ -294,9 +287,6 @@ func removeWorktree(sessionID, workspace, root string) error {
 		if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
 			return err
 		}
-	case present:
-		log.Printf("session %s: worktree %s is not registered with git; leaving it", sessionID, root)
-		return nil
 	default:
 		return nil
 	}

@@ -75,11 +75,9 @@ type streamed struct {
 	err   error
 }
 
-// ran ends a turn's command, whose process group, group, has been killed and
-// reaped.
+// ran ends a turn's command, whose process group has been killed and reaped.
 type ran struct {
 	turn    *turn
-	group   int
 	outcome outcome
 }
 
@@ -167,10 +165,8 @@ func (e *engine) onStreamed(ev streamed) error {
 	return e.next(ev.calls)
 }
 
-// onRan reports that a command's process group has ended, then answers its
-// call when its turn is running.
+// onRan answers a command's call when its turn is running.
 func (e *engine) onRan(ev ran) error {
-	e.emit(wire.Event{Type: wire.EventCommandEnded, Group: ev.group})
 	if ev.turn != e.turn {
 		return nil
 	}
@@ -290,13 +286,11 @@ func (e *engine) execute(p pending, command shellCommand) error {
 	}
 	t := e.turn
 	t.step = &executing{p}
-	group := sh.cmd.Process.Pid
-	e.emit(wire.Event{Type: wire.EventCommandStarted, Group: group})
 	e.shells.Add(1)
 	go func() {
 		o := sh.wait()
 		e.shells.Done()
-		e.deliver(ran{t, group, o})
+		e.deliver(ran{t, o})
 	}()
 	return nil
 }

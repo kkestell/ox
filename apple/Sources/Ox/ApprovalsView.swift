@@ -157,7 +157,7 @@ struct QuestionFormView: View {
         store.setDraft(session, approval, .form(next))
     }
 
-    private var page: Int { min(draft.page, questions.count - 1) }
+    private var page: Int { draft.page }
     private var last: Bool { page == questions.count - 1 }
 
     private func submit() {

@@ -278,11 +278,9 @@ flowchart LR
   done -- "error" --> fail
 ```
 
-`Agent.Reaped` closes once every process the agent started has exited (Claude
-reaped by its reader; `ur` reaped by its reader, which then kills the process
-groups of the commands `ur` reported started and not ended). Every dropped agent
-passes through `session.parked`, which appends its `Reaped` channel to
-`session.exiting` and prunes closed ones.
+`Agent.Reaped` closes once every process the agent started has exited and been
+reaped. Every dropped agent passes through `session.parked`, which appends its
+`Reaped` channel to `session.exiting` and prunes closed ones.
 
 ## Agents
 
@@ -382,9 +380,8 @@ directory, with the session's settings as flags, and drives it with one JSON
 object per line each way ([`internal/ur/wire`](../internal/ur/wire/wire.go)):
 `oxd` writes inputs, approval answers, interrupts, and settings, and `ur`
 reports each input it takes or drops, its state, transcript updates with a
-`tool_result`'s images beside the update, its resume token, each interrupt it
-has carried out, and each command's process group as it starts and once it is
-killed.
+`tool_result`'s images beside the update, its resume token, and each interrupt
+it has carried out.
 
 The `ur` process:
 
@@ -406,11 +403,7 @@ The adapter in `internal/ur` keeps the inputs written and not yet reported taken
 or dropped, the pending approvals, the running turn's input, and the interrupts
 written and not yet carried out. It is the one place that tags and times Ur's
 updates. It reports `Parkable` when idle, and ends the agent when `ur` exits,
-reports the conversation lost, or breaks the protocol. The reader goroutine of
-`ur`'s process keeps the process groups of `ur`'s running commands from its
-command events, which never reach the adapter. Once `ur` has exited and its
-output is read, the reader kills the groups `ur` left running, before `Reaped`
-closes, whether or not the agent has ended.
+reports the conversation lost, or breaks the protocol.
 
 ### The Fake agent
 

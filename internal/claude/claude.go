@@ -84,7 +84,7 @@ func startProcess(command, workspace, oxSessionID, sessionID string, resume, thi
 	cmd := exec.Command(command, args...)
 	cmd.Dir = workspace
 	cmd.Env = append(launchEnv(cmd), "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1")
-	p, stdin, err := process.Start(cmd, "claude", oxSessionID, syscall.SIGKILL, parse, nil, events, done)
+	p, stdin, err := process.Start(cmd, "claude", oxSessionID, syscall.SIGKILL, parse, events, done)
 	if err != nil {
 		return nil, nil, err
 	}

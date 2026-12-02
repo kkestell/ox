@@ -6,9 +6,8 @@ import SwiftUI
 struct ContentView: View {
     let store: Store
     @Binding var addingWorkspace: Bool
-
-    var editConnection: (() -> Void)?
 #if os(iOS)
+    let editConnection: () -> Void
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var workspacePath = ""
 #endif
@@ -69,10 +68,8 @@ struct ContentView: View {
                 .navigationTitle("Ox")
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        if let editConnection {
-                            Button(action: editConnection) {
-                                Label("Connection", systemImage: "gearshape")
-                            }
+                        Button(action: editConnection) {
+                            Label("Connection", systemImage: "gearshape")
                         }
                         newSession
                     }

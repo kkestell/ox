@@ -85,7 +85,7 @@ func stoppableStartingAgent(t *testing.T) (*Agent, *bytes.Buffer, *recorder) {
 func agentRunning(t *testing.T, cmd *exec.Cmd) (*Agent, *bytes.Buffer, *recorder) {
 	t.Helper()
 	events := make(chan agent.Event, 1)
-	proc, _, err := process.Start(cmd, "claude", "ox-session", syscall.SIGKILL, parse, nil, events, nil)
+	proc, _, err := process.Start(cmd, "claude", "ox-session", syscall.SIGKILL, parse, events, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -860,19 +860,6 @@ func TestInputWaitsForStartup(t *testing.T) {
 	a.Handle(initialized)
 	if !a.Idle() || a.Exited() {
 		t.Fatalf("a failed startup turn ended the start: %+v", a.Snapshot())
-	}
-
-	// Held inputs Claude's pipe refuses are dropped once Claude answers, and
-	// the exit that follows reports the process.
-	var failures []error
-	a = newAgent(newWriter(failingWriter{}), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
-		OnUpdate: updates.record, OnError: func(err error) { failures = append(failures, err) },
-	})
-	ids = sendHeld(t, a)
-	*updates = nil
-	a.Handle(initialized)
-	if !cancelledToIdle(*updates, ids) || len(a.Snapshot().Queued) != 0 || len(failures) != 1 {
-		t.Fatalf("held inputs that could not be written were not dropped: %+v, %v", *updates, failures)
 	}
 
 	// Stop drops the held inputs without reporting a failure.

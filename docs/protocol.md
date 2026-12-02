@@ -429,11 +429,10 @@ return `-32000` and leave the session parked and listed:
 - a `HEAD` on no branch: `worktree HEAD is not on a branch`;
 - any refusal of git's own, such as a locked worktree, with git's reason.
 
-A worktree whose folder is gone has its registration cleared, and a folder git
-no longer registers is left in place. A worktree whose workspace folder is gone
-is still removed; when both are gone, its registration is left for git to prune.
-A destroy that fails after the removal leaves the session listed, and a repeated
-destroy finishes it.
+A worktree whose folder is gone has its registration cleared. A worktree whose
+workspace folder is gone is still removed; when both are gone, its registration
+is left for git to prune. A destroy that fails after the removal leaves the
+session listed, and a repeated destroy finishes it.
 
 ```json
 {"jsonrpc":"2.0","id":9,"method":"session/destroy","params":{"session_id":"session-id"}}

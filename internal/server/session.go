@@ -308,10 +308,6 @@ func (sess *session) startForInput() error {
 }
 
 func (sess *session) start() error {
-	start := sess.server.harnesses[sess.harness].Start
-	if start == nil {
-		return fmt.Errorf("unknown harness %q", sess.harness)
-	}
 	if sess.deleting != nil {
 		return errDeleting
 	}
@@ -322,7 +318,7 @@ func (sess *session) start() error {
 	if err != nil {
 		log.Printf("session %s: read history: %v", sess.id, err)
 	}
-	a, err := start(agent.Options{
+	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
 		SessionID: sess.id,
 		Workspace: sess.directory,
 		Resume:    sess.resumeToken,

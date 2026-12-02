@@ -1809,14 +1809,6 @@ func TestUnexpectedExit(t *testing.T) {
 			"read line\necho '{\"type\":\"taken\",\"message_id\":\"other\"}'\nexec sleep 60\n",
 			`Ur broke its protocol: taken "other" is not the oldest untaken input`,
 		},
-		"command without a group": {
-			"read line\necho '{\"type\":\"command_started\"}'\nexec sleep 60\n",
-			"Ur broke its protocol: command_started for group 0",
-		},
-		"end of a command that did not start": {
-			"read line\necho '{\"type\":\"command_ended\",\"group\":5}'\nexec sleep 60\n",
-			"Ur broke its protocol: command_ended for group 5, which did not start",
-		},
 		"images on another update": {
 			"read line\necho '{\"type\":\"update\",\"update\":{\"type\":\"text_delta\",\"text\":\"hi\"},\"images\":[{\"mime_type\":\"image/png\",\"data\":\"iVBORw0KGgo=\"}]}'\nexec sleep 60\n",
 			`Ur broke its protocol: images on a "text_delta" update`,
@@ -1875,44 +1867,6 @@ func TestSendToGoneUr(t *testing.T) {
 	err := r.agent.Send(agent.Input{MessageID: "p1", Content: "hi"})
 	if err == nil || !strings.HasPrefix(err.Error(), "send input to Ur: ") {
 		t.Fatalf("Send to a ur that has gone returned %v", err)
-	}
-}
-
-// A ur that dies without ending its command, as on SIGKILL, leaves no command
-// running once it is reaped, whether the agent handles its exit or is stopped
-// first.
-func TestCrashEndsCommands(t *testing.T) {
-	for name, stopFirst := range map[string]bool{"exit handled": false, "stopped before the exit": true} {
-		t.Run(name, func(t *testing.T) {
-			r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, _ int) {
-				sseCalls(w, "", call{"call_1", "shell", `{"command":"echo $PPID > ur.pid; echo $$ > pid; sleep 60"}`})
-			})
-			r.send("p1", "go")
-			r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-			waitFile(t, filepath.Join(r.workspace, "pid"))
-			data, err := os.ReadFile(filepath.Join(r.workspace, "ur.pid"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-				t.Fatal(err)
-			}
-			if stopFirst {
-				r.agent.Stop()
-				select {
-				case <-r.agent.Reaped():
-				case <-time.After(5 * time.Second):
-					t.Fatal("ur was not reaped")
-				}
-			} else {
-				r.until(func(u agent.Update) bool { return u.Type == agent.UpdateExited })
-			}
-			gone(t, filepath.Join(r.workspace, "pid"))
-		})
 	}
 }
 

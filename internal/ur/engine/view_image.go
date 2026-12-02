@@ -71,17 +71,9 @@ func readImage(workspace, path string) outcome {
 	if info.Size() > maxImageBytes {
 		return outcome{text: fmt.Sprintf("%s is %d bytes; view_image takes images up to 10 MiB", path, info.Size()), isError: true}
 	}
-	f, err := os.Open(full)
+	data, err := os.ReadFile(full)
 	if err != nil {
 		return outcome{text: err.Error(), isError: true}
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxImageBytes+1))
-	if err != nil {
-		return outcome{text: err.Error(), isError: true}
-	}
-	if len(data) > maxImageBytes {
-		return outcome{text: fmt.Sprintf("%s is over 10 MiB; view_image takes images up to 10 MiB", path), isError: true}
 	}
 	image, ok := agent.NewImage(data)
 	if !ok {

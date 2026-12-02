@@ -20,10 +20,6 @@ const (
 	EventUpdate      = "update"      // an Update for the transcript, without its time or message ID
 	EventResumable   = "resumable"   // the conversation's token, or empty when it could not be resumed
 	EventInterrupted = "interrupted" // one interrupt has been carried out
-	// A command's process group, Group, has started, or has been killed
-	// and reaped. oxd kills each group left running when ur exits.
-	EventCommandStarted = "command_started"
-	EventCommandEnded   = "command_ended"
 )
 
 // Command is a line oxd writes to ur.
@@ -59,5 +55,4 @@ type Event struct {
 	Update    *agent.Update `json:"update,omitempty"`     // update
 	Images    []Image       `json:"images,omitempty"`     // update: a tool_result's images
 	Token     string        `json:"token,omitempty"`      // resumable
-	Group     int           `json:"group,omitempty"`      // command_started, command_ended
 }

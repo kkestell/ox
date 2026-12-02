@@ -221,9 +221,7 @@ func (a *Agent) noteConversation(m message) {
 		// empty result completes a local command like /clear.
 		if a.conversationID != "" && a.conversationID != a.resumable {
 			a.resumable = a.conversationID
-			if a.onResumable != nil {
-				a.onResumable(a.resumable)
-			}
+			a.onResumable(a.resumable)
 		}
 	}
 }
@@ -318,9 +316,7 @@ func (a *Agent) turnResult(m message) {
 func (a *Agent) configured(settings agent.Settings) {
 	if settings != a.settings {
 		a.settings = settings
-		if a.onConfigured != nil {
-			a.onConfigured(settings)
-		}
+		a.onConfigured(settings)
 	}
 }
 
@@ -372,9 +368,7 @@ func (a *Agent) giveUp(s *starting, reason string) {
 func (a *Agent) startFailed(s *starting, reason string) {
 	if s.noConversation {
 		a.onError(fmt.Errorf("resume conversation: %s", s.reason))
-		if a.onResumable != nil {
-			a.onResumable("")
-		}
+		a.onResumable("")
 		reason = lostConversation
 	}
 	a.end(reason)

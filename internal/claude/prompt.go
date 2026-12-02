@@ -88,7 +88,7 @@ func (a *Agent) write(input agent.Input) error {
 }
 
 // writeNext writes the first untaken input. A failed write means Claude is
-// exiting, and its exit ends the agent, so every untaken input is dropped.
+// exiting, and its exit ends the agent and drops every untaken input.
 func (a *Agent) writeNext() {
 	next, ok := a.tracker.First()
 	if !ok {
@@ -96,7 +96,6 @@ func (a *Agent) writeNext() {
 	}
 	if err := a.write(next); err != nil {
 		a.onError(err)
-		a.tracker.DropFrom(0)
 	}
 }
 

@@ -71,8 +71,7 @@ func startAgent(command, endpoint, dir string, providers map[string][]string, op
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured,
 	}
 	// On SIGTERM ur kills its commands' process groups before it exits.
-	c := &commands{}
-	proc, stdin, err := process.Start(cmd, "ur", options.SessionID, syscall.SIGTERM, c.parse, c.kill, a.events, a.done)
+	proc, stdin, err := process.Start(cmd, "ur", options.SessionID, syscall.SIGTERM, parse, a.events, a.done)
 	if err != nil {
 		return nil, err
 	}
@@ -84,50 +83,13 @@ func startAgent(command, endpoint, dir string, providers map[string][]string, op
 // protocolError is a line of ur's stdout that is not an event.
 type protocolError string
 
-// commands holds the process groups of the commands ur reported started and
-// not ended. Only ur's reader goroutine uses it, through parse and kill, so it
-// sees every command event in order and ur's exit, whether or not the agent
-// has ended.
-type commands struct {
-	groups []int
-}
-
-// parse reads one line of ur's stdout. It keeps the command events itself and
-// returns nil for a valid one, so they never reach the agent.
-func (c *commands) parse(line []byte) agent.Event {
+// parse reads one line of ur's stdout.
+func parse(line []byte) agent.Event {
 	var e wire.Event
 	if err := json.Unmarshal(line, &e); err != nil {
 		return protocolError(fmt.Sprintf("%v: %q", err, line))
 	}
-	switch e.Type {
-	case wire.EventCommandStarted:
-		// The group reaches kill, where 0 or a negative number names other
-		// processes than a command's.
-		if e.Group <= 0 {
-			return protocolError(fmt.Sprintf("command_started for group %d", e.Group))
-		}
-		c.groups = append(c.groups, e.Group)
-		return nil
-	case wire.EventCommandEnded:
-		i := slices.Index(c.groups, e.Group)
-		if i < 0 {
-			return protocolError(fmt.Sprintf("command_ended for group %d, which did not start", e.Group))
-		}
-		c.groups = slices.Delete(c.groups, i, i+1)
-		return nil
-	}
 	return e
-}
-
-// kill runs on the reader goroutine once ur has exited and its output is read.
-// Only ur ends its commands, so the commands it left end here. After SIGTERM
-// ur kills its commands without reporting them ended, so a group may already
-// be gone.
-func (c *commands) kill() {
-	for _, group := range c.groups {
-		syscall.Kill(-group, syscall.SIGKILL)
-	}
-	c.groups = nil
 }
 
 func (a *Agent) Events() <-chan agent.Event {
@@ -396,8 +358,7 @@ func (a *Agent) Exited() bool {
 	return a.exited
 }
 
-// Reaped is closed once ur has exited and the process groups of the commands
-// it reported started and not ended have been killed.
+// Reaped is closed once ur has exited.
 func (a *Agent) Reaped() <-chan struct{} {
 	return a.proc.Reaped()
 }

@@ -34,13 +34,12 @@ type Exit struct {
 }
 
 // Start starts cmd and delivers parse's event for each nonblank line of its
-// stdout, skipping a nil event, then its Exit, on events until done is closed.
-// parse and exited, which may be nil, run on the reader goroutine; exited runs
-// once the process has exited and its output is read, before Reaped closes.
+// stdout, then its Exit, on events until done is closed. parse runs on the
+// reader goroutine.
 // name, the program, and logID, the session's ID, name each line of its stderr
 // in the log. children.KillAll sends the process kill. The returned writer is
 // its stdin.
-func Start(cmd *exec.Cmd, name, logID string, kill syscall.Signal, parse func([]byte) agent.Event, exited func(), events chan<- agent.Event, done <-chan struct{}) (*Process, io.WriteCloser, error) {
+func Start(cmd *exec.Cmd, name, logID string, kill syscall.Signal, parse func([]byte) agent.Event, events chan<- agent.Event, done <-chan struct{}) (*Process, io.WriteCloser, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, nil, err
@@ -76,7 +75,7 @@ func Start(cmd *exec.Cmd, name, logID string, kill syscall.Signal, parse func([]
 	go logStderr(stderr, name, logID, stderrTail)
 	p := &Process{cmd: cmd, output: stdout, stderr: stderr, reaped: make(chan struct{})}
 	captured := make(chan agent.Event)
-	go p.read(parse, exited, stderrTail, captured)
+	go p.read(parse, stderrTail, captured)
 	go deliverOutput(captured, events, done)
 	return p, stdin, nil
 }
@@ -122,10 +121,10 @@ func logStderr(stderr *os.File, name, logID string, tail chan<- string) {
 }
 
 // read drains the process's output, from spawn to exit, into the delivery
-// queue, runs exited, marks the process reaped, and then records its exit. A
+// queue, marks the process reaped, and then records its exit. A
 // second after the process exits, the pipe reads stop even if an inherited
 // descriptor is open; delivery from the queue is independent of that limit.
-func (p *Process) read(parse func([]byte) agent.Event, exited func(), stderrTail <-chan string, captured chan<- agent.Event) {
+func (p *Process) read(parse func([]byte) agent.Event, stderrTail <-chan string, captured chan<- agent.Event) {
 	defer close(captured)
 	waited := make(chan error, 1)
 	go func() {
@@ -139,9 +138,7 @@ func (p *Process) read(parse func([]byte) agent.Event, exited func(), stderrTail
 		// A line that ends at EOF is still a line.
 		line, err := output.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
-			if event := parse(line); event != nil {
-				captured <- event
-			}
+			captured <- parse(line)
 		}
 		if err != nil {
 			break
@@ -149,9 +146,6 @@ func (p *Process) read(parse func([]byte) agent.Event, exited func(), stderrTail
 	}
 	p.output.Close()
 	err := <-waited
-	if exited != nil {
-		exited()
-	}
 	children.Done(p.cmd)
 	close(p.reaped)
 	captured <- Exit{Err: err, Stderr: <-stderrTail}
@@ -200,8 +194,8 @@ func (p *Process) Terminate(after time.Duration) {
 	}
 }
 
-// Reaped is closed once the process has exited and been reaped, its output has
-// been read, and Start's exited has run.
+// Reaped is closed once the process has exited and been reaped and its output
+// has been read.
 func (p *Process) Reaped() <-chan struct{} {
 	return p.reaped
 }

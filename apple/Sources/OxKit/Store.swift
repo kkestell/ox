@@ -326,8 +326,8 @@ public final class Store {
         return order.indices.contains(next) ? order[next] : nil
     }
 
-    public var canSelectNext: Bool { sidebarNeighbor(forward: true).map { $0 != selection } ?? false }
-    public var canSelectPrevious: Bool { sidebarNeighbor(forward: false).map { $0 != selection } ?? false }
+    public var canSelectNext: Bool { sidebarNeighbor(forward: true) != nil }
+    public var canSelectPrevious: Bool { sidebarNeighbor(forward: false) != nil }
     public func selectNext() { if let id = sidebarNeighbor(forward: true) { select(id) } }
     public func selectPrevious() { if let id = sidebarNeighbor(forward: false) { select(id) } }
 
@@ -815,7 +815,8 @@ public final class Store {
             }
         }
         for inbound in batch {
-            if case .update(let id, let update, let time) = inbound {
+            switch inbound {
+            case .update(let id, let update, let time):
                 applyToListing(id, update)
                 applyToChat(id, update)
                 guard id == selection else { continue }
@@ -824,18 +825,15 @@ public final class Store {
                     held = (liveID, live)
                 }
                 held?.transcript.apply(update, at: time)
-                continue
-            }
-            putBack()
-            switch inbound {
             case .reply(let id, let reply):
+                putBack()
                 applyReply(id, reply)
             case .event(let event):
+                putBack()
                 applyEvent(event)
             case .closed(let reason):
+                putBack()
                 disconnected(reason)
-            case .update:
-                break
             }
         }
         putBack()
