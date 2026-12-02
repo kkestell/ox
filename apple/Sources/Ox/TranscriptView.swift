@@ -307,7 +307,7 @@ struct TranscriptView: View {
 #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
 #endif
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .onScrollGeometryChange(for: Follow.Extent.self, of: extent) { old, new in
