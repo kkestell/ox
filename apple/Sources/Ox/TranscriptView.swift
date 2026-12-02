@@ -203,7 +203,10 @@ struct TranscriptView: View {
     let pending: Outgoing?
     // awaiting holds the tool calls whose approvals wait on the user.
     let awaiting: Set<String>
-    @State private var position = ScrollPosition(edge: .bottom)
+    // The view keeps to its bottom by scrolling to the bottom marker, a view
+    // after the last row, which the lazy stack lays out and places exactly.
+    private static let bottom = "bottom"
+    @State private var position = ScrollPosition(idType: String.self)
     @State private var follow = Follow()
     // expanded holds the ids of the work groups, reasoning rows, and shell
     // call rows the user opened. The lazy stack recycles row views, so the
@@ -234,9 +237,12 @@ struct TranscriptView: View {
                         input: Input(messageID: pending.id, text: pending.text), attachments: pending.images,
                         gap: transcript.rows.isEmpty && transcript.queued.isEmpty ? 0 : 20)
                 }
+                // The marker is the stack's bottom margin, so the view
+                // scrolled to it is at the content's end.
+                Color.clear.frame(height: 20).id(Self.bottom)
             }
             .textSelection(.enabled)
-            .padding(20)
+            .padding([.horizontal, .top], 20)
             .frame(maxWidth: 800, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -245,21 +251,22 @@ struct TranscriptView: View {
 #endif
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .onScrollGeometryChange(for: Follow.Extent.self) { geometry in
-            Follow.Extent(
-                visibleMaxY: Double(geometry.visibleRect.maxY),
-                height: Double(geometry.contentSize.height))
-        } action: { old, new in
-            // Follow compares the old and new geometry on every change, so
-            // the view scrolls only when it still showed the old bottom.
-            if follow.changed(from: old, to: new) {
-                position.scrollTo(edge: .bottom)
+        .onScrollGeometryChange(for: Follow.Extent.self, of: extent) { old, new in
+            let scroll = follow.changed(from: old, to: new)
+            if scroll {
+                position.scrollTo(id: Self.bottom, anchor: .bottom)
+            }
+        }
+        .onScrollPhaseChange { _, phase, context in
+            let scroll = follow.userScrolled(phase.byUser, at: extent(context.geometry))
+            if scroll {
+                position.scrollTo(id: Self.bottom, anchor: .bottom)
             }
         }
         .overlay(alignment: .bottomTrailing) {
             if follow.state == .away {
                 Button {
-                    position.scrollTo(edge: .bottom)
+                    position.scrollTo(id: Self.bottom, anchor: .bottom)
                 } label: {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.title)
@@ -271,6 +278,12 @@ struct TranscriptView: View {
         }
     }
 
+    private func extent(_ geometry: ScrollGeometry) -> Follow.Extent {
+        Follow.Extent(
+            visibleMaxY: Double(geometry.visibleRect.maxY), height: Double(geometry.contentSize.height),
+            bottomInset: Double(geometry.contentInsets.bottom))
+    }
+
     // setExpanded opens or closes a work group, reasoning row, or shell call
     // row. Opening one holds the view still, so its content opens below its
     // header.
@@ -280,6 +293,18 @@ struct TranscriptView: View {
             follow.opened()
         } else {
             expanded.remove(id)
+        }
+    }
+}
+
+private extension ScrollPhase {
+    // byUser is whether the user is moving the view, by hand or by the
+    // momentum of a scroll they made.
+    var byUser: Bool {
+        switch self {
+        case .tracking, .interacting, .decelerating: true
+        case .idle, .animating: false
+        @unknown default: false
         }
     }
 }
