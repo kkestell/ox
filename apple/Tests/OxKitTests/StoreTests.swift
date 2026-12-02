@@ -1236,7 +1236,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         await openDraft(h, repository: false)
         let initial = draftID(h)
-        let finish = h.store.attachmentReceiver(initial)
+        let finish = h.store.beginAttachment(initial)
         h.store.openNewSession(workspace: "other")
         #expect(h.peer.request().params["workspace_id"] as? String == "other")
         let moved = draftID(h)
@@ -1252,7 +1252,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         await openDraft(h, repository: false)
         let discarded = draftID(h)
-        let finish = h.store.attachmentReceiver(discarded)
+        let finish = h.store.beginAttachment(discarded)
         h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
         await waitUntil { h.store.newSession == nil }
         h.store.openNewSession(workspace: "other")
@@ -1271,7 +1271,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let first = ControlledImageProvider()
         let second = ControlledImageProvider()
 
-        loadImageProviders([first, second], completion: h.store.attachmentReceiver(draftID(h)))
+        loadImageProviders([first, second], completion: h.store.beginAttachment(draftID(h)))
 
         try #require(first.started && second.started)
         second.finish(gif)
@@ -1303,6 +1303,55 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.newSession?.form.workspaceID == "other")
         #expect(h.store.chat(moved).draft == "Go.")
         #expect(h.store.chats[id] == nil)
+    }
+
+    @Test func firstPromptWaitsForTheImageToBeVisible() async {
+        let h = Harness()
+        await h.connect()
+        await openDraft(h, repository: false)
+        let id = draftID(h)
+        let finish = h.store.beginAttachment(id)
+
+        #expect(h.store.chat(id).isLoadingImages)
+        #expect(!h.store.canSend(id))
+        h.store.send(id)
+        #expect(h.store.chat(id).request == nil)
+        #expect(h.store.chat(id).draft == "Go.")
+
+        finish(.success([png]))
+        #expect(!h.store.chat(id).isLoadingImages)
+        #expect(h.store.chat(id).images.map(\.data) == [png])
+        #expect(h.store.chat(id).request == nil, "loading an image does not send a prompt")
+        #expect(h.store.canSend(id))
+
+        h.store.send(id)
+        let creation = h.peer.request()
+        #expect(creation.method == "session/create")
+        h.peer.write([created(id), reply(creation.id, ["session_id": id])])
+        await waitUntil { h.store.newSession == nil }
+        let send = h.peer.request()
+        #expect(send.method == "session/send")
+        #expect(send.params["images"] as? [String] == [png.base64EncodedString()])
+    }
+
+    @Test func anImageStartedDuringCreationReachesTheNewSessionWithoutSendingAgain() async {
+        let h = Harness()
+        await h.connect()
+        let (request, params) = await creating(h)
+        let id = params["session_id"] as! String
+        let finish = h.store.beginAttachment(id)
+        h.peer.write([created(id), reply(request, ["session_id": id])])
+        await waitUntil { h.store.newSession == nil }
+        let sent = h.peer.request()
+        #expect(sent.method == "session/send")
+        #expect(sent.params["images"] == nil)
+        #expect(h.peer.request().method == "session/get")
+
+        finish(.success([png]))
+        #expect(!h.store.chat(id).isLoadingImages)
+        #expect(h.store.chat(id).images.map(\.data) == [png])
+        h.store.openNewSession()
+        #expect(h.peer.request().method == "workspace/get", "completion does not send another prompt")
     }
 
     @Test func creationSendsThePromptAndOpensTheSession() async {

@@ -42,6 +42,10 @@ public struct Chat: Sendable, Equatable {
     public var draft = ""
     // images are the images attached to the draft.
     public internal(set) var images: [Attachment] = []
+    // Each load belongs to this chat, even when a draft moves to a different
+    // workspace or its first session is created.
+    var imageLoads: Set<UUID> = []
+    public var isLoadingImages: Bool { !imageLoads.isEmpty }
     public internal(set) var request: ChatRequest?
     public internal(set) var outgoing: Outgoing?
     // error is the last request's error, or why images were not attached.

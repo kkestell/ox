@@ -337,18 +337,17 @@ public final class Store {
         chats[id, default: Chat()].draft = text
     }
 
-    // The image source can finish later. Follow the same draft to its new
-    // workspace, and discard a result if its composer no longer exists.
-    public func attachmentReceiver(_ id: String) -> @MainActor (Result<[Data], AttachError>) -> Void {
-        let draftID = newSession.flatMap { $0.sessionID == id ? $0.id : nil }
+    // Start the load in the receiving chat. If the draft moves, its chat
+    // brings the load with it. Discarding the chat also discards its loads.
+    public func beginAttachment(_ id: String) -> AttachmentCompletion {
+        guard newSession?.sessionID == id || session(id) != nil else { return { _ in } }
+        let load = UUID()
+        chats[id, default: Chat()].imageLoads.insert(load)
         return { [weak self] result in
-            guard let self else { return }
-            if let draftID {
-                guard let draft = self.newSession, draft.id == draftID else { return }
-                self.attach(draft.sessionID, result)
-            } else if self.session(id) != nil {
-                self.attach(id, result)
-            }
+            guard let self, let destination = self.chats.first(where: { $0.value.imageLoads.contains(load) })?.key
+            else { return }
+            self.chats[destination]!.imageLoads.remove(load)
+            self.attach(destination, result)
         }
     }
 
@@ -386,7 +385,8 @@ public final class Store {
     public func canSend(_ id: String) -> Bool {
         if id == newSession?.sessionID { return canCreate }
         guard free(id), case .live(_, let live) = transcript else { return false }
-        return live.queued.isEmpty && chat(id).sendable
+        let chat = chat(id)
+        return live.queued.isEmpty && chat.sendable && !chat.isLoadingImages
     }
 
     // canStop is whether the session works and nothing is in flight.
@@ -614,13 +614,12 @@ public final class Store {
         newSession = draft
     }
 
-    // canCreate is whether the draft can create its session: the link is up,
-    // nothing is in flight, the prompt has text or images, and oxd has said
-    // whether the workspace is in a repository.
+    // The link and repository probe must be ready, the draft must contain
+    // text or images, and the composer must have no work in flight.
     public var canCreate: Bool {
         guard up, let draft = newSession, case .known = draft.repository else { return false }
         let chat = chat(draft.sessionID)
-        return chat.request == nil && chat.sendable
+        return chat.request == nil && chat.sendable && !chat.isLoadingImages
     }
 
     // create takes the draft's prompt and sends session/create with its

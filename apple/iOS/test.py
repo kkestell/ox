@@ -40,7 +40,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("simulator_id", help="an iPhone ID from xcrun simctl list devices")
     args = parser.parse_args()
-    os.chdir(Path(__file__).resolve().parents[2])
+    apple = Path(__file__).resolve().parents[1]
+    os.chdir(apple.parent)
     subprocess.run(["make", "build"], check=True)
 
     with tempfile.TemporaryDirectory(prefix="ox-ios.", dir="/tmp") as tmp:
@@ -79,9 +80,9 @@ def main():
                     TEST_RUNNER_OX_TEST_SESSION_LABEL=label,
                 )
                 subprocess.run([
-                    "xcodebuild", "-project", "macos/Ox.xcodeproj", "-scheme", "Ox",
+                    "xcodebuild", "-project", str(apple / "Ox.xcodeproj"), "-scheme", "Ox",
                     "-destination", f"platform=iOS Simulator,id={args.simulator_id}",
-                    "-derivedDataPath", "macos/build/ios-tests", "-parallel-testing-enabled", "NO",
+                    "-derivedDataPath", str(apple / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
                     "CODE_SIGNING_ALLOWED=NO", "test",
                 ], env=env, check=True)
             finally:

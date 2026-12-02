@@ -68,7 +68,7 @@ To build and run them directly:
 make build
 bin/oxd   # in one terminal
 make mac
-open macos/build/Ox.app
+open apple/build/Ox.app
 ```
 
 `oxd` requires `ox-mcp` and `ur` in the same directory. Run `bin/oxd -help` for
@@ -93,7 +93,7 @@ Use this setup on your own Mac and private tailnet. Anyone who can connect
 through your Tailscale rules or through loopback on the Mac can control the
 sessions. To stop the forwarding, run `tailscale serve --tcp=17840 off`.
 
-Open `macos/Ox.xcodeproj` in Xcode, select your signing team and your iPhone,
+Open `apple/Ox.xcodeproj` in Xcode, select your signing team and your iPhone,
 and run the iPhone app. With Tailscale connected on the phone, enter the Mac's
 Tailscale name or IP and the forwarded port in Ox.
 
@@ -122,12 +122,12 @@ make test        # run linters, Go tests (with -race), and the dev runner's test
 make live        # run live tests against Claude Code (Haiku) and Ur (OpenRouter)
 make docs        # format docs/ with dprint
 make hooks       # install the git pre-commit hook
-make mac         # build the macOS app into macos/build/Ox.app
+make mac         # build the macOS app into apple/build/Ox.app
 make mac-test    # run the macOS app's tests
 make install     # build Ox.app with oxd inside, into /Applications
 ```
 
-`macos/iOS/test.py <simulator-id>` uses Xcode and an installed iPhone simulator
+`apple/iOS/test.py <simulator-id>` uses Xcode and an installed iPhone simulator
 to check opening a session, adding a workspace, and writing a multiline
 draft. It starts a disposable daemon without model credentials. Use
 `xcrun simctl list devices` to find the simulator ID.
@@ -141,9 +141,9 @@ buttons or the menu bar. It notifies you when a session asks while you are
 elsewhere. It takes three flags, passed through `open`:
 
 ```sh
-open -n -W macos/build/Ox.app --args --socket PATH             # dial oxd at PATH, and never start one
-open -n -W macos/build/Ox.app --args --select ID               # select a session at launch
-open -n -W macos/build/Ox.app --args --snapshot "$PWD/out.png" # write the window to a PNG once loaded, and quit
+open -n -W apple/build/Ox.app --args --socket PATH             # dial oxd at PATH, and never start one
+open -n -W apple/build/Ox.app --args --select ID               # select a session at launch
+open -n -W apple/build/Ox.app --args --snapshot "$PWD/out.png" # write the window to a PNG once loaded, and quit
 ```
 
 `open` launches Ox.app in front, so a snapshot shows the focused window. The

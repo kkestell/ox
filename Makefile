@@ -52,26 +52,26 @@ format:
 live:
 	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
 
-# mac builds macos/build/Ox.app, and mac-test runs its tests, with the
+# mac builds apple/build/Ox.app, and mac-test runs its tests, with the
 # Command Line Tools' Swift.
 mac:
-	macos/build.sh
+	apple/build.sh
 
 mac-test:
-	macos/test.sh
+	apple/test.sh
 
 # install builds Ox.app with oxd, ox-mcp, and ur inside, without the race
 # detector, and replaces /Applications/Ox.app with it. It refuses while the
 # installed Ox.app or its oxd runs, since that oxd would start the new ur and
 # ox-mcp.
 install:
-	go build -buildvcs=false -o macos/build/bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
-	macos/build.sh macos/build/bin/ox-mcp macos/build/bin/oxd macos/build/bin/ur
+	go build -buildvcs=false -o apple/build/bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd apple/build/bin/ur
 	@if pgrep -f '^/Applications/Ox.app/Contents/MacOS/' >/dev/null; then \
 		echo "quit Ox and its menu bar oxd first" >&2; exit 1; \
 	fi
 	rm -rf /Applications/Ox.app
-	ditto macos/build/Ox.app /Applications/Ox.app
+	ditto apple/build/Ox.app /Applications/Ox.app
 
 # metrics prints size and complexity of the files staged for commit.
 metrics:

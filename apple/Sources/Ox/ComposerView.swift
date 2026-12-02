@@ -25,6 +25,10 @@ struct ComposerView<Settings: View>: View {
                     .font(.callout)
                     .foregroundStyle(.red)
             }
+            if chat.isLoadingImages {
+                ProgressView("Loading images…")
+                    .controlSize(.small)
+            }
             VStack(spacing: 0) {
                 if let approval = store.front(session) {
                     PendingView(store: store, session: session, approval: approval)
@@ -56,7 +60,7 @@ struct ComposerView<Settings: View>: View {
     // the action button, with both buttons on the prompt's last line.
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(attach: store.attachmentReceiver(session))
+            AttachButton(beginAttachment: { store.beginAttachment(session) })
                 .font(.title2)
                 .foregroundStyle(.secondary)
                 .frame(width: composerButtonHeight, height: composerButtonHeight)
@@ -94,7 +98,7 @@ struct ComposerView<Settings: View>: View {
             .hidden()
             .padding(.horizontal, 5)
             .overlay {
-                PromptEditor(text: draft, submit: { store.send(session) }, attach: store.attachmentReceiver(session))
+                PromptEditor(text: draft, submit: { store.send(session) }, beginAttachment: { store.beginAttachment(session) })
             }
     }
 

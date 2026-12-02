@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Ox.app in macos/build with the Command Line Tools' Swift, copying
+# Builds Ox.app in apple/build with the Command Line Tools' Swift, copying
 # each executable given as an argument into Contents/MacOS beside Ox.
 set -eu
 # Make each argument absolute before the cd below.

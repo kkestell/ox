@@ -11,7 +11,7 @@ import AppKit
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
-    let attach: @MainActor (Result<[Data], AttachError>) -> Void
+    let beginAttachment: @MainActor () -> AttachmentCompletion
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -30,7 +30,7 @@ struct PromptEditor: NSViewRepresentable {
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.string = text
         view.delegate = context.coordinator
-        view.attach = { [coordinator = context.coordinator] in coordinator.parent.attach($0) }
+        view.beginAttachment = { [coordinator = context.coordinator] in coordinator.parent.beginAttachment() }
         view.updateDragTypeRegistration()
         let scroll = NSScrollView()
         scroll.documentView = view
@@ -81,7 +81,7 @@ struct PromptEditor: NSViewRepresentable {
 // PromptTextView takes images from a paste or a drop before NSTextView sees
 // them, and takes focus when it first appears.
 final class PromptTextView: NSTextView {
-    var attach: @MainActor (Result<[Data], AttachError>) -> Void = { _ in }
+    var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
     private var focused = false
 
     // Image types make Paste available for a copied image.
@@ -90,12 +90,18 @@ final class PromptTextView: NSTextView {
     }
 
     override func paste(_ sender: Any?) {
-        if let images = imageData(from: .general) { attach(images) } else { super.paste(sender) }
+        guard let images = imageData(from: .general) else {
+            super.paste(sender)
+            return
+        }
+        let finish = beginAttachment()
+        finish(images)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard let images = imageData(from: sender.draggingPasteboard) else { return super.performDragOperation(sender) }
-        attach(images)
+        let finish = beginAttachment()
+        finish(images)
         return true
     }
 
@@ -143,7 +149,7 @@ import UIKit
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
-    let attach: @MainActor (Result<[Data], AttachError>) -> Void
+    let beginAttachment: @MainActor () -> AttachmentCompletion
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -156,13 +162,13 @@ struct PromptEditor: UIViewRepresentable {
         view.textContainerInset = .zero
         view.text = text
         view.delegate = context.coordinator
-        view.attach = attach
+        view.beginAttachment = beginAttachment
         return view
     }
 
     func updateUIView(_ view: PromptTextView, context: Context) {
         context.coordinator.parent = self
-        view.attach = attach
+        view.beginAttachment = beginAttachment
         view.isEditable = context.environment.isEnabled
         if view.text != text, view.markedTextRange == nil {
             view.text = text
@@ -183,7 +189,7 @@ struct PromptEditor: UIViewRepresentable {
 }
 
 final class PromptTextView: UITextView {
-    var attach: @MainActor (Result<[Data], AttachError>) -> Void = { _ in }
+    var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)), isEditable, UIPasteboard.general.hasImages { return true }
@@ -197,7 +203,7 @@ final class PromptTextView: UITextView {
             return
         }
         let images = board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier("public.image") }
-        attachImages(from: images, to: attach)
+        attachImages(from: images, to: beginAttachment())
     }
 }
 #endif

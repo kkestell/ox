@@ -26,7 +26,9 @@ struct DetailView: View {
 
     private var sessionView: some View {
         let session = session
-        let attach = session.map { store.attachmentReceiver($0.id) }
+        let dropAttachment: (@MainActor () -> AttachmentCompletion)? = if let session, composing, !session.archived {
+            { store.beginAttachment(session.id) }
+        } else { nil }
         return content
             .safeAreaInset(edge: .bottom) {
                 if let session, composing {
@@ -43,9 +45,7 @@ struct DetailView: View {
                     }
                 }
             }
-            .droppingImages(enabled: session != nil && composing && session?.archived == false) { result in
-                attach?(result)
-            }
+            .droppingImages(beginAttachment: dropAttachment)
             .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
                 ImageSheet(store: store)
             }
@@ -114,7 +114,7 @@ private struct DraftView: View {
                 // A new session ID gets a fresh text editor.
                 .id(draft.sessionID)
             }
-            .droppingImages(attach: store.attachmentReceiver(draft.sessionID))
+            .droppingImages { store.beginAttachment(draft.sessionID) }
             .sessionTitle(
                 "New Session", directory: store.listing?.workspaces.first { $0.id == draft.form.workspaceID }?.path)
             .toolbar {

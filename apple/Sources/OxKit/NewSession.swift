@@ -14,8 +14,6 @@ public struct NewSession: Sendable, Equatable {
         case known(Bool)
     }
 
-    // The logical draft stays the same when moving it gives it a new session ID.
-    let id = UUID()
     public internal(set) var sessionID: String
     public internal(set) var form: NewSessionForm
     public internal(set) var repository: Repository

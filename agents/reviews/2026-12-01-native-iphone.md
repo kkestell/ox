@@ -21,6 +21,8 @@ There was no physical iPhone available to check the Tailscale device route.
 | F2 | Medium | Requirements | Fix | Resolved | Backgrounding silently cuts off an approval answer |
 | F3 | Medium | Correctness | Fix | Resolved | A delayed attachment can disappear when the draft changes workspace |
 | F4 | Medium | Requirements | Fix | Resolved | iPhone drop starts reading after the provider access window |
+| F5 | Medium | Correctness | Fix | Resolved | Compact iPhone photos can exceed the attachment limit after conversion |
+| F6 | Medium | Requirements | Fix | Resolved | A pending attachment disappears when its draft becomes a session |
 
 ## F1. A large image drops a progressing iPhone connection
 
@@ -29,8 +31,8 @@ Medium · Settling · Fix · `internal/server/conn.go:45`
 The TCP listener uses the Unix client's five-second write deadline for
 the entire encoded response. A cellular connection can continuously
 receive bytes and still exceed five seconds on a supported image. Ox closes
-the stream and, on reconnect, requests the same pending image again. A
-single image can keep interrupting the session until the user leaves it.
+the stream and, on reconnect, requests the same pending image again, so
+the failure can recur.
 This breaks **Images in the transcript**. A peer that is still reading
 also loses its connection and any other requests in flight.
 
@@ -131,6 +133,71 @@ that checks the provider loads start synchronously and the resulting
 batch attaches. Exercise a cross-app image drop in the simulator if its
 test interface can perform one.
 
+## F5. Compact iPhone photos can exceed the attachment limit after conversion
+
+Medium · Correctness · Fix · `macos/Sources/Ox/ImageInput.swift:99`
+
+A user can choose a photo taken with the iPhone camera's High Efficiency
+setting from Photo Library. Ox can report that the image is larger than
+10 MiB even when the selected image is much smaller than that. This
+undercuts the approved iPhone photo-attachment behavior. Keep the 10 MiB
+limit in **Attaching images**.
+
+### Evidence
+
+The Photos picker requests the original encoding with `.current`. Apple
+documents HEIF as the High Efficiency camera format. Since the protocol
+does not accept HEIF bytes, `supportedImage` decodes them and always
+exports lossless PNG, which is then checked against `maxImageBytes`.
+[Apple's camera format documentation](https://support.apple.com/en-us/116944)
+
+A native conversion probe resized the Mac's aerial desktop photograph
+to 4600×2587. The HEIC was 1,197,825 bytes. Converting it to PNG yielded
+12,693,644 bytes, beyond the 10,485,760-byte limit. A JPEG conversion of
+the same image was 1,861,539 bytes. This reproduced the size expansion
+with a photograph and the platform image converter. It did not replay
+the iPhone picker. The iPhone call path also does the conversion on the
+main actor.
+
+### Action
+
+Use an appropriate compressed format when normalizing an iPhone camera
+photo for the protocol. Preserve already supported image bytes and the
+existing byte limit, and move conversion off the main actor. Keep a
+focused check that supplies a camera-sized HEIC and obtains a supported
+attachment within the limit, plus verification through the simulator's
+Photo Library.
+
+## F6. A pending attachment disappears when its draft becomes a session
+
+Medium · Requirements · Fix · `macos/Sources/OxKit/Store.swift:348`
+
+A user can choose a photo that takes time to load, then send a typed
+prompt from the new-session draft while the photo is still loading.
+If the session is created before the photo arrives, its completion has
+no visible result in the composer or transcript. This breaks
+**Attaching images** and **Actions show at once**.
+
+### Evidence
+
+The picker starts a task that can finish after the user has returned to
+the composer. `canCreate` allows a text prompt while that task runs.
+The success path in `applyCreationReply` sends the prompt already taken
+from the composer and clears `newSession`. The live chat remains under
+that session ID, but `attachmentReceiver` requires the logical draft to
+still exist and returns before applying the delayed result. The same
+mechanism was confirmed from source for any delayed picker, paste, or
+drop result through that receiver.
+
+### Action
+
+Settle the loading attachment through the draft-to-session transition.
+Give it a visible result and preserve the rule that only an explicit
+submission sends a prompt. A completion for a discarded draft must still
+stay out of a replacement draft. Keep a store regression that completes a
+photo after the create response and observes the resulting composer state
+without an unsolicited send.
+
 ## Checks run
 
 - Reviewed the requirements diff, selected architecture and protocol sections,
@@ -161,6 +228,34 @@ iPhone was available for a Tailscale device check.
 | F4 | Resolved | The drop callback synchronously initiates every provider read and then collects the results in input order. `allProviderLoadsStartBeforeTheDropReturnsAndAttachInOrder` verifies the provider lifetime and attachment order. |
 
 No new findings.
+
+## Pull request review
+
+Coral flagged F5 and F6 on PR #312 at `f97de31`. Confirmed F5's size
+expansion with an independent conversion probe and traced its iPhone
+rejection path. Confirmed F6 by tracing the picker task, first send, and
+success transition into the active session's chat.
+
+## Verification 2
+
+Reviewed the Coral fixes in the uncommitted worktree on `f97de31`. All
+seven focused Swift tests passed, including the earlier draft movement,
+discard, and provider access cases. The implementation record reports
+178 passing Mac tests, an unsigned iOS device build, and a simulator
+comparison in which the same 4032×3024 HEIC was refused with the size
+error before the change and attached through Photo Library afterward.
+The Mac app was checked
+through the development stack and against the base build's session view.
+The Mac attachment paths still use their synchronous readers and pass
+the original supported bytes to the store.
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| F5 | Resolved | The iPhone imports opaque unsupported image encodings as JPEG off the main actor, retains orientation, and preserves already supported bytes and the 10 MiB limit. `cameraSizedHEICFitsAsJPEG` and `supportedImagesKeepTheirBytesAndSizeLimit` passed. |
+| F6 | Resolved | A loading image belongs to the receiving chat, and the composer shows its progress and waits before sending. `firstPromptWaitsForTheImageToBeVisible` and `anImageStartedDuringCreationReachesTheNewSessionWithoutSendingAgain` passed. |
+
+No new findings. The physical Tailscale route and cross-app image drop
+remain unverified on a device.
 
 ## Verdict
 

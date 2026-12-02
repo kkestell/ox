@@ -36,6 +36,8 @@ public func attach(_ data: [Data], to images: [Attachment]) -> Result<[Attachmen
     return .success(all)
 }
 
+public typealias AttachmentCompletion = @MainActor (Result<[Data], AttachError>) -> Void
+
 // AttachError is why images could not be attached, as the user reads it.
 public struct AttachError: Error, Sendable, Equatable {
     public let message: String

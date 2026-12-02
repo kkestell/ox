@@ -1,7 +1,7 @@
 # Ox architecture
 
 Ox is four programs. `make build` builds the first three into `bin/`, and `make
-mac` builds Ox.app into `macos/build/`:
+mac` builds Ox.app into `apple/build/`:
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
   processes, and serves the [protocol](protocol.md) to its clients.
@@ -525,11 +525,11 @@ items and its final reply.
 ### Chat
 
 `Store.chats` holds one `Chat` per session the user has acted on: its draft and
-the images attached to it, its outgoing prompt, its one request in flight, and
-the error the composer shows: that request's, or why images were not attached.
-It lasts for the app's life and ends with `session/destroyed`; the new-session
-draft's chat ends with its workspace. The store sends only on the user's Send,
-Return, Stop, or settings change.
+its pending and completed image attachments, its outgoing prompt, its one
+request in flight, and the error the composer shows: that request's, or why
+images were not attached. It lasts for the app's life and ends with
+`session/destroyed`; the new-session draft's chat ends with its workspace. The
+store sends only on the user's Send, Return, Stop, or settings change.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, a Stop,
   or the draft's creation, so they exclude one another and oxd takes them in the
@@ -548,8 +548,13 @@ Return, Stop, or settings change.
   absent returns it.
 - **Availability.** Send, Stop, and settings need the link up, the session's
   transcript live, the session unarchived, and no request in flight. Send also
-  needs an empty queue, Stop a running or waiting session, and settings an idle,
-  background, or parked one.
+  needs an empty queue and settled image attachments. Stop needs a running or
+  waiting session. Settings need an idle, background, or parked one.
+- **Image attachments.** The chat holds each active import, including while a
+  draft's chat moves to another workspace or becomes a session. A result can
+  settle only the chat that still holds that import. The iPhone normalizes
+  photos and provider images off the main actor before the store applies the
+  prompt's image size limit.
 
 `Store.newSession` is the new-session draft, from New Session until its session
 is created or its workspace is removed. It holds the form, the session ID the

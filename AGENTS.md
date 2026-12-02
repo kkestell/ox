@@ -135,7 +135,9 @@ We test with `make dev`. Ox's test state is disposable.
 │       ├── ur_test.go         # Ur tests
 │       └── wire
 │           └── wire.go        # stdio protocol between oxd and ur
-├── macos                      # Ox.app, the native macOS client
+├── apple                      # SwiftUI client for Mac and iPhone
+│   ├── Ox.xcodeproj           # iPhone app target and test scheme
+│   ├── iOS                   # iPhone assets and UI tests
 │   ├── build.sh               # builds build/Ox.app
 │   ├── icon.svg               # app icon source
 │   ├── Info.plist             # app bundle metadata
@@ -151,7 +153,7 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   │   ├── SidebarView.swift # session list
 │   │   │   ├── Snapshot.swift # --snapshot window capture
 │   │   │   └── TranscriptView.swift # transcript and detail
-│   │   └── OxKit              # logic an iOS client can share
+│   │   └── OxKit              # logic shared by Mac and iPhone
 │   │       ├── Attachment.swift # images attached to an unsent prompt
 │   │       ├── Connection.swift # socket, reader thread, and requests
 │   │       ├── Daemon.swift   # starting oxd and reporting why it exited
