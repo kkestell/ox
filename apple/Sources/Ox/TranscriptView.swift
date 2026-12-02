@@ -371,7 +371,7 @@ private extension ScrollPhase {
 }
 
 // gap is the space above a row. A reply's chunks sit as far apart as the
-// blocks within a chunk, and a run of tool calls and reasoning stays compact.
+// blocks within a chunk, and a run of tool calls stays compact.
 // Any other change from one item to the next opens a wider gap, so separate
 // items read as separate.
 private func gap(above row: Row, after previous: Row?) -> CGFloat {
@@ -379,7 +379,7 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
     switch (previous.kind, row.kind) {
     case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
-    case (.tool, .tool), (.tool, .reasoning), (.reasoning, .tool), (.reasoning, .reasoning): return 6
+    case (.tool, .tool): return 6
     default: return 20
     }
 }
