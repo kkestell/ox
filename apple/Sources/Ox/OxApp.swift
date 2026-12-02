@@ -34,6 +34,7 @@ struct OxApp: App {
         }
         .defaultSize(width: 1100, height: 720)
         .commands { OxCommands(store: store, addWorkspace: { addingWorkspace = true }) }
+        Settings { SettingsView(store: store) }
     }
 }
 

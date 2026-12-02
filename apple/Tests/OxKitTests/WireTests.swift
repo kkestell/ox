@@ -155,6 +155,23 @@ private struct Failure: Error {}
         #expect(object["method"] as? String == "skill/list")
     }
 
+    @Test func decodesIPhoneAddresses() throws {
+        let object = json(String(decoding: Request.iphoneAddresses.line(id: RequestID(value: 7)), as: UTF8.self))
+        #expect(object["method"] as? String == "iphone/addresses")
+        #expect((object["params"] as? [String: Any])?.isEmpty == true)
+        for (result, want) in [
+            (["port": 8765, "addresses": ["100.101.102.103", "fd7a:115c:a1e0::1"]] as [String: Any],
+             IPhoneListener(port: 8765, addresses: ["100.101.102.103", "fd7a:115c:a1e0::1"])),
+            (["addresses": [String]()], IPhoneListener(port: nil, addresses: [])),
+        ] {
+            guard case .reply(_, .iphone(let listener))? = try decode(reply(1, result), kind: .iphoneAddresses) else {
+                Issue.record("not an iPhone listener")
+                return
+            }
+            #expect(listener == want)
+        }
+    }
+
     @Test func listRequestsEncodeToTheirProtocolLines() throws {
         func encoded(_ request: Request) -> (method: String, params: [String: AnyHashable]) {
             let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))

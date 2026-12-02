@@ -131,6 +131,8 @@ public final class Store {
     public private(set) var catalog: Catalog?
     // skills are the user's skills as of the last skill/list reply.
     public private(set) var skills: [Skill] = []
+    // iphone is oxd's iPhone listener as of the last iphone/addresses reply.
+    public private(set) var iphone: Loaded<IPhoneListener>?
     // collapsed are the sessions whose children the sidebar hides.
     public private(set) var collapsed: Set<String> = []
     // chats is each session's chat, from the user's first action on it.
@@ -175,6 +177,9 @@ public final class Store {
     @ObservationIgnored private var catalogRequest: RequestID?
     // skillsRequest is the pending skill/list, whose reply replaces skills.
     @ObservationIgnored private var skillsRequest: RequestID?
+    // iphoneRequest is the pending iphone/addresses, whose reply replaces
+    // iphone.
+    @ObservationIgnored private var iphoneRequest: RequestID?
     @ObservationIgnored private var retry: Task<Void, Never>?
     // fileRequests are the file browser's requests in flight, and
     // unsentFiles those that wait for the next connection.
@@ -382,6 +387,13 @@ public final class Store {
         if opening, skillsRequest == nil, let connection, offersSkills(id) {
             skillsRequest = connection.send(.skillList)
         }
+    }
+
+    // loadIPhone asks oxd for the iPhone listener when the link is up and no
+    // request is pending.
+    public func loadIPhone() {
+        guard iphoneRequest == nil, let connection else { return }
+        iphoneRequest = connection.send(.iphoneAddresses)
     }
 
     // offeredSkills are the skills the session's draft completes to. Only a
@@ -1015,6 +1027,7 @@ public final class Store {
     // draft, and each image load waits for the next connection.
     private func failRequests() {
         skillsRequest = nil
+        iphoneRequest = nil
         for image in images.values {
             if case .loading? = image.load { image.load = .loading(nil) }
         }
@@ -1057,6 +1070,15 @@ public final class Store {
             switch reply {
             case .skills(let new): skills = new
             case .failure(let message): FileHandle.standardError.write(Data("ox: skill/list: \(message)\n".utf8))
+            default: break
+            }
+            return
+        }
+        if id == iphoneRequest {
+            iphoneRequest = nil
+            switch reply {
+            case .iphone(let new): iphone = .value(new)
+            case .failure(let message): iphone = .failed(message)
             default: break
             }
             return

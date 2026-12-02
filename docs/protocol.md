@@ -132,6 +132,23 @@ skills; any other failure to read it fails the request with `-32000`.
 {"jsonrpc":"2.0","id":1,"result":{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"<text>"},{"name":"review"}]}}
 ```
 
+## iPhone methods
+
+### `iphone/addresses`
+
+Returns `port`, the configured `iphone_port`, omitted when none is configured;
+and `addresses`, the Mac's Tailscale addresses the iPhone port listens on, as
+read when `oxd` started, in the order `oxd` bound them. `addresses` is empty
+when no `iphone_port` is configured or the Mac had no Tailscale address.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"iphone/addresses","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"port":8765,"addresses":["100.101.102.103","fd7a:115c:a1e0::1"]}}
+```
+
 ## Workspace methods
 
 ### `workspace/create`

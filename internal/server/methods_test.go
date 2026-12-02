@@ -223,6 +223,43 @@ func TestSkillListServesSkills(t *testing.T) {
 	}
 }
 
+// iphone/addresses serves the iPhone port and the Tailscale addresses it
+// listens on, in the order oxd bound them, and omits the port when none is
+// configured.
+func TestIPhoneAddressesServesListeners(t *testing.T) {
+	port := uint16(8765)
+	both := []net.IP{net.ParseIP("100.101.102.103"), net.ParseIP("fd7a:115c:a1e0::1")}
+	for name, test := range map[string]struct {
+		port      *uint16
+		tailscale []net.IP
+		want      string
+	}{
+		"port and addresses": {&port, both, `{"port":8765,"addresses":["100.101.102.103","fd7a:115c:a1e0::1"]}`},
+		"port only":          {&port, nil, `{"port":8765,"addresses":[]}`},
+		"no port":            {nil, both, `{"addresses":[]}`},
+	} {
+		cfg := &config.Config{IPhonePort: test.port, Titling: config.Titling{Harness: "titler"}}
+		harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
+		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.tailscale = test.tailscale
+		response := answer(s, `{"jsonrpc":"2.0","id":1,"method":"iphone/addresses"}`)
+		if response.Error != nil {
+			t.Fatal(response.Error)
+		}
+		encoded, err := json.Marshal(response.Result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(encoded) != test.want {
+			t.Errorf("%s: iphone/addresses gave %s, want %s", name, encoded, test.want)
+		}
+		s.Close()
+	}
+}
+
 // harness/list serves the choices a client offers, with the permission modes
 // every harness takes, and none of the configuration's other fields.
 func TestHarnessListServesCatalog(t *testing.T) {

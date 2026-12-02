@@ -1273,6 +1273,44 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.offeredSkills(draftID(h)).map(\.name) == ["echo", "review"])
     }
 
+    // MARK: iPhone listener
+
+    @Test func loadIPhoneAsksOnceAtATimeAndShowsTheReply() async {
+        let h = Harness()
+        await h.connect()
+        #expect(h.store.iphone == nil)
+        h.store.loadIPhone()
+        h.store.loadIPhone()
+        let first = h.peer.request()
+        #expect(first.method == "iphone/addresses")
+        h.peer.write(reply(first.id, ["port": 8765, "addresses": ["100.101.102.103"]]))
+        await waitUntil { h.store.iphone != nil }
+        #expect(h.store.iphone == .value(IPhoneListener(port: 8765, addresses: ["100.101.102.103"])))
+
+        // The second call sent nothing, so the next request follows the first.
+        h.store.loadIPhone()
+        let second = h.peer.request()
+        #expect(second.method == "iphone/addresses")
+        #expect(second.id == first.id + 1)
+        h.peer.write(line(["jsonrpc": "2.0", "id": second.id, "error": ["code": -32601, "message": "Method not found"]]))
+        await waitUntil { h.store.iphone == .failed("Method not found") }
+    }
+
+    @Test func loadIPhoneAsksAgainAfterAReconnect() async {
+        let h = Harness()
+        await h.connect()
+        h.store.loadIPhone()
+        #expect(h.peer.request().method == "iphone/addresses")
+        await h.reconnect()
+        #expect(h.peer.request().method == "workspace/list")
+        #expect(h.peer.request().method == "harness/list")
+        h.store.loadIPhone()
+        let request = h.peer.request()
+        #expect(request.method == "iphone/addresses")
+        h.peer.write(reply(request.id, ["addresses": [String]()]))
+        await waitUntil { h.store.iphone == .value(IPhoneListener(port: nil, addresses: [])) }
+    }
+
     // MARK: New session
 
     // draftID is the new-session draft's session ID.

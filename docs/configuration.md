@@ -47,7 +47,9 @@ parking off, and the built-in configuration sets 5.
 The optional `iphone_port` is a TCP port from 1024 through 65535 for the iPhone
 connection. `oxd` listens on it at `127.0.0.1` and at each Tailscale address the
 Mac has when `oxd` starts. The built-in configuration omits it. When configured,
-`oxd` refuses to start if the port is already in use.
+`oxd` refuses to start if the port is already in use. Ox.app's Settings show the
+Mac's Tailscale address and this port as a QR code that Ox on iPhone scans to
+connect.
 
 `oxd` refuses to start when `harnesses` names a harness it does not have, when a
 default or titling choice is not configured, when Claude lacks `command`, or

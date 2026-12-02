@@ -1,6 +1,8 @@
 #if os(iOS)
+import AVFoundation
 import OxKit
 import SwiftUI
+import VisionKit
 
 @main
 struct OxPhoneApp: App {
@@ -57,30 +59,12 @@ private struct ConnectedView: View {
     }
 }
 
-private struct MacEndpoint: Hashable {
-    let host: String
-    let port: UInt16
-
-    init?(host enteredHost: String, port enteredPort: String) {
-        let host = enteredHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        let port = enteredPort.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !host.isEmpty, let number = UInt16(port), number > 0 else { return nil }
-        self.host = host.lowercased()
-        self.port = number
-    }
-
-    init?(_ address: String) {
-        guard let split = address.lastIndex(of: ":") else { return nil }
-        self.init(host: String(address[..<split]), port: String(address[address.index(after: split)...]))
-    }
-
-    var address: String { "\(host):\(port)" }
-}
-
 private struct EndpointEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var host: String
     @State private var port: String
+    @State private var scanning = false
+    @State private var cameraDenied = false
     let save: (MacEndpoint) -> Void
 
     init(endpoint: MacEndpoint?, save: @escaping (MacEndpoint) -> Void) {
@@ -106,7 +90,14 @@ private struct EndpointEditor: View {
                             .multilineTextAlignment(.trailing)
                     }
                 } footer: {
-                    Text("Use the port your Mac shares through Tailscale Serve.")
+                    Text("Scan the code in Ox Settings on your Mac, or enter its Tailscale address and iPhone port.")
+                }
+                if DataScannerViewController.isSupported {
+                    Section {
+                        Button("Scan Code", systemImage: "qrcode.viewfinder") { Task { await scan() } }
+                    } footer: {
+                        if cameraDenied { Text("Allow camera access for Ox in Settings to scan.") }
+                    }
                 }
             }
             .navigationTitle("Connection")
@@ -125,6 +116,23 @@ private struct EndpointEditor: View {
                 }
             }
         }
+        .fullScreenCover(isPresented: $scanning) {
+            CodeScanner { scanned in
+                scanning = false
+                save(scanned)
+                dismiss()
+            }
+        }
+    }
+
+    // scan asks for camera access when it is undecided, then shows the
+    // scanner, or says camera access is off.
+    private func scan() async {
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+        }
+        cameraDenied = !DataScannerViewController.isAvailable
+        scanning = !cameraDenied
     }
 
     private var endpoint: MacEndpoint? { MacEndpoint(host: host, port: port) }

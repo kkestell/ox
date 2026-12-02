@@ -27,8 +27,9 @@ type Server struct {
 	// for never.
 	archiveAfter time.Duration
 	mcp          MCP
-	worktrees    string // the absolute directory new worktrees are made in
-	skills       string // the user's skills directory
+	worktrees    string   // the absolute directory new worktrees are made in
+	skills       string   // the user's skills directory
+	tailscale    []net.IP // the Tailscale addresses the iPhone port listens on
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
@@ -68,9 +69,15 @@ type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks and
 // archives sessions after the times cfg sets. skill/list serves the skills in
-// skills.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string) (*Server, error) {
-	return open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees, skills)
+// skills, and iphone/addresses reports tailscale, the Tailscale addresses the
+// iPhone port listens on.
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, tailscale []net.IP) (*Server, error) {
+	s, err := open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees, skills)
+	if err != nil {
+		return nil, err
+	}
+	s.tailscale = tailscale
+	return s, nil
 }
 
 // open is New with parkAfter and archiveAfter in place of cfg's times.

@@ -498,7 +498,9 @@ reaping to launchd.
 
 The iPhone dials the endpoint the user saved. On the Mac, `oxd` owns the
 optional listeners for the [remote protocol](protocol.md), on loopback and on
-the Mac's Tailscale addresses. See the iPhone setup.
+the Mac's Tailscale addresses. See the iPhone setup. Ox.app's Settings ask `oxd`
+for those listeners with `iphone/addresses` and show the first IPv4 one as a QR
+code.
 
 ### Sidebar and transcript
 

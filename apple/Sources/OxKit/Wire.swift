@@ -12,6 +12,7 @@ public enum Request: Sendable {
     case workspaceList
     case harnessList
     case skillList
+    case iphoneAddresses
     case sessionGet(String)
     // sessionSend's images are each image's bytes, sent as base64.
     case sessionSend(String, messageID: String, text: String, images: [Data])
@@ -38,6 +39,7 @@ public enum Request: Sendable {
         case .workspaceList: .workspaceList
         case .harnessList: .harnessList
         case .skillList: .skillList
+        case .iphoneAddresses: .iphoneAddresses
         case .sessionGet: .sessionGet
         case .workspaceGet: .repository
         case .sessionCreate: .created
@@ -60,6 +62,8 @@ public enum Request: Sendable {
             (method, params) = ("harness/list", [:])
         case .skillList:
             (method, params) = ("skill/list", [:])
+        case .iphoneAddresses:
+            (method, params) = ("iphone/addresses", [:])
         case .sessionGet(let sessionID):
             (method, params) = ("session/get", ["session_id": .string(sessionID)])
         case .sessionSend(let sessionID, let messageID, let text, let images):
@@ -198,6 +202,7 @@ public enum ReplyKind: Sendable {
     case workspaceList
     case harnessList
     case skillList
+    case iphoneAddresses
     case sessionGet
     case created
     case repository
@@ -214,6 +219,7 @@ public enum Reply: Sendable {
     case transcript(Transcript)
     case catalog(Catalog)
     case skills([Skill])
+    case iphone(IPhoneListener)
     // created is session/create's success; existing is a session already made
     // with the ID.
     case created(existing: Bool)
@@ -667,6 +673,8 @@ private struct Line: Decodable {
                 inbound = .reply(id, .catalog(try c.decode(Catalog.self, forKey: .result)))
             case .skillList:
                 inbound = .reply(id, .skills(try c.decode(SkillsResult.self, forKey: .result).skills))
+            case .iphoneAddresses:
+                inbound = .reply(id, .iphone(try c.decode(IPhoneListener.self, forKey: .result)))
             case .done:
                 inbound = .reply(id, .done)
             case .sessionGet:

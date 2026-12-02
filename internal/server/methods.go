@@ -59,6 +59,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		reply(jsonrpc.Success(id, s.catalog()))
 	case "skill/list":
 		s.listSkills(reply, id)
+	case "iphone/addresses":
+		s.iphoneAddresses(reply, id)
 	case "session/create":
 		s.createSession(reply, id, params)
 	case "session/get":
@@ -100,6 +102,26 @@ func (s *Server) listSkills(reply replyFunc, id json.RawMessage) {
 		return
 	}
 	reply(jsonrpc.Success(id, map[string][]skills.Skill{"skills": list}))
+}
+
+// iphoneListener is what `iphone/addresses` serves: the iPhone port and the
+// Tailscale addresses it listens on.
+type iphoneListener struct {
+	Port      *uint16  `json:"port,omitempty"`
+	Addresses []string `json:"addresses"`
+}
+
+// iphoneAddresses serves the configured iPhone port and the Tailscale
+// addresses oxd bound it on. Without a port there are no addresses.
+func (s *Server) iphoneAddresses(reply replyFunc, id json.RawMessage) {
+	listener := iphoneListener{Addresses: []string{}}
+	if s.config.IPhonePort != nil {
+		listener.Port = s.config.IPhonePort
+		for _, ip := range s.tailscale {
+			listener.Addresses = append(listener.Addresses, ip.String())
+		}
+	}
+	reply(jsonrpc.Success(id, listener))
 }
 
 // codedError is an error whose reply carries code.

@@ -326,6 +326,11 @@ title.
   Tailscale network, where the user can open and control the same workspaces and
   sessions without an Ox login or credential. A workspace added on iPhone uses a
   directory path on the Mac.
+- **Pairing by QR code.** Ox.app's Settings show a QR code of the Mac's
+  Tailscale address and iPhone port, with the address as text; scanning it in Ox
+  on iPhone's connection screen connects to that Mac. Manual entry stays.
+  Settings say why there is no code when no iPhone port is configured or `oxd`
+  found no Tailscale address.
 - **Live updates.** Changes made elsewhere, by a session or another client, to
   workspaces, sessions, settings, or a conversation, appear in Ox.app as they
   happen.
