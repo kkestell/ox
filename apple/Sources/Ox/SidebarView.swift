@@ -21,7 +21,11 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .contentMargins(.top, 8, for: .scrollContent)
 #if os(macOS)
+        // The list draws no background of its own, so the sidebar is one
+        // color from the window's top edge down, under the toolbar too.
+        .scrollContentBackground(.hidden)
         // Each workspace's section carries its ID as its tag, so a right
         // click on its header gives the menu the workspace's ID.
         .contextMenu(forSelectionType: String.self) { ids in

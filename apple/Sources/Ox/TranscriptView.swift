@@ -1,11 +1,11 @@
 import OxKit
 import SwiftUI
 
-// DetailView shows the selected session's transcript, titled with its label
-// and, on the Mac, its directory, with the composer beneath it, or for an archived session an
-// Unarchive button. Images dropped on it attach to the composer's prompt, and
-// a stored image the user opens shows in a sheet. With nothing selected, it
-// shows the new-session draft if there is one. The Files button shows the
+// DetailView shows the selected session's transcript, titled with its label,
+// with the composer beneath it, or for an archived session an Unarchive button.
+// Images dropped on it attach to the composer's prompt, and a stored image
+// the user opens shows in a sheet. With nothing selected, it shows the
+// new-session draft if there is one. The Files button shows the
 // session's file tree: on the Mac in the inspector, with the file opened from
 // it in place of the transcript, and on iPhone pushed over the session, with
 // the file opened from it pushed over the tree.
@@ -112,7 +112,7 @@ struct DetailView: View {
                 ImageSheet(store: store)
             }
             .environment(store)
-            .sessionTitle(session?.label ?? "Ox", directory: session?.directory)
+            .sessionTitle(session?.label ?? "Ox")
     }
 
     private var session: Session? {
@@ -164,9 +164,9 @@ struct DetailView: View {
 }
 
 // DraftView is the new-session draft: an empty transcript that shows the prompt
-// being created, titled New Session with, on the Mac, its workspace's path, and the
-// composer with the new session's settings, under rows that choose its
-// workspace and worktree. Images dropped on it attach to the draft's prompt.
+// being created, titled New Session, and the composer with the new session's
+// settings, under rows that choose its workspace and worktree. Images dropped
+// on it attach to the draft's prompt.
 private struct DraftView: View {
     let store: Store
     let draft: NewSession
@@ -187,8 +187,7 @@ private struct DraftView: View {
                 .composerBackdrop()
             }
             .droppingImages { store.beginAttachment(draft.sessionID) }
-            .sessionTitle(
-                "New Session", directory: store.listing?.workspaces.first { $0.id == draft.form.workspaceID }?.path)
+            .sessionTitle("New Session")
     }
 }
 
@@ -201,7 +200,7 @@ private struct DraftRows: View {
 
     var body: some View {
         let form = draft.form
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 12) {
             Menu {
                 Picker("Workspace", selection: newSessionBinding(store, draft, \.workspaceID)) {
                     ForEach(store.shownWorkspaces) { workspace in
@@ -228,7 +227,10 @@ private struct DraftRows: View {
         }
         .settingsMenuStyle()
         .disabled(store.creatingNewSession)
-        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .frame(maxWidth: 800, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
     }
 
     private func row(_ title: String, systemImage: String) -> some View {
@@ -238,17 +240,15 @@ private struct DraftRows: View {
             Image(systemName: "chevron.up.chevron.down").font(.caption)
         }
         .foregroundStyle(.secondary)
-        .padding(.vertical, 8)
     }
 }
 
 private extension View {
-    @ViewBuilder func sessionTitle(_ title: String, directory: String?) -> some View {
+    @ViewBuilder func sessionTitle(_ title: String) -> some View {
 #if os(macOS)
-        navigationTitle(title).navigationSubtitle(directory ?? "")
-#else
         navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+#else
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
 #endif
     }
 }

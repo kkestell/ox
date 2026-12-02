@@ -52,13 +52,22 @@ private struct FolderRows: View {
             Text(message)
                 .foregroundStyle(.secondary)
         case .value(let entries):
-            ForEach(entries, id: \.name) { entry in
+            ForEach(entries, id: \.rowID) { entry in
                 let child = path.isEmpty ? entry.name : path + "/" + entry.name
                 if entry.folder {
                     DisclosureGroup(isExpanded: expanded(child)) {
                         FolderRows(store: store, path: child)
                     } label: {
+#if os(macOS)
+                        // Clicking anywhere on a folder's row opens or
+                        // closes it, as its disclosure arrow does.
                         EntryLabel(name: entry.name, systemImage: "folder")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture { expanded(child).wrappedValue.toggle() }
+#else
+                        EntryLabel(name: entry.name, systemImage: "folder")
+#endif
                     }
                 } else {
 #if os(macOS)
@@ -77,6 +86,17 @@ private struct FolderRows: View {
     private func expanded(_ path: String) -> Binding<Bool> {
         Binding(get: { store.expanded.contains(path) }, set: { store.setExpanded(path, $0) })
     }
+}
+
+// RowID identifies an entry's row. A row's implicit tag is its ID, and
+// RowID's type differs from the List's String selection, so only the file
+// rows, tagged with their paths, are selectable.
+private struct RowID: Hashable {
+    let name: String
+}
+
+extension FolderEntry {
+    fileprivate var rowID: RowID { RowID(name: name) }
 }
 
 // EntryLabel is a file's or folder's name with its icon in the secondary

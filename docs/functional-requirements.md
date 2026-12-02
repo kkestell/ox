@@ -106,8 +106,7 @@ title.
 
 ## Transcript
 
-- **Session header.** A session shows its label, and on the Mac the directory it
-  works in.
+- **Session header.** A session shows its label.
 - **Prompts as sent.** Prompts show in the transcript rendered as Markdown under
   the same rules as replies, followed by the images attached to them.
 - **Messages in the transcript.** A message shows in the recipient's transcript
