@@ -396,6 +396,9 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	if !cancelled(*updates, []string{held[0].MessageID, held[1].MessageID}) || !slices.Equal(queuedIDs(a), []string{id}) {
 		t.Fatalf("an interrupt did not drop the held inputs at once, oldest first: %+v, %v", *updates, queuedIDs(a))
 	}
+	if !(*updates)[0].Interrupted || !(*updates)[1].Interrupted {
+		t.Fatalf("the held inputs an interrupt dropped are not marked interrupted: %+v", *updates)
+	}
 	*updates = nil
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+first+`","state":"cancelled"}`)
 	if len(*updates) != 0 {
@@ -404,6 +407,9 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+id+`","state":"cancelled"}`)
 	if len(*updates) != 1 || (*updates)[0].Type != "prompt_cancelled" || (*updates)[0].MessageID != id || (*updates)[0].Text != "steer" {
 		t.Fatalf("the dropped prompt was not published: %+v", *updates)
+	}
+	if !(*updates)[0].Interrupted {
+		t.Fatalf("the written prompt Claude cancelled is not marked interrupted: %+v", (*updates)[0])
 	}
 	if queued := a.Snapshot().Queued; len(queued) != 0 {
 		t.Fatalf("the snapshot reports a dropped input: %+v", queued)

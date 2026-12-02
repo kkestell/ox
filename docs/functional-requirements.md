@@ -102,7 +102,8 @@ title.
   turn, the transcript shows it was interrupted, and the session takes prompts
   again; a pending prompt is dropped, and its text returns to the composer it
   was sent from, ahead of anything typed since. Messages from other sessions
-  that the agent has not taken are dropped, and their senders are not told.
+  that the agent has not taken are dropped, and each sender is told, with the
+  start of its message, so it can send it again.
 
 ## Transcript
 
@@ -245,7 +246,9 @@ title.
   archived session, or to a session whose agent cannot be launched, is refused,
   and the sending agent gets the reason. Messages the agent has not taken are
   dropped if it fails to start, when it exits, or when `oxd` stops; a failed
-  start shows why in the transcript.
+  start shows why in the transcript. Each sender of a message Stop, an exit, or
+  a failed start drops is told, with the start of its message, so it can send it
+  again.
 - **Session reports.** When the turn of a child session, or of a top-level
   session another session started, ends, the session that started it receives
   its final reply, or why the turn failed, as a report, without either session

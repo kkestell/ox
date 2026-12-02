@@ -224,3 +224,23 @@ func reportsInput(reports []agent.Report) agent.Input {
 	}
 	return agent.Input{Reports: reports, Content: b.String()}
 }
+
+// droppedRunes is how much of a dropped message its drop notice quotes.
+const droppedRunes = 200
+
+// droppedInput is the notice to a message's sender that stopped, labelled
+// label, dropped the message, whose text is text: by the user's Stop when
+// interrupted, else by its agent ending. It is one report from stopped, so the
+// sender sees it as a report and sends nothing back if it is dropped in turn.
+func droppedInput(stopped *session, label, text string, interrupted bool) agent.Input {
+	why := "the user stopped this session's turn"
+	if !interrupted {
+		why = "this session's agent exited, failed to start, or was stopped"
+	}
+	notice := fmt.Sprintf("Ox dropped your message because %s before it took the message. "+
+		"Your message began:\n\n%s\n\nYou may send it again with send_message.", why, cut(text, droppedRunes))
+	return agent.Input{
+		Reports: []agent.Report{{From: stopped.id, FromLabel: label, Text: notice}},
+		Content: fmt.Sprintf("Notice from Ox about session %s (\"%s\"):\n\n%s", stopped.id, label, notice),
+	}
+}

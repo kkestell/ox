@@ -492,12 +492,38 @@ func (sess *session) update(update agent.Update) {
 	switch {
 	case update.Type == agent.UpdatePromptCancelled:
 		sess.deleteImages(update.Images)
+		if update.From != "" {
+			sess.tellDropped(update)
+		}
 	case update.Type == agent.UpdatePromptQueued && update.From == "" && update.Reports == nil && sess.child == nil:
 		sess.labelFrom(update.Text)
 	}
 	if sess.reporting != nil {
 		sess.report(update)
 	}
+}
+
+// tellDropped sends the sender of a dropped message a notice that it was
+// dropped, by an interrupt or by the agent ending. The sender takes it on its
+// own goroutine, posted from a new one so this session never waits on the
+// sender. A sender that has been deleted gets nothing, and nobody does while
+// oxd shuts down.
+func (sess *session) tellDropped(update agent.Update) {
+	s := sess.server
+	s.mu.Lock()
+	sender := s.sessions[update.From]
+	label := sess.labelLocked()
+	closed := s.closed
+	s.mu.Unlock()
+	if sender == nil || closed {
+		return
+	}
+	notice := droppedInput(sess, label, update.Text, update.Interrupted)
+	go sender.post(func() {
+		if err := sender.acceptMessage(notice); err != nil {
+			log.Printf("session %s: tell %s of a dropped message: %v", sess.id, sender.id, err)
+		}
+	})
 }
 
 // save stores the session's settings and resume token.

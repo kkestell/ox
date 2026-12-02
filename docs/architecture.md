@@ -159,7 +159,9 @@ lifecycle. Its owners:
   first.
 - **Inter-session reads and messages:** `send_message` posts to the recipient's
   goroutine, `list_sessions` captures each entry on its owning goroutine, and
-  `read_session` reads the target's snapshot and history on its goroutine.
+  `read_session` reads the target's snapshot and history on its goroutine. A
+  session whose agent drops a message posts the drop notice to the sender's
+  goroutine from a new goroutine, so it never waits on the sender.
 - **Parking:** The session arms its park timer whenever the agent is `Parkable`
   and stops it when it ceases to be `Parkable`. Firing the timer stops the agent
   at once while its process exits in the background.
@@ -301,7 +303,9 @@ the agent with a reason. `Stop` ends the agent at once.
   publishes input lifecycle updates and derives the published state: an idle
   harness publishes `running` while any input is untaken, `background` while
   background tasks run, and its own reported state otherwise. `Snapshot` reads
-  both from the tracker.
+  both from the tracker. The `prompt_cancelled` updates of an interrupt's drops
+  are marked `Interrupted`, which only the server reads to word the drop notice;
+  an ended agent's are not.
 - **MCP server:** Each harness receives Ox's MCP server for its session—the
   `ox-mcp` binary beside `oxd`, environment naming the socket and session, and
   the tools allowed without an approval prompt.

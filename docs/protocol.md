@@ -438,7 +438,8 @@ session's exit. A session that is idle or parked has nothing to stop and
 succeeds at once. The stopped turn ends with an error `result` whose text is
 `Interrupted`, and an `idle` or `background` state, which release a prompt as
 usual. Every prompt and message the harness has not taken is dropped with a
-`prompt_cancelled` update each. When no turn is running, Claude's interrupt ends
+`prompt_cancelled` update each, and each dropped message's sender receives a
+[drop notice](#drop-notices). When no turn is running, Claude's interrupt ends
 with the cancellations and `idle`, with no `result`; an idle Ur session sends
 nothing.
 
@@ -585,7 +586,9 @@ when the message was sent. The recorded `prompt` keeps this label even if the
 sender is deleted. For [session reports](#session-reports), `reports` is an
 array of reports, each with `from`, the reporting session's ID, `from_label`,
 its label when the report was made, and `text`; `text` is empty, and there is no
-top-level `from`, `from_label`, or `images`.
+top-level `from`, `from_label`, or `images`. A `reports` input is also a
+[drop notice](#drop-notices), whose one report's `from` and `from_label` name
+the session that dropped the message.
 
 `running` means the harness is working. `requires_action` means it is waiting
 for user action; read the approval notifications to obtain the requests. `idle`
@@ -729,7 +732,8 @@ including `background`).
 every input that session has not taken, starting the session first when parked,
 and returns `Message queued for <to>.` without waiting for delivery. Acceptance
 assigns `message_id` and publishes `prompt_queued`. See
-[Session updates](#session-updates) for uptake, cancellation, and attribution. A
+[Session updates](#session-updates) for uptake, cancellation, and attribution,
+and [Drop notices](#drop-notices) for a message dropped before it is taken. A
 blank `to` or `text`, `to` naming the caller, or a session that does not exist
 is refused with `to and text are required`, `cannot send a message to yourself`,
 or `session not found`. An archived session refuses the message with `session is
@@ -901,6 +905,39 @@ Session <from> ("<from_label>"):
 
 Session ...
 ```
+
+### Drop notices
+
+When a session drops a message its harness had not taken, on
+[`session/interrupt`](#sessioninterrupt) or when its agent exits, fails to
+start, or is stopped, it sends the message's sender a notice, delivered as
+`send_message` delivers a message: queued behind the sender's untaken inputs,
+starting a parked sender. The notice is a `reports` input with one report whose
+`from` and `from_label` are the dropping session's ID and label and whose `text`
+quotes the first 200 characters of the dropped message:
+
+```text
+Ox dropped your message because <why> before it took the message. Your message began:
+
+<excerpt>
+
+You may send it again with send_message.
+```
+
+`<why>` is `the user stopped this session's turn` for an interrupt, and `this
+session's agent exited, failed to start, or was stopped` otherwise.
+
+The model receives:
+
+```text
+Notice from Ox about session <from> ("<from_label>"):
+
+<text>
+```
+
+A sender that has been deleted gets no notice, nobody gets one while `oxd`
+stops, and a notice the sender refuses, as an archived session does, is logged.
+A notice has no top-level `from`, so one dropped in turn sends nothing back.
 
 ## Errors
 

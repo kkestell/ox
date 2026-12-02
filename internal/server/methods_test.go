@@ -1174,13 +1174,13 @@ func lost(t *testing.T, c *client, sent message) {
 		MessageID string `json:"message_id"`
 	}
 	json.Unmarshal(sent.Result, &reply)
-	if cancelled := c.update("s", "prompt_cancelled"); cancelled.MessageID != reply.MessageID || cancelled.Text != "hi" {
+	if cancelled := c.update(unresumable, "prompt_cancelled"); cancelled.MessageID != reply.MessageID || cancelled.Text != "hi" {
 		t.Fatalf("the prompt was not dropped: %+v", cancelled)
 	}
-	if notice := c.update("s", "exited"); notice.MessageID != reply.MessageID || !strings.Contains(notice.Error, lostNotice) {
+	if notice := c.update(unresumable, "exited"); notice.MessageID != reply.MessageID || !strings.Contains(notice.Error, lostNotice) {
 		t.Fatalf("the transcript has no notice: %+v", notice)
 	}
-	c.update("s", "parked")
+	c.update(unresumable, "parked")
 }
 
 // One session starting or stopping Claude holds up no request to another: a
@@ -1381,17 +1381,17 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 func TestUnresumableConversationStartsAnew(t *testing.T) {
 	st, _, c, args := unresumableSession(t)
 
-	lost(t, c, c.request("session/send", map[string]string{"session_id": "s", "text": "hi"}))
+	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
 	var got struct {
 		History []agent.Update `json:"history"`
 	}
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": "s"}), &got)
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": unresumable}), &got)
 	if len(got.History) != 2 || !strings.Contains(got.History[0].Error, lostNotice) || got.History[1].Type != "parked" {
 		t.Fatalf("the notice was not recorded: %+v", got.History)
 	}
 
-	c.call("session/send", map[string]string{"session_id": "s", "text": "hi"})
-	c.update("s", "prompt")
+	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
+	c.update(unresumable, "prompt")
 	if lines := starts(t, args); len(lines) != 2 || strings.Contains(lines[1], "--resume") || !strings.Contains(lines[1], "--session-id=") {
 		t.Fatalf("the next send did not start a new conversation: %q", lines)
 	}
@@ -1406,9 +1406,9 @@ func TestUnresumableConversationStartsAnew(t *testing.T) {
 func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
 	st, _, c, args := unresumableSession(t)
 	st.Close()
-	lost(t, c, c.request("session/send", map[string]string{"session_id": "s", "text": "hi"}))
-	c.call("session/send", map[string]string{"session_id": "s", "text": "hi"})
-	c.update("s", "prompt")
+	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
+	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
+	c.update(unresumable, "prompt")
 	if lines := starts(t, args); len(lines) != 2 || strings.Contains(lines[1], "--resume") {
 		t.Fatalf("the next send did not start a new conversation: %q", lines)
 	}
@@ -1417,25 +1417,35 @@ func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
 func TestMessageToUnresumableConversationLeavesOneNotice(t *testing.T) {
 	_, s, c, args := unresumableSession(t)
 	sender := attach(t, s, "sender-session")
-	if text, refused := sender.tool("send_message", map[string]string{"to": "s", "text": "hi"}); refused {
+	if text, refused := sender.tool("send_message", map[string]string{"to": unresumable, "text": "hi"}); refused {
 		t.Fatal(text)
 	}
-	queued := c.update("s", "prompt_queued")
-	if u := c.update("s", "prompt_cancelled"); u.MessageID != queued.MessageID {
+	queued := c.update(unresumable, "prompt_queued")
+	if u := c.update(unresumable, "prompt_cancelled"); u.MessageID != queued.MessageID {
 		t.Fatalf("the message was not cancelled: %+v", u)
 	}
-	c.update("s", "parked")
+	c.update(unresumable, "parked")
 	var got struct {
 		Queued  []agent.Input  `json:"queued"`
 		History []agent.Update `json:"history"`
 	}
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": "s"}), &got)
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": unresumable}), &got)
 	if len(got.Queued) != 0 || len(got.History) != 2 || got.History[0].Type != "exited" || !strings.Contains(got.History[0].Error, lostNotice) ||
 		got.History[1].Type != "parked" {
 		t.Fatalf("a failed resume for a message left extra notices or pending messages: %+v", got)
 	}
-	if lines := starts(t, args); len(lines) != 1 {
-		t.Fatalf("the process start was retried: %q", lines)
+	notice := c.update("sender-session", "prompt_queued")
+	if len(notice.Reports) != 1 || notice.Reports[0].From != unresumable || !strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
+		t.Fatalf("the sender was not told that the failed start dropped its message: %+v", notice)
+	}
+	var recipientStarts []string
+	for _, line := range starts(t, args) {
+		if strings.Contains(line, unresumable) {
+			recipientStarts = append(recipientStarts, line)
+		}
+	}
+	if len(recipientStarts) != 1 {
+		t.Fatalf("the process start was retried: %q", recipientStarts)
 	}
 }
 
@@ -1474,6 +1484,9 @@ func starts(t *testing.T, args string) []string {
 	return strings.Split(strings.TrimSpace(string(recorded)), "\n")
 }
 
+// unresumable is the ID of unresumableSession's session.
+const unresumable = "unresumable-session"
+
 // unresumableSession serves a stored session whose resume token Claude no
 // longer has. It returns the store, a client, and the file where the
 // stand-in Claude records its arguments.
@@ -1498,10 +1511,10 @@ func unresumableSession(t *testing.T) (*store.Store, *Server, *client, string) {
 	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Harness: "claude", Model: "m", PermissionMode: agent.Auto, ResumeToken: "gone", Directory: dir, CreatedAt: time.Now()}); err != nil {
+	if err := st.AddSession("w", &store.Session{ID: unresumable, Harness: "claude", Model: "m", PermissionMode: agent.Auto, ResumeToken: "gone", Directory: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddSession("w", &store.Session{ID: "sender-session", Harness: "claude", Directory: dir, CreatedAt: time.Now()}); err != nil {
+	if err := st.AddSession("w", &store.Session{ID: "sender-session", Harness: "claude", Model: "m", PermissionMode: agent.Auto, Directory: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
@@ -1981,8 +1994,35 @@ func TestSendMessage(t *testing.T) {
 	c.call("session/interrupt", map[string]string{"session_id": b})
 	idle(b)
 
-	t.Log("Stop drops every message Claude has not taken")
+	t.Log("a read leaves a parked session parked")
+	c.forget(cs)
+	if text, refused := fromA.tool("read_session", map[string]string{"to": cs}); refused || text != "(parked)" {
+		t.Fatalf("read_session of C returned %q, %v", text, refused)
+	}
+	c.call("session/get", map[string]string{"session_id": cs})
+	if received := c.received(cs); len(received) != 0 {
+		t.Fatalf("a read reached C: %v", received)
+	}
+
+	// notified waits for the notice that Stop on B dropped sender's message,
+	// text, and for sender to go idle after taking it.
+	notified := func(sender, text string) {
+		t.Helper()
+		notice := c.update(sender, "prompt_queued")
+		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "approve T {}" ||
+			!strings.Contains(notice.Reports[0].Text, text) {
+			t.Fatalf("%s was not told that Stop dropped %q: %+v", sender, text, notice)
+		}
+		if result := c.update(sender, "result").Result.Text; !strings.Contains(result, "Notice from Ox about session "+b+` ("approve T {}")`) {
+			t.Fatalf("%s's model received %q", sender, result)
+		}
+		idle(sender)
+	}
+
+	t.Log("Stop drops every message Claude has not taken, and tells each sender")
 	_, dropped := waiting("two from A", "two from C")
+	c.forget(a)
+	c.forget(cs)
 	c.call("session/interrupt", map[string]string{"session_id": b})
 	for _, want := range dropped {
 		if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != want.MessageID || cancelled.From != want.From || cancelled.FromLabel != want.FromLabel {
@@ -1994,6 +2034,8 @@ func TestSendMessage(t *testing.T) {
 	if len(got.Queued) != 0 {
 		t.Fatalf("messages outlived Stop: %+v", got.Queued)
 	}
+	notified(a, "two from A")
+	notified(cs, "two from C")
 	for _, u := range got.History {
 		if strings.HasPrefix(u.Text, "two from") {
 			t.Fatalf("a dropped message is in the history: %+v", u)
@@ -2049,10 +2091,12 @@ func TestSendMessage(t *testing.T) {
 	configure = configureB()
 	fromA.tool("send_message", map[string]string{"to": b, "text": "dropped during configuration"})
 	held := c.update(b, "prompt_queued")
+	c.forget(a)
 	c.call("session/interrupt", map[string]string{"session_id": b})
 	if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != held.MessageID {
 		t.Fatalf("Stop during a configuration did not drop the message: %+v", cancelled)
 	}
+	notified(a, "dropped during configuration")
 	if response := c.response(configure); response.Error != nil {
 		t.Fatalf("the configuration failed: %+v", response.Error)
 	}
@@ -2061,16 +2105,6 @@ func TestSendMessage(t *testing.T) {
 		if isPrompt(m) {
 			t.Fatalf("an input dropped during a configuration was taken: %s", m.Params)
 		}
-	}
-
-	t.Log("a read leaves a parked session parked")
-	c.forget(cs)
-	if text, refused := fromA.tool("read_session", map[string]string{"to": cs}); refused || text != "(parked)" {
-		t.Fatalf("read_session of C returned %q, %v", text, refused)
-	}
-	c.call("session/get", map[string]string{"session_id": cs})
-	if received := c.received(cs); len(received) != 0 {
-		t.Fatalf("a read reached C: %v", received)
 	}
 
 	t.Log("refusals")
@@ -2119,7 +2153,7 @@ func TestSendMessage(t *testing.T) {
 	if got := sessions[b]; got.Label != "approve T {}" || got.State != "idle" {
 		t.Fatalf("B, whose first user prompt followed a message, is listed as %+v", got)
 	}
-	if got := sessions[cs]; got.Label != cs[:8] || got.State != "parked" {
+	if got := sessions[cs]; got.Label != cs[:8] || got.State != "idle" {
 		t.Fatalf("C is listed as %+v", got)
 	}
 	c.call("session/destroy", map[string]string{"session_id": a})
@@ -2129,8 +2163,8 @@ func TestSendMessage(t *testing.T) {
 	}
 }
 
-// Messages waiting when Claude exits by itself are dropped, and Claude is not
-// started again to deliver them.
+// Messages waiting when Claude exits by itself are dropped, each sender is
+// told, and Claude is not started again to deliver them.
 func TestExitDropsWaitingMessages(t *testing.T) {
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
@@ -2198,8 +2232,22 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 	if got.Queued == nil || len(got.Queued) != 0 {
 		t.Fatalf("messages outlived the exit: %+v", got.Queued)
 	}
-	if lines := starts(t, args); len(lines) != 1 {
-		t.Fatalf("Claude was started again for a waiting message: %q", lines)
+	for _, want := range queued {
+		notice := c.update(sender, "prompt_queued")
+		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != recipient ||
+			!strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") ||
+			!strings.Contains(notice.Reports[0].Text, want.Text) {
+			t.Fatalf("the sender was not told that the exit dropped %q: %+v", want.Text, notice)
+		}
+	}
+	var recipientStarts []string
+	for _, line := range starts(t, args) {
+		if strings.Contains(line, recipient) {
+			recipientStarts = append(recipientStarts, line)
+		}
+	}
+	if len(recipientStarts) != 1 {
+		t.Fatalf("Claude was started again for a waiting message: %q", recipientStarts)
 	}
 }
 

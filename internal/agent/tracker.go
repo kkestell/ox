@@ -85,38 +85,47 @@ func (t *Tracker) Take() Input {
 	return taken
 }
 
-// DropFirst drops the oldest untaken input with prompt_cancelled. A change to
-// the published state names the dropped input.
+// DropFirst drops the oldest untaken input on an interrupt, with
+// prompt_cancelled marked Interrupted. A change to the published state names
+// the dropped input.
 func (t *Tracker) DropFirst() {
 	was := t.State()
 	dropped := t.queued[0]
 	t.queued = t.queued[1:]
-	t.publish(dropped.Update(UpdatePromptCancelled))
+	t.publish(interrupted(dropped))
 	t.changed(was, dropped.MessageID)
 }
 
-// DropFrom drops the untaken inputs from index i on, oldest first, each with
-// prompt_cancelled. A change to the published state names the last dropped.
+// DropFrom drops the untaken inputs from index i on, oldest first, on an
+// interrupt, each with prompt_cancelled marked Interrupted. A change to the
+// published state names the last dropped.
 func (t *Tracker) DropFrom(i int) {
 	was := t.State()
 	dropped := t.queued[i:]
 	t.queued = t.queued[:i:i]
 	last := ""
 	for _, in := range dropped {
-		t.publish(in.Update(UpdatePromptCancelled))
+		t.publish(interrupted(in))
 		last = in.MessageID
 	}
 	t.changed(was, last)
 }
 
-// End drops every untaken input with prompt_cancelled, for a harness that has
-// ended, and publishes no state: the session's parked update follows, so the
-// session never shows a state between its last one and parked.
+// End drops every untaken input with prompt_cancelled, unmarked, for a harness
+// that has ended, and publishes no state: the session's parked update follows,
+// so the session never shows a state between its last one and parked.
 func (t *Tracker) End() {
 	for _, in := range t.queued {
 		t.publish(in.Update(UpdatePromptCancelled))
 	}
 	t.queued = nil
+}
+
+// interrupted is the prompt_cancelled update of an input an interrupt dropped.
+func interrupted(in Input) Update {
+	update := in.Update(UpdatePromptCancelled)
+	update.Interrupted = true
+	return update
 }
 
 // Report records the harness's state. A change to the published state names

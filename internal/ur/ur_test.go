@@ -549,6 +549,9 @@ func TestInterrupt(t *testing.T) {
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("interrupt published %q before its answer, not %q", kinds, want)
 	}
+	if !r.updates[0].Interrupted {
+		t.Errorf("the input ur dropped is not marked interrupted: %+v", r.updates[0])
+	}
 	if result := r.updates[1].Result; !result.IsError || result.Text != "Interrupted" {
 		t.Errorf("interrupted result %+v", result)
 	}

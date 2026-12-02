@@ -6,10 +6,16 @@ import (
 )
 
 // tracked returns a tracker and the updates it publishes, each as its type,
-// message ID, and state.
+// message ID, and state, followed by " interrupted" when Interrupted is set.
 func tracked() (*Tracker, *[]string) {
 	var updates []string
-	t := NewTracker(func(u Update) { updates = append(updates, u.Type+" "+u.MessageID+" "+u.State) })
+	t := NewTracker(func(u Update) {
+		line := u.Type + " " + u.MessageID + " " + u.State
+		if u.Interrupted {
+			line += " interrupted"
+		}
+		updates = append(updates, line)
+	})
 	return t, &updates
 }
 
@@ -43,7 +49,7 @@ func TestTrackerQueuedInputIsRunning(t *testing.T) {
 	}
 
 	tr.DropFirst()
-	expect(t, updates, "prompt_cancelled p2 ")
+	expect(t, updates, "prompt_cancelled p2  interrupted")
 	if tr.State() != StateRunning || len(tr.Queued()) != 0 || tr.Queued() == nil {
 		t.Fatalf("a take did not leave the harness running with nothing queued: %s, %v", tr.State(), tr.Queued())
 	}
@@ -62,12 +68,12 @@ func TestTrackerDropFrom(t *testing.T) {
 	}
 	*updates = nil
 	tr.DropFrom(2)
-	expect(t, updates, "prompt_cancelled p3 ")
+	expect(t, updates, "prompt_cancelled p3  interrupted")
 	if q := tr.Queued(); len(q) != 2 || q[0].MessageID != "p1" || q[1].MessageID != "p2" {
 		t.Fatalf("dropping from 2 left %+v", q)
 	}
 	tr.DropFrom(0)
-	expect(t, updates, "prompt_cancelled p1 ", "prompt_cancelled p2 ", "state p2 idle")
+	expect(t, updates, "prompt_cancelled p1  interrupted", "prompt_cancelled p2  interrupted", "state p2 idle")
 	if _, ok := tr.First(); ok {
 		t.Fatal("an empty tracker has a first input")
 	}
@@ -77,7 +83,7 @@ func TestTrackerDropFrom(t *testing.T) {
 	tr.Accept(Input{MessageID: "p4"})
 	*updates = nil
 	tr.DropFirst()
-	expect(t, updates, "prompt_cancelled p4 ", "state p4 idle")
+	expect(t, updates, "prompt_cancelled p4  interrupted", "state p4 idle")
 }
 
 func TestTrackerEnd(t *testing.T) {
@@ -124,7 +130,7 @@ func TestTrackerBackground(t *testing.T) {
 	tr.Accept(Input{MessageID: "p1"})
 	expect(t, updates, "prompt_queued p1 ", "state p1 running")
 	tr.DropFrom(0)
-	expect(t, updates, "prompt_cancelled p1 ", "state p1 background")
+	expect(t, updates, "prompt_cancelled p1  interrupted", "state p1 background")
 
 	tr.SetTasks(0)
 	expect(t, updates, "state  idle")

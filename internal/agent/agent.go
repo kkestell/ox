@@ -56,10 +56,10 @@ type Agent interface {
 	// Approve answers a pending approval, or returns ErrApprovalNotFound.
 	Approve(requestID string, response json.RawMessage) error
 	// Interrupt stops the running turn and drops every input the harness has
-	// not taken, each with prompt_cancelled. The turn's end arrives as
-	// updates; an idle agent has no turn to stop. Interrupt calls done, now or
-	// from a later Handle, once the stopped turn has ended and its updates are
-	// published, or at once when there is nothing to stop.
+	// not taken, each with prompt_cancelled marked Interrupted. The turn's end
+	// arrives as updates; an idle agent has no turn to stop. Interrupt calls
+	// done, now or from a later Handle, once the stopped turn has ended and its
+	// updates are published, or at once when there is nothing to stop.
 	Interrupt(done func(error))
 	// Idle reports that the agent has no turn, untaken input, approval, or
 	// configuration in progress, though background tasks may run. The session
@@ -241,6 +241,10 @@ type Update struct {
 	Reports   []Report        `json:"reports,omitempty"` // the session reports of a reports input's lifecycle updates
 	Usage     []UsageWindow   `json:"usage,omitempty"`   // a usage update's windows, shortest first
 	Time      time.Time       `json:"time,omitzero"`     // when the agent published it
+	// Interrupted marks a prompt_cancelled update whose input an interrupt
+	// dropped, rather than the agent ending. Only the server reads it, as the
+	// update passes through.
+	Interrupted bool `json:"-"`
 }
 
 // UsageWindow is one subscription usage window: its length, how much of it
@@ -286,7 +290,8 @@ type Input struct {
 // Report is a session's account of one of its turns, which Ox sends to the
 // session that started it, as a child or a session another session
 // started: the reporting session's ID, its label when the report was made,
-// and the report's text.
+// and the report's text. A report is also Ox's notice that the reporting
+// session dropped a message before taking it.
 type Report struct {
 	From      string `json:"from"`
 	FromLabel string `json:"from_label"`
