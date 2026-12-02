@@ -33,8 +33,8 @@ private struct Failure: Error {}
     }
 
     @Test func streamLinesDecode() throws {
-        for text in fixture("stream.jsonl") {
-            let object = json(text)
+        for text in try fixture("stream.jsonl") {
+            let object = try json(text)
             let method = object["method"] as! String
             let params = object["params"] as! [String: Any]
             let inbound = try #require(try decode(text), "\(method)")
@@ -151,12 +151,12 @@ private struct Failure: Error {}
             return
         }
         #expect(skills == [Skill(name: "echo", description: "Echo the arguments.", argumentHint: "<text>"), Skill(name: "plain")])
-        let object = json(String(decoding: Request.skillList.line(id: RequestID(value: 7)), as: UTF8.self))
+        let object = try json(String(decoding: Request.skillList.line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(object["method"] as? String == "skill/list")
     }
 
     @Test func decodesIPhoneAddresses() throws {
-        let object = json(String(decoding: Request.iphoneAddresses.line(id: RequestID(value: 7)), as: UTF8.self))
+        let object = try json(String(decoding: Request.iphoneAddresses.line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(object["method"] as? String == "iphone/addresses")
         #expect((object["params"] as? [String: Any])?.isEmpty == true)
         for (result, want) in [
@@ -173,28 +173,28 @@ private struct Failure: Error {}
     }
 
     @Test func listRequestsEncodeToTheirProtocolLines() throws {
-        func encoded(_ request: Request) -> (method: String, params: [String: AnyHashable]) {
-            let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+        func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
+            let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
             return (object["method"] as! String, object["params"] as! [String: AnyHashable])
         }
-        #expect(encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
-        #expect(encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
-        #expect(encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
-        #expect(encoded(.sessionArchive("s")) == ("session/archive", ["session_id": "s"]))
-        #expect(encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
-        #expect(encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
-        #expect(encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
-        #expect(encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
+        #expect(try encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
+        #expect(try encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
+        #expect(try encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
+        #expect(try encoded(.sessionArchive("s")) == ("session/archive", ["session_id": "s"]))
+        #expect(try encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
+        #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
+        #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
+        #expect(try encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
         let creation = Creation(
             sessionID: "s", workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
             worktree: false)
-        #expect(encoded(.sessionCreate(creation)) == ("session/create", [
+        #expect(try encoded(.sessionCreate(creation)) == ("session/create", [
             "session_id": "s", "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
         ]))
         let worktree = Creation(
             sessionID: "s", workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
             worktree: true)
-        #expect(encoded(.sessionCreate(worktree)) == ("session/create", [
+        #expect(try encoded(.sessionCreate(worktree)) == ("session/create", [
             "session_id": "s", "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
             "permission_mode": "auto", "worktree": true,
         ]))
@@ -215,44 +215,44 @@ private struct Failure: Error {}
     }
 
     @Test func configuredDecodesToAnEvent() throws {
-        let lines = fixture("configured.jsonl")
+        let lines = try fixture("configured.jsonl")
         #expect(lines.count == 2)
         guard case .event(.sessionConfigured(let id, let settings))? = try decode(lines[1]) else {
             Issue.record("not a configured event")
             return
         }
-        #expect(id == (json(lines[1])["params"] as! [String: Any])["session_id"] as? String)
+        #expect(id == (try json(lines[1])["params"] as! [String: Any])["session_id"] as? String)
         #expect(settings == Settings(model: "claude-sonnet-5-5", effort: "low", permissionMode: "auto"))
     }
 
     @Test func requestsEncodeToTheirProtocolLines() throws {
-        func encoded(_ request: Request) -> (method: String, params: [String: String]) {
-            let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+        func encoded(_ request: Request) throws -> (method: String, params: [String: String]) {
+            let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
             #expect(object["id"] as? Int == 7)
             return (object["method"] as! String, object["params"] as! [String: String])
         }
-        #expect(encoded(.harnessList) == ("harness/list", [:]))
-        let send = encoded(.sessionSend("s", messageID: "m", text: "Hi.", images: []))
+        #expect(try encoded(.harnessList) == ("harness/list", [:]))
+        let send = try encoded(.sessionSend("s", messageID: "m", text: "Hi.", images: []))
         #expect(send.method == "session/send")
         #expect(send.params == ["session_id": "s", "message_id": "m", "text": "Hi."], "no images, no images field")
-        let withImages = json(String(
+        let withImages = try json(String(
             decoding: Request.sessionSend("s", messageID: "m", text: "", images: [Data([1, 2, 3]), Data([4])])
                 .line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(withImages["params"] as? [String: AnyHashable] == [
             "session_id": "s", "message_id": "m", "text": "", "images": ["AQID", "BA=="],
         ])
-        #expect(encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
-        #expect(encoded(.sessionListFolder("s", path: "")) == ("session/list_folder", ["session_id": "s", "path": ""]))
-        #expect(encoded(.sessionReadFile("s", path: "a/b")) == ("session/read_file", ["session_id": "s", "path": "a/b"]))
-        #expect(encoded(.sessionConfigure("s", SettingsPatch(.model, "x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
-        #expect(encoded(.sessionConfigure("s", SettingsPatch(.effort, "high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
-        #expect(encoded(.sessionConfigure("s", SettingsPatch(.permissionMode, "auto")))
+        #expect(try encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
+        #expect(try encoded(.sessionListFolder("s", path: "")) == ("session/list_folder", ["session_id": "s", "path": ""]))
+        #expect(try encoded(.sessionReadFile("s", path: "a/b")) == ("session/read_file", ["session_id": "s", "path": "a/b"]))
+        #expect(try encoded(.sessionConfigure("s", SettingsPatch(.model, "x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
+        #expect(try encoded(.sessionConfigure("s", SettingsPatch(.effort, "high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
+        #expect(try encoded(.sessionConfigure("s", SettingsPatch(.permissionMode, "auto")))
             == ("session/configure", ["session_id": "s", "permission_mode": "auto"]))
-        #expect(encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
+        #expect(try encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
     }
 
     @Test func approvalsDecode() throws {
-        let lines = fixture("approvals.jsonl")
+        let lines = try fixture("approvals.jsonl")
         guard case .update(let session, .approval(let approval), _)? = try decode(lines[0]) else {
             Issue.record("not an approval")
             return
@@ -295,9 +295,9 @@ private struct Failure: Error {}
     }
 
     @Test func sessionApproveEncodesItsResponse() throws {
-        func encoded(_ response: ApprovalResponse) -> [String: Any] {
+        func encoded(_ response: ApprovalResponse) throws -> [String: Any] {
             let line = String(decoding: Request.sessionApprove("s", requestID: "r", response).line(id: RequestID(value: 7)), as: UTF8.self)
-            let object = json(line)
+            let object = try json(line)
             #expect(object["method"] as? String == "session/approve")
             let params = object["params"] as! [String: Any]
             #expect(params["session_id"] as? String == "s")
@@ -307,10 +307,10 @@ private struct Failure: Error {}
         let input: [String: JSONValue] = ["command": .string("echo hi"), "big": .number(Decimal(string: "12345678901234567890")!)]
         let allow = Request.sessionApprove("s", requestID: "r", .allow(updatedInput: .object(input)))
         #expect(String(decoding: allow.line(id: RequestID(value: 7)), as: UTF8.self).contains("12345678901234567890"))
-        let response = encoded(.allow(updatedInput: .object(input)))
+        let response = try encoded(.allow(updatedInput: .object(input)))
         #expect(response["behavior"] as? String == "allow")
         #expect((response["updatedInput"] as! [String: Any])["command"] as? String == "echo hi")
-        let deny = encoded(.deny(message: "No."))
+        let deny = try encoded(.deny(message: "No."))
         #expect(deny["behavior"] as? String == "deny")
         #expect(deny["message"] as? String == "No.")
         #expect(deny.count == 2)
@@ -393,7 +393,7 @@ private struct Failure: Error {}
                 ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
     ])
     func toolNames(name: String, input: String, label: String, summary: String) throws {
-        #expect(try toolUse(name, json(input)) == .toolUse(id: "t", label: label, summary: summary))
+        #expect(try toolUse(name, try json(input)) == .toolUse(id: "t", label: label, summary: summary))
     }
 
     @Test(arguments: [
@@ -403,9 +403,9 @@ private struct Failure: Error {}
         ("shell", #"{"command":"go test ./..."}"#, "go test ./..."),
     ])
     func shellCallsCarryTheirCommand(name: String, input: String, summary: String) throws {
-        let command = try #require(try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])["command"]
+        let command = try #require(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])["command"]
         #expect(
-            try toolUse(name, json(input))
+            try toolUse(name, try json(input))
                 == .toolUse(id: "t", label: "Bash", summary: summary, command: command as? String))
     }
 }

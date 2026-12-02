@@ -1235,14 +1235,3 @@ public final class Store {
         }
     }
 }
-
-// waitUntil returns once condition holds, checking it each time the
-// observable state it reads changes.
-@MainActor
-public func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
-    while !condition() {
-        await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
-            withObservationTracking { _ = condition() } onChange: { resume.resume() }
-        }
-    }
-}

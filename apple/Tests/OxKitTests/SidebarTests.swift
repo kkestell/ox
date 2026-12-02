@@ -18,7 +18,7 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
 @Suite struct SidebarTests {
     @Test func listingFixture() throws {
         guard case .reply(_, .listing(let listing))? = try decodeLine(
-            Data(fixture("list.jsonl")[0].utf8), kinds: { _ in .workspaceList })
+            Data(try fixture("list.jsonl")[0].utf8), kinds: { _ in .workspaceList })
         else {
             Issue.record("no listing")
             return

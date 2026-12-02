@@ -57,9 +57,9 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
 
 @Suite struct TranscriptTests {
     @Test func historyAndStreamBuildTheSameRows() throws {
-        let streamed = built(updates(fixture("stream.jsonl")))
+        let streamed = built(updates(try fixture("stream.jsonl")))
         let snapshot = try timedDecoder.decode(
-            Snapshot.self, from: try JSONSerialization.data(withJSONObject: json(fixture("get.jsonl")[0])["result"]!))
+            Snapshot.self, from: try JSONSerialization.data(withJSONObject: try json(fixture("get.jsonl")[0])["result"]!))
         let loaded = Transcript(snapshot: snapshot)
         #expect(streamed.rows == loaded.rows)
         #expect(streamed.queued == loaded.queued)

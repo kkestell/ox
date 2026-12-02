@@ -1,10 +1,59 @@
 import Foundation
+import Observation
+import Synchronization
+import Testing
 @testable import OxKit
 
 // fixture is the lines of a file recorded from make dev's oxd.
-func fixture(_ name: String) -> [String] {
+func fixture(_ name: String) throws -> [String] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/\(name)")
-    return try! String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+    return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+}
+
+// waitUntil returns once condition holds, checking it each time the
+// observable state it reads changes. It fails the test after timeout.
+@MainActor
+func waitUntil(
+    timeout: Duration = .seconds(10), sourceLocation: SourceLocation = #_sourceLocation,
+    _ condition: @escaping @MainActor () -> Bool
+) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        try #require(ContinuousClock.now < deadline, "the condition did not hold within \(timeout)",
+            sourceLocation: sourceLocation)
+        let wake = Wake()
+        let timer = Task {
+            try? await Task.sleep(until: deadline)
+            wake.resume()
+        }
+        await withCheckedContinuation { continuation in
+            wake.set(continuation)
+            withObservationTracking { _ = condition() } onChange: { wake.resume() }
+        }
+        timer.cancel()
+    }
+}
+
+// Wake resumes a continuation once, from whichever caller comes first.
+private final class Wake: Sendable {
+    private let state = Mutex<(continuation: CheckedContinuation<Void, Never>?, resumed: Bool)>((nil, false))
+
+    func set(_ continuation: CheckedContinuation<Void, Never>) {
+        let resumed = state.withLock { state in
+            if !state.resumed { state.continuation = continuation }
+            return state.resumed
+        }
+        if resumed { continuation.resume() }
+    }
+
+    func resume() {
+        let continuation = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            state.resumed = true
+            defer { state.continuation = nil }
+            return state.continuation
+        }
+        continuation?.resume()
+    }
 }
 
 // png is the shortest data that passes as a PNG image: its signature.
@@ -14,11 +63,11 @@ let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 let gif = Data("GIF89a".utf8)
 
 // image is an attachment of a PNG.
-func image() -> Attachment { Attachment(data: png)! }
+func image() -> OxKit.Attachment { OxKit.Attachment(data: png)! }
 
 // json parses a line into an object, and line serializes one.
-func json(_ line: String) -> [String: Any] {
-    try! JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
+func json(_ line: String) throws -> [String: Any] {
+    try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
 }
 
 func line(_ object: [String: Any]) -> String {
@@ -42,19 +91,22 @@ func event(_ method: String, _ params: [String: Any]) -> String {
     line(["jsonrpc": "2.0", "method": method, "params": params])
 }
 
-func socketPair() -> (Int32, Int32) {
+func socketPair() throws -> (Int32, Int32) {
     var fds: [Int32] = [0, 0]
-    precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+    try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
     return (fds[0], fds[1])
 }
 
-// Peer is the test's end of a socket, standing in for oxd.
+// Peer is the test's end of a socket, standing in for oxd. A read waits at
+// most five seconds for the client.
 final class Peer {
     private(set) var fd: Int32
     private var buffer: [UInt8] = []
 
     init(fd: Int32) {
         self.fd = fd
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     }
 
     deinit {
@@ -66,33 +118,38 @@ final class Peer {
         fd = -1
     }
 
-    func write(_ lines: [String]) {
-        write(raw: lines.map { $0 + "\n" }.joined())
+    func write(_ lines: [String]) throws {
+        try write(raw: lines.map { $0 + "\n" }.joined())
     }
 
-    func write(raw text: String) {
+    func write(raw text: String) throws {
         let data = Array(text.utf8)
         var offset = 0
         while offset < data.count {
             let n = data[offset...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-            precondition(n > 0)
+            try #require(n > 0, "write: \(String(cString: strerror(errno)))")
             offset += n
         }
     }
 
-    func write(_ line: String) { write([line]) }
+    func write(_ line: String) throws { try write([line]) }
 
     // request reads the next request the client wrote.
-    func request() -> (id: Int, method: String, params: [String: Any]) {
+    func request() throws -> (id: Int, method: String, params: [String: Any]) {
         while true {
             if let newline = buffer.firstIndex(of: 0x0A) {
-                let object = try! JSONSerialization.jsonObject(with: Data(buffer[..<newline])) as! [String: Any]
+                let line = Data(buffer[..<newline])
                 buffer.removeFirst(newline + 1)
-                return (object["id"] as! Int, object["method"] as! String, object["params"] as? [String: Any] ?? [:])
+                let object = try #require(try JSONSerialization.jsonObject(with: line) as? [String: Any])
+                return (
+                    try #require(object["id"] as? Int), try #require(object["method"] as? String),
+                    object["params"] as? [String: Any] ?? [:]
+                )
             }
             var chunk = [UInt8](repeating: 0, count: 4096)
             let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
-            precondition(n > 0, "the client closed the connection")
+            let reason = n == 0 ? "the client closed the connection" : "no request: \(String(cString: strerror(errno)))"
+            try #require(n > 0, "\(reason)")
             buffer += chunk[..<n]
         }
     }
@@ -108,34 +165,32 @@ final class TCPPeerListener {
     private let fd: Int32
     let port: UInt16
 
-    init() {
+    init() throws {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        precondition(fd >= 0)
+        try #require(fd >= 0)
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let result = withUnsafeMutablePointer(to: &address) { address in
+        let listening = withUnsafeMutablePointer(to: &address) { address in
             address.withMemoryRebound(to: sockaddr.self, capacity: 1) { addr in
-                precondition(bind(fd, addr, length) == 0)
-                return getsockname(fd, addr, &length)
+                bind(fd, addr, length) == 0 && getsockname(fd, addr, &length) == 0 && listen(fd, 2) == 0
             }
         }
-        precondition(result == 0 && listen(fd, 2) == 0)
+        if !listening { Darwin.close(fd) }
+        try #require(listening, "listen: \(String(cString: strerror(errno)))")
         self.fd = fd
         port = UInt16(bigEndian: address.sin_port)
     }
 
     deinit { Darwin.close(fd) }
 
-    func accept() -> Peer {
+    func accept() throws -> Peer {
         var pending = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        precondition(poll(&pending, 1, 5000) == 1, "no connection reached the test listener")
+        try #require(poll(&pending, 1, 5000) == 1, "no connection reached the test listener")
         let socket = Darwin.accept(fd, nil, nil)
-        precondition(socket >= 0)
-        var timeout = timeval(tv_sec: 5, tv_usec: 0)
-        precondition(setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0)
+        try #require(socket >= 0)
         return Peer(fd: socket)
     }
 }

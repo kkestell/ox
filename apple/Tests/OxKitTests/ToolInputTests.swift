@@ -30,7 +30,7 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
 
     @Test func questionsParse() throws {
         let call = try JSONDecoder().decode(
-            Approval.self, from: Data(fixture("approvals.jsonl")[3].utf8).approvalResult())
+            Approval.self, from: Data(try fixture("approvals.jsonl")[3].utf8).approvalResult())
         let questions = try #require(call.questions)
         #expect(questions.map(\.text) == ["Which database?", "Which extras?"])
         #expect(questions.map(\.header) == ["Database", "Extras"])
