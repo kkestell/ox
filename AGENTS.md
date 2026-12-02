@@ -6,7 +6,7 @@ Mac and iPhone, in `apple/`.
 
 ## Requirements
 
-- macOS 27+ and Xcode
+- macOS 26+ and Xcode
 - Go (version in `go.mod`)
 - Node.js, for `make dev`
 - `claude` on `PATH`, for Claude sessions

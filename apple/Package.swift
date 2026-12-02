@@ -1,9 +1,9 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "Ox",
-    platforms: [.macOS(.v27), .iOS(.v27)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [.library(name: "OxKit", targets: ["OxKit"])],
     targets: [
         .target(name: "OxKit"),
