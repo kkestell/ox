@@ -60,8 +60,10 @@ public final class DaemonLauncher {
         }
         state = .starting(pid)
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        // The handler holds its source until it cancels it, which releases
+        // the handler.
         source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.exited(pid, log: log, from: runStart) }
+            MainActor.assumeIsolated { self?.exited(pid, source: source, log: log, from: runStart) }
         }
         exit = source
         source.resume()
@@ -84,13 +86,14 @@ public final class DaemonLauncher {
         }
     }
 
-    // exited reaps pid. An exit before oxd answered fails the start with its
-    // status and the last line it wrote to log after offset, which says why.
-    private func exited(_ pid: pid_t, log: String, from offset: UInt64) {
+    // exited reaps pid and cancels its exit source. An exit before oxd
+    // answered fails the start with its status and the last line it wrote to
+    // log after offset, which says why.
+    private func exited(_ pid: pid_t, source: any DispatchSourceProcess, log: String, from offset: UInt64) {
         var status: Int32 = 0
         while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
-        exit?.cancel()
-        exit = nil
+        source.cancel()
+        if exit === source { exit = nil }
         guard case .starting(pid) = state else { return }
         let signal = status & 0x7f
         var reason = signal == 0 ? "oxd exited with status \((status >> 8) & 0xff)" : "oxd exited on signal \(signal)"
