@@ -5,25 +5,36 @@
 // The lazy stack estimates the height of rows it has not measured, so the
 // content's end moves as rows are measured, and the view can be left past it.
 // While following, every change that leaves the view off its bottom, on
-// either side, scrolls it back.
+// either side, scrolls it back. Content that fits the view rests at its top,
+// which is its bottom too, so it never scrolls.
 public struct Follow: Sendable, Equatable {
     // Extent is the part of a scroll geometry the rule reads.
     public struct Extent: Sendable, Equatable {
         public var visibleMaxY: Double
+        public var visibleHeight: Double
         public var height: Double
-        // bottomInset is the content inset below the content, such as the
-        // composer's. The visible rect reaches into it at the bottom.
+        // topInset and bottomInset are the content insets above and below
+        // the content, such as the navigation bar's and the composer's. The
+        // visible rect reaches into them.
+        public var topInset: Double
         public var bottomInset: Double
 
-        public init(visibleMaxY: Double, height: Double, bottomInset: Double) {
+        public init(visibleMaxY: Double, visibleHeight: Double, height: Double, topInset: Double, bottomInset: Double) {
             self.visibleMaxY = visibleMaxY
+            self.visibleHeight = visibleHeight
             self.height = height
+            self.topInset = topInset
             self.bottomInset = bottomInset
         }
 
-        // gap is how far the content's end lies below the visible bottom. It
-        // is negative when the view is past the end.
-        var gap: Double { height + bottomInset - visibleMaxY }
+        // fits is whether the content and its insets fit in the view, which
+        // then rests at its top and has nowhere to scroll.
+        var fits: Bool { topInset + height + bottomInset <= visibleHeight }
+
+        // gap is how far the bottom lies below the visible bottom: the
+        // content's end, or the view's bottom at rest when the content fits.
+        // It is negative when the view is past the bottom.
+        var gap: Double { max(height + bottomInset, visibleHeight - topInset) - visibleMaxY }
     }
 
     public enum State: Sendable, Equatable {
@@ -49,6 +60,7 @@ public struct Follow: Sendable, Equatable {
         if scrolling { return false }
         switch state {
         case .following:
+            if new.fits { return false }
             return new.height != old.height || abs(new.gap) > 1
         case .opening:
             state = abs(new.gap) <= 1 ? .following : .away

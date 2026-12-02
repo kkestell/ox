@@ -342,7 +342,8 @@ struct TranscriptView: View {
 
     private func extent(_ geometry: ScrollGeometry) -> Follow.Extent {
         Follow.Extent(
-            visibleMaxY: Double(geometry.visibleRect.maxY), height: Double(geometry.contentSize.height),
+            visibleMaxY: Double(geometry.visibleRect.maxY), visibleHeight: Double(geometry.visibleRect.height),
+            height: Double(geometry.contentSize.height), topInset: Double(geometry.contentInsets.top),
             bottomInset: Double(geometry.contentInsets.bottom))
     }
 
