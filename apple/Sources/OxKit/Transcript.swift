@@ -50,42 +50,6 @@ public struct Tool: Sendable, Equatable {
     }
 }
 
-// Work is a run of a turn's reasoning and tool calls, folded into one group.
-// While the turn runs, each run between replies is its own group. When the
-// turn ends, its groups and the replies between them fold into one group, and
-// the reply after the turn's last tool or reasoning becomes its final.
-public struct Work: Sendable, Equatable {
-    public enum Phase: Sendable, Equatable {
-        case running
-        // paused is a group a reply followed while its turn goes on.
-        case paused(ended: Date)
-        case done(ended: Date, final: [Row])
-    }
-
-    public let started: Date
-    public var phase: Phase
-    public var items: [Row]
-
-    public var ended: Date? {
-        switch phase {
-        case .running: nil
-        case .paused(let ended), .done(let ended, _): ended
-        }
-    }
-
-    public var final: [Row] {
-        if case .done(_, let final) = phase { final } else { [] }
-    }
-}
-
-// formatDuration writes a duration as 45s, 2m 30s, or 1h 5m, rounded down.
-public func formatDuration(_ interval: TimeInterval) -> String {
-    let seconds = Int(max(0, interval))
-    if seconds >= 3600 { return "\(seconds / 3600)h \(seconds % 3600 / 60)m" }
-    if seconds >= 60 { return "\(seconds / 60)m \(seconds % 60)s" }
-    return "\(seconds)s"
-}
-
 // Row is one row of the transcript, the unit the view lays out. A long reply
 // is several rows, one per Markdown chunk.
 public struct Row: Sendable, Equatable, Identifiable {
@@ -103,9 +67,6 @@ public struct Row: Sendable, Equatable, Identifiable {
         case reasoning(String)
         case tool(Tool)
         case error(String)
-        // work is a turn's folded work. A turn with no reasoning or tool call
-        // has none.
-        case work(Work)
     }
 
     public let id: Int
@@ -116,10 +77,7 @@ public struct Row: Sendable, Equatable, Identifiable {
 // updates in order. A session/get history and the live stream build the same
 // rows, as the protocol promises. Rows only append, except that the last row
 // grows, the reply's open tail closes into chunks, and a tool's outcome
-// settles. While a turn runs, each run of its reasoning and tool calls folds
-// into a work group, and its replies sit between the groups. The running group
-// is the last row, and its items hold the same rows a flat transcript would.
-// When the turn ends, its groups and replies fold into one group.
+// settles.
 public struct Transcript: Sendable {
     public private(set) var rows: [Row] = []
     public private(set) var queued: [Input] = []
@@ -131,12 +89,10 @@ public struct Transcript: Sendable {
     // taken holds the message_id of every prompt applied, which the chat reads
     // to tell a prompt its snapshot shows from one oxd dropped.
     public private(set) var taken: Set<String> = []
-    // reply holds the open reply's text not yet closed into chunks, and the
-    // time its text last grew. While it is set, the last row is its .replyTail.
-    private var reply: (chunker: MarkdownChunker, at: Date)?
+    // reply holds the open reply's text not yet closed into chunks. While it
+    // is set, the last row is its .replyTail.
+    private var reply: MarkdownChunker?
     private var nextID = 0
-    // turnStart is the time of the prompt that began the turn running.
-    private var turnStart: Date?
 
     public init() {}
 
@@ -152,9 +108,7 @@ public struct Transcript: Sendable {
         switch update {
         case .prompt(let input):
             closeReply()
-            closeWork(at: time)
             appendInput(input)
-            turnStart = time
             if let id = input.messageID { taken.insert(id) }
             queued.removeAll { $0.messageID == input.messageID }
         case .promptQueued(let input):
@@ -162,17 +116,16 @@ public struct Transcript: Sendable {
         case .promptCancelled(let id):
             queued.removeAll { $0.messageID == id }
         case .textDelta(let text):
-            if !text.allSatisfy(\.isWhitespace) { pauseWork(at: time) }
-            appendReply(text, at: time)
+            appendReply(text)
         case .reasoningDelta(let text):
-            openWork(at: time)
-            if case .reasoning(let reasoning)? = lastItem?.kind {
+            closeReply()
+            if case .reasoning(let reasoning)? = rows.last?.kind {
                 setLast(.reasoning(reasoning + text))
             } else {
                 append(.reasoning(text))
             }
         case .toolUse(let id, let label, let summary, let command):
-            openWork(at: time)
+            closeReply()
             let shell = command.map { Tool.Shell(command: $0) }
             append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running, shell: shell)))
         case .toolResult(let id, let isError, let text, let images):
@@ -183,13 +136,13 @@ public struct Transcript: Sendable {
             }
         case .result(let isError, let text):
             // A successful result's text already arrived as text_delta.
-            end(at: time)
+            end()
             if isError { append(.error(text)) }
         case .exited(let error):
-            end(at: time)
+            end()
             append(.error(error))
         case .parked:
-            end(at: time)
+            end()
         case .approval(let approval):
             if !approvals.contains(where: { $0.id == approval.id }) { approvals.append(approval) }
         case .approvalEnded(let id):
@@ -199,156 +152,53 @@ public struct Transcript: Sendable {
         }
     }
 
-    // end closes the reply and the turn's work, and stops its running tools.
-    private mutating func end(at time: Date) {
+    // end closes the reply and stops the turn's running tools.
+    private mutating func end() {
         closeReply()
-        stopTools()
-        closeWork(at: time)
-        turnStart = nil
-    }
-
-    // The open group is the running group, which is the last row. Reasoning
-    // and tool rows go in its items, or in rows when no group is open.
-    private var openIndex: Int? {
-        if case .work(let work)? = rows.last?.kind, work.phase == .running { rows.count - 1 } else { nil }
-    }
-
-    // lastItem is the transcript's newest row, inside the open group if there is one.
-    private var lastItem: Row? {
-        if case .work(let work)? = rows.last?.kind, work.phase == .running { work.items.last } else { rows.last }
-    }
-
-    // editItems edits the open group's items, or rows when none is open.
-    private mutating func editItems(_ body: (inout [Row]) -> Void) {
-        guard let i = openIndex, case .work(var work) = rows[i].kind else { return body(&rows) }
-        // Release the group's storage so the edit happens in place.
-        rows[i].kind = .error("")
-        body(&work.items)
-        rows[i].kind = .work(work)
+        updateTools(where: { $0.outcome == .running }) { $0.outcome = .stopped }
     }
 
     // append adds a row. A row that takes over a removed row's place takes its
     // id, so a streaming tail keeps its identity.
     private mutating func append(_ kind: Row.Kind, id: Int? = nil) {
-        let row = Row(id: id ?? nextID, kind: kind)
+        rows.append(Row(id: id ?? nextID, kind: kind))
         if id == nil { nextID += 1 }
-        editItems { $0.append(row) }
     }
 
     private mutating func setLast(_ kind: Row.Kind) {
-        editItems { $0[$0.count - 1].kind = kind }
-    }
-
-    private static func isReply(_ row: Row) -> Bool {
-        switch row.kind {
-        case .reply, .replyTail: true
-        default: false
-        }
-    }
-
-    // isTurnStart is whether a row ends what came before the current turn.
-    private static func isTurnStart(_ row: Row) -> Bool {
-        switch row.kind {
-        case .input, .inputImages, .error: true
-        case .work(let work): if case .done = work.phase { true } else { false }
-        default: false
-        }
-    }
-
-    // openWork closes the open reply and, unless a group is running, starts
-    // one where the reply last grew, or at the turn's prompt. A turn without a
-    // prompt starts at its first item.
-    private mutating func openWork(at time: Date) {
-        let replied = reply?.at
-        closeReply()
-        guard openIndex == nil else { return }
-        let work = Work(started: replied ?? turnStart ?? time, phase: .running, items: [])
-        rows.append(Row(id: nextID, kind: .work(work)))
-        nextID += 1
-    }
-
-    // pauseWork ends the running group at time, when a reply follows it. A
-    // blank reply already inside it moves out with the reply.
-    private mutating func pauseWork(at time: Date) {
-        guard let i = openIndex, case .work(var work) = rows[i].kind else { return }
-        let split = work.items.lastIndex { !Self.isReply($0) }.map { $0 + 1 } ?? 0
-        let replies = Array(work.items[split...])
-        work.items.removeSubrange(split...)
-        work.phase = .paused(ended: time)
-        rows[i].kind = .work(work)
-        rows.append(contentsOf: replies)
-    }
-
-    // closeWork folds the turn's groups, the replies between them, and the
-    // replies before the first, into one group ended at time: the reply after
-    // its last tool or reasoning becomes its final. The group keeps the first
-    // group's id. The reply's open tail is closed first.
-    private mutating func closeWork(at time: Date) {
-        let start = rows.lastIndex(where: Self.isTurnStart).map { $0 + 1 } ?? 0
-        guard let first = rows[start...].first(where: { if case .work = $0.kind { true } else { false } }),
-              case .work(let firstWork) = first.kind
-        else { return }
-        var items: [Row] = []
-        for row in rows[start...] {
-            if case .work(let work) = row.kind { items += work.items } else { items.append(row) }
-        }
-        let split = items.lastIndex { !Self.isReply($0) }.map { $0 + 1 } ?? 0
-        let final = Array(items[split...])
-        items.removeSubrange(split...)
-        let work = Work(started: turnStart ?? firstWork.started, phase: .done(ended: time, final: final), items: items)
-        rows.replaceSubrange(start..., with: [Row(id: first.id, kind: .work(work))])
+        rows[rows.count - 1].kind = kind
     }
 
     // appendReply adds reply text: the chunks it closes become rows, and the
     // open text stays the last row.
-    private mutating func appendReply(_ text: String, at time: Date) {
+    private mutating func appendReply(_ text: String) {
         var id: Int?
         if reply == nil {
-            reply = (MarkdownChunker(), time)
+            reply = MarkdownChunker()
         } else {
-            id = lastItem?.id
-            editItems { $0.removeLast() }
-            reply!.at = time
+            id = rows.removeLast().id
         }
-        for chunk in reply!.chunker.append(text) {
+        for chunk in reply!.append(text) {
             append(.reply(parseMarkdown(chunk)), id: id)
             id = nil
         }
-        append(.replyTail(reply!.chunker.open), id: id)
+        append(.replyTail(reply!.open), id: id)
     }
 
     // closeReply parses the open reply's rest into a row.
     private mutating func closeReply() {
-        guard var chunker = reply?.chunker else { return }
+        guard var chunker = reply else { return }
         reply = nil
-        let id = lastItem?.id
-        editItems { $0.removeLast() }
+        let id = rows.removeLast().id
         if let rest = chunker.finish() { append(.reply(parseMarkdown(rest)), id: id) }
     }
 
-    // stopTools marks the tools still running as stopped, in closed groups
-    // too: a mid-turn prompt closes the group of a turn that goes on.
-    private mutating func stopTools() {
-        updateTools(where: { $0.outcome == .running }) { $0.outcome = .stopped }
-    }
-
-    // updateTools applies change to every tool in a work group that matches.
+    // updateTools applies change to every tool row that matches.
     private mutating func updateTools(where matches: (Tool) -> Bool, _ change: (inout Tool) -> Void) {
         for i in rows.indices {
-            guard case .work(var work) = rows[i].kind else { continue }
-            let hits = work.items.indices.filter {
-                if case .tool(let tool) = work.items[$0].kind { matches(tool) } else { false }
-            }
-            if hits.isEmpty { continue }
-            // Release the group's storage so the edit happens in place.
-            rows[i].kind = .error("")
-            for j in hits {
-                if case .tool(var tool) = work.items[j].kind {
-                    change(&tool)
-                    work.items[j].kind = .tool(tool)
-                }
-            }
-            rows[i].kind = .work(work)
+            guard case .tool(var tool) = rows[i].kind, matches(tool) else { continue }
+            change(&tool)
+            rows[i].kind = .tool(tool)
         }
     }
 

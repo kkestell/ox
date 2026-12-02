@@ -116,7 +116,7 @@ private struct Failure: Error {}
             Issue.record("decoded as \(String(describing: inbound))")
             return
         }
-        #expect(transcript.rows.count == 2)
+        #expect(transcript.rows.count == 8)
         #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
         #expect(transcript.taken == ["MGDmN7ZevAL"])
     }

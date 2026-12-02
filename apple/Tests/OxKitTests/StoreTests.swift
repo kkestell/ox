@@ -719,8 +719,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ]
         await h.open(pinned, history: [prompt("Go."), use], approvals: [approvalFields("a", toolUseID: "toolu_1")])
         func status() -> Tool.Status? {
-            guard case .work(let work)? = h.live?.rows.last?.kind, case .tool(let tool)? = work.items.last?.kind
-            else { return nil }
+            guard case .tool(let tool)? = h.live?.rows.last?.kind else { return nil }
             return tool.status(awaiting: h.store.awaiting(pinned))
         }
         #expect(h.store.awaiting(pinned) == ["toolu_1"])

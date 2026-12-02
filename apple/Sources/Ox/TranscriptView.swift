@@ -210,26 +210,20 @@ struct TranscriptView: View {
     private static let bottom = "bottom"
     @State private var position = ScrollPosition(idType: String.self)
     @State private var follow = Follow()
-    // expanded holds the ids of the work groups, reasoning rows, and shell
-    // call rows the user opened. The lazy stack recycles row views, so the
-    // views cannot keep it.
+    // expanded holds the ids of the reasoning rows and shell call rows the
+    // user opened. The lazy stack recycles row views, so the views cannot
+    // keep it.
     @State private var expanded: Set<Int> = []
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(transcript.rows.enumerated()), id: \.element.id) { i, row in
-                    let above = gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil)
-                    if case .work(let work) = row.kind {
-                        WorkView(
-                            id: row.id, work: work, space: above, awaiting: awaiting, expanded: expanded,
-                            setExpanded: setExpanded)
-                    } else {
-                        RowView(
-                            row: row, gap: above, awaiting: awaiting, expanded: expanded.contains(row.id),
-                            setExpanded: { setExpanded(row.id, $0) }
-                        ).equatable()
-                    }
+                    RowView(
+                        row: row, gap: gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil),
+                        awaiting: awaiting, expanded: expanded.contains(row.id),
+                        setExpanded: { setExpanded(row.id, $0) }
+                    ).equatable()
                 }
                 ForEach(Array(transcript.queued.enumerated()), id: \.offset) { i, input in
                     QueuedView(input: input, gap: transcript.rows.isEmpty && i == 0 ? 0 : 20)
@@ -286,9 +280,8 @@ struct TranscriptView: View {
             bottomInset: Double(geometry.contentInsets.bottom))
     }
 
-    // setExpanded opens or closes a work group, reasoning row, or shell call
-    // row. Opening one holds the view still, so its content opens below its
-    // header.
+    // setExpanded opens or closes a reasoning row or shell call row. Opening
+    // one holds the view still, so its content opens below its header.
     private func setExpanded(_ id: Int, _ open: Bool) {
         if open {
             expanded.insert(id)
@@ -397,99 +390,6 @@ struct RowView: View, Equatable {
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
-        case .work:
-            EmptyView()
-        }
-    }
-}
-
-// WorkView is a work group folded under a header. Collapsed, a running group
-// shows its latest item, a paused group shows only its header, and a turn's
-// ended group shows its final reply. Expanded, it shows every item and then
-// the final reply.
-struct WorkView: View {
-    let id: Int
-    let work: Work
-    let space: CGFloat
-    let awaiting: Set<String>
-    // expanded holds the ids of the open work groups, reasoning rows, and
-    // shell call rows, and setExpanded opens or closes one.
-    let expanded: Set<Int>
-    let setExpanded: (Int, Bool) -> Void
-
-    var body: some View {
-        let open = expanded.contains(id)
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                setExpanded(id, !open)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                    title
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open || !work.final.isEmpty || work.ended == nil {
-                Divider()
-            }
-            if open {
-                let rows = work.items + work.final
-                ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                    RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil), awaiting: awaiting,
-                        expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) }
-                    ).equatable()
-                }
-            } else if work.ended == nil {
-                if let latest = work.items.last(where: { !isBlankTail($0) }) { Latest(row: latest, awaiting: awaiting) }
-            } else {
-                ForEach(Array(work.final.enumerated()), id: \.element.id) { i, row in
-                    RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? work.final[i - 1] : nil), awaiting: awaiting,
-                        expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) }
-                    ).equatable()
-                }
-            }
-        }
-        .padding(.top, space)
-    }
-
-    @ViewBuilder private var title: some View {
-        if let ended = work.ended {
-            Text("Worked for \(formatDuration(ended.timeIntervalSince(work.started)))")
-        } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("Working for \(formatDuration(context.date.timeIntervalSince(work.started)))")
-            }
-        }
-    }
-
-    private func isBlankTail(_ row: Row) -> Bool {
-        if case .replyTail(let text) = row.kind { text.allSatisfy(\.isWhitespace) } else { false }
-    }
-}
-
-// Latest is the newest item of a running turn, shown in one compact form.
-private struct Latest: View {
-    let row: Row
-    let awaiting: Set<String>
-
-    var body: some View {
-        switch row.kind {
-        case .tool(let tool):
-            ToolView(tool: tool, awaiting: awaiting)
-        case .reasoning:
-            Text("Reasoning").foregroundStyle(.secondary)
-        case .reply(let chunk):
-            MarkdownView(blocks: chunk).lineLimit(3)
-        case .replyTail(let text):
-            MarkdownView(blocks: parseMarkdown(text)).lineLimit(3)
-        default:
-            EmptyView()
         }
     }
 }

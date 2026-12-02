@@ -24,11 +24,6 @@ private func built(_ updates: [Timed]) -> Transcript {
     return transcript
 }
 
-// work is the transcript's work groups, in order.
-private func groups(_ transcript: Transcript) -> [Work] {
-    transcript.rows.compactMap { if case .work(let work) = $0.kind { work } else { nil } }
-}
-
 private func kinds(_ rows: [Row]) -> [String] {
     rows.map {
         switch $0.kind {
@@ -39,38 +34,17 @@ private func kinds(_ rows: [Row]) -> [String] {
         case .reply: "reply"
         case .replyTail: "tail"
         case .error: "error"
-        case .work: "work"
         }
-    }
-}
-
-// allIDs is every row's id, inside groups too.
-private func allIDs(_ rows: [Row]) -> [Int] {
-    rows.flatMap { row -> [Int] in
-        if case .work(let work) = row.kind { return [row.id] + allIDs(work.items) + allIDs(work.final) }
-        return [row.id]
     }
 }
 
 // toolImages is every tool's images, in order.
 private func toolImages(_ rows: [Row]) -> [[String]] {
-    rows.flatMap { row -> [[String]] in
-        switch row.kind {
-        case .tool(let tool): [tool.images]
-        case .work(let work): toolImages(work.items)
-        default: []
-        }
-    }
+    rows.compactMap { if case .tool(let tool) = $0.kind { tool.images } else { nil } }
 }
 
 private func tools(_ rows: [Row]) -> [Tool.Outcome] {
-    rows.flatMap { row -> [Tool.Outcome] in
-        switch row.kind {
-        case .tool(let tool): [tool.outcome]
-        case .work(let work): tools(work.items)
-        default: []
-        }
-    }
+    rows.compactMap { if case .tool(let tool) = $0.kind { tool.outcome } else { nil } }
 }
 
 private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
@@ -83,13 +57,10 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let loaded = Transcript(snapshot: snapshot)
         #expect(streamed.rows == loaded.rows)
         #expect(streamed.queued == loaded.queued)
-        #expect(kinds(loaded.rows) == ["input", "work"])
-        let work = try #require(groups(loaded).first)
-        #expect(work.ended != nil)
-        #expect(kinds(work.items) == ["reasoning", "tool", "reasoning"])
-        #expect(work.final.count > 3)
-        #expect(kinds(work.final).allSatisfy { $0 == "reply" })
-        #expect(work.ended!.timeIntervalSince(work.started) > 38)
+        let loadedKinds = kinds(loaded.rows)
+        #expect(loadedKinds.prefix(4) == ["input", "reasoning", "tool", "reasoning"])
+        #expect(loadedKinds.count > 7)
+        #expect(loadedKinds.dropFirst(4).allSatisfy { $0 == "reply" })
         #expect(tools(loaded.rows) == [.done])
 
         let withImages: [[String: Any]] = [
@@ -106,7 +77,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             ])))
         let imagesStreamed = built(updates(withImages.map { update("s", $0) }))
         #expect(imagesStreamed.rows == imagesLoaded.rows)
-        #expect(kinds(imagesLoaded.rows) == ["input", "images", "images", "work"])
+        #expect(kinds(imagesLoaded.rows) == ["input", "images", "images", "tool"])
         #expect(toolImages(imagesLoaded.rows) == [["i4"]])
     }
 
@@ -130,16 +101,8 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             .toolResult(id: "a", isError: false, text: "README.md"),
             .toolResult(id: "b", isError: false, text: "contents"),
         ])
-        func all(_ rows: [Row]) -> [Tool] {
-            rows.flatMap { row -> [Tool] in
-                switch row.kind {
-                case .tool(let tool): [tool]
-                case .work(let work): all(work.items)
-                default: []
-                }
-            }
-        }
-        #expect(all(transcript.rows).map(\.shell) == [Tool.Shell(command: "ls", output: "README.md"), nil])
+        let shells = transcript.rows.compactMap { if case .tool(let tool) = $0.kind { tool.shell } else { nil } }
+        #expect(shells == [Tool.Shell(command: "ls", output: "README.md")])
     }
 
     @Test func onlyARunningToolWithAWaitingApprovalWaits() {
@@ -227,23 +190,17 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         ])
         transcript.apply(.reasoningDelta("Next"), at: epoch)
         transcript.apply(.reasoningDelta(" step"), at: epoch)
-        #expect(kinds(transcript.rows) == ["input", "reply", "reply", "work"])
-        #expect(transcript.rows[1...2].map(\.kind) == [
+        #expect(transcript.rows.dropFirst().map(\.kind) == [
             .reply([.paragraph(AttributedString("One."))]),
             .reply([.paragraph(AttributedString("Two."))]),
+            .reasoning("Next step"),
         ])
-        #expect(groups(transcript)[0].items.map(\.kind) == [.reasoning("Next step")])
-        let ids = allIDs(transcript.rows)
-        #expect(ids.count == 5 && Set(ids).count == 5)
+        let ids = transcript.rows.map(\.id)
+        #expect(ids.count == 4 && Set(ids).count == 4)
     }
 
-    @Test func aTurnWithoutToolsOrReasoningHasNoGroup() {
-        let transcript = built([prompt, .textDelta("Hi."), .result(isError: false, text: "Hi.")])
-        #expect(kinds(transcript.rows) == ["input", "reply"])
-    }
-
-    @Test func eachRunOfWorkBetweenRepliesIsItsOwnGroupUntilTheTurnEnds() {
-        var transcript = built([
+    @Test func aTurnKeepsEveryRowInOrder() {
+        let transcript = built([
             prompt,
             .textDelta("Let me look."),
             .toolUse(id: "a", label: "Bash", summary: "ls"),
@@ -252,54 +209,13 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             .textDelta("Now I will fix it."),
             .reasoningDelta("Think."),
             .toolUse(id: "b", label: "Bash", summary: "make"),
+            .textDelta("Fixed."),
+            .result(isError: false, text: "Fixed."),
         ])
-        #expect(kinds(transcript.rows) == ["input", "reply", "work", "reply", "work"])
-        var all = groups(transcript)
-        #expect(all[0].started == epoch + 1)
-        #expect(all[0].phase == .paused(ended: epoch + 5))
-        #expect(kinds(all[0].items) == ["tool"])
-        #expect(all[1].started == epoch + 5)
-        #expect(all[1].phase == .running)
-        #expect(kinds(all[1].items) == ["reasoning", "tool"])
-
-        let first = transcript.rows[2].id
-        transcript.apply(.textDelta("Fixed."), at: epoch + 8)
-        transcript.apply(.result(isError: false, text: "Fixed."), at: epoch + 9)
-        #expect(kinds(transcript.rows) == ["input", "work"])
-        #expect(transcript.rows[1].id == first)
-        all = groups(transcript)
-        #expect(all[0].started == epoch)
-        #expect(all[0].ended == epoch + 9)
-        #expect(kinds(all[0].items) == ["reply", "tool", "reply", "reasoning", "tool"])
-        #expect(all[0].final.map(\.kind) == [.reply([.paragraph(AttributedString("Fixed."))])])
-        let ids = allIDs(transcript.rows)
+        #expect(kinds(transcript.rows) == ["input", "reply", "tool", "reply", "reasoning", "tool", "reply"])
+        #expect(tools(transcript.rows) == [.done, .stopped])
+        let ids = transcript.rows.map(\.id)
         #expect(Set(ids).count == ids.count)
-    }
-
-    @Test(arguments: [
-        Update.result(isError: false, text: "ok"), .result(isError: true, text: "bad"), .exited("killed"), .parked,
-        .prompt(Input(messageID: "n", text: "Next.")),
-    ])
-    func endsCloseTheGroupAndMoveTheReplyToFinal(end: Update) {
-        let transcript = built([
-            prompt,
-            .reasoningDelta("Think."),
-            .toolUse(id: "a", label: "Bash", summary: "ls"),
-            .toolResult(id: "a", isError: false, images: []),
-            .textDelta("Done"),
-            end,
-        ])
-        let work = groups(transcript)[0]
-        #expect(work.started == epoch)
-        #expect(work.ended == epoch + 5)
-        #expect(kinds(work.items) == ["reasoning", "tool"])
-        #expect(work.final.map(\.kind) == [.reply([.paragraph(AttributedString("Done"))])])
-        let after = Array(kinds(transcript.rows).dropFirst(2))
-        switch end {
-        case .result(true, _), .exited: #expect(after == ["error"])
-        case .prompt: #expect(after == ["input"])
-        default: #expect(after == [])
-        }
     }
 
     @Test func aToolResultAfterAMidTurnPromptSettlesItsTool() {
@@ -308,40 +224,6 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         #expect(tools(transcript.rows) == [.done])
         transcript = built([prompt, .toolUse(id: "a", label: "Bash", summary: "ls"), next, .result(isError: false, text: "ok")])
         #expect(tools(transcript.rows) == [.stopped])
-    }
-
-    @Test func aTurnEndingOnAToolHasNoFinal() {
-        let transcript = built([prompt, .toolUse(id: "a", label: "Bash", summary: "ls"), .parked])
-        let work = groups(transcript)[0]
-        #expect(work.final.isEmpty)
-        #expect(work.ended != nil)
-        #expect(tools(transcript.rows) == [.stopped])
-    }
-
-    @Test func twoTurnsMakeTwoGroupsWithUniqueIDs() {
-        let transcript = built([
-            prompt, .reasoningDelta("A"), .textDelta("One."), .result(isError: false, text: "One."),
-            .prompt(Input(messageID: "n", text: "Again.")), .toolUse(id: "a", label: "Bash", summary: "ls"),
-        ])
-        let all = groups(transcript)
-        #expect(all.count == 2)
-        #expect(all[0].started == epoch)
-        #expect(all[1].started == epoch + 4)
-        #expect(all[1].ended == nil)
-        let ids = allIDs(transcript.rows)
-        #expect(Set(ids).count == ids.count)
-    }
-
-    @Test func aTurnWithoutAPromptStartsAtItsFirstItem() {
-        let transcript = built([.textDelta("Hm."), .reasoningDelta("A")])
-        #expect(groups(transcript)[0].started == epoch)
-    }
-
-    @Test func durationsRoundDown() {
-        #expect(formatDuration(45.9) == "45s")
-        #expect(formatDuration(150) == "2m 30s")
-        #expect(formatDuration(3900) == "1h 5m")
-        #expect(formatDuration(-3) == "0s")
     }
 
     @Test func approvalsAppendDeduplicateAndEnd() {
