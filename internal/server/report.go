@@ -28,10 +28,6 @@ type reporting struct {
 	told     map[string]bool
 }
 
-func newReporting() *reporting {
-	return &reporting{told: map[string]bool{}}
-}
-
 // reportsTo is the ID of the session sess reports to: a child's parent, or
 // the creator of a session another session started, or "" for a
 // session the user created.

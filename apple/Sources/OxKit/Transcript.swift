@@ -23,7 +23,7 @@ public struct Tool: Sendable, Equatable {
     public let summary: String
     public var outcome: Outcome
     // images are the IDs of the images the tool's result returned.
-    public var images: [String] = []
+    public var images: [String]
     // shell is set for a shell call only. Other calls keep neither input nor
     // result text.
     public var shell: Shell?
@@ -335,12 +335,11 @@ public struct Transcript: Sendable {
     // updateTools applies change to every tool in a work group that matches.
     private mutating func updateTools(where matches: (Tool) -> Bool, _ change: (inout Tool) -> Void) {
         for i in rows.indices {
-            guard case .work(let work) = rows[i].kind else { continue }
+            guard case .work(var work) = rows[i].kind else { continue }
             let hits = work.items.indices.filter {
                 if case .tool(let tool) = work.items[$0].kind { matches(tool) } else { false }
             }
             if hits.isEmpty { continue }
-            guard case .work(var work) = rows[i].kind else { continue }
             // Release the group's storage so the edit happens in place.
             rows[i].kind = .error("")
             for j in hits {

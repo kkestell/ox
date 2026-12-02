@@ -77,7 +77,7 @@ install:
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
 
-# metrics prints size and complexity of the files staged for commit.
+# metrics prints size and complexity of every tracked Go file, as staged.
 metrics:
 	@python3 scripts/metrics.py
 

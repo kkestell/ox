@@ -27,8 +27,7 @@ type Agent struct {
 	settings agent.Settings
 	prompt   string          // the ID of the input whose turn is running
 	steps    []agent.Update  // the turn's updates still to publish, one per tick
-	pace     time.Duration   // the delay between the turn's steps
-	then     func()          // ends the turn once its steps are published; nil keeps it running
+	reply    string          // the turn's reply, sent once its steps are published; empty keeps it running
 	tool     string          // the tool call the prompt asked to approve
 	approval *agent.Approval // pending until answered, interrupted, or stopped
 	config   *configured     // the configuration awaiting its tick
@@ -41,9 +40,6 @@ const step = 50 * time.Millisecond
 // maxPieces is the most steps a reply or its reasoning streams in, so a turn's
 // length does not grow with its input.
 const maxPieces = 4
-
-// streamLines is the length of a "stream" reply.
-const streamLines = 100
 
 // tick publishes the next step of prompt's turn.
 type tick struct{ prompt string }
@@ -64,10 +60,6 @@ func Ask(ctx context.Context, model, effort, instructions, text string) (string,
 }
 
 func Start(options agent.Options) (agent.Agent, error) {
-	return start(options), nil
-}
-
-func start(options agent.Options) *Agent {
 	a := &Agent{
 		events: make(chan agent.Event), done: make(chan struct{}),
 		onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, settings: options.Settings,
@@ -76,7 +68,7 @@ func start(options agent.Options) *Agent {
 	if options.Resume == "" {
 		a.onResumable = options.OnResumable
 	}
-	return a
+	return a, nil
 }
 
 func (a *Agent) Events() <-chan agent.Event {
@@ -126,18 +118,17 @@ func (a *Agent) Handle(event agent.Event) {
 		if len(a.steps) > 0 {
 			a.publish(a.steps[0])
 			a.steps = a.steps[1:]
-			a.after(a.pace, tick{a.prompt})
+			a.after(step, tick{a.prompt})
 			return
 		}
-		if then := a.then; then != nil {
-			a.then = nil
-			then()
+		if a.reply != "" {
+			a.finish(agent.Result{Text: a.reply})
 		}
 	}
 }
 
 func (a *Agent) finish(result agent.Result) {
-	a.steps, a.then = nil, nil
+	a.steps, a.reply = nil, ""
 	a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
 	if a.onResumable != nil {
 		a.onResumable(rand.Text())
@@ -164,13 +155,8 @@ func (a *Agent) Idle() bool {
 // the count of its images, streamed in at most a few pieces. An input
 // "background <milliseconds>" also starts a background task that runs that
 // long, an input "wait <milliseconds>" keeps the turn running that long before
-// the reply, an input "think <text>" streams text as reasoning before the
-// reply, an input "usage" reports a 5-hour and a 7-day usage window before
-// the reply, an input "usage reset" reports them with the 5-hour window
-// already reset, an input "read image" calls Read on red.png, whose
-// result is RedPNG, before the reply, and an input "stream <milliseconds>"
-// streams a reply of streamLines lines, one line per step, that far apart, as
-// Claude streams a long reply.
+// the reply, and an input "read image" calls Read on red.png, whose result is
+// RedPNG, before the reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -184,46 +170,18 @@ func (a *Agent) Send(input agent.Input) error {
 func (a *Agent) begin() {
 	input := a.tracker.Take()
 	a.prompt = input.MessageID
-	a.pace = step
-	reply := "You said: " + input.Content
+	a.reply = "You said: " + input.Content
 	if len(input.Images) > 0 {
-		reply += fmt.Sprintf(" [images: %d]", len(input.Images))
+		a.reply += fmt.Sprintf(" [images: %d]", len(input.Images))
 	}
 	a.steps = nil
-	if thought, ok := strings.CutPrefix(input.Content, "think "); ok {
-		a.steps = deltas(agent.UpdateReasoningDelta, thought)
-	}
 	if input.Content == "read image" {
 		id := rand.Text()
 		a.steps = append(a.steps,
 			agent.Update{Type: agent.UpdateToolUse, ToolUseID: id, ToolName: "Read", Input: json.RawMessage(`{"file_path":"red.png"}`)},
 			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
-	if d, ok := durationRequest("stream", input.Content); ok {
-		a.pace = d
-		var lines []string
-		for i := range streamLines {
-			lines = append(lines, fmt.Sprintf("line %d\n\n", i+1))
-		}
-		reply = strings.Join(lines, "")
-		for _, line := range lines {
-			a.steps = append(a.steps, agent.Update{Type: agent.UpdateTextDelta, Text: line})
-		}
-	} else {
-		a.steps = append(a.steps, deltas(agent.UpdateTextDelta, reply)...)
-	}
-	a.then = func() { a.finish(agent.Result{Text: reply}) }
-	if input.Content == "usage" || input.Content == "usage reset" {
-		now := time.Now()
-		fiveHour := now.Add(2 * time.Hour)
-		if input.Content == "usage reset" {
-			fiveHour = now.Add(-time.Minute)
-		}
-		a.publish(agent.UsageUpdate([]agent.UsageWindow{
-			{IntervalSeconds: 7 * 24 * 3600, UsedPercent: 40, ResetsAt: now.Add(3 * 24 * time.Hour)},
-			{IntervalSeconds: 5 * 3600, UsedPercent: 80, ResetsAt: fiveHour},
-		}))
-	}
+	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
 	if d, ok := durationRequest("background", input.Content); ok {
 		a.tracker.SetTasks(a.tracker.Tasks() + 1)
 		a.after(d, taskEnded{})
@@ -269,11 +227,8 @@ func split(text string) []string {
 	return runs
 }
 
-// deltas is text split into updates of kind, or none for empty text.
+// deltas is text split into updates of kind.
 func deltas(kind, text string) []agent.Update {
-	if text == "" {
-		return nil
-	}
 	var updates []agent.Update
 	for _, piece := range split(text) {
 		updates = append(updates, agent.Update{Type: kind, Text: piece})
@@ -364,7 +319,7 @@ func (a *Agent) Parkable() bool {
 func (a *Agent) Stop() {
 	a.withdraw()
 	a.tracker.End()
-	a.steps, a.then = nil, nil
+	a.steps, a.reply = nil, ""
 	if a.prompt != "" {
 		a.publish(agent.Update{Type: agent.UpdateExited, Error: "stopped"})
 		a.prompt = ""

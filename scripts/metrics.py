@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Print size, cognitive complexity, and lint suppressions of the files staged
-for commit, as markdown.
+"""Print size, cognitive complexity, and lint suppressions of every tracked Go
+file, as staged in the index, as markdown.
 
 Needs cloc and Go.
 """
@@ -15,24 +15,15 @@ from pathlib import Path
 COMPLEXITY_THRESHOLD = 15
 FILE_THRESHOLD = 500
 GOCOGNIT = "github.com/uudashr/gocognit/cmd/gocognit@v1.3.0"
-LANGUAGES = ("Go",)
-SUPPRESSION = {"Go": "nolint"}
+SUPPRESSION = "nolint"
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(*args, cwd=ROOT, input=None, check=True):
+def run(*args, cwd=ROOT, input=None):
     result = subprocess.run(args, cwd=cwd, input=input, capture_output=True, text=True)
-    if check and result.returncode != 0:
+    if result.returncode != 0:
         sys.exit(f"{' '.join(map(str, args))} failed:\n{result.stderr}")
     return result.stdout
-
-
-def classify(path, nested_modules):
-    """Return a measured file's (language, is_test), or None. Go files in
-    modules nested below the root module belong to those modules."""
-    if not path.endswith(".go") or any(path.startswith(module) for module in nested_modules):
-        return None
-    return "Go", path.endswith("_test.go")
 
 
 def go_complexity(snapshot, files):
@@ -59,32 +50,28 @@ def main():
         # Measure the index, so the numbers match the commit even when the
         # working tree has other changes.
         run("git", "checkout-index", "--all", f"--prefix={snapshot}/")
-        nested_modules = [
-            str(Path(p).parent) + "/" for p in run("git", "ls-files", "*/go.mod").splitlines()
-        ]
-        measured = {p: c for p in run("git", "ls-files").splitlines() if (c := classify(p, nested_modules))}
+        # Map each Go file to whether it is a test.
+        measured = {p: p.endswith("_test.go") for p in run("git", "ls-files", "*.go").splitlines()}
 
         by_file = json.loads(run("cloc", "--quiet", "--json", "--by-file", "--skip-uniqueness", "--list-file=-",
                                  cwd=snapshot, input="\n".join(measured)))
-        size = {(language, test): {"files": 0, "comment": 0, "code": 0}
-                for language in LANGUAGES for test in (False, True)}
-        suppressions = dict.fromkeys(LANGUAGES, 0)
-        for path, (language, test) in measured.items():
-            group = size[language, test]
+        size = {test: {"files": 0, "comment": 0, "code": 0} for test in (False, True)}
+        suppressions = 0
+        for path, test in measured.items():
+            group = size[test]
             group["files"] += 1
             group["comment"] += by_file[path]["comment"]
             group["code"] += by_file[path]["code"]
-            suppressions[language] += (snapshot / path).read_text().count(SUPPRESSION[language])
+            suppressions += (snapshot / path).read_text().count(SUPPRESSION)
 
-        go_files = [p for p, (language, test) in measured.items() if language == "Go" and not test]
+        production = [p for p, test in measured.items() if not test]
         functions = [
-            f for f in go_complexity(snapshot, go_files) if f[0] > COMPLEXITY_THRESHOLD
+            f for f in go_complexity(snapshot, production) if f[0] > COMPLEXITY_THRESHOLD
         ]
 
     size_rows = [
-        (language, f"{size[language, False]['files']:,}", f"{size[language, False]['comment']:,}",
-         f"{size[language, False]['code']:,}", f"{size[language, True]['code']:,}")
-        for language in LANGUAGES
+        (f"{size[False]['files']:,}", f"{size[False]['comment']:,}",
+         f"{size[False]['code']:,}", f"{size[True]['code']:,}")
     ]
     complexity_rows = [
         (complexity, f"`{name}`", f"`{location}`")
@@ -93,9 +80,9 @@ def main():
     large_rows = [
         (f"{by_file[p]['code']:,}", f"`{p}`")
         for p in sorted(measured, key=lambda p: (-by_file[p]["code"], p))
-        if not measured[p][1] and by_file[p]["code"] > FILE_THRESHOLD
+        if not measured[p] and by_file[p]["code"] > FILE_THRESHOLD
     ]
-    suppression_rows = [(language, f"`{SUPPRESSION[language]}`", suppressions[language]) for language in LANGUAGES]
+    suppression_rows = [(f"`{SUPPRESSION}`", suppressions)]
 
     markdown = (
         "# Metrics\n\n"
@@ -103,7 +90,7 @@ def main():
         "## Size\n\n"
         "Lines counted by cloc. Files, Comment, and Code cover production files; Tests is the code in "
         "`*_test.go`.\n\n"
-        + table(("Language", "Files", "Comment", "Code", "Tests"), size_rows)
+        + table(("Files", "Comment", "Code", "Tests"), size_rows)
         + "\n## High complexity\n\n"
         f"Production functions with cognitive complexity over {COMPLEXITY_THRESHOLD}, "
         "scored by gocognit.\n\n"
@@ -113,7 +100,7 @@ def main():
         + table(("Code", "File"), large_rows)
         + "\n## Lint suppressions\n\n"
         "Comments that silence a linter, in production and test files.\n\n"
-        + table(("Language", "Comment", "Suppressions"), suppression_rows)
+        + table(("Comment", "Suppressions"), suppression_rows)
     )
     print(markdown, end="")
 

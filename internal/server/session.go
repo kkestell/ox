@@ -61,9 +61,9 @@ type session struct {
 	// session: its builder until run starts, then run, under Server.mu once
 	// the session is published.
 	state string
-	// deleting is the delete in progress, nil when none is. Written only by
-	// run, under the lock, so run reads it without the lock.
-	deleting *deleting
+	// deleting answers the delete in progress, nil when none is. Written
+	// only by run, under the lock, so run reads it without the lock.
+	deleting func(error)
 
 	// reporting is what a session that reports to another keeps for its
 	// recipient, nil for a session that reports to none. Fixed at creation.
@@ -81,13 +81,6 @@ type session struct {
 	exiting []<-chan struct{}
 }
 
-// deleting is a delete waiting off the session's goroutine for the session's
-// processes to exit and its worktree to be removed, with the reply that
-// answers it.
-type deleting struct {
-	reply func(error)
-}
-
 // newSession builds a stored session, whose goroutine its caller starts.
 // firstLine is the first nonblank first line of the prompts the user sent it,
 // or "".
@@ -102,7 +95,7 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
 	if sess.reportsTo() != "" {
-		sess.reporting = newReporting()
+		sess.reporting = &reporting{told: map[string]bool{}}
 	}
 	return sess
 }
@@ -397,7 +390,7 @@ func (sess *session) destroy(reply func(error)) {
 	}
 	// The session is deleting before it stops, so its stop makes no report
 	// and delivers none to it.
-	sess.deleting = &deleting{reply: reply}
+	sess.deleting = reply
 	s.mu.Unlock()
 	// The process stops first, so it records nothing after the events are gone.
 	if sess.agent != nil {
@@ -426,7 +419,7 @@ func (sess *session) destroy(reply func(error)) {
 // reports to it delivered as if no delete had been tried. Either way it
 // replies.
 func (sess *session) finishDelete(err error) {
-	reply := sess.deleting.reply
+	reply := sess.deleting
 	if err == nil {
 		if err = sess.server.store.DeleteSession(sess.id); err != nil {
 			log.Printf("session %s: delete: %v", sess.id, err)

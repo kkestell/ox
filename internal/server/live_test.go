@@ -109,12 +109,7 @@ func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 	}
 }
 
-// label returns the next label session/labeled gives session id.
-func (l *live) label(id string) string {
-	l.t.Helper()
-	return labelIn(l.c, id)
-}
-
+// labelIn returns the next label session/labeled gives session id on c.
 func labelIn(c *client, id string) string {
 	c.t.Helper()
 	m := c.next(func(m message) bool { return m.Method == "session/labeled" && m.sessionID() == id })
@@ -530,10 +525,10 @@ func TestLive(t *testing.T) {
 		l.turn(id, "Reply with just the word ok.", allow)
 		// The first prompt labels the session, then the titling model's title
 		// relabels it.
-		if first := l.label(id); first != "Reply with just the word ok." {
+		if first := labelIn(l.c, id); first != "Reply with just the word ok." {
 			l.t.Errorf("the first prompt labeled its session %q", first)
 		}
-		if title := l.label(id); strings.TrimSpace(title) == "" || strings.ContainsAny(title, "\r\n") || utf8.RuneCountInString(title) > titleRunes {
+		if title := labelIn(l.c, id); strings.TrimSpace(title) == "" || strings.ContainsAny(title, "\r\n") || utf8.RuneCountInString(title) > titleRunes {
 			l.t.Errorf("the session was titled %q", title)
 		}
 		l.turn(id, "/cost", allow)

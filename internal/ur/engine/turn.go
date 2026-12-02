@@ -12,6 +12,9 @@ import (
 )
 
 // turn is the running turn. Canceling its context ends its request or command.
+// A turn runs one goroutine at a time and leaves the step that started it only
+// once the goroutine's last event arrives or the turn ends, so output for the
+// running turn is for its current step.
 type turn struct {
 	start  int // the conversation's length when the turn began; later entries are the turn's
 	ctx    context.Context
@@ -80,14 +83,6 @@ type ran struct {
 	outcome outcome
 }
 
-// current reports whether t is the running turn. A turn runs one goroutine at
-// a time and leaves the step that started it only once the goroutine's last
-// event arrives or the turn ends, so output for the running turn is for its
-// current step.
-func (e *engine) current(t *turn) bool {
-	return e.turn == t
-}
-
 // begin starts a turn with the queued inputs. An input read during a turn is
 // taken before the turn's next request, after the commands of the response
 // before it, or waits for the turn to end if the response was its last.
@@ -134,7 +129,7 @@ func (e *engine) request() error {
 
 // onDelta saves a delta, then publishes it.
 func (e *engine) onDelta(ev delta) error {
-	if !e.current(ev.turn) {
+	if ev.turn != e.turn {
 		return nil
 	}
 	if err := e.save(message{Role: "assistant", Content: content{Text: ev.text}, ReasoningDetails: ev.reasoning}); err != nil {
@@ -156,7 +151,7 @@ func (e *engine) onDelta(ev delta) error {
 // onStreamed ends the turn with the reply when the response made no calls,
 // and otherwise saves its calls and takes them up.
 func (e *engine) onStreamed(ev streamed) error {
-	if !e.current(ev.turn) {
+	if ev.turn != e.turn {
 		return nil
 	}
 	switch {
@@ -176,7 +171,7 @@ func (e *engine) onStreamed(ev streamed) error {
 // call when its turn is running.
 func (e *engine) onRan(ev ran) error {
 	e.emit(wire.Event{Type: wire.EventCommandEnded, Group: ev.group})
-	if !e.current(ev.turn) {
+	if ev.turn != e.turn {
 		return nil
 	}
 	return e.answer(e.turn.step.(*executing).pending, ev.outcome)

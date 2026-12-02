@@ -209,7 +209,6 @@ public enum Reply: Sendable {
 }
 
 struct RPCError: Decodable {
-    let code: Int
     let message: String
 }
 

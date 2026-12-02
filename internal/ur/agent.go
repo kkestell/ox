@@ -142,10 +142,6 @@ func (a *Agent) publish(update agent.Update) {
 	a.onUpdate(update)
 }
 
-func (a *Agent) write(command wire.Command) error {
-	return a.stdin.Encode(command)
-}
-
 func (a *Agent) Handle(event agent.Event) {
 	switch e := event.(type) {
 	case wire.Event:
@@ -281,7 +277,7 @@ func (a *Agent) Send(input agent.Input) error {
 	for _, image := range input.Images {
 		in.Images = append(in.Images, wire.Image{MimeType: image.MimeType, Data: image.Data})
 	}
-	if err := a.write(wire.Command{Type: wire.CommandInput, Input: in}); err != nil {
+	if err := a.stdin.Encode(wire.Command{Type: wire.CommandInput, Input: in}); err != nil {
 		return fmt.Errorf("send input to Ur: %w", err)
 	}
 	a.tracker.Accept(input)
@@ -302,7 +298,7 @@ func (a *Agent) Approve(requestID string, raw json.RawMessage) error {
 	if i < 0 {
 		return agent.ErrApprovalNotFound
 	}
-	if err := a.write(wire.Command{Type: wire.CommandApprove, RequestID: requestID, Behavior: response.Behavior, Message: response.Message}); err != nil {
+	if err := a.stdin.Encode(wire.Command{Type: wire.CommandApprove, RequestID: requestID, Behavior: response.Behavior, Message: response.Message}); err != nil {
 		return err
 	}
 	a.approvals = slices.Delete(a.approvals, i, i+1)
@@ -317,7 +313,7 @@ func (a *Agent) Interrupt(done func(error)) {
 		done(nil)
 		return
 	}
-	if err := a.write(wire.Command{Type: wire.CommandInterrupt}); err != nil {
+	if err := a.stdin.Encode(wire.Command{Type: wire.CommandInterrupt}); err != nil {
 		done(err)
 		return
 	}
@@ -343,7 +339,7 @@ func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
 	}
 	settings := patch.Apply(a.settings)
 	if settings != a.settings {
-		if err := a.write(wire.Command{Type: wire.CommandConfigure, Settings: &settings}); err != nil {
+		if err := a.stdin.Encode(wire.Command{Type: wire.CommandConfigure, Settings: &settings}); err != nil {
 			done(err)
 			return
 		}

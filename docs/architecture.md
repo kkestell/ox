@@ -422,9 +422,6 @@ words) with its image count. Recognizes these test prompts:
 | `approve <tool> <input JSON>` | Requests approval for that tool call; returns the user's answer as the result. |
 | `background <milliseconds>`   | Runs a background task for that duration alongside the turn.                   |
 | `wait <milliseconds>`         | Keeps the turn running for that duration before replying.                      |
-| `think <text>`                | Streams the text as reasoning before the reply.                                |
-| `usage`                       | Reports a 5-hour and a 7-day usage window before the reply.                    |
-| `usage reset`                 | Reports the same windows with the 5-hour window already reset.                 |
 | `read image`                  | Calls `Read` on `red.png`, whose result is an 8×8 red PNG, before the reply.   |
 
 ## SwiftUI client
