@@ -5,6 +5,17 @@ when that is unset; `-config /absolute/path/to/config.json` chooses a different
 file. A missing file is written with the built-in catalog of Claude Code and Ur,
 creating its directory, and then read.
 
+The user's skills live in `ox/skills` beneath `$XDG_CONFIG_HOME`, or beneath
+`~/.config` when that is unset, whatever `-config` chooses: one directory per
+skill holding its `SKILL.md`. Every Claude session loads them when its Claude
+process starts, named `ox:<name>`, so `/ox:echo hello` runs
+`ox/skills/echo/SKILL.md` with `hello` as its arguments. `oxd` gives Claude the
+skills through a plugin named `ox` that it writes to `ox/plugin` beneath
+`$XDG_DATA_HOME`, or beneath `~/.local/share` when that is unset, at each start;
+`-plugin /absolute/path` chooses a different directory. The plugin links to the
+skills directory, which `oxd` neither creates nor changes; without it, sessions
+have no `ox:` skills.
+
 `harnesses` holds the harnesses by name: `claude` for Claude Code and `ur` for
 Ur. Each lists at least one model, each with the effort levels it takes. Every
 choice has a nonempty `id`, unique within its list and passed to the harness,

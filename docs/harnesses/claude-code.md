@@ -748,9 +748,16 @@ text, all questions in one response:
 ## 11. Skills and commands
 
 - `--add-dir DIR` loads skills from `DIR/.claude/skills/`, not from
-  `DIR/<name>/SKILL.md`. To add a raw skills directory, make a `--plugin-dir`
-  plugin whose `skills` points (or symlinks) to it; its skills appear as
-  `plugin:name` with a bare alias.
+  `DIR/<name>/SKILL.md`.
+- `--plugin-dir DIR`, where `DIR/.claude-plugin/plugin.json` is
+  `{"name":"ox","version":"0.0.1"}` and `DIR/skills` is a symlink to a raw
+  skills directory, loads each `<name>/SKILL.md` there. `initialize.commands`
+  lists each as `{"name":"ox:<name>",...,"aliases":["<name>"]}` with its
+  description prefixed `(ox) `, `system/init.skills` as `ox:<name>`, and
+  `system/init.plugins` the plugin with `source: "ox@inline"`. The prompt
+  `/ox:<name> <args>` runs the skill with `$ARGUMENTS` replaced by `<args>`. A
+  `skills` symlink to a missing or empty directory loads the plugin with no
+  skills; the process starts and answers prompts without warnings (2.1.334).
 - `user-invocable: false` disables direct `/name` dispatch;
   `disable-model-invocation: true` disables only model invocation.
 - `system/init.slash_commands` and `.skills` carry names only; descriptions and

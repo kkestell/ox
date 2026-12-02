@@ -352,6 +352,10 @@ title.
   how to reach the other sessions, and follows Ox's style.
 - **Claude's workspace access.** Claude changes the workspace only as its
   permission mode and the user's approvals allow.
+- **Skills.** A Claude session offers each skill in the user's Ox skills
+  directory as the slash command `/ox:<name>`, which runs the skill with the
+  rest of the prompt as its arguments. A session takes the skills present when
+  its Claude process starts.
 
 ## Ur
 
@@ -386,9 +390,10 @@ title.
   and effort that title sessions, from those Ox offers.
 - **Configuration checks.** `oxd` refuses to start with a configuration that is
   malformed or that it cannot honor, and says why.
-- **File locations.** Ox reads its configuration and keeps its database, socket,
-  Ur's saved conversations, and session worktrees in the user's XDG directories,
-  and the user can choose other paths.
+- **File locations.** Ox reads its configuration and skills and keeps its
+  database, socket, Ur's saved conversations, session worktrees, and Claude's
+  `ox` plugin in the user's XDG directories, and the user can choose other paths
+  for all but the skills.
 
 ## oxd
 
@@ -401,9 +406,9 @@ title.
   Starting a second `oxd` while one runs fails and leaves the running one alone,
   and `oxd` never overwrites another file at its socket's path.
 - **Ox's own files.** Ox's own bookkeeping writes only its database, its socket,
-  the configuration it writes on first start, Ur's saved conversations, and the
-  log of an `oxd` that Ox.app started. In the user's repositories, Ox writes
-  only the worktrees and branches of worktree sessions.
+  the configuration it writes on first start, Ur's saved conversations, Claude's
+  `ox` plugin, and the log of an `oxd` that Ox.app started. In the user's
+  repositories, Ox writes only the worktrees and branches of worktree sessions.
 - **Starting oxd from Ox.app.** Opening Ox.app connects to the `oxd` already
   running, or starts one with the user's login shell environment when none is.
   Quitting Ox.app leaves that `oxd` running, and if it fails to start, Ox.app

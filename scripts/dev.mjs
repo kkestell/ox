@@ -17,6 +17,7 @@ const oxdArgs = [
   `-socket=${socket}`,
   `-db=${join(state, "ox.db")}`,
   `-ur=${join(state, "ur")}`,
+  `-plugin=${join(state, "plugin")}`,
   `-worktrees=${join(tmpdir(), "ox-dev-worktrees")}`,
 ];
 const appArgs = ["--socket", socket];

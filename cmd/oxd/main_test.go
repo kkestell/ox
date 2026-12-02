@@ -264,7 +264,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		return nil
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": claude.Harness("claude", false),
+		"claude": claude.Harness("claude", false, ""),
 		"ur":     ur.Harness("ur", "", t.TempDir(), nil),
 		"picky":  {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"plain":  {Start: fake.Start},
@@ -312,8 +312,8 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	}
 }
 
-// Claude runs as the configured command, and streams its thinking summaries
-// when the configuration turns them on.
+// Claude runs as the configured command, loads oxd's plugin, and streams its
+// thinking summaries when the configuration turns them on.
 func TestConfiguredSettingsReachClaude(t *testing.T) {
 	command, argv := filepath.Join(t.TempDir(), "my-claude"), filepath.Join(t.TempDir(), "argv")
 	stand := "#!/bin/sh\n" + listsModels + "for a in \"$@\"; do printf '%s\\n' \"$a\"; done > " + argv + ".tmp && /bin/mv " + argv + ".tmp " + argv + "\n"
@@ -323,7 +323,8 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	// Only the configured command can run Claude.
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
-	a, err := newHarnesses(cfg, "ur", t.TempDir())["claude"].Start(agent.Options{
+	plugin := t.TempDir()
+	a, err := newHarnesses(cfg, "ur", t.TempDir(), plugin)["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {
@@ -339,8 +340,12 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 			t.Fatalf("Claude did not start: %v", err)
 		}
 	}
-	if !slices.Contains(strings.Split(string(data), "\n"), "--thinking-display=summarized") {
+	args := strings.Split(string(data), "\n")
+	if !slices.Contains(args, "--thinking-display=summarized") {
 		t.Errorf("Claude started without thinking summaries: %q", data)
+	}
+	if !slices.Contains(args, "--plugin-dir="+plugin) {
+		t.Errorf("Claude started without oxd's plugin: %q", data)
 	}
 }
 
@@ -441,7 +446,7 @@ func TestRefusesToStartWithoutClaude(t *testing.T) {
 	// the deadline started without Claude, and is killed.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"))
+	oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"))
 	oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+t.TempDir())
 	out, err := oxd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -503,7 +508,7 @@ exec sleep 60
 	// Every file oxd keeps is placed by a flag, as make dev places them in a
 	// linked worktree.
 	command := func(ctx context.Context, socket string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-ur="+filepath.Join(dir, "ur"))
+		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-ur="+filepath.Join(dir, "ur"), "-plugin="+filepath.Join(dir, "plugin"))
 		cmd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		return cmd
 	}

@@ -33,12 +33,13 @@ func systemPrompt(oxSessionID, workspace string) string {
 }
 
 // startProcess runs command, Claude, for the conversation sessionID, with
-// Ox's MCP server registered as ox, and delivers its output and exit on events
+// Ox's MCP server registered as ox and, when plugin is not empty, the plugin
+// directory plugin loaded, and delivers its output and exit on events
 // until done is closed. oxSessionID is the Ox session's ID: Claude's
 // instructions and the log of its stderr name it. With thinkingSummaries,
 // Claude streams a summary of its thinking; without it, thinking deltas
 // arrive empty.
-func startProcess(command, workspace, oxSessionID, sessionID string, resume, thinkingSummaries bool, settings agent.Settings, mcp agent.MCPServer, events chan<- agent.Event, done <-chan struct{}) (*process.Process, *writer, error) {
+func startProcess(command, plugin, workspace, oxSessionID, sessionID string, resume, thinkingSummaries bool, settings agent.Settings, mcp agent.MCPServer, events chan<- agent.Event, done <-chan struct{}) (*process.Process, *writer, error) {
 	// Strings always marshal.
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"ox": map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env},
@@ -70,6 +71,9 @@ func startProcess(command, workspace, oxSessionID, sessionID string, resume, thi
 	// Without --strict-mcp-config the user's own MCP servers still load. The
 	// = form keeps the variadic --allowedTools from taking later arguments.
 	args = append(args, "--mcp-config", string(mcpConfig), "--allowedTools="+strings.Join(approved, ","))
+	if plugin != "" {
+		args = append(args, "--plugin-dir="+plugin)
+	}
 	// Claude Code's own cross-session messaging reaches every local Claude
 	// session, so an Ox session would message and be messaged outside Ox. Ox's
 	// sessions message only through Ox, hand work to another agent by starting

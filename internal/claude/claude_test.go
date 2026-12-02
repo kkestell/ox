@@ -157,7 +157,7 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = t.TempDir()
-			a, err := Start(options, "claude", false)
+			a, err := Start(options, "claude", false, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestStartupLimit(t *testing.T) {
 	log := new(startLog)
 	options := log.options()
 	options.Workspace = t.TempDir()
-	a, err := Start(options, "claude", false)
+	a, err := Start(options, "claude", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestExitReportedWhileAChildHoldsStdout(t *testing.T) {
 		}
 	})
 	events := make(chan agent.Event)
-	if _, _, err := startProcess("claude", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{}, agent.MCPServer{}, events, nil); err != nil {
+	if _, _, err := startProcess("claude", "", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{}, agent.MCPServer{}, events, nil); err != nil {
 		t.Fatal(err)
 	}
 	timeout := time.After(5 * time.Second)
@@ -262,7 +262,7 @@ printf '%s\n' 'Claude diagnostic' >&2
 exit 3
 `)
 	events := make(chan agent.Event)
-	p, in, err := startProcess("claude", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{}, agent.MCPServer{}, events, nil)
+	p, in, err := startProcess("claude", "", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{}, agent.MCPServer{}, events, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestStartupFailureOnStderr(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = workspace
-			a, err := Start(options, "claude", false)
+			a, err := Start(options, "claude", false, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -398,7 +398,7 @@ func TestClaudeStartsWithOxsChoices(t *testing.T) {
 	env := filepath.Join(t.TempDir(), "env")
 	standIn(t, "env > "+env+"\n")
 	events := make(chan agent.Event, 1)
-	if _, _, err := startProcess("claude", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{}, agent.MCPServer{}, events, nil); err != nil {
+	if _, _, err := startProcess("claude", "", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{}, agent.MCPServer{}, events, nil); err != nil {
 		t.Fatal(err)
 	}
 	for e := range events {
@@ -423,8 +423,8 @@ func TestClaudeStartsWithOxsChoices(t *testing.T) {
 	}
 }
 
-// Every Claude process, new or resumed, has Ox's MCP server, Ox's
-// instructions, no other messaging, and Claude's own manual mode whatever
+// Every Claude process, new or resumed, has Ox's MCP server, Ox's plugin,
+// Ox's instructions, no other messaging, and Claude's own manual mode whatever
 // Ox's permission mode.
 func TestClaudeRunsAsAnOxSession(t *testing.T) {
 	mcp := agent.MCPServer{
@@ -436,7 +436,7 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		standIn(t, "pwd -P > "+cwd+"\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > "+argv+"\n")
 		events := make(chan agent.Event, 1)
 		workspace := t.TempDir()
-		if _, _, err := startProcess("claude", workspace, "ox-session", newUUID(), resume, false, agent.Settings{PermissionMode: agent.Auto}, mcp, events, nil); err != nil {
+		if _, _, err := startProcess("claude", "/x/plugin", workspace, "ox-session", newUUID(), resume, false, agent.Settings{PermissionMode: agent.Auto}, mcp, events, nil); err != nil {
 			t.Fatal(err)
 		}
 		for e := range events {
@@ -476,6 +476,9 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		ox := config.MCPServers["ox"]
 		if ox.Command != mcp.Command || !maps.Equal(ox.Env, mcp.Env) {
 			t.Errorf("resume %v: --mcp-config %s", resume, args[i+1])
+		}
+		if !slices.Contains(args, "--plugin-dir=/x/plugin") {
+			t.Errorf("resume %v: Ox's plugin is not loaded in %q", resume, args)
 		}
 		if !slices.Contains(args, "--allowedTools=mcp__ox__list_models") {
 			t.Errorf("resume %v: list_models is not pre-approved in %q", resume, args)
@@ -527,7 +530,7 @@ func TestThinkingSummaries(t *testing.T) {
 		argv := filepath.Join(t.TempDir(), "argv")
 		standIn(t, "for a in \"$@\"; do printf '%s\\0' \"$a\"; done > "+argv+"\n")
 		events := make(chan agent.Event, 1)
-		if _, _, err := startProcess("claude", t.TempDir(), "ox-session", newUUID(), false, on, agent.Settings{}, agent.MCPServer{}, events, nil); err != nil {
+		if _, _, err := startProcess("claude", "", t.TempDir(), "ox-session", newUUID(), false, on, agent.Settings{}, agent.MCPServer{}, events, nil); err != nil {
 			t.Fatal(err)
 		}
 		for e := range events {
@@ -558,7 +561,7 @@ const modelList = `{"type":"control_response","response":{"subtype":"success","r
 func TestClaudeModelList(t *testing.T) {
 	runs, argv := filepath.Join(t.TempDir(), "runs"), filepath.Join(t.TempDir(), "argv")
 	script(t, "#!/bin/sh\necho run >> "+runs+"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > "+argv+"\necho '"+modelList+"'\n")
-	h := Harness("claude", false)
+	h := Harness("claude", false, "")
 	five := []string{"low", "medium", "high", "xhigh", "max"}
 	for _, c := range []struct {
 		model   string
@@ -608,7 +611,7 @@ func TestClaudeModelList(t *testing.T) {
 			} else {
 				script(t, c.script)
 			}
-			err := Harness("claude", false).CheckEfforts("opus", nil)
+			err := Harness("claude", false, "").CheckEfforts("opus", nil)
 			if err == nil || !strings.HasPrefix(err.Error(), "read Claude's models: ") || !strings.Contains(err.Error(), c.reason) {
 				t.Errorf("discovery failure = %v, want it to name %q", err, c.reason)
 			}
@@ -630,7 +633,7 @@ func TestHarnessRunsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	h := Harness(command, false)
+	h := Harness(command, false, "")
 	if err := h.CheckEfforts("opus", []string{"low"}); err != nil {
 		t.Errorf("model discovery: %v", err)
 	}
@@ -638,7 +641,7 @@ func TestHarnessRunsCommand(t *testing.T) {
 		t.Errorf("Ask = %q, %v", reply, err)
 	}
 	events := make(chan agent.Event, 1)
-	if _, _, err := startProcess(command, t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{Model: "opus"}, agent.MCPServer{}, events, nil); err != nil {
+	if _, _, err := startProcess(command, "", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{Model: "opus"}, agent.MCPServer{}, events, nil); err != nil {
 		t.Fatal(err)
 	}
 	for e := range events {

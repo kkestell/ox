@@ -12,6 +12,18 @@ func Config() (string, error) {
 	return file("XDG_CONFIG_HOME", ".config", "config.json")
 }
 
+// Skills is the directory of the user's skills, beside the configuration file
+// beneath $XDG_CONFIG_HOME or ~/.config.
+func Skills() (string, error) {
+	return file("XDG_CONFIG_HOME", ".config", "skills")
+}
+
+// Plugin is the directory of the Claude Code plugin oxd generates, beneath
+// $XDG_DATA_HOME or ~/.local/share.
+func Plugin() (string, error) {
+	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), "plugin")
+}
+
 // Database is the database file, beneath $XDG_STATE_HOME or ~/.local/state.
 func Database() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ox.db")

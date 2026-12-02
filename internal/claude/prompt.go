@@ -12,11 +12,12 @@ import (
 )
 
 // Harness starts Claude agents by running command, which stream a summary of
-// Claude's thinking when thinkingSummaries is set. It reads Claude's model
+// Claude's thinking when thinkingSummaries is set and load the plugin
+// directory plugin when it is not empty. It reads Claude's model
 // list once, the first time it checks a model, and refuses a model or effort
 // level the list does not offer, both in the configuration and in a session
 // it starts.
-func Harness(command string, thinkingSummaries bool) agent.Harness {
+func Harness(command string, thinkingSummaries bool, plugin string) agent.Harness {
 	check := checkEfforts(sync.OnceValues(func() (map[string][]string, error) { return discoverModels(command) }))
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
@@ -27,7 +28,7 @@ func Harness(command string, thinkingSummaries bool) agent.Harness {
 			if err := check(options.Settings.Model, efforts); err != nil {
 				return nil, err
 			}
-			return Start(options, command, thinkingSummaries)
+			return Start(options, command, thinkingSummaries, plugin)
 		},
 		CheckPrompt:  checkPrompt,
 		CheckEfforts: check,

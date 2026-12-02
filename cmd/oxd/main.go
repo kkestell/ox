@@ -30,6 +30,7 @@ func main() {
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
 	urDir := flag.String("ur", "", "override Ur's directory in the user state directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
+	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
 	flag.Parse()
 	defaultPath(socketPath, paths.Socket)
@@ -37,6 +38,7 @@ func main() {
 	defaultPath(configPath, paths.Config)
 	defaultPath(urDir, paths.Ur)
 	defaultPath(worktreesDir, paths.Worktrees)
+	defaultPath(pluginDir, paths.Plugin)
 	// The forwarder runs in a session's workspace, so it needs an absolute
 	// socket path.
 	socket, err := absolute(*socketPath)
@@ -61,7 +63,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("ur not found beside oxd: %v", err)
 	}
-	harnesses := newHarnesses(cfg, urPath, *urDir)
+	// Claude runs in a session's workspace, so it needs an absolute plugin
+	// directory.
+	plugin, err := absolute(*pluginDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	skills, err := paths.Skills()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := claude.WritePlugin(plugin, skills); err != nil {
+		log.Fatalf("write Claude's ox plugin: %v", err)
+	}
+	harnesses := newHarnesses(cfg, urPath, *urDir, plugin)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
@@ -207,13 +222,13 @@ func findBeside(name string) (string, error) {
 }
 
 // newHarnesses is every harness oxd has, set up as cfg configures them, with
-// Ur run from urPath keeping its conversations in urDir. A Claude cfg offers
-// has its command, by config.Load, and a Claude it does not offer is never
-// started.
-func newHarnesses(cfg *config.Config, urPath, urDir string) map[string]agent.Harness {
+// Claude loading the plugin directory plugin and Ur run from urPath keeping its
+// conversations in urDir. A Claude cfg offers has its command, by
+// config.Load, and a Claude it does not offer is never started.
+func newHarnesses(cfg *config.Config, urPath, urDir, plugin string) map[string]agent.Harness {
 	c := cfg.Harnesses["claude"]
 	return map[string]agent.Harness{
-		"claude": claude.Harness(c.Command, c.ThinkingSummaries),
+		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin),
 		"ur":     ur.Harness(urPath, "", urDir, cfg.Harnesses["ur"].Providers()),
 	}
 }

@@ -105,14 +105,15 @@ const lostConversation = "Claude could not resume the earlier conversation; the 
 
 // Start launches Claude by running command and returns the agent starting,
 // before Claude has answered initialize. With thinkingSummaries, Claude
-// streams a summary of its thinking.
-func Start(options agent.Options, command string, thinkingSummaries bool) (agent.Agent, error) {
+// streams a summary of its thinking. A plugin that is not empty is a plugin
+// directory Claude loads.
+func Start(options agent.Options, command string, thinkingSummaries bool, plugin string) (agent.Agent, error) {
 	sessionID, resume := options.Resume, options.Resume != ""
 	if !resume {
 		sessionID = newUUID()
 	}
 	events, done := make(chan agent.Event), make(chan struct{})
-	proc, input, err := startProcess(command, options.Workspace, options.SessionID, sessionID, resume, thinkingSummaries, options.Settings, options.MCP, events, done)
+	proc, input, err := startProcess(command, plugin, options.Workspace, options.SessionID, sessionID, resume, thinkingSummaries, options.Settings, options.MCP, events, done)
 	if err != nil {
 		return nil, err
 	}
