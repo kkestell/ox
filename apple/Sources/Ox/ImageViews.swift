@@ -42,23 +42,20 @@ struct AttachmentsView: View {
 }
 
 // Thumbnail is an attached image, cropped to a square that follows the text
-// size. It compares by the attachment's id, so a change elsewhere in the
-// composer leaves it be.
+// size. It decodes in the background and shows a plain square until the
+// image is ready. It compares by the attachment's id, so a change elsewhere
+// in the composer leaves it be.
 struct Thumbnail: View, Equatable {
     let attachment: Attachment
     @ScaledMetric private var side: CGFloat = 56
     @Environment(\.displayScale) private var scale
+    @State private var shown: DisplayImage?
 
     nonisolated static func == (a: Thumbnail, b: Thumbnail) -> Bool { a.attachment == b.attachment }
 
     var body: some View {
         Group {
-            // The shorter side fills the square, so it decodes at the
-            // square's size.
-            if let shown = displayImage(
-                attachment.data, key: "\(attachment.id) fill \(side)@\(scale)",
-                pixels: { side * scale * max($0.width, $0.height) / max(1, min($0.width, $0.height)) })
-            {
+            if let shown = shown ?? cachedImage(key) {
                 shown.image.resizable().scaledToFill()
             } else {
                 Color.secondary
@@ -68,7 +65,17 @@ struct Thumbnail: View, Equatable {
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isImage)
+        .task(id: key) {
+            // The shorter side fills the square, so it decodes at the
+            // square's size.
+            let pixels = side * scale
+            shown = await displayImage(attachment.data, key: key) {
+                pixels * $0.longer / max(1, min($0.width, $0.height))
+            }
+        }
     }
+
+    private var key: String { "\(attachment.id) fill \(side)@\(scale)" }
 }
 
 // StoredImagesView is a row of images oxd stores, by image ID.
@@ -121,46 +128,70 @@ struct StoredImageView: View {
 }
 
 // LoadedImage is a stored image fitted to 240 by 160 points, never enlarged.
-// It compares by image ID, so loading another image leaves it be.
+// It decodes in the background and shows the same spinner as a loading image
+// until the image is ready. It compares by image ID, so loading another image
+// leaves it be.
 private struct LoadedImage: View, Equatable {
     let id: String
     let data: Data
     @Environment(\.displayScale) private var scale
+    @State private var shown: DisplayImage?
+    @State private var failed = false
 
     nonisolated static func == (a: LoadedImage, b: LoadedImage) -> Bool { a.id == b.id }
 
     var body: some View {
-        if let shown = displayImage(
-            data, key: "\(id) fit \(Self.bound)@\(scale)",
-            pixels: { fitted($0, in: Self.bound).longer * scale })
-        {
-            let size = fitted(shown.size, in: Self.bound)
-            shown.image
-                .resizable()
-                .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-        } else {
-            Label("can't show this image", systemImage: "exclamationmark.triangle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        Group {
+            if let shown = shown ?? cachedImage(key) {
+                let size = fitted(shown.size, in: Self.bound)
+                shown.image
+                    .resizable()
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            } else if failed {
+                Label("can't show this image", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                ProgressView().controlSize(.small).frame(width: 56, height: 56)
+            }
+        }
+        .task(id: key) {
+            let (scale, bound) = (scale, Self.bound)
+            shown = await displayImage(data, key: key) { fitted($0, in: bound).longer * scale }
+            failed = shown == nil
         }
     }
+
+    private var key: String { "\(id) fit \(Self.bound)@\(scale)" }
 
     private static let bound = CGSize(width: 240, height: 160)
 }
 
 // ImageSheet shows the stored image the user opened, scaled down to fit the
-// window, never up.
+// window, never up. It decodes the image at its original size in the
+// background, apart from the cache, and shows a spinner until it is ready.
 struct ImageSheet: View {
     let store: Store
+    @Environment(\.displayScale) private var scale
+    @State private var shown: DisplayImage?
 #if os(macOS)
     @Environment(\.windowSize) private var window
 #endif
 
     var body: some View {
+        content
+            .task(id: store.shownImage) {
+                guard let id = store.shownImage, case .loaded(let data)? = store.image(id).load else { return }
+                let scale = scale
+                shown = await decodeImage(data) { $0.longer * scale }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
 #if os(macOS)
         VStack(spacing: 12) {
-            preview(in: CGSize(width: window.width - 80, height: window.height - 100))
+            preview
             HStack {
                 Spacer()
                 Button("Done") { store.dismissImage() }
@@ -170,50 +201,45 @@ struct ImageSheet: View {
         .padding(20)
 #else
         NavigationStack {
-            GeometryReader { geometry in
-                preview(in: CGSize(width: geometry.size.width - 32, height: geometry.size.height - 32))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .navigationTitle("Image")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { store.dismissImage() }
+            preview
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle("Image")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { store.dismissImage() }
+                    }
                 }
-            }
         }
 #endif
     }
 
-    @ViewBuilder private func preview(in bound: CGSize) -> some View {
-        if let id = store.shownImage, case .loaded(let data)? = store.image(id).load,
-           let (image, originalSize) = fullImage(data) {
-            let size = fitted(originalSize, in: bound)
-            image.resizable().frame(width: size.width, height: size.height)
-        }
-    }
-}
-
-// fullImage is data's image at full resolution, with its size in points.
-private func fullImage(_ data: Data) -> (Image, CGSize)? {
+    @ViewBuilder private var preview: some View {
+        if let shown {
 #if os(macOS)
-    guard let image = NSImage(data: data) else { return nil }
-    return (Image(nsImage: image), image.size)
+            let size = fitted(shown.size, in: CGSize(width: window.width - 80, height: window.height - 100))
+            shown.image.resizable().frame(width: size.width, height: size.height)
 #else
-    guard let image = UIImage(data: data) else { return nil }
-    return (Image(uiImage: image), image.size)
+            shown.image.resizable().scaledToFit().frame(maxWidth: shown.size.width, maxHeight: shown.size.height)
 #endif
+        } else {
+            ProgressView().controlSize(.small).frame(width: 56, height: 56)
+        }
+    }
 }
 
 // DisplayImage is an image decoded at the size it shows at, with the size in
-// points of the image it came from.
-private final class DisplayImage {
+// points of the image it came from and the bytes its pixels take.
+private final class DisplayImage: Sendable {
     let image: Image
     let size: CGSize
+    let bytes: Int
 
-    init(image: Image, size: CGSize) {
+    init(image: Image, size: CGSize, bytes: Int) {
         self.image = image
         self.size = size
+        self.bytes = bytes
     }
 }
 
@@ -225,13 +251,30 @@ private final class DisplayImage {
     return cache
 }()
 
-// displayImage decodes data once for each key, its longer side at most the
-// number of pixels that pixels returns for its size in points, so a large
-// image shown small takes only the memory it shows at.
+// cachedImage is the image displayImage decoded for key, if the cache still
+// holds it, so a view shows it on its first pass.
 @MainActor
-private func displayImage(_ data: Data, key: String, pixels: (CGSize) -> CGFloat) -> DisplayImage? {
-    if let cached = displayImages.object(forKey: key as NSString) { return cached }
-    guard let (_, size) = fullImage(data), let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+private func cachedImage(_ key: String) -> DisplayImage? {
+    displayImages.object(forKey: key as NSString)
+}
+
+// displayImage decodes data once for each key, in the background, so a large
+// image shown small takes only the memory it shows at. It is nil when data is
+// not an image.
+@MainActor
+private func displayImage(_ data: Data, key: String, pixels: @Sendable (CGSize) -> CGFloat) async -> DisplayImage? {
+    if let cached = cachedImage(key) { return cached }
+    guard let shown = await decodeImage(data, pixels: pixels) else { return nil }
+    displayImages.setObject(shown, forKey: key as NSString, cost: shown.bytes)
+    return shown
+}
+
+// decodeImage decodes data away from the main actor, its longer side at most
+// the number of pixels that pixels returns for its size in points, never
+// more than the image has.
+@concurrent
+private func decodeImage(_ data: Data, pixels: @Sendable (CGSize) -> CGFloat) async -> DisplayImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil), let size = imageSize(source) else {
         return nil
     }
     let options: [CFString: Any] = [
@@ -241,9 +284,32 @@ private func displayImage(_ data: Data, key: String, pixels: (CGSize) -> CGFloat
         kCGImageSourceThumbnailMaxPixelSize: max(1, pixels(size).rounded(.up)),
     ]
     guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-    let shown = DisplayImage(image: Image(decoded, scale: 1, label: Text("Image")), size: size)
-    displayImages.setObject(shown, forKey: key as NSString, cost: decoded.bytesPerRow * decoded.height)
-    return shown
+    return DisplayImage(
+        image: Image(decoded, scale: 1, label: Text("Image")), size: size,
+        bytes: decoded.bytesPerRow * decoded.height)
+}
+
+// imageSize is the size in points of source's first image, upright. On macOS
+// it follows the image's resolution, as NSImage does, so a 144 dpi screenshot
+// shows at half its pixel size. On iOS a point is a pixel, as in UIImage.
+private func imageSize(_ source: CGImageSource) -> CGSize? {
+    guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+          let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
+    else { return nil }
+#if os(macOS)
+    let dpiWidth = properties[kCGImagePropertyDPIWidth] as? CGFloat ?? 72
+    let dpiHeight = properties[kCGImagePropertyDPIHeight] as? CGFloat ?? 72
+    var size = CGSize(width: width * 72 / max(1, dpiWidth), height: height * 72 / max(1, dpiHeight))
+#else
+    var size = CGSize(width: width, height: height)
+#endif
+    // Orientations 5 through 8 turn the image a quarter, which the decode
+    // applies.
+    if let orientation = properties[kCGImagePropertyOrientation] as? Int, (5...8).contains(orientation) {
+        size = CGSize(width: size.height, height: size.width)
+    }
+    return size
 }
 
 // fitted is size scaled down to fit within bound, never up.
