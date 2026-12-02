@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // Attachment is an image attached to an unsent prompt: bytes that begin with
 // a PNG, JPEG, GIF, or WebP signature, the types oxd takes. Attachments
@@ -61,7 +62,7 @@ public enum PasteContent: Sendable, Equatable {
 // pasteImageTypes are the image types a pasteboard item can carry, by type
 // identifier, in the order taken. macOS puts TIFF on the pasteboard for a
 // copied bitmap, which the app converts to PNG.
-public let pasteImageTypes = ["public.png", "public.jpeg", "com.compuserve.gif", "org.webmproject.webp", "public.tiff"]
+public let pasteImageTypes = [UTType.png, .jpeg, .gif, .webP, .tiff].map(\.identifier)
 
 // pasteContent decides a paste or drop from each pasteboard item's type
 // identifiers. Files attach as files, though Finder puts their names beside
@@ -70,8 +71,8 @@ public let pasteImageTypes = ["public.png", "public.jpeg", "com.compuserve.gif",
 // carries no text. Otherwise each item's image attaches, and a pasteboard
 // with none pastes as text.
 public func pasteContent(_ items: [[String]]) -> PasteContent {
-    if items.contains(where: { $0.contains("public.file-url") }) { return .files }
-    if items.contains(where: { $0.contains("public.utf8-plain-text") }) { return .text }
+    if items.contains(where: { $0.contains(UTType.fileURL.identifier) }) { return .files }
+    if items.contains(where: { $0.contains(UTType.utf8PlainText.identifier) }) { return .text }
     let images = items.map { types in pasteImageTypes.first(where: types.contains) }
     return images.allSatisfy { $0 == nil } ? .text : .images(images)
 }

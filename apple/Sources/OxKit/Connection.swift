@@ -1,5 +1,8 @@
 import Foundation
+import os
 import Synchronization
+
+private let logger = Logger(subsystem: "com.kkestell.ox", category: "connection")
 
 // Connection owns the request IDs and JSON-RPC decoding for one ordered
 // stream to oxd. Each transport delivers its reads on one reader.
@@ -111,7 +114,7 @@ public final class Connection: Sendable {
                 return try decodeLine(line) { id in self.state.withLock { $0.kinds.removeValue(forKey: id.value) } }
             } catch {
                 let head = String(decoding: line.prefix(200), as: UTF8.self)
-                FileHandle.standardError.write(Data("ox: skipped a line from oxd (\(error)): \(head)\n".utf8))
+                logger.error("skipped a line from oxd (\(error, privacy: .public)): \(head)")
                 return nil
             }
         }
@@ -185,21 +188,21 @@ public func dial(path: String) throws -> Int32 {
 // $XDG_RUNTIME_DIR, or else beneath $XDG_STATE_HOME or ~/.local/state.
 public func defaultSocketPath(environment: [String: String]) -> String {
     if let runtime = environment["XDG_RUNTIME_DIR"], !runtime.isEmpty {
-        return runtime + "/ox/oxd.sock"
+        return URL(filePath: runtime).appending(path: "ox/oxd.sock").path(percentEncoded: false)
     }
-    return stateDirectory(environment: environment) + "/oxd.sock"
+    return stateDirectory(environment: environment).appending(path: "oxd.sock").path(percentEncoded: false)
 }
 
 // defaultLogPath is the log of an oxd that Ox.app starts, beneath
 // $XDG_STATE_HOME or ~/.local/state.
 public func defaultLogPath(environment: [String: String]) -> String {
-    stateDirectory(environment: environment) + "/oxd.log"
+    stateDirectory(environment: environment).appending(path: "oxd.log").path(percentEncoded: false)
 }
 
 // stateDirectory is Ox's directory beneath $XDG_STATE_HOME or ~/.local/state.
-private func stateDirectory(environment: [String: String]) -> String {
-    let state = environment["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : $0 }
-        ?? NSHomeDirectory() + "/.local/state"
-    return state + "/ox"
+private func stateDirectory(environment: [String: String]) -> URL {
+    let state = environment["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : URL(filePath: $0) }
+        ?? URL.homeDirectory.appending(path: ".local/state")
+    return state.appending(path: "ox")
 }
 #endif

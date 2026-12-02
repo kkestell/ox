@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+import os
+
+private let logger = Logger(subsystem: "com.kkestell.ox", category: "store")
 
 // Link is the store's connection to oxd. Only a live connection can send
 // requests. A connection in progress is held so the store can cancel it.
@@ -194,13 +197,13 @@ public final class Store {
 
     @ObservationIgnored private let endpoint: Endpoint
     @ObservationIgnored private let retryDelay: Duration
-    @ObservationIgnored private let notifier: Notifier?
+    @ObservationIgnored private let notifier: (any Notifier)?
     // notified holds each approval with a notice posted and not yet
     // withdrawn, and its session.
     @ObservationIgnored private var notified: [String: String] = [:]
 
     #if os(macOS)
-    public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration, notifier: Notifier? = nil) {
+    public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration, notifier: (any Notifier)? = nil) {
         endpoint = .unix(dial)
         self.retryDelay = retryDelay
         self.notifier = notifier
@@ -1060,7 +1063,7 @@ public final class Store {
             catalogRequest = nil
             switch reply {
             case .catalog(let new): catalog = new
-            case .failure(let message): FileHandle.standardError.write(Data("ox: harness/list: \(message)\n".utf8))
+            case .failure(let message): logger.error("harness/list: \(message, privacy: .public)")
             default: break
             }
             return
@@ -1069,7 +1072,7 @@ public final class Store {
             skillsRequest = nil
             switch reply {
             case .skills(let new): skills = new
-            case .failure(let message): FileHandle.standardError.write(Data("ox: skill/list: \(message)\n".utf8))
+            case .failure(let message): logger.error("skill/list: \(message, privacy: .public)")
             default: break
             }
             return
@@ -1113,7 +1116,7 @@ public final class Store {
                         recoverIfCreated(draft.sessionID)
                     }
                 }
-            case .failure(let message): FileHandle.standardError.write(Data("ox: workspace/list: \(message)\n".utf8))
+            case .failure(let message): logger.error("workspace/list: \(message, privacy: .public)")
             default: break
             }
             return

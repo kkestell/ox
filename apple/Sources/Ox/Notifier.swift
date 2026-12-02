@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import os
 import OxKit
 import UserNotifications
 
@@ -46,10 +47,10 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
             authorization = Task {
                 do {
                     let granted = try await center.requestAuthorization(options: [.alert, .sound])
-                    if !granted { log("notifications are not authorized") }
+                    if !granted { logger.error("notifications are not authorized") }
                     return granted
                 } catch {
-                    log("notifications: \(error.localizedDescription)")
+                    logger.error("notifications: \(error.localizedDescription, privacy: .public)")
                     return false
                 }
             }
@@ -73,7 +74,7 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
                 try await center.add(
                     UNNotificationRequest(identifier: notice.approvalID, content: content, trigger: nil))
             } catch {
-                log("notification: \(error.localizedDescription)")
+                logger.error("notification: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -101,7 +102,5 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     }
 }
 
-private func log(_ message: String) {
-    FileHandle.standardError.write(Data("ox: \(message)\n".utf8))
-}
+private let logger = Logger(subsystem: "com.kkestell.ox", category: "notifications")
 #endif

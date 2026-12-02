@@ -148,7 +148,7 @@ struct FileView: View {
                 .defaultScrollAnchor(.topLeading)
             }
         }
-        .navigationTitle((path as NSString).lastPathComponent)
+        .navigationTitle(URL(filePath: path).lastPathComponent)
 #if os(macOS)
         .navigationSubtitle(folder)
 #else
@@ -161,7 +161,7 @@ struct FileView: View {
     // folder is the absolute path of the folder that holds the file.
     private var folder: String {
         guard let directory = store.selection.flatMap({ store.listing?.sessions[$0]?.directory }) else { return "" }
-        return ((directory as NSString).appendingPathComponent(path) as NSString).deletingLastPathComponent
+        return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
     }
 #endif
 }

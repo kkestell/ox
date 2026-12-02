@@ -291,7 +291,8 @@ public enum Update: Sendable, Equatable {
 }
 
 // Timed is an update with its publication time, which oxd sends on every
-// update and history entry.
+// update and history entry as ISO 8601. Its decoder uses the .iso8601 date
+// strategy, as decodeLine's does.
 public struct Timed: Sendable, Equatable, Decodable {
     public let update: Update
     public let time: Date
@@ -305,15 +306,7 @@ public struct Timed: Sendable, Equatable, Decodable {
 
     public init(from decoder: Decoder) throws {
         update = try Update(from: decoder)
-        let text = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .time)
-        // Go omits a zero fraction, so a whole second has none.
-        guard let time = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
-            ?? (try? Date.ISO8601FormatStyle().parse(text))
-        else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .time, in: try decoder.container(keyedBy: CodingKeys.self), debugDescription: "bad time \(text)")
-        }
-        self.time = time
+        time = try decoder.container(keyedBy: CodingKeys.self).decode(Date.self, forKey: .time)
     }
 }
 
@@ -383,6 +376,9 @@ public struct Workspace: Sendable, Equatable, Identifiable {
         self.id = id
         self.path = path
     }
+
+    // name is the last component of the workspace's path.
+    public var name: String { URL(filePath: path).lastPathComponent }
 }
 
 public struct Session: Sendable, Equatable, Identifiable {
@@ -632,6 +628,7 @@ public struct Snapshot: Sendable, Decodable {
 // app does not read, and throws for a line that is not JSON-RPC.
 func decodeLine(_ line: Data, kinds: @escaping @Sendable (RequestID) -> ReplyKind?) throws -> Inbound? {
     let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
     decoder.userInfo[kindsKey] = KindLookup(take: kinds)
     return try decoder.decode(Line.self, from: line).inbound
 }

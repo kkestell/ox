@@ -13,6 +13,12 @@ private func updates(_ lines: [String]) -> [Timed] {
 
 private let epoch = Date(timeIntervalSince1970: 1_000_000)
 
+private let timedDecoder = {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return decoder
+}()
+
 // built applies updates one second apart, starting at epoch.
 private func built(_ updates: [Update]) -> Transcript {
     built(updates.enumerated().map { Timed($1, at: epoch + TimeInterval($0)) })
@@ -52,7 +58,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
 @Suite struct TranscriptTests {
     @Test func historyAndStreamBuildTheSameRows() throws {
         let streamed = built(updates(fixture("stream.jsonl")))
-        let snapshot = try JSONDecoder().decode(
+        let snapshot = try timedDecoder.decode(
             Snapshot.self, from: try JSONSerialization.data(withJSONObject: json(fixture("get.jsonl")[0])["result"]!))
         let loaded = Transcript(snapshot: snapshot)
         #expect(streamed.rows == loaded.rows)
@@ -70,7 +76,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             ["type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false], "images": ["i4"]],
         ]
         let history = withImages.map { $0.merging(["time": "2026-11-30T00:00:00Z"]) { a, _ in a } }
-        let imagesLoaded = Transcript(snapshot: try JSONDecoder().decode(
+        let imagesLoaded = Transcript(snapshot: try timedDecoder.decode(
             Snapshot.self,
             from: try JSONSerialization.data(withJSONObject: [
                 "model": "m", "permission_mode": "manual", "queued": [], "history": history,

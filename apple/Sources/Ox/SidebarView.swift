@@ -69,7 +69,7 @@ struct SidebarView: View {
     }
 
     @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
-        let name = (workspace.path as NSString).lastPathComponent
+        let name = workspace.name
 #if os(macOS)
         Text(name)
 #else

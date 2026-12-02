@@ -210,13 +210,13 @@ private struct DraftRows: View {
             Menu {
                 Picker("Workspace", selection: newSessionBinding(store, draft, \.workspaceID)) {
                     ForEach(store.shownWorkspaces) { workspace in
-                        Text((workspace.path as NSString).lastPathComponent).tag(workspace.id)
+                        Text(workspace.name).tag(workspace.id)
                     }
                 }
                 .pickerStyle(.inline)
             } label: {
                 row(store.shownWorkspaces.first { $0.id == form.workspaceID }
-                    .map { ($0.path as NSString).lastPathComponent } ?? "Workspace", systemImage: "folder")
+                    .map(\.name) ?? "Workspace", systemImage: "folder")
             }
             if draft.offersWorktree {
                 Menu {

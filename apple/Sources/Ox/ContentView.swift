@@ -126,7 +126,7 @@ struct ContentView: View {
         case .destroy(let id):
             "Delete “\(store.listing?.sessions[id]?.label ?? id)”?"
         case .removeWorkspace(let id):
-            "Remove “\(store.listing?.workspaces.first { $0.id == id }.map { ($0.path as NSString).lastPathComponent } ?? id)”?"
+            "Remove “\(store.listing?.workspaces.first { $0.id == id }.map(\.name) ?? id)”?"
         case nil:
             ""
         }

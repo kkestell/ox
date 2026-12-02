@@ -39,7 +39,7 @@ public final class DaemonLauncher {
         }
         do {
             try FileManager.default.createDirectory(
-                atPath: (log as NSString).deletingLastPathComponent, withIntermediateDirectories: true,
+                at: URL(filePath: log).deletingLastPathComponent(), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
         } catch {
             state = .failed("cannot create oxd's log directory: \(error.localizedDescription)")
@@ -146,7 +146,7 @@ public func loginShell() -> String? {
 // lastLine is the last non-empty line of the file at path after offset, read
 // from at most its last few kilobytes.
 private func lastLine(of path: String, from offset: UInt64) -> String? {
-    guard let file = FileHandle(forReadingAtPath: path) else { return nil }
+    guard let file = try? FileHandle(forReadingFrom: URL(filePath: path)) else { return nil }
     defer { try? file.close() }
     let end = (try? file.seekToEnd()) ?? 0
     try? file.seek(toOffset: max(offset, end > 4096 ? end - 4096 : 0))
