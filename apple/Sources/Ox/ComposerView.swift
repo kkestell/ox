@@ -1,0 +1,275 @@
+import OxKit
+import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+// ComposerView is the box under the transcript: the prompt and its attached
+// images over a row of the attach button, the settings menu, and one button
+// that is Send while the session is idle and Stop while it works.
+struct ComposerView<Settings: View>: View {
+    let store: Store
+    let session: String
+    @ViewBuilder let settings: Settings
+
+    private var chat: Chat { store.chat(session) }
+
+    private var draft: Binding<String> {
+        Binding(get: { chat.draft }, set: { store.setDraft(session, $0) })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let error = chat.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+            if chat.isLoadingImages {
+                ProgressView("Loading images…")
+                    .controlSize(.small)
+            }
+            VStack(spacing: 0) {
+                if let approval = store.front(session) {
+                    PendingView(store: store, session: session, approval: approval)
+                }
+                box
+            }
+        }
+        .frame(maxWidth: 800)
+        .frame(maxWidth: .infinity)
+        .padding(12)
+    }
+
+    // box is the glass box: the prompt fills its top, over a row of the
+    // attach button, the settings, and the action button.
+    private var box: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            prompt
+            HStack(spacing: 12) {
+                AttachButton(beginAttachment: { store.beginAttachment(session) })
+                    .font(.title3)
+                    .foregroundStyle(.primary)
+                settings
+                Spacer(minLength: 0)
+                actionButton
+                    .frame(width: actionSize, height: actionSize)
+            }
+        }
+        .padding(boxPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
+    }
+
+    // prompt is the attached images over the editor.
+    private var prompt: some View {
+        VStack(spacing: 4) {
+            if !chat.images.isEmpty {
+                AttachmentsView(images: chat.images) { store.detach(session, $0) }
+                    .padding(.top, 6)
+            }
+            editor
+                .padding(.vertical, 4)
+        }
+    }
+
+    // editor grows with its text from one line to eight. A hidden copy of the
+    // text sets the height, and the editor fills it.
+    private var editor: some View {
+        Text(chat.draft.isEmpty ? " " : chat.draft)
+            .lineLimit(8)
+#if os(iOS)
+            .fixedSize(horizontal: false, vertical: true)
+#endif
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .padding(.horizontal, 5)
+            .overlay {
+#if os(macOS)
+                PromptEditor(text: draft, submit: { store.send(session) },
+                             beginAttachment: { store.beginAttachment(session) })
+#else
+                PromptEditor(text: draft, beginAttachment: { store.beginAttachment(session) })
+#endif
+            }
+    }
+
+    // actionButton is Stop while the session works and the draft is blank, and
+    // Send otherwise: a white glyph in an accent circle.
+    @ViewBuilder private var actionButton: some View {
+        let stopping = store.isWorking(session) && !chat.sendable
+        Button {
+            if stopping { store.interrupt(session) } else { store.send(session) }
+        } label: {
+            Image(systemName: stopping ? "stop.circle.fill" : "arrow.up.circle.fill")
+                .resizable()
+                .scaledToFit()
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .tint)
+        }
+        .buttonStyle(.plain)
+        .disabled(stopping ? !store.canStop(session) : !store.canSend(session))
+        .accessibilityLabel(stopping ? "Stop" : "Send")
+    }
+}
+
+// SettingsMenus are a session's model, effort, and permission mode menus. A
+// change in flight shows its requested value and a spinner.
+struct SettingsMenus: View {
+    let store: Store
+    let session: String
+
+    var body: some View {
+        let menus = store.settingMenus(session)
+        Menu {
+            ForEach(menus, id: \.title) { picker($0) }
+        } label: {
+            SettingsLabel(
+                model: name(menus, .model), effort: name(menus, .effort), pending: menus.contains(where: \.pending))
+        }
+        .settingsMenuStyle()
+    }
+
+    private func picker(_ menu: SettingMenu) -> some View {
+        Picker(
+            menu.title,
+            selection: Binding(
+                get: { menu.current },
+                set: { if $0 != menu.current { store.configure(session, menu.field.patch($0)) } })
+        ) {
+            ForEach(menu.choices, id: \.id) { Text($0.name).tag($0.id) }
+        }
+        .pickerStyle(.menu)
+        .disabled(!menu.enabled)
+    }
+
+    // name is the name of field's current choice.
+    private func name(_ menus: [SettingMenu], _ field: SettingMenu.Field) -> String? {
+        guard let menu = menus.first(where: { $0.field == field }) else { return nil }
+        return menu.choices.first { $0.id == menu.current }?.name ?? menu.current
+    }
+}
+
+// SettingsLabel is the composer's settings menu button: the model, and
+// the effort beside it in secondary text.
+struct SettingsLabel: View {
+    let model: String?
+    let effort: String?
+    var pending = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
+            if let effort { Text(effort).foregroundStyle(.secondary) }
+            if pending { ProgressView().controlSize(.mini) }
+        }
+        .lineLimit(1)
+    }
+}
+
+// NewSessionMenus are the new-session draft's settings menu: the model grouped
+// by harness, the effort, and the permission mode. Nothing changes while the
+// creation is in flight.
+struct NewSessionMenus: View {
+    let store: Store
+    let draft: NewSession
+    let catalog: Catalog
+
+    var body: some View {
+        let form = store.newSession?.form ?? draft.form
+        Menu {
+            pickers
+        } label: {
+            SettingsLabel(
+                model: catalog.harnesses[form.harness]?.models.first { $0.id == form.model }?.name ?? form.model,
+                effort: form.efforts(in: catalog).first { $0.id == form.effort }?.name)
+        }
+        .settingsMenuStyle()
+        .disabled(store.creatingNewSession)
+    }
+
+    @ViewBuilder private var pickers: some View {
+        let efforts = draft.form.efforts(in: catalog)
+        Group {
+            Picker("Model", selection: model) {
+                ForEach(catalog.harnesses.keys.sorted(), id: \.self) { harness in
+                    Section(harness) {
+                        ForEach(catalog.harnesses[harness]!.models, id: \.id) { model in
+                            Text(model.name).tag(ModelChoice(harness: harness, model: model.id))
+                        }
+                    }
+                }
+            }
+            Picker("Effort", selection: newSessionBinding(store, draft, \.effort)) {
+                ForEach(efforts, id: \.id) { Text($0.name).tag($0.id) }
+            }
+            .disabled(efforts.count < 2)
+            Picker("Permission Mode", selection: newSessionBinding(store, draft, \.permissionMode)) {
+                ForEach(catalog.permissionModes, id: \.id) { Text($0.name).tag($0.id) }
+            }
+        }
+        .pickerStyle(.menu)
+    }
+
+    // model is the Model menu's selection: a harness and one of its models.
+    private var model: Binding<ModelChoice> {
+        Binding(
+            get: {
+                let form = store.newSession?.form ?? draft.form
+                return ModelChoice(harness: form.harness, model: form.model)
+            },
+            set: { choice in
+                guard var form = store.newSession?.form else { return }
+                form.choose(harness: choice.harness, model: choice.model, in: catalog)
+                store.editNewSession(form)
+            })
+    }
+}
+
+extension View {
+    // settingsMenuStyle shows a composer menu as its label alone and lists its
+    // items in their written order, although the menu opens upward, in the
+    // primary color rather than the accent color.
+    @ViewBuilder func settingsMenuStyle() -> some View {
+#if os(macOS)
+        menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .menuOrder(.fixed)
+            .tint(.primary)
+#else
+        menuOrder(.fixed).tint(.primary)
+#endif
+    }
+}
+
+// newSessionBinding edits one field of the draft's form through the store.
+@MainActor
+func newSessionBinding<Value>(
+    _ store: Store, _ draft: NewSession, _ field: WritableKeyPath<NewSessionForm, Value>
+) -> Binding<Value> {
+    Binding(
+        get: { (store.newSession?.form ?? draft.form)[keyPath: field] },
+        set: { value in
+            guard var form = store.newSession?.form else { return }
+            form[keyPath: field] = value
+            store.editNewSession(form)
+        })
+}
+
+private struct ModelChoice: Hashable {
+    let harness: String
+    let model: String
+}
+
+// actionSize is the action button's diameter, and boxPadding and
+// boxCornerRadius shape the box, at each platform's scale.
+#if os(macOS)
+private let actionSize: CGFloat = 26
+private let boxPadding: CGFloat = 10
+private let boxCornerRadius: CGFloat = 18
+#else
+private let actionSize: CGFloat = 32
+private let boxPadding: CGFloat = 12
+private let boxCornerRadius: CGFloat = 24
+#endif

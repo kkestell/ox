@@ -60,7 +60,7 @@ One or two sentences: what the change does, and whether it is ready for review.
 **Files:**
 
 - `internal/claude/claude.go` (modified)
-- `macos/Sources/OxKit/Store.swift` (modified)
+- `apple/Sources/OxKit/Store.swift` (modified)
 
 **Requirement changes:** applied as planned.
 

@@ -19,6 +19,7 @@ var menuBarIcon []byte
 // through run's one signal path, and a second Quit is the second signal.
 func runInMenuBar(run func() error) error {
 	done := make(chan error, 1)
+	hideFromDock()
 	systray.Run(func() {
 		systray.SetTemplateIcon(menuBarIcon, menuBarIcon)
 		systray.SetTooltip("Ox")

@@ -27,7 +27,7 @@ const appArgs = ["--socket", socket];
 const stack = runStack({
   services: [
     { name: "oxd", command: "bin/oxd", args: oxdArgs, starts: ["bin/ur", "bin/ox-mcp"] },
-    { name: "Ox.app", command: "macos/build/Ox.app/Contents/MacOS/Ox", args: appArgs, detached: true },
+    { name: "Ox.app", command: "apple/build/Ox.app/Contents/MacOS/Ox", args: appArgs, detached: true },
   ],
   build: "make build mac",
   input: process.stdin,

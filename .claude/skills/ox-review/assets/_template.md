@@ -31,7 +31,7 @@ If there are no findings, replace the table with `No findings.` and omit the fin
 
 ## F1. Reconnect sends the first prompt again
 
-High · Requirements · Fix · `macos/Sources/OxKit/Store.swift:42`
+High · Requirements · Fix · `apple/Sources/OxKit/Store.swift:42`
 
 What happens, when, and what it affects, in short paragraphs. Use a list only for a real enumeration, such as several locations.
 

@@ -547,7 +547,7 @@ func (l *lifecycle) tool(caller, name string, arguments any) (string, bool) {
 // mcp/attach takes it off the broadcast list.
 func callTool(s *Server, sessionID, name string, arguments any) (string, bool, error) {
 	serverSide, clientSide := net.Pipe()
-	go s.serveConn(serverSide)
+	go s.serveConn(serverSide, false)
 	defer clientSide.Close()
 	encoder, decoder := json.NewEncoder(clientSide), json.NewDecoder(clientSide)
 	type reply struct {

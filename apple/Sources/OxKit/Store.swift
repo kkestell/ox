@@ -1,0 +1,1074 @@
+import Foundation
+import Observation
+
+// Link is the store's connection to oxd. Only a live connection can send
+// requests. A connection in progress is held so the store can cancel it.
+public enum Link {
+    case down(error: String?)
+    case connecting(Connection)
+    case up(Connection)
+}
+
+// TranscriptLoad is the selected session's transcript. While loading, the
+// previous transcript, from before a reconnect, stays shown; request is nil
+// until a connection sends session/get.
+public enum TranscriptLoad: Sendable {
+    case none
+    case loading(String, request: RequestID?, previous: Transcript?)
+    case failed(String, String)
+    case live(String, Transcript)
+}
+
+// SettingMenu is one of a session's settings as a menu: its choices, the
+// current one, and whether it can change now. A current value the catalog no
+// longer offers is one of the choices.
+public struct SettingMenu: Sendable, Equatable {
+    public enum Field: Sendable, Equatable {
+        case model, effort, permissionMode
+
+        public func patch(_ value: String) -> SettingsPatch {
+            switch self {
+            case .model: .model(value)
+            case .effort: .effort(value)
+            case .permissionMode: .permissionMode(value)
+            }
+        }
+    }
+
+    public let field: Field
+    public let title: String
+    public let choices: [Option]
+    public let current: String
+    // pending is whether a change to this setting is in flight.
+    public let pending: Bool
+    public let enabled: Bool
+}
+
+// ImageLoad is a stored image the transcript shows: loading, with its
+// session/image request or nil while the link is down, loaded, or refused.
+public enum ImageLoad: Sendable, Equatable {
+    case loading(RequestID?)
+    case loaded(Data)
+    case failed(String)
+}
+
+// Notice is a notification: a session waits on an approval.
+public struct Notice: Sendable, Equatable {
+    public let sessionID: String
+    public let approvalID: String
+    public let title: String
+    public let body: String
+}
+
+// ListAction is a sidebar request in flight, by its target.
+public enum ListAction: Sendable, Equatable {
+    case archive(String)
+    case unarchive(String)
+    case pin(String)
+    case unpin(String)
+    case destroy(String)
+    case addWorkspace
+    case removeWorkspace(String)
+
+    var target: String? {
+        switch self {
+        case .archive(let id), .unarchive(let id), .pin(let id), .unpin(let id), .destroy(let id),
+            .removeWorkspace(let id):
+            id
+        case .addWorkspace: nil
+        }
+    }
+
+    // hides is whether the target leaves the sidebar while the request is in
+    // flight.
+    var hides: Bool {
+        switch self {
+        case .destroy, .removeWorkspace: true
+        default: false
+        }
+    }
+}
+
+// Confirmation is the question waiting on the user before a destructive
+// action.
+public enum Confirmation: Sendable, Equatable {
+    case destroy(String)
+    case removeWorkspace(String)
+}
+
+// Notifier shows a Notice outside the app, and takes it back.
+@MainActor
+public protocol Notifier {
+    func post(_ notice: Notice)
+    func withdraw(approvalID: String)
+}
+
+// Store owns everything the app shows, and applies oxd's lines in the order
+// oxd sent them, on the main actor. A session/get reply includes every update
+// oxd sent before it, so the store drops the selected session's updates while
+// the reply is pending and applies those after it. A workspace/list reply
+// replaces the listing whole, and a harness/list reply the catalog. Each
+// session has one chat holding its unsent text and its one request in flight;
+// the store sends only on the user's say. The new-session draft and each
+// sidebar action in flight live here too, and every request ends by its reply
+// or by the lost connection.
+@MainActor
+@Observable
+public final class Store {
+    public private(set) var link: Link = .down(error: nil)
+    public private(set) var listing: Listing?
+    public private(set) var selection: String?
+    public private(set) var transcript: TranscriptLoad = .none
+    public private(set) var catalog: Catalog?
+    // collapsed are the sessions whose children the sidebar hides.
+    public private(set) var collapsed: Set<String> = []
+    // chats is each session's chat, from the user's first action on it.
+    public private(set) var chats: [String: Chat] = [:]
+    // frontmost is whether the app is the active application, which the app
+    // reports. An approval for the session the user is looking at in the
+    // frontmost app posts no notice.
+    public var frontmost = false
+    // newSession is the new-session draft, shown while nothing is selected.
+    public private(set) var newSession: NewSession?
+    // actions are the sidebar requests in flight.
+    public private(set) var actions: [RequestID: ListAction] = [:]
+    // showArchived are the workspaces whose archived sessions the sidebar
+    // shows.
+    public private(set) var showArchived: Set<String> = []
+    // failure is the alert's message: why oxd refused an action.
+    public private(set) var failure: String?
+    // confirmation is the question waiting on the user.
+    public private(set) var confirmation: Confirmation?
+    // images are the selected session's stored images the transcript has
+    // shown, by image ID, loaded on demand.
+    public private(set) var images: [String: ImageLoad] = [:]
+    // shownImage is the stored image open at full size.
+    public private(set) var shownImage: String?
+
+    // listRequest is the pending workspace/list, whose reply replaces the
+    // listing.
+    @ObservationIgnored private var listRequest: RequestID?
+    @ObservationIgnored private var catalogRequest: RequestID?
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    private enum Endpoint {
+        #if os(macOS)
+        case unix(@MainActor () throws -> Int32)
+        #endif
+        case tcp(host: String, port: UInt16)
+    }
+
+    @ObservationIgnored private let endpoint: Endpoint
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private let notifier: Notifier?
+    // notified holds each approval with a notice posted and not yet
+    // withdrawn, and its session.
+    @ObservationIgnored private var notified: [String: String] = [:]
+
+    #if os(macOS)
+    public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration, notifier: Notifier? = nil) {
+        endpoint = .unix(dial)
+        self.retryDelay = retryDelay
+        self.notifier = notifier
+    }
+    #endif
+
+    public init(host: String, port: UInt16, retryDelay: Duration) {
+        endpoint = .tcp(host: host, port: port)
+        self.retryDelay = retryDelay
+        notifier = nil
+    }
+
+    public func start() {
+        guard case .down = link else { return }
+        retry?.cancel()
+        retry = nil
+        switch endpoint {
+        #if os(macOS)
+        case .unix(let dial):
+            do {
+                let connection = Connection(fd: try dial())
+                read(connection)
+                connected(connection)
+            } catch LaunchError.starting, DialError.notListening {
+                // An oxd that is not listening yet is no failure, so the
+                // link stays down without an error.
+                link = .down(error: nil)
+                scheduleRetry()
+            } catch {
+                link = .down(error: "\(error)")
+                scheduleRetry()
+            }
+        #endif
+        case .tcp(let host, let port):
+            let connection = Connection(host: host, port: port)
+            link = .connecting(connection)
+            read(connection, ready: { [weak self, weak connection] in
+                DispatchQueue.main.async {
+                    guard let self, let connection, case .connecting(let current) = self.link,
+                        current === connection else { return }
+                    self.connected(connection)
+                }
+            })
+        }
+    }
+
+    public func suspend() {
+        retry?.cancel()
+        retry = nil
+        switch link {
+        case .connecting(let connection), .up(let connection):
+            link = .down(error: nil)
+            failRequests()
+            connection.cancel()
+        case .down:
+            link = .down(error: nil)
+        }
+    }
+
+    private func read(_ connection: Connection, ready: @escaping @Sendable () -> Void = {}) {
+        connection.start(ready: ready) { [weak self, weak connection] batch in
+            // The main queue is FIFO, so batches apply in the order read.
+            DispatchQueue.main.async {
+                guard let connection else { return }
+                self?.apply(batch, from: connection)
+            }
+        }
+    }
+
+    private func scheduleRetry() {
+        let delay = retryDelay
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.start()
+        }
+    }
+
+    private func disconnected(_ reason: String) {
+        link = .down(error: reason)
+        failRequests()
+        scheduleRetry()
+    }
+
+    private func connected(_ connection: Connection) {
+        link = .up(connection)
+        listRequest = connection.send(.workspaceList)
+        catalogRequest = connection.send(.harnessList)
+        if let creation = newSession, case .unknown = creation.repository {
+            newSession!.repository = .unknown(connection.send(.workspaceGet(creation.form.workspaceID)))
+        }
+        for (image, load) in images where load == .loading(nil) {
+            images[image] = .loading(connection.send(.sessionImage(selection!, imageID: image)))
+        }
+        switch transcript {
+        case .none:
+            break
+        case .loading(let id, _, let previous):
+            transcript = .loading(id, request: connection.send(.sessionGet(id)), previous: previous)
+        case .failed(let id, _):
+            transcript = .loading(id, request: connection.send(.sessionGet(id)), previous: nil)
+        case .live(let id, let current):
+            transcript = .loading(id, request: connection.send(.sessionGet(id)), previous: current)
+        }
+    }
+
+    // select selects a session, or none, and loads its transcript, showing
+    // previous until it loads. The previous session's images are dropped.
+    public func select(_ id: String?, previous: Transcript? = nil) {
+        guard id != selection else { return }
+        selection = id
+        images = [:]
+        shownImage = nil
+        guard let id else {
+            transcript = .none
+            return
+        }
+        var request: RequestID?
+        if case .up(let connection) = link { request = connection.send(.sessionGet(id)) }
+        transcript = .loading(id, request: request, previous: previous)
+    }
+
+    public func toggleCollapsed(_ id: String) {
+        if collapsed.remove(id) == nil { collapsed.insert(id) }
+    }
+
+    public func toggleShowArchived(_ workspace: String) {
+        if showArchived.remove(workspace) == nil { showArchived.insert(workspace) }
+    }
+
+    // hidden are the workspaces and sessions the sidebar leaves out while
+    // their removal is in flight.
+    public var hidden: Set<String> {
+        Set(actions.values.filter(\.hides).compactMap(\.target))
+    }
+
+    // shownWorkspaces are the workspaces the sidebar shows.
+    public var shownWorkspaces: [Workspace] {
+        let hidden = hidden
+        return listing?.workspaces.filter { !hidden.contains($0.id) } ?? []
+    }
+
+    // tree is the sessions the sidebar shows in a workspace.
+    public func tree(_ workspace: String) -> [SessionNode] {
+        guard let listing else { return [] }
+        return sidebarTree(listing, workspace: workspace, showArchived: showArchived.contains(workspace), hidden: hidden)
+    }
+
+    // sidebarNeighbor is the shown session beside the selection, or the first
+    // or last shown one when the selection is not shown.
+    private func sidebarNeighbor(forward: Bool) -> String? {
+        guard let listing else { return nil }
+        let order = sidebarOrder(listing, collapsed: collapsed, showArchived: showArchived, hidden: hidden)
+        guard let at = selection.flatMap({ order.firstIndex(of: $0) }) else {
+            return forward ? order.first : order.last
+        }
+        let next = forward ? at + 1 : at - 1
+        return order.indices.contains(next) ? order[next] : nil
+    }
+
+    public var canSelectNext: Bool { sidebarNeighbor(forward: true).map { $0 != selection } ?? false }
+    public var canSelectPrevious: Bool { sidebarNeighbor(forward: false).map { $0 != selection } ?? false }
+    public func selectNext() { if let id = sidebarNeighbor(forward: true) { select(id) } }
+    public func selectPrevious() { if let id = sidebarNeighbor(forward: false) { select(id) } }
+
+    // chat is the session's chat.
+    public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }
+
+    // setDraft changes the session's unsent text.
+    public func setDraft(_ id: String, _ text: String) {
+        chats[id, default: Chat()].draft = text
+    }
+
+    // Start the load in the receiving chat. If the draft moves, its chat
+    // brings the load with it. Discarding the chat also discards its loads.
+    public func beginAttachment(_ id: String) -> AttachmentCompletion {
+        guard newSession?.sessionID == id || session(id) != nil else { return { _ in } }
+        let load = UUID()
+        chats[id, default: Chat()].imageLoads.insert(load)
+        return { [weak self] result in
+            guard let self, let destination = self.chats.first(where: { $0.value.imageLoads.contains(load) })?.key
+            else { return }
+            self.chats[destination]!.imageLoads.remove(load)
+            self.attach(destination, result)
+        }
+    }
+
+    // attach adds images to the session's draft, or shows why they were
+    // refused.
+    func attach(_ id: String, _ data: Result<[Data], AttachError>) {
+        switch data.flatMap({ OxKit.attach($0, to: chat(id).images) }) {
+        case .success(let images):
+            chats[id, default: Chat()].images = images
+            chats[id]!.error = nil
+        case .failure(let error):
+            chats[id, default: Chat()].error = error.message
+        }
+    }
+
+    // detach removes an image from the session's draft.
+    public func detach(_ id: String, _ image: String) {
+        chats[id]?.images.removeAll { $0.id == image }
+    }
+
+    private func session(_ id: String) -> Session? { listing?.sessions[id] }
+
+    // free is whether the link is up, the session's transcript is live, the
+    // session is not archived, and no request of the session's is in flight.
+    private func free(_ id: String) -> Bool {
+        guard case .up = link, case .live(id, _) = transcript, let session = session(id), !session.archived else {
+            return false
+        }
+        return chat(id).request == nil
+    }
+
+    // canSend is whether a prompt can go: nothing is in flight and the harness
+    // has taken every input before it. The new-session draft sends by
+    // creating its session.
+    public func canSend(_ id: String) -> Bool {
+        if id == newSession?.sessionID { return canCreate }
+        guard free(id), case .live(_, let live) = transcript else { return false }
+        let chat = chat(id)
+        return live.queued.isEmpty && chat.sendable && !chat.isLoadingImages
+    }
+
+    // canStop is whether the session works and nothing is in flight.
+    public func canStop(_ id: String) -> Bool {
+        free(id) && isWorking(id)
+    }
+
+    // isWorking is whether the session runs a turn or waits on an approval.
+    public func isWorking(_ id: String) -> Bool {
+        session(id)?.state == .running || session(id)?.state == .requiresAction
+    }
+
+    // canConfigure is whether a setting can change: oxd refuses one while a
+    // turn runs.
+    public func canConfigure(_ id: String) -> Bool {
+        guard free(id), let state = session(id)?.state else { return false }
+        return state == .idle || state == .background || state == .parked
+    }
+
+    // settings are the settings the session shows: oxd's, with the change in
+    // flight laid over them.
+    public func settings(_ id: String) -> Settings? {
+        guard case .live(id, let live) = transcript else { return nil }
+        return chat(id).pending?.applied(to: live.settings) ?? live.settings
+    }
+
+    // settingMenus are the session's model, effort, and permission mode menus.
+    // Effort changes only with two or more efforts to choose from.
+    public func settingMenus(_ id: String) -> [SettingMenu] {
+        guard let session = session(id), let settings = settings(id), let catalog else { return [] }
+        let models = catalog.harnesses[session.harness]?.models ?? []
+        let efforts = models.first { $0.id == settings.model }?.efforts ?? []
+        let pending = chat(id).pending?.field
+        let enabled = canConfigure(id)
+        func menu(
+            _ field: SettingMenu.Field, _ title: String, _ choices: [Option], _ current: String, _ key: String,
+            _ enabled: Bool
+        ) -> SettingMenu {
+            let shown = current.isEmpty || choices.contains { $0.id == current }
+                ? choices : choices + [Option(id: current, name: current)]
+            return SettingMenu(
+                field: field, title: title, choices: shown, current: current, pending: pending == key,
+                enabled: enabled)
+        }
+        return [
+            menu(.model, "Model", models.map { Option(id: $0.id, name: $0.name) }, settings.model, "model", enabled),
+            menu(.effort, "Effort", efforts, settings.effort, "effort", enabled && efforts.count >= 2),
+            menu(
+                .permissionMode, "Permission Mode", catalog.permissionModes, settings.permissionMode,
+                "permission_mode", enabled),
+        ]
+    }
+
+    // send takes the draft out of the composer and sends it as a prompt.
+    public func send(_ id: String) {
+        if id == newSession?.sessionID { return create() }
+        guard canSend(id), case .up(let connection) = link else { return }
+        let prompt = chats[id]!.take()
+        let request = connection.send(prompt.request(id))
+        chats[id]!.request = .send(request)
+        chats[id]!.error = nil
+    }
+
+    // configure changes one setting of the session.
+    public func configure(_ id: String, _ patch: SettingsPatch) {
+        guard canConfigure(id), case .up(let connection) = link else { return }
+        chats[id, default: Chat()].request = .configure(connection.send(.sessionConfigure(id, patch)), patch)
+        chats[id]!.error = nil
+    }
+
+    // interrupt asks the session to stop its turn.
+    public func interrupt(_ id: String) {
+        guard canStop(id), case .up(let connection) = link else { return }
+        chats[id, default: Chat()].request = .interrupt(connection.send(.sessionInterrupt(id)))
+        chats[id]!.error = nil
+    }
+
+    // waiting are the live transcript's approvals not yet answered: those with
+    // an answer in flight are hidden.
+    public func waiting(_ id: String) -> [Approval] {
+        guard case .live(id, let live) = transcript else { return [] }
+        let answering = chat(id).answering
+        return live.approvals.filter { answering[$0.id] == nil }
+    }
+
+    // awaiting is the tool calls whose approvals wait on the user.
+    public func awaiting(_ id: String) -> Set<String> {
+        Set(waiting(id).compactMap(\.toolUseID))
+    }
+
+    // draft is the approval's unsent answer, empty until the user changes it.
+    public func draft(_ id: String, _ approval: Approval) -> ApprovalDraft {
+        chats[id]?.drafts[approval.id] ?? ApprovalDraft(for: approval)
+    }
+
+    public func setDraft(_ id: String, _ approval: Approval, _ draft: ApprovalDraft) {
+        chats[id, default: Chat()].drafts[approval.id] = draft
+    }
+
+    // canAnswer is whether the link is up and the approval waits.
+    public func canAnswer(_ id: String, _ approval: Approval) -> Bool {
+        guard case .up = link else { return false }
+        return waiting(id).contains { $0.id == approval.id }
+    }
+
+    // answer sends the user's answer to an approval. The approval leaves the
+    // list until oxd replies, and returns with its draft if oxd refuses.
+    public func answer(_ id: String, _ approval: Approval, _ response: ApprovalResponse) {
+        guard canAnswer(id, approval), case .up(let connection) = link else { return }
+        let request = connection.send(.sessionApprove(id, requestID: approval.id, response))
+        chats[id, default: Chat()].answering[approval.id] = .sending(request)
+        chats[id]!.error = nil
+    }
+
+    // front is the session's top approval card.
+    public func front(_ id: String) -> Approval? { waiting(id).first }
+
+    // canAllow is whether the approval can be allowed: it is a permission
+    // card, not a form, and no reply is typed.
+    public func canAllow(_ id: String, _ approval: Approval) -> Bool {
+        guard canAnswer(id, approval), approval.questions == nil else { return false }
+        if case .card(let card) = draft(id, approval) { return !card.replied }
+        return true
+    }
+
+    // canDeny is whether the approval can be denied, or for a form, declined.
+    public func canDeny(_ id: String, _ approval: Approval) -> Bool { canAnswer(id, approval) }
+
+    public func allow(_ id: String, _ approval: Approval) {
+        guard canAllow(id, approval) else { return }
+        answer(id, approval, cardDraft(id, approval).response(.allow, input: approval.input))
+    }
+
+    // deny denies with the typed reply, or declines a form.
+    public func deny(_ id: String, _ approval: Approval) {
+        guard canDeny(id, approval) else { return }
+        answer(
+            id, approval,
+            approval.questions == nil
+                ? cardDraft(id, approval).response(.deny, input: approval.input) : FormDraft.decline)
+    }
+
+    private func cardDraft(_ id: String, _ approval: Approval) -> CardDraft {
+        if case .card(let card) = draft(id, approval) { card } else { CardDraft() }
+    }
+
+    // MARK: Images
+
+    // loadImage asks oxd for one of the selected session's stored images,
+    // unless it is loading or loaded. While the link is down, it is asked for
+    // on the next connection.
+    public func loadImage(_ image: String) {
+        guard let selection, images[image] == nil else { return }
+        images[image] = .loading(connection?.send(.sessionImage(selection, imageID: image)))
+    }
+
+    public func showImage(_ image: String) {
+        shownImage = image
+    }
+
+    public func dismissImage() {
+        shownImage = nil
+    }
+
+    // MARK: New session
+
+    private var connection: Connection? {
+        if case .up(let connection) = link { connection } else { nil }
+    }
+
+    private var up: Bool { connection != nil }
+
+    // shownNewSession is the new-session draft while it is shown: nothing is
+    // selected.
+    public var shownNewSession: NewSession? { selection == nil ? newSession : nil }
+
+    // creatingNewSession is whether the draft's creation is in flight.
+    public var creatingNewSession: Bool {
+        guard let draft = newSession, case .create = chats[draft.sessionID]?.request else { return false }
+        return true
+    }
+
+    // canNewSession is whether the draft can show: the catalog is loaded and a
+    // workspace is shown.
+    public var canNewSession: Bool {
+        catalog != nil && !shownWorkspaces.isEmpty
+    }
+
+    // openNewSession shows the draft. Without one, it starts one in workspace,
+    // or else in the selected session's, or else the first, and asks oxd
+    // whether it is in a repository. A kept draft moves to workspace when one
+    // is given.
+    public func openNewSession(workspace: String? = nil) {
+        guard canNewSession, let catalog else { return }
+        let shown = shownWorkspaces
+        if var form = newSession?.form {
+            if let workspace, shown.contains(where: { $0.id == workspace }) {
+                form.workspaceID = workspace
+                editNewSession(form)
+            }
+        } else {
+            let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
+            let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
+            newSession = NewSession(
+                sessionID: newID(), form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
+                repository: .unknown(connection?.send(.workspaceGet(id))))
+        }
+        select(nil)
+    }
+
+    // editNewSession replaces the draft's form while no creation is in
+    // flight. A new workspace takes a new session ID, as oxd refuses an ID one
+    // workspace used in another, and the draft's chat moves to it. It also
+    // takes a new question about its repository; the answer about the old
+    // one no longer matches and is ignored.
+    public func editNewSession(_ form: NewSessionForm) {
+        guard var draft = newSession, !creatingNewSession else { return }
+        if form.workspaceID != draft.form.workspaceID {
+            let chat = chats.removeValue(forKey: draft.sessionID)
+            draft.sessionID = newID()
+            chats[draft.sessionID] = chat
+            draft.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
+        }
+        draft.form = form
+        newSession = draft
+    }
+
+    // The link and repository probe must be ready, the draft must contain
+    // text or images, and the composer must have no work in flight.
+    public var canCreate: Bool {
+        guard up, let draft = newSession, case .known = draft.repository else { return false }
+        let chat = chat(draft.sessionID)
+        return chat.request == nil && chat.sendable && !chat.isLoadingImages
+    }
+
+    // create takes the draft's prompt and sends session/create with its
+    // settings, and a worktree only when the user chose one in a repository.
+    public func create() {
+        guard canCreate, let connection, let draft = newSession else { return }
+        let id = draft.sessionID
+        let form = draft.form
+        _ = chats[id, default: Chat()].take()
+        let request = connection.send(
+            .sessionCreate(
+                Creation(
+                    sessionID: id, workspaceID: form.workspaceID, harness: form.harness,
+                    model: form.model, effort: form.effort, permissionMode: form.permissionMode,
+                    worktree: form.worktree && draft.offersWorktree)))
+        chats[id]!.request = .create(request)
+        chats[id]!.error = nil
+    }
+
+    // applyCreationReply settles the draft's creation. A new session gets the
+    // taken prompt as its first send; a session oxd already had gets it back
+    // unsent; a refusal returns it to the draft with the error. Either success
+    // ends the draft, and selects the session only if the draft is shown.
+    private func applyCreationReply(_ id: String, _ reply: Reply) {
+        switch reply {
+        case .created(existing: false):
+            if let connection, let prompt = chats[id]!.outgoing {
+                chats[id]!.request = .send(connection.send(prompt.request(id)))
+            }
+            let shown = shownNewSession != nil
+            newSession = nil
+            // The empty transcript keeps the pending prompt and the composer
+            // in view until session/get answers.
+            if shown { select(id, previous: Transcript()) }
+        case .created(existing: true):
+            recover(id)
+        case .failure(let message):
+            chats[id]!.restore()
+            chats[id]!.error = message
+        default:
+            break
+        }
+    }
+
+    // recover ends the draft whose session oxd already has, and gives the
+    // session the prompt unsent, asking the user to review its settings. It
+    // selects the session only if the draft is shown.
+    private func recover(_ id: String) {
+        chats[id, default: Chat()].restore()
+        chats[id]!.error = "check this session's settings, then send"
+        let shown = shownNewSession != nil
+        newSession = nil
+        if shown { select(id) }
+    }
+
+    // recoverIfCreated recovers a creation whose reply was lost, once oxd
+    // shows its session.
+    private func recoverIfCreated(_ sessionID: String) {
+        guard newSession?.sessionID == sessionID, !creatingNewSession else { return }
+        recover(sessionID)
+    }
+
+    // dropNewSession ends the draft and its chat, as its workspace is gone.
+    private func dropNewSession() {
+        guard let draft = newSession else { return }
+        chats.removeValue(forKey: draft.sessionID)
+        newSession = nil
+    }
+
+    // MARK: Sidebar actions
+
+    // busy is whether an action on target is in flight.
+    public func busy(_ target: String) -> Bool {
+        actions.values.contains { $0.target == target }
+    }
+
+    // family is the session and every session beneath it.
+    private func family(_ session: Session) -> [Session] {
+        [session] + children(session.id).flatMap(family)
+    }
+
+    private func children(_ id: String) -> [Session] {
+        listing?.sessions.values.filter { $0.parentID == id } ?? []
+    }
+
+    // canArchive is whether the session and every session beneath it are
+    // idle, background, or parked.
+    public func canArchive(_ id: String) -> Bool {
+        guard up, !busy(id), let session = session(id), !session.archived else { return false }
+        return family(session).allSatisfy { [.idle, .background, .parked].contains($0.state) }
+    }
+
+    // canUnarchive is whether the session is archived and its parent is not.
+    public func canUnarchive(_ id: String) -> Bool {
+        guard up, !busy(id), let session = session(id), session.archived else { return false }
+        return session.parentID.flatMap { self.session($0)?.archived } != true
+    }
+
+    // canPin is whether the session is top-level, which pins and unpins.
+    public func canPin(_ id: String) -> Bool {
+        guard up, !busy(id), let session = session(id) else { return false }
+        return session.parentID == nil
+    }
+
+    // canDestroy is whether the session has no child sessions.
+    public func canDestroy(_ id: String) -> Bool {
+        guard up, !busy(id), session(id) != nil else { return false }
+        return children(id).isEmpty
+    }
+
+    // canRemoveWorkspace is whether the workspace has no sessions, archived
+    // ones included.
+    public func canRemoveWorkspace(_ id: String) -> Bool {
+        guard up, !busy(id), let order = listing?.order[id] else { return false }
+        return order.isEmpty
+    }
+
+    public var canAddWorkspace: Bool { up && !actions.values.contains(.addWorkspace) }
+
+    private func act(_ request: Request, _ action: ListAction) {
+        guard let connection else { return }
+        actions[connection.send(request)] = action
+    }
+
+    public func archive(_ id: String) {
+        if canArchive(id) { act(.sessionArchive(id), .archive(id)) }
+    }
+
+    public func unarchive(_ id: String) {
+        if canUnarchive(id) { act(.sessionUnarchive(id), .unarchive(id)) }
+    }
+
+    public func pin(_ id: String) {
+        if canPin(id), session(id)?.pinned == false { act(.sessionPin(id), .pin(id)) }
+    }
+
+    public func unpin(_ id: String) {
+        if canPin(id), session(id)?.pinned == true { act(.sessionUnpin(id), .unpin(id)) }
+    }
+
+    public func addWorkspace(path: String) {
+        if canAddWorkspace { act(.workspaceCreate(path: path), .addWorkspace) }
+    }
+
+    // askToDestroy asks the user to confirm deleting the session.
+    public func askToDestroy(_ id: String) {
+        if canDestroy(id) { confirmation = .destroy(id) }
+    }
+
+    // askToRemoveWorkspace asks the user to confirm removing the workspace.
+    public func askToRemoveWorkspace(_ id: String) {
+        if canRemoveWorkspace(id) { confirmation = .removeWorkspace(id) }
+    }
+
+    // confirm answers the question yes, and acts if the action is still
+    // available.
+    public func confirm() {
+        guard let question = confirmation else { return }
+        confirmation = nil
+        switch question {
+        case .destroy(let id):
+            if canDestroy(id) { act(.sessionDestroy(id), .destroy(id)) }
+        case .removeWorkspace(let id):
+            if canRemoveWorkspace(id) { act(.workspaceRemove(id), .removeWorkspace(id)) }
+        }
+    }
+
+    // dismissConfirmation answers the question no.
+    public func dismissConfirmation() {
+        confirmation = nil
+    }
+
+    public func dismissFailure() {
+        failure = nil
+    }
+
+    // apply applies a batch read from connection. A batch from a connection
+    // that is no longer the store's is ignored. The live transcript is taken
+    // out while the batch's updates apply, so its rows change in place.
+    func apply(_ batch: [Inbound], from connection: Connection) {
+        if case .connecting(let current) = link, current === connection {
+            if case .closed(let reason)? = batch.last { disconnected(reason) }
+            return
+        }
+        guard case .up(let current) = link, current === connection else { return }
+        var held: (id: String, transcript: Transcript)?
+        func putBack() {
+            if let live = held {
+                held = nil
+                transcript = .live(live.id, live.transcript)
+            }
+        }
+        for inbound in batch {
+            if case .update(let id, let update, let time) = inbound {
+                applyToListing(id, update)
+                applyToChat(id, update)
+                guard id == selection else { continue }
+                if held == nil, case .live(let liveID, let live) = transcript {
+                    transcript = .none
+                    held = (liveID, live)
+                }
+                held?.transcript.apply(update, at: time)
+                continue
+            }
+            putBack()
+            switch inbound {
+            case .reply(let id, let reply):
+                applyReply(id, reply)
+            case .event(let event):
+                applyEvent(event)
+            case .closed(let reason):
+                disconnected(reason)
+            case .update:
+                break
+            }
+        }
+        putBack()
+    }
+
+    private func applyToListing(_ id: String, _ update: Update) {
+        switch update {
+        case .state(let state): listing?.sessions[id]?.state = state
+        case .parked: listing?.sessions[id]?.state = .parked
+        default: break
+        }
+    }
+
+    // notify posts a notice for an approval that arrived live, unless the user
+    // is looking at its session in the frontmost app.
+    private func notify(_ id: String, _ approval: Approval) {
+        guard let notifier, let session = session(id), !session.archived, notified[approval.id] == nil,
+            !(selection == id && frontmost)
+        else { return }
+        notified[approval.id] = id
+        notifier.post(
+            Notice(
+                sessionID: id, approvalID: approval.id, title: session.label,
+                body: "Allow \(approval.label)? \(approval.subject)"))
+    }
+
+    // applyToChat ends or returns the chat's outgoing prompt when oxd says the
+    // harness took it or dropped it.
+    private func applyToChat(_ id: String, _ update: Update) {
+        switch update {
+        case .prompt(let input):
+            if chats[id]?.outgoing?.id == input.messageID { chats[id]!.outgoing = nil }
+        case .promptCancelled(let messageID):
+            if chats[id]?.outgoing?.id == messageID { chats[id]!.restore() }
+        case .approval(let approval):
+            notify(id, approval)
+        case .approvalEnded(let approvalID):
+            chats[id]?.drafts.removeValue(forKey: approvalID)
+            chats[id]?.answering.removeValue(forKey: approvalID)
+            if notified.removeValue(forKey: approvalID) != nil { notifier?.withdraw(approvalID: approvalID) }
+        default:
+            break
+        }
+    }
+
+    // failRequests fails every request in flight, as the connection that would
+    // answer them is gone. A send's or a creation's prompt returns to the
+    // draft, and each image load waits for the next connection.
+    private func failRequests() {
+        for (image, load) in images {
+            if case .loading = load { images[image] = .loading(nil) }
+        }
+        for (id, var chat) in chats where chat.request != nil || !chat.answering.isEmpty {
+            if chat.request != nil || chat.answering.values.contains(where: {
+                if case .sending = $0 { return true }
+                return false
+            }) {
+                chat.error = "lost connection to oxd"
+            }
+            switch chat.request {
+            case .send, .create: chat.restore()
+            default: break
+            }
+            chat.request = nil
+            chat.answering.removeAll()
+            chats[id] = chat
+        }
+        if !actions.isEmpty {
+            actions.removeAll()
+            failure = "lost connection to oxd"
+        }
+        if case .unknown = newSession?.repository { newSession!.repository = .unknown(nil) }
+    }
+
+    private func applyReply(_ id: RequestID, _ reply: Reply) {
+        if id == catalogRequest {
+            catalogRequest = nil
+            switch reply {
+            case .catalog(let new): catalog = new
+            case .failure(let message): FileHandle.standardError.write(Data("ox: harness/list: \(message)\n".utf8))
+            default: break
+            }
+            return
+        }
+        if let session = chats.first(where: { $0.value.request?.id == id })?.key {
+            applyChatReply(session, reply)
+            return
+        }
+        if let (session, approval) = chats.lazy.compactMap({ chat in
+            chat.value.answering.first { $0.value == .sending(id) }.map { (chat.key, $0.key) }
+        }).first {
+            switch reply {
+            case .done:
+                chats[session]!.answering[approval] = .accepted
+            case .failure(let message):
+                chats[session]!.answering.removeValue(forKey: approval)
+                chats[session]!.error = message
+            default:
+                break
+            }
+            return
+        }
+        if id == listRequest {
+            listRequest = nil
+            switch reply {
+            case .listing(let new):
+                listing = new
+                if let draft = newSession {
+                    if new.order[draft.form.workspaceID] == nil {
+                        dropNewSession()
+                    } else if new.sessions[draft.sessionID] != nil {
+                        recoverIfCreated(draft.sessionID)
+                    }
+                }
+            case .failure(let message): FileHandle.standardError.write(Data("ox: workspace/list: \(message)\n".utf8))
+            default: break
+            }
+            return
+        }
+        if newSession?.repository == .unknown(id) {
+            if case .repository(let repository) = reply {
+                newSession!.repository = .known(repository)
+            } else {
+                // oxd could not say, as for a workspace removed meanwhile:
+                // the session runs in the workspace directory.
+                newSession!.repository = .known(false)
+            }
+            return
+        }
+        if actions.removeValue(forKey: id) != nil {
+            if case .failure(let message) = reply { failure = message }
+            return
+        }
+        // A reply for a load the selection change cleared matches no entry.
+        if let image = images.first(where: { $0.value == .loading(id) })?.key {
+            switch reply {
+            case .image(let data): images[image] = .loaded(data)
+            case .failure(let message): images[image] = .failed(message)
+            default: break
+            }
+            return
+        }
+        guard case .loading(let session, id, _) = transcript else { return }
+        switch reply {
+        case .transcript(let loaded):
+            transcript = .live(session, loaded)
+            let held = Set(loaded.approvals.map(\.id))
+            if var chat = chats[session] {
+                chat.drafts = chat.drafts.filter { held.contains($0.key) }
+                chat.answering = chat.answering.filter { held.contains($0.key) }
+                chats[session] = chat
+            }
+            if chats[session]?.request == nil {
+                chats[session]?.reconcile(queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken)
+            }
+        case .failure(let message): transcript = .failed(session, message)
+        default: break
+        }
+    }
+
+    // applyChatReply settles the session's request. A refused send returns its
+    // prompt to the draft; an accepted one stays pending until the harness
+    // takes it, and is reconciled now with what the live transcript shows, as
+    // a prompt_cancelled may have come first. A creation settles as
+    // applyCreationReply says.
+    private func applyChatReply(_ id: String, _ reply: Reply) {
+        let request = chats[id]!.request
+        chats[id]!.request = nil
+        if case .create = request { return applyCreationReply(id, reply) }
+        switch reply {
+        case .failure(let message):
+            chats[id]!.error = message
+            if case .send = request { chats[id]!.restore() }
+        case .done:
+            if case .send = request, case .live(id, let live) = transcript {
+                chats[id]!.reconcile(queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken)
+            }
+        default:
+            break
+        }
+    }
+
+    private func applyEvent(_ event: Event) {
+        guard listing != nil else { return }
+        switch event {
+        case .workspaceCreated(let workspace):
+            listing!.workspaces.append(workspace)
+            listing!.order[workspace.id] = []
+        case .workspaceRemoved(let id):
+            if newSession?.form.workspaceID == id { dropNewSession() }
+            listing!.workspaces.removeAll { $0.id == id }
+            for session in listing!.order.removeValue(forKey: id) ?? [] {
+                listing!.sessions.removeValue(forKey: session)
+            }
+        case .sessionCreated(let session):
+            guard listing!.order[session.workspaceID] != nil else { return }
+            listing!.sessions[session.id] = session
+            listing!.order[session.workspaceID]!.append(session.id)
+            recoverIfCreated(session.id)
+        case .sessionLabeled(let id, let label):
+            listing!.sessions[id]?.label = label
+        case .sessionConfigured(let id, let settings):
+            if case .live(id, var live) = transcript {
+                transcript = .none
+                live.settings = settings
+                transcript = .live(id, live)
+            }
+        case .sessionDestroyed(let id):
+            chats.removeValue(forKey: id)
+            // A destroyed session's approvals end with no update.
+            for (approval, session) in notified where session == id {
+                notified.removeValue(forKey: approval)
+                notifier?.withdraw(approvalID: approval)
+            }
+            if let session = listing!.sessions.removeValue(forKey: id) {
+                listing!.order[session.workspaceID]?.removeAll { $0 == id }
+            }
+            if selection == id { select(nil) }
+        case .sessionArchived(let id, let archived):
+            listing!.sessions[id]?.archived = archived
+        case .sessionPinned(let id, let pinned):
+            listing!.sessions[id]?.pinned = pinned
+        }
+    }
+}
+
+// waitUntil returns once condition holds, checking it each time the
+// observable state it reads changes.
+@MainActor
+public func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
+    while !condition() {
+        await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
+            withObservationTracking { _ = condition() } onChange: { resume.resume() }
+        }
+    }
+}

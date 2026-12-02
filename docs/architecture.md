@@ -1,21 +1,22 @@
 # Ox architecture
 
 Ox is four programs. `make build` builds the first three into `bin/`, and `make
-mac` builds Ox.app into `macos/build/`:
+mac` builds Ox.app into `apple/build/`:
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
-  processes, and serves the [protocol](protocol.md) over a Unix socket.
+  processes, and serves the [protocol](protocol.md) to its clients.
 - **`ox-mcp`**: the stdio MCP forwarder `oxd` gives each harness so it can reach
   Ox's inter-session tools.
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
-- **Ox.app**: the [macOS client](#macos-app), which connects to `oxd`'s socket.
+- **Ox.app**: the [SwiftUI client](#swiftui-client), built for Mac and iPhone.
 
 ## Runtime overview
 
 ```mermaid
 flowchart LR
-  app["Ox.app (macos)"]
+  app["Ox.app (Mac)"]
+  phone["Ox (iPhone)"]
   oxd["oxd (daemon)"]
   db[("SQLite (ox.db)")]
   claude["Claude Code (claude -p)"]
@@ -24,6 +25,7 @@ flowchart LR
   urfiles[("Ur JSONL files")]
 
   app -- "Unix socket (JSON-RPC 2.0)" --> oxd
+  phone -- "Tailnet TCP (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
   claude -- "MCP stdio" --> oxmcp
@@ -425,17 +427,16 @@ words) with its image count. Recognizes these test prompts:
 | `usage reset`                 | Reports the same windows with the 5-hour window already reset.                 |
 | `read image`                  | Calls `Read` on `red.png`, whose result is an 8×8 red PNG, before the reply.   |
 
-## macOS app
+## SwiftUI client
 
-Ox.app in `macos/` is a Swift package of two targets. `OxKit` imports only
-Foundation, Observation, and Synchronization and holds the wire types, the
-connection, the `oxd` launcher, the store, the sidebar tree, the new-session
-draft, the transcript, the approval drafts, Markdown chunking, and the rule for
-when the transcript keeps to its bottom. `Ox` is the SwiftUI app: its views,
-flags, window snapshot, and notifications. AppKit, ScreenCaptureKit, and
-UserNotifications appear only in `OxApp.swift`, `Snapshot.swift`,
-`Notifier.swift`, `PromptEditor.swift`, whose text view takes pasted and dropped
-images, and `ImageViews.swift`, which picks image files and draws images.
+The Mac Swift package build and the iOS Xcode target use the same `OxKit`
+library and SwiftUI session views. `OxKit` holds the wire types, the connection,
+the store, the sidebar tree, the new-session draft, the transcript, the approval
+drafts, Markdown chunking, and the transcript's scroll-follow rule. Mac-specific
+code handles flags, daemon launch, AppKit editing and image selection,
+snapshots, and notifications. The iPhone scene owns its saved endpoint and the
+store for that endpoint. It keeps that store across foreground and background
+transitions so the existing drafts and selection stay with their Mac.
 
 ### One ordered stream
 
@@ -447,13 +448,11 @@ lets the app rely on the snapshot rules of
 events are queued under `Server.mu` with the listing, so the same rule holds for
 them.
 
-- **`Connection`** owns the socket and a reader thread. The reader splits each
-  read into lines and decodes them, replies included, into `Inbound` values, and
-  hands the read's values over as one batch. `send` records each request's reply
-  kind before writing it, so the reader decodes `workspace/list` into a
-  `Listing`, `harness/list` into a `Catalog`, and `session/get` into a
-  `Transcript` off the main thread. The socket has `SO_NOSIGPIPE`; a failed
-  write shuts it down, and the reader then delivers `.closed`.
+- **`Connection`** owns the ordered byte stream, request IDs, and pending reply
+  kinds. It uses a Unix socket and reader thread on the Mac or a Network
+  framework TCP connection on a serial queue on iPhone. Both use the same line
+  framer and decode into `Inbound` batches off the main thread. Any terminal
+  transport error ends the stream with `.closed`.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session draft, the sidebar actions in flight, the
@@ -470,22 +469,25 @@ them.
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,
   and `session/image` for each image load in flight; the previous transcript
-  stays shown until the reply replaces it.
+  stays shown until the reply replaces it. On iPhone the scene suspends the
+  store's connection and retry in the background and starts it in the
+  foreground. The link distinguishes pending and ready connections, so callbacks
+  from a cancelled connection cannot act on its replacement.
 
 ### Starting oxd
 
-Ox.app without `--socket` owns the default socket. At launch it dials that
-socket once, and when nothing answers, `DaemonLauncher` starts the `oxd` beside
-Ox's executable in `Contents/MacOS` as `<login shell> -l -i -c "exec '<oxd>'
--menu-bar '-socket=<socket>'"`, so `oxd` gets the user's environment and agrees
-with the app on the socket. It spawns with `POSIX_SPAWN_SETSID`, stdin on
+On Mac, Ox.app without `--socket` owns the default socket. At launch it dials
+that socket once, and when nothing answers, `DaemonLauncher` starts the `oxd`
+beside Ox's executable in `Contents/MacOS` as `<login shell> -l -i -c "exec
+'<oxd>' -menu-bar '-socket=<socket>'"`, so `oxd` gets the user's environment and
+agrees with the app on the socket. It spawns with `POSIX_SPAWN_SETSID`, stdin on
 `/dev/null`, and stdout and stderr appended to the
 [`oxd` log](../README.md#files), so no pipe or process group ties `oxd` to the
 app. With `--socket`, the app only dials.
 
 `DaemonLauncher` owns the one process it starts and its state: `idle`,
-`starting(pid)`, or `failed(reason)`. Every dial of the `Store` goes through it.
-A process-exit source on the main queue reaps the process; an exit while
+`starting(pid)`, or `failed(reason)`. Every Mac dial of the `Store` goes through
+it. A process-exit source on the main queue reaps the process; an exit while
 `starting` becomes `failed` with the exit status and the log's last line. A
 failed dial throws `LaunchError.starting` while `starting`, which the `Store`
 treats as a link down with no error, and the `failed` reason in place of the
@@ -494,6 +496,10 @@ A successful dial moves it to `idle`, after which an exit only reaps, and the
 `Store` shows the lost connection as for any `oxd`. Both run on the main queue,
 so a dial and the exit never interleave. An app that quits first leaves the
 reaping to launchd.
+
+The iPhone dials the endpoint the user saved. On the Mac, `oxd` owns the
+optional listeners for the [remote protocol](protocol.md), on loopback and on
+the Mac's Tailscale addresses. See the [iPhone setup](../README.md#iphone).
 
 ### Sidebar and transcript
 
@@ -516,11 +522,11 @@ items and its final reply.
 ### Chat
 
 `Store.chats` holds one `Chat` per session the user has acted on: its draft and
-the images attached to it, its outgoing prompt, its one request in flight, and
-the error the composer shows: that request's, or why images were not attached.
-It lasts for the app's life and ends with `session/destroyed`; the new-session
-draft's chat ends with its workspace. The store sends only on the user's Send,
-Return, Stop, or settings change.
+its pending and completed image attachments, its outgoing prompt, its one
+request in flight, and the error the composer shows: that request's, or why
+images were not attached. It lasts for the app's life and ends with
+`session/destroyed`; the new-session draft's chat ends with its workspace. The
+store sends only on the user's Send, Return, Stop, or settings change.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, a Stop,
   or the draft's creation, so they exclude one another and oxd takes them in the
@@ -539,8 +545,13 @@ Return, Stop, or settings change.
   absent returns it.
 - **Availability.** Send, Stop, and settings need the link up, the session's
   transcript live, the session unarchived, and no request in flight. Send also
-  needs an empty queue, Stop a running or waiting session, and settings an idle,
-  background, or parked one.
+  needs an empty queue and settled image attachments. Stop needs a running or
+  waiting session. Settings need an idle, background, or parked one.
+- **Image attachments.** The chat holds each active import, including while a
+  draft's chat moves to another workspace or becomes a session. A result can
+  settle only the chat that still holds that import. The iPhone normalizes
+  photos and provider images off the main actor before the store applies the
+  prompt's image size limit.
 
 `Store.newSession` is the new-session draft, from New Session until its session
 is created or its workspace is removed. It holds the form, the session ID the
