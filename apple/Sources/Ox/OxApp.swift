@@ -37,15 +37,18 @@ struct OxApp: App {
     }
 }
 
-// MainWindow is the window's content. It starts the store, and gives the
-// notifier the way to show the window when a notice is clicked.
+// MainWindow is the window's content. It starts the store, reports to it
+// whether the window is key, and gives the notifier the way to show the
+// window when a notice is clicked.
 private struct MainWindow: View {
     let store: Store
     @Binding var addingWorkspace: Bool
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
         ContentView(store: store, addingWorkspace: $addingWorkspace)
+            .onChange(of: controlActiveState, initial: true) { store.frontmost = controlActiveState == .key }
             .task {
                 AppNotifier.shared.attach(store, showWindow: { openWindow(id: "main") })
                 store.start()

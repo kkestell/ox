@@ -1097,6 +1097,32 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try h.peer.write([ended(top, "a"), ended(top, "b", "approval_cancelled"), ended(top, "never")])
         try await waitUntil { h.notices.withdrawn.count == 2 }
         #expect(h.notices.withdrawn == ["a", "b"])
+
+        // Approvals that end while the link is down: the next listing shows
+        // their session gone or no longer requiring action.
+        try h.peer.write([asked(top, "c"), asked(pinned, "d"), asked("Y18hoPbASeo", "e")])
+        try await waitUntil { h.notices.posted.count == 5 }
+        try await h.reconnect()
+        var listing = try listingFixture
+        var workspaces = listing["workspaces"] as! [[String: Any]]
+        workspaces[0]["sessions"] = (workspaces[0]["sessions"] as! [[String: Any]]).compactMap { (fields: [String: Any]) -> [String: Any]? in
+            var session = fields
+            switch session["session_id"] as! String {
+            case pinned: return nil
+            case top: session["state"] = "requires_action"
+            default: break
+            }
+            return session
+        }
+        listing["workspaces"] = workspaces
+        let list = try h.peer.request()
+        #expect(list.method == "workspace/list")
+        try h.peer.write(reply(list.id, listing))
+        let catalog = try h.peer.request()
+        #expect(catalog.method == "harness/list")
+        try h.peer.write(reply(catalog.id, catalogFixture))
+        try await waitUntil { h.notices.withdrawn.count == 4 }
+        #expect(Set(h.notices.withdrawn.dropFirst(2)) == ["d", "e"])
     }
 
     @Test func destroyingASessionWithdrawsItsNotifications() async throws {

@@ -142,9 +142,9 @@ public final class Store {
     // texts is each session's unsent text, apart from its chat, so a
     // keystroke redraws only the views that read the text.
     private var texts: [String: String] = [:]
-    // frontmost is whether the app is the active application, which the app
-    // reports. An approval for the session the user is looking at in the
-    // frontmost app posts no notice.
+    // frontmost is whether the window showing the selection is the key
+    // window, which the app reports. An approval for the session the user is
+    // looking at in the key window posts no notice.
     public var frontmost = false
     // newSession is the new-session draft, shown while nothing is selected.
     public private(set) var newSession: NewSession?
@@ -979,7 +979,7 @@ public final class Store {
     }
 
     // notify posts a notice for an approval that arrived live, unless the user
-    // is looking at its session in the frontmost app.
+    // is looking at its session in the key window.
     private func notify(_ id: String, _ approval: Approval) {
         guard let notifier, let session = session(id), !session.archived, notified[approval.id] == nil,
             !(selection == id && frontmost)
@@ -989,6 +989,15 @@ public final class Store {
             Notice(
                 sessionID: id, approvalID: approval.id, title: session.label,
                 body: "Allow \(approval.label)? \(approval.subject)"))
+    }
+
+    // withdrawNotices withdraws the notice of each approval whose session
+    // matches ended.
+    private func withdrawNotices(where ended: (_ session: String) -> Bool) {
+        for (approval, session) in notified where ended(session) {
+            notified.removeValue(forKey: approval)
+            notifier?.withdraw(approvalID: approval)
+        }
     }
 
     // applyToChat ends or returns the chat's outgoing prompt when oxd says the
@@ -1094,6 +1103,9 @@ public final class Store {
             switch reply {
             case .listing(let new):
                 listing = new
+                // An approval that ended while the link was down sent no
+                // update: its session is gone or no longer requires action.
+                withdrawNotices { new.sessions[$0]?.state != .requiresAction }
                 if let draft = newSession {
                     if new.order[draft.form.workspaceID] == nil {
                         dropNewSession()
@@ -1205,10 +1217,7 @@ public final class Store {
             chats.removeValue(forKey: id)
             texts.removeValue(forKey: id)
             // A destroyed session's approvals end with no update.
-            for (approval, session) in notified where session == id {
-                notified.removeValue(forKey: approval)
-                notifier?.withdraw(approvalID: approval)
-            }
+            withdrawNotices { $0 == id }
             if let session = listing!.sessions.removeValue(forKey: id) {
                 listing!.order[session.workspaceID]?.removeAll { $0 == id }
             }

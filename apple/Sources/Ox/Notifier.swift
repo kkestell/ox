@@ -24,18 +24,9 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     // waiting are the approvals whose notice awaits the answer.
     private var waiting: Set<String> = []
 
-    // attach reports whether the app is frontmost to the store, selects a
-    // clicked notice's session in it, and shows the window with showWindow.
+    // attach selects a clicked notice's session in the store and shows the
+    // window with showWindow.
     func attach(_ store: Store, showWindow: @escaping () -> Void) {
-        store.frontmost = NSApp.isActive
-        let names: [(Notification.Name, Bool)] = [
-            (NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false),
-        ]
-        for (name, active) in names {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { store.frontmost = active }
-            }
-        }
         select = { store.select($0) }
         self.showWindow = showWindow
         guard let center else { return }
