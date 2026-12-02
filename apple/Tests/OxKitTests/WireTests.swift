@@ -324,6 +324,13 @@ private struct Failure: Error {}
         #expect(String(decoding: try JSONEncoder().encode(value), as: UTF8.self).contains("12345678901234567890"))
     }
 
+    @Test(arguments: [("1e200", 1e200), ("1.5e-300", 1.5e-300)])
+    func numbersOutsideDecimalsRangeRoundTrip(text: String, number: Double) throws {
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data("[\(text)]".utf8))
+        #expect(value == .array([.double(number)]))
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value)) == value)
+    }
+
     @Test func emptyResultDecodesAsDone() throws {
         guard case .reply(_, .done)? = try decode(reply(3, [String: Any]()), kind: .done) else {
             Issue.record("not done")
