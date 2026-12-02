@@ -33,6 +33,21 @@ private func split(_ text: String, at offsets: [Int]) -> [String] {
     return fragments
 }
 
+// onSmallStack runs body on a thread with a 512 KB stack, the size of a
+// secondary thread's stack on iPhone.
+private func onSmallStack<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        let thread = Thread { continuation.resume(returning: body()) }
+        thread.stackSize = 512 * 1024
+        thread.start()
+    }
+}
+
+private struct ItemSummary: Sendable, Equatable {
+    let depth: Int
+    let lines: [String]
+}
+
 @Suite struct MarkdownTests {
     @Test(arguments: samples)
     func everySplitYieldsTheSameChunks(text: String) {
@@ -73,6 +88,30 @@ private func split(_ text: String, at offsets: [Int]) -> [String] {
             ]),
             .rule,
         ])
+    }
+
+    @Test func deepNestingParsesOnASmallStack() async {
+        let (quoteDepth, innermost) = await onSmallStack {
+            var blocks = parseMarkdown(String(repeating: ">", count: 5000) + " x\n")
+            var depth = 0
+            while blocks.count == 1, case .quote(let inner) = blocks[0] {
+                depth += 1
+                blocks = inner
+            }
+            return (depth, blocks)
+        }
+        #expect(quoteDepth == 16)
+        #expect(innermost == [.paragraph(AttributedString("x"))])
+
+        let items = await onSmallStack { () -> [ItemSummary]? in
+            let text = (0..<3000).map { String(repeating: "  ", count: $0) + "- x" }.joined(separator: "\n")
+            let blocks = parseMarkdown(text)
+            guard blocks.count == 1, case .list(let items) = blocks[0] else { return nil }
+            return items.map {
+                ItemSummary(depth: $0.depth, lines: String($0.text.characters).components(separatedBy: "\n"))
+            }
+        }
+        #expect(items == (0..<16).map { ItemSummary(depth: $0, lines: Array(repeating: "x", count: $0 == 15 ? 2985 : 1)) })
     }
 
     @Test func onlyWebAndMailLinksStayLinks() throws {

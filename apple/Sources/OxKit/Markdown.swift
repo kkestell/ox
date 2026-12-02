@@ -178,11 +178,45 @@ private func leavesOf(_ parsed: AttributedString) -> [Leaf] {
         if let id = components.first?.identity, id == current {
             leaves[leaves.count - 1].text += text
         } else {
-            leaves.append(Leaf(path: components.reversed(), text: text))
+            leaves.append(Leaf(path: capped(components.reversed()), text: text))
             current = components.first?.identity
         }
     }
     return leaves
+}
+
+private let maxNesting = 16
+
+// capped keeps a path's first maxNesting blockquotes and first maxNesting
+// lists. Deeper quotes flatten into the deepest kept quote, and deeper lists,
+// with their items, into the deepest kept item, so building blocks recurses at
+// most maxNesting deep.
+private func capped(_ path: [PresentationIntent.IntentType]) -> [PresentationIntent.IntentType] {
+    var result: [PresentationIntent.IntentType] = []
+    var quotes = 0
+    var lists = 0
+    var droppedList = false
+    for component in path {
+        let afterDroppedList = droppedList
+        droppedList = false
+        switch component.kind {
+        case .blockQuote:
+            quotes += 1
+            if quotes > maxNesting { continue }
+        case .orderedList, .unorderedList:
+            lists += 1
+            if lists > maxNesting {
+                droppedList = true
+                continue
+            }
+        case .listItem:
+            if afterDroppedList { continue }
+        default:
+            break
+        }
+        result.append(component)
+    }
+    return result
 }
 
 // blocks builds the blocks of leaves whose paths agree above level.
