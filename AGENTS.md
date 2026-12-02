@@ -31,6 +31,16 @@ make mac       # apple/build/Ox.app
 make ios       # iPhone Simulator build
 ```
 
+## Screenshots
+
+```sh
+scripts/hero.py mac                  # apple/build/hero/mac.png
+scripts/hero.py ios <simulator-id>   # apple/build/hero/ios.png, in dark mode
+```
+
+Each app shows synthetic workspaces, nested sessions, and a transcript served
+by a stand-in oxd.
+
 ## Test
 
 ```sh

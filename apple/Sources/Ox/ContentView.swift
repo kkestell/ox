@@ -18,6 +18,7 @@ struct ContentView: View {
     var body: some View {
         navigation
             .environment(store)
+            .task { openLaunchSelection() }
 #if os(macOS)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
             .environment(\.windowSize, windowSize)
@@ -112,6 +113,16 @@ struct ContentView: View {
 
     private func openNewSession(_ workspace: String?) {
         store.openNewSession(workspace: workspace)
+#if os(iOS)
+        preferredColumn = .detail
+#endif
+    }
+
+    // openLaunchSelection selects the session the -select launch argument
+    // names, so the window opens on its transcript.
+    private func openLaunchSelection() {
+        guard let id = UserDefaults.standard.string(forKey: "select") else { return }
+        store.select(id)
 #if os(iOS)
         preferredColumn = .detail
 #endif
