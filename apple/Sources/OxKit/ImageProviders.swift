@@ -2,7 +2,8 @@ import Foundation
 import UniformTypeIdentifiers
 
 // Start every load before returning to SwiftUI's drop handler, while the
-// providers are accessible. Their data can arrive later and out of order.
+// providers are accessible. Their data can arrive later and out of order. A
+// provider's load error is the attachment's error.
 @MainActor
 public func loadImageProviders(
     _ providers: [NSItemProvider], completion: @escaping @MainActor (Result<[Data], AttachError>) -> Void
@@ -16,10 +17,10 @@ public func loadImageProviders(
         return
     }
     let loads = sources.map { provider, type in
-        let (stream, result) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(1))
-        _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+        let (stream, result) = AsyncThrowingStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(1))
+        _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
             if let data { result.yield(data) }
-            result.finish()
+            result.finish(throwing: error)
         }
         return stream
     }
@@ -27,11 +28,16 @@ public func loadImageProviders(
         var images: [Data] = []
         for load in loads {
             var bytes = load.makeAsyncIterator()
-            guard let image = await bytes.next() else {
-                completion(.failure(.notImages))
+            do {
+                guard let image = try await bytes.next() else {
+                    completion(.failure(.notImages))
+                    return
+                }
+                images.append(image)
+            } catch {
+                completion(.failure(AttachError(error.localizedDescription)))
                 return
             }
-            images.append(image)
         }
         completion(.success(images))
     }

@@ -54,6 +54,12 @@ private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable
         loaded = nil
         completion?(bytes, nil)
     }
+
+    func fail(_ error: any Error) {
+        let completion = loaded
+        loaded = nil
+        completion?(nil, error)
+    }
 }
 
 // Harness runs a store whose every dial makes a socket pair; the test drives
@@ -1475,6 +1481,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         first.finish(png)
         await waitUntil { h.store.chat(draftID(h)).images.count == 2 }
         #expect(h.store.chat(draftID(h)).images.map(\.data) == [png, gif])
+    }
+
+    @Test func aProvidersLoadErrorIsTheAttachmentsError() async throws {
+        let h = Harness()
+        await h.connect()
+        await openDraft(h, repository: false)
+        let provider = ControlledImageProvider()
+
+        loadImageProviders([provider], completion: h.store.beginAttachment(draftID(h)))
+
+        try #require(provider.started)
+        provider.fail(CocoaError(.fileReadUnknown))
+        await waitUntil { h.store.chat(draftID(h)).error != nil }
+        #expect(h.store.chat(draftID(h)).error == CocoaError(.fileReadUnknown).localizedDescription)
+        #expect(h.store.chat(draftID(h)).images.isEmpty)
     }
 
     @Test func leavingTheDraftKeepsIt() async {
