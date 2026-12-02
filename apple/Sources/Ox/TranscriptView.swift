@@ -339,11 +339,28 @@ struct RowView: View, Equatable {
                 MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):
-            DisclosureGroup(isExpanded: Binding(get: { expanded }, set: { setExpanded($0) })) {
-                MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } label: {
-                Text("Reasoning").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    setExpanded(!expanded)
+                } label: {
+                    // The chevron takes a hidden status symbol's size and
+                    // baseline, so the label lines up with tool rows' names.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark.circle").hidden().overlay {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
+                        }
+                        Text("Reasoning")
+                    }
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if expanded {
+                    MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         case .tool(let tool):
             VStack(alignment: .leading, spacing: 6) {
