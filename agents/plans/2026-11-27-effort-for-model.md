@@ -12,7 +12,7 @@ list for that model. A stored session whose model or effort Claude does not
 take fails to start with the reason.
 
 Resolves [#152](https://github.com/kkestell/ox/issues/152), audit finding
-[F10](../audits/2026-11-26-main.md#f10-ox-can-offer-effort-levels-that-the-configured-claude-model-ignores).
+[F10](../audits/2026-11-26-sweep.md#f10-ox-can-offer-effort-levels-that-the-configured-claude-model-ignores).
 
 ## Related code
 

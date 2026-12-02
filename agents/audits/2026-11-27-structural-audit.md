@@ -7,7 +7,7 @@ history covered is `6a94744..17356ea`, from the
 [previous structural audit](2026-11-25-structural-audit-2026-11-25.md) to
 `main`: pull requests #125 to #186. Read for earlier dispositions: every audit
 in `agents/audits/`, including the
-[November 26 whole-repository sweep](2026-11-26-main.md), the plans and reviews
+[November 26 whole-repository sweep](2026-11-26-sweep.md), the plans and reviews
 in scope, and all open and closed `bug` issues.
 
 Every `Plan` finding from the previous structural audit (#127, #128) and every

@@ -12,7 +12,7 @@ once, colored by its own change, spelled the same in Files and Changes, and the
 Changes tab scrolls to its revealed file whenever that file's card appears.
 
 Resolves [#149](https://github.com/kkestell/ox/issues/149): audit findings F6,
-F14, F15, F16, F21, and F28 in `agents/audits/2026-11-26-main.md`.
+F14, F15, F16, F21, and F28 in `agents/audits/2026-11-26-sweep.md`.
 
 ## Related code
 

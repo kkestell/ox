@@ -5,20 +5,20 @@
 Three Ur defects, from [issue #147](https://github.com/kkestell/ox/issues/147)
 and [issue #154](https://github.com/kkestell/ox/issues/154):
 
-- [F2](../audits/2026-11-26-main.md#f2-deleting-an-ur-session-can-leave-its-shell-command-running):
+- [F2](../audits/2026-11-26-sweep.md#f2-deleting-an-ur-session-can-leave-its-shell-command-running):
   when `ur` dies during a command and Stop reaches the agent before the exit
   event, or `ur` ignores SIGTERM and is killed, nothing kills the command's
   process group. Delete then removes the worktree under a live command. After
   this change, `Agent.Reaped` closes only once every command `ur` reported
   started and not ended has been killed, whatever order Stop and the exit come
   in.
-- [F9](../audits/2026-11-26-main.md#f9-a-failed-first-write-to-ur-leaves-an-empty-child-and-blocks-retry):
+- [F9](../audits/2026-11-26-sweep.md#f9-a-failed-first-write-to-ur-leaves-an-empty-child-and-blocks-retry):
   `create_session` publishes the child before its first `Send`, so a refused
   first input leaves an empty child that blocks a retry under the same name.
   After this change, the creator owns the child until its agent has accepted
   the first input. A refused input leaves no published child, no reserved name,
   and no stored row.
-- [F19](../audits/2026-11-26-main.md#f19-an-ur-only-rebuild-leaves-running-ur-sessions-on-the-old-binary):
+- [F19](../audits/2026-11-26-sweep.md#f19-an-ur-only-rebuild-leaves-running-ur-sessions-on-the-old-binary):
   `make restart` ignores changes to `bin/ur` and `bin/ox-mcp`. After this
   change, a change to either restarts `oxd`, which starts them.
 

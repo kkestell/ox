@@ -22,10 +22,10 @@ Three Git states break Changes or delete in normal use (#261):
   entry named for its folder, without a diff.
 
 Findings
-[F7](../audits/2026-11-29-ox-X8McPQUE3o2.md#f7-a-detached-head-hides-the-branch-and-totals-under-the-composer),
-[F8](../audits/2026-11-29-ox-X8McPQUE3o2.md#f8-a-worktree-with-checked-out-submodules-cannot-be-deleted),
+[F7](../audits/2026-11-29-sweep.md#f7-a-detached-head-hides-the-branch-and-totals-under-the-composer),
+[F8](../audits/2026-11-29-sweep.md#f8-a-worktree-with-checked-out-submodules-cannot-be-deleted),
 and
-[F11](../audits/2026-11-29-ox-X8McPQUE3o2.md#f11-an-untracked-nested-repository-shows-in-changes-without-a-name).
+[F11](../audits/2026-11-29-sweep.md#f11-an-untracked-nested-repository-shows-in-changes-without-a-name).
 The pull request closes #261.
 
 ## Related code

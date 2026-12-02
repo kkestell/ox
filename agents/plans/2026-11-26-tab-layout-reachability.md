@@ -2,7 +2,7 @@
 
 ## Goal
 
-Four findings in [#150](https://github.com/kkestell/ox/issues/150) (audit `agents/audits/2026-11-26-main.md`), all in the web client:
+Four findings in [#150](https://github.com/kkestell/ox/issues/150) (audit `agents/audits/2026-11-26-sweep.md`), all in the web client:
 
 - **F7.** Side-by-side groups can need more width than the tab area has, so they extend behind the Files panel and their controls cannot be clicked.
 - **F13.** Opening a file from the tree can leave its selected tab outside the clipped tab strip.

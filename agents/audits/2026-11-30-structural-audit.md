@@ -4,14 +4,14 @@
 
 The whole repository at `24b2b63` on `main`, with a clean working tree. The
 history covered is `17356ea..24b2b63`, from the
-[previous structural audit](2026-11-27-main.md) to `main`: 82 commits, pull
+[previous structural audit](2026-11-27-structural-audit.md) to `main`: 82 commits, pull
 requests #190 to #286. The defects in scope are the `Fix` and `Record`
 findings of the 31 reviews in `agents/reviews/` added in that range, the
-findings of the [November 29 sweep](2026-11-29-ox-X8McPQUE3o2.md), and the
+findings of the [November 29 sweep](2026-11-29-sweep.md), and the
 `bug` issues from #187 to #265.
 
 Read for earlier dispositions: every audit in `agents/audits/`, chiefly the
-[November 27 structural audit](2026-11-27-main.md), the
+[November 27 structural audit](2026-11-27-structural-audit.md), the
 [workflow defect audit](2026-11-28-workflow-defect-causes.md), and the
 November 29 sweep; and all `bug` issues, open and closed.
 

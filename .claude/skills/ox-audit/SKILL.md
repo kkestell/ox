@@ -38,7 +38,7 @@ Change no code, tests, or documentation. Edit and commit only the audit file, pu
 
 ## Write the audit
 
-10. Read this skill's `assets/_template.md` and write the audit in `agents/audits/`, named `YYYY-MM-DD-<slug>.md`, where the slug is the branch name.
+10. Read this skill's `assets/_template.md` and write the audit in `agents/audits/`, named `YYYY-MM-DD-structural-audit.md`.
 11. Make each `Plan` finding complete enough to plan from: the structure, every place it appears, the defects it caused, the wrong states it still permits, the owner or representation that replaces it, and what the replacement removes. Leave the design of the change to the plan. Record a candidate as a `Rejected` finding only when a later audit or review would otherwise raise it again: an earlier review raised it, or it has the shape of a structure this audit looks for. State the reason.
 12. Open one issue labeled `bug` for each `Plan` finding, with `gh issue create --label bug`: a title naming the defect, one sentence on what goes wrong, and a link to the finding's section, `https://github.com/kkestell/ox/blob/main/agents/audits/<file>#<section>`, which resolves once the audit is pushed. Close the issue of an earlier finding that has landed, and edit one this audit shows is stale.
 13. Commit the audit file alone, with the audit's title as the subject. Run `git fetch` and `git rebase origin/main`, and push straight to `main` with `git push origin HEAD:main`.
@@ -56,7 +56,7 @@ One or two sentences: what the audit found, and the number of findings by action
 | F1 | High   | Plan     | Session state copied into each connection  | 4      |
 | F2 | Low    | Rejected | Two similar argument parsers               | 2      |
 
-**Audit:** `agents/audits/YYYY-MM-DD-<slug>.md`
+**Audit:** `agents/audits/YYYY-MM-DD-structural-audit.md`
 
 **Commit:** https://github.com/kkestell/ox/commit/<sha>
 

@@ -5,16 +5,16 @@
 Five contained fixes in one pull request:
 
 - [#118](https://github.com/kkestell/ox/issues/118), audit
-  [F1](../audits/2026-11-29-ox-X8McPQUE3o2.md#f1-a-project-settings-file-can-bill-claude-to-an-api-key-or-another-provider):
+  [F1](../audits/2026-11-29-sweep.md#f1-a-project-settings-file-can-bill-claude-to-an-api-key-or-another-provider):
   an `env` block or `apiKeyHelper` in a Claude settings file runs Claude on an
   API key, another provider, another effort, or another model than Ox shows.
   Ox's `--settings` flag outranks every settings file but managed policy, so
   it blanks them for sessions, titling, and model discovery.
 - [#258](https://github.com/kkestell/ox/issues/258), audit
-  [F3](../audits/2026-11-29-ox-X8McPQUE3o2.md#f3-any-web-page-can-frame-ox-and-steer-the-users-clicks):
+  [F3](../audits/2026-11-29-sweep.md#f3-any-web-page-can-frame-ox-and-steer-the-users-clicks):
   every relay response refuses framing.
 - #258, audit
-  [F9](../audits/2026-11-29-ox-X8McPQUE3o2.md#f9-ox-serves-nothing-when-the-configured-tailscale-address-is-down):
+  [F9](../audits/2026-11-29-sweep.md#f9-ox-serves-nothing-when-the-configured-tailscale-address-is-down):
   when the Tailscale address cannot be bound at startup, `ox` serves the local
   address alone and logs why. No retry; the Tailscale address returns on the
   next start. A local bind failure still exits.

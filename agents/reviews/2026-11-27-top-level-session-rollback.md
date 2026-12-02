@@ -2,7 +2,7 @@
 
 ## Scope and coverage
 
-Uncommitted changes in the `top-level-session-rollback` worktree on base `dae1033` (`git merge-base origin/main HEAD`): `internal/server/mcp.go`, `methods.go`, `server.go`, `mcp_test.go`, `docs/architecture.md`, and `docs/protocol.md`. Checked against `agents/plans/2026-11-27-top-level-session-rollback.md`, issue #188, and audit finding F2 in `agents/audits/2026-11-27-main.md`.
+Uncommitted changes in the `top-level-session-rollback` worktree on base `dae1033` (`git merge-base origin/main HEAD`): `internal/server/mcp.go`, `methods.go`, `server.go`, `mcp_test.go`, `docs/architecture.md`, and `docs/protocol.md`. Checked against `agents/plans/2026-11-27-top-level-session-rollback.md`, issue #188, and audit finding F2 in `agents/audits/2026-11-27-structural-audit.md`.
 
 The change is contained to `internal/server` and touches one state owner (creation and publication), so it was reviewed in this session without concern reviewers.
 

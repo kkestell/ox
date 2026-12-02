@@ -5,7 +5,7 @@
 Uncommitted changes in the `changes-counts-and-paths` worktree on base
 `f0be2569` (`git merge-base origin/main HEAD`; `HEAD` is `c776fff`), against
 `agents/plans/2026-11-26-changes-counts-and-paths.md`, which resolves #149
-(audit findings F6, F14, F15, F16, F21, F28 in `agents/audits/2026-11-26-main.md`).
+(audit findings F6, F14, F15, F16, F21, F28 in `agents/audits/2026-11-26-sweep.md`).
 Reviewed in this session without concern reviewers: the change touches no state
 owner in `oxd`, no persistence or harness driving, and adds one optional
 protocol field to a read-only poll.

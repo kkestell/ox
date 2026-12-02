@@ -3,7 +3,7 @@
 ## Goal
 
 Resolve [#148](https://github.com/kkestell/ox/issues/148), audit findings F4
-and F5 in [the 2026-11-26 audit](../audits/2026-11-26-main.md).
+and F5 in [the 2026-11-26 audit](../audits/2026-11-26-sweep.md).
 
 - **F4.** A page can have a steering `session/send` and a `session/interrupt` in
   flight for one session at once, as independent POSTs, so `oxd` can take them

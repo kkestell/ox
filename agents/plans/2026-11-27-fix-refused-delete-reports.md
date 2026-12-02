@@ -4,7 +4,7 @@
 
 A delete refused for a dirty worktree loses session reports
 ([#187](https://github.com/kkestell/ox/issues/187), from
-[audit F1](../audits/2026-11-27-main.md#f1-deleting-state-lives-outside-the-server-lock)).
+[audit F1](../audits/2026-11-27-structural-audit.md#f1-deleting-state-lives-outside-the-server-lock)).
 Whether a session is being deleted lives on the session goroutine, where
 `readyLocked` cannot see it, so `destroy` stands in for it by clearing
 `sess.reporting` and stops the session before it marks the delete. Two losses

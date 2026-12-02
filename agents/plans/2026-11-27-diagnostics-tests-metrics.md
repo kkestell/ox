@@ -4,7 +4,7 @@
 
 Resolve [#156](https://github.com/kkestell/ox/issues/156), findings F24, F29,
 F32, F33, F35, and F37 of
-[the 2026-11-26 audit](../audits/2026-11-26-main.md):
+[the 2026-11-26 audit](../audits/2026-11-26-sweep.md):
 
 - An Ur reply that OpenRouter cuts off at the output limit, filters, or ends
   with an error fails its turn, and a one-shot `ask`, with a plain reason.

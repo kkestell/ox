@@ -8,7 +8,7 @@ origin/main HEAD`): `internal/server/session.go`, `internal/server/mcp.go`,
 `internal/server/mcp_test.go`, `docs/architecture.md`, and `docs/protocol.md`.
 Checked against the plan
 `agents/plans/2026-11-27-fix-refused-delete-reports.md` (#187, audit
-`agents/audits/2026-11-27-main.md` F1). The change is confined to report
+`agents/audits/2026-11-27-structural-audit.md` F1). The change is confined to report
 delivery in one state owner, so the review ran in this session without concern
 reviewers.
 

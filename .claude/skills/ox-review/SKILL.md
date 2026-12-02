@@ -72,7 +72,7 @@ Correctness matters for what happens in normal use and for the requirements in `
 ## Write the review
 
 9. Give each finding its action, as the Objective defines them. When the right fix raises a product question, a choice that changes what the user sees or does in everyday use that the plan and the user's answers do not settle, ask the user, one focused question at a time: what they would see happen, the options as they would experience them, and your recommendation, without code names. Wait for the answer, and make it the finding's `Fix`. Design, interface, and internal behavior choices, and how a rare case behaves, are yours; severity, size, and file count alone do not make a product question.
-10. Read this skill's `assets/_template.md` and write the review in `agents/reviews/`, named `YYYY-MM-DD-<slug>.md`, where the slug is the branch name.
+10. Read this skill's `assets/_template.md` and write the review in `agents/reviews/`, named `YYYY-MM-DD-<slug>.md`, where the slug is its plan's, or a few lowercase words naming what it reviews.
 11. For each `Fix`, state the change to make at the cause, and the test to keep: its layer, the behavior it guards, and the existing test that should carry it when one already reaches the case. For each `Record`, state the `bug` issue to open: its worst cost, how it was confirmed, and what it waits on. For a fix the user decided, state their decision.
 12. Give the final response and stop.
 

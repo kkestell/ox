@@ -18,7 +18,7 @@ tool returns the harness's own error. `session/create` and
 no harness launches under `s.mu`. An archived or deleting caller is refused.
 
 Resolves [#188](https://github.com/kkestell/ox/issues/188), audit finding
-[F2](../audits/2026-11-27-main.md#f2-agent-started-top-level-sessions-publish-before-accepting-their-first-message).
+[F2](../audits/2026-11-27-structural-audit.md#f2-agent-started-top-level-sessions-publish-before-accepting-their-first-message).
 
 ## Related code
 
