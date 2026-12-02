@@ -45,6 +45,7 @@ struct DetailView: View {
                         // Each session gets its own editor, which takes focus
                         // as soon as the session is selected.
                         .id(session.id)
+                        .composerBackdrop()
                     }
                 }
             }
@@ -125,6 +126,7 @@ private struct DraftView: View {
                     // draft appears.
                     .id(draft.sessionID)
                 }
+                .composerBackdrop()
             }
             .droppingImages { store.beginAttachment(draft.sessionID) }
             .sessionTitle(
@@ -608,5 +610,17 @@ extension View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    // composerBackdrop fades the transcript out behind the composer and
+    // hides it below, to the bottom edge of the window.
+    func composerBackdrop() -> some View {
+        background {
+            Rectangle()
+                .fill(.background)
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.4)],
+                                     startPoint: .top, endPoint: .bottom))
+                .ignoresSafeArea(edges: .bottom)
+        }
     }
 }
