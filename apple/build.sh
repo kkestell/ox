@@ -17,5 +17,13 @@ cp "$bin" "$app/Contents/MacOS/Ox"
 cp Info.plist "$app/Contents/Info.plist"
 cp Ox.icns "$app/Contents/Resources/Ox.icns"
 [ $# -eq 0 ] || cp "$@" "$app/Contents/MacOS/"
-codesign --force --sign - "$app"
+# Ox.app and its executables are signed with the keychain's first Apple
+# Development identity, or ad hoc without one. An identity keeps the app's
+# designated requirement, and so its privacy permissions, the same across
+# builds.
+identity="$(security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2; exit }')"
+for executable; do
+	codesign --force --sign "${identity:--}" "$app/Contents/MacOS/$(basename "$executable")"
+done
+codesign --force --sign "${identity:--}" "$app"
 echo "$app"
