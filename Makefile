@@ -1,4 +1,4 @@
-.PHONY: dev restart build test live lint format metrics docs hooks mac mac-test ios install
+.PHONY: dev restart build test live lint format metrics docs hooks mac mac-test ios iphone install
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -63,6 +63,11 @@ mac-test:
 ios:
 	xcodebuild -project apple/Ox.xcodeproj -scheme Ox -sdk iphonesimulator \
 		-derivedDataPath apple/build/ios CODE_SIGNING_ALLOWED=NO build
+
+# iphone builds Ox in Release and installs it on the paired iPhone, or on the
+# one whose UDID is in IPHONE.
+iphone:
+	apple/iOS/install.py $(IPHONE)
 
 # install builds Ox.app with oxd, ox-mcp, and ur inside, without the race
 # detector, and replaces /Applications/Ox.app with it. It refuses while the

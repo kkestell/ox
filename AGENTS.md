@@ -29,6 +29,7 @@ make restart   # rebuild and restart whatever changed in a running make dev
 make build     # Go binaries into bin/
 make mac       # apple/build/Ox.app
 make ios       # iPhone Simulator build
+make iphone    # Release build installed on the paired iPhone (IPHONE=<udid> picks one)
 ```
 
 ## Screenshots
