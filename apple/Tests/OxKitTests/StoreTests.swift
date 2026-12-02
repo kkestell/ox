@@ -62,8 +62,8 @@ private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable
     }
 }
 
-// Harness runs a store whose every dial makes a socket pair; the test drives
-// the other end of each as oxd.
+// Harness runs a store that dials a Unix socket the test listens on; the
+// test drives the other end of each connection as oxd.
 @MainActor
 private final class Harness {
     var peers: [Peer] = []
@@ -71,22 +71,30 @@ private final class Harness {
     var errorAtDial: [String?] = []
     var store: Store!
     let notices = RecordingNotifier()
+    private let listener: UnixPeerListener
 
-    init() {
+    init() throws {
+        listener = try UnixPeerListener()
         store = Store(dial: { [unowned self] in
             if case .down(let error) = self.store.link { self.errorAtDial.append(error) }
-            let (ours, theirs) = try socketPair()
-            peers.append(Peer(fd: theirs))
-            return ours
+            let connection = try await dial(path: listener.path)
+            peers.append(try listener.accept())
+            return connection
         }, retryDelay: .zero, notifier: notices)
     }
 
     var peer: Peer { peers.last! }
 
+    // start starts the store and waits for its connection.
+    func start() async throws {
+        store.start()
+        try await waitUntil { if case .up = self.store.link { true } else { false } }
+    }
+
     // connect starts the store and answers its workspace/list with listing,
     // list.jsonl's by default.
     func connect(_ listing: [String: Any]? = nil) async throws {
-        store.start()
+        try await start()
         let request = try peer.request()
         #expect(request.method == "workspace/list")
         try peer.write(reply(request.id, listing ?? listingFixture))
@@ -118,6 +126,14 @@ private final class Harness {
     }
 
     var session: [String: Session] { store.listing?.sessions ?? [:] }
+}
+
+// DialCount counts a store's dials; it is observable so a test can wait on
+// them.
+@MainActor
+@Observable
+private final class DialCount {
+    var count = 0
 }
 
 // listingFixture is list.jsonl's workspace/list result.
@@ -214,26 +230,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let store = Store(host: "127.0.0.1", port: listener.port, retryDelay: .zero)
         store.start()
         defer { store.suspend() }
-        guard case .connecting(let first) = store.link else {
-            Issue.record("expected a connection in progress")
+        guard case .down(error: nil) = store.link else {
+            Issue.record("link is \(store.link) while connecting")
             return
         }
         store.suspend()
-        guard case .down = store.link else {
-            Issue.record("expected a suspended store")
+        guard case .down(error: nil) = store.link else {
+            Issue.record("link is \(store.link) after suspending")
             return
         }
         store.start()
-        guard case .connecting(let replacement) = store.link else {
-            Issue.record("expected a replacement in progress")
-            return
-        }
-        #expect(replacement !== first)
-        try await waitUntil { if case .up(let current) = store.link { current === replacement } else { false } }
+        try await waitUntil { if case .up = store.link { true } else { false } }
     }
 
     @Test func updatesBeforeTheSnapshotAreInItAndAfterApply() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.select(pinned)
         let request = try h.peer.request()
@@ -252,8 +263,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func stateAfterTheListingReplyApplies() async throws {
-        let h = Harness()
-        h.store.start()
+        let h = try Harness()
+        try await h.start()
         let request = try h.peer.request()
         try h.peer.write([
             update(top, ["type": "state", "state": "running"]),
@@ -268,7 +279,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func replyForAnEarlierSelectionDoesNotInstall() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.select(top)
         let first = try h.peer.request()
@@ -291,7 +302,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func failedLoadShowsItsError() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.select(top)
         let request = try h.peer.request()
@@ -302,19 +313,25 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(message == "unknown session")
     }
 
-    @Test func anOxdNotListeningYetShowsNoErrorUntilADialFails() {
+    @Test func anOxdNotListeningYetShowsNoErrorUntilADialFails() async throws {
+        let dials = DialCount()
         var errors: [any Error] = [
             LaunchError.starting, DialError.notListening("/s"), DialError.failed("/s", "Permission denied"),
         ]
-        let store = Store(dial: { throw errors.removeFirst() }, retryDelay: .seconds(3600))
-        for _ in 0..<2 {
+        let store = Store(dial: {
+            dials.count += 1
+            throw errors.removeFirst()
+        }, retryDelay: .seconds(3600))
+        for attempt in 1...2 {
             store.start()
+            try await waitUntil { dials.count == attempt }
             guard case .down(error: nil) = store.link else {
                 Issue.record("link is \(store.link)")
                 return
             }
         }
         store.start()
+        try await waitUntil { if case .down(error: _?) = store.link { true } else { false } }
         guard case .down(error: "could not connect to /s: Permission denied"?) = store.link else {
             Issue.record("link is \(store.link)")
             return
@@ -322,7 +339,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func reconnectsAndReloads() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [prompt("Before.")])
         let before = h.live!.rows
@@ -351,7 +368,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func destroyingTheSelectionClearsItAndArchivingKeepsIt() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [prompt("Hi.")])
         try h.peer.write(event("session/archived", ["session_id": pinned]))
@@ -375,7 +392,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             ![pinned, "Tg1qhqfJq47"].contains($0["session_id"] as! String)
         }
         listing["workspaces"] = workspaces
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing)
         try h.peer.write(fixture("stream.jsonl"))
         try await waitUntil { h.session["Tg1qhqfJq47"]?.archived == true && h.session["9VQukJr6WbR"] == nil }
@@ -419,7 +436,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func sendClearsTheDraftAndTheUpdateSettlesIt() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         #expect(h.store.canSend(pinned) == false)
@@ -456,7 +473,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func refusedSendReturnsTheTextWithTheError() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         let (_, request) = try await sentPrompt(h, "/model x", images: [png])
@@ -474,7 +491,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test(arguments: [true, false])
     func cancelledPromptReturnsOnceWhicheverComesFirst(updateFirst: Bool) async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         let (id, request) = try await sentPrompt(h, images: [png])
@@ -490,7 +507,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func draftSurvivesSwitchingAndReconnecting() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         h.store.setDraft(pinned, "Unsent.")
@@ -514,7 +531,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func configureShowsTheRequestedValueUntilOxdSaysSo() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         #expect(h.store.settings(pinned)?.model == "claude-haiku-5-5")
@@ -544,7 +561,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func configuredByAnotherClientChangesTheShownSettings() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         try h.peer.write(event("session/configured", [
@@ -556,7 +573,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func lostConnectionFailsASendAndReturnsItsText() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         _ = try await sentPrompt(h, images: [png])
@@ -573,7 +590,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test(arguments: ["queued", "taken", "dropped"])
     func acceptedPromptReconcilesAtTheNextSnapshot(outcome: String) async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         let (id, request) = try await sentPrompt(h)
@@ -604,7 +621,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func stopIsOfferedWhileWorkingAndHoldsEverythingElse() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         #expect(!h.store.canStop(pinned))
@@ -634,7 +651,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func nothingSendsWhileTheQueueHoldsInputOrTheSessionIsArchived() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.select(pinned)
         let get = try h.peer.request()
@@ -657,7 +674,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func imagesLoadForTheSelectedSession() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [["type": "prompt", "message_id": "m", "text": "", "images": ["a", "b"]]])
         h.store.loadImage("a")
@@ -700,7 +717,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func filesListAndReadForTheSelectedSession() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         h.store.refreshFiles()
@@ -766,7 +783,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // A keystroke changes only the draft, so the views that read the
     // session's chat, approvals, and actions stay as they are.
     @Test func typingChangesOnlyTheDraft() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.attach(pinned, .success([png]))
         let store: Store = h.store
@@ -783,7 +800,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     // A stored image's load changes only that image.
     @Test func anImageLoadChangesOnlyItsImage() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.select(pinned)
         let store: Store = h.store
@@ -795,7 +812,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func destroyingASessionRemovesItsChat() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.setDraft(pinned, "Unsent.")
         h.store.attach(pinned, .success([png]))
@@ -807,9 +824,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func connectionsAskOnlyForTheListsAndTheSelectedSession() async throws {
-        let h = Harness()
+        let h = try Harness()
         h.store.start()
         h.store.select(pinned)
+        try await waitUntil { if case .up = h.store.link { true } else { false } }
         try #require([try h.peer.request().method, try h.peer.request().method] == ["workspace/list", "harness/list"])
         #expect(try h.peer.request().method == "session/get")
         try await h.reconnect()
@@ -822,7 +840,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     private func waiting(_ h: Harness, _ session: String = pinned) -> [String] { h.store.waiting(session).map(\.id) }
 
     @Test func pendingApprovalsComeFromTheSnapshotAndUpdates() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         #expect(waiting(h) == ["a"])
@@ -833,7 +851,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func toolWaitsWhileItsApprovalWaitsOnTheUser() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let use: [String: Any] = [
             "type": "tool_use", "tool_use_id": "toolu_1", "tool_name": "Bash", "input": ["command": "ls"],
@@ -866,7 +884,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     private func approval(_ id: String = "a") -> Approval { Approval(id: id, tool: "Bash", input: ["command": .string("ls")]) }
 
     @Test func submitSendsTheAnswerAndHidesTheApprovalWhileInFlight() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
@@ -890,7 +908,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test func aReplyBeforeOrAfterTheAnsweredUpdateSettlesTheSame() async throws {
         for replyFirst in [true, false] {
-            let h = Harness()
+            let h = try Harness()
             try await h.connect()
             try await h.open(pinned, history: [], approvals: [approvalFields("a")])
             h.store.answer(pinned, h.store.waiting(pinned)[0], .deny(message: "No."))
@@ -904,7 +922,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aRefusedAnswerReturnsTheApprovalWithItsDraftAndTheError() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
@@ -920,7 +938,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func draftsSurviveSelectingAwayAndBack() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
@@ -933,7 +951,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func answeredElsewhereRemovesTheApprovalAndItsDraft() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
@@ -947,7 +965,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func endForAnUnloadedSessionRemovesItsDraft() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
@@ -960,7 +978,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aLostConnectionReturnsAnswersInFlightAndReloadReconciles() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a"), approvalFields("b")])
         let a = h.store.waiting(pinned)[0]
@@ -988,7 +1006,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test(arguments: [false, true])
     func suspendingSettlesAnApprovalAnswerBeforeReconnect(accepted: Bool) async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let approval = h.store.waiting(pinned)[0]
@@ -1005,7 +1023,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.suspend()
         #expect(h.store.chat(pinned).answering.isEmpty)
         #expect(h.store.chat(pinned).error == (accepted ? nil : "lost connection to oxd"))
-        h.store.start()
+        try await h.start()
         let list = try h.peer.request()
         let catalog = try h.peer.request()
         let get = try h.peer.request()
@@ -1023,7 +1041,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func twoApprovalsAreAnsweredIndependently() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a"), approvalFields("b")])
         let all = h.store.waiting(pinned)
@@ -1039,7 +1057,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func approvalsNotifyWhenTheUserIsElsewhere() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.frontmost = true
         try h.peer.write(asked(top, "a", "Bash", ["command": "rm -rf x"]))
@@ -1054,7 +1072,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func approvalsDoNotNotifyForWhatTheUserSees() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("pending")])
         h.store.frontmost = true
@@ -1072,7 +1090,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func notificationsWithdrawWhenTheApprovalEnds() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try h.peer.write([asked(top, "a"), asked(top, "b")])
         try await waitUntil { h.notices.posted.count == 2 }
@@ -1082,7 +1100,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func destroyingASessionWithdrawsItsNotifications() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try h.peer.write([asked(top, "a"), asked(pinned, "b")])
         try await waitUntil { h.notices.posted.count == 2 }
@@ -1094,7 +1112,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // MARK: menu rules
 
     @Test func settingMenusOfferTheCatalogAndTheCurrentValue() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         #expect(h.store.settingMenus(pinned).isEmpty)
         try await h.open(pinned, history: [])
@@ -1115,7 +1133,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func settingMenusHoldWhileARequestIsInFlightAndNamePendingField() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         h.store.configure(pinned, SettingsPatch(.permissionMode, "auto"))
@@ -1127,7 +1145,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func settingMenusHoldWhileATurnRuns() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         try h.peer.write(update(pinned, ["type": "state", "state": "running"]))
@@ -1136,7 +1154,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func frontIsTheFirstWaitingApproval() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         #expect(h.store.front(pinned) == nil)
         try await h.open(pinned, history: [], approvals: [approvalFields("a"), approvalFields("b")])
@@ -1148,7 +1166,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func allowAndDenyFollowTheCardsDraft() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.front(pinned)!
@@ -1166,7 +1184,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func allowSendsTheCallsInput() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         h.store.allow(pinned, h.store.front(pinned)!)
@@ -1175,7 +1193,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func denyDeclinesAFormAndAllowIsUnavailable() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let input: [String: Any] = [
             "questions": [["question": "Which?", "header": "H", "options": [["label": "A", "description": "a"]], "multiSelect": false]],
@@ -1191,7 +1209,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func nothingAnswersWhileTheLinkIsDown() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.front(pinned)!
@@ -1201,7 +1219,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let order = sidebarOrder(h.store.listing!, collapsed: [], showArchived: [], hidden: [])
         #expect(order.first == pinned && order.count > 2)
@@ -1225,7 +1243,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aSelectionHiddenByACollapseMovesToTheEnds() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let order = sidebarOrder(h.store.listing!, collapsed: [], showArchived: [], hidden: [])
         h.store.select(order.last)
@@ -1241,7 +1259,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // MARK: Skills
 
     @Test func typingASlashInAClaudeSessionOffersSkillsAndChoosingOneFillsTheDraft() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let skills: [String: Any] = ["skills": [["name": "echo", "description": "Echo."], ["name": "review"]]]
         h.store.setDraft(top, "/")
@@ -1287,7 +1305,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // MARK: iPhone listener
 
     @Test func loadIPhoneAsksOnceAtATimeAndShowsTheReply() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         #expect(h.store.iphone == nil)
         h.store.loadIPhone()
@@ -1308,7 +1326,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func loadIPhoneAsksAgainAfterAReconnect() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.loadIPhone()
         #expect(try h.peer.request().method == "iphone/addresses")
@@ -1383,7 +1401,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func outsideARepositoryNoWorktreeIsOfferedOrSent() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.openNewSession()
         #expect(h.store.shownNewSession != nil)
@@ -1414,7 +1432,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func inARepositoryTheWorktreeChoiceIsSent() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let (_, params) = try await creating(h, repository: true)
         #expect(h.store.newSession!.offersWorktree)
@@ -1422,7 +1440,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func changingTheWorkspaceAsksAgainWithANewID() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         h.store.openNewSession()
         let first = try h.peer.request()
@@ -1440,7 +1458,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func anAttachmentInFlightFollowsTheDraftToItsNewWorkspace() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         try await openDraft(h, repository: false)
         let initial = draftID(h)
@@ -1456,7 +1474,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aDiscardedDraftsAttachmentDoesNotReachItsReplacement() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         try await openDraft(h, repository: false)
         let discarded = draftID(h)
@@ -1473,7 +1491,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func allProviderLoadsStartBeforeTheDropReturnsAndAttachInOrder() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let first = ControlledImageProvider()
@@ -1489,7 +1507,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aProvidersLoadErrorIsTheAttachmentsError() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let provider = ControlledImageProvider()
@@ -1504,7 +1522,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func leavingTheDraftKeepsIt() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         try await openDraft(h, repository: false)
         let id = draftID(h)
@@ -1529,7 +1547,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func firstPromptWaitsForTheImageToBeVisible() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let id = draftID(h)
@@ -1558,7 +1576,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func anImageStartedDuringCreationReachesTheNewSessionWithoutSendingAgain() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let (request, params) = try await creating(h)
         let id = params["session_id"] as! String
@@ -1578,7 +1596,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func creationSendsThePromptAndOpensTheSession() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false, text: " ")
         let id = draftID(h)
@@ -1618,7 +1636,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test(arguments: [false, true])
     func creationKeepsASelectionMadeMeanwhile(lostReply: Bool) async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let (id, params) = try await creating(h)
         let session = params["session_id"] as! String
@@ -1642,7 +1660,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aRefusedCreationReturnsThePromptToTheDraft() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let id = draftID(h)
@@ -1667,7 +1685,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func anExistingSessionOpensWithThePromptUnsent() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let attached = attachToDraft(h)
@@ -1687,7 +1705,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test(arguments: ["listed", "created", "absent"])
     func aLostCreationReplyRecoversOnceOxdShowsTheSession(outcome: String) async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let (_, params) = try await creating(h)
         let session = params["session_id"] as! String
@@ -1718,7 +1736,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aPendingProbeIsAskedAgainOnTheNextConnection() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.openNewSession()
         #expect(try h.peer.request().method == "workspace/get")
@@ -1728,7 +1746,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aRefusedFirstSendReturnsTheTextToTheSession() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let attached = attachToDraft(h)
@@ -1746,7 +1764,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func removingTheDraftsWorkspaceEndsIt() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         try await openDraft(h, repository: false)
         let id = draftID(h)
@@ -1759,7 +1777,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aListingWithoutTheDraftsWorkspaceEndsIt() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         try await openDraft(h, repository: false)
         let id = draftID(h)
@@ -1776,7 +1794,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aRefusedProbeLeavesTheDraftWithoutAWorktree() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.openNewSession()
         let probe = try h.peer.request()
@@ -1790,7 +1808,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // MARK: Sidebar actions
 
     @Test func archivingNeedsAQuietFamily() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         #expect(h.store.canArchive(top) && h.store.canArchive(pinned))
         try h.peer.write(update("Y18hoPbASeo", ["type": "state", "state": "running"]))
@@ -1802,7 +1820,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func unarchivingNeedsAnUnarchivedParent() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         #expect(h.store.canUnarchive("Tg1qhqfJq47"))
         #expect(!h.store.canUnarchive(top), "not archived")
@@ -1816,7 +1834,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func pinningAndDeletingFollowTheFamily() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         #expect(h.store.canPin(top) && h.store.canPin(pinned))
         #expect(!h.store.canPin("Pse3KU84w58"), "a child")
@@ -1825,7 +1843,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aWorkspaceWithAnArchivedSessionCannotBeRemoved() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [
             ["workspace_id": "empty", "path": "/tmp/empty", "sessions": []],
             ["workspace_id": "old", "path": "/tmp/old", "sessions": [[
@@ -1839,7 +1857,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func nothingActsWhileTheLinkIsDown() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))
         h.peer.close()
         try await waitUntil { if case .down = h.store.link { true } else { false } }
@@ -1849,7 +1867,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func eachActionSendsItsRequestAndSettlesByItsReply() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         let actions: [(() -> Void, String, [String: String])] = [
             ({ h.store.archive(pinned) }, "session/archive", ["session_id": pinned]),
@@ -1870,7 +1888,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aBusyTargetOffersNothingAndARefusalRaisesTheAlert() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.archive(pinned)
         let request = try h.peer.request()
@@ -1885,7 +1903,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func deletingHidesTheSessionUntilOxdAnswers() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.askToDestroy("Y18hoPbASeo")
         #expect(h.store.confirmation == .destroy("Y18hoPbASeo"))
@@ -1903,7 +1921,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func removingAWorkspaceHidesItUntilOxdAnswers() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))
         h.store.askToRemoveWorkspace("empty")
         h.store.confirm()
@@ -1917,7 +1935,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func confirmingAnActionNoLongerAvailableSendsNothing() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.askToDestroy(pinned)
         try h.peer.write(created("child").replacingOccurrences(of: "\"state\"", with: "\"child\":{\"parent_id\":\"\(pinned)\"},\"state\""))
@@ -1929,7 +1947,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     }
 
     @Test func aLostConnectionEndsEveryActionWithTheAlert() async throws {
-        let h = Harness()
+        let h = try Harness()
         try await h.connect()
         h.store.archive(pinned)
         h.store.askToDestroy("Y18hoPbASeo")

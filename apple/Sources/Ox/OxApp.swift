@@ -10,7 +10,7 @@ import SwiftUI
 @main
 struct OxApp: App {
     @State private var store = Store(
-        dial: { try launcher.dial(path: Options.socketPath) }, retryDelay: .seconds(1),
+        dial: { try await launcher.dial(path: Options.socketPath) }, retryDelay: .seconds(1),
         notifier: AppNotifier.shared)
     // addingWorkspace is whether the folder panel for Add Workspace is open.
     @State private var addingWorkspace = false
@@ -19,13 +19,12 @@ struct OxApp: App {
     // nothing answers there, it starts its own oxd.
     init() {
         guard Options.socket == nil else { return }
-        if let fd = try? dial(path: Options.socketPath) {
-            close(fd)
-            return
+        Task {
+            if (try? await dial(path: Options.socketPath)) != nil { return }
+            launcher.start(
+                oxd: Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "oxd").path,
+                socket: Options.socketPath, log: defaultLogPath(environment: ProcessInfo.processInfo.environment))
         }
-        launcher.start(
-            oxd: Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "oxd").path,
-            socket: Options.socketPath, log: defaultLogPath(environment: ProcessInfo.processInfo.environment))
     }
 
     var body: some Scene {

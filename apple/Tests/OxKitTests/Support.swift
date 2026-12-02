@@ -91,12 +91,6 @@ func event(_ method: String, _ params: [String: Any]) -> String {
     line(["jsonrpc": "2.0", "method": method, "params": params])
 }
 
-func socketPair() throws -> (Int32, Int32) {
-    var fds: [Int32] = [0, 0]
-    try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
-    return (fds[0], fds[1])
-}
-
 // Peer is the test's end of a socket, standing in for oxd. A read waits at
 // most five seconds for the client.
 final class Peer {
@@ -136,8 +130,9 @@ final class Peer {
 
     // request reads the next request the client wrote.
     func request() throws -> (id: Int, method: String, params: [String: Any]) {
+        var scanned = 0
         while true {
-            if let newline = buffer.firstIndex(of: 0x0A) {
+            if let newline = buffer[scanned...].firstIndex(of: 0x0A) {
                 let line = Data(buffer[..<newline])
                 buffer.removeFirst(newline + 1)
                 let object = try #require(try JSONSerialization.jsonObject(with: line) as? [String: Any])
@@ -146,6 +141,7 @@ final class Peer {
                     object["params"] as? [String: Any] ?? [:]
                 )
             }
+            scanned = buffer.count
             var chunk = [UInt8](repeating: 0, count: 4096)
             let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
             let reason = n == 0 ? "the client closed the connection" : "no request: \(String(cString: strerror(errno)))"
@@ -157,6 +153,41 @@ final class Peer {
     func shut() {
         shutdown(fd, SHUT_RDWR)
     }
+}
+
+// UnixPeerListener listens on a Unix socket in a short temporary directory,
+// standing in for oxd, and accepts each connection as a Peer.
+final class UnixPeerListener {
+    private let fd: Int32
+    private let directory: String
+    let path: String
+
+    init() throws {
+        var template = Array("/tmp/ox-peer.XXXXXX".utf8CString)
+        try #require(mkdtemp(&template) != nil)
+        let directory = String(decoding: template.dropLast().map(UInt8.init), as: UTF8.self)
+        let path = directory + "/oxd.sock"
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        try #require(fd >= 0)
+        let listening = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        } == 0 && listen(fd, 8) == 0
+        if !listening { Darwin.close(fd) }
+        try #require(listening, "listen: \(String(cString: strerror(errno)))")
+        self.fd = fd
+        self.directory = directory
+        self.path = path
+    }
+
+    deinit {
+        Darwin.close(fd)
+        try? FileManager.default.removeItem(atPath: directory)
+    }
+
+    func accept() throws -> Peer { try acceptPeer(fd) }
 }
 
 // TCPPeerListener accepts the same Peer used for Unix tests on a real
@@ -186,11 +217,14 @@ final class TCPPeerListener {
 
     deinit { Darwin.close(fd) }
 
-    func accept() throws -> Peer {
-        var pending = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        try #require(poll(&pending, 1, 5000) == 1, "no connection reached the test listener")
-        let socket = Darwin.accept(fd, nil, nil)
-        try #require(socket >= 0)
-        return Peer(fd: socket)
-    }
+    func accept() throws -> Peer { try acceptPeer(fd) }
+}
+
+// acceptPeer accepts the next connection on listener within 5 seconds.
+private func acceptPeer(_ listener: Int32) throws -> Peer {
+    var pending = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+    try #require(poll(&pending, 1, 5000) == 1, "no connection reached the test listener")
+    let socket = Darwin.accept(listener, nil, nil)
+    try #require(socket >= 0)
+    return Peer(fd: socket)
 }

@@ -5,10 +5,9 @@ import os
 private let logger = Logger(subsystem: "com.kkestell.ox", category: "store")
 
 // Link is the store's connection to oxd. Only a live connection can send
-// requests. A connection in progress is held so the store can cancel it.
+// requests. A dial in progress leaves the link down.
 public enum Link {
     case down(error: String?)
-    case connecting(Connection)
     case up(Connection)
 }
 
@@ -188,89 +187,78 @@ public final class Store {
     // unsentFiles those that wait for the next connection.
     @ObservationIgnored private var fileRequests: [RequestID: FileTarget] = [:]
     @ObservationIgnored private var unsentFiles: Set<FileTarget> = []
-    private enum Endpoint {
-        #if os(macOS)
-        case unix(@MainActor () throws -> Int32)
-        #endif
-        case tcp(host: String, port: UInt16)
-    }
-
-    @ObservationIgnored private let endpoint: Endpoint
+    @ObservationIgnored private let dial: @MainActor () async throws -> Connection
+    // reader dials and then applies the connection's batches; nil while no
+    // dial or connection is in progress.
+    @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let notifier: (any Notifier)?
     // notified holds each approval with a notice posted and not yet
     // withdrawn, and its session.
     @ObservationIgnored private var notified: [String: String] = [:]
 
-    #if os(macOS)
-    public init(dial: @escaping @MainActor () throws -> Int32, retryDelay: Duration, notifier: (any Notifier)? = nil) {
-        endpoint = .unix(dial)
+    public init(
+        dial: @escaping @MainActor () async throws -> Connection, retryDelay: Duration,
+        notifier: (any Notifier)? = nil
+    ) {
+        self.dial = dial
         self.retryDelay = retryDelay
         self.notifier = notifier
     }
-    #endif
 
-    public init(host: String, port: UInt16, retryDelay: Duration) {
-        endpoint = .tcp(host: host, port: port)
-        self.retryDelay = retryDelay
-        notifier = nil
+    public convenience init(host: String, port: UInt16, retryDelay: Duration) {
+        self.init(dial: { try await OxKit.dial(host: host, port: port) }, retryDelay: retryDelay)
     }
 
     public func start() {
-        guard case .down = link else { return }
+        guard reader == nil else { return }
         retry?.cancel()
         retry = nil
-        switch endpoint {
-        #if os(macOS)
-        case .unix(let dial):
+        reader = Task { [weak self, dial] in
             do {
-                let connection = Connection(fd: try dial())
-                read(connection)
-                connected(connection)
-            } catch LaunchError.starting, DialError.notListening {
-                // An oxd that is not listening yet is no failure, so the
-                // link stays down without an error.
-                link = .down(error: nil)
-                scheduleRetry()
-            } catch {
-                link = .down(error: "\(error)")
-                scheduleRetry()
-            }
-        #endif
-        case .tcp(let host, let port):
-            let connection = Connection(host: host, port: port)
-            link = .connecting(connection)
-            read(connection, ready: { [weak self, weak connection] in
-                DispatchQueue.main.async {
-                    guard let self, let connection, case .connecting(let current) = self.link,
-                        current === connection else { return }
-                    self.connected(connection)
+                let connection = try await dial()
+                guard !Task.isCancelled else { return }
+                self?.connected(connection)
+                for await batch in connection.batches {
+                    self?.apply(batch, from: connection)
                 }
-            })
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.failedToConnect(error)
+            }
         }
     }
 
     public func suspend() {
         retry?.cancel()
         retry = nil
-        switch link {
-        case .connecting(let connection), .up(let connection):
+        reader?.cancel()
+        reader = nil
+        if case .up(let connection) = link {
             link = .down(error: nil)
             failRequests()
             connection.cancel()
-        case .down:
+        } else {
             link = .down(error: nil)
         }
     }
 
-    private func read(_ connection: Connection, ready: @escaping @Sendable () -> Void = {}) {
-        connection.start(ready: ready) { [weak self, weak connection] batch in
-            // The main queue is FIFO, so batches apply in the order read.
-            DispatchQueue.main.async {
-                guard let connection else { return }
-                self?.apply(batch, from: connection)
-            }
+    // failedToConnect shows why a dial failed and schedules the next.
+    private func failedToConnect(_ error: any Error) {
+        reader = nil
+        #if os(macOS)
+        switch error {
+        case LaunchError.starting, DialError.notListening:
+            // An oxd that is not listening yet is no failure, so the link
+            // stays down without an error.
+            link = .down(error: nil)
+        default:
+            link = .down(error: "\(error)")
         }
+        #else
+        link = .down(error: "\(error)")
+        #endif
+        scheduleRetry()
     }
 
     private func scheduleRetry() {
@@ -283,6 +271,7 @@ public final class Store {
     }
 
     private func disconnected(_ reason: String) {
+        reader = nil
         link = .down(error: reason)
         failRequests()
         scheduleRetry()
@@ -948,10 +937,6 @@ public final class Store {
     // that is no longer the store's is ignored. The live transcript is taken
     // out while the batch's updates apply, so its rows change in place.
     func apply(_ batch: [Inbound], from connection: Connection) {
-        if case .connecting(let current) = link, current === connection {
-            if case .closed(let reason)? = batch.last { disconnected(reason) }
-            return
-        }
         guard self.connection === connection else { return }
         var held: (id: String, transcript: Transcript)?
         func putBack() {

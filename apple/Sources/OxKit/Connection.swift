@@ -1,128 +1,201 @@
 import Foundation
+import Network
 import os
 import Synchronization
 
 private let logger = Logger(subsystem: "com.kkestell.ox", category: "connection")
 
-// Connection owns the request IDs and JSON-RPC decoding for one ordered
-// stream to oxd. Each transport delivers its reads on one reader.
+// Connection is one ordered stream to oxd. It owns the request IDs and the
+// JSON-RPC decoding, and reads and writes on its own task, off the main
+// actor. batches delivers what it reads, in order, and ends with .closed
+// when the stream ends, or without it once the connection is cancelled.
 public final class Connection: Sendable {
-    private enum Transport: Sendable {
-        case unix(Int32)
-        case tcp(TCPConnection)
+    public let batches: AsyncStream<[Inbound]>
+    private let ledger: Ledger
+    private let outgoing: AsyncStream<(Request, RequestID)>.Continuation
+    // io runs the reader and the writer. It holds the network connection, so
+    // the stream closes once io ends.
+    private let io: Task<Void, Never>
+
+    private init(_ network: NetworkConnection<TCP>) {
+        let ledger = Ledger()
+        let (requests, outgoing) = AsyncStream.makeStream(of: (Request, RequestID).self)
+        let (batches, delivered) = AsyncStream.makeStream(of: [Inbound].self)
+        io = Task.detached {
+            let reason = await withTaskGroup(of: String?.self) { group -> String? in
+                group.addTask { await Connection.read(network, ledger, into: delivered) }
+                group.addTask { await Connection.write(network, requests) }
+                for await reason in group {
+                    if let reason {
+                        group.cancelAll()
+                        return reason
+                    }
+                }
+                return nil
+            }
+            if let reason, !Task.isCancelled { delivered.yield([.closed(reason)]) }
+            delivered.finish()
+            outgoing.finish()
+        }
+        self.ledger = ledger
+        self.outgoing = outgoing
+        self.batches = batches
     }
 
-    private let transport: Transport
-    private let state = Mutex(State())
+    deinit {
+        cancel()
+    }
 
+    // cancel closes the connection. batches ends without .closed.
+    func cancel() {
+        io.cancel()
+        outgoing.finish()
+    }
+
+    // send records the reply kind and queues the request for the writer, so
+    // the reader can decode the reply however soon oxd answers.
+    @discardableResult
+    public func send(_ request: Request) -> RequestID {
+        let id = ledger.record(request.kind)
+        outgoing.yield((request, id))
+        return id
+    }
+
+    // open starts network and returns its connection once it is ready. A
+    // connection that fails or waits throws failure's error, and one not
+    // ready within 10 seconds times out.
+    fileprivate static func open(
+        _ network: NetworkConnection<TCP>, failure: @escaping @Sendable (NWError) -> any Error
+    ) async throws -> Connection {
+        let (states, updates) = AsyncStream.makeStream(of: NetworkConnection<TCP>.State.self)
+        network.onStateUpdate { _, state in updates.yield(state) }
+        // The reader's first receive starts the network connection.
+        let connection = Connection(network)
+        let outcome = await withTaskGroup(of: Outcome.self) { group -> Outcome in
+            group.addTask {
+                for await state in states {
+                    switch state {
+                    case .ready: return .ready
+                    case .waiting(let error), .failed(let error): return .failed(error)
+                    case .cancelled: return .closed
+                    case .setup, .preparing: continue
+                    @unknown default: continue
+                    }
+                }
+                return .closed
+            }
+            group.addTask {
+                do {
+                    try await Task.sleep(for: .seconds(10))
+                    return .timedOut
+                } catch {
+                    return .closed
+                }
+            }
+            let first = await group.next()!
+            group.cancelAll()
+            return first
+        }
+        updates.finish()
+        if case .ready = outcome, !Task.isCancelled { return connection }
+        connection.cancel()
+        try Task.checkCancellation()
+        switch outcome {
+        case .ready, .closed: throw ConnectError(description: "connection to oxd closed")
+        case .failed(let error): throw failure(error)
+        case .timedOut: throw ConnectError(description: "connection to oxd timed out")
+        }
+    }
+
+    private enum Outcome: Sendable {
+        case ready
+        case failed(NWError)
+        case timedOut
+        case closed
+    }
+
+    // read decodes what network receives into batches. It returns why the
+    // stream ended, or nil once cancelled.
+    private static func read(
+        _ network: NetworkConnection<TCP>, _ ledger: Ledger, into delivered: AsyncStream<[Inbound]>.Continuation
+    ) async -> String? {
+        var frame = LineFramer()
+        do {
+            while true {
+                let (content, metadata) = try await network.receive(atLeast: 1, atMost: 64 * 1024)
+                let batch = frame.decode(content) { line in
+                    do {
+                        return try decodeLine(line) { ledger.take($0) }
+                    } catch {
+                        let head = String(decoding: line.prefix(200), as: UTF8.self)
+                        logger.error("skipped a line from oxd (\(error, privacy: .public)): \(head)")
+                        return nil
+                    }
+                }
+                if !batch.isEmpty { delivered.yield(batch) }
+                if metadata.endOfStream { return "oxd closed the connection" }
+            }
+        } catch {
+            return Task.isCancelled ? nil : error.localizedDescription
+        }
+    }
+
+    // write sends each queued request in order. It returns why a send failed,
+    // or nil once cancelled.
+    private static func write(
+        _ network: NetworkConnection<TCP>, _ requests: AsyncStream<(Request, RequestID)>
+    ) async -> String? {
+        for await (request, id) in requests {
+            do {
+                try await network.send(request.line(id: id))
+            } catch {
+                return Task.isCancelled ? nil : error.localizedDescription
+            }
+        }
+        return nil
+    }
+}
+
+// Ledger is a connection's request IDs and the reply kind of each request
+// not yet answered.
+private final class Ledger: Sendable {
     private struct State {
         var nextID = 1
         var kinds: [Int: ReplyKind] = [:]
     }
 
-    // init takes ownership of a connected Unix socket.
-    public init(fd: Int32) {
-        transport = .unix(fd)
-        var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-    }
+    private let state = Mutex(State())
 
-    init(host: String, port: UInt16) {
-        transport = .tcp(TCPConnection(host: host, port: port))
-    }
-
-    deinit {
-        switch transport {
-        case .unix(let fd): close(fd)
-        case .tcp(let tcp): tcp.cancel()
-        }
-    }
-
-    public func start(ready: @escaping @Sendable () -> Void = {}, deliver: @escaping @Sendable ([Inbound]) -> Void) {
-        switch transport {
-        case .unix(let fd):
-            let thread = Thread { self.readUnix(fd, deliver: deliver) }
-            // The reader also reduces the snapshot, including its Markdown.
-            thread.stackSize = 8 << 20
-            ready()
-            thread.start()
-        case .tcp(let tcp):
-            tcp.start(ready: ready, receive: { [weak self] frame, bytes in
-                guard let self else { return }
-                self.deliver(bytes, frame: &frame, to: deliver)
-            }, closed: { deliver([.closed($0)]) })
-        }
-    }
-
-    func cancel() {
-        switch transport {
-        case .unix(let fd): shutdown(fd, SHUT_RDWR)
-        case .tcp(let tcp): tcp.cancel()
-        }
-    }
-
-    // Record the reply kind before writing, so the reader can decode it even
-    // if oxd's response arrives before the caller has processed the ID.
-    @discardableResult
-    public func send(_ request: Request) -> RequestID {
-        let id = state.withLock { state in
+    func record(_ kind: ReplyKind) -> RequestID {
+        state.withLock { state in
             let id = RequestID(value: state.nextID)
             state.nextID += 1
-            state.kinds[id.value] = request.kind
+            state.kinds[id.value] = kind
             return id
         }
-        let line = request.line(id: id)
-        switch transport {
-        case .unix(let fd): writeUnix(fd, line)
-        case .tcp(let tcp): tcp.send(line)
-        }
-        return id
     }
 
-    private func writeUnix(_ fd: Int32, _ line: Data) {
-        let written = line.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let n = write(fd, bytes.baseAddress! + offset, bytes.count - offset)
-                if n < 0 && errno == EINTR { continue }
-                if n <= 0 { return false }
-                offset += n
-            }
-            return true
-        }
-        if !written { shutdown(fd, SHUT_RDWR) }
-    }
-
-    private func readUnix(_ fd: Int32, deliver: @Sendable ([Inbound]) -> Void) {
-        var frame = LineFramer()
-        var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-        while true {
-            let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
-            if n < 0 && errno == EINTR { continue }
-            guard n > 0 else {
-                let reason = n == 0 ? "oxd closed the connection" : String(cString: strerror(errno))
-                deliver([.closed(reason)])
-                return
-            }
-            self.deliver(chunk.prefix(n), frame: &frame, to: deliver)
-        }
-    }
-
-    private func deliver(_ bytes: some Sequence<UInt8>, frame: inout LineFramer, to deliver: ([Inbound]) -> Void) {
-        let batch = frame.decode(bytes) { line in
-            do {
-                return try decodeLine(line) { id in self.state.withLock { $0.kinds.removeValue(forKey: id.value) } }
-            } catch {
-                let head = String(decoding: line.prefix(200), as: UTF8.self)
-                logger.error("skipped a line from oxd (\(error, privacy: .public)): \(head)")
-                return nil
-            }
-        }
-        if !batch.isEmpty { deliver(batch) }
+    func take(_ id: RequestID) -> ReplyKind? {
+        state.withLock { $0.kinds.removeValue(forKey: id.value) }
     }
 }
 
-// Only the transport's reader mutates this partial line. Bytes already
+// ConnectError is why a connection to oxd did not become ready.
+public struct ConnectError: Error, CustomStringConvertible {
+    public let description: String
+}
+
+// dial connects to oxd at host and port.
+public func dial(host: String, port: UInt16) async throws -> Connection {
+    let network = NetworkConnection(
+        to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(integerLiteral: port))
+    ) {
+        TCP().keepalive(idleTimeInSeconds: 15, count: 3, intervalInSeconds: 5)
+    }
+    return try await Connection.open(network) { ConnectError(description: $0.localizedDescription) }
+}
+
+// Only the connection's reader mutates this partial line. Bytes already
 // scanned for a newline are skipped if a line spans more than one read.
 struct LineFramer {
     private var buffer: [UInt8] = []
@@ -162,26 +235,18 @@ public enum DialError: Error, CustomStringConvertible {
 }
 
 // dial connects to oxd's Unix socket at path.
-public func dial(path: String) throws -> Int32 {
-    var address = sockaddr_un()
-    address.sun_family = sa_family_t(AF_UNIX)
-    let bytes = Array(path.utf8)
-    guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { throw DialError.pathTooLong(path) }
-    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard fd >= 0 else { throw DialError.failed(path, String(cString: strerror(errno))) }
-    let status = withUnsafePointer(to: &address) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+public func dial(path: String) async throws -> Connection {
+    guard path.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path) else {
+        throw DialError.pathTooLong(path)
+    }
+    let network = NetworkConnection(to: .unix(path: path)) { TCP() }
+    return try await Connection.open(network) { error in
+        switch error {
+        case .posix(.ENOENT), .posix(.ECONNREFUSED): DialError.notListening(path)
+        case .posix(let code): DialError.failed(path, String(cString: strerror(code.rawValue)))
+        default: DialError.failed(path, error.localizedDescription)
         }
     }
-    guard status == 0 else {
-        let code = errno
-        close(fd)
-        if code == ENOENT || code == ECONNREFUSED { throw DialError.notListening(path) }
-        throw DialError.failed(path, String(cString: strerror(code)))
-    }
-    return fd
 }
 
 // defaultSocketPath is oxd's socket as internal/paths resolves it: beneath

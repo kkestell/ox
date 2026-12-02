@@ -213,7 +213,7 @@ public enum ReplyKind: Sendable {
     case done
 }
 
-// Reply is a request's result, decoded on the connection's reader thread.
+// Reply is a request's result, decoded by the connection's reader.
 public enum Reply: Sendable {
     case listing(Listing)
     case transcript(Transcript)

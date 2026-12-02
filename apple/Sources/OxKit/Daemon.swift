@@ -72,11 +72,11 @@ public final class DaemonLauncher {
     // dial connects to oxd at path. A failed dial throws .starting while the
     // started oxd has not answered yet, why the start failed once it has
     // failed, and otherwise the dial's error.
-    public func dial(path: String) throws -> Int32 {
+    public func dial(path: String) async throws -> Connection {
         do {
-            let fd = try OxKit.dial(path: path)
+            let connection = try await OxKit.dial(path: path)
             state = .idle
-            return fd
+            return connection
         } catch {
             switch state {
             case .idle: throw error

@@ -446,10 +446,13 @@ events are queued under `Server.mu` with the listing, so the same rule holds for
 them.
 
 - **`Connection`** owns the ordered byte stream, request IDs, and pending reply
-  kinds. It uses a Unix socket and reader thread on the Mac or a Network
-  framework TCP connection on a serial queue on iPhone. Both use the same line
-  framer and decode into `Inbound` batches off the main thread. Any terminal
-  transport error ends the stream with `.closed`.
+  kinds. It is a Network framework `NetworkConnection` to oxd's Unix socket on
+  the Mac or to its TCP address on iPhone; `dial` returns it once it is ready,
+  and fails after 10 seconds. `send` records the request's reply kind and queues
+  it. One task off the main actor writes queued requests in order and reads,
+  frames, and decodes lines into `Inbound` batches, which it delivers in order
+  on the connection's `batches` stream. End of stream or any transport error
+  ends `batches` with `.closed`; a cancelled connection ends it without one.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session draft, the sidebar actions in flight, the
@@ -457,13 +460,14 @@ them.
   on the user, the selected session's image loads, the image shown, and the
   selected session's file tree and file shown. All of it is in memory and ends
   with the app; the image loads, the image shown, the file tree, and the file
-  shown also end when the selection changes. Each batch reaches `Store.apply`
-  through `DispatchQueue.main`, which is FIFO. A batch from a connection that is
-  no longer the store's is ignored. A `workspace/list` reply replaces the
-  listing, a `harness/list` reply the catalog, and a `skill/list` reply the
-  skills, asked for each time a Claude draft becomes a slash token. While
-  `session/get` is pending, the selected session's updates are dropped; a reply
-  whose ID is not the pending request is ignored.
+  shown also end when the selection changes. One main-actor task per dial awaits
+  the connection and passes each of its batches to `Store.apply` in order. A
+  batch from a connection that is no longer the store's is ignored. A
+  `workspace/list` reply replaces the listing, a `harness/list` reply the
+  catalog, and a `skill/list` reply the skills, asked for each time a Claude
+  draft becomes a slash token. While `session/get` is pending, the selected
+  session's updates are dropped; a reply whose ID is not the pending request is
+  ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,
@@ -471,8 +475,8 @@ them.
   `session/read_file` for each file request in flight; the previous transcript
   stays shown until the reply replaces it. On iPhone the scene suspends the
   store's connection and retry in the background and starts it in the
-  foreground. The link distinguishes pending and ready connections, so callbacks
-  from a cancelled connection cannot act on its replacement.
+  foreground. Suspending cancels the dial or connection task, and the link stays
+  down while a dial is in progress.
 
 ### Starting oxd
 

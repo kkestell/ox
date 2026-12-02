@@ -2,27 +2,26 @@ import Foundation
 import Testing
 @testable import OxKit
 
-// Reader starts a connection on one end of a socket pair and gathers its
-// batches, with the test's Peer on the other end.
+// Reader gathers a connection's batches, with the test's Peer on the other
+// end. It holds the listener the connection dialed.
 private struct Reader {
     let connection: Connection
     let peer: Peer
     var batches: AsyncStream<[Inbound]>.AsyncIterator
-    var readiness: AsyncStream<Void>.AsyncIterator
+    private var listener: UnixPeerListener?
 
-    init() throws {
-        let (ours, theirs) = try socketPair()
-        try self.init(Connection(fd: ours), peer: { Peer(fd: theirs) })
+    // unix dials a Unix socket the test listens on.
+    static func unix() async throws -> Reader {
+        let listener = try UnixPeerListener()
+        var reader = Reader(try await dial(path: listener.path), peer: try listener.accept())
+        reader.listener = listener
+        return reader
     }
 
-    init(_ connection: Connection, peer: () throws -> Peer) throws {
+    init(_ connection: Connection, peer: Peer) {
         self.connection = connection
-        let (stream, continuation) = AsyncStream.makeStream(of: [Inbound].self)
-        let (ready, readyContinuation) = AsyncStream.makeStream(of: Void.self)
-        connection.start(ready: { readyContinuation.yield(()) }) { continuation.yield($0) }
-        self.peer = try peer()
-        batches = stream.makeAsyncIterator()
-        readiness = ready.makeAsyncIterator()
+        self.peer = peer
+        batches = connection.batches.makeAsyncIterator()
     }
 
     // next returns the next n values, across batches, and the batches' sizes.
@@ -43,7 +42,7 @@ private func texts(_ values: [Inbound]) -> [String] {
 
 @Suite struct ConnectionTests {
     @Test func splitLinesArriveWhole() async throws {
-        var reader = try Reader()
+        var reader = try await Reader.unix()
         let first = update("s", ["type": "text_delta", "text": "one"])
         let second = update("s", ["type": "text_delta", "text": "two"])
         let cut = second.index(second.startIndex, offsetBy: 20)
@@ -57,7 +56,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func manyLinesInOneWriteArriveInOrderInOneBatch() async throws {
-        var reader = try Reader()
+        var reader = try await Reader.unix()
         let lines = (0..<50).map { update("s", ["type": "text_delta", "text": "\($0)"]) }
         try reader.peer.write(lines)
         let (values, sizes) = await reader.next(50)
@@ -67,8 +66,7 @@ private func texts(_ values: [Inbound]) -> [String] {
 
     @Test(.timeLimit(.minutes(1))) func tcpFramingOrdersRepliesAndUpdates() async throws {
         let listener = try TCPPeerListener()
-        var reader = try Reader(Connection(host: "127.0.0.1", port: listener.port), peer: listener.accept)
-        _ = await reader.readiness.next()
+        var reader = Reader(try await dial(host: "127.0.0.1", port: listener.port), peer: try listener.accept())
         let id = reader.connection.send(.workspaceList)
         let listRequest = try reader.peer.request()
         #expect(listRequest.method == "workspace/list")
@@ -93,7 +91,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func malformedLineIsSkipped() async throws {
-        var reader = try Reader()
+        var reader = try await Reader.unix()
         try reader.peer.write([
             update("s", ["type": "text_delta", "text": "a"]),
             "not json",
@@ -104,7 +102,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func replyDecodesByTheKindRecordedAtSend() async throws {
-        var reader = try Reader()
+        var reader = try await Reader.unix()
         let list = reader.connection.send(.workspaceList)
         let get = reader.connection.send(.sessionGet("s"))
         let listRequest = try reader.peer.request()
@@ -137,7 +135,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func closedIsLastAfterThePeerCloses() async throws {
-        var reader = try Reader()
+        var reader = try await Reader.unix()
         try reader.peer.write(update("s", ["type": "parked"]))
         reader.peer.shut()
         let (values, _) = await reader.next(2)
@@ -151,7 +149,7 @@ private func texts(_ values: [Inbound]) -> [String] {
         // The test runner ignores SIGPIPE; the app does not.
         let ignored = signal(SIGPIPE, SIG_DFL)
         defer { signal(SIGPIPE, ignored) }
-        var reader = try Reader()
+        var reader = try await Reader.unix()
         reader.peer.close()
         reader.connection.send(.workspaceList)
         reader.connection.send(.workspaceList)
@@ -160,6 +158,16 @@ private func texts(_ values: [Inbound]) -> [String] {
             Issue.record("read \(values)")
             return
         }
+    }
+
+    // A request larger than the socket's buffer leaves send free to return
+    // while the peer reads nothing, and the next request follows it.
+    @Test(.timeLimit(.minutes(1))) func aLargeRequestDoesNotBlockTheSender() async throws {
+        let reader = try await Reader.unix()
+        reader.connection.send(.sessionSend("s", messageID: "m", text: "", images: [Data(count: 4 << 20)]))
+        reader.connection.send(.workspaceList)
+        #expect(try reader.peer.request().method == "session/send")
+        #expect(try reader.peer.request().method == "workspace/list")
     }
 
     @Test func logPathIsBeneathTheStateDirectory() {

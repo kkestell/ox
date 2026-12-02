@@ -81,7 +81,7 @@ private func waitUntil(_ condition: () -> Bool) async {
         #expect(mode == 0o600)
 
         do {
-            close(try launcher.dial(path: socket))
+            _ = try await launcher.dial(path: socket)
             Issue.record("dial reached a socket nobody serves")
         } catch {
             #expect(error as? LaunchError == .failed("oxd exited with status 3: the marker line"))
@@ -111,7 +111,7 @@ private func waitUntil(_ condition: () -> Bool) async {
         }
         defer { kill(pid, SIGKILL) }
         do {
-            close(try launcher.dial(path: socket))
+            _ = try await launcher.dial(path: socket)
             Issue.record("dial reached a socket nobody serves")
         } catch {
             #expect(error as? LaunchError == .starting)
@@ -130,7 +130,7 @@ private func waitUntil(_ condition: () -> Bool) async {
             Issue.record("the launcher did not start oxd: \(launcher.state)")
             return
         }
-        close(try launcher.dial(path: socket))
+        _ = try await launcher.dial(path: socket)
         #expect(launcher.state == .idle)
 
         kill(pid, SIGKILL)
@@ -138,10 +138,16 @@ private func waitUntil(_ condition: () -> Bool) async {
         await waitUntil { kill(pid, 0) != 0 && errno == ESRCH }
         #expect(kill(pid, 0) != 0)
         close(server)
+        // A socket file left behind refuses the connection.
+        await #expect {
+            _ = try await launcher.dial(path: socket)
+        } throws: { error in
+            if case .notListening(socket)? = error as? DialError { true } else { false }
+        }
         unlink(socket)
 
-        #expect {
-            try launcher.dial(path: socket)
+        await #expect {
+            _ = try await launcher.dial(path: socket)
         } throws: { error in
             if case .notListening(socket)? = error as? DialError { true } else { false }
         }
