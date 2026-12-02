@@ -703,7 +703,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // A refresh lists the directory and each expanded folder again.
         h.store.refreshFiles()
-        #expect(Set([h.peer.request(), h.peer.request()].map { $0.params["path"] as! String }) == ["", "src"])
+        let refreshed = [h.peer.request(), h.peer.request()]
+        #expect(Set(refreshed.map { $0.params["path"] as! String }) == ["", "src"])
+        h.peer.write(refreshed.map { reply($0.id, ["entries": []]) })
+        await waitUntil { h.store.folders["src"] == .value([]) }
 
         h.store.showFile("b.txt")
         let read = h.peer.request()

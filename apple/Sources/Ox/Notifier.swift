@@ -5,14 +5,14 @@ import UserNotifications
 
 // AppNotifier shows a Notice as a macOS notification and bounces the Dock icon
 // while the app is in the background. A click selects the notice's session.
-// Outside an app bundle, and under --snapshot, it does nothing:
-// UNUserNotificationCenter raises an exception without a bundle.
+// Outside an app bundle it does nothing: UNUserNotificationCenter raises an
+// exception without a bundle.
 @MainActor
 final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     static let shared = AppNotifier()
 
     private let center: UNUserNotificationCenter? =
-        Bundle.main.bundleIdentifier == nil || Options.snapshot != nil ? nil : .current()
+        Bundle.main.bundleIdentifier == nil ? nil : .current()
     private var select: ((String) -> Void)?
     // authorization is the user's answer to the permission prompt, asked at
     // the first notice. macOS remembers the answer, so a later launch's

@@ -423,10 +423,10 @@ The Mac Swift package build and the iOS Xcode target use the same `OxKit`
 library and SwiftUI session views. `OxKit` holds the wire types, the connection,
 the store, the sidebar tree, the new-session draft, the transcript, the approval
 drafts, Markdown chunking, and the transcript's scroll-follow rule. Mac-specific
-code handles flags, daemon launch, AppKit editing and image selection,
-snapshots, and notifications. The iPhone scene owns its saved endpoint and the
-store for that endpoint. It keeps that store across foreground and background
-transitions so the existing drafts and selection stay with their Mac.
+code handles flags, daemon launch, AppKit editing and image selection, and
+notifications. The iPhone scene owns its saved endpoint and the store for that
+endpoint. It keeps that store across foreground and background transitions so
+the existing drafts and selection stay with their Mac.
 
 ### One ordered stream
 
@@ -624,5 +624,4 @@ frontmost. Approvals pending at launch or after a reconnect post nothing, and
 each approval posts once. An approval that ends withdraws its notification, and
 a click selects its session. The first notice asks macOS for authorization, and
 every notice waits for that answer; a notice whose approval ends first is
-dropped. Without an app bundle, and under `--snapshot`, `AppNotifier` does
-nothing.
+dropped. Without an app bundle, `AppNotifier` does nothing.

@@ -34,10 +34,6 @@ struct OxApp: App {
                 .task {
                     AppNotifier.shared.attach(store)
                     store.start()
-                    if let id = Options.select { store.select(id) }
-                    if let path = Options.snapshot {
-                        await snapshot(store, to: path)
-                    }
                 }
         }
         .defaultSize(width: 1100, height: 720)
@@ -46,8 +42,7 @@ struct OxApp: App {
 }
 
 // Options are the command-line flags: --socket dials oxd at that socket and
-// never starts one, --select selects a session, and --snapshot writes the
-// window to a PNG and quits.
+// never starts one.
 enum Options {
     static var socket: String? { value(of: "--socket") }
 
@@ -55,9 +50,6 @@ enum Options {
     static var socketPath: String {
         socket ?? defaultSocketPath(environment: ProcessInfo.processInfo.environment)
     }
-
-    static var select: String? { value(of: "--select") }
-    static var snapshot: String? { value(of: "--snapshot") }
 
     private static func value(of flag: String) -> String? {
         let args = CommandLine.arguments
