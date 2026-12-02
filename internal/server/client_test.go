@@ -61,10 +61,15 @@ type client struct {
 func connect(t *testing.T, s *Server) *client {
 	t.Helper()
 	serverSide, clientSide := net.Pipe()
-	go s.serveConn(serverSide)
-	c := &client{t: t, conn: clientSide, messages: make(chan message, 1024), timeout: 5 * time.Second}
+	go s.serveConn(serverSide, false)
+	return newClient(t, clientSide)
+}
+
+func newClient(t *testing.T, socket net.Conn) *client {
+	t.Helper()
+	c := &client{t: t, conn: socket, messages: make(chan message, 1024), timeout: 5 * time.Second}
 	go func() {
-		decoder := json.NewDecoder(clientSide)
+		decoder := json.NewDecoder(socket)
 		for {
 			var m message
 			if decoder.Decode(&m) != nil {
@@ -74,7 +79,7 @@ func connect(t *testing.T, s *Server) *client {
 			c.messages <- m
 		}
 	}()
-	t.Cleanup(func() { clientSide.Close() })
+	t.Cleanup(func() { socket.Close() })
 	return c
 }
 

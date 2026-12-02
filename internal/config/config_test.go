@@ -119,6 +119,52 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	}
 }
 
+func TestIPhonePort(t *testing.T) {
+	for _, test := range []struct {
+		value string
+		port  uint16
+		valid bool
+	}{
+		{"", 0, true},
+		{"1024", 1024, true},
+		{"65535", 65535, true},
+		{"0", 0, false},
+		{"1023", 0, false},
+		{"65536", 0, false},
+		{"-1", 0, false},
+		{"1024.5", 0, false},
+		{`"17840"`, 0, false},
+	} {
+		t.Run(test.value, func(t *testing.T) {
+			data := bytes.TrimSpace(defaultConfig)
+			if test.value != "" {
+				data = []byte(string(data[:len(data)-1]) + `,"iphone_port":` + test.value + "}")
+			}
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if !test.valid {
+				if err == nil || !strings.Contains(err.Error(), "iphone_port") {
+					t.Fatalf("invalid iphone_port: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.port == 0 {
+				if cfg.IPhonePort != nil {
+					t.Fatalf("iphone_port configured by default: %d", *cfg.IPhonePort)
+				}
+			} else if cfg.IPhonePort == nil || *cfg.IPhonePort != test.port {
+				t.Fatalf("iphone_port %s did not select port %d", test.value, test.port)
+			}
+		})
+	}
+}
+
 // Permission modes are Ox's own, so a configuration that lists a harness's
 // permission modes is refused.
 func TestPermissionModesAreNotConfigured(t *testing.T) {

@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
+	"os"
 	"sync"
 	"time"
 )
@@ -36,11 +38,11 @@ func (c *conn) queue(message any) {
 }
 
 func (c *conn) write() {
-	encoder := json.NewEncoder(c.net)
+	encoder := json.NewEncoder(deadlineWriter{conn: c.net})
 	for {
 		select {
 		case message := <-c.out:
-			if c.net.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil || encoder.Encode(message) != nil {
+			if encoder.Encode(message) != nil {
 				c.close()
 				return
 			}
@@ -55,4 +57,26 @@ func (c *conn) close() {
 		close(c.done)
 		c.net.Close()
 	})
+}
+
+const clientWriteTimeout = 5 * time.Second
+
+type deadlineWriter struct {
+	conn net.Conn
+}
+
+func (w deadlineWriter) Write(data []byte) (int, error) {
+	sent := 0
+	for {
+		if err := w.conn.SetWriteDeadline(time.Now().Add(clientWriteTimeout)); err != nil {
+			return sent, err
+		}
+		n, err := w.conn.Write(data[sent:])
+		sent += n
+		// A write can report partial progress along with a timeout. Keep
+		// writing that message ahead of the backlog while it makes progress.
+		if n == 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return sent, err
+		}
+	}
 }

@@ -64,7 +64,7 @@ Keep this work in this session:
 9. Choose the tests at the cheapest layer that observes each behavior:
     - Claude harness logic: `internal/claude` tests that build state through `Send` and `Handle` with real Claude messages and assert through the agent's public methods, recorded updates, and bytes written. Process I/O uses a stand-in `claude` script.
     - Daemon behavior: `internal/server` tests that speak the protocol with the fake harness. A server path the fake harness does not reach needs the fake to reach it, or a live case.
-    - Ox.app logic: `macos/Tests/OxKitTests` through `make mac-test`.
+    - Ox.app logic: `apple/Tests/OxKitTests` through `make mac-test`.
     - Claude Code behavior: a small `TestLive` case with Haiku.
 
     Put each case in an existing test whose setup already reaches it, and add a new test only when none does. A change that replaces behavior replaces the tests of the old behavior.
@@ -100,7 +100,7 @@ Two to four sentences explaining, at a high level, what the change does and how.
 **Files:**
 
 - `internal/claude/claude.go` (modified)
-- `macos/Sources/OxKit/Store.swift` (modified)
+- `apple/Sources/OxKit/Store.swift` (modified)
 ```
 
 Name requirements by title. Write `None.` for Requirements touched or Requirement changes when there are none. List every file the plan will create or modify, marked `(created)` or `(modified)`.

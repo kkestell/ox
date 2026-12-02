@@ -1,0 +1,229 @@
+import OxKit
+import SwiftUI
+
+// SidebarView lists every workspace's sessions, each workspace a section
+// named by its directory, with children nested beneath their parents. Each
+// workspace header and session has a menu of actions, and the bottom bar adds
+// a workspace.
+struct SidebarView: View {
+    let store: Store
+    let addWorkspace: () -> Void
+    let openNewSession: (String?) -> Void
+
+    var body: some View {
+        List(selection: Binding(get: { store.selection }, set: { store.select($0) })) {
+            ForEach(store.shownWorkspaces) { workspace in
+                Section {
+                    SessionRows(nodes: store.tree(workspace.id), store: store)
+                } header: {
+                    heading(workspace)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+#if os(macOS)
+        // Each workspace's section carries its ID as its tag, so a right
+        // click on its header gives the menu the workspace's ID.
+        .contextMenu(forSelectionType: String.self) { ids in
+            if ids.count == 1, let id = ids.first {
+                if store.listing?.sessions[id] != nil {
+                    SessionActions(store: store, session: id, inContextMenu: true)
+                } else if store.listing?.workspaces.contains(where: { $0.id == id }) == true {
+                    WorkspaceMenu(store: store, workspace: id, openNewSession: openNewSession)
+                }
+            }
+        }
+#else
+        .overlay {
+            if store.listing == nil {
+                if case .down(let error?) = store.link {
+                    ContentUnavailableView(
+                        "Can’t Connect to Mac", systemImage: "bolt.horizontal.circle", description: Text(error))
+                } else {
+                    ProgressView()
+                }
+            }
+        }
+#endif
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 8) {
+                Button(action: addWorkspace) {
+                    Image(systemName: "plus")
+#if os(iOS)
+                        .frame(minWidth: 44, minHeight: 44)
+#endif
+                }
+                .buttonStyle(.borderless)
+                .help("Add Workspace")
+                .accessibilityLabel("Add Workspace")
+                .disabled(!store.canAddWorkspace)
+                ReconnectingLabel(store: store)
+                Spacer()
+            }
+            .padding(10)
+        }
+    }
+
+    @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
+        let name = (workspace.path as NSString).lastPathComponent
+#if os(macOS)
+        Text(name)
+#else
+        HStack {
+            Text(name)
+            Spacer()
+            Menu {
+                WorkspaceMenu(store: store, workspace: workspace.id, openNewSession: openNewSession)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("Actions for \(name)")
+        }
+#endif
+    }
+}
+
+struct ReconnectingLabel: View {
+    let store: Store
+
+    var body: some View {
+        if store.listing != nil, isReconnecting {
+            Label("Reconnecting to oxd…", systemImage: "bolt.horizontal.circle")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var isReconnecting: Bool {
+        if case .up = store.link { return false }
+        return true
+    }
+}
+
+// WorkspaceMenu is a workspace header's menu.
+private struct WorkspaceMenu: View {
+    let store: Store
+    let workspace: String
+    let openNewSession: (String?) -> Void
+
+    var body: some View {
+        Button("New Session…") { openNewSession(workspace) }
+            .disabled(!store.canNewSession)
+        Toggle(
+            "Show Archived Sessions",
+            isOn: Binding(
+                get: { store.showArchived.contains(workspace) },
+                set: { _ in store.toggleShowArchived(workspace) }))
+        Divider()
+        Button("Remove Workspace…") { store.askToRemoveWorkspace(workspace) }
+            .disabled(!store.canRemoveWorkspace(workspace))
+    }
+}
+
+// SessionActions are a session's actions, in its context menu and in the
+// Session menu: Pin or Unpin, Archive or Unarchive, and Delete. A context menu
+// lists only what applies to its session, so a child's leaves out Pin.
+struct SessionActions: View {
+    let store: Store
+    let session: String?
+    var inContextMenu = false
+
+    var body: some View {
+        let current = session.flatMap { store.listing?.sessions[$0] }
+        if inContextMenu, current?.parentID != nil {
+            EmptyView()
+        } else if current?.pinned == true {
+            Button("Unpin") { if let session { store.unpin(session) } }
+                .disabled(session.map { !store.canPin($0) } ?? true)
+        } else {
+            Button("Pin") { if let session { store.pin(session) } }
+                .disabled(session.map { !store.canPin($0) } ?? true)
+        }
+        if current?.archived == true {
+            Button("Unarchive") { if let session { store.unarchive(session) } }
+                .disabled(session.map { !store.canUnarchive($0) } ?? true)
+        } else {
+            Button("Archive") { if let session { store.archive(session) } }
+                .keyboardShortcut("a", modifiers: [.command, .control])
+                .disabled(session.map { !store.canArchive($0) } ?? true)
+        }
+        Divider()
+        Button("Delete…") { if let session { store.askToDestroy(session) } }
+            .disabled(session.map { !store.canDestroy($0) } ?? true)
+    }
+}
+
+// SessionRows lists sessions with their children beneath them, to any depth.
+// A session with children is expanded unless the user collapsed it.
+struct SessionRows: View {
+    let nodes: [SessionNode]
+    let store: Store
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let children = node.children {
+                DisclosureGroup(isExpanded: expanded(node.id)) {
+                    SessionRows(nodes: children, store: store)
+                } label: {
+                    row(node.session)
+                }
+                .tag(node.id)
+            } else {
+                row(node.session)
+                    .tag(node.id)
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ session: Session) -> some View {
+#if os(iOS)
+        NavigationLink(value: session.id) {
+            SessionRow(session: session).equatable()
+        }
+        .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
+#else
+        SessionRow(session: session).equatable()
+#endif
+    }
+
+    private func expanded(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { !store.collapsed.contains(id) },
+            set: { if $0 == store.collapsed.contains(id) { store.toggleCollapsed(id) } }
+        )
+    }
+}
+
+struct SessionRow: View, Equatable {
+    let session: Session
+
+    var body: some View {
+        HStack {
+            Label {
+                Text(session.label).lineLimit(1)
+            } icon: {
+                if session.archived {
+                    Image(systemName: "archivebox")
+                } else {
+                    switch session.state {
+                    case .running:
+                        ProgressView().controlSize(.small)
+                    case .requiresAction:
+                        Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
+                    case .background:
+                        Image(systemName: "clock")
+                    case .idle:
+                        Image(systemName: "bubble.left.fill")
+                    case .parked:
+                        Image(systemName: "bubble.left")
+                    }
+                }
+            }
+            .foregroundStyle(session.archived ? .secondary : .primary)
+            if session.pinned {
+                Spacer()
+                Image(systemName: "pin.fill").foregroundStyle(.secondary)
+            }
+        }
+    }
+}

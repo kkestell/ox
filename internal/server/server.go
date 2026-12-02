@@ -110,7 +110,17 @@ func New(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Durat
 	return s, nil
 }
 
+// Serve accepts app and harness connections on the Unix socket.
 func (s *Server) Serve(listener net.Listener) error {
+	return s.serve(listener, false)
+}
+
+// ServeRemote accepts app connections through the optional iPhone port.
+func (s *Server) ServeRemote(listener net.Listener) error {
+	return s.serve(listener, true)
+}
+
+func (s *Server) serve(listener net.Listener, remote bool) error {
 	for {
 		c, err := listener.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -119,13 +129,24 @@ func (s *Server) Serve(listener net.Listener) error {
 		if err != nil {
 			return err
 		}
-		go s.serveConn(c)
+		go s.serveConn(c, remote)
 	}
 }
 
 // serveConn handles each request on its own goroutine, so a slow session
 // holds up only the requests waiting for it.
-func (s *Server) serveConn(netConn net.Conn) {
+func (s *Server) serveConn(netConn net.Conn, remote bool) {
+	reader := bufio.NewReader(netConn)
+	var initial jsonrpc.Request
+	if remote {
+		var ok bool
+		initial, ok = readRemoteRequest(netConn, reader)
+		if !ok {
+			netConn.Close()
+			return
+		}
+	}
+
 	c := newConn(netConn)
 	s.connsMu.Lock()
 	s.conns[c] = struct{}{}
@@ -137,9 +158,12 @@ func (s *Server) serveConn(netConn net.Conn) {
 		c.close()
 	}()
 	reply := func(response *jsonrpc.Response) { c.queue(response) }
-	reader := bufio.NewReader(netConn)
-	var mcpSession string // set by an mcp/attach first line
-	for first := true; ; first = false {
+	if len(initial.ID) != 0 {
+		go s.handle(reply, initial)
+	}
+
+	var mcpSession string // set by an mcp/attach first line on the Unix socket
+	for canAttach := !remote; ; canAttach = false {
 		line, err := reader.ReadBytes('\n')
 		if err != nil {
 			if err != io.EOF {
@@ -156,7 +180,7 @@ func (s *Server) serveConn(netConn net.Conn) {
 		if len(request.ID) == 0 {
 			continue
 		}
-		if first {
+		if canAttach {
 			if id, handled := s.attach(c, reply, request); handled {
 				mcpSession = id
 				continue
@@ -168,6 +192,20 @@ func (s *Server) serveConn(netConn net.Conn) {
 			go s.handle(reply, request)
 		}
 	}
+}
+
+// readRemoteRequest rejects streams such as HTTP before they can receive
+// notifications or put a valid Ox request after invalid lines.
+func readRemoteRequest(c net.Conn, reader *bufio.Reader) (jsonrpc.Request, bool) {
+	if c.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
+		return jsonrpc.Request{}, false
+	}
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		return jsonrpc.Request{}, false
+	}
+	request, invalid := jsonrpc.Parse(line)
+	return request, invalid == nil && c.SetReadDeadline(time.Time{}) == nil
 }
 
 func (s *Server) Close() {

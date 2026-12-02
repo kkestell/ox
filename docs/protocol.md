@@ -5,7 +5,9 @@ This reference describes the interface served by `oxd`. See
 
 ## Connection and messages
 
-Clients connect to `oxd`'s Unix [socket](../README.md#files).
+Clients connect to `oxd`'s Unix [socket](../README.md#files) or through the
+optional [iPhone port](configuration.md). The TCP stream closes unless its first
+line is a valid request that arrives within five seconds.
 
 Each message is one JSON object terminated by a newline. Requests use JSON-RPC
 `"2.0"`, a string, number, or null `id`, and a `method`. The envelope accepts an
@@ -15,13 +17,15 @@ A valid request without `id` is ignored. Send requests individually; batch
 requests return `-32600`.
 
 Clients must continuously read the socket: responses and notifications share the
-stream. Every connection receives every notification, for every session, from
-the moment it connects, except one attached with [`mcp/attach`](#mcp).
-Notifications can arrive before the response to the request that caused them.
-Each session handles its requests one at a time, independently of other
-sessions. Requests sent without waiting for earlier responses can run in any
-order. The daemon gives each socket write five seconds to complete and buffers a
-limited backlog; a client that stops reading loses its connection.
+stream. Unix clients receive every notification for every session from
+connection time, and TCP clients from their first valid request. A connection
+attached with [`mcp/attach`](#mcp) stops receiving notifications. Notifications
+can arrive before the response to the request that caused them. Each session
+handles its requests one at a time, independently of other sessions. Requests
+sent without waiting for earlier responses can run in any order. The daemon
+buffers a limited backlog and gives each Unix socket write five seconds to
+complete. On TCP, a timed-out write that sent bytes resumes at those bytes' end.
+A write that makes no progress within five seconds closes the connection.
 
 | Identifier     | Meaning                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -639,12 +643,12 @@ or the socket closes.
 
 ### `mcp/attach`
 
-Valid only as a connection's first line. Params: `session_id`. The result is
-`{}`. The connection then receives no notifications, and every line after the
-result is an MCP request for that session. A missing `session_id` returns
-`-32602`, and the connection stays an ordinary client connection. Every
-notification the connection was sent precedes the result. On any later line,
-`mcp/attach` returns `-32601`.
+Valid only as the first line on the Unix socket. Params: `session_id`. The
+result is `{}`. The connection then receives no notifications, and every line
+after the result is an MCP request for that session. A missing `session_id`
+returns `-32602`, and the connection stays an ordinary client connection. Every
+notification the connection was sent precedes the result. On any later line or
+on the TCP port, `mcp/attach` returns `-32601`.
 
 ### MCP methods
 

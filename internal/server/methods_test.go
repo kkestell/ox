@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +45,73 @@ func answer(s *Server, line string) *jsonrpc.Response {
 	responses := make(chan *jsonrpc.Response, 1)
 	s.handle(func(r *jsonrpc.Response) { responses <- r }, request)
 	return <-responses
+}
+
+func TestRemoteConnection(t *testing.T) {
+	st := openStore(t)
+	dir := t.TempDir()
+	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddSession("w", &store.Session{ID: "remote-session", Harness: "fake", Directory: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := newServer(st, &config.Config{}, 0, nil, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- s.ServeRemote(listener) }()
+	t.Cleanup(func() {
+		listener.Close()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	})
+	dial := func() net.Conn {
+		t.Helper()
+		c, err := net.DialTimeout("tcp4", listener.Addr().String(), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	remote := newClient(t, dial())
+	local := connect(t, s)
+	attach := remote.request("mcp/attach", map[string]string{"session_id": "remote-session"})
+	if attach.Error == nil || attach.Error.Code != jsonrpc.MethodNotFound {
+		t.Fatalf("remote mcp/attach = %+v", attach)
+	}
+	got := remote.call("workspace/list", struct{}{})
+	if want := local.call("workspace/list", struct{}{}); !bytes.Equal(got, want) || !bytes.Contains(got, []byte(`"session_id":"remote-session"`)) {
+		t.Fatalf("remote list = %s, local list = %s", got, want)
+	}
+
+	local.call("workspace/create", map[string]string{"path": t.TempDir()})
+	created := func(m message) bool { return m.Method == "workspace/created" }
+	got = remote.next(created).Params
+	if want := local.next(created).Params; !bytes.Equal(got, want) {
+		t.Fatalf("remote workspace update = %s, local update = %s", got, want)
+	}
+
+	foreign := dial()
+	defer foreign.Close()
+	if err := foreign.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(foreign, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"+`{"jsonrpc":"2.0","method":"workspace/list","id":1}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := foreign.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET) {
+		t.Fatalf("non-RPC stream remained connected: read %d bytes, %v", n, err)
+	}
 }
 
 // A line that is not a valid request is answered with the error jsonrpc.Parse

@@ -119,7 +119,7 @@ One or two sentences: what the sweep found, and the number of findings by severi
 
 | ID | Severity | Category     | Action   | Title                                  | Location                    |
 | -- | -------- | ------------ | -------- | -------------------------------------- | --------------------------- |
-| F1 | High     | Requirements | Plan     | Reconnect sends the first prompt again | `macos/Sources/OxKit/Store.swift:42` |
+| F1 | High     | Requirements | Plan     | Reconnect sends the first prompt again | `apple/Sources/OxKit/Store.swift:42` |
 | F2 | Low      | Settling     | Rejected | A stalled reader holds its connection  | `internal/server/conn.go:8` |
 
 **Sweep:** `agents/audits/YYYY-MM-DD-<slug>.md`

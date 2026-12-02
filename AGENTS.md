@@ -1,7 +1,7 @@
 # Ox
 
 Ox runs coding agent sessions, in Claude Code and Ur, side by side in Ox.app,
-a native macOS app.
+a native app for Mac and iPhone.
 
 Optimize for learning and code that is cheap to change.
 
@@ -135,35 +135,19 @@ We test with `make dev`. Ox's test state is disposable.
 │       ├── ur_test.go         # Ur tests
 │       └── wire
 │           └── wire.go        # stdio protocol between oxd and ur
-├── macos                      # Ox.app, the native macOS client
-│   ├── build.sh               # builds build/Ox.app
-│   ├── icon.svg               # app icon source
-│   ├── Info.plist             # app bundle metadata
-│   ├── Ox.icns                # app icon, rendered from icon.svg with rsvg-convert and iconutil
-│   ├── Package.swift          # Swift package
-│   ├── test.sh                # runs OxKit's tests with swift-testing
-│   ├── Sources
-│   │   ├── Ox                 # the SwiftUI app
-│   │   │   ├── ImageViews.swift # attachment thumbnails, transcript images, and the image sheet
-│   │   │   ├── MarkdownView.swift # Markdown blocks
-│   │   │   ├── OxApp.swift    # scene, flags, and store wiring
-│   │   │   ├── PromptEditor.swift # prompt text view that takes pasted and dropped images
-│   │   │   ├── SidebarView.swift # session list
-│   │   │   ├── Snapshot.swift # --snapshot window capture
-│   │   │   └── TranscriptView.swift # transcript and detail
-│   │   └── OxKit              # logic an iOS client can share
-│   │       ├── Attachment.swift # images attached to an unsent prompt
-│   │       ├── Connection.swift # socket, reader thread, and requests
-│   │       ├── Daemon.swift   # starting oxd and reporting why it exited
-│   │       ├── Follow.swift   # when the transcript keeps to its bottom
-│   │       ├── Markdown.swift # Markdown chunks and blocks
-│   │       ├── NewSession.swift # the new-session draft's settings
-│   │       ├── Sidebar.swift  # session tree
-│   │       ├── Store.swift    # owner of what the app shows
-│   │       ├── Transcript.swift # transcript rows
-│   │       └── Wire.swift     # protocol types and decoding
-│   └── Tests
-│       └── OxKitTests         # OxKit tests and recorded fixtures
+├── apple                      # native client for Mac and iPhone
+│   ├── Ox.xcodeproj           # iPhone app and UI test targets
+│   ├── iOS                    # iPhone assets, configuration, and UI tests
+│   ├── build.sh               # builds build/Ox.app
+│   ├── icon.svg               # Mac app icon source
+│   ├── Info.plist             # Mac app bundle metadata
+│   ├── Ox.icns                # Mac app icon
+│   ├── Package.swift          # Swift package for the Mac app and shared logic
+│   ├── Sources
+│   │   ├── Ox                 # SwiftUI views and platform app entry points
+│   │   └── OxKit              # shared state, transport, and protocol logic
+│   └── Tests
+│       └── OxKitTests         # shared logic tests and recorded fixtures
 ├── Makefile                   # build, test, run, install, and format docs
 ├── README.md                  # overview and quick start
 └── scripts
@@ -469,11 +453,12 @@ that can observe the change ran.
   the test, or stops `oxd` with the race's report.
 - A change is done once the checks that can observe it have run: `make test`
   for Go and the dev runner; `make live` when it changes how Ox drives Claude
-  Code; `make mac-test` when it changes Ox.app; and a look at Ox.app through
-  `make dev` in the change's worktree when it changes what the app shows. A
-  check that cannot observe the change is skipped. A check that can observe it
-  is reported as not run only when something the agent cannot change blocks
-  it, named in the report.
+  Code; `make mac-test` for shared app logic, `make ios` and
+  `apple/iOS/test.py <simulator-id>` for iPhone behavior, and a look at Ox.app
+  through `make dev` in the change's worktree when it changes what the Mac app
+  shows. A check that cannot observe the change is skipped. A check that can
+  observe it is reported as not run only when something the agent cannot change
+  blocks it, named in the report.
 
 ## Documentation
 

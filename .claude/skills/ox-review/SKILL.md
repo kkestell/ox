@@ -95,7 +95,7 @@ One or two sentences: the verdict, and the number of findings by action and, aft
 | ID | Severity | Action   | Status | Title                                | Location                    |
 | -- | -------- | -------- | ------ | ------------------------------------ | --------------------------- |
 | F1 | High     | Fix      | Open   | Socket accepts another user's client | `cmd/oxd/main.go:41`                   |
-| F2 | Low      | Rejected | —      | Reconnect reloads every history      | `macos/Sources/OxKit/Store.swift:285` |
+| F2 | Low      | Rejected | —      | Reconnect reloads every history      | `apple/Sources/OxKit/Store.swift:285` |
 
 **Review:** `agents/reviews/YYYY-MM-DD-<slug>.md`
 
