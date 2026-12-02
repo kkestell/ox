@@ -5,60 +5,55 @@ import Testing
 @Suite struct ChatTests {
     @Test func takeMovesTheDraftToOutgoing() {
         var chat = Chat()
-        chat.draft = "Hello."
+        var draft = "Hello."
         let attached = image()
         chat.images = [attached]
-        let prompt = chat.take(id: "m")
+        let prompt = chat.take(&draft, id: "m")
         #expect(prompt == Outgoing(id: "m", text: "Hello.", images: [attached]))
         #expect(chat.outgoing == prompt)
-        #expect(chat.draft == "")
+        #expect(draft == "")
         #expect(chat.images.isEmpty)
     }
 
     @Test func restorePutsTheTextAheadOfWhatWasTypedSince() {
         var chat = Chat()
-        chat.draft = "First."
+        var draft = "First."
         let first = image()
         chat.images = [first]
-        _ = chat.take(id: "m")
-        chat.draft = "Second."
+        _ = chat.take(&draft, id: "m")
+        draft = "Second."
         let second = image()
         chat.images = [second]
-        chat.restore()
-        #expect(chat.draft == "First.\nSecond.")
+        chat.restore(&draft)
+        #expect(draft == "First.\nSecond.")
         #expect(chat.images == [first, second])
         #expect(chat.outgoing == nil)
-        chat.restore()
-        #expect(chat.draft == "First.\nSecond.")
+        chat.restore(&draft)
+        #expect(draft == "First.\nSecond.")
         #expect(chat.images == [first, second])
     }
 
     @Test func restoreWithoutNewTextIsTheOriginal() {
         var chat = Chat()
-        chat.draft = "Only."
-        _ = chat.take(id: "m")
-        chat.restore()
-        #expect(chat.draft == "Only.")
+        var draft = "Only."
+        _ = chat.take(&draft, id: "m")
+        chat.restore(&draft)
+        #expect(draft == "Only.")
     }
 
     @Test(arguments: ["", " ", "\n\t ", "\u{00A0}"])
     func blankDraftsAreNotSendable(_ draft: String) {
-        var chat = Chat()
-        chat.draft = draft
-        #expect(!chat.sendable)
+        #expect(!Chat().sendable(draft))
     }
 
     @Test func textIsSendable() {
-        var chat = Chat()
-        chat.draft = " a "
-        #expect(chat.sendable)
+        #expect(Chat().sendable(" a "))
     }
 
     @Test func imagesWithBlankTextAreSendable() {
         var chat = Chat()
-        chat.draft = " \n"
         chat.images = [image()]
-        #expect(chat.sendable)
+        #expect(chat.sendable(" \n"))
     }
 
     @Test func attachTakesTheFourImageTypesUpTo10MiB() throws {
@@ -82,21 +77,22 @@ import Testing
     @Test func reconcileKeepsClearsAndRestores() {
         func pending() -> Chat {
             var chat = Chat()
-            chat.draft = "Go."
-            _ = chat.take(id: "m")
+            var draft = "Go."
+            _ = chat.take(&draft, id: "m")
             return chat
         }
+        var draft = ""
         var queued = pending()
-        queued.reconcile(queued: ["m"], taken: [])
+        queued.reconcile(queued: ["m"], taken: [], draft: &draft)
         #expect(queued.outgoing?.id == "m")
         var taken = pending()
-        taken.reconcile(queued: [], taken: ["m"])
+        taken.reconcile(queued: [], taken: ["m"], draft: &draft)
         #expect(taken.outgoing == nil)
-        #expect(taken.draft == "")
+        #expect(draft == "")
         var dropped = pending()
-        dropped.reconcile(queued: ["other"], taken: ["other"])
+        dropped.reconcile(queued: ["other"], taken: ["other"], draft: &draft)
         #expect(dropped.outgoing == nil)
-        #expect(dropped.draft == "Go.")
+        #expect(draft == "Go.")
     }
 
     @Test func pastesTakeFilesThenTextThenImages() {

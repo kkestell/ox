@@ -11,11 +11,14 @@ struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
     @ViewBuilder let settings: Settings
+    // actionSize is the action button's diameter, which follows the text
+    // size.
+    @ScaledMetric private var actionSize = defaultActionSize
 
     private var chat: Chat { store.chat(session) }
 
     private var draft: Binding<String> {
-        Binding(get: { chat.draft }, set: { store.setDraft(session, $0) })
+        Binding(get: { store.draft(session) }, set: { store.setDraft(session, $0) })
     }
 
     var body: some View {
@@ -75,7 +78,8 @@ struct ComposerView<Settings: View>: View {
     // editor grows with its text from one line to eight. A hidden copy of the
     // text sets the height, and the editor fills it.
     private var editor: some View {
-        Text(chat.draft.isEmpty ? " " : chat.draft)
+        let text = store.draft(session)
+        return Text(text.isEmpty ? " " : text)
             .lineLimit(8)
 #if os(iOS)
             .fixedSize(horizontal: false, vertical: true)
@@ -96,7 +100,7 @@ struct ComposerView<Settings: View>: View {
     // actionButton is Stop while the session works and the draft is blank, and
     // Send otherwise: a white glyph in an accent circle.
     @ViewBuilder private var actionButton: some View {
-        let stopping = store.isWorking(session) && !chat.sendable
+        let stopping = store.isWorking(session) && !store.sendable(session)
         Button {
             if stopping { store.interrupt(session) } else { store.send(session) }
         } label: {
@@ -266,14 +270,15 @@ private struct ModelChoice: Hashable {
     let model: String
 }
 
-// actionSize is the action button's diameter, and boxPadding and
-// boxCornerRadius shape the box, at each platform's scale.
+// defaultActionSize is the action button's diameter at the default text
+// size, and boxPadding and boxCornerRadius shape the box, at each platform's
+// scale.
 #if os(macOS)
-private let actionSize: CGFloat = 26
+private let defaultActionSize: CGFloat = 26
 private let boxPadding: CGFloat = 10
 private let boxCornerRadius: CGFloat = 18
 #else
-private let actionSize: CGFloat = 32
+private let defaultActionSize: CGFloat = 32
 private let boxPadding: CGFloat = 12
 private let boxCornerRadius: CGFloat = 24
 #endif

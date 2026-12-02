@@ -32,6 +32,14 @@ public struct SettingMenu: Sendable, Equatable {
     public let enabled: Bool
 }
 
+// StoredImage is one stored image's load. The views that show the image
+// observe it alone, so a load that ends redraws only them.
+@MainActor
+@Observable
+public final class StoredImage {
+    public internal(set) var load: ImageLoad?
+}
+
 // ImageLoad is a stored image the transcript shows: loading, with its
 // session/image request or nil while the link is down, loaded, or refused.
 public enum ImageLoad: Sendable, Equatable {
@@ -125,6 +133,9 @@ public final class Store {
     public private(set) var collapsed: Set<String> = []
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
+    // texts is each session's unsent text, apart from its chat, so a
+    // keystroke redraws only the views that read the text.
+    private var texts: [String: String] = [:]
     // frontmost is whether the app is the active application, which the app
     // reports. An approval for the session the user is looking at in the
     // frontmost app posts no notice.
@@ -141,8 +152,8 @@ public final class Store {
     // confirmation is the question waiting on the user.
     public private(set) var confirmation: Confirmation?
     // images are the selected session's stored images the transcript has
-    // shown, by image ID, loaded on demand.
-    public private(set) var images: [String: ImageLoad] = [:]
+    // shown, by image ID, loaded on demand. Each is observed on its own.
+    @ObservationIgnored private var images: [String: StoredImage] = [:]
     // shownImage is the stored image open at full size.
     public private(set) var shownImage: String?
     // folders are the selected session's folders the file tree has listed,
@@ -272,8 +283,8 @@ public final class Store {
         if let creation = newSession, case .unknown = creation.repository {
             newSession!.repository = .unknown(connection.send(.workspaceGet(creation.form.workspaceID)))
         }
-        for (image, load) in images where load == .loading(nil) {
-            images[image] = .loading(connection.send(.sessionImage(selection!, imageID: image)))
+        for (id, image) in images where image.load == .loading(nil) {
+            image.load = .loading(connection.send(.sessionImage(selection!, imageID: id)))
         }
         for target in unsentFiles { fetch(target) }
         switch transcript {
@@ -355,10 +366,17 @@ public final class Store {
     // chat is the session's chat.
     public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }
 
+    // draft is the session's unsent text.
+    public func draft(_ id: String) -> String { texts[id] ?? "" }
+
     // setDraft changes the session's unsent text.
     public func setDraft(_ id: String, _ text: String) {
-        chats[id, default: Chat()].draft = text
+        texts[id] = text
     }
+
+    // sendable is whether the session's draft holds more than whitespace or
+    // an image.
+    public func sendable(_ id: String) -> Bool { chat(id).sendable(draft(id)) }
 
     // Start the load in the receiving chat. If the draft moves, its chat
     // brings the load with it. Discarding the chat also discards its loads.
@@ -414,7 +432,7 @@ public final class Store {
         if id == newSession?.sessionID { return canCreate }
         guard free(id), case .live(_, let live) = transcript else { return false }
         let chat = chat(id)
-        return live.queued.isEmpty && chat.sendable && !chat.isLoadingImages
+        return live.queued.isEmpty && chat.sendable(draft(id)) && !chat.isLoadingImages
     }
 
     // canStop is whether the session works and nothing is in flight.
@@ -469,7 +487,7 @@ public final class Store {
     public func send(_ id: String) {
         if id == newSession?.sessionID { return create() }
         guard canSend(id), let connection else { return }
-        let prompt = chats[id]!.take()
+        let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
         let request = connection.send(prompt.request(id))
         chats[id]!.request = .send(request)
         chats[id]!.error = nil
@@ -551,9 +569,19 @@ public final class Store {
     // loadImage asks oxd for one of the selected session's stored images,
     // unless it is loading or loaded. While the link is down, it is asked for
     // on the next connection.
-    public func loadImage(_ image: String) {
-        guard let selection, images[image] == nil else { return }
-        images[image] = .loading(connection?.send(.sessionImage(selection, imageID: image)))
+    public func loadImage(_ id: String) {
+        let image = image(id)
+        guard let selection, image.load == nil else { return }
+        image.load = .loading(connection?.send(.sessionImage(selection, imageID: id)))
+    }
+
+    // image is the stored image's entry. It is made, not yet loading, the
+    // first time a view asks, so the view observes the load from its start.
+    public func image(_ id: String) -> StoredImage {
+        if let image = images[id] { return image }
+        let image = StoredImage()
+        images[id] = image
+        return image
     }
 
     public func showImage(_ image: String) {
@@ -682,8 +710,10 @@ public final class Store {
         guard var draft = newSession, !creatingNewSession else { return }
         if form.workspaceID != draft.form.workspaceID {
             let chat = chats.removeValue(forKey: draft.sessionID)
+            let text = texts.removeValue(forKey: draft.sessionID)
             draft.sessionID = newID()
             chats[draft.sessionID] = chat
+            texts[draft.sessionID] = text
             draft.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
         }
         draft.form = form
@@ -695,7 +725,7 @@ public final class Store {
     public var canCreate: Bool {
         guard connection != nil, let draft = newSession, case .known = draft.repository else { return false }
         let chat = chat(draft.sessionID)
-        return chat.request == nil && chat.sendable && !chat.isLoadingImages
+        return chat.request == nil && chat.sendable(self.draft(draft.sessionID)) && !chat.isLoadingImages
     }
 
     // create takes the draft's prompt and sends session/create with its
@@ -704,7 +734,7 @@ public final class Store {
         guard canCreate, let connection, let draft = newSession else { return }
         let id = draft.sessionID
         let form = draft.form
-        _ = chats[id, default: Chat()].take()
+        _ = chats[id, default: Chat()].take(&texts[id, default: ""])
         let request = connection.send(
             .sessionCreate(
                 Creation(
@@ -733,7 +763,7 @@ public final class Store {
         case .created(existing: true):
             recover(id)
         case .failure(let message):
-            chats[id]!.restore()
+            chats[id]!.restore(&texts[id, default: ""])
             chats[id]!.error = message
         default:
             break
@@ -744,7 +774,7 @@ public final class Store {
     // session the prompt unsent, asking the user to review its settings. It
     // selects the session only if the draft is shown.
     private func recover(_ id: String) {
-        chats[id, default: Chat()].restore()
+        chats[id, default: Chat()].restore(&texts[id, default: ""])
         chats[id]!.error = "check this session's settings, then send"
         let shown = shownNewSession != nil
         newSession = nil
@@ -762,6 +792,7 @@ public final class Store {
     private func dropNewSession() {
         guard let draft = newSession else { return }
         chats.removeValue(forKey: draft.sessionID)
+        texts.removeValue(forKey: draft.sessionID)
         newSession = nil
     }
 
@@ -941,7 +972,7 @@ public final class Store {
         case .prompt(let input):
             if chats[id]?.outgoing?.id == input.messageID { chats[id]!.outgoing = nil }
         case .promptCancelled(let messageID):
-            if chats[id]?.outgoing?.id == messageID { chats[id]!.restore() }
+            if chats[id]?.outgoing?.id == messageID { chats[id]!.restore(&texts[id, default: ""]) }
         case .approval(let approval):
             notify(id, approval)
         case .approvalEnded(let approvalID):
@@ -957,8 +988,8 @@ public final class Store {
     // answer them is gone. A send's or a creation's prompt returns to the
     // draft, and each image load waits for the next connection.
     private func failRequests() {
-        for (image, load) in images {
-            if case .loading = load { images[image] = .loading(nil) }
+        for image in images.values {
+            if case .loading? = image.load { image.load = .loading(nil) }
         }
         unsentFiles.formUnion(fileRequests.values)
         fileRequests = [:]
@@ -970,7 +1001,7 @@ public final class Store {
                 chat.error = "lost connection to oxd"
             }
             switch chat.request {
-            case .send, .create: chat.restore()
+            case .send, .create: chat.restore(&texts[id, default: ""])
             default: break
             }
             chat.request = nil
@@ -1048,10 +1079,10 @@ public final class Store {
             return
         }
         // A reply for a load the selection change cleared matches no entry.
-        if let image = images.first(where: { $0.value == .loading(id) })?.key {
+        if let image = images.values.first(where: { $0.load == .loading(id) }) {
             switch reply {
-            case .image(let data): images[image] = .loaded(data)
-            case .failure(let message): images[image] = .failed(message)
+            case .image(let data): image.load = .loaded(data)
+            case .failure(let message): image.load = .failed(message)
             default: break
             }
             return
@@ -1067,7 +1098,9 @@ public final class Store {
                 chats[session] = chat
             }
             if chats[session]?.request == nil {
-                chats[session]?.reconcile(queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken)
+                chats[session]?.reconcile(
+                    queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken,
+                    draft: &texts[session, default: ""])
             }
         case .failure(let message): transcript = .failed(session, message)
         default: break
@@ -1086,10 +1119,11 @@ public final class Store {
         switch reply {
         case .failure(let message):
             chats[id]!.error = message
-            if case .send = request { chats[id]!.restore() }
+            if case .send = request { chats[id]!.restore(&texts[id, default: ""]) }
         case .done:
             if case .send = request, case .live(id, let live) = transcript {
-                chats[id]!.reconcile(queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken)
+                chats[id]!.reconcile(
+                    queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken, draft: &texts[id, default: ""])
             }
         default:
             break
@@ -1123,6 +1157,7 @@ public final class Store {
             }
         case .sessionDestroyed(let id):
             chats.removeValue(forKey: id)
+            texts.removeValue(forKey: id)
             // A destroyed session's approvals end with no update.
             for (approval, session) in notified where session == id {
                 notified.removeValue(forKey: approval)

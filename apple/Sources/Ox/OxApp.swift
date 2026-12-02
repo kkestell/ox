@@ -30,14 +30,26 @@ struct OxApp: App {
 
     var body: some Scene {
         Window("Ox", id: "main") {
-            ContentView(store: store, addingWorkspace: $addingWorkspace)
-                .task {
-                    AppNotifier.shared.attach(store)
-                    store.start()
-                }
+            MainWindow(store: store, addingWorkspace: $addingWorkspace)
         }
         .defaultSize(width: 1100, height: 720)
         .commands { OxCommands(store: store, addWorkspace: { addingWorkspace = true }) }
+    }
+}
+
+// MainWindow is the window's content. It starts the store, and gives the
+// notifier the way to show the window when a notice is clicked.
+private struct MainWindow: View {
+    let store: Store
+    @Binding var addingWorkspace: Bool
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        ContentView(store: store, addingWorkspace: $addingWorkspace)
+            .task {
+                AppNotifier.shared.attach(store, showWindow: { openWindow(id: "main") })
+                store.start()
+            }
     }
 }
 

@@ -4,7 +4,8 @@ import OxKit
 import UserNotifications
 
 // AppNotifier shows a Notice as a macOS notification and bounces the Dock icon
-// while the app is in the background. A click selects the notice's session.
+// while the app is in the background. A click selects the notice's session
+// and brings its window forward.
 // Outside an app bundle it does nothing: UNUserNotificationCenter raises an
 // exception without a bundle.
 @MainActor
@@ -14,6 +15,7 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     private let center: UNUserNotificationCenter? =
         Bundle.main.bundleIdentifier == nil ? nil : .current()
     private var select: ((String) -> Void)?
+    private var showWindow: (() -> Void)?
     // authorization is the user's answer to the permission prompt, asked at
     // the first notice. macOS remembers the answer, so a later launch's
     // request returns at once.
@@ -21,9 +23,9 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     // waiting are the approvals whose notice awaits the answer.
     private var waiting: Set<String> = []
 
-    // attach reports whether the app is frontmost to
-    // the store, and selects a clicked notice's session in it.
-    func attach(_ store: Store) {
+    // attach reports whether the app is frontmost to the store, selects a
+    // clicked notice's session in it, and shows the window with showWindow.
+    func attach(_ store: Store, showWindow: @escaping () -> Void) {
         store.frontmost = NSApp.isActive
         let names: [(Notification.Name, Bool)] = [
             (NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false),
@@ -34,6 +36,7 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
             }
         }
         select = { store.select($0) }
+        self.showWindow = showWindow
         guard let center else { return }
         center.delegate = self
     }
@@ -93,7 +96,7 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
         await MainActor.run {
             select?(session)
             NSApp.activate()
-            NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+            showWindow?()
         }
     }
 }

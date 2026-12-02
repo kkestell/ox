@@ -252,5 +252,25 @@ struct SessionRow: View, Equatable {
                 Image(systemName: "pin.fill").foregroundStyle(.secondary)
             }
         }
+        // VoiceOver reads the label, then the status the icons show.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(session.label)
+        .accessibilityValue(status)
+    }
+
+    private var status: String {
+        let state =
+            if session.archived {
+                "Archived"
+            } else {
+                switch session.state {
+                case .running: "Running"
+                case .requiresAction: "Waiting on you"
+                case .background: "Idle, background work running"
+                case .idle: "Idle"
+                case .parked: "Parked"
+                }
+            }
+        return session.pinned ? state + ", Pinned" : state
     }
 }

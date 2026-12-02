@@ -1,42 +1,47 @@
 import OxKit
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import PhotosUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import PhotosUI
 #endif
 
-// AttachButton adds images to the draft. On iPhone both the photo library
-// and Files are available.
+// AttachButton adds images to the draft from Files, and on iPhone from the
+// photo library as well.
 struct AttachButton: View {
     let beginAttachment: @MainActor () -> AttachmentCompletion
+    @State private var choosingFiles = false
 #if os(iOS)
     @State private var choosingSource = false
-    @State private var choosingFiles = false
     @State private var choosingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
 #endif
 
-    @ViewBuilder var body: some View {
-#if os(macOS)
-        Button {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.png, .jpeg, .gif, .webP]
-            panel.allowsMultipleSelection = true
-            panel.canChooseDirectories = false
-            if panel.runModal() == .OK {
+    var body: some View {
+        button
+            .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.png, .jpeg, .gif, .webP],
+                          allowsMultipleSelection: true) { result in
                 let finish = beginAttachment()
-                finish(imageData(from: panel.urls))
+                switch result {
+                case .success(let urls): finish(imageData(from: urls))
+                case .failure(let error): finish(.failure(AttachError(error.localizedDescription)))
+                }
             }
-        } label: {
+    }
+
+#if os(macOS)
+    private var button: some View {
+        Button { choosingFiles = true } label: {
             Image(systemName: "plus")
         }
         .buttonStyle(.plain)
         .help("Attach Images")
+    }
 #else
+    private var button: some View {
         Button { choosingSource = true } label: {
             Image(systemName: "plus")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Attach Images")
@@ -46,14 +51,6 @@ struct AttachButton: View {
         }
         .photosPicker(
             isPresented: $choosingPhotos, selection: $photos, matching: .images, preferredItemEncoding: .current)
-        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.png, .jpeg, .gif, .webP],
-                      allowsMultipleSelection: true) { result in
-            let finish = beginAttachment()
-            switch result {
-            case .success(let urls): finish(imageData(from: urls))
-            case .failure(let error): finish(.failure(AttachError(error.localizedDescription)))
-            }
-        }
         .onChange(of: photos) {
             guard !photos.isEmpty else { return }
             let items = photos
@@ -61,10 +58,8 @@ struct AttachButton: View {
             photos = []
             Task { finish(await loadPhotos(items)) }
         }
-#endif
     }
 
-#if os(iOS)
     private func loadPhotos(_ items: [PhotosPickerItem]) async -> Result<[Data], AttachError> {
         var images: [Data] = []
         for item in items {
@@ -115,10 +110,8 @@ func imageData(from urls: [URL]) -> Result<[Data], AttachError> {
     var images: [Data] = []
     for url in urls {
         guard url.isFileURL else { return .failure(.notImages) }
-#if os(iOS)
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-#endif
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             return .failure(AttachError("could not read \(url.lastPathComponent)"))
         }

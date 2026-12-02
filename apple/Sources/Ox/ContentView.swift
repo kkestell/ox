@@ -2,11 +2,14 @@ import OxKit
 import SwiftUI
 
 // ContentView is the window: the sidebar and the detail, with the folder
-// panel, the confirmation dialog, and the alert.
+// panel, the confirmation dialog, and the alert. Its views find the store in
+// the environment as well.
 struct ContentView: View {
     let store: Store
     @Binding var addingWorkspace: Bool
-#if os(iOS)
+#if os(macOS)
+    @State private var windowSize = EnvironmentValues().windowSize
+#else
     let editConnection: () -> Void
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var workspacePath = ""
@@ -14,7 +17,10 @@ struct ContentView: View {
 
     var body: some View {
         navigation
+            .environment(store)
 #if os(macOS)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+            .environment(\.windowSize, windowSize)
             .fileImporter(isPresented: $addingWorkspace, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result { store.addWorkspace(path: url.standardizedFileURL.path) }
             }
@@ -126,3 +132,10 @@ struct ContentView: View {
         }
     }
 }
+
+#if os(macOS)
+extension EnvironmentValues {
+    // windowSize is the size of the window's content, which a sheet sizes to.
+    @Entry var windowSize = CGSize(width: 840, height: 700)
+}
+#endif

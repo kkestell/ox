@@ -118,7 +118,6 @@ struct DetailView: View {
             .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
                 ImageSheet(store: store)
             }
-            .environment(store)
             .sessionTitle(session?.label ?? "Ox")
     }
 
@@ -290,8 +289,8 @@ struct TranscriptView: View {
                         setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
-                ForEach(Array(transcript.queued.enumerated()), id: \.offset) { i, input in
-                    QueuedView(input: input, gap: transcript.rows.isEmpty && i == 0 ? 0 : 20)
+                ForEach(QueuedInput.list(transcript.queued)) { queued in
+                    QueuedView(input: queued.input, gap: transcript.rows.isEmpty && queued.place == 0 ? 0 : 20)
                 }
                 if let pending, !transcript.queued.contains(where: { $0.messageID == pending.id }) {
                     QueuedView(
@@ -334,6 +333,8 @@ struct TranscriptView: View {
                         .symbolRenderingMode(.hierarchical)
                 }
                 .buttonStyle(.plain)
+                .help("Scroll to Bottom")
+                .accessibilityLabel("Scroll to Bottom")
                 .padding(16)
             }
         }
@@ -486,27 +487,46 @@ struct ToolView: View {
     }
 
     private var line: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            switch tool.status(awaiting: awaiting) {
-            case .running:
-                // The spinner takes a hidden symbol's size and baseline, so
-                // the name beside it lines up with the other rows'.
-                Image(systemName: "checkmark.circle").hidden().overlay { ProgressView().controlSize(.mini) }
-            case .waiting:
-                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-            case .done:
-                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-            case .failed:
-                Image(systemName: "xmark.circle").foregroundStyle(.red)
-            case .stopped:
-                Image(systemName: "stop.circle").foregroundStyle(.secondary)
+        let status = tool.status(awaiting: awaiting)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Group {
+                switch status {
+                case .running:
+                    // The spinner takes a hidden symbol's size and baseline,
+                    // so the name beside it lines up with the other rows'.
+                    Image(systemName: "checkmark.circle").hidden().overlay { ProgressView().controlSize(.mini) }
+                case .waiting:
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                case .done:
+                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                case .failed:
+                    Image(systemName: "xmark.circle").foregroundStyle(.red)
+                case .stopped:
+                    Image(systemName: "stop.circle").foregroundStyle(.secondary)
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(status.spoken)
             Text(tool.label).fontWeight(.medium)
             Text(tool.summary)
                 .font(.callout.monospaced())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private extension Tool.Status {
+    // spoken is the status VoiceOver reads for the row's icon.
+    var spoken: String {
+        switch self {
+        case .running: "Running"
+        case .waiting: "Waiting for approval"
+        case .done: "Done"
+        case .failed: "Failed"
+        case .stopped: "Stopped"
         }
     }
 }
@@ -529,6 +549,25 @@ private struct ShellView: View {
         .font(.callout.monospaced())
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+// QueuedInput is a queued input and its place in the queue. Its ID is its
+// message ID where it has one, so its view stays its own as the inputs ahead
+// of it are taken.
+private struct QueuedInput: Identifiable {
+    enum ID: Hashable {
+        case message(String)
+        case place(Int)
+    }
+
+    let place: Int
+    let input: Input
+
+    var id: ID { input.messageID.map(ID.message) ?? .place(place) }
+
+    static func list(_ queued: [Input]) -> [QueuedInput] {
+        queued.enumerated().map { QueuedInput(place: $0.offset, input: $0.element) }
     }
 }
 

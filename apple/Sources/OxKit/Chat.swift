@@ -32,14 +32,15 @@ public enum ChatRequest: Sendable, Equatable {
     }
 }
 
-// Chat is the app's side of one session: its unsent text and images, its
-// prompt on the way, its request in flight, the error the composer shows, and
-// the unsent answers to its approvals and the answers on the way. It lasts for
-// the app's life, so switching sessions and reconnecting keep the text and the
-// answers. The new-session draft's chat is keyed by the session ID its
-// creation sends, and becomes the session's chat once oxd makes it.
+// Chat is the app's side of one session: its unsent images, its prompt on
+// the way, its request in flight, the error the composer shows, and the
+// unsent answers to its approvals and the answers on the way. The unsent text
+// is the store's, kept apart so typing redraws only what reads the text, and
+// each method that moves the prompt takes it. A chat lasts for the app's
+// life, so switching sessions and reconnecting keep the text and the answers.
+// The new-session draft's chat is keyed by the session ID its creation sends,
+// and becomes the session's chat once oxd makes it.
 public struct Chat: Sendable, Equatable {
-    public var draft = ""
     // images are the images attached to the draft.
     public internal(set) var images: [Attachment] = []
     // Each load belongs to this chat, even when a draft moves to a different
@@ -63,8 +64,9 @@ public struct Chat: Sendable, Equatable {
 
     public init() {}
 
-    // sendable is whether the draft holds more than whitespace or an image.
-    public var sendable: Bool {
+    // sendable is whether draft holds more than whitespace or the chat an
+    // image.
+    public func sendable(_ draft: String) -> Bool {
         !images.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -73,8 +75,8 @@ public struct Chat: Sendable, Equatable {
         if case .configure(_, let patch) = request { patch } else { nil }
     }
 
-    // take moves the draft and its images into a new outgoing prompt.
-    mutating func take(id: String = newID()) -> Outgoing {
+    // take moves draft and the images into a new outgoing prompt.
+    mutating func take(_ draft: inout String, id: String = newID()) -> Outgoing {
         let prompt = Outgoing(id: id, text: draft, images: images)
         outgoing = prompt
         draft = ""
@@ -82,9 +84,9 @@ public struct Chat: Sendable, Equatable {
         return prompt
     }
 
-    // restore returns the outgoing prompt to the draft, its text and images
-    // ahead of anything typed or attached since.
-    mutating func restore() {
+    // restore returns the outgoing prompt to draft and the images, its text
+    // and images ahead of anything typed or attached since.
+    mutating func restore(_ draft: inout String) {
         guard let prompt = outgoing else { return }
         outgoing = nil
         draft = draft.isEmpty ? prompt.text : prompt.text + "\n" + draft
@@ -92,11 +94,12 @@ public struct Chat: Sendable, Equatable {
     }
 
     // reconcile settles the outgoing prompt by what a snapshot shows: queued
-    // keeps it, taken ends it, and absent means oxd dropped it.
-    mutating func reconcile(queued: Set<String>, taken: Set<String>) {
+    // keeps it, taken ends it, and absent means oxd dropped it, which
+    // restores it to draft.
+    mutating func reconcile(queued: Set<String>, taken: Set<String>, draft: inout String) {
         guard let prompt = outgoing else { return }
         if queued.contains(prompt.id) { return }
-        if taken.contains(prompt.id) { outgoing = nil } else { restore() }
+        if taken.contains(prompt.id) { outgoing = nil } else { restore(&draft) }
     }
 }
 
