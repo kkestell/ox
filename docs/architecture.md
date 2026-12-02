@@ -97,7 +97,7 @@ flowchart TD
 | `cmd/ox-mcp` | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                                                                                                                                                                                   |
 | `cmd/ur`     | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                                                                                                                                                                                   |
 | `cmd/oxd`    | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. With `-menu-bar`, it binds the socket, then shows a menu bar item on the main thread while it serves; Quit sends `oxd` SIGINT, the same stop signal. |
-| `paths`      | Resolving Ox's [file locations](../README.md#files).                                                                                                                                                                                                                                                                                                                         |
+| `paths`      | Resolving Ox's file locations.                                                                                                                                                                                                                                                                                                                                               |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
 | `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                                                 |
@@ -481,9 +481,8 @@ that socket once, and when nothing answers, `DaemonLauncher` starts the `oxd`
 beside Ox's executable in `Contents/MacOS` as `<login shell> -l -i -c "exec
 '<oxd>' -menu-bar '-socket=<socket>'"`, so `oxd` gets the user's environment and
 agrees with the app on the socket. It spawns with `POSIX_SPAWN_SETSID`, stdin on
-`/dev/null`, and stdout and stderr appended to the
-[`oxd` log](../README.md#files), so no pipe or process group ties `oxd` to the
-app. With `--socket`, the app only dials.
+`/dev/null`, and stdout and stderr appended to the `oxd` log, so no pipe or
+process group ties `oxd` to the app. With `--socket`, the app only dials.
 
 `DaemonLauncher` owns the one process it starts and its state: `idle`,
 `starting(pid)`, or `failed(reason)`. Every Mac dial of the `Store` goes through
@@ -499,7 +498,7 @@ reaping to launchd.
 
 The iPhone dials the endpoint the user saved. On the Mac, `oxd` owns the
 optional listeners for the [remote protocol](protocol.md), on loopback and on
-the Mac's Tailscale addresses. See the [iPhone setup](../README.md#iphone).
+the Mac's Tailscale addresses. See the iPhone setup.
 
 ### Sidebar and transcript
 

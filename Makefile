@@ -1,4 +1,4 @@
-.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test ios install
+.PHONY: dev restart build test live lint format metrics docs hooks mac mac-test ios install
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -86,11 +86,6 @@ docs:
 
 hooks:
 	git config core.hooksPath .githooks
-
-# skills installs the Ox skills for the user's coding agents.
-skills:
-	npx -y skills add ./.claude/skills --global --yes --skill '*' \
-		-a claude-code -a codex -a opencode -a antigravity
 
 $(GOLANGCI_LINT):
 	mkdir -p bin
