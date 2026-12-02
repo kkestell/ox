@@ -5,14 +5,11 @@ import UIKit
 #endif
 
 // ComposerView is the box under the transcript: the prompt and its attached
-// images, the attach button, the settings row, and one button that is Send
-// while the session is idle and Stop while it works.
+// images over a row of the attach button, the settings menu, and one button
+// that is Send while the session is idle and Stop while it works.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
-    // focusesOnAppear gives the prompt focus when the composer appears, as
-    // for a new session's draft.
-    var focusesOnAppear = false
     @ViewBuilder let settings: Settings
 
     private var chat: Chat { store.chat(session) }
@@ -38,55 +35,41 @@ struct ComposerView<Settings: View>: View {
                 }
                 box
             }
-            settingsRow
-            .controlSize(.small)
-            .padding(.horizontal, 4)
         }
         .frame(maxWidth: 800)
         .frame(maxWidth: .infinity)
         .padding(12)
-        .background(.bar)
     }
 
-    @ViewBuilder private var settingsRow: some View {
-#if os(iOS)
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) { settings }
-        }
-        .scrollIndicators(.hidden)
-#else
-        HStack(spacing: 8) { settings }
-#endif
-    }
-
-    // box holds the attach button, the attached images over the prompt, and
-    // the action button, with both buttons on the prompt's last line.
+    // box is the glass box: the prompt fills its top, over a row of the
+    // attach button, the settings, and the action button.
     private var box: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(beginAttachment: { store.beginAttachment(session) })
-                .font(.title2)
-                .foregroundStyle(.secondary)
-                .frame(width: composerButtonHeight, height: composerButtonHeight)
-            VStack(spacing: 4) {
-                if !chat.images.isEmpty {
-                    AttachmentsView(images: chat.images) { store.detach(session, $0) }
-                        .padding(.top, 6)
-                }
-                editor
-                    .padding(.vertical, 6)
+        VStack(alignment: .leading, spacing: 8) {
+            prompt
+            HStack(spacing: 12) {
+                AttachButton(beginAttachment: { store.beginAttachment(session) })
+                    .font(.title3)
+                    .foregroundStyle(.primary)
+                settings
+                Spacer(minLength: 0)
+                actionButton
+                    .frame(width: actionSize, height: actionSize)
             }
-            actionButton
-                .frame(width: composerButtonHeight, height: composerButtonHeight)
         }
-        .padding(boxInset)
-        .background(boxBackground, in: boxShape)
-        .overlay(boxShape.strokeBorder(boxSeparator))
-        .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
+        .padding(boxPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
     }
 
-    // boxShape rounds a one-line box's ends fully, around the buttons.
-    private var boxShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: composerButtonHeight / 2 + boxInset)
+    // prompt is the attached images over the editor.
+    private var prompt: some View {
+        VStack(spacing: 4) {
+            if !chat.images.isEmpty {
+                AttachmentsView(images: chat.images) { store.detach(session, $0) }
+                    .padding(.top, 6)
+            }
+            editor
+                .padding(.vertical, 4)
+        }
     }
 
     // editor grows with its text from one line to eight. A hidden copy of the
@@ -103,7 +86,7 @@ struct ComposerView<Settings: View>: View {
             .overlay {
 #if os(macOS)
                 PromptEditor(text: draft, submit: { store.send(session) },
-                             beginAttachment: { store.beginAttachment(session) }, focusesOnAppear: focusesOnAppear)
+                             beginAttachment: { store.beginAttachment(session) })
 #else
                 PromptEditor(text: draft, beginAttachment: { store.beginAttachment(session) })
 #endif
@@ -111,14 +94,17 @@ struct ComposerView<Settings: View>: View {
     }
 
     // actionButton is Stop while the session works and the draft is blank, and
-    // Send otherwise.
+    // Send otherwise: a white glyph in an accent circle.
     @ViewBuilder private var actionButton: some View {
         let stopping = store.isWorking(session) && !chat.sendable
         Button {
             if stopping { store.interrupt(session) } else { store.send(session) }
         } label: {
             Image(systemName: stopping ? "stop.circle.fill" : "arrow.up.circle.fill")
-                .font(.title)
+                .resizable()
+                .scaledToFit()
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .tint)
         }
         .buttonStyle(.plain)
         .disabled(stopping ? !store.canStop(session) : !store.canSend(session))
@@ -133,37 +119,76 @@ struct SettingsMenus: View {
     let session: String
 
     var body: some View {
-        ForEach(store.settingMenus(session), id: \.title) { menu in
-            HStack(spacing: 4) {
-                Picker(
-                    menu.title,
-                    selection: Binding(
-                        get: { menu.current },
-                        set: { if $0 != menu.current { store.configure(session, menu.field.patch($0)) } })
-                ) {
-                    ForEach(menu.choices, id: \.id) { Text($0.name).tag($0.id) }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(!menu.enabled)
-                if menu.pending { ProgressView().controlSize(.mini) }
-            }
+        let menus = store.settingMenus(session)
+        Menu {
+            ForEach(menus, id: \.title) { picker($0) }
+        } label: {
+            SettingsLabel(
+                model: name(menus, .model), effort: name(menus, .effort), pending: menus.contains(where: \.pending))
         }
+        .settingsMenuStyle()
+    }
+
+    private func picker(_ menu: SettingMenu) -> some View {
+        Picker(
+            menu.title,
+            selection: Binding(
+                get: { menu.current },
+                set: { if $0 != menu.current { store.configure(session, menu.field.patch($0)) } })
+        ) {
+            ForEach(menu.choices, id: \.id) { Text($0.name).tag($0.id) }
+        }
+        .pickerStyle(.menu)
+        .disabled(!menu.enabled)
+    }
+
+    // name is the name of field's current choice.
+    private func name(_ menus: [SettingMenu], _ field: SettingMenu.Field) -> String? {
+        guard let menu = menus.first(where: { $0.field == field }) else { return nil }
+        return menu.choices.first { $0.id == menu.current }?.name ?? menu.current
     }
 }
 
-// NewSessionMenus are the new-session draft's settings: the model grouped by
-// harness, the effort, the permission mode, and in a repository the worktree
-// choice. Nothing changes while the creation is in flight.
+// SettingsLabel is the composer's settings menu button: the model, and
+// the effort beside it in secondary text.
+struct SettingsLabel: View {
+    let model: String?
+    let effort: String?
+    var pending = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
+            if let effort { Text(effort).foregroundStyle(.secondary) }
+            if pending { ProgressView().controlSize(.mini) }
+        }
+        .lineLimit(1)
+    }
+}
+
+// NewSessionMenus are the new-session draft's settings menu: the model grouped
+// by harness, the effort, and the permission mode. Nothing changes while the
+// creation is in flight.
 struct NewSessionMenus: View {
     let store: Store
     let draft: NewSession
     let catalog: Catalog
 
     var body: some View {
-        let form = draft.form
-        let efforts = form.efforts(in: catalog)
+        let form = store.newSession?.form ?? draft.form
+        Menu {
+            pickers
+        } label: {
+            SettingsLabel(
+                model: catalog.harnesses[form.harness]?.models.first { $0.id == form.model }?.name ?? form.model,
+                effort: form.efforts(in: catalog).first { $0.id == form.effort }?.name)
+        }
+        .settingsMenuStyle()
+        .disabled(store.creatingNewSession)
+    }
+
+    @ViewBuilder private var pickers: some View {
+        let efforts = draft.form.efforts(in: catalog)
         Group {
             Picker("Model", selection: model) {
                 ForEach(catalog.harnesses.keys.sorted(), id: \.self) { harness in
@@ -174,34 +199,15 @@ struct NewSessionMenus: View {
                     }
                 }
             }
-            Picker("Effort", selection: binding(\.effort)) {
+            Picker("Effort", selection: newSessionBinding(store, draft, \.effort)) {
                 ForEach(efforts, id: \.id) { Text($0.name).tag($0.id) }
             }
             .disabled(efforts.count < 2)
-            Picker("Permission Mode", selection: binding(\.permissionMode)) {
+            Picker("Permission Mode", selection: newSessionBinding(store, draft, \.permissionMode)) {
                 ForEach(catalog.permissionModes, id: \.id) { Text($0.name).tag($0.id) }
             }
         }
         .pickerStyle(.menu)
-        .labelsHidden()
-        .fixedSize()
-        .disabled(store.creatingNewSession)
-        if draft.offersWorktree {
-            Toggle("Worktree", isOn: binding(\.worktree))
-                .fixedSize()
-                .disabled(store.creatingNewSession)
-        }
-    }
-
-    // binding edits one field of the draft's form through the store.
-    private func binding<Value>(_ field: WritableKeyPath<NewSessionForm, Value>) -> Binding<Value> {
-        Binding(
-            get: { (store.newSession?.form ?? draft.form)[keyPath: field] },
-            set: { value in
-                guard var form = store.newSession?.form else { return }
-                form[keyPath: field] = value
-                store.editNewSession(form)
-            })
     }
 
     // model is the Model menu's selection: a harness and one of its models.
@@ -219,27 +225,51 @@ struct NewSessionMenus: View {
     }
 }
 
+extension View {
+    // settingsMenuStyle shows a composer menu as its label alone and lists its
+    // items in their written order, although the menu opens upward, in the
+    // primary color rather than the accent color.
+    @ViewBuilder func settingsMenuStyle() -> some View {
+#if os(macOS)
+        menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .menuOrder(.fixed)
+            .tint(.primary)
+#else
+        menuOrder(.fixed).tint(.primary)
+#endif
+    }
+}
+
+// newSessionBinding edits one field of the draft's form through the store.
+@MainActor
+func newSessionBinding<Value>(
+    _ store: Store, _ draft: NewSession, _ field: WritableKeyPath<NewSessionForm, Value>
+) -> Binding<Value> {
+    Binding(
+        get: { (store.newSession?.form ?? draft.form)[keyPath: field] },
+        set: { value in
+            guard var form = store.newSession?.form else { return }
+            form[keyPath: field] = value
+            store.editNewSession(form)
+        })
+}
+
 private struct ModelChoice: Hashable {
     let harness: String
     let model: String
 }
 
-// composerButtonHeight is the height of the composer's buttons and of a
-// one-line prompt, so the buttons line up with the prompt's last line.
-private let composerButtonHeight: CGFloat = 28
-
-// boxInset is the space between the composer's box and its buttons.
-private let boxInset: CGFloat = 6
-
-// boxBackground sets the composer's box apart from the bar around it: darker
-// in dark mode, and the text background in light mode.
+// actionSize is the action button's diameter, and boxPadding and
+// boxCornerRadius shape the box, at each platform's scale.
 #if os(macOS)
-private let boxBackground = Color(nsColor: NSColor(name: nil) { appearance in
-    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        ? NSColor.black.withAlphaComponent(0.2) : .textBackgroundColor
-})
-private let boxSeparator = Color(nsColor: .separatorColor)
+private let actionSize: CGFloat = 26
+private let boxPadding: CGFloat = 10
+private let boxCornerRadius: CGFloat = 18
 #else
-private let boxBackground = Color(uiColor: .systemBackground)
-private let boxSeparator = Color(uiColor: .separator)
+private let actionSize: CGFloat = 32
+private let boxPadding: CGFloat = 12
+private let boxCornerRadius: CGFloat = 24
 #endif

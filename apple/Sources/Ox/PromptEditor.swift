@@ -12,14 +12,11 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
     let beginAttachment: @MainActor () -> AttachmentCompletion
-    // focusesOnAppear gives the editor focus when it first appears.
-    let focusesOnAppear: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let view = PromptTextView()
-        view.focusesOnAppear = focusesOnAppear
         view.isRichText = false
         view.importsGraphics = false
         view.allowsUndo = true
@@ -82,10 +79,10 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 // PromptTextView takes images from a paste or a drop before NSTextView sees
-// them, and, with focusesOnAppear, takes focus when it first appears.
+// them, and takes focus when it first appears.
 final class PromptTextView: NSTextView {
     var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
-    var focusesOnAppear = false
+    private var focused = false
 
     // Image types make Paste available for a copied image.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
@@ -110,8 +107,8 @@ final class PromptTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard let window, focusesOnAppear else { return }
-        focusesOnAppear = false
+        guard let window, !focused else { return }
+        focused = true
         window.makeFirstResponder(self)
     }
 }

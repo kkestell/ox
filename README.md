@@ -26,7 +26,7 @@ full behavior Ox guarantees.
 ## Requirements
 
 - macOS 26 or later and Xcode
-- iOS 18 or later and Tailscale on both devices, for Ox on iPhone
+- iOS 26 or later and Tailscale on both devices, for Ox on iPhone
 - Go (see `go.mod` for the version)
 - Node.js, for `make dev`
 - Claude Code (`claude` on `PATH`) for Claude sessions
@@ -77,25 +77,18 @@ its flags; `-menu-bar` shows the menu bar item, which Ox.app passes to the
 
 ## iPhone
 
-On the Mac that runs Ox, set [`iphone_port`](docs/configuration.md) to a free
-port such as `17840` and restart `oxd`. In Tailscale on the same Mac, forward
-that port privately using [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve#use-a-tcp-forwarder):
-
-```sh
-tailscale serve --bg --tcp=17840 tcp://127.0.0.1:17840
-```
-
-The standalone Tailscale app includes the CLI at
-`/Applications/Tailscale.app/Contents/MacOS/Tailscale` if `tailscale` is
-unavailable in your shell.
+On the Mac that runs Ox, connect Tailscale, set
+[`iphone_port`](docs/configuration.md) to a free port such as `17840`, and
+restart `oxd`. `oxd` listens on that port at the Mac's Tailscale addresses and
+on loopback.
 
 Use this setup on your own Mac and private tailnet. Anyone who can connect
 through your Tailscale rules or through loopback on the Mac can control the
-sessions. To stop the forwarding, run `tailscale serve --tcp=17840 off`.
+sessions.
 
 Open `apple/Ox.xcodeproj` in Xcode, select your signing team and your iPhone,
 and run the iPhone app. With Tailscale connected on the phone, enter the Mac's
-Tailscale name or IP and the forwarded port in Ox.
+Tailscale name or IP and the port in Ox.
 
 ## Files
 

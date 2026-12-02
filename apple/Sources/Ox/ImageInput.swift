@@ -30,13 +30,13 @@ struct AttachButton: View {
                 finish(imageData(from: panel.urls))
             }
         } label: {
-            Image(systemName: "paperclip")
+            Image(systemName: "plus")
         }
         .buttonStyle(.plain)
         .help("Attach Images")
 #else
         Button { choosingSource = true } label: {
-            Image(systemName: "paperclip")
+            Image(systemName: "plus")
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Attach Images")

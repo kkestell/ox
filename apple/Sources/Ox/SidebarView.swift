@@ -202,22 +202,26 @@ struct SessionRow: View, Equatable {
             Label {
                 Text(session.label).lineLimit(1)
             } icon: {
-                if session.archived {
-                    Image(systemName: "archivebox")
-                } else {
-                    switch session.state {
-                    case .running:
-                        ProgressView().controlSize(.small)
-                    case .requiresAction:
-                        Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
-                    case .background:
-                        Image(systemName: "clock")
-                    case .idle:
-                        Image(systemName: "bubble.left.fill")
-                    case .parked:
-                        Image(systemName: "bubble.left")
+                Group {
+                    if session.archived {
+                        Image(systemName: "archivebox")
+                    } else {
+                        switch session.state {
+                        case .running:
+                            ProgressView().controlSize(.small)
+                        case .requiresAction:
+                            Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
+                        case .background:
+                            Image(systemName: "clock")
+                        case .idle:
+                            Image(systemName: "bubble.left.fill")
+                        case .parked:
+                            Image(systemName: "bubble.left")
+                        }
                     }
                 }
+                .imageScale(.medium)
+                .foregroundStyle(.secondary)
             }
             .foregroundStyle(session.archived ? .secondary : .primary)
             if session.pinned {

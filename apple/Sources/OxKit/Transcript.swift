@@ -87,11 +87,12 @@ public func formatDuration(_ interval: TimeInterval) -> String {
 }
 
 // Row is one row of the transcript, the unit the view lays out. A long reply
-// or prompt is several rows, one per Markdown chunk.
+// is several rows, one per Markdown chunk.
 public struct Row: Sendable, Equatable, Identifiable {
     public enum Kind: Sendable, Equatable {
-        // input is a chunk of a prompt. first marks an input's first chunk,
-        // and header names the sender of a message or report.
+        // input is a prompt's text, or one of its reports. first marks a
+        // prompt's first row, and header names the sender of a message or
+        // report.
         case input(header: String?, chunk: MarkdownChunk, first: Bool)
         // inputImages are a prompt's image IDs, after its text. first marks a
         // prompt with blank text, whose images are its first row.
@@ -366,13 +367,7 @@ public struct Transcript: Sendable {
     }
 
     private mutating func appendInputText(_ text: String, header: String?, first: inout Bool) {
-        var chunker = MarkdownChunker()
-        var chunks = chunker.append(text)
-        if let rest = chunker.finish() { chunks.append(rest) }
-        let parsed = chunks.isEmpty ? [MarkdownChunk()] : chunks.map(parseMarkdown)
-        for (i, chunk) in parsed.enumerated() {
-            append(.input(header: i == 0 ? header : nil, chunk: chunk, first: first))
-            first = false
-        }
+        append(.input(header: header, chunk: parseMarkdown(text), first: first))
+        first = false
     }
 }

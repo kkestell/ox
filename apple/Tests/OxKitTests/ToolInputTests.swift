@@ -28,11 +28,6 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
         #expect(approval("Odd", ["n": .number(1)]).subject == "Input")
     }
 
-    @Test func inputJSONIsIndentedWithSortedKeys() {
-        let json = approval("Bash", ["b": .number(2), "a": .string("x/y")]).inputJSON
-        #expect(json == "{\n  \"a\" : \"x/y\",\n  \"b\" : 2\n}")
-    }
-
     @Test func questionsParse() throws {
         let call = try JSONDecoder().decode(
             Approval.self, from: Data(fixture("approvals.jsonl")[3].utf8).approvalResult())

@@ -2,7 +2,7 @@ import OxKit
 import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label
-// and directory, with the composer beneath it, or for an archived session an
+// and, on the Mac, its directory, with the composer beneath it, or for an archived session an
 // Unarchive button. Images dropped on it attach to the composer's prompt, and
 // a stored image the user opens shows in a sheet. With nothing selected, it
 // shows the new-session draft if there is one.
@@ -42,6 +42,9 @@ struct DetailView: View {
                         ComposerView(store: store, session: session.id) {
                             SettingsMenus(store: store, session: session.id)
                         }
+                        // Each session gets its own editor, which takes focus
+                        // as soon as the session is selected.
+                        .id(session.id)
                     }
                 }
             }
@@ -57,10 +60,12 @@ struct DetailView: View {
         store.selection.flatMap { store.listing?.sessions[$0] }
     }
 
-    // composing is whether a transcript shows, which the composer sits under.
+    // composing is whether a transcript shows or loads, which the composer
+    // sits under. It stays through the load, so selecting a session does not
+    // take the composer away and bring it back.
     private var composing: Bool {
         switch store.transcript {
-        case .live, .loading(_, _, _?): true
+        case .live, .loading: true
         default: false
         }
     }
@@ -84,7 +89,10 @@ struct DetailView: View {
             case .loading(_, _, let previous?):
                 TranscriptView(transcript: previous, pending: pending, awaiting: awaiting)
             case .loading:
+                // The loading view fills the detail, so the composer under
+                // it stays at the bottom.
                 ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(_, let message):
                 ContentUnavailableView(
                     "Can’t Load Session", systemImage: "exclamationmark.triangle", description: Text(message))
@@ -97,9 +105,9 @@ struct DetailView: View {
 }
 
 // DraftView is the new-session draft: an empty transcript that shows the prompt
-// being created, titled New Session with its workspace's path, and the
-// composer with the new session's settings. A toolbar menu changes the
-// workspace. Images dropped on it attach to the draft's prompt.
+// being created, titled New Session with, on the Mac, its workspace's path, and the
+// composer with the new session's settings, under rows that choose its
+// workspace and worktree. Images dropped on it attach to the draft's prompt.
 private struct DraftView: View {
     let store: Store
     let draft: NewSession
@@ -108,46 +116,69 @@ private struct DraftView: View {
     var body: some View {
         TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
             .safeAreaInset(edge: .bottom) {
-                ComposerView(store: store, session: draft.sessionID, focusesOnAppear: true) {
-                    NewSessionMenus(store: store, draft: draft, catalog: catalog)
+                VStack(alignment: .leading, spacing: 0) {
+                    DraftRows(store: store, draft: draft)
+                    ComposerView(store: store, session: draft.sessionID) {
+                        NewSessionMenus(store: store, draft: draft, catalog: catalog)
+                    }
+                    // A new identity gives the editor focus each time the
+                    // draft appears.
+                    .id(draft.sessionID)
                 }
-                // A new identity gives the editor focus each time the draft
-                // appears.
-                .id(draft.sessionID)
             }
             .droppingImages { store.beginAttachment(draft.sessionID) }
             .sessionTitle(
                 "New Session", directory: store.listing?.workspaces.first { $0.id == draft.form.workspaceID }?.path)
-            .toolbar {
-                ToolbarItem(placement: workspaceChooserPlacement) {
-                    Picker("Workspace", selection: workspace) {
-                        ForEach(store.shownWorkspaces) { workspace in
-                            Text((workspace.path as NSString).lastPathComponent).tag(workspace.id)
-                        }
+    }
+}
+
+// DraftRows are the draft's choices above the composer, as Codex shows
+// them: the workspace, and in a repository whether the session works in a new
+// worktree or locally. Each is a row that opens a menu of its choices.
+private struct DraftRows: View {
+    let store: Store
+    let draft: NewSession
+
+    var body: some View {
+        let form = store.newSession?.form ?? draft.form
+        VStack(alignment: .leading, spacing: 4) {
+            Menu {
+                Picker("Workspace", selection: newSessionBinding(store, draft, \.workspaceID)) {
+                    ForEach(store.shownWorkspaces) { workspace in
+                        Text((workspace.path as NSString).lastPathComponent).tag(workspace.id)
                     }
-                    .pickerStyle(.menu)
-                    .help("Workspace")
-                    .disabled(store.creatingNewSession)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                row(store.shownWorkspaces.first { $0.id == form.workspaceID }
+                    .map { ($0.path as NSString).lastPathComponent } ?? "Workspace", systemImage: "folder")
+            }
+            if draft.offersWorktree {
+                Menu {
+                    Picker("Worktree", selection: newSessionBinding(store, draft, \.worktree)) {
+                        Label("New Worktree", systemImage: "arrow.triangle.branch").tag(true)
+                        Label("Work Locally", systemImage: "laptopcomputer").tag(false)
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    row(form.worktree ? "New Worktree" : "Work Locally",
+                        systemImage: form.worktree ? "arrow.triangle.branch" : "laptopcomputer")
                 }
             }
+        }
+        .settingsMenuStyle()
+        .disabled(store.creatingNewSession)
+        .padding(.horizontal, 24)
     }
 
-    private var workspaceChooserPlacement: ToolbarItemPlacement {
-#if os(macOS)
-        .navigation
-#else
-        .primaryAction
-#endif
-    }
-
-    private var workspace: Binding<String> {
-        Binding(
-            get: { store.newSession?.form.workspaceID ?? draft.form.workspaceID },
-            set: { id in
-                guard var form = store.newSession?.form else { return }
-                form.workspaceID = id
-                store.editNewSession(form)
-            })
+    private func row(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemImage).frame(width: 24)
+            Text(title)
+            Image(systemName: "chevron.up.chevron.down").font(.caption)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 8)
     }
 }
 
@@ -158,17 +189,6 @@ private extension View {
 #else
         navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let directory {
-                    ToolbarItem(placement: .principal) {
-                        VStack(spacing: 1) {
-                            Text(title).font(.headline).lineLimit(1)
-                            Text(directory).font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.head)
-                        }
-                    }
-                }
-            }
 #endif
     }
 }
@@ -272,7 +292,7 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
     guard let previous else { return 0 }
     switch (previous.kind, row.kind) {
     case (_, .replyTail(let text)) where text.allSatisfy(\.isWhitespace): return 0
-    case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 0
+    case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
     case (.tool, .tool), (.tool, .reasoning), (.reasoning, .tool), (.reasoning, .reasoning): return 6
     default: return 20
@@ -301,25 +321,17 @@ struct RowView: View, Equatable {
 
     @ViewBuilder private var content: some View {
         switch row.kind {
-        case .input(let header, let chunk, let first):
+        case .input(let header, let chunk, _):
             VStack(alignment: .leading, spacing: 6) {
                 if let header {
                     Text(header).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 MarkdownView(blocks: chunk)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, first ? 10 : 0)
-            .padding(.bottom, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.fill.quaternary)
-        case .inputImages(let ids, let first):
+            .inputBubble()
+        case .inputImages(let ids, _):
             StoredImagesView(ids: ids)
-                .padding(.horizontal, 12)
-                .padding(.top, first ? 10 : 0)
-                .padding(.bottom, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.fill.quaternary)
         case .reply(let chunk):
             MarkdownView(blocks: chunk)
         case .replyTail(let text):
@@ -541,11 +553,18 @@ struct QueuedView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.fill.quaternary)
+        .inputBubble()
         .opacity(0.5)
         .padding(.top, gap)
+    }
+}
+
+extension View {
+    // inputBubble draws the user's prompt, or a report, as a glass bubble.
+    func inputBubble() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
     }
 }

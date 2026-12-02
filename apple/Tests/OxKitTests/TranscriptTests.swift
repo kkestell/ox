@@ -207,8 +207,9 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         ])
         #expect(transcript.rows.map(\.kind) == [
             .input(header: "Planner", chunk: [.paragraph(AttributedString("Hello."))], first: true),
-            .input(header: "Child", chunk: [.paragraph(AttributedString("Done."))], first: true),
-            .input(header: nil, chunk: [.heading(1, AttributedString("Notes"))], first: false),
+            .input(
+                header: "Child", chunk: [.paragraph(AttributedString("Done.")), .heading(1, AttributedString("Notes"))],
+                first: true),
             .input(header: "Other", chunk: [.paragraph(AttributedString("Failed."))], first: false),
             .input(header: nil, chunk: [.paragraph(AttributedString("See."))], first: true),
             .inputImages(["i1", "i2"], first: false),

@@ -38,6 +38,8 @@ We test with `make dev`. Ox's test state is disposable.
 │   │   ├── main_test.go       # forwarder tests
 │   │   └── main.go            # stdio forwarder to oxd
 │   ├── oxd                    # daemon
+│   │   ├── dock_darwin.go     # hides oxd from the Dock
+│   │   ├── dock_other.go      # no Dock outside macOS
 │   │   ├── main_test.go       # startup tests
 │   │   ├── main.go            # daemon startup
 │   │   ├── menubar.go         # menu bar item with Quit

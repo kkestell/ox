@@ -72,10 +72,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	iphone, err := listenIPhone(cfg.IPhonePort)
+	iphone, err := listenIPhone(cfg.IPhonePort, tailscaleAddresses())
 	if err != nil {
 		listener.Close()
 		log.Fatal(err)
+	}
+	if cfg.IPhonePort != nil && len(iphone) == 1 {
+		log.Printf("no Tailscale address on this Mac: the iPhone port listens on loopback only")
 	}
 	serve := func() error {
 		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees)
@@ -90,21 +93,69 @@ func main() {
 	}
 }
 
-// listenIPhone binds only loopback so Tailscale Serve controls off-host access.
-func listenIPhone(port *uint16) (net.Listener, error) {
+// listenIPhone binds port on loopback, for clients on this Mac, and on each of
+// the Mac's Tailscale addresses, which only devices on the user's tailnet
+// reach. Port 0 binds one system-chosen port on every address.
+func listenIPhone(port *uint16, tailscale []net.IP) ([]net.Listener, error) {
 	if port == nil {
 		return nil, nil
 	}
-	return net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(*port)})
+	number := int(*port)
+	var listeners []net.Listener
+	for _, ip := range append([]net.IP{net.IPv4(127, 0, 0, 1)}, tailscale...) {
+		listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: ip, Port: number})
+		if err != nil {
+			for _, l := range listeners {
+				l.Close()
+			}
+			return nil, err
+		}
+		number = listener.Addr().(*net.TCPAddr).Port
+		listeners = append(listeners, listener)
+	}
+	return listeners, nil
+}
+
+// tailscaleAddresses are this Mac's Tailscale addresses, read from its
+// network interfaces when oxd starts.
+func tailscaleAddresses() []net.IP {
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		log.Printf("read network addresses: %v", err)
+		return nil
+	}
+	var ips []net.IP
+	for _, address := range addresses {
+		if prefix, ok := address.(*net.IPNet); ok && isTailscale(prefix.IP) {
+			ips = append(ips, prefix.IP)
+		}
+	}
+	return ips
+}
+
+// Tailscale assigns each device an IPv4 address in 100.64.0.0/10 and an IPv6
+// address in fd7a:115c:a1e0::/48.
+var tailscaleRanges = []*net.IPNet{
+	{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)},
+	{IP: net.ParseIP("fd7a:115c:a1e0::"), Mask: net.CIDRMask(48, 128)},
+}
+
+func isTailscale(ip net.IP) bool {
+	for _, r := range tailscaleRanges {
+		if r.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // run holds the listeners until every session has stopped and every child
 // process has exited. The database lock protects the history repair that
 // loading the server does.
-func run(listener, iphone net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
+func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
 	defer listener.Close()
-	if iphone != nil {
-		defer iphone.Close()
+	for _, l := range iphone {
+		defer l.Close()
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -119,10 +170,10 @@ func run(listener, iphone net.Listener, dbPath string, cfg *config.Config, harne
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	serving := make(chan error, 2)
+	serving := make(chan error, 1+len(iphone))
 	go func() { serving <- s.Serve(listener) }()
-	if iphone != nil {
-		go func() { serving <- s.ServeRemote(iphone) }()
+	for _, l := range iphone {
+		go func() { serving <- s.ServeRemote(l) }()
 	}
 	select {
 	case err = <-serving:

@@ -27,30 +27,56 @@ import (
 )
 
 func TestListenIPhone(t *testing.T) {
-	listener, err := listenIPhone(nil)
-	if listener != nil || err != nil {
-		t.Fatalf("without iphone_port: got %v, %v", listener, err)
+	listeners, err := listenIPhone(nil, nil)
+	if listeners != nil || err != nil {
+		t.Fatalf("without iphone_port: got %v, %v", listeners, err)
 	}
 
 	// Let the system select an unused port, then try to bind it a second time.
+	// The IPv6 loopback address stands in for a Tailscale address.
 	var port uint16
-	listener, err = listenIPhone(&port)
+	listeners, err = listenIPhone(&port, []net.IP{net.IPv6loopback})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	address := listener.Addr().(*net.TCPAddr)
-	if !address.IP.Equal(net.IPv4(127, 0, 0, 1)) {
-		t.Fatalf("iPhone listener bound to %s", address.IP)
+	defer func() {
+		for _, l := range listeners {
+			l.Close()
+		}
+	}()
+	if len(listeners) != 2 {
+		t.Fatalf("got %d iPhone listeners, want loopback and the Tailscale address", len(listeners))
+	}
+	address := listeners[0].Addr().(*net.TCPAddr)
+	other := listeners[1].Addr().(*net.TCPAddr)
+	if !address.IP.Equal(net.IPv4(127, 0, 0, 1)) || !other.IP.Equal(net.IPv6loopback) || other.Port != address.Port {
+		t.Fatalf("iPhone listeners bound to %s and %s", address, other)
 	}
 	port = uint16(address.Port)
-	second, err := listenIPhone(&port)
+	second, err := listenIPhone(&port, nil)
 	if err == nil {
-		second.Close()
+		second[0].Close()
 		t.Fatal("a second iPhone listener bound to the same port")
 	}
 	if !strings.Contains(err.Error(), address.String()) {
 		t.Fatalf("the bind error did not name %s: %v", address, err)
+	}
+}
+
+func TestIsTailscale(t *testing.T) {
+	for address, want := range map[string]bool{
+		"100.110.111.81":            true,
+		"100.64.0.1":                true,
+		"100.128.0.1":               false,
+		"192.168.1.10":              false,
+		"127.0.0.1":                 false,
+		"fd7a:115c:a1e0::a501:6f95": true,
+		"fd7a:115c:a1e1::1":         false,
+		"fe80::1":                   false,
+	} {
+		if got := isTailscale(net.ParseIP(address)); got != want {
+			t.Errorf("isTailscale(%s) = %v, want %v", address, got, want)
+		}
 	}
 }
 

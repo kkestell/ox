@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Ox",
-    platforms: [.macOS(.v26), .iOS(.v18)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [.library(name: "OxKit", targets: ["OxKit"])],
     targets: [
         .target(name: "OxKit"),

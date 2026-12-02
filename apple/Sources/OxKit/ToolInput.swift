@@ -34,13 +34,6 @@ extension Approval {
         return command
     }
 
-    // inputJSON is the whole input, indented, with its keys sorted.
-    public var inputJSON: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return String(decoding: (try? encoder.encode(input)) ?? Data(), as: UTF8.self)
-    }
-
     // questions are the questions of an AskUserQuestion approval, or nil for
     // any other tool or an input without the recorded shape, which shows as a
     // permission card.

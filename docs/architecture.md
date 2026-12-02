@@ -17,7 +17,6 @@ mac` builds Ox.app into `apple/build/`:
 flowchart LR
   app["Ox.app (Mac)"]
   phone["Ox (iPhone)"]
-  tailscale["Tailscale Serve (Mac)"]
   oxd["oxd (daemon)"]
   db[("SQLite (ox.db)")]
   claude["Claude Code (claude -p)"]
@@ -26,8 +25,7 @@ flowchart LR
   urfiles[("Ur JSONL files")]
 
   app -- "Unix socket (JSON-RPC 2.0)" --> oxd
-  phone -- "Tailnet (JSON-RPC 2.0)" --> tailscale
-  tailscale -- "Loopback TCP" --> oxd
+  phone -- "Tailnet TCP (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
   claude -- "MCP stdio" --> oxmcp
@@ -500,9 +498,8 @@ so a dial and the exit never interleave. An app that quits first leaves the
 reaping to launchd.
 
 The iPhone dials the endpoint the user saved. On the Mac, `oxd` owns the
-optional loopback listener for the [remote protocol](protocol.md). Tailscale
-Serve forwards the private tailnet connection to that listener. See the
-[iPhone setup](../README.md#iphone).
+optional listeners for the [remote protocol](protocol.md), on loopback and on
+the Mac's Tailscale addresses. See the [iPhone setup](../README.md#iphone).
 
 ### Sidebar and transcript
 

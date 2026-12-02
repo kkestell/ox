@@ -1,9 +1,9 @@
 import OxKit
 import SwiftUI
 
-// PendingView is the session's oldest waiting approval, on a card tucked
-// beneath the composer's box. It is a permission card or, for an
-// AskUserQuestion call, a form. Once it is answered or withdrawn, the next
+// PendingView is the session's oldest waiting approval, on a card above the
+// composer's box. It is a permission card or, for an AskUserQuestion call, a
+// form. Once it is answered or withdrawn, the next
 // waiting approval takes its place.
 struct PendingView: View {
     let store: Store
@@ -18,44 +18,60 @@ struct PendingView: View {
                 PermissionCardView(store: store, session: session, approval: approval)
             }
         }
-        // The next approval starts with its own expansion and scroll offset.
+        // The next approval starts with its own scroll offsets.
         .id(approval.id)
     }
 }
 
-// ApprovalCard is the card an approval shows on: its content, which scrolls
-// once it grows past the card's limit, above its buttons, which stay in view,
-// as a Mac sheet keeps its buttons beneath its content.
+// ApprovalCard is the card an approval shows on: its content above its
+// buttons. A part of the content that can grow long scrolls in a
+// LimitedScroll, so the rest of the card stays in view.
 private struct ApprovalCard<Content: View, Buttons: View>: View {
     @ViewBuilder let content: () -> Content
     @ViewBuilder let buttons: () -> Buttons
-    // height is the content's height, which the scroll view takes up to its
-    // limit.
-    @State private var height: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                content()
-                    .padding([.horizontal, .top], 16)
-                    .padding(.bottom, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(height, 300))
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .top], 16)
             buttons()
-                .padding(.horizontal, 16)
-                .padding(.bottom, 30)
+                .padding(.top, 12)
+                .padding([.horizontal, .bottom], 16)
+#if os(iOS)
+                .buttonStyle(.glass)
+#endif
         }
+#if os(macOS)
         .background(.background.secondary, in: shape)
         .overlay(shape.stroke(.separator))
-        .padding(.horizontal, 12)
-        .padding(.bottom, -14)
+#else
+        .glassEffect(.regular, in: shape)
+#endif
+        .padding(.bottom, cardGap)
     }
 
-    private var shape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12)
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 16)
+    }
+}
+
+// LimitedScroll shows its content at its own height up to limit, and
+// scrolls it, clipped, beyond that.
+private struct LimitedScroll<Content: View>: View {
+    let limit: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(height, limit))
+        .clipped()
     }
 }
 
@@ -66,7 +82,6 @@ struct PermissionCardView: View {
     let store: Store
     let session: String
     let approval: Approval
-    @State private var expanded = false
 
     private var draft: CardDraft {
         if case .card(let draft) = store.draft(session, approval) { draft } else { CardDraft() }
@@ -86,12 +101,12 @@ struct PermissionCardView: View {
                         get: { draft.reply },
                         set: { store.setDraft(session, approval, .card(CardDraft(reply: $0))) })
                 )
-                .textFieldStyle(.roundedBorder)
+                .replyFieldStyle()
                 .onSubmit { if draft.replied { store.deny(session, approval) } }
                 Button("Deny") { store.deny(session, approval) }
-                    .controlSize(.large)
+                    .controlSize(cardButtonSize)
                 Button("Allow") { store.allow(session, approval) }
-                    .controlSize(.large)
+                    .controlSize(cardButtonSize)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!store.canAllow(session, approval))
             }
@@ -99,46 +114,25 @@ struct PermissionCardView: View {
         }
     }
 
-    // call is the tool call's subject, with a shell call's command beneath a
-    // subject that is not the command, which expands to its full input.
+    // call is the tool call's subject, with a shell call's whole command
+    // beneath a subject that is not the command. A long command scrolls.
     private var call: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let command = approval.command {
-                            Text(approval.subject)
-                            Text(command)
-                                .font(.callout.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(expanded ? nil : 3)
-                        } else {
-                            Text(approval.subject)
-                                .font(.body.monospaced())
-                                .lineLimit(expanded ? nil : 3)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
+        VStack(alignment: .leading, spacing: 6) {
+            if let command = approval.command {
+                Text(approval.subject)
+                LimitedScroll(limit: 160) {
+                    Text(command)
+                        .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(10)
-            if expanded {
-                Divider()
-                Text(approval.inputJSON)
-                    .font(.callout.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+            } else {
+                Text(approval.subject)
+                    .font(.body.monospaced())
             }
         }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -186,39 +180,41 @@ struct QuestionFormView: View {
                     }
                     Text(question.text).font(.headline)
                 }
-                VStack(spacing: 2) {
-                    ForEach(question.options.indices, id: \.self) { j in
-                        let option = question.options[j]
-                        let on = answer.labels.contains(option.label)
-                        OptionRow(on: on) {
-                            change { $0.pick(option.label, on: !on, question: question, at: page) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.label)
-                                if let description = option.description {
-                                    Text(description).font(.callout).foregroundStyle(.secondary)
-                                }
-                                if let preview = option.preview {
-                                    MarkdownView(blocks: parseMarkdown(preview)).padding(.top, 4)
+                LimitedScroll(limit: 300) {
+                    VStack(spacing: 2) {
+                        ForEach(question.options.indices, id: \.self) { j in
+                            let option = question.options[j]
+                            let on = answer.labels.contains(option.label)
+                            OptionRow(on: on) {
+                                change { $0.pick(option.label, on: !on, question: question, at: page) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(option.label)
+                                    if let description = option.description {
+                                        Text(description).font(.callout).foregroundStyle(.secondary)
+                                    }
+                                    if let preview = option.preview {
+                                        MarkdownView(blocks: parseMarkdown(preview)).padding(.top, 4)
+                                    }
                                 }
                             }
                         }
-                    }
-                    HStack(spacing: 8) {
-                        TextField(
-                            "Other",
-                            text: Binding(
-                                get: { answer.text },
-                                set: { text in change { $0.setText(text, question: question, at: page) } })
-                        )
-                        .textFieldStyle(.plain)
-                        .onSubmit(advance)
-                        Check(on: answer.other) {
-                            change { $0.setOther(!answer.other, question: question, at: page) }
+                        HStack(spacing: 8) {
+                            TextField(
+                                "Other",
+                                text: Binding(
+                                    get: { answer.text },
+                                    set: { text in change { $0.setText(text, question: question, at: page) } })
+                            )
+                            .textFieldStyle(.plain)
+                            .onSubmit(advance)
+                            Check(on: answer.other) {
+                                change { $0.setOther(!answer.other, question: question, at: page) }
+                            }
+                            .accessibilityLabel("Other")
                         }
-                        .accessibilityLabel("Other")
+                        .optionRow(on: answer.other)
                     }
-                    .optionRow(on: answer.other)
                 }
             }
         } buttons: {
@@ -228,14 +224,14 @@ struct QuestionFormView: View {
                 }
                 Spacer()
                 Button("Decline") { store.deny(session, approval) }
-                    .controlSize(.large)
+                    .controlSize(cardButtonSize)
                 if questions.count > 1 {
                     Button("Back") { change { $0.page = page - 1 } }
-                        .controlSize(.large)
+                        .controlSize(cardButtonSize)
                         .disabled(page == 0)
                 }
                 Button(last ? "Submit" : "Next", action: advance)
-                    .controlSize(.large)
+                    .controlSize(cardButtonSize)
                     .keyboardShortcut(.defaultAction)
                     .disabled(last ? !draft.allAnswered(questions) : !draft.currentAnswered(questions))
             }
@@ -293,3 +289,28 @@ extension View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
     }
 }
+
+private extension View {
+    // replyFieldStyle draws a one-line reply field as the platform draws a
+    // text field: bordered on the Mac, a filled capsule on iPhone.
+    @ViewBuilder func replyFieldStyle() -> some View {
+#if os(macOS)
+        textFieldStyle(.roundedBorder)
+#else
+        textFieldStyle(.plain)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(.fill.tertiary, in: Capsule())
+#endif
+    }
+}
+
+// cardButtonSize is the size of a card's buttons, and cardGap the space
+// between the card and the composer's box under it.
+#if os(macOS)
+private let cardButtonSize = ControlSize.large
+private let cardGap: CGFloat = 8
+#else
+private let cardButtonSize = ControlSize.regular
+private let cardGap: CGFloat = 16
+#endif
