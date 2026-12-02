@@ -21,6 +21,9 @@ struct ComposerView<Settings: View>: View {
     // dismissed is the draft Escape closed the skill menu at; the menu stays
     // closed while the draft is unchanged.
     @State private var dismissed: String?
+    // glass identifies the skill menu's and the box's glass, so the menu
+    // morphs in and out of the box.
+    @Namespace private var glass
 
     private var chat: Chat { store.chat(session) }
 
@@ -49,14 +52,25 @@ struct ComposerView<Settings: View>: View {
                 if let approval = store.front(session) {
                     PendingView(store: store, session: session, approval: approval)
                 }
+                // The menu and the box are one glass surface, which the
+                // menu grows out of as it opens and merges back into as it
+                // closes.
                 let skills = menuSkills
-                if !skills.isEmpty {
-                    SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
-                        store.chooseSkill(session, $0)
+                GlassEffectContainer(spacing: 20) {
+                    VStack(spacing: 6) {
+                        if !skills.isEmpty {
+                            SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
+                                store.chooseSkill(session, $0)
+                            }
+                            .glassEffectID("menu", in: glass)
+                            .glassEffectUnion(id: "composer", namespace: glass)
+                        }
+                        box
+                            .glassEffectID("box", in: glass)
+                            .glassEffectUnion(id: "composer", namespace: glass)
                     }
-                    .padding(.bottom, 6)
                 }
-                box
+                .animation(.smooth, value: skills.isEmpty)
             }
         }
         .onChange(of: store.draft(session)) { _, draft in

@@ -95,7 +95,7 @@ struct DetailView: View {
             { store.beginAttachment(session.id) }
         } else { nil }
         return content
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaBar(edge: .bottom) {
                 if let session, composing {
                     if session.archived {
                         Button("Unarchive") { store.unarchive(session.id) }
@@ -110,7 +110,6 @@ struct DetailView: View {
                         // Each session gets its own editor, which takes focus
                         // as soon as the session is selected.
                         .id(session.id)
-                        .composerBackdrop()
                     }
                 }
             }
@@ -180,7 +179,7 @@ private struct DraftView: View {
 
     var body: some View {
         TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaBar(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
                     DraftRows(store: store, draft: draft)
                     ComposerView(store: store, session: draft.sessionID) {
@@ -190,7 +189,6 @@ private struct DraftView: View {
                     // draft appears.
                     .id(draft.sessionID)
                 }
-                .composerBackdrop()
             }
             .droppingImages { store.beginAttachment(draft.sessionID) }
             .sessionTitle("New Session")
@@ -309,6 +307,7 @@ struct TranscriptView: View {
 #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
 #endif
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .onScrollGeometryChange(for: Follow.Extent.self, of: extent) { old, new in
@@ -613,23 +612,11 @@ struct QueuedView: View {
 }
 
 extension View {
-    // inputBubble draws the user's prompt, or a report, as a glass bubble.
+    // inputBubble draws the user's prompt, or a report, as a filled bubble.
     func inputBubble() -> some View {
         padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    // composerBackdrop fades the transcript out behind the composer and
-    // hides it below, to the bottom edge of the window.
-    func composerBackdrop() -> some View {
-        background {
-            Rectangle()
-                .fill(.background)
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.4)],
-                                     startPoint: .top, endPoint: .bottom))
-                .ignoresSafeArea(edges: .bottom)
-        }
+            .background(.fill.secondary, in: RoundedRectangle(cornerRadius: 18))
     }
 }
