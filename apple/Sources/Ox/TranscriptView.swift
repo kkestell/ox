@@ -19,7 +19,9 @@ struct DetailView: View {
 
     var body: some View {
 #if os(macOS)
-        Group {
+        // The inspector hangs off one container, so it keeps its width when
+        // a file takes the transcript's place.
+        ZStack {
             if let draft = store.shownNewSession, let catalog = store.catalog {
                 DraftView(store: store, draft: draft, catalog: catalog)
             } else if let path = store.openFile {
@@ -46,9 +48,14 @@ struct DetailView: View {
                 .disabled(session == nil)
             }
         }
+        // The inspector is an inner split beside the transcript, and the
+        // detail column's minimum width counts the inspector's width. Its
+        // maximum keeps that minimum bounded, so the window's split views
+        // settle when the sidebar or inspector opens or closes, the window
+        // resizes, or the divider moves.
         .inspector(isPresented: $showingFiles) {
             FileTreeView(store: store)
-                .inspectorColumnWidth(min: 200, ideal: 260)
+                .inspectorColumnWidth(min: 200, ideal: 260, max: 400)
         }
 #else
         NavigationStack(path: $route) {
