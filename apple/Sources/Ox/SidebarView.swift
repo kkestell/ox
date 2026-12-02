@@ -133,23 +133,42 @@ struct SessionActions: View {
         if inContextMenu, current?.parentID != nil {
             EmptyView()
         } else if current?.pinned == true {
-            Button("Unpin") { if let session { store.unpin(session) } }
-                .disabled(session.map { !store.canPin($0) } ?? true)
+            ActionButton("Unpin", on: session, can: store.canPin, act: store.unpin)
         } else {
-            Button("Pin") { if let session { store.pin(session) } }
-                .disabled(session.map { !store.canPin($0) } ?? true)
+            ActionButton("Pin", on: session, can: store.canPin, act: store.pin)
         }
         if current?.archived == true {
-            Button("Unarchive") { if let session { store.unarchive(session) } }
-                .disabled(session.map { !store.canUnarchive($0) } ?? true)
+            ActionButton("Unarchive", on: session, can: store.canUnarchive, act: store.unarchive)
         } else {
-            Button("Archive") { if let session { store.archive(session) } }
+            ActionButton("Archive", on: session, can: store.canArchive, act: store.archive)
                 .keyboardShortcut("a", modifiers: [.command, .control])
-                .disabled(session.map { !store.canArchive($0) } ?? true)
         }
         Divider()
-        Button("Delete…") { if let session { store.askToDestroy(session) } }
-            .disabled(session.map { !store.canDestroy($0) } ?? true)
+        ActionButton("Delete…", on: session, can: store.canDestroy, act: store.askToDestroy)
+    }
+}
+
+// ActionButton runs act on target, and is disabled without a target or when
+// can refuses it.
+struct ActionButton<Target>: View {
+    let title: String
+    let target: Target?
+    let can: @MainActor (Target) -> Bool
+    let act: @MainActor (Target) -> Void
+
+    init(
+        _ title: String, on target: Target?, can: @escaping @MainActor (Target) -> Bool,
+        act: @escaping @MainActor (Target) -> Void
+    ) {
+        self.title = title
+        self.target = target
+        self.can = can
+        self.act = act
+    }
+
+    var body: some View {
+        Button(title) { if let target { act(target) } }
+            .disabled(!(target.map(can) ?? false))
     }
 }
 

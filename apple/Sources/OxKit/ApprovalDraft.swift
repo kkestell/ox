@@ -1,29 +1,5 @@
 import Foundation
 
-// CardDraft is the unsent reply on a permission card. Deny with a reply denies
-// with it as Claude's message.
-public struct CardDraft: Sendable, Equatable {
-    public enum Choice: Sendable, Equatable { case allow, deny }
-
-    public var reply = ""
-
-    public init(reply: String = "") {
-        self.reply = reply
-    }
-
-    // replied is whether the reply holds more than whitespace.
-    public var replied: Bool { !trimmed.isEmpty }
-
-    private var trimmed: String { reply.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    public func response(_ choice: Choice, input: [String: JSONValue]) -> ApprovalResponse {
-        switch choice {
-        case .allow: .allow(updatedInput: .object(input))
-        case .deny: .deny(message: replied ? trimmed : "Denied by user")
-        }
-    }
-}
-
 // QuestionAnswer is what the user picked for one question: option labels, and
 // Other with its text.
 public struct QuestionAnswer: Sendable, Equatable {
@@ -97,16 +73,27 @@ public struct FormDraft: Sendable, Equatable {
     public static let decline = ApprovalResponse.deny(message: "User declined to answer")
 }
 
-// ApprovalDraft is an approval's unsent answer: a card's or a form's.
-public enum ApprovalDraft: Sendable, Equatable {
-    case card(CardDraft)
-    case form(FormDraft)
+// ApprovalDraft is an approval's unsent answer: the reply typed on a
+// permission card, or a form's answers. Deny with a reply denies with it as
+// Claude's message.
+public struct ApprovalDraft: Sendable, Equatable {
+    public var reply: String
+    public var form: FormDraft
+
+    public init(reply: String = "", form: FormDraft = FormDraft(questions: 0)) {
+        self.reply = reply
+        self.form = form
+    }
 
     init(for approval: Approval) {
-        if let questions = approval.questions {
-            self = .form(FormDraft(questions: questions.count))
-        } else {
-            self = .card(CardDraft())
-        }
+        self.init(form: FormDraft(questions: approval.questions?.count ?? 0))
     }
+
+    // replied is whether the reply holds more than whitespace.
+    public var replied: Bool { !trimmed.isEmpty }
+
+    // denial denies with the reply, or with a stock message when none is typed.
+    public var denial: ApprovalResponse { .deny(message: replied ? trimmed : "Denied by user") }
+
+    private var trimmed: String { reply.trimmingCharacters(in: .whitespacesAndNewlines) }
 }

@@ -142,7 +142,7 @@ private struct DraftRows: View {
     let draft: NewSession
 
     var body: some View {
-        let form = store.newSession?.form ?? draft.form
+        let form = draft.form
         VStack(alignment: .leading, spacing: 4) {
             Menu {
                 Picker("Workspace", selection: newSessionBinding(store, draft, \.workspaceID)) {
@@ -309,9 +309,8 @@ private extension ScrollPhase {
 // Any other change from one item to the next opens a wider gap, so separate
 // items read as separate.
 private func gap(above row: Row, after previous: Row?) -> CGFloat {
-    guard let previous else { return 0 }
+    guard let previous, !row.isBlank else { return 0 }
     switch (previous.kind, row.kind) {
-    case (_, .replyTail(let text)) where text.allSatisfy(\.isWhitespace): return 0
     case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
     case (.tool, .tool), (.tool, .reasoning), (.reasoning, .tool), (.reasoning, .reasoning): return 6
@@ -355,7 +354,7 @@ struct RowView: View, Equatable {
         case .reply(let chunk):
             MarkdownView(blocks: chunk)
         case .replyTail(let text):
-            if !text.allSatisfy(\.isWhitespace) {
+            if !row.isBlank {
                 MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):

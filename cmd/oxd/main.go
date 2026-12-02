@@ -162,7 +162,7 @@ func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *confi
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	s, err := server.New(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees)
+	s, err := server.New(st, cfg, harnesses, mcp, worktrees)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}
@@ -208,30 +208,23 @@ func findBeside(name string) (string, error) {
 
 // newHarnesses is every harness oxd has, set up as cfg configures them, with
 // Ur run from urPath keeping its conversations in urDir. A Claude cfg offers
-// has its command and thinking_summaries, by checkConfig, and a Claude it
-// does not offer is never started.
+// has its command, by config.Load, and a Claude it does not offer is never
+// started.
 func newHarnesses(cfg *config.Config, urPath, urDir string) map[string]agent.Harness {
 	c := cfg.Harnesses["claude"]
 	return map[string]agent.Harness{
-		"claude": claude.Harness(c.Command, c.ThinkingSummaries != nil && *c.ThinkingSummaries),
+		"claude": claude.Harness(c.Command, c.ThinkingSummaries),
 		"ur":     ur.Harness(urPath, "", urDir, cfg.Harnesses["ur"].Providers()),
 	}
 }
 
 // checkConfig refuses a configuration that offers a harness oxd does not
-// have, a choice its harness does not take, or lacks a setting its harness
-// needs.
+// have or a choice its harness does not take.
 func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 	for name, offered := range cfg.Harnesses {
 		harness := harnesses[name]
 		if harness.Start == nil {
 			return fmt.Errorf("unknown harness %q", name)
-		}
-		if err := checkSetting(name, "command", offered.Command != "", harness.TakesCommand); err != nil {
-			return err
-		}
-		if err := checkSetting(name, "thinking_summaries", offered.ThinkingSummaries != nil, harness.TakesThinkingSummaries); err != nil {
-			return err
 		}
 		for _, model := range offered.Models {
 			if len(model.Providers) > 0 && !harness.TakesProviders {
@@ -248,18 +241,6 @@ func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 				return fmt.Errorf("model %q: %w", model.ID, err)
 			}
 		}
-	}
-	return nil
-}
-
-// checkSetting refuses setting on harness name when the harness takes it and
-// it is not set, or the harness does not take it and it is set.
-func checkSetting(name, setting string, set, takes bool) error {
-	switch {
-	case takes && !set:
-		return fmt.Errorf("harness %q needs %s", name, setting)
-	case !takes && set:
-		return fmt.Errorf("harness %q takes no %s", name, setting)
 	}
 	return nil
 }

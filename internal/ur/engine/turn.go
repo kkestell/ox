@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"strings"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -188,32 +191,44 @@ func (e *engine) onAnswered(ev answered) error {
 // next takes up calls, the response's calls not yet answered, oldest first,
 // and posts the next request once every call is answered. A call whose
 // arguments are invalid is answered at once. A call of one of Ox's tools runs
-// without asking, and a view_image call is answered at once; a shell call runs
-// at once when the auto permission mode lets it, and asks for approval
-// otherwise.
+// without asking. A view_image call is answered at once with the image it
+// names, read on the loop goroutine, so no interrupt or stop lands between the
+// call and its answer. A shell call runs at once when the auto permission mode
+// lets it, and asks for approval otherwise.
 func (e *engine) next(calls []toolCall) error {
 	if len(calls) == 0 {
 		return e.request()
 	}
 	p := pending{call: calls[0], rest: calls[1:]}
-	if e.ox.offers(p.call.Function.Name) {
+	name, arguments := p.call.Function.Name, p.call.Function.Arguments
+	if e.ox.offers(name) {
 		return e.callOx(p)
 	}
-	if p.call.Function.Name == "view_image" {
-		return e.viewImage(p)
+	var command shellCommand
+	var path string
+	var parsed any
+	var err error
+	switch name {
+	case "shell":
+		command, err = parseShell(arguments)
+		parsed = command
+	case "view_image":
+		path, err = parseViewImage(arguments)
+		parsed = map[string]string{"path": path}
+	default:
+		err = fmt.Errorf("Ur has no tool %q", name)
 	}
-	command, err := parseCall(p.call)
-	var shownInput json.RawMessage
+	shownInput, _ := shown(arguments)
 	if err == nil {
-		shownInput, _ = json.Marshal(command) // strings and integers always marshal
-	} else {
-		shownInput, _ = shown(p.call.Function.Arguments)
+		shownInput, _ = json.Marshal(parsed) // strings and integers always marshal
 	}
-	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: shownInput})
-	if err != nil {
+	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: name, Input: shownInput})
+	switch {
+	case err != nil:
 		return e.answer(p, outcome{text: err.Error(), isError: true})
-	}
-	if e.settings.PermissionMode == agent.Auto && agent.AutoRuns(command.Command) {
+	case name == "view_image":
+		return e.answer(p, readImage(e.workspace, path))
+	case e.settings.PermissionMode == agent.Auto && agent.AutoRuns(command.Command):
 		return e.execute(p, command)
 	}
 	s := &asking{pending: p, command: command, requestID: rand.Text()}
@@ -234,6 +249,20 @@ func shown(arguments string) (json.RawMessage, bool) {
 	return json.RawMessage(arguments), true
 }
 
+// decodeArguments decodes a call's arguments, which must be one JSON object
+// with only the fields v has, into v.
+func decodeArguments(arguments string, v any) error {
+	decoder := json.NewDecoder(strings.NewReader(arguments))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(v); err != nil {
+		return fmt.Errorf("arguments: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return errors.New("arguments: trailing data after the JSON object")
+	}
+	return nil
+}
+
 // callOx writes p's call, a call of one of Ox's tools, to the forwarder, and
 // waits on its answer. Arguments that are not one JSON object are answered at
 // once.
@@ -249,32 +278,6 @@ func (e *engine) callOx(p pending) error {
 	}
 	e.turn.step = &calling{pending: p, id: id}
 	return nil
-}
-
-// viewImage answers p's call, a view_image call, with the image it names. It
-// reads the file on the loop goroutine, so no interrupt or stop lands between
-// the call and its answer.
-func (e *engine) viewImage(p pending) error {
-	path, err := parseViewImage(p.call.Function.Arguments)
-	var shownInput json.RawMessage
-	if err == nil {
-		shownInput, _ = json.Marshal(map[string]string{"path": path}) // strings always marshal
-	} else {
-		shownInput, _ = shown(p.call.Function.Arguments)
-	}
-	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: shownInput})
-	if err != nil {
-		return e.answer(p, outcome{text: err.Error(), isError: true})
-	}
-	return e.answer(p, readImage(e.workspace, path))
-}
-
-// parseCall checks that call is a shell call with valid arguments.
-func parseCall(call toolCall) (shellCommand, error) {
-	if call.Function.Name != "shell" {
-		return shellCommand{}, fmt.Errorf("Ur has no tool %q", call.Function.Name)
-	}
-	return parseShell(call.Function.Arguments)
 }
 
 // execute runs command, p's call's arguments, on its own goroutine, which

@@ -13,11 +13,11 @@ and a nonempty `name` to show. Ur takes the effort levels `max`, `xhigh`,
 the reasoning effort. An Ur model may list `providers`, the OpenRouter providers
 that serve it, in order; its requests go to those alone. Claude's required
 `command` is the executable that runs Claude Code, a name looked up on `PATH` or
-an absolute path; the built-in configuration sets `claude`. Claude's required
+an absolute path; the built-in configuration sets `claude`. Claude's optional
 `thinking_summaries`, `true` or `false`, sets whether Claude streams a summary
-of its thinking as [`reasoning_delta`](protocol.md#session-updates); the
-built-in configuration sets `false`. A model with no effort levels omits
-`efforts` or lists none, and takes an empty `effort`.
+of its thinking as [`reasoning_delta`](protocol.md#session-updates); it defaults
+to `false`, which the built-in configuration sets. A model with no effort levels
+omits `efforts` or lists none, and takes an empty `effort`.
 
 The required `defaults` name the harness, model, effort, and permission mode a
 new session starts with: the harness, model, and effort each one of the
@@ -39,10 +39,10 @@ Mac has when `oxd` starts. The built-in configuration omits it. When configured,
 `oxd` refuses to start if the port is already in use.
 
 `oxd` refuses to start when `harnesses` names a harness it does not have, when a
-default or titling choice is not configured, when Claude lacks `command` or
-`thinking_summaries`, or when Ur sets either. When the configuration offers
-Claude, `oxd` runs Claude at startup to read its model list, and refuses to
-start when it cannot run Claude, when a Claude model is one Claude does not
+default or titling choice is not configured, when Claude lacks `command`, or
+when Ur sets `command` or turns `thinking_summaries` on. When the configuration
+offers Claude, `oxd` runs Claude at startup to read its model list, and refuses
+to start when it cannot run Claude, when a Claude model is one Claude does not
 list, or when an effort level is one Claude does not list for that model; see
 [Claude's model list](harnesses/claude-code.md#initialize-first).
 

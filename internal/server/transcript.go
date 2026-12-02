@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -62,10 +63,11 @@ func firstRunes(text string, n int) (string, bool) {
 	return string(runes[:n]), true
 }
 
-// cut keeps the first n runes of text, marking the cut with an ellipsis.
+// cut keeps the first n runes of text, marking the cut with an ellipsis after
+// any trailing space is trimmed.
 func cut(text string, n int) string {
 	if first, long := firstRunes(text, n); long {
-		return first + "…"
+		return strings.TrimRightFunc(first, unicode.IsSpace) + "…"
 	}
 	return text
 }

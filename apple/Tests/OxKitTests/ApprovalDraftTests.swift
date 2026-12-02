@@ -11,18 +11,13 @@ private func question(_ text: String, multi: Bool = false, _ labels: [String] = 
 }
 
 @Suite struct ApprovalDraftTests {
-    @Test func cardAllowsOrDenies() {
-        let draft = CardDraft()
-        #expect(draft.response(.allow, input: input) == .allow(updatedInput: .object(input)))
-        #expect(draft.response(.deny, input: input) == .deny(message: "Denied by user"))
-    }
-
     @Test func denyCarriesANonblankReply() {
-        #expect(!CardDraft(reply: "   ").replied)
-        #expect(CardDraft(reply: "   ").response(.deny, input: input) == .deny(message: "Denied by user"))
-        let draft = CardDraft(reply: " Use rg. ")
+        #expect(ApprovalDraft().denial == .deny(message: "Denied by user"))
+        #expect(!ApprovalDraft(reply: "   ").replied)
+        #expect(ApprovalDraft(reply: "   ").denial == .deny(message: "Denied by user"))
+        let draft = ApprovalDraft(reply: " Use rg. ")
         #expect(draft.replied)
-        #expect(draft.response(.deny, input: input) == .deny(message: "Use rg."))
+        #expect(draft.denial == .deny(message: "Use rg."))
     }
 
     @Test func singleSelectKeepsOneAnswer() {

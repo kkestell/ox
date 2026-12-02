@@ -58,9 +58,8 @@ type Harness struct {
 	// an absolute path.
 	Command string `json:"command,omitempty"`
 	// ThinkingSummaries is whether Claude streams a summary of its thinking
-	// to show in the transcript. A pointer, so a missing field is told from
-	// false.
-	ThinkingSummaries *bool `json:"thinking_summaries,omitempty"`
+	// to show in the transcript.
+	ThinkingSummaries bool `json:"thinking_summaries,omitempty"`
 }
 
 type Model struct {
@@ -97,9 +96,10 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("read %s: content after the configuration", path)
 	}
 	for name, harness := range config.Harnesses {
-		if err := harness.check(); err != nil {
+		if err := harness.check(name); err != nil {
 			return nil, fmt.Errorf("%s: harness %q: %w", path, name, err)
 		}
+		config.Harnesses[name] = harness
 	}
 	if err := config.Defaults.check(config.Harnesses); err != nil {
 		return nil, fmt.Errorf("%s: defaults: %w", path, err)
@@ -166,23 +166,35 @@ func writeDefault(path string) error {
 	return nil
 }
 
-// check requires models, and an ID and a name for every choice. The harness receives the ID as a flag. A model without effort levels is served an
-// empty list. A command is a name on PATH or an absolute path.
-func (h Harness) check() error {
+// check requires models, and an ID and a name for every choice; the harness
+// receives the ID as a flag. It gives a model without effort levels an empty
+// list, which is how it is served. Only the harness named claude sets command
+// and thinking_summaries, and it needs command: a name on PATH or an absolute
+// path.
+func (h *Harness) check(name string) error {
 	if len(h.Models) == 0 {
 		return errors.New("needs models")
 	}
+	claude := name == "claude"
+	switch {
+	case claude && h.Command == "":
+		return errors.New("needs command")
+	case !claude && h.Command != "":
+		return errors.New("takes no command")
+	case !claude && h.ThinkingSummaries:
+		return errors.New("takes no thinking_summaries")
 	// A relative path would resolve against each session's workspace.
-	if h.Command != "" && !filepath.IsAbs(h.Command) && strings.ContainsRune(h.Command, filepath.Separator) {
+	case !filepath.IsAbs(h.Command) && strings.ContainsRune(h.Command, filepath.Separator):
 		return errors.New("command must be a name on PATH or an absolute path")
 	}
 	models := make(map[string]bool)
-	for i, m := range h.Models {
+	for i := range h.Models {
+		m := &h.Models[i]
 		if err := addChoice(models, "model", m.ID, m.Name); err != nil {
 			return err
 		}
 		if m.Efforts == nil {
-			h.Models[i].Efforts = []Option{}
+			m.Efforts = []Option{}
 		}
 		if err := checkOptions("effort level", m.Efforts); err != nil {
 			return fmt.Errorf("model %q: %w", m.ID, err)

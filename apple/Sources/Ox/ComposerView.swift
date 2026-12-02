@@ -121,7 +121,7 @@ struct SettingsMenus: View {
     var body: some View {
         let menus = store.settingMenus(session)
         Menu {
-            ForEach(menus, id: \.title) { picker($0) }
+            ForEach(menus, id: \.title) { SettingPicker(store: store, session: session, menu: $0).pickerStyle(.menu) }
         } label: {
             SettingsLabel(
                 model: name(menus, .model), effort: name(menus, .effort), pending: menus.contains(where: \.pending))
@@ -129,23 +129,30 @@ struct SettingsMenus: View {
         .settingsMenuStyle()
     }
 
-    private func picker(_ menu: SettingMenu) -> some View {
+    // name is the name of field's current choice.
+    private func name(_ menus: [SettingMenu], _ field: SettingsPatch.Field) -> String? {
+        guard let menu = menus.first(where: { $0.field == field }) else { return nil }
+        return menu.choices.first { $0.id == menu.current }?.name ?? menu.current
+    }
+}
+
+// SettingPicker is one of a session's setting menus as a picker. Choosing
+// another value configures the session.
+struct SettingPicker: View {
+    let store: Store
+    let session: String
+    let menu: SettingMenu
+
+    var body: some View {
         Picker(
             menu.title,
             selection: Binding(
                 get: { menu.current },
-                set: { if $0 != menu.current { store.configure(session, menu.field.patch($0)) } })
+                set: { if $0 != menu.current { store.configure(session, SettingsPatch(menu.field, $0)) } })
         ) {
             ForEach(menu.choices, id: \.id) { Text($0.name).tag($0.id) }
         }
-        .pickerStyle(.menu)
         .disabled(!menu.enabled)
-    }
-
-    // name is the name of field's current choice.
-    private func name(_ menus: [SettingMenu], _ field: SettingMenu.Field) -> String? {
-        guard let menu = menus.first(where: { $0.field == field }) else { return nil }
-        return menu.choices.first { $0.id == menu.current }?.name ?? menu.current
     }
 }
 
@@ -175,7 +182,7 @@ struct NewSessionMenus: View {
     let catalog: Catalog
 
     var body: some View {
-        let form = store.newSession?.form ?? draft.form
+        let form = draft.form
         Menu {
             pickers
         } label: {
@@ -213,10 +220,7 @@ struct NewSessionMenus: View {
     // model is the Model menu's selection: a harness and one of its models.
     private var model: Binding<ModelChoice> {
         Binding(
-            get: {
-                let form = store.newSession?.form ?? draft.form
-                return ModelChoice(harness: form.harness, model: form.model)
-            },
+            get: { ModelChoice(harness: draft.form.harness, model: draft.form.model) },
             set: { choice in
                 guard var form = store.newSession?.form else { return }
                 form.choose(harness: choice.harness, model: choice.model, in: catalog)
@@ -249,7 +253,7 @@ func newSessionBinding<Value>(
     _ store: Store, _ draft: NewSession, _ field: WritableKeyPath<NewSessionForm, Value>
 ) -> Binding<Value> {
     Binding(
-        get: { (store.newSession?.form ?? draft.form)[keyPath: field] },
+        get: { draft.form[keyPath: field] },
         set: { value in
             guard var form = store.newSession?.form else { return }
             form[keyPath: field] = value

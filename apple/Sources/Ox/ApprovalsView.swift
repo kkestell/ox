@@ -83,9 +83,7 @@ struct PermissionCardView: View {
     let session: String
     let approval: Approval
 
-    private var draft: CardDraft {
-        if case .card(let draft) = store.draft(session, approval) { draft } else { CardDraft() }
-    }
+    private var draft: ApprovalDraft { store.draft(session, approval) }
 
     var body: some View {
         ApprovalCard {
@@ -99,7 +97,11 @@ struct PermissionCardView: View {
                     "Tell Claude what to do instead",
                     text: Binding(
                         get: { draft.reply },
-                        set: { store.setDraft(session, approval, .card(CardDraft(reply: $0))) })
+                        set: { reply in
+                            var next = draft
+                            next.reply = reply
+                            store.setDraft(session, approval, next)
+                        })
                 )
                 .replyFieldStyle()
                 .onSubmit { if draft.replied { store.deny(session, approval) } }
@@ -147,14 +149,12 @@ struct QuestionFormView: View {
     let approval: Approval
     let questions: [Question]
 
-    private var draft: FormDraft {
-        if case .form(let draft) = store.draft(session, approval) { draft } else { FormDraft(questions: questions.count) }
-    }
+    private var draft: FormDraft { store.draft(session, approval).form }
 
     private func change(_ edit: (inout FormDraft) -> Void) {
-        var next = draft
-        edit(&next)
-        store.setDraft(session, approval, .form(next))
+        var next = store.draft(session, approval)
+        edit(&next.form)
+        store.setDraft(session, approval, next)
     }
 
     private var page: Int { draft.page }

@@ -495,7 +495,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.open(pinned, history: [])
         #expect(h.store.settings(pinned)?.model == "claude-haiku-5-5")
         #expect(h.store.canConfigure(pinned))
-        h.store.configure(pinned, .model("claude-opus-5-5"))
+        h.store.configure(pinned, SettingsPatch(.model, "claude-opus-5-5"))
         let request = h.peer.request()
         #expect(request.method == "session/configure")
         #expect(request.params as? [String: String] == ["session_id": pinned, "model": "claude-opus-5-5"])
@@ -510,7 +510,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ])
         await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.settings(pinned) == Settings(model: "claude-opus-5-5", effort: "medium", permissionMode: "manual"))
-        h.store.configure(pinned, .effort("high"))
+        h.store.configure(pinned, SettingsPatch(.effort, "high"))
         let effort = h.peer.request()
         #expect(effort.params as? [String: String] == ["session_id": pinned, "effort": "high"])
         h.peer.write(line(["jsonrpc": "2.0", "id": effort.id, "error": ["code": -32000, "message": "not accepted"]]))
@@ -787,15 +787,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
-        let draft = CardDraft(reply: "Use rg.")
-        h.store.setDraft(pinned, a, .card(draft))
-        h.store.answer(pinned, a, draft.response(.deny, input: a.input))
+        let draft = ApprovalDraft(reply: "Use rg.")
+        h.store.setDraft(pinned, a, draft)
+        h.store.answer(pinned, a, draft.denial)
         let request = h.peer.request()
         h.peer.write(line(["jsonrpc": "2.0", "id": request.id, "error": ["code": -32003, "message": "approval is no longer pending"]]))
         await waitUntil { h.store.chat(pinned).error != nil }
         #expect(h.store.chat(pinned).error == "approval is no longer pending")
         #expect(waiting(h) == ["a"])
-        #expect(h.store.draft(pinned, a) == .card(draft))
+        #expect(h.store.draft(pinned, a) == draft)
     }
 
     @Test func draftsSurviveSelectingAwayAndBack() async {
@@ -803,12 +803,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
-        let draft = CardDraft(reply: "Not yet.")
-        h.store.setDraft(pinned, a, .card(draft))
+        let draft = ApprovalDraft(reply: "Not yet.")
+        h.store.setDraft(pinned, a, draft)
         await h.open(top, history: [])
         #expect(h.store.waiting(pinned).isEmpty)
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
-        #expect(h.store.draft(pinned, a) == .card(draft))
+        #expect(h.store.draft(pinned, a) == draft)
     }
 
     @Test func answeredElsewhereRemovesTheApprovalAndItsDraft() async {
@@ -816,8 +816,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
-        let draft = CardDraft(reply: "Wait.")
-        h.store.setDraft(pinned, a, .card(draft))
+        let draft = ApprovalDraft(reply: "Wait.")
+        h.store.setDraft(pinned, a, draft)
         h.peer.write(ended(pinned, "a"))
         await waitUntil { waiting(h).isEmpty }
         #expect(h.store.chat(pinned).drafts.isEmpty)
@@ -830,7 +830,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
-        h.store.setDraft(pinned, a, .card(CardDraft()))
+        h.store.setDraft(pinned, a, ApprovalDraft())
         await h.open(top, history: [])
         h.peer.write(ended(pinned, "a"))
         h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
@@ -844,8 +844,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.open(pinned, history: [], approvals: [approvalFields("a"), approvalFields("b")])
         let a = h.store.waiting(pinned)[0]
         let b = h.store.waiting(pinned)[1]
-        h.store.setDraft(pinned, a, .card(CardDraft()))
-        h.store.setDraft(pinned, b, .card(CardDraft()))
+        h.store.setDraft(pinned, a, ApprovalDraft())
+        h.store.setDraft(pinned, b, ApprovalDraft())
         h.store.answer(pinned, a, .deny(message: "No."))
         h.store.answer(pinned, b, .deny(message: "No."))
         #expect(h.peer.request().method == "session/approve")
@@ -871,7 +871,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let approval = h.store.waiting(pinned)[0]
-        let draft = ApprovalDraft.card(CardDraft(reply: "Use rg."))
+        let draft = ApprovalDraft(reply: "Use rg.")
         h.store.setDraft(pinned, approval, draft)
         h.store.answer(pinned, approval, .deny(message: "Use rg."))
         let answer = h.peer.request()
@@ -983,7 +983,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(menus[0].choices.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
         #expect(menus[2].choices.map(\.id) == ["manual", "auto"])
         #expect(menus.allSatisfy(\.enabled) && menus.allSatisfy { !$0.pending })
-        #expect(menus[1].field.patch("high") == .effort("high"))
+        #expect(menus.map(\.field) == [.model, .effort, .permissionMode])
         h.peer.write(event("session/configured", [
             "session_id": pinned, "model": "retired", "effort": "low", "permission_mode": "manual",
         ]))
@@ -997,7 +997,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = Harness()
         await h.connect()
         await h.open(pinned, history: [])
-        h.store.configure(pinned, .permissionMode("auto"))
+        h.store.configure(pinned, SettingsPatch(.permissionMode, "auto"))
         _ = h.peer.request()
         let menus = h.store.settingMenus(pinned)
         #expect(menus.allSatisfy { !$0.enabled })
@@ -1031,8 +1031,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         await h.connect()
         await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.front(pinned)!
-        #expect(h.store.canAllow(pinned, a) && h.store.canDeny(pinned, a))
-        h.store.setDraft(pinned, a, .card(CardDraft(reply: "Use rg.")))
+        #expect(h.store.canAllow(pinned, a) && h.store.canAnswer(pinned, a))
+        h.store.setDraft(pinned, a, ApprovalDraft(reply: "Use rg."))
         #expect(!h.store.canAllow(pinned, a), "a typed reply only denies")
         h.store.allow(pinned, a)
         h.store.deny(pinned, a)
@@ -1040,7 +1040,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let response = request.params["response"] as! [String: Any]
         #expect(response["behavior"] as? String == "deny")
         #expect(response["message"] as? String == "Use rg.")
-        #expect(!h.store.canDeny(pinned, a), "one answer in flight")
+        #expect(!h.store.canAnswer(pinned, a), "one answer in flight")
         h.store.allow(pinned, a)
     }
 
@@ -1076,7 +1076,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let a = h.store.front(pinned)!
         h.peer.close()
         await waitUntil { if case .down = h.store.link { true } else { false } }
-        #expect(!h.store.canAllow(pinned, a) && !h.store.canDeny(pinned, a))
+        #expect(!h.store.canAllow(pinned, a) && !h.store.canAnswer(pinned, a))
     }
 
     @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async {

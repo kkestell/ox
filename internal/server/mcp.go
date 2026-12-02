@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/jsonrpc"
@@ -88,10 +87,10 @@ func (s *Server) handleMCP(reply replyFunc, sessionID string, request jsonrpc.Re
 		s.mu.Unlock()
 		switch {
 		case closed:
-			reply(shuttingDown(id))
+			reply(failure(id, errShuttingDown))
 			return
 		case sess == nil:
-			reply(sessionNotFound(id))
+			reply(failure(id, errSessionNotFound))
 			return
 		}
 		tools[i].call(s, sess, input.Arguments, input.Meta.ToolUseID, func(text string, err error) {
@@ -265,27 +264,16 @@ func listSessions(s *Server, caller *session, _ json.RawMessage, _ string, respo
 	}
 	s.mu.Unlock()
 
-	entries := make([]*entry, len(sessions))
-	var wg sync.WaitGroup
-	for i, sess := range sessions {
-		wg.Go(func() {
-			done := make(chan struct{})
-			if !sess.post(func() {
-				defer close(done)
-				entries[i] = &entry{SessionID: sess.id, Label: labels[i], Workspace: sess.workspace,
-					Directory: sess.directory, Worktree: sess.worktree, Harness: sess.harness, Settings: sess.settings, State: sess.snapshot().State}
-			}) {
-				return // destroyed
-			}
-			<-done
-		})
-	}
-	wg.Wait()
 	listed := []*entry{}
-	for _, e := range entries {
-		if e != nil {
-			listed = append(listed, e)
+	for i, sess := range sessions {
+		read := make(chan *entry, 1)
+		if !sess.post(func() {
+			read <- &entry{SessionID: sess.id, Label: labels[i], Workspace: sess.workspace,
+				Directory: sess.directory, Worktree: sess.worktree, Harness: sess.harness, Settings: sess.settings, State: sess.snapshot().State}
+		}) {
+			continue // destroyed
 		}
+		listed = append(listed, <-read)
 	}
 	text, err := json.Marshal(listed)
 	respond(string(text), err)
@@ -309,13 +297,13 @@ func sendMessage(s *Server, caller *session, arguments json.RawMessage, toolUseI
 	label := caller.labelLocked()
 	s.mu.Unlock()
 	if recipient == nil {
-		respond("", errors.New("session not found"))
+		respond("", errSessionNotFound)
 		return
 	}
 	message := messageInput(caller, label, recipient, input.Text)
 	accepted := make(chan error, 1)
 	if !recipient.post(func() { accepted <- recipient.acceptMessage(message) }) {
-		respond("", errors.New("session not found"))
+		respond("", errSessionNotFound)
 		return
 	}
 	if err := <-accepted; err != nil {
@@ -416,7 +404,7 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, _ stri
 			agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode}, directory})
 		respond(string(text), err)
 	}) {
-		respond("", errors.New("session not found"))
+		respond("", errSessionNotFound)
 	}
 }
 
@@ -543,7 +531,7 @@ func readSession(s *Server, caller *session, arguments json.RawMessage, _ string
 	target := s.sessions[input.To]
 	s.mu.Unlock()
 	if target == nil {
-		respond("", errors.New("session not found"))
+		respond("", errSessionNotFound)
 		return
 	}
 	if !target.post(func() {
@@ -566,6 +554,6 @@ func readSession(s *Server, caller *session, arguments json.RawMessage, _ string
 		}
 		respond(page, nil)
 	}) {
-		respond("", errors.New("session not found"))
+		respond("", errSessionNotFound)
 	}
 }

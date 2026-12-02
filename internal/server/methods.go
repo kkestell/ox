@@ -93,7 +93,11 @@ type codedError struct {
 
 func (e *codedError) Error() string { return e.message }
 
-var errWorkspaceNotFound = &codedError{notFound, "workspace not found"}
+var (
+	errWorkspaceNotFound = &codedError{notFound, "workspace not found"}
+	errSessionNotFound   = &codedError{notFound, "session not found"}
+	errShuttingDown      = &codedError{operationFailed, "daemon is shutting down"}
+)
 
 func failure(id json.RawMessage, err error) *jsonrpc.Response {
 	var coded *codedError
@@ -104,8 +108,6 @@ func failure(id json.RawMessage, err error) *jsonrpc.Response {
 		return jsonrpc.Failure(id, sessionBusy, "session is busy")
 	case errors.Is(err, agent.ErrApprovalNotFound):
 		return jsonrpc.Failure(id, approvalNotPending, err.Error())
-	case errors.Is(err, errSessionNotFound):
-		return sessionNotFound(id)
 	default:
 		return jsonrpc.Failure(id, operationFailed, err.Error())
 	}
@@ -115,23 +117,15 @@ func invalidParams(id json.RawMessage, message string) *jsonrpc.Response {
 	return jsonrpc.Failure(id, jsonrpc.InvalidParams, message)
 }
 
-func sessionNotFound(id json.RawMessage) *jsonrpc.Response {
-	return jsonrpc.Failure(id, notFound, "session not found")
-}
-
-func shuttingDown(id json.RawMessage) *jsonrpc.Response {
-	return jsonrpc.Failure(id, operationFailed, "daemon is shutting down")
-}
-
 func (s *Server) onSession(reply replyFunc, id json.RawMessage, sessionID string, op func(*session)) {
 	s.mu.Lock()
 	closed, sess := s.closed, s.sessions[sessionID]
 	s.mu.Unlock()
 	switch {
 	case closed:
-		reply(shuttingDown(id))
+		reply(failure(id, errShuttingDown))
 	case sess == nil || !sess.post(func() { op(sess) }):
-		reply(sessionNotFound(id))
+		reply(failure(id, errSessionNotFound))
 	}
 }
 
@@ -197,7 +191,7 @@ func (s *Server) createWorkspace(reply replyFunc, id, params json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		reply(shuttingDown(id))
+		reply(failure(id, errShuttingDown))
 		return
 	}
 	if s.worktreeOwnerLocked(physical) != nil {

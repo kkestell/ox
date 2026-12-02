@@ -278,11 +278,8 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	if err := checkConfig(plain, harnesses); err != nil {
 		t.Fatalf("a harness without checks was refused: %v", err)
 	}
-	off := false
 	offeredClaude := func(models ...config.Model) *config.Config {
-		return &config.Config{Harnesses: map[string]config.Harness{"claude": {
-			Models: models, Command: "claude", ThinkingSummaries: &off,
-		}}}
+		return &config.Config{Harnesses: map[string]config.Harness{"claude": {Models: models, Command: "claude"}}}
 	}
 	for name, c := range map[string]struct {
 		cfg  *config.Config
@@ -304,22 +301,6 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		"a harness oxd does not have": {&config.Config{Harnesses: map[string]config.Harness{"nope": {
 			Models: []config.Model{{ID: "m"}},
 		}}}, ""},
-		"thinking summaries on Ur": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
-			Models:            []config.Model{{ID: "m"}},
-			ThinkingSummaries: &off,
-		}}}, `harness "ur" takes no thinking_summaries`},
-		"a command on Ur": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
-			Models:  []config.Model{{ID: "m"}},
-			Command: "ur",
-		}}}, `harness "ur" takes no command`},
-		"Claude without a command": {&config.Config{Harnesses: map[string]config.Harness{"claude": {
-			Models:            []config.Model{{ID: "claude-haiku-5-5"}},
-			ThinkingSummaries: &off,
-		}}}, `harness "claude" needs command`},
-		"Claude without thinking summaries": {&config.Config{Harnesses: map[string]config.Harness{"claude": {
-			Models:  []config.Model{{ID: "claude-haiku-5-5"}},
-			Command: "claude",
-		}}}, `harness "claude" needs thinking_summaries`},
 		"a provider order on a Claude model": {offeredClaude(
 			config.Model{ID: "claude-haiku-5-5", Providers: []string{"anthropic"}},
 		), ""},
@@ -341,8 +322,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	}
 	// Only the configured command can run Claude.
 	t.Setenv("PATH", t.TempDir())
-	on := true
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: &on}}}
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	a, err := newHarnesses(cfg, "ur", t.TempDir())["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})

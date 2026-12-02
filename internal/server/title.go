@@ -3,10 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
-	"unicode"
+	"unicode/utf8"
 )
 
 const titleRunes = 48
@@ -25,11 +26,10 @@ func leadingLine(text string) string {
 // shorten cuts line to the length of a child's title, ending it with an
 // ellipsis when it is cut.
 func shorten(line string) string {
-	if _, long := firstRunes(line, titleRunes); !long {
+	if utf8.RuneCountInString(line) <= titleRunes {
 		return line
 	}
-	first, _ := firstRunes(line, titleRunes-1)
-	return strings.TrimRightFunc(first, unicode.IsSpace) + "…"
+	return cut(line, titleRunes-1)
 }
 
 // cleanTitle is the title in a titling model's reply: its first line, without
@@ -84,11 +84,12 @@ func (sess *session) labelFrom(prompt string) {
 	go sess.generateTitle(prompt)
 }
 
+// titleInstructions is the system prompt the titling model writes a title
+// with.
+var titleInstructions = fmt.Sprintf("Write a title of at most %d characters for a coding session that begins with the user's message. "+
+	"Reply with the title alone, in plain text, without quotes or a trailing period.", titleRunes)
+
 const (
-	// titleInstructions is the system prompt the titling model writes a
-	// title with.
-	titleInstructions = "Write a title of at most 48 characters for a coding session that begins with the user's message. " +
-		"Reply with the title alone, in plain text, without quotes or a trailing period."
 	// titleInputRunes is how much of the first prompt the titling model reads.
 	titleInputRunes = 4000
 	// titleLimit is how long titling may take.

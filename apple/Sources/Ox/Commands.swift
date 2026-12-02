@@ -20,32 +20,20 @@ struct OxCommands: Commands {
         }
         CommandMenu("Session") {
             let id = store.selection ?? store.shownNewSession?.sessionID
-            Button("Send") { if let id { store.send(id) } }
+            ActionButton("Send", on: id, can: store.canSend, act: store.send)
                 .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(id.map { !store.canSend($0) } ?? true)
-            Button("Stop") { if let id { store.interrupt(id) } }
+            ActionButton("Stop", on: id, can: store.canStop, act: store.interrupt)
                 .keyboardShortcut(".", modifiers: .command)
-                .disabled(id.map { !store.canStop($0) } ?? true)
             Divider()
-            ForEach(id.map { store.settingMenus($0) } ?? [], id: \.title) { menu in
-                Picker(
-                    menu.title,
-                    selection: Binding(
-                        get: { menu.current },
-                        set: { if let id, $0 != menu.current { store.configure(id, menu.field.patch($0)) } })
-                ) {
-                    ForEach(menu.choices, id: \.id) { Text($0.name).tag($0.id) }
-                }
-                .disabled(!menu.enabled)
+            if let id {
+                ForEach(store.settingMenus(id), id: \.title) { SettingPicker(store: store, session: id, menu: $0) }
             }
             Divider()
             let front = id.flatMap { id in store.front(id).map { (id, $0) } }
-            Button("Allow") { if let (id, approval) = front { store.allow(id, approval) } }
+            ActionButton("Allow", on: front, can: { store.canAllow($0.0, $0.1) }, act: { store.allow($0.0, $0.1) })
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(front.map { !store.canAllow($0.0, $0.1) } ?? true)
-            Button("Deny") { if let (id, approval) = front { store.deny(id, approval) } }
+            ActionButton("Deny", on: front, can: { store.canAnswer($0.0, $0.1) }, act: { store.deny($0.0, $0.1) })
                 .keyboardShortcut("d", modifiers: .command)
-                .disabled(front.map { !store.canDeny($0.0, $0.1) } ?? true)
             Divider()
             SessionActions(store: store, session: id)
             Divider()

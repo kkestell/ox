@@ -29,10 +29,8 @@ func Harness(command string, thinkingSummaries bool) agent.Harness {
 			}
 			return Start(options, command, thinkingSummaries)
 		},
-		CheckPrompt:            checkPrompt,
-		CheckEfforts:           check,
-		TakesThinkingSummaries: true,
-		TakesCommand:           true,
+		CheckPrompt:  checkPrompt,
+		CheckEfforts: check,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 			return ask(ctx, command, model, effort, instructions, text)
 		},

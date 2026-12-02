@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -55,13 +54,8 @@ func parseShell(arguments string) (shellCommand, error) {
 		Command        *string `json:"command"`
 		TimeoutSeconds *int    `json:"timeout_seconds"`
 	}
-	decoder := json.NewDecoder(strings.NewReader(arguments))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&args); err != nil {
-		return shellCommand{}, fmt.Errorf("arguments: %w", err)
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return shellCommand{}, errors.New("arguments: trailing data after the JSON object")
+	if err := decodeArguments(arguments, &args); err != nil {
+		return shellCommand{}, err
 	}
 	if args.Command == nil {
 		return shellCommand{}, errors.New("arguments: missing field command")

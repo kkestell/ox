@@ -212,9 +212,9 @@ private struct Failure: Error {}
             "session_id": "s", "message_id": "m", "text": "", "images": ["AQID", "BA=="],
         ])
         #expect(encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
-        #expect(encoded(.sessionConfigure("s", .model("x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
-        #expect(encoded(.sessionConfigure("s", .effort("high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
-        #expect(encoded(.sessionConfigure("s", .permissionMode("auto")))
+        #expect(encoded(.sessionConfigure("s", SettingsPatch(.model, "x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
+        #expect(encoded(.sessionConfigure("s", SettingsPatch(.effort, "high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
+        #expect(encoded(.sessionConfigure("s", SettingsPatch(.permissionMode, "auto")))
             == ("session/configure", ["session_id": "s", "permission_mode": "auto"]))
         #expect(encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
     }

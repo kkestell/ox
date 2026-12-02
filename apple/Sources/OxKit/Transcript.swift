@@ -71,6 +71,11 @@ public struct Row: Sendable, Equatable, Identifiable {
 
     public let id: Int
     public var kind: Kind
+
+    // isBlank is whether the row is reply text that holds only whitespace.
+    public var isBlank: Bool {
+        if case .replyTail(let text) = kind { text.allSatisfy(\.isWhitespace) } else { false }
+    }
 }
 
 // Transcript is a session's conversation as rows, built by applying its

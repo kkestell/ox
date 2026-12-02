@@ -23,19 +23,7 @@ public enum TranscriptLoad: Sendable {
 // current one, and whether it can change now. A current value the catalog no
 // longer offers is one of the choices.
 public struct SettingMenu: Sendable, Equatable {
-    public enum Field: Sendable, Equatable {
-        case model, effort, permissionMode
-
-        public func patch(_ value: String) -> SettingsPatch {
-            switch self {
-            case .model: .model(value)
-            case .effort: .effort(value)
-            case .permissionMode: .permissionMode(value)
-            }
-        }
-    }
-
-    public let field: Field
+    public let field: SettingsPatch.Field
     public let title: String
     public let choices: [Option]
     public let current: String
@@ -283,9 +271,7 @@ public final class Store {
             transcript = .none
             return
         }
-        var request: RequestID?
-        if case .up(let connection) = link { request = connection.send(.sessionGet(id)) }
-        transcript = .loading(id, request: request, previous: previous)
+        transcript = .loading(id, request: connection?.send(.sessionGet(id)), previous: previous)
     }
 
     public func toggleCollapsed(_ id: String) {
@@ -372,10 +358,15 @@ public final class Store {
 
     private func session(_ id: String) -> Session? { listing?.sessions[id] }
 
+    // connection is the link's live connection, or nil unless the link is up.
+    private var connection: Connection? {
+        if case .up(let connection) = link { connection } else { nil }
+    }
+
     // free is whether the link is up, the session's transcript is live, the
     // session is not archived, and no request of the session's is in flight.
     private func free(_ id: String) -> Bool {
-        guard case .up = link, case .live(id, _) = transcript, let session = session(id), !session.archived else {
+        guard connection != nil, case .live(id, _) = transcript, let session = session(id), !session.archived else {
             return false
         }
         return chat(id).request == nil
@@ -424,28 +415,25 @@ public final class Store {
         let pending = chat(id).pending?.field
         let enabled = canConfigure(id)
         func menu(
-            _ field: SettingMenu.Field, _ title: String, _ choices: [Option], _ current: String, _ key: String,
-            _ enabled: Bool
+            _ field: SettingsPatch.Field, _ title: String, _ choices: [Option], _ current: String, _ enabled: Bool
         ) -> SettingMenu {
             let shown = current.isEmpty || choices.contains { $0.id == current }
                 ? choices : choices + [Option(id: current, name: current)]
             return SettingMenu(
-                field: field, title: title, choices: shown, current: current, pending: pending == key,
+                field: field, title: title, choices: shown, current: current, pending: pending == field,
                 enabled: enabled)
         }
         return [
-            menu(.model, "Model", models.map { Option(id: $0.id, name: $0.name) }, settings.model, "model", enabled),
-            menu(.effort, "Effort", efforts, settings.effort, "effort", enabled && efforts.count >= 2),
-            menu(
-                .permissionMode, "Permission Mode", catalog.permissionModes, settings.permissionMode,
-                "permission_mode", enabled),
+            menu(.model, "Model", models.map { Option(id: $0.id, name: $0.name) }, settings.model, enabled),
+            menu(.effort, "Effort", efforts, settings.effort, enabled && efforts.count >= 2),
+            menu(.permissionMode, "Permission Mode", catalog.permissionModes, settings.permissionMode, enabled),
         ]
     }
 
     // send takes the draft out of the composer and sends it as a prompt.
     public func send(_ id: String) {
         if id == newSession?.sessionID { return create() }
-        guard canSend(id), case .up(let connection) = link else { return }
+        guard canSend(id), let connection else { return }
         let prompt = chats[id]!.take()
         let request = connection.send(prompt.request(id))
         chats[id]!.request = .send(request)
@@ -454,14 +442,14 @@ public final class Store {
 
     // configure changes one setting of the session.
     public func configure(_ id: String, _ patch: SettingsPatch) {
-        guard canConfigure(id), case .up(let connection) = link else { return }
+        guard canConfigure(id), let connection else { return }
         chats[id, default: Chat()].request = .configure(connection.send(.sessionConfigure(id, patch)), patch)
         chats[id]!.error = nil
     }
 
     // interrupt asks the session to stop its turn.
     public func interrupt(_ id: String) {
-        guard canStop(id), case .up(let connection) = link else { return }
+        guard canStop(id), let connection else { return }
         chats[id, default: Chat()].request = .interrupt(connection.send(.sessionInterrupt(id)))
         chats[id]!.error = nil
     }
@@ -490,14 +478,13 @@ public final class Store {
 
     // canAnswer is whether the link is up and the approval waits.
     public func canAnswer(_ id: String, _ approval: Approval) -> Bool {
-        guard case .up = link else { return false }
-        return waiting(id).contains { $0.id == approval.id }
+        connection != nil && waiting(id).contains { $0.id == approval.id }
     }
 
     // answer sends the user's answer to an approval. The approval leaves the
     // list until oxd replies, and returns with its draft if oxd refuses.
     public func answer(_ id: String, _ approval: Approval, _ response: ApprovalResponse) {
-        guard canAnswer(id, approval), case .up(let connection) = link else { return }
+        guard canAnswer(id, approval), let connection else { return }
         let request = connection.send(.sessionApprove(id, requestID: approval.id, response))
         chats[id, default: Chat()].answering[approval.id] = .sending(request)
         chats[id]!.error = nil
@@ -509,30 +496,19 @@ public final class Store {
     // canAllow is whether the approval can be allowed: it is a permission
     // card, not a form, and no reply is typed.
     public func canAllow(_ id: String, _ approval: Approval) -> Bool {
-        guard canAnswer(id, approval), approval.questions == nil else { return false }
-        if case .card(let card) = draft(id, approval) { return !card.replied }
-        return true
+        canAnswer(id, approval) && approval.questions == nil && !draft(id, approval).replied
     }
 
-    // canDeny is whether the approval can be denied, or for a form, declined.
-    public func canDeny(_ id: String, _ approval: Approval) -> Bool { canAnswer(id, approval) }
-
+    // allow allows the call with its input unchanged.
     public func allow(_ id: String, _ approval: Approval) {
         guard canAllow(id, approval) else { return }
-        answer(id, approval, cardDraft(id, approval).response(.allow, input: approval.input))
+        answer(id, approval, .allow(updatedInput: .object(approval.input)))
     }
 
     // deny denies with the typed reply, or declines a form.
     public func deny(_ id: String, _ approval: Approval) {
-        guard canDeny(id, approval) else { return }
-        answer(
-            id, approval,
-            approval.questions == nil
-                ? cardDraft(id, approval).response(.deny, input: approval.input) : FormDraft.decline)
-    }
-
-    private func cardDraft(_ id: String, _ approval: Approval) -> CardDraft {
-        if case .card(let card) = draft(id, approval) { card } else { CardDraft() }
+        guard canAnswer(id, approval) else { return }
+        answer(id, approval, approval.questions == nil ? draft(id, approval).denial : FormDraft.decline)
     }
 
     // MARK: Images
@@ -554,12 +530,6 @@ public final class Store {
     }
 
     // MARK: New session
-
-    private var connection: Connection? {
-        if case .up(let connection) = link { connection } else { nil }
-    }
-
-    private var up: Bool { connection != nil }
 
     // shownNewSession is the new-session draft while it is shown: nothing is
     // selected.
@@ -619,7 +589,7 @@ public final class Store {
     // The link and repository probe must be ready, the draft must contain
     // text or images, and the composer must have no work in flight.
     public var canCreate: Bool {
-        guard up, let draft = newSession, case .known = draft.repository else { return false }
+        guard connection != nil, let draft = newSession, case .known = draft.repository else { return false }
         let chat = chat(draft.sessionID)
         return chat.request == nil && chat.sendable && !chat.isLoadingImages
     }
@@ -710,36 +680,36 @@ public final class Store {
     // canArchive is whether the session and every session beneath it are
     // idle, background, or parked.
     public func canArchive(_ id: String) -> Bool {
-        guard up, !busy(id), let session = session(id), !session.archived else { return false }
+        guard connection != nil, !busy(id), let session = session(id), !session.archived else { return false }
         return family(session).allSatisfy { [.idle, .background, .parked].contains($0.state) }
     }
 
     // canUnarchive is whether the session is archived and its parent is not.
     public func canUnarchive(_ id: String) -> Bool {
-        guard up, !busy(id), let session = session(id), session.archived else { return false }
+        guard connection != nil, !busy(id), let session = session(id), session.archived else { return false }
         return session.parentID.flatMap { self.session($0)?.archived } != true
     }
 
     // canPin is whether the session is top-level, which pins and unpins.
     public func canPin(_ id: String) -> Bool {
-        guard up, !busy(id), let session = session(id) else { return false }
+        guard connection != nil, !busy(id), let session = session(id) else { return false }
         return session.parentID == nil
     }
 
     // canDestroy is whether the session has no child sessions.
     public func canDestroy(_ id: String) -> Bool {
-        guard up, !busy(id), session(id) != nil else { return false }
+        guard connection != nil, !busy(id), session(id) != nil else { return false }
         return children(id).isEmpty
     }
 
     // canRemoveWorkspace is whether the workspace has no sessions, archived
     // ones included.
     public func canRemoveWorkspace(_ id: String) -> Bool {
-        guard up, !busy(id), let order = listing?.order[id] else { return false }
+        guard connection != nil, !busy(id), let order = listing?.order[id] else { return false }
         return order.isEmpty
     }
 
-    public var canAddWorkspace: Bool { up && !actions.values.contains(.addWorkspace) }
+    public var canAddWorkspace: Bool { connection != nil && !actions.values.contains(.addWorkspace) }
 
     private func act(_ request: Request, _ action: ListAction) {
         guard let connection else { return }
@@ -806,7 +776,7 @@ public final class Store {
             if case .closed(let reason)? = batch.last { disconnected(reason) }
             return
         }
-        guard case .up(let current) = link, current === connection else { return }
+        guard self.connection === connection else { return }
         var held: (id: String, transcript: Transcript)?
         func putBack() {
             if let live = held {

@@ -59,7 +59,7 @@ public enum Request: Sendable {
             if !images.isEmpty { send["images"] = .array(images.map { .string($0.base64EncodedString()) }) }
             (method, params) = ("session/send", send)
         case .sessionConfigure(let sessionID, let patch):
-            (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field: .string(patch.value)])
+            (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field.rawValue: .string(patch.value)])
         case .sessionInterrupt(let sessionID):
             (method, params) = ("session/interrupt", ["session_id": .string(sessionID)])
         case .sessionApprove(let sessionID, let requestID, let response):
@@ -418,32 +418,28 @@ public struct Settings: Sendable, Equatable, Decodable {
 
 // SettingsPatch is the one setting a user changed. session/configure takes
 // only that field, and oxd applies it to the session's current settings.
-public enum SettingsPatch: Sendable, Equatable {
-    case model(String)
-    case effort(String)
-    case permissionMode(String)
-
-    public var field: String {
-        switch self {
-        case .model: "model"
-        case .effort: "effort"
-        case .permissionMode: "permission_mode"
-        }
+public struct SettingsPatch: Sendable, Equatable {
+    // Field is a setting, named as session/configure names it.
+    public enum Field: String, Sendable, Equatable {
+        case model, effort
+        case permissionMode = "permission_mode"
     }
 
-    var value: String {
-        switch self {
-        case .model(let v), .effort(let v), .permissionMode(let v): v
-        }
+    public let field: Field
+    public let value: String
+
+    public init(_ field: Field, _ value: String) {
+        self.field = field
+        self.value = value
     }
 
     // applied is settings with the change laid over them.
     func applied(to settings: Settings) -> Settings {
         var settings = settings
-        switch self {
-        case .model(let v): settings.model = v
-        case .effort(let v): settings.effort = v
-        case .permissionMode(let v): settings.permissionMode = v
+        switch field {
+        case .model: settings.model = value
+        case .effort: settings.effort = value
+        case .permissionMode: settings.permissionMode = value
         }
         return settings
     }

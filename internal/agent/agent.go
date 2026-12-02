@@ -98,12 +98,6 @@ type Harness struct {
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts   func(model string, efforts []string) error
 	TakesProviders bool // whether a model may set a provider order
-	// TakesThinkingSummaries is whether the configuration must say whether
-	// to turn on summaries of the model's thinking.
-	TakesThinkingSummaries bool
-	// TakesCommand is whether the configuration must name the executable the
-	// harness runs.
-	TakesCommand bool
 	// Ask sends one stateless request to model at effort, with instructions
 	// as the system prompt and text as the user's message, and returns the
 	// reply's text. nil means the harness takes no one-shot requests.
@@ -318,18 +312,17 @@ type Image struct {
 // imageTypes are the image types Ox takes.
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
-// ImageType returns the type of the data that starts with data, read from its
-// first 512 bytes, or false unless it is a PNG, JPEG, GIF, or WebP image.
-func ImageType(data []byte) (string, bool) {
-	mimeType := http.DetectContentType(data)
-	return mimeType, slices.Contains(imageTypes, mimeType)
+// IsImageType reports whether mimeType is one of the image types Ox takes:
+// PNG, JPEG, GIF, or WebP.
+func IsImageType(mimeType string) bool {
+	return slices.Contains(imageTypes, mimeType)
 }
 
-// NewImage returns data as an Image without an ID, typed from its bytes, or
-// false unless it is a PNG, JPEG, GIF, or WebP image.
+// NewImage returns data as an Image without an ID, typed from its first 512
+// bytes, or false unless it is a PNG, JPEG, GIF, or WebP image.
 func NewImage(data []byte) (Image, bool) {
-	mimeType, ok := ImageType(data)
-	if !ok {
+	mimeType := http.DetectContentType(data)
+	if !IsImageType(mimeType) {
 		return Image{}, false
 	}
 	return Image{MimeType: mimeType, Data: data}, true

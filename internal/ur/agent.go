@@ -191,11 +191,10 @@ func (a *Agent) update(u agent.Update, images []wire.Image) error {
 	}
 	u.Images = nil
 	for _, image := range images {
-		i, ok := agent.NewImage(image.Data)
-		if !ok {
+		if !agent.IsImageType(image.MimeType) {
 			return errors.New("a tool_result image that is not a PNG, JPEG, GIF, or WebP image")
 		}
-		u.Images = append(u.Images, i)
+		u.Images = append(u.Images, agent.Image{MimeType: image.MimeType, Data: image.Data})
 	}
 	switch u.Type {
 	case agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult:

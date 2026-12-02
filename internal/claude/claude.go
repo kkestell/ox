@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -9,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -17,7 +15,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -151,36 +148,23 @@ func launchEnv(cmd *exec.Cmd) []string {
 // model's alias and the model it resolves to. A model without effort maps to no levels.
 // Claude answers initialize and exits at the end of its input.
 func discoverModels(command string) (map[string][]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
+	ctx, cancel := context.WithTimeoutCause(context.Background(), startupLimit, fmt.Errorf("timed out after %v", startupLimit))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, command, "-p", "--safe-mode", "--input-format=stream-json", "--output-format=stream-json", "--verbose", "--settings="+flagSettings)
-	cmd.Dir = os.TempDir()
-	cmd.Env = launchEnv(cmd)
-	cmd.Stdin = strings.NewReader(`{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}` + "\n")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = time.Second
-	if err := children.Start(cmd, func() { cmd.Process.Kill() }); err != nil {
-		return nil, err
-	}
-	waitErr := cmd.Wait()
-	children.Done(cmd)
-	var plain []string
-	for line := range strings.Lines(stdout.String()) {
-		event := parse([]byte(line))
-		if text, ok := event.(plainText); ok {
-			if text != "" {
-				plain = append(plain, string(text))
-			}
-			continue
-		}
-		m := event.(message)
-		if m.Type != "control_response" || m.Response.RequestID != "initialize" {
+	initialize := `{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}` + "\n"
+	return runOnce(ctx, command, initialize, "model list", readModels,
+		"-p", "--safe-mode", "--input-format=stream-json", "--output-format=stream-json", "--verbose", "--settings="+flagSettings)
+}
+
+// readModels reads Claude's answer to initialize from its stdout and returns
+// the effort levels Claude takes with each model, as discoverModels does.
+func readModels(stdout string) (map[string][]string, bool, error) {
+	for line := range strings.Lines(stdout) {
+		m, ok := parse([]byte(line)).(message)
+		if !ok || m.Type != "control_response" || m.Response.RequestID != "initialize" {
 			continue
 		}
 		if m.Response.Subtype != "success" {
-			return nil, errors.New(m.Response.Error)
+			return nil, true, errors.New(m.Response.Error)
 		}
 		var answer struct {
 			Models []struct {
@@ -191,7 +175,7 @@ func discoverModels(command string) (map[string][]string, error) {
 			} `json:"models"`
 		}
 		if err := json.Unmarshal(m.Response.Response, &answer); err != nil {
-			return nil, fmt.Errorf("parse Claude's model list: %w", err)
+			return nil, true, fmt.Errorf("parse Claude's model list: %w", err)
 		}
 		models := map[string][]string{}
 		for _, model := range answer.Models {
@@ -204,21 +188,9 @@ func discoverModels(command string) (map[string][]string, error) {
 				models[model.ResolvedModel] = levels
 			}
 		}
-		return models, nil
+		return models, true, nil
 	}
-	if len(plain) > 0 {
-		return nil, errors.New(strings.Join(plain, "\n"))
-	}
-	if out := strings.TrimSpace(stderr.String()); out != "" {
-		return nil, errors.New(out)
-	}
-	if ctx.Err() != nil {
-		return nil, fmt.Errorf("timed out after %v", startupLimit)
-	}
-	if waitErr != nil {
-		return nil, waitErr
-	}
-	return nil, errors.New("claude printed no model list")
+	return nil, false, nil
 }
 
 // checkEfforts returns a check that Claude, whose model list models reads,

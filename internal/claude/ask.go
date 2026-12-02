@@ -25,34 +25,56 @@ func ask(ctx context.Context, command, model, effort, instructions, text string)
 	if effort != "" {
 		args = append(args, "--effort="+effort)
 	}
+	return runOnce(ctx, command, text, "result", func(stdout string) (string, bool, error) {
+		var result message
+		found := json.Unmarshal([]byte(stdout), &result) == nil && result.Type == "result"
+		switch {
+		case !found:
+			return "", false, nil
+		case result.failed():
+			return "", true, errors.New(result.errorText())
+		}
+		return result.Result, true, nil
+	}, args...)
+}
+
+// runOnce runs command, Claude, once with args and input as its stdin, and
+// returns what read finds in its stdout. When read finds nothing, runOnce
+// fails with the first of Claude's plain-text output, its stderr, the cause
+// of ctx ending, its exit error, or a report that it printed no what.
+func runOnce[T any](ctx context.Context, command, input, what string, read func(stdout string) (T, bool, error), args ...string) (T, error) {
+	var zero T
 	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Dir = os.TempDir()
 	cmd.Env = launchEnv(cmd)
-	cmd.Stdin = strings.NewReader(text)
+	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = time.Second
 	if err := children.Start(cmd, func() { cmd.Process.Kill() }); err != nil {
-		return "", err
+		return zero, err
 	}
 	waitErr := cmd.Wait()
 	children.Done(cmd)
-	var result message
-	if json.Unmarshal(stdout.Bytes(), &result) == nil && result.Type == "result" {
-		if result.failed() {
-			return "", errors.New(result.errorText())
+	if value, found, err := read(stdout.String()); found {
+		return value, err
+	}
+	var plain []string
+	for line := range strings.Lines(stdout.String()) {
+		if text, ok := parse([]byte(line)).(plainText); ok && text != "" {
+			plain = append(plain, string(text))
 		}
-		return result.Result, nil
 	}
-	if out := strings.TrimSpace(stdout.String()); out != "" {
-		return "", errors.New(out)
+	switch {
+	case len(plain) > 0:
+		return zero, errors.New(strings.Join(plain, "\n"))
+	case strings.TrimSpace(stderr.String()) != "":
+		return zero, errors.New(strings.TrimSpace(stderr.String()))
+	case ctx.Err() != nil:
+		return zero, context.Cause(ctx)
+	case waitErr != nil:
+		return zero, waitErr
 	}
-	if out := strings.TrimSpace(stderr.String()); out != "" {
-		return "", errors.New(out)
-	}
-	if waitErr != nil {
-		return "", waitErr
-	}
-	return "", errors.New("claude printed no result")
+	return zero, errors.New("claude printed no " + what)
 }

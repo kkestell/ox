@@ -211,18 +211,38 @@ func TestTitling(t *testing.T) {
 	}
 }
 
-// A harness's command is a name looked up on PATH or an absolute path, never
-// a path relative to the directory the harness happens to run in.
+// Claude's command is a name looked up on PATH or an absolute path, never a
+// path relative to the directory the harness happens to run in.
 func TestHarnessCommand(t *testing.T) {
 	for command, ok := range map[string]bool{
 		"claude":      true,
 		"/opt/claude": true,
 		"bin/claude":  false,
 	} {
-		harness := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}],"command":"` + command + `"}}`
-		_, err := load(t, harness+strings.TrimPrefix(catalog, harnessH))
+		harnesses := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"claude":{"models":[{"id":"m","name":"M"}],"command":"` + command + `"}}`
+		_, err := load(t, harnesses+strings.TrimPrefix(catalog, harnessH))
 		if (err == nil) != ok {
 			t.Errorf("command %q: want accepted %v, got %v", command, ok, err)
+		}
+	}
+}
+
+// Only Claude sets command and thinking_summaries, and Claude needs command.
+func TestClaudeOnlySettings(t *testing.T) {
+	for _, c := range []struct{ harness, settings, err string }{
+		{"claude", `,"command":"claude"`, ""},
+		{"claude", `,"command":"claude","thinking_summaries":true`, ""},
+		{"claude", `,"thinking_summaries":false`, `harness "claude": needs command`},
+		{"h", `,"command":"ur"`, `harness "h": takes no command`},
+		{"h", `,"thinking_summaries":true`, `harness "h": takes no thinking_summaries`},
+	} {
+		harnesses := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]` + c.settings + `}}`
+		if c.harness == "claude" {
+			harnesses = `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"claude":{"models":[{"id":"m","name":"M"}]` + c.settings + `}}`
+		}
+		_, err := load(t, harnesses+strings.TrimPrefix(catalog, harnessH))
+		if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.HasSuffix(err.Error(), c.err)) {
+			t.Errorf("%s with %s: want %q, got %v", c.harness, c.settings, c.err, err)
 		}
 	}
 }

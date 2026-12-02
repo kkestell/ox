@@ -1814,7 +1814,7 @@ func TestUnexpectedExit(t *testing.T) {
 			`Ur broke its protocol: images on a "text_delta" update`,
 		},
 		"tool_result image that is not an image": {
-			"read line\necho '{\"type\":\"update\",\"update\":{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"result\":{\"text\":\"Viewed\"}},\"images\":[{\"mime_type\":\"image/png\",\"data\":\"aGVsbG8=\"}]}'\nexec sleep 60\n",
+			"read line\necho '{\"type\":\"update\",\"update\":{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"result\":{\"text\":\"Viewed\"}},\"images\":[{\"mime_type\":\"text/plain\",\"data\":\"aGVsbG8=\"}]}'\nexec sleep 60\n",
 			"Ur broke its protocol: a tool_result image that is not a PNG, JPEG, GIF, or WebP image",
 		},
 	} {

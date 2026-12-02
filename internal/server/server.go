@@ -65,7 +65,14 @@ type workspace struct {
 // socket it reaches oxd on.
 type MCP struct{ Forwarder, Socket string }
 
-func New(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees string) (*Server, error) {
+// New loads the server's workspaces and sessions from st, and parks and
+// archives sessions after the times cfg sets.
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees string) (*Server, error) {
+	return open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees)
+}
+
+// open is New with parkAfter and archiveAfter in place of cfg's times.
+func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees string) (*Server, error) {
 	titler := harnesses[cfg.Titling.Harness].Ask
 	if titler == nil {
 		return nil, fmt.Errorf("titling harness %q cannot title sessions", cfg.Titling.Harness)

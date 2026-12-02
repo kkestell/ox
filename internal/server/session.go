@@ -288,10 +288,8 @@ func (sess *session) armPark() {
 }
 
 var (
-	errArchived        = errors.New("session is archived")
-	errSessionNotFound = errors.New("session not found")
-	errDeleting        = errors.New("session is being deleted")
-	errShuttingDown    = errors.New("daemon is shutting down")
+	errArchived = errors.New("session is archived")
+	errDeleting = errors.New("session is being deleted")
 )
 
 // startForInput starts a parked session for an input, unless it is archived.
@@ -502,10 +500,11 @@ func (sess *session) update(update agent.Update) {
 	}
 }
 
-func (sess *session) save(settings agent.Settings, resumeToken string) error {
+// save stores the session's settings and resume token.
+func (sess *session) save() error {
 	return sess.server.store.SaveSession(&store.Session{
-		ID: sess.id, Model: settings.Model, Effort: settings.Effort, PermissionMode: settings.PermissionMode,
-		ResumeToken: resumeToken,
+		ID: sess.id, Model: sess.settings.Model, Effort: sess.settings.Effort, PermissionMode: sess.settings.PermissionMode,
+		ResumeToken: sess.resumeToken,
 	})
 }
 
@@ -518,7 +517,7 @@ func (sess *session) adopt(settings agent.Settings) {
 	sess.server.mu.Lock()
 	sess.activeAt = time.Now()
 	sess.server.mu.Unlock()
-	if err := sess.save(settings, sess.resumeToken); err != nil {
+	if err := sess.save(); err != nil {
 		log.Printf("session %s: store settings: %v", sess.id, err)
 	}
 	sess.server.broadcast("session/configured", struct {
@@ -533,7 +532,7 @@ func (sess *session) adopt(settings agent.Settings) {
 // resuming it can only fail again.
 func (sess *session) markResumable(token string) {
 	sess.resumeToken = token
-	if err := sess.save(sess.settings, token); err != nil {
+	if err := sess.save(); err != nil {
 		log.Printf("mark session %s resumable: %v", sess.id, err)
 	}
 }

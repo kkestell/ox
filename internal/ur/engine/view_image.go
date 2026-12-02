@@ -4,10 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
 )
@@ -39,13 +37,8 @@ func parseViewImage(arguments string) (string, error) {
 	var args struct {
 		Path *string `json:"path"`
 	}
-	decoder := json.NewDecoder(strings.NewReader(arguments))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&args); err != nil {
-		return "", fmt.Errorf("arguments: %w", err)
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return "", errors.New("arguments: trailing data after the JSON object")
+	if err := decodeArguments(arguments, &args); err != nil {
+		return "", err
 	}
 	if args.Path == nil {
 		return "", errors.New("arguments: missing field path")

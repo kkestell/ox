@@ -155,7 +155,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *client, session
 	}
 	// The built-in configuration titles with Claude; this one echoes.
 	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Ask: fake.Ask}}
-	s, err = server.New(st, cfg, 0, 0, harnesses, server.MCP{}, t.TempDir())
+	s, err = server.New(st, cfg, harnesses, server.MCP{}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,15 +594,17 @@ func TestUr(t *testing.T) {
 			"fake": {Models: []config.Model{{ID: "m"}}},
 			"ur":   {Models: []config.Model{{ID: "u"}}},
 		},
-		Titling:       config.Titling{Harness: "fake", Model: "m"},
-		MaxChildDepth: 1,
+		Titling:            config.Titling{Harness: "fake", Model: "m"},
+		MaxChildDepth:      1,
+		AutoArchiveMinutes: new(0),
+		AutoParkMinutes:    new(0),
 	}
 	harnesses := map[string]agent.Harness{
 		"fake": {Start: fake.Start, Ask: fake.Ask},
 		"ur":   ur.Harness(urCommand, endpoint.URL, filepath.Join(dir, "conversations"), nil),
 	}
 	socket := filepath.Join(dir, "s.sock")
-	s, err := server.New(st, cfg, 0, 0, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir())
+	s, err := server.New(st, cfg, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
