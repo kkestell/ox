@@ -3,14 +3,22 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 
+// MenuKey is a key the prompt's completion menu can take: Up and Down move
+// its highlight, Return and Tab choose, and Escape dismisses it.
+enum MenuKey {
+    case up, down, accept, dismiss
+}
+
 // PromptEditor is the plain-text editor of a prompt. Return submits and
 // Shift+Return starts a line; a Return that an input method takes to end a
-// composition stays the input method's. Pasting or dropping images, or files,
-// attaches them instead of inserting them; text and web links paste and drop
-// as text.
+// composition stays the input method's. menuKey sees Up, Down, Return, Tab,
+// and Escape first, and a key it takes does nothing else. Pasting or
+// dropping images, or files, attaches them instead of inserting them; text
+// and web links paste and drop as text.
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
+    let menuKey: (MenuKey) -> Bool
     let beginAttachment: @MainActor () -> AttachmentCompletion
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -45,7 +53,8 @@ struct PromptEditor: NSViewRepresentable {
         guard let view = scroll.documentView as? PromptTextView else { return }
         view.isEditable = context.environment.isEnabled
         // A change from outside, such as a send clearing the draft, goes
-        // through the text view's editing so its undo stays consistent.
+        // through the text view's editing so its undo stays consistent, and
+        // leaves the caret at the end.
         guard view.string != text, !view.hasMarkedText() else { return }
         let all = NSRange(location: 0, length: (view.string as NSString).length)
         if view.shouldChangeText(in: all, replacementString: text) {
@@ -54,6 +63,7 @@ struct PromptEditor: NSViewRepresentable {
         } else {
             view.string = text
         }
+        view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -69,9 +79,19 @@ struct PromptEditor: NSViewRepresentable {
         }
 
         func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)),
-                NSApp.currentEvent?.modifierFlags.contains(.shift) != true, !view.hasMarkedText()
-            else { return false }
+            guard !view.hasMarkedText() else { return false }
+            let plainReturn = selector == #selector(NSResponder.insertNewline(_:))
+                && NSApp.currentEvent?.modifierFlags.contains(.shift) != true
+            let key: MenuKey? = switch selector {
+            case #selector(NSResponder.moveUp(_:)): .up
+            case #selector(NSResponder.moveDown(_:)): .down
+            case #selector(NSResponder.insertTab(_:)): .accept
+            case #selector(NSResponder.cancelOperation(_:)): .dismiss
+            case _ where plainReturn: .accept
+            default: nil
+            }
+            if let key, parent.menuKey(key) { return true }
+            guard plainReturn else { return false }
             parent.submit()
             return true
         }
@@ -169,8 +189,10 @@ struct PromptEditor: UIViewRepresentable {
         context.coordinator.parent = self
         view.beginAttachment = beginAttachment
         view.isEditable = context.environment.isEnabled
+        // A change from outside leaves the caret at the end.
         if view.text != text, view.markedTextRange == nil {
             view.text = text
+            view.selectedRange = NSRange(location: (text as NSString).length, length: 0)
         }
     }
 

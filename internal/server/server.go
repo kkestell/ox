@@ -28,6 +28,7 @@ type Server struct {
 	archiveAfter time.Duration
 	mcp          MCP
 	worktrees    string // the absolute directory new worktrees are made in
+	skills       string // the user's skills directory
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
@@ -66,13 +67,14 @@ type workspace struct {
 type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks and
-// archives sessions after the times cfg sets.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees string) (*Server, error) {
-	return open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees)
+// archives sessions after the times cfg sets. skill/list serves the skills in
+// skills.
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string) (*Server, error) {
+	return open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees, skills)
 }
 
 // open is New with parkAfter and archiveAfter in place of cfg's times.
-func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees string) (*Server, error) {
+func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string) (*Server, error) {
 	titler := harnesses[cfg.Titling.Harness].Ask
 	if titler == nil {
 		return nil, fmt.Errorf("titling harness %q cannot title sessions", cfg.Titling.Harness)
@@ -82,7 +84,7 @@ func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Dura
 		return nil, err
 	}
 	s := &Server{
-		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, archiveAfter: archiveAfter, mcp: mcp, worktrees: worktrees, ask: titler,
+		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, archiveAfter: archiveAfter, mcp: mcp, worktrees: worktrees, skills: skills, ask: titler,
 		sessions: make(map[string]*session), conns: make(map[*conn]struct{}),
 		quit: make(chan struct{}), swept: make(chan struct{}),
 	}

@@ -758,7 +758,16 @@ text, all questions in one response:
   `/ox:<name> <args>` runs the skill with `$ARGUMENTS` replaced by `<args>`. A
   `skills` symlink to a missing or empty directory loads the plugin with no
   skills; the process starts and answers prompts without warnings (2.1.334).
-- `user-invocable: false` disables direct `/name` dispatch;
+- A plugin skill's name is its frontmatter `name` when that is nonblank and has
+  no whitespace, with the directory's name as an alias; otherwise it is the
+  directory's name. Other characters are kept (`UpperCase`, `under_score`,
+  `dot.name`, `colon:name`). A `SKILL.md` without frontmatter, or whose
+  frontmatter is not valid YAML, is still a skill under its directory's name.
+  Quoted values are unquoted, and a folded `description: >` joins its lines with
+  spaces (2.1.334).
+- `user-invocable: false` disables direct `/name` dispatch and leaves the skill
+  out of `initialize.commands`, as does any other value but `true`, `yes`, `on`,
+  or `1` in any case, including `no`, `off`, `0`, and an empty value (2.1.334);
   `disable-model-invocation: true` disables only model invocation.
 - `system/init.slash_commands` and `.skills` carry names only; descriptions and
   argument hints come from `initialize.commands`.

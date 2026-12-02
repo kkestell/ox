@@ -11,6 +11,7 @@ public struct RequestID: Hashable, Sendable {
 public enum Request: Sendable {
     case workspaceList
     case harnessList
+    case skillList
     case sessionGet(String)
     // sessionSend's images are each image's bytes, sent as base64.
     case sessionSend(String, messageID: String, text: String, images: [Data])
@@ -36,6 +37,7 @@ public enum Request: Sendable {
         switch self {
         case .workspaceList: .workspaceList
         case .harnessList: .harnessList
+        case .skillList: .skillList
         case .sessionGet: .sessionGet
         case .workspaceGet: .repository
         case .sessionCreate: .created
@@ -56,6 +58,8 @@ public enum Request: Sendable {
             (method, params) = ("workspace/list", [:])
         case .harnessList:
             (method, params) = ("harness/list", [:])
+        case .skillList:
+            (method, params) = ("skill/list", [:])
         case .sessionGet(let sessionID):
             (method, params) = ("session/get", ["session_id": .string(sessionID)])
         case .sessionSend(let sessionID, let messageID, let text, let images):
@@ -193,6 +197,7 @@ public struct Approval: Sendable, Equatable, Identifiable, Decodable {
 public enum ReplyKind: Sendable {
     case workspaceList
     case harnessList
+    case skillList
     case sessionGet
     case created
     case repository
@@ -208,6 +213,7 @@ public enum Reply: Sendable {
     case listing(Listing)
     case transcript(Transcript)
     case catalog(Catalog)
+    case skills([Skill])
     // created is session/create's success; existing is a session already made
     // with the ID.
     case created(existing: Bool)
@@ -561,6 +567,33 @@ public struct Catalog: Sendable, Equatable, Decodable {
     }
 }
 
+// Skill is one of the user's skills, which a Claude session runs as
+// /ox:<name>. The description and argument hint are empty when the skill sets
+// none.
+public struct Skill: Sendable, Equatable, Decodable {
+    public let name: String
+    public let description: String
+    public let argumentHint: String
+
+    public init(name: String, description: String = "", argumentHint: String = "") {
+        self.name = name
+        self.description = description
+        self.argumentHint = argumentHint
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, description
+        case argumentHint = "argument_hint"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        argumentHint = try c.decodeIfPresent(String.self, forKey: .argumentHint) ?? ""
+    }
+}
+
 // Snapshot is session/get's result, with what the transcript reads.
 public struct Snapshot: Sendable, Decodable {
     public let settings: Settings
@@ -632,6 +665,8 @@ private struct Line: Decodable {
                 inbound = .reply(id, .listing(try c.decode(ListingResult.self, forKey: .result).listing))
             case .harnessList:
                 inbound = .reply(id, .catalog(try c.decode(Catalog.self, forKey: .result)))
+            case .skillList:
+                inbound = .reply(id, .skills(try c.decode(SkillsResult.self, forKey: .result).skills))
             case .done:
                 inbound = .reply(id, .done)
             case .sessionGet:
@@ -682,6 +717,10 @@ private struct Line: Decodable {
             return nil
         }
     }
+}
+
+private struct SkillsResult: Decodable {
+    let skills: [Skill]
 }
 
 private struct CreatedResult: Decodable {

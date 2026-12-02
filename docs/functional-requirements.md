@@ -90,6 +90,12 @@ title.
 - **Enter to send.** On Mac, Return sends and Shift+Return starts a new line.
   Return while composing with an input method does not send. On iPhone, Return
   starts a new line and the Send button sends.
+- **Skill completion.** In a Claude session, or a new session with a Claude
+  model chosen, typing `/` at the start of the composer offers the user's skills
+  whose names start with what follows, each with its description and argument
+  hint. Choosing one puts `/ox:<name> ` in the composer without sending it. On
+  Mac, Up and Down move through the skills, Return and Tab choose, and Escape
+  dismisses the list.
 - **Prompt size limit.** A prompt over 1 MiB is refused with an error and stays
   in the composer.
 - **One prompt at a time.** While the agent works, the user can send a prompt,

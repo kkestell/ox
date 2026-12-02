@@ -15,6 +15,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/skills"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -56,6 +57,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.getWorkspace(reply, id, params)
 	case "harness/list":
 		reply(jsonrpc.Success(id, s.catalog()))
+	case "skill/list":
+		s.listSkills(reply, id)
 	case "session/create":
 		s.createSession(reply, id, params)
 	case "session/get":
@@ -87,6 +90,16 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 	default:
 		reply(jsonrpc.Failure(id, jsonrpc.MethodNotFound, "Method not found"))
 	}
+}
+
+// listSkills serves the user's skills as the skills directory holds them now.
+func (s *Server) listSkills(reply replyFunc, id json.RawMessage) {
+	list, err := skills.Read(s.skills)
+	if err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, map[string][]skills.Skill{"skills": list}))
 }
 
 // codedError is an error whose reply carries code.

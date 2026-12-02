@@ -61,6 +61,7 @@ flowchart TD
   server["internal/server"]
   jsonrpc["internal/jsonrpc"]
   agent["internal/agent"]
+  skills["internal/skills"]
 
   oxd --> paths
   oxd --> config
@@ -90,6 +91,7 @@ flowchart TD
   server --> store
   server --> jsonrpc
   server --> agent
+  server --> skills
 ```
 
 | Package      | Owns                                                                                                                                                                                                                                                                                                                                                                         |
@@ -98,6 +100,7 @@ flowchart TD
 | `cmd/ur`     | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                                                                                                                                                                                   |
 | `cmd/oxd`    | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. With `-menu-bar`, it binds the socket, then shows a menu bar item on the main thread while it serves; Quit sends `oxd` SIGINT, the same stop signal. |
 | `paths`      | Resolving Ox's file locations.                                                                                                                                                                                                                                                                                                                                               |
+| `skills`     | Reading the user's skills directory as Claude names its skills.                                                                                                                                                                                                                                                                                                              |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
 | `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                                                 |
@@ -457,9 +460,10 @@ them.
   shown also end when the selection changes. Each batch reaches `Store.apply`
   through `DispatchQueue.main`, which is FIFO. A batch from a connection that is
   no longer the store's is ignored. A `workspace/list` reply replaces the
-  listing, and a `harness/list` reply the catalog. While `session/get` is
-  pending, the selected session's updates are dropped; a reply whose ID is not
-  the pending request is ignored.
+  listing, a `harness/list` reply the catalog, and a `skill/list` reply the
+  skills, asked for each time a Claude draft becomes a slash token. While
+  `session/get` is pending, the selected session's updates are dropped; a reply
+  whose ID is not the pending request is ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,

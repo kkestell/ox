@@ -6,7 +6,8 @@ import UIKit
 
 // ComposerView is the box under the transcript: the prompt and its attached
 // images over a row of the attach button, the settings menu, and one button
-// that is Send while the session is idle and Stop while it works.
+// that is Send while the session is idle and Stop while it works. A draft
+// that is a slash token opens the skill menu above the box.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
@@ -14,11 +15,23 @@ struct ComposerView<Settings: View>: View {
     // actionSize is the action button's diameter, which follows the text
     // size.
     @ScaledMetric private var actionSize = defaultActionSize
+    // highlighted is the skill menu's highlighted row, the first again
+    // whenever the draft changes.
+    @State private var highlighted = 0
+    // dismissed is the draft Escape closed the skill menu at; the menu stays
+    // closed while the draft is unchanged.
+    @State private var dismissed: String?
 
     private var chat: Chat { store.chat(session) }
 
     private var draft: Binding<String> {
         Binding(get: { store.draft(session) }, set: { store.setDraft(session, $0) })
+    }
+
+    // menuSkills are the skills the skill menu shows, none while it is
+    // closed.
+    private var menuSkills: [Skill] {
+        store.draft(session) == dismissed ? [] : store.offeredSkills(session)
     }
 
     var body: some View {
@@ -36,8 +49,19 @@ struct ComposerView<Settings: View>: View {
                 if let approval = store.front(session) {
                     PendingView(store: store, session: session, approval: approval)
                 }
+                let skills = menuSkills
+                if !skills.isEmpty {
+                    SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
+                        store.chooseSkill(session, $0)
+                    }
+                    .padding(.bottom, 6)
+                }
                 box
             }
+        }
+        .onChange(of: store.draft(session)) { _, draft in
+            highlighted = 0
+            if draft != dismissed { dismissed = nil }
         }
         .frame(maxWidth: 800)
         .frame(maxWidth: .infinity)
@@ -89,13 +113,30 @@ struct ComposerView<Settings: View>: View {
             .padding(.horizontal, 5)
             .overlay {
 #if os(macOS)
-                PromptEditor(text: draft, submit: { store.send(session) },
+                PromptEditor(text: draft, submit: { store.send(session) }, menuKey: menuKey,
                              beginAttachment: { store.beginAttachment(session) })
 #else
                 PromptEditor(text: draft, beginAttachment: { store.beginAttachment(session) })
 #endif
             }
     }
+
+#if os(macOS)
+    // menuKey moves the skill menu's highlight, chooses its highlighted
+    // skill, or dismisses it, and takes no key while it is closed.
+    private func menuKey(_ key: MenuKey) -> Bool {
+        let skills = menuSkills
+        guard !skills.isEmpty else { return false }
+        let current = min(highlighted, skills.count - 1)
+        switch key {
+        case .up: highlighted = max(current - 1, 0)
+        case .down: highlighted = min(current + 1, skills.count - 1)
+        case .accept: store.chooseSkill(session, skills[current])
+        case .dismiss: dismissed = store.draft(session)
+        }
+        return true
+    }
+#endif
 
     // actionButton is Stop while the session works and the draft is blank, and
     // Send otherwise: a white glyph in an accent circle.

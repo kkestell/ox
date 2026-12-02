@@ -129,6 +129,8 @@ public final class Store {
     public private(set) var selection: String?
     public private(set) var transcript: TranscriptLoad = .none
     public private(set) var catalog: Catalog?
+    // skills are the user's skills as of the last skill/list reply.
+    public private(set) var skills: [Skill] = []
     // collapsed are the sessions whose children the sidebar hides.
     public private(set) var collapsed: Set<String> = []
     // chats is each session's chat, from the user's first action on it.
@@ -171,6 +173,8 @@ public final class Store {
     // listing.
     @ObservationIgnored private var listRequest: RequestID?
     @ObservationIgnored private var catalogRequest: RequestID?
+    // skillsRequest is the pending skill/list, whose reply replaces skills.
+    @ObservationIgnored private var skillsRequest: RequestID?
     @ObservationIgnored private var retry: Task<Void, Never>?
     // fileRequests are the file browser's requests in flight, and
     // unsentFiles those that wait for the next connection.
@@ -369,9 +373,31 @@ public final class Store {
     // draft is the session's unsent text.
     public func draft(_ id: String) -> String { texts[id] ?? "" }
 
-    // setDraft changes the session's unsent text.
+    // setDraft changes the session's unsent text. A draft that becomes a
+    // slash token in a session offering skills asks oxd for the skills, so the
+    // menu that opens reflects the skills directory now.
     public func setDraft(_ id: String, _ text: String) {
+        let opening = slashToken(draft(id)) == nil && slashToken(text) != nil
         texts[id] = text
+        if opening, skillsRequest == nil, let connection, offersSkills(id) {
+            skillsRequest = connection.send(.skillList)
+        }
+    }
+
+    // offeredSkills are the skills the session's draft completes to. Only a
+    // Claude session, or a new-session draft with Claude chosen, offers any.
+    public func offeredSkills(_ id: String) -> [Skill] {
+        offersSkills(id) ? matchingSkills(draft: draft(id), skills: skills) : []
+    }
+
+    // chooseSkill replaces the session's draft with the skill's command.
+    public func chooseSkill(_ id: String, _ skill: Skill) {
+        setDraft(id, skill.command)
+    }
+
+    private func offersSkills(_ id: String) -> Bool {
+        let harness = newSession?.sessionID == id ? newSession?.form.harness : session(id)?.harness
+        return harness == "claude"
     }
 
     // sendable is whether the session's draft holds more than whitespace or
@@ -988,6 +1014,7 @@ public final class Store {
     // answer them is gone. A send's or a creation's prompt returns to the
     // draft, and each image load waits for the next connection.
     private func failRequests() {
+        skillsRequest = nil
         for image in images.values {
             if case .loading? = image.load { image.load = .loading(nil) }
         }
@@ -1021,6 +1048,15 @@ public final class Store {
             switch reply {
             case .catalog(let new): catalog = new
             case .failure(let message): FileHandle.standardError.write(Data("ox: harness/list: \(message)\n".utf8))
+            default: break
+            }
+            return
+        }
+        if id == skillsRequest {
+            skillsRequest = nil
+            switch reply {
+            case .skills(let new): skills = new
+            case .failure(let message): FileHandle.standardError.write(Data("ox: skill/list: \(message)\n".utf8))
             default: break
             }
             return

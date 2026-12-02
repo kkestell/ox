@@ -1227,6 +1227,52 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, showArchived: [], hidden: []).last)
     }
 
+    // MARK: Skills
+
+    @Test func typingASlashInAClaudeSessionOffersSkillsAndChoosingOneFillsTheDraft() async {
+        let h = Harness()
+        await h.connect()
+        let skills: [String: Any] = ["skills": [["name": "echo", "description": "Echo."], ["name": "review"]]]
+        h.store.setDraft(top, "/")
+        let first = h.peer.request()
+        #expect(first.method == "skill/list")
+        h.peer.write(reply(first.id, skills))
+        await waitUntil { h.store.skills.count == 2 }
+        #expect(h.store.offeredSkills(top).map(\.name) == ["echo", "review"])
+
+        h.store.setDraft(top, "/ec")
+        #expect(h.store.offeredSkills(top).map(\.name) == ["echo"])
+        h.store.chooseSkill(top, h.store.offeredSkills(top)[0])
+        #expect(h.store.draft(top) == "/ox:echo ")
+        #expect(h.store.offeredSkills(top).isEmpty)
+
+        // Narrowing and choosing asked nothing: the next request is the
+        // new-session draft's probe.
+        h.store.openNewSession()
+        let probe = h.peer.request()
+        #expect(probe.method == "workspace/get")
+        h.peer.write(reply(probe.id, ["repository": false]))
+
+        h.store.setDraft(top, "")
+        h.store.setDraft(top, "/")
+        let second = h.peer.request()
+        #expect(second.method == "skill/list")
+        h.peer.write(reply(second.id, skills))
+        await waitUntil { h.store.newSession?.repository == .known(false) }
+
+        h.peer.write(event("session/created", [
+            "workspace_id": workspace, "session_id": "ur-session", "label": "Ur", "harness": "ur",
+            "directory": "/tmp/oxfixture", "state": "parked",
+        ]))
+        await waitUntil { h.session["ur-session"] != nil }
+        h.store.setDraft("ur-session", "/")
+        #expect(h.store.offeredSkills("ur-session").isEmpty)
+
+        #expect(h.store.newSession?.form.harness == "claude")
+        h.store.setDraft(draftID(h), "/")
+        #expect(h.store.offeredSkills(draftID(h)).map(\.name) == ["echo", "review"])
+    }
+
     // MARK: New session
 
     // draftID is the new-session draft's session ID.

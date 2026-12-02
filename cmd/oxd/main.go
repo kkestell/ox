@@ -96,7 +96,7 @@ func main() {
 		log.Printf("no Tailscale address on this Mac: the iPhone port listens on loopback only")
 	}
 	serve := func() error {
-		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees)
+		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve)
@@ -167,7 +167,7 @@ func isTailscale(ip net.IP) bool {
 // run holds the listeners until every session has stopped and every child
 // process has exited. The database lock protects the history repair that
 // loading the server does.
-func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees string) error {
+func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string) error {
 	defer listener.Close()
 	for _, l := range iphone {
 		defer l.Close()
@@ -177,7 +177,7 @@ func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *confi
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	s, err := server.New(st, cfg, harnesses, mcp, worktrees)
+	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}

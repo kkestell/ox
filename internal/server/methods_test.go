@@ -182,6 +182,47 @@ func TestInvalidLines(t *testing.T) {
 	}
 }
 
+// skill/list serves the skills in the server's skills directory, omitting the
+// fields a skill does not set, and an empty list when the directory is
+// missing.
+func TestSkillListServesSkills(t *testing.T) {
+	skillsDir := t.TempDir()
+	for name, text := range map[string]string{
+		"echo":  "---\ndescription: Echo the arguments.\nargument-hint: [text]\n---\n",
+		"plain": "Plain.\n",
+	} {
+		if err := os.MkdirAll(filepath.Join(skillsDir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(skillsDir, name, "SKILL.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config.Config{Titling: config.Titling{Harness: "titler"}}
+	harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
+	for dir, want := range map[string]string{
+		skillsDir:                           `{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"[text]"},{"name":"plain"}]}`,
+		filepath.Join(skillsDir, "missing"): `{"skills":[]}`,
+	} {
+		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := answer(s, `{"jsonrpc":"2.0","id":1,"method":"skill/list"}`)
+		if response.Error != nil {
+			t.Fatal(response.Error)
+		}
+		encoded, err := json.Marshal(response.Result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(encoded) != want {
+			t.Errorf("skill/list from %s gave %s, want %s", dir, encoded, want)
+		}
+		s.Close()
+	}
+}
+
 // harness/list serves the choices a client offers, with the permission modes
 // every harness takes, and none of the configuration's other fields.
 func TestHarnessListServesCatalog(t *testing.T) {
@@ -1072,7 +1113,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := open(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir())
+	_, err := open(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "")
 	if err == nil || err.Error() != `titling harness "fake" cannot title sessions` {
 		t.Fatalf("New returned %v", err)
 	}

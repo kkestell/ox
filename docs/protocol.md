@@ -104,6 +104,34 @@ Claude does not take fails to start; see
 {"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}}
 ```
 
+## Skill methods
+
+### `skill/list`
+
+Returns `skills`, the user's skills in the skills directory, which a Claude
+session runs as `/ox:<name>`, sorted by `name`. Each has `name`, and
+`description` and `argument_hint` when its `SKILL.md` frontmatter sets
+`description` and `argument-hint`. The daemon reads the directory on every
+request, so the list is the directory as it is now; a Claude session loads its
+skills when its process starts.
+
+Skills are named as Claude names them. A skill is a directory holding a
+`SKILL.md`; its name is the frontmatter's `name` when that is nonblank and has
+no whitespace, and the directory's name otherwise. A `SKILL.md` without
+frontmatter is a skill under its directory's name. A skill whose name has
+whitespace, or whose frontmatter sets `user-invocable` to anything but `true`,
+`yes`, `on`, or `1` in any case, is left out. Where two directories give one
+name, the first by directory name is listed. A missing skills directory lists no
+skills; any other failure to read it fails the request with `-32000`.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"skill/list","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"<text>"},{"name":"review"}]}}
+```
+
 ## Workspace methods
 
 ### `workspace/create`

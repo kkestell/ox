@@ -142,6 +142,19 @@ private struct Failure: Error {}
             harness: "claude", model: "claude-haiku-5-5", effort: "low", permissionMode: "manual"))
     }
 
+    @Test func decodesSkillList() throws {
+        let result: [String: Any] = ["skills": [
+            ["name": "echo", "description": "Echo the arguments.", "argument_hint": "<text>"], ["name": "plain"],
+        ]]
+        guard case .reply(_, .skills(let skills))? = try decode(reply(1, result), kind: .skillList) else {
+            Issue.record("not a skill list")
+            return
+        }
+        #expect(skills == [Skill(name: "echo", description: "Echo the arguments.", argumentHint: "<text>"), Skill(name: "plain")])
+        let object = json(String(decoding: Request.skillList.line(id: RequestID(value: 7)), as: UTF8.self))
+        #expect(object["method"] as? String == "skill/list")
+    }
+
     @Test func listRequestsEncodeToTheirProtocolLines() throws {
         func encoded(_ request: Request) -> (method: String, params: [String: AnyHashable]) {
             let object = json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
