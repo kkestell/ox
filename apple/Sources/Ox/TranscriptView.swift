@@ -587,13 +587,13 @@ struct QueuedView: View {
             if let reports = input.reports {
                 ForEach(Array(reports.enumerated()), id: \.offset) { _, report in
                     Text(report.fromLabel).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(report.text)
+                    MarkdownView(blocks: parseMarkdown(report.text))
                 }
             } else {
                 if let from = input.fromLabel {
                     Text(from).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                if !input.text.allSatisfy(\.isWhitespace) { Text(input.text) }
+                if !input.text.allSatisfy(\.isWhitespace) { MarkdownView(blocks: parseMarkdown(input.text)) }
             }
             if !input.images.isEmpty { StoredImagesView(ids: input.images) }
             if !attachments.isEmpty {
