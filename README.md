@@ -1,5 +1,10 @@
 # Ox
 
+<p>
+  <img src="docs/images/mac.png" alt="Ox on the Mac" height="480">
+  <img src="docs/images/ios.png" alt="Ox on iPhone" height="480">
+</p>
+
 Ox puts all your coding agent work in one place. Every project, every harness,
 every model, in one native app for Mac and iPhone. Sessions run on the Mac and
 are available on either device.
