@@ -91,6 +91,9 @@ public struct Transcript: Sendable {
     // settings are the session's settings, which oxd sends with the snapshot
     // and in session/configured.
     public var settings = Settings()
+    // usage is the subscription usage the latest turn reported, empty until
+    // one does.
+    public private(set) var usage: [UsageWindow] = []
     // taken holds the message_id of every prompt applied, which the chat reads
     // to tell a prompt its snapshot shows from one oxd dropped.
     public private(set) var taken: Set<String> = []
@@ -152,6 +155,8 @@ public struct Transcript: Sendable {
             if !approvals.contains(where: { $0.id == approval.id }) { approvals.append(approval) }
         case .approvalEnded(let id):
             approvals.removeAll { $0.id == id }
+        case .usage(let windows):
+            usage = windows
         case .state, .other:
             break
         }

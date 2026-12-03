@@ -73,6 +73,7 @@ struct ComposerView<Settings: View>: View {
                 }
                 .animation(.smooth, value: skills.isEmpty)
             }
+            UsageLine(windows: store.usage(session))
         }
         .onChange(of: store.draft(session)) { _, draft in
             highlighted = 0
@@ -180,6 +181,57 @@ struct ComposerView<Settings: View>: View {
             if store.canStop(session) {
                 Button("Stop", systemImage: "stop.circle") { store.interrupt(session) }
             }
+        }
+    }
+}
+
+// UsageLine is the session's subscription usage under the composer, one entry
+// per limit, refreshed each minute. It keeps its height while there is no
+// usage to show, so the composer stays put when the first reading arrives.
+struct UsageLine: View {
+    let windows: [UsageWindow]
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            // The blank line sets the height; the windows lie over it.
+            Text(" ")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .overlay(alignment: .trailing) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(windows.enumerated()), id: \.element.intervalSeconds) { index, window in
+                            if index > 0 { Text("·").foregroundStyle(.tertiary) }
+                            label(window, at: context.date)
+                        }
+                    }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, boxPadding)
+        }
+    }
+
+    // label is a window such as "5h 22% 1h 44m", its percentage colored by
+    // how far its use runs from its pace.
+    private func label(_ window: UsageWindow, at now: Date) -> Text {
+        switch window.reading(at: now) {
+        case .reset:
+            return Text("\(window.name) reset")
+        case .current(let percent, let pace, let left):
+            let used = Text("\(percent)%").foregroundStyle(pace?.color ?? .secondary)
+            let remaining = Text(left).foregroundStyle(.tertiary)
+            return Text("\(window.name) \(used) \(remaining)")
+        }
+    }
+}
+
+extension UsageWindow.Pace {
+    fileprivate var color: Color {
+        switch self {
+        case .veryUnder: .blue
+        case .under: .cyan
+        case .over: .orange
+        case .veryOver: .red
         }
     }
 }

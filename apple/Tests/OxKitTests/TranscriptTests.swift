@@ -248,4 +248,32 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let snapshot = Snapshot(queued: [], history: [Timed(.approval(Approval(id: "gone", tool: "Bash", input: [:])), at: epoch)], approvals: [kept])
         #expect(Transcript(snapshot: snapshot).approvals == [kept])
     }
+
+    @Test func theLatestUsageWins() {
+        let first = [UsageWindow(intervalSeconds: 18000, usedPercent: 1, resetsAt: epoch)]
+        let second = [UsageWindow(intervalSeconds: 18000, usedPercent: 2, resetsAt: epoch)]
+        #expect(Transcript().usage.isEmpty)
+        #expect(built([.usage(first), .textDelta("hi"), .usage(second)]).usage == second)
+    }
+
+    @Test func usageReadingsShowUseAndTimeToReset() {
+        let window = { (interval: Int, percent: Double, left: TimeInterval) in
+            UsageWindow(intervalSeconds: interval, usedPercent: percent, resetsAt: epoch + left)
+        }
+        #expect(window(18000, 50, 9000).name == "5h")
+        #expect(window(604800, 50, 9000).name == "7d")
+        #expect(window(18000, 52.4, 9000).reading(at: epoch) == .current(percent: 52, pace: nil, left: "2h 30m"))
+        #expect(window(604800, 3, 6 * 86400 + 9 * 3600 + 120).reading(at: epoch) == .current(percent: 3, pace: nil, left: "6d 9h"))
+        #expect(window(18000, 50, 20).reading(at: epoch) == .current(percent: 50, pace: .veryUnder, left: "1m"))
+        #expect(window(18000, 50, 0).reading(at: epoch) == .reset)
+    }
+
+    // Halfway through a window, use is paced by how far it runs from 50%.
+    @Test(arguments: [
+        (20.0, UsageWindow.Pace.veryUnder), (35, .under), (45, nil), (55, nil), (65, .over), (80, .veryOver),
+    ] as [(Double, UsageWindow.Pace?)])
+    func usagePaceComparesUseWithTimePassed(used: Double, pace: UsageWindow.Pace?) {
+        let reading = UsageWindow(intervalSeconds: 18000, usedPercent: used, resetsAt: epoch + 9000).reading(at: epoch)
+        #expect(reading == .current(percent: Int(used), pace: pace, left: "2h 30m"))
+    }
 }

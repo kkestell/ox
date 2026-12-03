@@ -300,7 +300,72 @@ public enum Update: Sendable, Equatable {
     case result(isError: Bool, text: String)
     case exited(String)
     case parked
+    // usage is the harness's subscription usage windows, shortest first.
+    case usage([UsageWindow])
     case other
+}
+
+// UsageWindow is one subscription usage limit: its length, how much of it is
+// used, and when it resets.
+public struct UsageWindow: Sendable, Equatable, Decodable {
+    public let intervalSeconds: Int
+    public let usedPercent: Double
+    public let resetsAt: Date
+
+    public init(intervalSeconds: Int, usedPercent: Double, resetsAt: Date) {
+        self.intervalSeconds = intervalSeconds
+        self.usedPercent = usedPercent
+        self.resetsAt = resetsAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case intervalSeconds = "interval_seconds"
+        case usedPercent = "used_percent"
+        case resetsAt = "resets_at"
+    }
+
+    // Pace is how the use compares with the share of the window that has
+    // passed: under leaves allowance unused at the reset, and over runs out
+    // before it.
+    public enum Pace: Sendable, Equatable {
+        case veryUnder, under, over, veryOver
+    }
+
+    // Reading is the window at a moment: its use, pace, and time left, or
+    // reset once the reset has passed and the reading is out of date.
+    public enum Reading: Sendable, Equatable {
+        case current(percent: Int, pace: Pace?, left: String)
+        case reset
+    }
+
+    // name is the window's length, such as "5h" or "7d".
+    public var name: String { compact(intervalSeconds, units: 1) }
+
+    // reading is the window at now. Use within 10 points of the time passed
+    // has no pace, and 25 points or more is very under or very over.
+    public func reading(at now: Date) -> Reading {
+        let left = Int(resetsAt.timeIntervalSince(now).rounded(.up))
+        guard left > 0 else { return .reset }
+        let passed = 100 * Double(max(intervalSeconds - left, 0)) / Double(intervalSeconds)
+        let ahead = usedPercent - passed
+        let pace: Pace? =
+            switch ahead {
+            case ...(-25): .veryUnder
+            case ...(-10): .under
+            case 25...: .veryOver
+            case 10...: .over
+            default: nil
+            }
+        return .current(percent: Int(usedPercent.rounded()), pace: pace, left: compact(max(left, 60), units: 2))
+    }
+}
+
+// compact is seconds in days, hours, and minutes, at most units of them
+// starting from the largest nonzero one, such as "6d 9h" or "44m".
+private func compact(_ seconds: Int, units: Int) -> String {
+    let parts = [(seconds / 86400, "d"), (seconds % 86400 / 3600, "h"), (seconds % 3600 / 60, "m")]
+    guard let first = parts.firstIndex(where: { $0.0 > 0 }) else { return "0m" }
+    return parts[first...].prefix(units).filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
 }
 
 // Timed is an update with its publication time, which oxd sends on every
@@ -888,7 +953,7 @@ private struct UpdateParams: Decodable {
 
 extension Update: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case type, text, error, state, input, result, images
+        case type, text, error, state, input, result, images, usage
         case requestID = "request_id"
         case messageID = "message_id"
         case toolUseID = "tool_use_id"
@@ -941,6 +1006,8 @@ extension Update: Decodable {
             self = .exited(try c.decode(String.self, forKey: .error))
         case "parked":
             self = .parked
+        case "usage":
+            self = .usage(try c.decode([UsageWindow].self, forKey: .usage))
         case "approval":
             self = .approval(try Approval(from: decoder))
         case "approval_answered", "approval_cancelled":
