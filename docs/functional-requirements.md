@@ -111,7 +111,9 @@ title.
   next if the turn ends first. Until the agent takes it, the prompt shows as
   pending at the end of the transcript and Send is unavailable, as it is while a
   message from another session is pending or waiting; once taken, it becomes a
-  normal prompt where the agent took it.
+  normal prompt where the agent took it. While an approval waits, it takes the
+  composer's place: no prompt is sent and no image attached until it is answered
+  or withdrawn, and the unsent text and images return then.
 - **Stop.** While the agent works, the user can stop the turn. Stop ends the
   turn, the transcript shows it was interrupted, and the session takes prompts
   again; a pending prompt is dropped, and its text returns to the composer it

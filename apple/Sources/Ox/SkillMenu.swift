@@ -11,6 +11,10 @@ struct SkillMenu: View {
     let choose: (Skill) -> Void
     // maxHeight is about six rows' height, which follows the text size.
     @ScaledMetric private var maxHeight = defaultRowHeight * 6
+    // shown is whether the menu has appeared. The scroll view is an AppKit
+    // view, which draws its first frame before the glass's insertion
+    // animation masks it, so the rows stay hidden until the menu appears.
+    @State private var shown = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -24,6 +28,8 @@ struct SkillMenu: View {
                     proxy.scrollTo(skills[highlighted].name)
                 }
         }
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(.smooth) { shown = true } }
         .padding(6)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: menuCornerRadius))
     }

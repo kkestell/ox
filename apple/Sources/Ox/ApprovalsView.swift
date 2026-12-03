@@ -1,9 +1,9 @@
 import OxKit
 import SwiftUI
 
-// PendingView is the session's oldest waiting approval, on a card above the
-// composer's box. It is a permission card or, for an AskUserQuestion call, a
-// form. Once it is answered or withdrawn, the next
+// PendingView is the session's oldest waiting approval, on a card in the
+// composer's box. It is a permission card or, for an
+// AskUserQuestion call, a form. Once it is answered or withdrawn, the next
 // waiting approval takes its place.
 struct PendingView: View {
     let store: Store
@@ -23,8 +23,8 @@ struct PendingView: View {
     }
 }
 
-// ApprovalCard is the card an approval shows on: its content above its
-// buttons. A part of the content that can grow long scrolls in a
+// ApprovalCard is the card an approval shows on, in the composer's box: its
+// content above its buttons. A part of the content that can grow long scrolls in a
 // LimitedScroll, so the rest of the card stays in view.
 private struct ApprovalCard<Content: View, Buttons: View>: View {
     @ViewBuilder let content: () -> Content
@@ -34,25 +34,13 @@ private struct ApprovalCard<Content: View, Buttons: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding([.horizontal, .top], 16)
             buttons()
                 .padding(.top, 12)
-                .padding([.horizontal, .bottom], 16)
 #if os(iOS)
                 .buttonStyle(.glass)
 #endif
         }
-#if os(macOS)
-        .background(.background.secondary, in: shape)
-        .overlay(shape.stroke(.separator))
-#else
-        .glassEffect(.regular, in: shape)
-#endif
-        .padding(.bottom, cardGap)
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 16)
+        .padding([.horizontal, .top], 6)
     }
 }
 
@@ -75,9 +63,10 @@ private struct LimitedScroll<Content: View>: View {
     }
 }
 
-// PermissionCardView asks like a macOS alert: the call, then Deny and Allow,
-// with Allow the default button. Text typed in the reply field denies with
-// the reply as Claude's message; Return in the field sends it.
+// PermissionCardView shows the call, then Deny and Allow, with Allow
+// prominent. Return alone does not allow, since the card can arrive while the
+// user is typing a prompt. Text typed in the reply field denies with the reply
+// as Claude's message; Return in the field sends it.
 struct PermissionCardView: View {
     let store: Store
     let session: String
@@ -109,7 +98,9 @@ struct PermissionCardView: View {
                     .controlSize(cardButtonSize)
                 Button("Allow") { store.allow(session, approval) }
                     .controlSize(cardButtonSize)
-                    .keyboardShortcut(.defaultAction)
+#if os(macOS)
+                    .buttonStyle(.borderedProminent)
+#endif
                     .disabled(!store.canAllow(session, approval))
             }
             .disabled(!store.canAnswer(session, approval))
@@ -305,12 +296,9 @@ private extension View {
     }
 }
 
-// cardButtonSize is the size of a card's buttons, and cardGap the space
-// between the card and the composer's box under it.
+// cardButtonSize is the size of a card's buttons.
 #if os(macOS)
 private let cardButtonSize = ControlSize.large
-private let cardGap: CGFloat = 8
 #else
 private let cardButtonSize = ControlSize.regular
-private let cardGap: CGFloat = 16
 #endif
