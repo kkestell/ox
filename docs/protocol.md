@@ -151,8 +151,9 @@ when no `iphone_port` is configured or the Mac had no Tailscale address.
 
 ## OpenRouter methods
 
-The OpenRouter API key Ur uses is stored by `oxd`. No method returns the key. A
-failure to read or change the stored key is an operation failure with its text.
+The OpenRouter API key, which Ur and Auto's decision model use, is stored by
+`oxd`. No method returns the key. A failure to read or change the stored key is
+an operation failure with its text.
 
 ### `openrouter/get`
 

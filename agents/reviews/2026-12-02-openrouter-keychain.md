@@ -38,6 +38,7 @@ Gaps:
 | F5 | Low      | Construction | Fix   | Resolved | A refusal's message outlives the state it explains            |
 | F6 | Low      | Testing     | Record | Resolved | iPhone UI test fails at the file viewer on `main`             |
 | F7 | Low      | Testing     | Fix    | Resolved | `TestLiveUr` checks the model's word for the image's colour   |
+| F8 | Low      | Documentation | Fix  | Resolved | The docs name Ur as the key's only reader                     |
 
 ## F1. `forwarder fails` test fails when the forwarder exits first
 
@@ -282,6 +283,81 @@ New findings: none.
 Checks: `make live` twice in a row on `0b85e14`. Run 1: passed, 80 s wall
 time. Run 2: passed, 101 s wall time. Every `TestLive` section and
 `TestLiveUr` passed in both.
+
+## F8. The docs name Ur as the key's only reader
+
+Low · Documentation · Fix · `docs/protocol.md:154`, `docs/architecture.md:394`
+
+After the rebase onto #313, the key `oxd` stores is also the one Claude's
+Auto sends to the decision model: `newHarnesses` passes `key.Get` to
+`autocheck.Decider`, which reads the key for each judged command. The
+protocol says "The OpenRouter API key Ur uses is stored by `oxd`", and the
+architecture's key paragraph, under "The Ur agent", describes only the read
+at each `ur` start. Neither says Claude's Auto reads the same source, or that
+it reads it per judgment, so a saved or removed key applies to the next judged
+command at once.
+
+### Evidence
+
+`cmd/oxd/main.go` `newHarnesses`: `autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}`;
+`internal/autocheck/model.go` `Decider.Runs` calls `d.Key()` first on each
+call. No document mentions the decision model's key.
+
+### Action
+
+In `docs/protocol.md`, name both readers: "The OpenRouter API key, which Ur
+and Auto's decision model use, is stored by `oxd`." In `docs/architecture.md`'s
+key paragraph, add one sentence: the Claude agent's judging goroutine reads the
+key from the same source for each command it judges. No test.
+
+## Verification 3
+
+Checked commit `dfe5091` on base `d450767` (origin/main, with #313), clean
+working tree. Scope: the rebase's conflict resolution and commit `dfe5091`.
+
+Conflict resolution. `cmd/oxd/main.go` reads the key's source once at startup
+and gives it to both harnesses: `ur.Harness(..., key.Get)` and Claude's
+`autocheck.Decider{Key: key.Get}`; #313's environment-reading `openRouterKey`
+is gone, and the remaining `openRouterKey(fromEnv)` unsets
+`OPENROUTER_API_KEY` in both modes. `ur.Harness` takes #313's `decisions` URL
+and this change's key source; `startAgent` passes `-decisions` and the key on
+fd 3. Inside `ur`, #313's decider reads the fd-3 key
+(`internal/ur/engine/main.go:129`), so Ur's Auto needs no environment. No
+non-test code outside `cmd/oxd` and `cmd/autoeval` (a developer tool that
+reads the variable itself) reads `OPENROUTER_API_KEY`. The test resolutions
+replace `t.Setenv("OPENROUTER_API_KEY", …)` with an in-memory source;
+`TestWithoutKey` covers a missing key and a failing source for Start and Ask.
+README and the requirements diff match the plan's approved text. The Auto
+requirement's "A command waits for the user when … Ox has no OpenRouter API
+key" holds: `Decider.Runs` returns the source's `ErrNoKey`, and the
+implementer saw the judged command ask for approval after Remove. The new
+docs leave out Auto's use of the key: F8.
+
+Commit `dfe5091`. The Keychain service `com.kkestell.ox` is the app's bundle
+identifier (`apple/Info.plist`), and `docs/architecture.md` names it; nothing
+else names the old service. The key field's placeholder and the Save and
+Remove accessibility labels change no behavior beyond what they show.
+
+| ID | Status | Evidence                                           |
+| -- | ------ | -------------------------------------------------- |
+| F8 | Open   | new; `docs/protocol.md:154` names only Ur          |
+
+F1 to F7 stay Resolved.
+
+Checks: the implementer's `make test`, `make mac-test` (213 tests), and
+`make live` (71 s) on `dfe5091`, and the hand checks on a signed build in
+Keychain mode, count as run. None was rerun. F8 is a documentation fix that no
+check observes.
+
+## Verification 4
+
+Checked the uncommitted docs edits on `dfe5091`. Scope: F8 only.
+
+| ID | Status   | Evidence                                                                                                    |
+| -- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| F8 | Resolved | `docs/protocol.md` names Ur and Auto's decision model; `docs/architecture.md` adds the per-judgment read |
+
+`dprint check` passed on `docs/`. No other check observes the edit.
 
 ## Verdict
 

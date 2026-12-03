@@ -398,7 +398,9 @@ stateDiagram-v2
 from `OPENROUTER_API_KEY` at startup. `oxd` unsets that variable either way. At
 each `ur` start, and for each `ur -ask`, `oxd` reads the key from its source and
 writes it into a pipe whose read end is `ur`'s fd 3, which `ur` reads to its end
-before anything else, so the key is in no process's environment.
+before anything else, so the key is in no process's environment. The Claude
+agent's judging goroutine reads the key from the same source for each command it
+judges.
 
 `oxd` starts one `ur` process per running Ur session, in the session's
 directory, with the session's settings as flags, and drives it with one JSON
