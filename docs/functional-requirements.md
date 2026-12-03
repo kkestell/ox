@@ -17,6 +17,9 @@ title.
 - **Session order.** Each workspace lists its pinned top-level sessions first
   and then the others, each group newest first, each session followed by its
   child sessions, oldest first; a child's own children follow it the same way.
+- **Workspace order.** The session list shows workspaces by name, those showing
+  sessions first and then the rest in one collapsed group, whose workspaces keep
+  their menus.
 - **Session labels.** A child session, or a session another session started, is
   labeled with the title it was created with. Any other session is labeled with
   a short title the configured titling model writes from the first prompt with

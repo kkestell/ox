@@ -1,22 +1,43 @@
 import OxKit
 import SwiftUI
 
-// SidebarView lists every workspace's sessions, each workspace a section
-// named by its directory, with children nested beneath their parents. Each
-// workspace header and session has a menu of actions, and the bottom bar adds
-// a workspace.
+// SidebarView lists the workspaces that show sessions, each a section named
+// by its directory, with children nested beneath their parents, and then the
+// empty workspaces in one collapsed section. Each workspace and session has a
+// menu of actions, and the bottom bar adds a workspace.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
     let openNewSession: (String?) -> Void
+    @State private var showEmpty = false
 
     var body: some View {
+        let sidebar = store.sidebar
         List(selection: Binding(get: { store.selection }, set: { store.select($0) })) {
-            ForEach(store.shownWorkspaces) { workspace in
+            ForEach(sidebar.sections) { section in
                 Section {
-                    SessionRows(nodes: store.tree(workspace.id), store: store)
+                    SessionRows(nodes: section.sessions, store: store)
                 } header: {
-                    heading(workspace)
+                    heading(section.workspace)
+                }
+            }
+            if !sidebar.empty.isEmpty {
+                Section {
+                } header: {
+                    emptyHeading(count: sidebar.empty.count)
+                }
+                if showEmpty {
+                    ForEach(sidebar.empty) { workspace in
+                        Section {
+                        } header: {
+                            heading(workspace)
+#if os(macOS)
+                                .contextMenu {
+                                    WorkspaceMenu(store: store, workspace: workspace.id, openNewSession: openNewSession)
+                                }
+#endif
+                        }
+                    }
                 }
             }
         }
@@ -66,6 +87,28 @@ struct SidebarView: View {
             }
             .padding(10)
         }
+    }
+
+    // emptyHeading names the empty workspaces' section, with a chevron after
+    // the name, as a session with children has, that shows or hides them.
+    private func emptyHeading(count: Int) -> some View {
+        Button {
+            showEmpty.toggle()
+        } label: {
+            HStack {
+                Text(count == 1 ? "1 More Workspace" : "\(count) More Workspaces")
+                Image(systemName: "chevron.right")
+                    .rotationEffect(.degrees(showEmpty ? 90 : 0))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                Spacer()
+            }
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(showEmpty ? "Hide Empty Workspaces" : "Show Empty Workspaces")
     }
 
     @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
@@ -138,7 +181,7 @@ private struct WorkspaceHeader: View {
 }
 #endif
 
-// WorkspaceMenu is a workspace header's menu.
+// WorkspaceMenu is a workspace's menu.
 private struct WorkspaceMenu: View {
     let store: Store
     let workspace: String

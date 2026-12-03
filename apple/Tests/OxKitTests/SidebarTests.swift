@@ -61,9 +61,9 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             id: "v1", workspaceID: "v", label: "v1", directory: "/v", state: .idle, parentID: nil, archived: false,
             pinned: false, harness: "claude")
         listing.order["v"] = ["v1"]
-        #expect(sidebarOrder(listing, collapsed: [], showArchived: [], hidden: []) == ["p", "a", "a1", "a1x", "v1"])
-        #expect(sidebarOrder(listing, collapsed: ["a1"], showArchived: [], hidden: []) == ["p", "a", "a1", "v1"])
-        #expect(sidebarOrder(listing, collapsed: ["a"], showArchived: [], hidden: []) == ["p", "a", "v1"])
+        #expect(sidebarOrder(listing, collapsed: [], showArchived: [], hidden: []) == ["v1", "p", "a", "a1", "a1x"])
+        #expect(sidebarOrder(listing, collapsed: ["a1"], showArchived: [], hidden: []) == ["v1", "p", "a", "a1"])
+        #expect(sidebarOrder(listing, collapsed: ["a"], showArchived: [], hidden: []) == ["v1", "p", "a"])
     }
 
     @Test func shownArchivedSessionsTakeTheirPlace() {
@@ -88,5 +88,27 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
         listing.order["v"] = ["v1"]
         #expect(ids(sidebarTree(listing, workspace: "w", showArchived: false, hidden: ["a"])) == ["b(b1)"])
         #expect(sidebarOrder(listing, collapsed: [], showArchived: [], hidden: ["b1", "v"]) == ["b", "a"])
+    }
+
+    @Test func workspacesWithSessionsComeFirstAndEachPartIsByName() {
+        let listing = Listing(
+            workspaces: [
+                Workspace(id: "w", path: "/src/w"), Workspace(id: "Beta", path: "/src/Beta"),
+                Workspace(id: "alpha", path: "/src/alpha"), Workspace(id: "old", path: "/src/old"),
+                Workspace(id: "gone", path: "/src/gone"), Workspace(id: "a10", path: "/src/a10"),
+                Workspace(id: "a9", path: "/src/a9"),
+            ],
+            sessions: [session("a")])
+        var archived = listing
+        archived.sessions["o"] = Session(
+            id: "o", workspaceID: "old", label: "o", directory: "/src/old", state: .idle, archived: true,
+            harness: "claude")
+        archived.order["old"] = ["o"]
+        let laid = sidebar(archived, showArchived: [], hidden: ["gone"])
+        #expect(laid.sections.map(\.id) == ["w"])
+        #expect(laid.empty.map(\.id) == ["a9", "a10", "alpha", "Beta", "old"])
+        let shown = sidebar(archived, showArchived: ["old"], hidden: [])
+        #expect(shown.sections.map(\.id) == ["old", "w"])
+        #expect(shown.empty.map(\.id) == ["a9", "a10", "alpha", "Beta", "gone"])
     }
 }
