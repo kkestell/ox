@@ -440,8 +440,6 @@ Fixes #N
 - Explain each concept the reader needs in a few plain words the first time it
   appears, as for someone new to it. Describe behavior rather than functions,
   flags, or error text, unless the reader needs one to recognize the change.
-- Testing names a check that could observe the change only when it did not
-  run, with what blocked it.
 - `Fixes #N` closes each issue the change resolves.
 - The workflow's records stay in `agents/` and in the sessions: plans,
   reviews, verdicts, whether a change counted as small, and checks skipped
@@ -464,13 +462,10 @@ request has merged.
 
 - `internal/server/worktree.go` (modified)
 - `internal/server/worktree_test.go` (modified)
-
-**Blocked:** `make live`: what blocks it.
 ```
 
 It lists every file the change creates or modifies, outside `agents/`. It
-omits Fixes when the change resolves no issue, and Blocked when every check
-that can observe the change ran.
+omits Fixes when the change resolves no issue.
 
 ## Verification
 
@@ -492,14 +487,17 @@ that can observe the change ran.
   signals is a Node or Go program, whose handlers see every signal delivered.
 - `make test` and `make dev` build with the race detector. A data race fails
   the test, or stops `oxd` with the race's report.
-- A change is done once the checks that can observe it have run: `make test`
-  for Go and the dev runner; `make live` when it changes how Ox drives Claude
-  Code; `make mac-test` for shared app logic, `make ios` and
+- A change is done once the checks that can observe it have run and passed:
+  `make test` for Go and the dev runner; `make live` when it changes how Ox
+  drives Claude Code; `make mac-test` for shared app logic, `make ios` and
   `apple/iOS/test.py <simulator-id>` for iPhone behavior, and a look at Ox.app
-  through `make dev` in the change's worktree when it changes what the Mac app
-  shows. A check that cannot observe the change is skipped. A check that can
-  observe it is reported as not run only when something the agent cannot change
-  blocks it, named in the report.
+  when it changes what the app shows. A check that cannot observe the change is
+  skipped.
+- Every check that can observe the change runs before the change is committed.
+  The agent runs each one; it concludes a check cannot run only from the
+  command's own error. When something the agent cannot change stops a check, the
+  agent stops the change and asks the user to unblock it, with the command and
+  its error, and the change waits for the check.
 - Each check runs once per round, after the last edit. Long checks, such as
   `make live` and the iPhone UI tests, start together in the background.
 - A failure at a line the change does not reach predates the change; the diff
@@ -507,8 +505,17 @@ that can observe the change ran.
   failure as a `bug` issue unless an open one records it, and reports the check
   with the issue's number. Measuring the failure's rate, building `main` to
   compare, and repeated live runs belong to the change that fixes the issue.
-- A look at Ox.app needs a session that can drive the Mac's UI. A session
-  without one lists the look under Blocked and moves on.
+- A look at Ox.app is a screenshot the agent reads. It starts `make dev` in
+  the change's worktree in the background, puts the app in the state the change
+  affects, finds the window's ID with `CGWindowListCopyWindowInfo` (as
+  `scripts/hero.py`'s `window_id` does), captures it with
+  `screencapture -x -o -l<window-id> <file>.png`, and reads the image. A state
+  that a session reaches only slowly or by chance, such as a waiting message,
+  comes from a stand-in `oxd` serving it, as `scripts/hero.py` does. On iPhone,
+  `xcrun simctl io <simulator-id> screenshot <file>.png` captures the
+  Simulator. Clicks and keystrokes in Ox.app go through System Events, which
+  needs the user's grant in System Settings; a look that needs them and is
+  refused stops the change as the rule above says.
 
 ## Documentation
 

@@ -46,7 +46,7 @@ For `Fix`, the change to make at the cause, and the test to keep: its layer, the
 ## Checks run
 
 - Each check you ran and its result.
-- Each check something outside your control blocked, and what blocked it.
+- Each check that did not run: the command and its own error.
 
 ## Verification 1
 

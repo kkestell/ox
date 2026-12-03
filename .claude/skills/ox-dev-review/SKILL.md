@@ -64,7 +64,7 @@ Keep this work in this session:
 
    Settle each finding with the cheapest evidence that decides it: the source first, then one reproduction. Run a check only when its result could change the finding or its action. One reproduction confirms an intermittent failure; the review states it as intermittent, without a measured rate. Whether a failure predates the change comes from the diff: a failure in code the change leaves untouched predates it, and becomes a `Record` finding that does not block the change. A live check against Claude Code or OpenRouter spends the user's money and minutes, so it runs once for step 8 and once more only to reproduce a finding.
 7. Skip the defects open `bug` issues record, and check the issues the change resolves, as `AGENTS.md` ("Defects") says.
-8. Take the checks from the Checks in `/ox-dev-work`'s final response: each check `AGENTS.md` ("Verification") requires for the change ran on the final tree and passed. A required check that is missing, failed at a line the change reaches, or blocked by something the implementer could change is a finding. A failure at a line the change does not reach is handled as `AGENTS.md` ("Verification") says. A check the final response reports as run and passed counts as run. Run a required check yourself only when the final response does not report it, and another suite only to confirm or reject a finding, as step 6 describes.
+8. Take the checks from the Checks in `/ox-dev-work`'s final response: each check `AGENTS.md` ("Verification") requires for the change ran on the final tree and passed. A required check that is missing, failed at a line the change reaches, or did not run is a finding; a look at Ox.app counts as run only with its screenshot, which you read. A failure at a line the change does not reach is handled as `AGENTS.md` ("Verification") says. A check the final response reports as run and passed counts as run. Run a required check yourself only when the final response does not report it, and another suite only to confirm or reject a finding, as step 6 describes.
 
 ## Write the review
 
@@ -98,9 +98,9 @@ One or two sentences: the verdict, and the number of findings by action and, aft
 
 **Views changed:** the session view, the new-session view.
 
-**Blocked:** `make live`: what blocks it.
+**Blocked:** `make live`: the command's error.
 
-**Verdict:** Fixes needed. (or: Ready to commit.)
+**Verdict:** Fixes needed. (or: Ready to commit. or: Blocked.)
 ```
 
-List every finding, most severe first; if there are none, replace the table with `No findings.` List under Views changed the Ox.app views the change touches, for the user to judge how they look, and omit the line when there are none. Omit Blocked when every check ran. The verdict is `Ready to commit` only when every `Fix` and `Record` finding is `Resolved` and every check passed.
+List every finding, most severe first; if there are none, replace the table with `No findings.` List under Views changed the Ox.app views the change touches, for the user to judge how they look, and omit the line when there are none. Omit Blocked when every check ran. The verdict is `Ready to commit` only when every `Fix` and `Record` finding is `Resolved` and every required check ran and passed; a blocked check makes it `Blocked`, with the command and its error for the user.

@@ -48,7 +48,7 @@ Keep this work in this session:
 
 ## Run the checks
 
-7. Run the checks `AGENTS.md` ("Verification") requires for the change on the final tree, after your last edit, and fix each failure the change causes. Handle a failure at a line the change does not reach as `AGENTS.md` ("Verification") says. Report a check as blocked only when something you cannot change prevents it, and name the blocker.
+7. Run the checks `AGENTS.md` ("Verification") requires for the change on the final tree, after your last edit, and fix each failure the change causes. Handle a failure at a line the change does not reach as `AGENTS.md` ("Verification") says. Run every one of them, including the look at Ox.app as `AGENTS.md` ("Verification") describes it. A check is blocked only when you ran its command and its own error shows that something you cannot change stops it; then stop, and give the command and its error under Blocked so the user can unblock it.
 
 ## Final response
 
@@ -70,7 +70,7 @@ One or two sentences: what the change does, and whether it is ready for review.
 
 **Checks:** `make test` passed; `make mac-test` passed; `make live` passed.
 
-**Blocked:** `make live`: what blocks it.
+**Blocked:** `make live`: the command's error. Not ready for review until it runs.
 ```
 
-List every file created or modified. Under Checks, list each check from step 7 with its result on the final tree. Write `None.` for Requirement changes when the plan has none. Include Findings only when fixing a review. Omit Decisions made when there are none, and Blocked when every check ran.
+List every file created or modified. Under Checks, list each check from step 7 with its result on the final tree, the look at Ox.app with the screenshot's path. Write `None.` for Requirement changes when the plan has none. Include Findings only when fixing a review. Omit Decisions made when there are none, and Blocked when every check ran.
