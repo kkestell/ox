@@ -2387,12 +2387,23 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 	if got.Queued == nil || len(got.Queued) != 0 {
 		t.Fatalf("messages outlived the exit: %+v", got.Queued)
 	}
-	for _, want := range queued {
+	// Each notice reaches the sender on its own, so they arrive in any order.
+	told := map[string]bool{}
+	for range queued {
 		notice := c.update(sender, "prompt_queued")
 		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != recipient ||
-			!strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") ||
-			!strings.Contains(notice.Reports[0].Text, want.Text) {
-			t.Fatalf("the sender was not told that the exit dropped %q: %+v", want.Text, notice)
+			!strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
+			t.Fatalf("the sender got something other than a drop notice: %+v", notice)
+		}
+		for _, want := range queued {
+			if strings.Contains(notice.Reports[0].Text, "began:\n\n"+want.Text+"\n\n") {
+				told[want.Text] = true
+			}
+		}
+	}
+	for _, want := range queued {
+		if !told[want.Text] {
+			t.Fatalf("the sender was not told that the exit dropped %q", want.Text)
 		}
 	}
 	var recipientStarts []string
