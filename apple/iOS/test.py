@@ -61,7 +61,7 @@ def main():
         config = dict(
             iphone_port=port, harnesses={"ur": {"models": [model]}},
             defaults=dict(choice, permission_mode="manual"), titling=choice,
-            max_child_depth=1, auto_archive_minutes=0, auto_park_minutes=0,
+            max_child_depth=1, auto_park_minutes=0,
         )
         (state / "config.json").write_text(json.dumps(config))
         env = os.environ.copy()

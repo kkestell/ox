@@ -210,7 +210,7 @@ func TestSkillListServesSkills(t *testing.T) {
 		skillsDir:                           `{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"[text]"},{"name":"plain"}]}`,
 		filepath.Join(skillsDir, "missing"): `{"skills":[]}`,
 	} {
-		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), dir, openrouter.NewMemory(""))
+		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), dir, openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +246,7 @@ func TestIPhoneAddressesServesListeners(t *testing.T) {
 	} {
 		cfg := &config.Config{IPhonePort: test.port, Titling: config.Titling{Harness: "titler"}}
 		harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
+		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -317,7 +317,7 @@ func TestOpenRouterKey(t *testing.T) {
 func TestOpenRouterKeyFailure(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "titler"}}
 	harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-	s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "", failingKey{})
+	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), "", failingKey{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1227,7 +1227,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := open(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
+	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err == nil || err.Error() != `titling harness "fake" cannot title sessions` {
 		t.Fatalf("New returned %v", err)
 	}

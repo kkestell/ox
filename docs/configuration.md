@@ -36,9 +36,6 @@ configured choices, and the permission mode `manual` or `auto`. The required
 configured choice, on a harness that can title sessions. The required
 `max_child_depth`, at least 1, is how many levels of child sessions a top-level
 session can have beneath it; the built-in configuration sets 2. The required
-`auto_archive_minutes`, 0 or more, is how many minutes a session family stays
-parked and unused before `oxd` archives it, for every workspace; 0 turns
-auto-archive off, and the built-in configuration sets 60. The required
 `auto_park_minutes`, 0 or more, is how many minutes a session's harness stays
 unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0 turns
 parking off, and the built-in configuration sets 5.
@@ -91,7 +88,6 @@ that model; see
     "effort": "low"
   },
   "max_child_depth": 2,
-  "auto_archive_minutes": 60,
   "auto_park_minutes": 5
 }
 ```

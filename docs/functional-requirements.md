@@ -14,12 +14,13 @@ title.
 
 ## Session list
 
-- **Session order.** Each workspace lists its pinned top-level sessions first
-  and then the others, each group newest first, each session followed by its
-  child sessions, oldest first; a child's own children follow it the same way.
-- **Workspace order.** The session list shows workspaces by name, those showing
-  sessions first and then the rest in one collapsed group, whose workspaces keep
-  their menus.
+- **Session order.** Each workspace lists its top-level sessions that are not
+  archived, pinned ones first and then the others, each newest first, and below
+  them its archived top-level sessions, newest first. Each session is followed
+  by its child sessions, oldest first, and a child's own children follow it the
+  same way; a child archived without its parent stays beneath its parent.
+- **Workspace order.** The session list shows every workspace by name, including
+  those with no sessions.
 - **Session labels.** A child session, or a session another session started, is
   labeled with the title it was created with. Any other session is labeled with
   a short title the configured titling model writes from the first prompt with
@@ -31,8 +32,9 @@ title.
   background work Claude started still runs, running, waiting on the user, or
   archived, as soon as the session list shows it.
 - **Pinning sessions.** The user pins or unpins a top-level session from its
-  menu. A pinned session is marked as pinned and stays pinned through `oxd`
-  restarts.
+  menu. A pinned session is marked as pinned, lists first among its workspace's
+  sessions that are not archived, and stays pinned through `oxd` restarts and
+  while archived.
 - **Collapsing child sessions.** The user hides or shows every session beneath
   one that has children; children created while hidden stay hidden, hiding never
   closes the open session, and they all show again the next time Ox.app opens.
@@ -316,19 +318,12 @@ title.
   and stops their agents' processes, schedules, and background tasks.
   Unarchiving a session unarchives the sessions beneath it; a child can be
   archived without its parent, but not unarchived while its parent is archived.
-- **Archiving idle sessions.** Ox archives a top-level session, with every
-  session beneath it, once all of them are parked and none has been used for the
-  time the configuration sets, unless it is pinned. Prompts, messages, replies,
-  tool calls, setting changes, unarchiving, and unpinning count as use; viewing
-  a session does not. The configuration can turn this off. A pinned session can
-  still be archived by hand.
 - **Archived sessions.** An archived session keeps its transcript and shows it,
   can be unarchived from it, refuses prompts, messages, and setting changes, and
   stays archived through `oxd` restarts. Its unsent text returns when it is
   unarchived.
-- **Showing archived sessions.** A workspace's archived sessions are hidden
-  until the user shows them from the workspace's menu, a choice that lasts until
-  Ox.app quits; shown, they keep their place, marked as archived.
+- **Showing archived sessions.** Archived sessions always show in the session
+  list, marked as archived, in the place Session order gives them.
 
 ## Connection
 
