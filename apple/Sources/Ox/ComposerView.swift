@@ -252,6 +252,7 @@ extension UsageWindow.Pace {
 struct SettingsMenus: View {
     let store: Store
     let session: String
+    let harness: String
 
     var body: some View {
         let menus = store.settingMenus(session)
@@ -259,7 +260,8 @@ struct SettingsMenus: View {
             ForEach(menus, id: \.title) { SettingPicker(store: store, session: session, menu: $0).pickerStyle(.menu) }
         } label: {
             SettingsLabel(
-                model: name(menus, .model), effort: name(menus, .effort), pending: menus.contains(where: \.pending))
+                harness: harness, model: name(menus, .model), effort: name(menus, .effort),
+                pending: menus.contains(where: \.pending))
         }
         .settingsMenuStyle()
     }
@@ -291,15 +293,17 @@ struct SettingPicker: View {
     }
 }
 
-// SettingsLabel is the composer's settings menu button: the model, and
-// the effort beside it in secondary text.
+// SettingsLabel is the composer's settings menu button: the harness's icon,
+// the model, and the effort beside it in secondary text.
 struct SettingsLabel: View {
+    let harness: String
     let model: String?
     let effort: String?
     var pending = false
 
     var body: some View {
         HStack(spacing: 5) {
+            HarnessIcon(harness: harness)
             if let model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
             if let effort { Text(effort).foregroundStyle(.secondary) }
             if pending { ProgressView().controlSize(.mini) }
@@ -322,6 +326,7 @@ struct NewSessionMenus: View {
             pickers
         } label: {
             SettingsLabel(
+                harness: form.harness,
                 model: catalog.harnesses[form.harness]?.models.first { $0.id == form.model }?.name ?? form.model,
                 effort: form.efforts(in: catalog).first { $0.id == form.effort }?.name)
         }

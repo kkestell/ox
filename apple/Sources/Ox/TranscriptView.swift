@@ -106,7 +106,7 @@ struct DetailView: View {
                                 .background(.bar)
                         } else {
                             ComposerView(store: store, session: session.id) {
-                                SettingsMenus(store: store, session: session.id)
+                                SettingsMenus(store: store, session: session.id, harness: session.harness)
                             }
                             // Each session gets its own editor, which takes focus
                             // as soon as the session is selected.
