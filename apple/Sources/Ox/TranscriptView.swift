@@ -606,27 +606,23 @@ struct QueuedView: View {
     }
 }
 
-// ToolStatusIcon is a tool call's status as an icon.
+// ToolStatusIcon is a tool call's status as a dot, outlined once the call was
+// stopped.
 struct ToolStatusIcon: View {
     let status: Tool.Status
 
     var body: some View {
-        Group {
+        let dot =
             switch status {
-            case .running:
-                // The spinner takes a hidden symbol's size and baseline,
-                // so the name beside it lines up with the other rows'.
-                Image(systemName: "checkmark.circle").hidden().overlay { ProgressView().controlSize(.mini) }
-            case .waiting:
-                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-            case .done:
-                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-            case .failed:
-                Image(systemName: "xmark.circle").foregroundStyle(.red)
-            case .stopped:
-                Image(systemName: "stop.circle").foregroundStyle(.secondary)
+            case .running: StatusDot(filled: true, color: .green)
+            case .waiting: StatusDot(filled: true, color: .orange)
+            case .done: StatusDot(filled: true, color: .gray)
+            case .failed: StatusDot(filled: true, color: .red)
+            case .stopped: StatusDot(filled: false, color: .gray)
             }
-        }
+        // The dot takes a hidden symbol's size and baseline, so the name
+        // beside it lines up with the reasoning row's.
+        Image(systemName: "checkmark.circle").hidden().overlay { dot }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status.spoken)
     }
