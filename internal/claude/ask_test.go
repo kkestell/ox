@@ -45,10 +45,10 @@ func TestAsk(t *testing.T) {
 			t.Errorf("arguments %q lack %q", gotArgs, want)
 		}
 	}
-	if i := slices.Index(gotArgs, "--system-prompt"); i < 0 || i+1 >= len(gotArgs) || gotArgs[i+1] != "Write a title." {
+	if i := slices.Index(gotArgs, "--system-prompt"); i < 0 || i+1 >= len(gotArgs) || gotArgs[i+1] != "Write a title. The user's message is inside the <prompt> tags." {
 		t.Errorf("arguments %q do not set the system prompt", gotArgs)
 	}
-	if got := read(stdin); got != "the prompt" {
+	if got := read(stdin); got != "<prompt>\nthe prompt\n</prompt>" {
 		t.Errorf("stdin = %q", got)
 	}
 	if got := read(key); got != "unset" {
