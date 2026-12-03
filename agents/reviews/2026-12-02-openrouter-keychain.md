@@ -237,14 +237,51 @@ New finding: F7.
 
 ## Verification 2
 
-F6 is recorded as #328. F7's assertion on the model's colour word is removed:
-the image turn now checks only that `view_image` runs without approval and
-its result carries one stored image. `TestLiveUr` passed.
+Checked commit `0b85e14` on base `651dc63`, clean working tree. Scope: F7's
+fix and the rewrite of `TestLive` in `internal/server/live_test.go`.
 
-| ID | Status   | Evidence                                        |
-| -- | -------- | ----------------------------------------------- |
-| F6 | Resolved | #328                                            |
-| F7 | Resolved | the colour assertion is gone; `TestLiveUr` passed |
+F6 is recorded as #328. F7 was fixed instead of recorded: the image turn asks
+for `ok`, fails if `view_image` asked for approval, and checks that the
+result matching `view_image`'s tool use ID carries one stored image. The
+image's path into OpenRouter's request stays covered offline by
+`internal/ur/ur_test.go` (`imageMessage`).
+
+`TestLive` now runs each section in parallel, each with its own store,
+`t.TempDir` workspace directory, socket directory, daemon, and client.
+Nothing else is shared but read-only inputs: the `ox-mcp` binary, built once
+and only executed, and the configuration. Claude's own state is keyed by
+directory and session ID (`~/.claude/projects/<dir>/<token>.jsonl`), both
+distinct per section; `resume after restart` globs for its own token, and
+`resume after stop` matches `pgrep` on its own session ID. Durable cron jobs
+are unavailable (`docs/harnesses/claude-code.md`), so `CronCreate` jobs live
+in each session's process and its transcript only. The harness runs without
+the skills plugin, so no plugin directory is shared. Worktrees go in the
+system's temporary directory under new IDs.
+
+Each section still tests what it did when serial:
+
+- `failed start`: each store holds the lost session; only this section sends
+  to it.
+- `resume after restart` and `restored schedules`: `restart` closes this
+  section's daemon and serves a new one on the same store and socket, so the
+  resumed sessions and the parking period are the same as before. Neither
+  restart now touches another section's daemon.
+- `parking` and `list models`: each waits for its own control or session to
+  park on its own 15-second daemon.
+- `worktree session`: `gitEnv` sets the git environment in the parent, which
+  the parallel subtests inherit; every section's Claude now runs with it,
+  which no section's assertion reads.
+
+| ID | Status   | Evidence                                                              |
+| -- | -------- | --------------------------------------------------------------------- |
+| F6 | Resolved | #328                                                                  |
+| F7 | Resolved | the colour assertion is gone; `TestLiveUr` passed in both runs below |
+
+New findings: none.
+
+Checks: `make live` twice in a row on `0b85e14`. Run 1: passed, 80 s wall
+time. Run 2: passed, 101 s wall time. Every `TestLive` section and
+`TestLiveUr` passed in both.
 
 ## Verdict
 

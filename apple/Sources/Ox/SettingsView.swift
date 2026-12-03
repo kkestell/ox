@@ -97,12 +97,12 @@ private struct OpenRouterTab: View {
         switch state {
         case .absent, .removing:
             HStack {
-                SecureField("API Key", text: $key)
+                SecureField("API Key", text: $key, prompt: Text(verbatim: "sk-or-v1-…"))
                     .onSubmit(save)
                 if state == .removing {
                     spinner
                 } else {
-                    Button("Save", action: save).disabled(!canSave)
+                    Button("Save", action: save).disabled(!canSave).accessibilityLabel("Save")
                 }
             }
         case .present, .saving:
@@ -113,6 +113,7 @@ private struct OpenRouterTab: View {
                         spinner
                     } else {
                         Button("Remove") { store.removeOpenRouterKey() }.disabled(store.openRouterBusy)
+                            .accessibilityLabel("Remove")
                     }
                 }
             }

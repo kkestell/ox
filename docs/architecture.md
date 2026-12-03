@@ -392,13 +392,13 @@ stateDiagram-v2
 ### The Ur agent
 
 `oxd` owns the OpenRouter API key, in one source it keeps no copy of: Ox.app's
-`oxd` keeps it in a Keychain item, service `ox` and account `openrouter`, whose
-access list trusts the `oxd` that created it; with `-openrouter-key-env`, as
-`make dev` runs it, `oxd` keeps it in memory, taken from `OPENROUTER_API_KEY` at
-startup. `oxd` unsets that variable either way. At each `ur` start, and for each
-`ur -ask`, `oxd` reads the key from its source and writes it into a pipe whose
-read end is `ur`'s fd 3, which `ur` reads to its end before anything else, so
-the key is in no process's environment.
+`oxd` keeps it in a Keychain item, service `com.kkestell.ox` and account
+`openrouter`, whose access list trusts the `oxd` that created it; with
+`-openrouter-key-env`, as `make dev` runs it, `oxd` keeps it in memory, taken
+from `OPENROUTER_API_KEY` at startup. `oxd` unsets that variable either way. At
+each `ur` start, and for each `ur -ask`, `oxd` reads the key from its source and
+writes it into a pipe whose read end is `ur`'s fd 3, which `ur` reads to its end
+before anything else, so the key is in no process's environment.
 
 `oxd` starts one `ur` process per running Ur session, in the session's
 directory, with the session's settings as flags, and drives it with one JSON

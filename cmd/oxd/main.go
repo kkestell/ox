@@ -235,7 +235,7 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 	if fromEnv {
 		return openrouter.NewMemory(env)
 	}
-	return openrouter.Keychain{Service: "ox", Account: "openrouter", Label: "Ox OpenRouter API key"}
+	return openrouter.Keychain{Service: "com.kkestell.ox", Account: "openrouter", Label: "Ox OpenRouter API key"}
 }
 
 // newHarnesses is every harness oxd has, set up as cfg configures them, with
