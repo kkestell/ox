@@ -1,6 +1,6 @@
 # Driving Claude Code with `claude -p` and stream-json
 
-Observed with Claude Code 2.1.312 through 2.1.332 (October–November 2026).
+Observed with Claude Code 2.1.312 through 2.1.334 (October–December 2026).
 
 ## 1. Launch
 

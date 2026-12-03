@@ -41,7 +41,7 @@ Change no code, tests, or documentation. Edit and commit only the audit file, pu
 10. Read this skill's `assets/_template.md` and write the audit in `agents/audits/`, named `YYYY-MM-DD-structural-audit.md`.
 11. Make each `Plan` finding complete enough to plan from: the structure, every place it appears, the defects it caused, the wrong states it still permits, the owner or representation that replaces it, and what the replacement removes. Leave the design of the change to the plan. Record a candidate as a `Rejected` finding only when a later audit or review would otherwise raise it again: an earlier review raised it, or it has the shape of a structure this audit looks for. State the reason.
 12. Open one issue labeled `bug` for each `Plan` finding, with `gh issue create --label bug`: a title naming the defect, one sentence on what goes wrong, and a link to the finding's section, `https://github.com/kkestell/ox/blob/main/agents/audits/<file>#<section>`, which resolves once the audit is pushed. Close the issue of an earlier finding that has landed, and edit one this audit shows is stale.
-13. Commit the audit file alone, with the audit's title as the subject. Run `git fetch` and `git rebase origin/main`, and push straight to `main` with `git push origin HEAD:main`.
+13. Commit the audit file alone, with the audit's title as the subject. Land it on `main` as `AGENTS.md` ("Workflow") says for workflow and meta work.
 14. Give the final response and stop.
 
 ## Final response

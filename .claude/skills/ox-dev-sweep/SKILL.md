@@ -14,8 +14,6 @@ Find the defects in Ox's behavior, and write a sweep that tells the user which t
 - `Record`: a confirmed defect that cannot be fixed yet, because it needs reproducing or depends on Claude Code behavior Ox cannot change.
 - `Rejected`: speculative, not reached in normal use, a misreading of the intended behavior, or cheaper to keep than to fix. The reason is recorded so the next sweep does not raise it again.
 
-Correctness matters for what happens in normal use and for the requirements in `docs/functional-requirements.md`, as `AGENTS.md` ("Defects") defines a defect. Handling every case that could occur does not.
-
 Change no code, tests, or documentation. Edit and commit only the sweep file, push it to `main`, and open, edit, and close `bug` issues for its findings. Start other agents only as [Child sessions](#child-sessions) describes.
 
 ## Gather the evidence
@@ -34,7 +32,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
    4. Sessions working together: child sessions, messages, and child reports. **Sessions working together**.
    5. Session lifecycle: create, resume, park and wake, archive, and delete. **Creating sessions**, **Persistence and parking**, **Archiving and deleting**.
    6. Connection: reconnect, two clients on one session, and the session list. **Connection**, **Session list**.
-   7. Workspaces: workspaces and worktrees. **Workspaces**.
+   7. Workspaces: workspaces, worktrees, and a session's file tree. **Workspaces**, **Files**.
    8. Daemon and Ur: `oxd` startup and shutdown, and an Ur turn with shell approval. **oxd**, **Ur**, **Claude Code**.
    9. Claude Code output: its stream-json messages, control requests and responses, hooks, exit, and stderr, and the flags Ox passes, against `docs/harnesses/claude-code.md`.
    10. Git and the filesystem: worktree and diff commands, file reads, paths, symlinks, sizes at stated limits, and the user's Git settings.
@@ -47,27 +45,21 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 ## Child sessions
 
 8. Give each child its own detached worktree at the swept revision, made with `git worktree add --detach "${TMPDIR:-/tmp}/ox-dev-sweep/<child>" HEAD`, so the children's builds, tests, and probes cannot collide. Remove the worktrees once the children have answered.
-9. Start one child per workflow group and input source, and the tests and docs child, and run them concurrently: an Ox session started with `create_session` on this session's model and effort, or another agent the user names, such as a Codex task on Sol. Brief each one in full; a child does not inherit this skill or your conversation. Give it:
+9. Start one child per workflow group and input source, and the tests and docs child, and run them concurrently: an Ox session started with `create_session` on this session's model and effort. Brief each one in full; a child does not inherit this skill or your conversation. Give it:
    - Its worktree's absolute path and revision, and two sentences on what Ox is.
    - The files to read first: `AGENTS.md`, `docs/functional-requirements.md`, the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/claude-code.md` its scope touches.
    - Its workflows and the requirements they deliver, by title, its input source and the code that reads it, or its tests and docs. Add the open `bug` issues and earlier rejections in its scope, and its leads from step 4. A lead is a suspicion, not a finding to prove.
    - The checks it can run. A child in a sandbox without network or sockets runs `go test -race ./<pkg>` and `node --test scripts/stack.test.mjs` directly, since `make test` downloads golangci-lint, and reports Ox.app, socket, and live checks as gaps.
-   - Its concern from [Concerns](#concerns), the [child rules](#child-rules), and the [child report](#child-report), copied in full.
+   - Its concern from [Concerns](#concerns), the [child rules](#child-rules), and the [child report](#child-report), copied in full, and the path of `.claude/skills/ox-dev-plan/SKILL.md`, whose step 8 its concern names.
 10. End your turn until every child has answered.
 
 ### Concerns
 
-**Workflows.** For each workflow, list every asynchronous edge it crosses: a request and its reply, an event, a stream opening or closing, a timer, a process exit, a child report. For each edge, check the states normal use puts it in: a reconnect, navigation away and back, and the session parking. Skip orderings and failures that only an injected fault produces. Check that each requirement assigned to you holds through them, and that:
-
-- Text the user typed is never lost or sent twice.
-- Ox.app offers an action unless the state it has from `oxd` rules it out, shows its result as soon as the user takes it, and returns to `oxd`'s state with the error if `oxd` refuses it.
-- Each wait on a reply, a pipe, a process, or a child of Claude ends, by what it waits on or by a bound. Every request, stop, and shutdown gets a result, and each error is shown where its request was made.
-- State is changed only by its owner: the session goroutine in `oxd`, the `Store` in Ox.app. A race that normal use reaches and that leaves state the design says cannot exist is a defect.
+**Workflows.** For each workflow, list every asynchronous edge it crosses: a request and its reply, an event, a stream opening or closing, a timer, a process exit, a child report. For each edge, check the states normal use puts it in: a reconnect, navigation away and back, and the session parking. Skip orderings and failures that only an injected fault produces. Check that each requirement assigned to you holds through them, and that the Requirements and Settling concerns of `/ox-dev-plan` step 8 hold. State is changed only by its owner: the session goroutine in `oxd`, the `Store` in Ox.app, and races are judged as `AGENTS.md` ("Defects") says.
 
 **Inputs.** For each place Ox reads your input source, list the forms the input takes in normal use, from the source's documentation, its observed behavior, and the settings a user may have, and check each one: the result Ox shows, the error it reports, the limit it keeps, and what it admits. Also check that:
 
-- The Claude process runs with the model, effort, permission mode, and account Ox.app shows, including after a partial failure, a restart, or with an inherited environment. A setting Claude would silently ignore or default is refused.
-- Output is read to its last line, including one that ends at EOF; a process's exit is seen even while a child holds its pipes; a failure reason on stdout or stderr reaches the request that failed.
+- The Settings and Process I/O concerns of `/ox-dev-plan` step 8 hold.
 - Listeners, file paths, process environments, and files outside Ox's own directories admit only the user and touch only what Ox owns.
 
 **Tests, docs, and dead code.**
@@ -105,9 +97,9 @@ For a test, document, or dead code, give its exact locations, the callers and te
 
 16. Read this skill's `assets/_template.md` and write the sweep in `agents/audits/`, named `YYYY-MM-DD-sweep.md`.
 17. Make each `Plan` finding complete enough to plan from: the defect, every place it appears, the evidence, the consequence, and the change at the cause. Record a candidate as a `Rejected` finding only when a later sweep or review would otherwise raise it again, and state the reason.
-18. Group the `Plan` findings into changes, each one pull request through the project workflow: findings whose fixes share an owner or the same files form one change, and small unrelated fixes share one change. A finding gets its own change only when its fix is large enough to earn a plan, work, and review cycle. List the changes in the sweep's Changes section, highest-severity first, with the one to take up first.
-19. Open one issue labeled `bug` for each change and each `Record` finding, with `gh issue create --label bug`: a title naming the defect, one sentence on what goes wrong, and a link to each finding's section, `https://github.com/kkestell/ox/blob/main/agents/audits/<file>#<section>`, which resolves once the sweep is pushed. A `Record` issue also states the defect's worst cost, how it was found, and what it waits on. Close the issue of an earlier finding that has landed or that this sweep shows does not exist, and edit one this sweep shows is stale.
-20. Commit the sweep file alone, with the sweep's title as the subject. Run `git fetch` and `git rebase origin/main`, and push straight to `main` with `git push origin HEAD:main`.
+18. Group the `Plan` findings into changes, each one pull request through the project workflow: findings whose fixes share an owner or the same files form one change, and small unrelated fixes share one change. A finding gets its own change only when its fix is large enough to earn a plan, work, and review cycle. List the changes in the sweep's Changes section, highest-severity first, with the one to take up first. A change's pull request closes the issue of each finding it fixes.
+19. Open one issue labeled `bug` for each `Plan` and `Record` finding, with `gh issue create --label bug`: a title naming the defect, one sentence on what goes wrong, and a link to the finding's section, `https://github.com/kkestell/ox/blob/main/agents/audits/<file>#<section>`, which resolves once the sweep is pushed. A `Record` issue also states the defect's worst cost, how it was found, and what it waits on. Close the issue of an earlier finding that has landed or that this sweep shows does not exist, and edit one this sweep shows is stale.
+20. Commit the sweep file alone, with the sweep's title as the subject, and land it on `main` as `AGENTS.md` ("Workflow") says for workflow and meta work.
 21. Give the final response and stop.
 
 ## Final response
@@ -126,7 +118,7 @@ One or two sentences: what the sweep found, and the number of findings by severi
 
 **Commit:** https://github.com/kkestell/ox/commit/<sha>
 
-**Changes:** each change, its findings, and its issue.
+**Changes:** each change, its findings, and their issues.
 
 **Passed review:** each finding whose origin is a reviewed change, with the review.
 

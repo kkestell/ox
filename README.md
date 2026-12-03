@@ -29,7 +29,8 @@ full behavior Ox guarantees.
 - macOS 26 or later and Xcode
 - iOS 26 or later and Tailscale on both devices, for Ox on iPhone
 - Go (see `go.mod` for the version)
-- Node.js, for `make dev`
+- Node.js, for `make dev`, `make test`, and `make skills`
+- dprint, for `make docs` and the pre-commit hook
 - Claude Code (`claude` on `PATH`) for Claude sessions
 - `OPENROUTER_API_KEY` in `oxd`'s environment (or in `.env` when running via
   `make`) for Ur sessions
@@ -80,8 +81,7 @@ its flags; `-menu-bar` shows the menu bar item, which Ox.app passes to the
 
 On the Mac that runs Ox, connect Tailscale, set
 [`iphone_port`](docs/configuration.md) to a free port such as `17840`, and
-restart `oxd`. `oxd` listens on that port at the Mac's Tailscale addresses and
-on loopback.
+restart `oxd`.
 
 Use this setup on your own Mac and private tailnet. Anyone who can connect
 through your Tailscale rules or through loopback on the Mac can control the
@@ -139,16 +139,12 @@ of Ox.app on the Mac and, in dark mode, on iPhone, into `apple/build/hero/`.
 Each shows synthetic workspaces, nested sessions, and a transcript served by a
 stand-in `oxd`.
 
-Ox.app is Ox's UI, a SwiftUI client of `oxd` for Mac and iPhone. It adds and
-removes workspaces, lists every workspace's sessions, creates sessions, and
-pins, archives, and deletes them. It shows the selected session's transcript
-and files, sends it prompts and images, completes skills in the composer, stops
-it, changes its model, effort, and permission mode, and answers its tool
-approvals and questions, from buttons or the menu bar. It notifies you when a
-session asks while you are elsewhere. It takes one flag, passed through `open`:
+Ox.app reads two flags, passed through `open`:
 
 ```sh
-open -n -W apple/build/Ox.app --args --socket PATH   # dial oxd at PATH, and never start one
+open -n -W apple/build/Ox.app --args --socket PATH -select ID
+# --socket PATH  dial oxd at PATH, and never start one
+# -select ID     open on session ID
 ```
 
 ## Documentation

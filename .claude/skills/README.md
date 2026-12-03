@@ -65,11 +65,11 @@ flowchart TB
 
 ## What lasts
 
-Plans, reviews, and audits are working records: each is committed with its
-change and read later as evidence. The documents in `docs/` and the
-repository's issues are what last. The documents say what the project does,
-the issues what is known to be wrong with it, and every role reads them before
-it starts.
+Plans and reviews are working records committed with their change, and audits
+land alone on `main`; each is read later as evidence. The documents in `docs/`
+and the repository's issues are what last. The documents say what the project
+does, the issues what is known to be wrong with it, and every role reads them
+before it starts.
 
 ### Functional requirements: what the user can rely on
 

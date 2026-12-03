@@ -35,8 +35,9 @@ starts a child, `create_top_level_session` starts a top-level session in a
 worktree of its own, `send_message` and `read_session` talk to and read another
 session, and `list_sessions` and `list_models` show what there is to work with.
 A session another session started sends its final reply back as a
-[report](protocol.md#session-reports) each time its turn ends. What the user
-sees of all this is in
+[report](protocol.md#session-reports) each time its turn ends, unless its last
+action was a message to the session that started it. What the user sees of all
+this is in
 [Sessions working together](functional-requirements.md#sessions-working-together).
 
 ## Choosing to delegate
@@ -105,8 +106,9 @@ The parts that are easy to skip are the ones that fail:
   share it, each with disjoint files and its own list of what its siblings own.
 - **A directory the parent picks**, such as a separate checkout, keeps a child
   out of what the parent is editing.
-- **A worktree of its own**, reached by starting a top-level session, suits
-  independent changes that will each become a branch or pull request.
+- **A worktree of its own**, reached by starting a top-level session, which gets
+  its own worktree unless the caller says otherwise, suits independent changes
+  that will each become a branch or pull request.
 
 Whatever the choice: one writer per file, and one owner of integration. When two
 pieces of work need the same file, split the file, separate the worktrees, or
@@ -127,8 +129,9 @@ sequence the work.
 
 ## What comes back
 
-- A child's final reply arrives on its own when its turn ends, so the parent
-  **ends its turn instead of polling**.
+- A child's final reply arrives on its own when its turn ends, unless its last
+  action was a message to the parent, so the parent **ends its turn instead of
+  polling**.
 - Reports are short, so the work product goes in a file, commit, or branch that
   the report names.
 - A follow-up goes to the child that did the work, not to a new child. It has
@@ -149,10 +152,10 @@ repair pattern below.
 
 - **Use when:** the change is large enough that a planner, an implementer, and a
   reviewer would each want a fresh context.
-- **Why fresh contexts:** the implementer no longer carries the exploration, and
+- **Why fresh contexts:** the implementer starts without the exploration, and
   the reviewer does not inherit the implementer's justifications.
 - **The parent:** writes the request once, checks the plan against it, and
-  commits. It does not re-plan or re-review what the stages produced.
+  commits.
 - **Cost:** a session per stage. Plan it for changes worth that, not for copy
   edits.
 
@@ -202,8 +205,8 @@ answers, confirms the facts it will act on, and writes the conclusion.
 
 - **Use when:** the answer needs breadth — every caller, every platform, every
   candidate — that one context would struggle to hold.
-- **Keep the decision in the parent.** Children gather evidence; they do not
-  settle what to build.
+- **Keep the decision in the parent.** Children gather evidence; the parent
+  decides what to build.
 
 ### Measurement and comparison
 
@@ -265,8 +268,8 @@ cannot settle.
 
 - **Use when:** there are many similar items and each is small, and the value is
   steady progress without a new decision each time.
-- **Write the stopping rule down.** Otherwise the loop will invent work to stay
-  busy.
+- **Write the stopping rule down.** A loop with no stopping rule invents work to
+  stay busy.
 
 ### Peer sessions
 
@@ -276,15 +279,13 @@ they start and before they land, and settle shared files by message rather than
 by discovering the conflict at merge time.
 
 - **Use when:** several changes are in flight that you do not want to sequence.
-- **The rules:** one change per worktree and branch, one pull request, and one
-  merge order that someone owns.
+- **The rules:** one change per worktree, and one merge order that someone owns.
 
 ### Handoff and restart
 
-When a session has run long enough to lose the thread, do not try to save it.
-Write the state to a file — what was done, what remains, where the work sits,
-what was decided and why — and start a fresh session with that file as its
-brief.
+When a session has run long enough to lose the thread, write the state to a file
+— what was done, what remains, where the work sits, what was decided and why —
+and start a fresh session with that file as its brief.
 
 - **Use when:** a session is confused about its own history, or when its context
   is full of detail that no longer matters.
@@ -316,7 +317,8 @@ thread continues. Bring the result back as a decision, not as a new direction.
 - **Reading everything.** A parent that reads every transcript to stay informed
   rebuilds the context it delegated away. Read reports, artifacts, and diffs.
 - **Leftovers.** Sessions started in their own worktrees leave worktrees and
-  branches behind. Delete those sessions once their work is merged.
+  branches behind. Deleting a session removes its worktree, and its branch stays
+  until you delete it.
 
 ## A short checklist
 

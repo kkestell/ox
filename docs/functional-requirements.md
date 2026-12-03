@@ -93,9 +93,7 @@ title.
 - **Skill completion.** In a Claude session, or a new session with a Claude
   model chosen, typing `/` at the start of the composer offers the user's skills
   whose names start with what follows, each with its description and argument
-  hint. Choosing one puts `/ox:<name> ` in the composer without sending it. On
-  Mac, Up and Down move through the skills, Return and Tab choose, and Escape
-  dismisses the list.
+  hint. Choosing one puts its command in the composer without sending it.
 - **Prompt size limit.** A prompt over 1 MiB is refused with an error and stays
   in the composer.
 - **One prompt at a time.** While the agent works, the user can send a prompt,
@@ -108,8 +106,7 @@ title.
   turn, the transcript shows it was interrupted, and the session takes prompts
   again; a pending prompt is dropped, and its text returns to the composer it
   was sent from, ahead of anything typed since. Messages from other sessions
-  that the agent has not taken are dropped, and each sender is told, with the
-  start of its message, so it can send it again.
+  that the agent has not taken are dropped, and each sender is told.
 
 ## Transcript
 
@@ -127,10 +124,9 @@ title.
 - **Replies as Markdown.** The agent's replies stream in as Markdown. Raw HTML
   shows as text, images are not loaded, unsafe links are not links, and links
   open in the browser.
-- **Tool calls.** Each tool call shows its name, a summary of its input, and
-  whether it is running, waiting on the user's approval, done, failed, or
-  stopped, with any images its result returns, such as a picture the agent read,
-  shown beneath it; expanding it shows the full input and the result's text.
+- **Tool calls.** Each tool call shows what it is doing and whether it is
+  running, waiting on the user's approval, done, failed, or stopped, with any
+  images its result returns, such as a picture the agent read.
 - **Images in the transcript.** Clicking an image in the transcript, attached to
   a prompt or returned by a tool call, opens the image as the agent received it.
 - **Reasoning.** When Ur reasons, or Claude reasons with thinking summaries
@@ -160,15 +156,12 @@ title.
 ## Files
 
 - **File tree.** A session's Files button shows the folders and files in the
-  directory it works in, folders first, then files, each by name. Folders expand
-  in place. On the Mac the tree shows in the inspector beside the session; on
-  iPhone it opens over the session, and Back returns to it. The tree lists the
-  directory again each time it opens and each time a folder expands.
-- **Viewing a file.** Choosing a file shows its text, unwrapped, in a monospaced
-  font. On the Mac it shows in place of the transcript, and Back returns to the
-  session; on iPhone it opens over the tree, and Back returns to the tree. One
-  file shows at a time. A file that is not a regular file, is larger than 1 MiB,
-  is binary, or is not UTF-8 text shows why it cannot be shown.
+  directory it works in, folders first, each by name; folders expand in place.
+  The tree lists the directory again each time it opens and each time a folder
+  expands.
+- **Viewing a file.** Choosing a file shows its text. Back returns to where the
+  user came from. A file that is not a regular file, is larger than 1 MiB, is
+  binary, or is not UTF-8 text shows why it cannot be shown.
 
 ## Settings
 
@@ -216,6 +209,15 @@ title.
   exits.
 - **One answer per approval.** An approval already answered refuses a second
   answer with an error.
+
+## Notifications
+
+- **Notifications.** On Mac, a tool permission request or question that arrives
+  while Ox.app runs notifies the user, unless it belongs to the session open in
+  the frontmost Ox.app. Requests already pending when Ox.app opens or
+  reconnects, and requests of archived sessions, do not notify, and a request
+  notifies once. A notice is withdrawn when its request is answered or
+  withdrawn, and clicking it opens its session.
 
 ## Sessions working together
 
@@ -279,10 +281,10 @@ title.
 - **Database failures.** A failure to save a workspace change is shown where the
   user made it; any other failure to save goes to `oxd`'s log. A session whose
   conversation could not be saved still resumes it until `oxd` restarts.
-- **Lost conversation.** If Claude can no longer resume the conversation, the
-  prompt is dropped with a notice in the transcript and its text returns to the
-  composer, and the next send starts a new conversation without the earlier
-  context.
+- **Lost conversation.** If the harness can no longer resume the conversation,
+  whether Claude's or Ur's saved one, the prompt is dropped with a notice in the
+  transcript and its text returns to the composer, and the next send starts a
+  new conversation without the earlier context.
 - **Parking.** An idle session parks after the period the configuration sets,
   and parking can be turned off. It does not park while a prompt, setting
   change, approval, background task, or schedule is pending.
@@ -300,12 +302,12 @@ title.
   submodule with commits that are not pushed, or is on no branch, is not
   deleted, and the error says why; files Git ignores are deleted with the
   worktree, and a worktree folder already removed does not stop the deletion.
-- **Archiving a session.** While a session and every session beneath it are idle
-  or parked, the user can archive it from its menu without confirmation, which
-  archives the sessions beneath it too and stops their agents' processes,
-  schedules, and background tasks. Unarchiving a session unarchives the sessions
-  beneath it; a child can be archived without its parent, but not unarchived
-  while its parent is archived.
+- **Archiving a session.** While a session and every session beneath it are
+  idle, idle with background work running, or parked, the user can archive it
+  from its menu without confirmation, which archives the sessions beneath it too
+  and stops their agents' processes, schedules, and background tasks.
+  Unarchiving a session unarchives the sessions beneath it; a child can be
+  archived without its parent, but not unarchived while its parent is archived.
 - **Archiving idle sessions.** Ox archives a top-level session, with every
   session beneath it, once all of them are parked and none has been used for the
   time the configuration sets, unless it is pinned. Prompts, messages, replies,
@@ -326,11 +328,11 @@ title.
   Tailscale network, where the user can open and control the same workspaces and
   sessions without an Ox login or credential. A workspace added on iPhone uses a
   directory path on the Mac.
-- **Pairing by QR code.** Ox.app's Settings show a QR code of the Mac's
-  Tailscale address and iPhone port, with the address as text; scanning it in Ox
-  on iPhone's connection screen connects to that Mac. Manual entry stays.
-  Settings say why there is no code when no iPhone port is configured or `oxd`
-  found no Tailscale address.
+- **Pairing by QR code.** Ox.app's Settings show a code for the Mac's Tailscale
+  address and iPhone port; scanning it in Ox on iPhone's connection screen
+  connects to that Mac, and the address can also be entered by hand. Settings
+  say why there is no code when no iPhone port is configured or `oxd` found no
+  Tailscale address.
 - **Live updates.** Changes made elsewhere, by a session or another client, to
   workspaces, sessions, settings, or a conversation, appear in Ox.app as they
   happen.
@@ -376,10 +378,7 @@ title.
 - **Ur sessions.** Ur chats through OpenRouter with the user's
   `OPENROUTER_API_KEY`, streaming its replies; a send to an Ur session without
   the key is refused with an error. An Ur session parks and resumes its
-  conversation like a Claude session, including a reply cut off partway. If its
-  saved conversation can no longer be read, the prompt is dropped with a notice
-  in the transcript and its text returns to the composer, and the next send
-  starts a new conversation without the earlier context.
+  conversation like a Claude session, including a reply cut off partway.
 - **Ur's shell commands.** Ur can run shell commands in the session's directory,
   without `OPENROUTER_API_KEY` in their environment. Each command runs or asks
   for approval first as its session's permission mode says, and a denied command
@@ -398,8 +397,7 @@ title.
 ## Configuration
 
 - **Built-in catalog.** When Ox starts without a configuration file, it writes
-  one for the user to edit, offering the Claude and Ur models Ox supports with
-  their effort levels.
+  one for the user to edit.
 - **Titling model.** The user chooses in the configuration the harness, model,
   and effort that title sessions, from those Ox offers.
 - **Configuration checks.** `oxd` refuses to start with a configuration that is

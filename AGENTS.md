@@ -20,18 +20,22 @@ changes into it with `make restart`.
 │   ├── audits                 # /ox-dev-audit, /ox-dev-sweep, /ox-dev-docs, and others
 │   ├── plans                  # plans from /ox-dev-plan
 │   ├── reviews                # reviews from /ox-dev-review
-│   └── scratch                # research notes
+│   ├── scratch                # research notes
+│   └── work                   # work logs
 ├── .claude
 │   └── skills                 # the ox-dev-* workflow skills
+│       └── README.md          # how the skills divide the work
 ├── .githooks
 │   └── pre-commit             # checks docs formatting
 ├── .github
 │   └── workflows
 │       ├── ci.yml             # PR checks
 │       └── coral.yml          # Coral pull request reviews
+├── .gitignore                 # untracked files
 ├── .golangci.yml              # Go linters
 ├── .worktreeinclude           # ignored files copied into new worktrees
 ├── bin                        # build output
+│   ├── golangci-lint-*        # the linter make lint downloads
 │   ├── ox-mcp
 │   ├── oxd
 │   └── ur
@@ -159,6 +163,7 @@ changes into it with `make restart`.
 │   ├── icon.svg               # Mac app icon source
 │   ├── Info.plist             # Mac app bundle metadata
 │   ├── Ox.icns                # Mac app icon
+│   ├── Package.resolved       # pinned Swift package versions
 │   ├── Package.swift          # Swift package for the Mac app and shared logic
 │   ├── Sources
 │   │   ├── Ox                 # SwiftUI views and platform app entry points

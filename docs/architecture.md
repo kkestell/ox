@@ -105,7 +105,7 @@ flowchart TD
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
 | `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                                                 |
 | `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                  |
-| `agent`      | The `Agent` interface, `Start` and one-shot `Ask` functions, prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                                                                                                                                                                         |
+| `agent`      | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                                                                                                                                                                 |
 | `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                                                                                                                           |
 | `process`    | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                                                                                                                                                                     |
 | `claude`     | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                    |
@@ -122,11 +122,11 @@ Session state is split strictly between `Server.mu` and per-session goroutines.
 Each connection handles incoming requests on separate goroutines, and each
 connection writes through its own queue.
 
-| Owner                     | Owns                                                                                                                                                                                                             | Access rule                                                                                                                                                                                                                                                                                                         |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Server.mu`               | Workspace and session membership, untaken reports, archived and pinned flags, each session's `activeAt`, `deleting` (written only by the session goroutine), shutdown flag, and admission to `Server.creations`. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent.                                                                                       |
-| Session goroutine         | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                                            | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
-| Unarchive, Pin, and Unpin | Archived and pinned flags and `activeAt` (under `Server.mu`).                                                                                                                                                    | Look up the session, refuse what they refuse (a child with an archived parent for unarchive; a child for pin and unpin), set the flags and `activeAt` across the sessions they change, and queue the response in one critical section without posting to a goroutine.                                               |
+| Owner                     | Owns                                                                                                                                                                                                                                 | Access rule                                                                                                                                                                                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Server.mu`               | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state and `activeAt`, `deleting` (written only by the session goroutine), shutdown flag, and admission to `Server.creations`. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
+| Session goroutine         | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                                                                | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| Unarchive, Pin, and Unpin | Archived and pinned flags and `activeAt` (under `Server.mu`).                                                                                                                                                                        | Look up the session, refuse what they refuse (a child with an archived parent for unarchive; a child for pin and unpin), set the flags and `activeAt` across the sessions they change, and queue the response in one critical section without posting to a goroutine.                                               |
 
 Synchronous waits between session goroutines flow in one direction only, so
 cycles cannot happen:
@@ -336,15 +336,15 @@ stateDiagram-v2
   timedOut --> exited: process exits
 ```
 
-| Phase           | Meaning                                                                                                                               | Leaves on                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `starting`      | Claude has not answered `initialize`. Holds Claude's last failure output; inputs sent meanwhile wait unwritten.                       | `initialize` response, refusal, startup limit, process exit, or `Stop`. |
-| `startTimedOut` | Claude did not answer `initialize` in time and Ox asked the process to exit; the exit ends the start with its stderr tail.            | Process exits or `Stop`.                                                |
-| `available`     | Ready for a prompt or configuration, with no input untaken.                                                                           | Prompt or configuration starts.                                         |
-| `prompting`     | Client prompts hold the agent. The first untaken input, if any, has been written; `command_lifecycle started` or `cancelled` ends it. | Claude reports `idle` with no input untaken.                            |
-| `configuring`   | Control requests are in flight, one at a time; inputs sent meanwhile wait unwritten.                                                  | Last acknowledgement, refusal, write failure, or timeout.               |
-| `timedOut`      | A control request went unanswered and Ox asked the process to exit.                                                                   | Process exits.                                                          |
-| `exited`        | The agent has ended (any transition here drops all untaken inputs).                                                                   | —                                                                       |
+| Phase           | Meaning                                                                                                                                                                 | Leaves on                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `starting`      | Claude has not answered `initialize`. Holds Claude's last failure output; inputs sent meanwhile wait unwritten.                                                         | `initialize` response, refusal, startup limit, process exit, or `Stop`. |
+| `startTimedOut` | Claude did not answer `initialize` in time and Ox asked the process to exit; the exit ends the start with its stderr tail.                                              | Process exits or `Stop`.                                                |
+| `available`     | Ready for a prompt or configuration, with no input untaken.                                                                                                             | Prompt or configuration starts.                                         |
+| `prompting`     | Client prompts hold the agent. The first untaken input, if any, has been written; `command_lifecycle started` or `cancelled` takes or drops it and the next is written. | Claude reports `idle` with no input untaken.                            |
+| `configuring`   | Control requests are in flight, one at a time; inputs sent meanwhile wait unwritten.                                                                                    | Last acknowledgement, refusal, write failure, or timeout.               |
+| `timedOut`      | A control request went unanswered and Ox asked the process to exit.                                                                                                     | Process exits.                                                          |
+| `exited`        | The agent has ended (any transition here drops all untaken inputs).                                                                                                     | —                                                                       |
 
 - **Launch and resume:** Ox assigns a fresh UUID for a new Claude conversation,
   tracks the conversation ID Claude reports, and calls `OnResumable` once a
@@ -503,9 +503,9 @@ reaping to launchd.
 
 The iPhone dials the endpoint the user saved. On the Mac, `oxd` owns the
 optional listeners for the [remote protocol](protocol.md), on loopback and on
-the Mac's Tailscale addresses. See the iPhone setup. Ox.app's Settings ask `oxd`
-for those listeners with `iphone/addresses` and show the first IPv4 one as a QR
-code.
+the Mac's Tailscale addresses; the [iPhone setup](../README.md#iphone) enables
+them. Ox.app's Settings ask `oxd` for those listeners with `iphone/addresses`
+and show the first IPv4 address, else the first address, as a QR code.
 
 ### Sidebar and transcript
 
@@ -519,20 +519,17 @@ Session. `Transcript` is built by one reducer from both the `session/get`
 history and the live stream, so both give the same rows. A row is the unit the
 view lays out lazily: a prompt or reply is one row per Markdown chunk, split
 where a chunk parses on its own as it does within the whole text. Closed chunks
-are parsed once; the open reply's tail is parsed as it renders. While a turn
-runs, each run of reasoning and tool calls between its replies folds into its
-own work row, timed from the updates' `time`. When the turn ends, its work rows
-and the replies between them fold into one work row, which holds the turn's
-items and its final reply.
+are parsed once; the open reply's tail is parsed as it renders.
 
 ### Chat
 
-`Store.chats` holds one `Chat` per session the user has acted on: its draft and
-its pending and completed image attachments, its outgoing prompt, its one
-request in flight, and the error the composer shows: that request's, or why
-images were not attached. It lasts for the app's life and ends with
-`session/destroyed`; the new-session draft's chat ends with its workspace. The
-store sends only on the user's Send, Return, Stop, or settings change.
+`Store.chats` holds one `Chat` per session the user has acted on: its pending
+and completed image attachments, its outgoing prompt, its one request in flight,
+the error the composer shows (that request's, or why images were not attached),
+and its approval drafts and answers. The unsent text is `Store.texts`. It lasts
+for the app's life and ends with `session/destroyed`; the new-session draft's
+chat ends with its workspace. The store sends only on the user's Send, Return,
+Stop, or settings change.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, a Stop,
   or the draft's creation, so they exclude one another and oxd takes them in the
@@ -549,10 +546,11 @@ store sends only on the user's Send, Return, Stop, or settings change.
   reply, and a `session/get` reply while no request is in flight, reconcile the
   outgoing prompt with the transcript: queued keeps it, taken ends it, and
   absent returns it.
-- **Availability.** Send, Stop, and settings need the link up, the session's
-  transcript live, the session unarchived, and no request in flight. Send also
-  needs an empty queue and settled image attachments. Stop needs a running or
-  waiting session. Settings need an idle, background, or parked one.
+- **Availability.** `canSend`, `canStop`, and `canConfigure` read the link, the
+  live transcript, the session's archived flag and state, the chat's request,
+  and its image attachments. The requirements for
+  [sending prompts](functional-requirements.md#sending-prompts) and
+  [settings](functional-requirements.md#settings) state the conditions.
 - **Image attachments.** The chat holds each active import, including while a
   draft's chat moves to another workspace or becomes a session. A result can
   settle only the chat that still holds that import. The iPhone normalizes
@@ -611,32 +609,26 @@ belongs to one session:
 
 The Session menu and the buttons read the same rules in `Store`: `canSend`,
 `canStop`, `settingMenus` (choices, current value, and whether each setting can
-change), `front` (the top waiting approval), `canAllow` and `canDeny` with
+change), `front` (the top waiting approval), `canAllow` and `canAnswer` with
 `allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
 declines a question form. The menu acts on the selected session, or on the
 new-session draft while it shows, whose Send creates.
 
 The context menus, the Session and File menus, the toolbar, and the detail's
-Unarchive button read the sidebar rules in `Store`. Each needs the link up and
-its target without an action in flight: `canArchive` (the session and every
-session beneath it idle, background, or parked), `canUnarchive` (its parent not
-archived), `canPin` (top-level), `canDestroy` (no child sessions),
-`canRemoveWorkspace` (no sessions, archived ones included), and
-`canAddWorkspace`. `canNewSession` needs the catalog and a workspace, and
-`canCreate` a draft with text or images, a known repository, and no creation in
-flight. `Store.actions` maps each sidebar request in flight to its target; only
-its reply or `.closed` removes it. A refusal or `.closed` raises the alert.
-Delete and Remove Workspace set `Store.confirmation`, and `confirm` checks the
-rule again before it sends.
+Unarchive button read the sidebar predicates in `Store`: `canArchive`,
+`canUnarchive`, `canPin`, `canDestroy`, `canRemoveWorkspace`, `canAddWorkspace`,
+`canNewSession`, and `canCreate`. Each reads the link, the listing, and
+`Store.actions`; the requirements for
+[archiving and deleting](functional-requirements.md#archiving-and-deleting)
+state the conditions. `Store.actions` maps each sidebar request in flight to its
+target; only its reply or `.closed` removes it. A refusal or `.closed` raises
+the alert. Delete and Remove Workspace set `Store.confirmation`, and `confirm`
+checks the rule again before it sends.
 
 ### Notifications
 
-`Store` decides each notice, and a `Notifier` shows it: `AppNotifier` posts a
-macOS notification and bounces the Dock icon while the app is in the background.
-An `approval` update that arrives while the app runs, for an unarchived session
-in the listing, posts one, unless the session is selected and the app is
-frontmost. Approvals pending at launch or after a reconnect post nothing, and
-each approval posts once. An approval that ends withdraws its notification, and
-a click selects its session. The first notice asks macOS for authorization, and
-every notice waits for that answer; a notice whose approval ends first is
-dropped. Without an app bundle, `AppNotifier` does nothing.
+`Store` decides each notice and withdraws it when its approval ends. A
+`Notifier` shows it: `AppNotifier` posts the macOS notification, and a click
+selects the notice's session through `Store.select`. The
+[requirements](functional-requirements.md#notifications) state what the user
+sees.

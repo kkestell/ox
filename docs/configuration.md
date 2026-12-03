@@ -10,11 +10,10 @@ The user's skills live in `ox/skills` beneath `$XDG_CONFIG_HOME`, or beneath
 skill holding its `SKILL.md`. Every Claude session loads them when its Claude
 process starts, named `ox:<name>`, so `/ox:echo hello` runs
 `ox/skills/echo/SKILL.md` with `hello` as its arguments. `oxd` gives Claude the
-skills through a plugin named `ox` that it writes to `ox/plugin` beneath
-`$XDG_DATA_HOME`, or beneath `~/.local/share` when that is unset, at each start;
-`-plugin /absolute/path` chooses a different directory. The plugin links to the
-skills directory, which `oxd` neither creates nor changes; without it, sessions
-have no `ox:` skills.
+skills through a plugin named `ox` that it writes at each start, in the
+[plugin directory](../README.md#files). The plugin links to the skills
+directory, which `oxd` neither creates nor changes; without it, sessions have no
+`ox:` skills.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code and `ur` for
 Ur. Each lists at least one model, each with the effort levels it takes. Every
@@ -51,12 +50,15 @@ Mac has when `oxd` starts. The built-in configuration omits it. When configured,
 Mac's Tailscale address and this port as a QR code that Ox on iPhone scans to
 connect.
 
-`oxd` refuses to start when `harnesses` names a harness it does not have, when a
-default or titling choice is not configured, when Claude lacks `command`, or
-when Ur sets `command` or turns `thinking_summaries` on. When the configuration
-offers Claude, `oxd` runs Claude at startup to read its model list, and refuses
-to start when it cannot run Claude, when a Claude model is one Claude does not
-list, or when an effort level is one Claude does not list for that model; see
+`oxd` refuses to start when the file has an unknown field or content after the
+configuration, when `harnesses` names a harness it does not have, when a harness
+lists no models, when a default or titling choice is not configured, when Claude
+lacks `command`, when Ur sets `command` or turns `thinking_summaries` on, or
+when a model lists `providers` on a harness that takes none. When the
+configuration offers Claude, `oxd` runs Claude at startup to read its model
+list, and refuses to start when it cannot run Claude, when a Claude model is one
+Claude does not list, or when an effort level is one Claude does not list for
+that model; see
 [Claude's model list](harnesses/claude-code.md#initialize-first).
 
 ```json

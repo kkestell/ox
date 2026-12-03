@@ -37,9 +37,9 @@ If there are no findings, replace the table with `No findings warrant a change.`
 
 ## Changes
 
-| Change    | Findings | Owner                   | Issue |
-| --------- | -------- | ----------------------- | ----- |
-| Reconnect | F1       | `apple/Sources/OxKit/Store.swift` | #N    |
+| Change    | Findings | Owner                   | Issues |
+| --------- | -------- | ----------------------- | ------ |
+| Reconnect | F1       | `apple/Sources/OxKit/Store.swift` | #N     |
 
 The change to take up first, and why.
 

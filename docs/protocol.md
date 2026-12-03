@@ -23,9 +23,9 @@ attached with [`mcp/attach`](#mcp) stops receiving notifications. Notifications
 can arrive before the response to the request that caused them. Each session
 handles its requests one at a time, independently of other sessions. Requests
 sent without waiting for earlier responses can run in any order. The daemon
-buffers a limited backlog and gives each Unix socket write five seconds to
-complete. On TCP, a timed-out write that sent bytes resumes at those bytes' end.
-A write that makes no progress within five seconds closes the connection.
+buffers a limited backlog and gives each socket write five seconds. A timed-out
+write that sent bytes resumes at those bytes' end. A write that makes no
+progress within five seconds closes the connection.
 
 | Identifier     | Meaning                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -697,18 +697,18 @@ cancellation notifications precede the corresponding `idle` or `exited` update:
 
 Every connection is told when workspaces and sessions come and go:
 
-| Method               | `params`                                                                                                                                                                                                                 | Meaning                                                                                                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                                                                                                     | A workspace was registered.                                                                                                                                                                                                               |
-| `workspace/removed`  | `workspace_id`                                                                                                                                                                                                           | A workspace was removed.                                                                                                                                                                                                                  |
-| `session/created`    | `session_id`, `workspace_id`, `label` (a child's or started session's title, or the first 8 characters of its ID), `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, and a child's `child` | A session was created: a top-level session from `session/create` `parked`, a child or started session `running` with its first message, whose later updates follow.                                                                       |
-| `session/labeled`    | `session_id`, `label`                                                                                                                                                                                                    | A top-level session took the first prompt the user sent it with text, and `label` is that text's first nonblank line, shortened to 48 characters; sent again with the title the titling model generated from that prompt once it arrives. |
-| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`                                                                                                                                                                       | A session's settings changed, by `session/configure` or by the harness acknowledging it; the fields are the settings the session now uses.                                                                                                |
-| `session/destroyed`  | `session_id`                                                                                                                                                                                                             | A session was destroyed, after its last update.                                                                                                                                                                                           |
-| `session/archived`   | `session_id`                                                                                                                                                                                                             | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                |
-| `session/unarchived` | `session_id`                                                                                                                                                                                                             | A session was unarchived.                                                                                                                                                                                                                 |
-| `session/pinned`     | `session_id`                                                                                                                                                                                                             | A top-level session was pinned.                                                                                                                                                                                                           |
-| `session/unpinned`   | `session_id`                                                                                                                                                                                                             | A top-level session was unpinned.                                                                                                                                                                                                         |
+| Method               | `params`                                                                                                                                     | Meaning                                                                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                         | A workspace was registered.                                                                                                                                         |
+| `workspace/removed`  | `workspace_id`                                                                                                                               | A workspace was removed.                                                                                                                                            |
+| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, and a child's `child` | A session was created: a top-level session from `session/create` `parked`, a child or started session `running` with its first message, whose later updates follow. |
+| `session/labeled`    | `session_id`, `label`                                                                                                                        | A top-level session's label changed, to a line of its first prompt and again to its generated title; see [Session labels](functional-requirements.md#session-list). |
+| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`                                                                                           | A session's settings changed, by `session/configure` or by the harness acknowledging it; the fields are the settings the session now uses.                          |
+| `session/destroyed`  | `session_id`                                                                                                                                 | A session was destroyed, after its last update.                                                                                                                     |
+| `session/archived`   | `session_id`                                                                                                                                 | A session was archived, before the `parked` update that stops its process.                                                                                          |
+| `session/unarchived` | `session_id`                                                                                                                                 | A session was unarchived.                                                                                                                                           |
+| `session/pinned`     | `session_id`                                                                                                                                 | A top-level session was pinned.                                                                                                                                     |
+| `session/unpinned`   | `session_id`                                                                                                                                 | A top-level session was unpinned.                                                                                                                                   |
 
 ```json
 {"jsonrpc":"2.0","method":"session/created","params":{"session_id":"session-id","workspace_id":"workspace-id","label":"session-","harness":"claude","created_at":"2026-11-18T19:53:48.416Z","directory":"/Users/kyle/src/ox","state":"parked"}}
@@ -765,13 +765,11 @@ without an approval prompt in both permission modes.
 
 `list_sessions` takes no arguments and returns a JSON array of every session
 except the caller and archived sessions, in workspace order and oldest first.
-Each entry has `session_id`, `label` (a child's or started session's title, or
-else the title the titling model generated from the first prompt with text the
-user sent it, or else that prompt's first nonblank line shortened to 48
-characters, or the first 8 characters of its ID), `workspace` (the path), its
-[`directory` and `worktree`](#workspaces-and-sessions), `harness`, `model`,
-`effort`, `permission_mode`, and `state` (`parked`, or the execution state,
-including `background`).
+Each entry has `session_id`, `label` (see
+[Session labels](functional-requirements.md#session-list)), `workspace` (the
+path), its [`directory` and `worktree`](#workspaces-and-sessions), `harness`,
+`model`, `effort`, `permission_mode`, and `state` (`parked`, or the execution
+state, including `background`).
 
 `send_message` takes `to`, a session ID, and `text`. It queues the text behind
 every input that session has not taken, starting the session first when parked,
@@ -814,7 +812,7 @@ the caller's directory; either must be an existing directory. The message
 reaches the child as `send_message` delivers it, starting the child. Once the
 child accepts it, the result is the child as created, as JSON: `session_id`,
 `name`, `harness`, `model`, `effort`, `permission_mode`, and `directory`.
-Refusals, in the order they are checked:
+Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a
@@ -829,7 +827,7 @@ Refusals, in the order they are checked:
 - a model or effort the harness does not offer: the `session/create` error;
 - `name` already one of the caller's children's: `a child named "<name>" already
   exists`;
-- the caller gone first: `session not found`;
+- the caller gone: `session not found`;
 - an archived caller: `session is archived`;
 - a caller being deleted: `session is being deleted`;
 - a caller already `max_child_depth` levels below a top-level session: `child
@@ -886,9 +884,10 @@ state, and starts nothing: a parked session stays parked. Each history update is
 one entry, and entries are separated by a blank line. A time is the update's, in
 `oxd`'s local zone, as `2006-01-02 15:04:05 -0700`.
 
-- `prompt`: `[<time>] User: <text>`, or, with `from`, `[<time>] Message from
-  <from_label> (<from>): <text>`, or, with `reports`, `[<time>] Reports:`
-  followed by one line per report, `<from_label> (<from>): <text>`.
+- `prompt`: `[<time>] User: <text>`, with ` [images: <n>]` after the text of a
+  prompt with images, or, with `from`, `[<time>] Message from <from_label>
+  (<from>): <text>`, or, with `reports`, `[<time>] Reports:` followed by one
+  line per report, `<from_label> (<from>): <text>`.
 - `text_delta`: `Assistant: <text>`, including the text of a message still
   running.
 - `tool_use`: `Tool: <tool_name> <input>`, the input on one line and cut to 200
