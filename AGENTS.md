@@ -32,6 +32,9 @@ make ios       # iPhone Simulator build
 make iphone    # Release build installed on the paired iPhone (IPHONE=<udid> picks one)
 ```
 
+`make dev` runs in the foreground until it is interrupted. Start it as a
+background process, and load changes into it with `make restart`.
+
 ## Screenshots
 
 ```sh
