@@ -950,6 +950,25 @@ that does not exist, or a `cursor` outside `1` to the history's length is
 refused with `invalid arguments`, `to is required`, `cannot read your own
 session`, `session not found`, or `cursor out of range`.
 
+`archive_session` takes `session_id`, a child of the caller or a top-level
+session the caller started, and archives it and every session beneath it as
+[`session/archive`](#sessionarchive) does, returning `Archived <session_id>.`
+once each has stopped. `unarchive_session` takes the same `session_id` and
+unarchives the family as [`session/unarchive`](#sessionunarchive) does,
+returning `Unarchived <session_id>.`. Archiving an archived family and
+unarchiving an unarchived one succeed. Refusals, in the order they are checked:
+
+- arguments that do not decode, or a blank `session_id`: `session_id is
+  required`;
+- a session that does not exist: `session not found`;
+- a session that is neither a child of the caller nor a top-level session it
+  started, including the caller and a grandchild: `not a child of yours or a
+  top-level session you started`;
+- for `archive_session`, a family with a member `session/archive` finds busy:
+  `the session or one beneath it is busy; archive it after its turn ends`;
+- the daemon shutting down: `daemon is shutting down`; a store failure: its
+  error.
+
 ### Session reports
 
 A child session, and a session another session started, reports to the session

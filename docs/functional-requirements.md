@@ -256,6 +256,11 @@ title.
   unless the starting session picks others Ox offers, and it can start child
   sessions of its own. Deleting or archiving the session that started it leaves
   it running.
+- **Sessions can archive the sessions they started.** A session can archive its
+  child sessions and the top-level sessions it started, with the sessions
+  beneath them, as the user can from a session's menu, and unarchive them,
+  without an approval prompt. Ox refuses any other session, and a session with
+  one beneath it that is still working, and the agent gets the reason.
 - **Message delivery.** A message from another session reaches the agent as a
   prompt sent while it works does: the agent takes it into the running turn
   after its current step, or runs it next, and an idle session starts a turn

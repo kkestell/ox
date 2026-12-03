@@ -1029,7 +1029,8 @@ struct AnyKey: CodingKey {
 // Ur names as Ox does.
 private let oxPrefix = "mcp__ox__"
 private let oxTools: Set = [
-    "list_models", "list_sessions", "send_message", "read_session", "create_session", "create_top_level_session",
+    "list_models", "list_sessions", "send_message", "read_session", "archive_session", "unarchive_session",
+    "create_session", "create_top_level_session",
 ]
 
 // Ur's tools, shown by the name of Claude Code's matching tool.

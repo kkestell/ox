@@ -92,7 +92,8 @@ one repair round. Open findings after it go to the user.
 
 Check `git status` and the final diff, and run the tests. Stage the change's
 files only and make one commit, its message in the repository's style
-(`git log`). Leave it unpushed.
+(`git log`). Leave it unpushed. Then archive the planner, worker, and reviewer
+with `archive_session`.
 
 Report to the user: the commit hash and subject, what review found and fixed,
 anything open, and the path to `W`.

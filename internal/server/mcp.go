@@ -171,6 +171,33 @@ func init() {
 			call: readSession,
 		},
 		{
+			name: "archive_session",
+			description: "Archive a session you started, a child or a top-level session, with every session beneath it, once you will send it nothing more. " +
+				"Archiving stops its process, keeps its transcript, refuses messages to it, and leaves it out of list_sessions. " +
+				"A session that is not idle, or has one beneath it that is not, is refused; archive it after its turn ends.",
+			inputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"session_id": map[string]any{"type": "string", "description": "the session ID to archive"},
+				},
+				"required": []string{"session_id"},
+			},
+			call: archiveSessionTool,
+		},
+		{
+			name: "unarchive_session",
+			description: "Unarchive a session you archived, a child or a top-level session you started, with every session beneath it, " +
+				"named by the session ID archive_session took. It stays parked until a message starts it.",
+			inputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"session_id": map[string]any{"type": "string", "description": "the session ID to unarchive"},
+				},
+				"required": []string{"session_id"},
+			},
+			call: unarchiveSessionTool,
+		},
+		{
 			name: "create_session",
 			description: "Start a child Ox session and send it its first message. Use it only when the user, or the session that gave you your task, asks for another session or agent. " +
 				"name is unique among your children: lowercase letters, digits, and hyphens. title is its label in Ox, shown beneath yours in a narrow sidebar that cuts off long titles: " +
@@ -556,4 +583,86 @@ func readSession(s *Server, caller *session, arguments json.RawMessage, _ string
 	}) {
 		respond("", errSessionNotFound)
 	}
+}
+
+var (
+	errSessionIDRequired = errors.New("session_id is required")
+	errNotReporter       = errors.New("not a child of yours or a top-level session you started")
+	errFamilyBusy        = errors.New("the session or one beneath it is busy; archive it after its turn ends")
+)
+
+// sessionIDArgument is a tool's session_id argument, or errSessionIDRequired.
+func sessionIDArgument(arguments json.RawMessage) (string, error) {
+	var input struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(arguments, &input); err != nil || strings.TrimSpace(input.SessionID) == "" {
+		return "", errSessionIDRequired
+	}
+	return input.SessionID, nil
+}
+
+// reporterOfLocked is the session with id when it reports to caller: a child
+// of the caller or a top-level session the caller started. reportsTo reads
+// fields fixed at creation, so the check needs no post. The caller holds s.mu.
+func (s *Server) reporterOfLocked(caller *session, id string) (*session, error) {
+	target := s.sessions[id]
+	switch {
+	case target == nil:
+		return nil, errSessionNotFound
+	case target.reportsTo() != caller.id:
+		return nil, errNotReporter
+	}
+	return target, nil
+}
+
+// archiveSessionTool archives a session that reports to the caller, with
+// every session beneath it, on the target's goroutine, as session/archive
+// does. The archive holds only the target's family, never the caller.
+func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+	id, err := sessionIDArgument(arguments)
+	if err != nil {
+		respond("", err)
+		return
+	}
+	s.mu.Lock()
+	target, err := s.reporterOfLocked(caller, id)
+	s.mu.Unlock()
+	if err != nil {
+		respond("", err)
+		return
+	}
+	if !target.post(func() {
+		switch err := target.archive(); {
+		case errors.Is(err, agent.ErrBusy):
+			respond("", errFamilyBusy)
+		case err != nil:
+			respond("", err)
+		default:
+			respond(fmt.Sprintf("Archived %s.", id), nil)
+		}
+	}) {
+		respond("", errSessionNotFound)
+	}
+}
+
+// unarchiveSessionTool unarchives a session that reports to the caller, with
+// every session beneath it, under s.mu, as session/unarchive does.
+func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+	id, err := sessionIDArgument(arguments)
+	if err != nil {
+		respond("", err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.reporterOfLocked(caller, id); err != nil {
+		respond("", err)
+		return
+	}
+	if err := s.unarchiveLocked(id); err != nil {
+		respond("", err)
+		return
+	}
+	respond(fmt.Sprintf("Unarchived %s.", id), nil)
 }

@@ -36,6 +36,9 @@ const Sessions = "A message from another session arrives as input headed \"Messa
 	"Answers arrive later as new input, and when a session you started ends its turn, Ox sends you its final reply, " +
 	"so end your turn instead of waiting or polling with `read_session`.\n\n" +
 	"A parked session has no running process, and a message starts it. Message one only when you need it.\n\n" +
+	"When a session you started has sent its final reply and you will send it nothing more, archive it with `archive_session`. " +
+	"That stops it and the sessions beneath it and leaves them out of `list_sessions`; " +
+	"`unarchive_session` brings one back by its session ID.\n\n" +
 	"Ox shows the user every session's name, model, and state, so leave those out of your replies."
 
 // Agent runs one harness instance. The session goroutine owns all method

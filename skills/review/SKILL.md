@@ -79,6 +79,7 @@ user's approval. Questions that change what the user gets go to the user.
 
 ## Finish
 
-Check the final diff and rerun the tests yourself. Report to the user: findings
+Check the final diff and rerun the tests yourself. Archive the reviewer, and the
+fixer if you started one, with `archive_session`. Report to the user: findings
 fixed, rejected with the reason, and open; the path to `W/review.md`. Leave the
 changes uncommitted unless the user asked for a commit.

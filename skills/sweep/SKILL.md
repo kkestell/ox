@@ -86,5 +86,7 @@ End your turn until every fixer has reported.
 
 Read the combined diff against the chosen findings, then build and run the full
 tests. Send each failure to the fixer that owns its file, once; what still fails
-goes to the user. Report: fixed, set aside, still open, the checks run with
-their results, and the path to `W`. Leave the changes uncommitted.
+goes to the user. Once no fixer has a failure left to fix, archive the surveyors
+and fixers with `archive_session`. Report: fixed, set aside, still open, the
+checks run with their results, and the path to `W`. Leave the changes
+uncommitted.
