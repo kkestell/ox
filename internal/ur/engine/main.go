@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 )
 
 // Endpoint is OpenRouter's chat completions API.
@@ -28,10 +29,11 @@ const Endpoint = "https://openrouter.ai/api/v1/chat/completions"
 //
 // Agent mode, run in the session's workspace:
 //
-//	ur -dir <conversations> [-resume <token>] -model <id> [-effort <e>] -permission-mode <m> [-providers <json>] [-endpoint <url>] [-mcp <json> -session-id <id>]
+//	ur -dir <conversations> [-resume <token>] -model <id> [-effort <e>] -permission-mode <m> [-providers <json>] [-endpoint <url>] [-decisions <url>] [-mcp <json> -session-id <id>]
 //
 // reads Commands on stdin and writes Events on stdout until stdin ends or
-// SIGTERM. With -mcp, an agent.MCPServer as JSON, it starts the forwarder
+// SIGTERM. In Auto it asks the Decisions API at -decisions about the shell
+// commands autocheck.Check judges. With -mcp, an agent.MCPServer as JSON, it starts the forwarder
 // and offers Ox's tools as session -session-id. Ask mode:
 //
 //	ur -ask -model <id> [-effort <e>] -instructions <text> [-providers <json>] [-endpoint <url>]
@@ -58,6 +60,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	system := flags.String("instructions", "", "ask mode's system message")
 	providersJSON := flags.String("providers", "", "a JSON object from model ID to provider order")
 	endpoint := flags.String("endpoint", Endpoint, "the chat completions endpoint")
+	decisions := flags.String("decisions", autocheck.DecisionsURL, "the Decisions API endpoint for Auto's shell commands")
 	mcpJSON := flags.String("mcp", "", "Ox's MCP server for the session, as JSON")
 	sessionID := flags.String("session-id", "", "the Ox session ID, which -mcp acts for")
 	if err := flags.Parse(args); err != nil {
@@ -116,7 +119,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	e := &engine{
-		client: c, workspace: workspace, out: json.NewEncoder(stdout), stderr: stderr,
+		client: c, decider: autocheck.Decider{URL: *decisions, Key: func() (string, error) { return c.key, nil }}, workspace: workspace, out: json.NewEncoder(stdout), stderr: stderr,
 		events: make(chan event), stopped: make(chan struct{}),
 		settings: agent.Settings{Model: *model, Effort: *effort, PermissionMode: permissionMode},
 	}

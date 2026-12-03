@@ -36,14 +36,21 @@ func instructions(workspace, oxSession string, now time.Time) (string, error) {
 	b.WriteString("Date: " + now.Format("2006-01-02, Monday") + "\n\n")
 	b.WriteString("A directory may hold an `AGENTS.md` with instructions for the files beneath it; " +
 		"read it before changing files there.")
-	agents, err := os.ReadFile(filepath.Join(workspace, "AGENTS.md"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return b.String(), nil
-	}
-	if err != nil {
-		return "", err
+	agents, err := readAgents(workspace)
+	if err != nil || agents == "" {
+		return b.String(), err
 	}
 	b.WriteString("\n\nInstructions from the workspace's `AGENTS.md`:\n\n")
-	b.Write(agents)
+	b.WriteString(agents)
 	return b.String(), nil
+}
+
+// readAgents returns the contents of workspace's AGENTS.md, or "" when it has
+// none.
+func readAgents(workspace string) (string, error) {
+	agents, err := os.ReadFile(filepath.Join(workspace, "AGENTS.md"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(agents), err
 }

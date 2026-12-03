@@ -208,8 +208,13 @@ func messageInput(sender *session, label string, recipient *session, text string
 	}
 	return agent.Input{
 		Text: text, From: sender.id, FromLabel: label,
-		Content: fmt.Sprintf("Message from Ox session %s (\"%s\") in %s:\n\n%s\n\n%s", sender.id, label, sender.directory, text, closing),
+		Content: fmt.Sprintf("%s in %s:\n\n%s\n\n%s", messageHeading(sender.id, label), sender.directory, text, closing),
 	}
+}
+
+// messageHeading names the sending session at the head of a message's input.
+func messageHeading(from, label string) string {
+	return fmt.Sprintf("Message from Ox session %s (\"%s\")", from, label)
 }
 
 // reportsInput is the reports sent to a session as its input.

@@ -6,7 +6,7 @@ import (
 )
 
 func (a *Agent) Parkable() bool {
-	return a.Idle() && len(a.approvals) == 0 && a.tracker.Tasks() == 0 && !a.mayHaveSchedules
+	return a.Idle() && len(a.approvals) == 0 && len(a.judging) == 0 && a.tracker.Tasks() == 0 && !a.mayHaveSchedules
 }
 
 // Only a Stop report with a schedule list settles whether Claude has work pending.

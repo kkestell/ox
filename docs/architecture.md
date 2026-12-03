@@ -111,6 +111,7 @@ flowchart TD
 | `claude`     | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                    |
 | `ur`         | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                                                                                                                                                                          |
 | `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                                                                                                                                                                                 |
+| `autocheck`  | Auto's decision on a shell command: bash rules that run, judge, or ask, and the decision model client for the commands they judge.                                                                                                                                                                                                                                           |
 | `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                                                                                                                                                                                   |
 | `fake`       | In-process echo harness used by tests.                                                                                                                                                                                                                                                                                                                                       |
 
@@ -373,10 +374,17 @@ stateDiagram-v2
 - **Permissions:** The agent applies Ox's
   [permission mode](protocol.md#approval-lifecycle) to each `can_use_tool`
   request, deciding `Bash` and `Monitor` commands in `auto` with
-  `agent.AutoRuns`. Claude reports `requires_action` before every request, so
-  the agent ignores it and reports `requires_action` itself when it publishes an
-  approval. A permission mode change needs no control request.
-- **Parking:** `Parkable` is derived from phase, state, pending approvals, and
+  `autocheck.Check`. A command it judges joins `judging` while a goroutine reads
+  the session's instruction files, asks the decision model with the recent
+  messages and actions `Options.Recent` reads from the history, and delivers the
+  answer through `Events`; the agent then allows the request or publishes its
+  approval. A request is in `judging` or `approvals`, never both.
+  `control_cancel_request`, `idle`, and the agent's end cancel a judgment, and
+  its late answer is dropped. Claude reports `requires_action` before every
+  request, so the agent ignores it and reports `requires_action` itself when it
+  publishes an approval. A permission mode change needs no control request.
+- **Parking:** `Parkable` is derived from phase, state, pending approvals and
+  judgments, and
   [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules),
   as the [parking rule](protocol.md#workspaces-and-sessions) states.
 
@@ -399,6 +407,12 @@ The `ur` process:
 - Validates each shell call's arguments once, so the transcript, approval card,
   and executed command share one value, and runs it inside its own process
   group.
+- Decides each shell call in `auto` with `autocheck.Check`. A judged call is the
+  turn's `judging` step while a goroutine on the turn's context asks the
+  decision model at `-decisions` with the workspace's `AGENTS.md` and the
+  conversation's recent messages and actions; the call then runs or asks. An
+  interrupt or stop cancels the turn's context, and the loop drops the answer of
+  an ended turn.
 - Owns the JSONL conversation file named by its resume token, reconstructing an
   interrupted call's outcome when resuming.
 - Stops when its stdin ends, on `SIGTERM`, which `children.KillAll` also sends,

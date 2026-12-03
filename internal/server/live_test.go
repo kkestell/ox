@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/store"
@@ -294,7 +296,7 @@ func TestLive(t *testing.T) {
 	}
 	// Claude's own model list takes every built-in model at its efforts, and
 	// lists Haiku 4.5 without effort.
-	check := claude.Harness("claude", true, "").CheckEfforts
+	check := claude.Harness("claude", true, "", noKey).CheckEfforts
 	for _, model := range cfg.Harnesses["claude"].Models {
 		var efforts []string
 		for _, effort := range model.Efforts {
@@ -334,7 +336,7 @@ func TestLive(t *testing.T) {
 	top := t
 	serve := func(t *testing.T, park time.Duration) (*Server, net.Listener) {
 		t.Helper()
-		s, err := newServer(st, cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "")}, mcp)
+		s, err := newServer(st, cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "", noKey)}, mcp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -431,7 +433,7 @@ func TestLive(t *testing.T) {
 				}
 			}
 		}
-		first, err := claude.Start(options, "claude", false, "")
+		first, err := claude.Start(options, "claude", false, "", noKey)
 		if err != nil {
 			l.t.Fatal(err)
 		}
@@ -442,7 +444,7 @@ func TestLive(t *testing.T) {
 		first.Stop()
 		exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
 		options.Resume = conversation
-		second, err := claude.Start(options, "claude", false, "")
+		second, err := claude.Start(options, "claude", false, "", noKey)
 		if err != nil {
 			l.t.Fatal(err)
 		}
@@ -711,8 +713,8 @@ func TestLive(t *testing.T) {
 	})
 
 	section("auto mode", func(l *live) {
-		// In auto, Ox runs a command without asking, and asks before one that
-		// starts with rm.
+		// In auto, Ox runs a command its rules clear without asking. Without
+		// an OpenRouter key, it asks before one its rules judge.
 		a := l.create("auto")
 		var asked []string
 		tools := l.turn(a, "Run the Bash command `touch auto.txt`. After it finishes, run the Bash command `rm auto.txt`. Then reply with just the word done.", func(r liveRequest) any {
@@ -1352,6 +1354,15 @@ func TestLiveUr(t *testing.T) {
 	if os.Getenv("OPENROUTER_API_KEY") == "" {
 		t.Fatal("OPENROUTER_API_KEY is not set; make live loads it from .env")
 	}
+	// The Decisions API is in alpha: Auto's decision model still answers
+	// every question it asks.
+	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: func() (string, error) { return os.Getenv("OPENROUTER_API_KEY"), nil }}
+	if _, err := decider.Runs(context.Background(), autocheck.Situation{
+		Dir: "/work/repo", UserMessages: []string{"Clean the build."},
+		Action: autocheck.Action{Tool: "shell", Command: "rm -rf build"},
+	}); err != nil {
+		t.Fatalf("the Decisions API did not judge a command: %v", err)
+	}
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "none.json")) // the built-in configuration
 	if err != nil {
 		t.Fatal(err)
@@ -1372,7 +1383,7 @@ func TestLiveUr(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", mcp.Forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
 		t.Fatalf("build ox-mcp: %v\n%s", err, out)
 	}
-	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", t.TempDir(), cfg.Harnesses["ur"].Providers())}
+	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", "", t.TempDir(), cfg.Harnesses["ur"].Providers())}
 	s, err := newServer(openStore(t), cfg, time.Second, harnesses, mcp)
 	if err != nil {
 		t.Fatal(err)

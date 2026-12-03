@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,7 +103,7 @@ func standInForwarder() {
 func urHarness(t *testing.T, endpoint, dir string, providers map[string][]string) agent.Harness {
 	t.Helper()
 	t.Setenv("OX_UR_MAIN", "1")
-	return Harness(os.Args[0], endpoint, dir, providers)
+	return Harness(os.Args[0], endpoint, endpoint+"/decisions", dir, providers)
 }
 
 const model = "deepseek/test"
@@ -150,6 +151,12 @@ type run struct {
 	configured []agent.Settings
 	tokens     []string // every token OnResumable received
 	requests   chan recorded
+	// The stand-in Decisions API at /decisions scores every question score,
+	// or holds each request until it is cancelled while hold is set, and
+	// records each request's state in judged.
+	score  atomic.Uint64 // math.Float64bits
+	hold   atomic.Bool
+	judged chan map[string]any
 }
 
 // handler answers the nth request, counting from 0.
@@ -164,12 +171,17 @@ func start(t *testing.T, settings agent.Settings, providers map[string][]string,
 func startMCP(t *testing.T, settings agent.Settings, providers map[string][]string, mcp agent.MCPServer, handle handler) *run {
 	t.Helper()
 	t.Setenv("OPENROUTER_API_KEY", "test-key")
-	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16)}
+	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16), judged: make(chan map[string]any, 16)}
+	r.score.Store(math.Float64bits(0.01))
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		data, _ := io.ReadAll(req.Body)
 		var body map[string]any
 		json.Unmarshal(data, &body)
+		if req.URL.Path == "/decisions" {
+			r.decide(w, req, body)
+			return
+		}
 		r.requests <- recorded{req.Header.Get("Authorization"), body}
 		handle(w, req, int(count.Add(1))-1)
 	}))
@@ -179,6 +191,20 @@ func startMCP(t *testing.T, settings agent.Settings, providers map[string][]stri
 		t.Fatal(err)
 	}
 	return r
+}
+
+// decide answers a request to the stand-in Decisions API.
+func (r *run) decide(w http.ResponseWriter, req *http.Request, body map[string]any) {
+	r.judged <- body["state"].(map[string]any)
+	if r.hold.Load() {
+		<-req.Context().Done()
+		return
+	}
+	answers := map[string]any{}
+	for name := range body["questions"].(map[string]any) {
+		answers[name] = map[string]float64{"noul": math.Float64frombits(r.score.Load())}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 }
 
 // launch starts the run's agent with the latest settings, resuming the
@@ -1411,12 +1437,76 @@ func TestShellAuto(t *testing.T) {
 	}
 }
 
-// In auto mode a command that starts with rm asks for approval and waits, as
-// in manual mode, and the commands before it run at once.
-func TestShellAutoAsksForRm(t *testing.T) {
+// In auto mode a command the rules clear runs at once, one they send to the
+// user asks without the decision model, and one they judge runs or asks as
+// the model scores it. The model sees the workspace's AGENTS.md, the user's
+// prompt, and the commands before it.
+func TestShellAutoJudges(t *testing.T) {
+	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Auto}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+		switch n {
+		case 0:
+			sseCalls(w, "", call{"call_1", "shell", `{"command":"echo hi"}`}, call{"call_2", "shell", `{"command":"sudo ls"}`}, call{"call_3", "shell", `{"command":"rm notes.txt"}`})
+		case 1:
+			sseCalls(w, "", call{"call_4", "shell", `{"command":"rm notes.txt"}`})
+		default:
+			sse(w, "ok")
+		}
+	})
+	for name, text := range map[string]string{"notes.txt": "", "AGENTS.md": "Keep notes.txt."} {
+		if err := os.WriteFile(filepath.Join(r.workspace, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.score.Store(math.Float64bits(0.9))
+	r.send("p1", "clean up")
+	if result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }); result.ToolUseID != "call_1" || result.Result.Text != "Exit code: 0\n\nhi\n" {
+		t.Errorf("echo hi did not run at once: %+v", result)
+	}
+	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+	if !strings.Contains(string(approval.Request), `"sudo ls"`) || len(r.judged) != 0 {
+		t.Fatalf("sudo ls did not ask without the model: %s, %d judged", approval.Request, len(r.judged))
+	}
+	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"no"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	// A high score asks.
+	approval = r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+	if !strings.Contains(string(approval.Request), `"rm notes.txt"`) || r.agent.Snapshot().State != agent.StateRequiresAction {
+		t.Errorf("rm notes.txt did not wait for approval: %s, %+v", approval.Request, r.agent.Snapshot())
+	}
+	state := <-r.judged
+	if !strings.Contains(fmt.Sprint(state["agent_instructions"]), "Keep notes.txt.") ||
+		fmt.Sprint(state["recent_user_messages"]) != "[clean up]" ||
+		fmt.Sprint(state["recent_agent_actions"]) != "[shell: echo hi shell: sudo ls]" ||
+		fmt.Sprint(state["action_to_judge"]) != "map[command:rm notes.txt tool:shell]" || state["working_directory"] != r.workspace {
+		t.Errorf("the model was not shown the situation: %v", state)
+	}
+	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); err != nil {
+		t.Errorf("rm notes.txt ran before its approval: %v", err)
+	}
+	r.score.Store(math.Float64bits(0.01))
+	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"keep it"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	// A low score runs.
+	for _, u := range r.turn() {
+		if u.Type == agent.UpdateApproval {
+			t.Errorf("a command the model cleared asked: %s", u.Request)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a command the model cleared did not run: %v", err)
+	}
+}
+
+// An interrupt while the model judges a command ends the turn, and the
+// command never runs.
+func TestShellAutoInterruptWhileJudging(t *testing.T) {
 	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Auto}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"echo hi"}`}, call{"call_2", "shell", `{"command":"rm notes.txt"}`})
+			sseCalls(w, "", call{"call_1", "shell", `{"command":"rm notes.txt"}`})
 			return
 		}
 		sse(w, "ok")
@@ -1424,22 +1514,21 @@ func TestShellAutoAsksForRm(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.workspace, "notes.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	r.hold.Store(true)
 	r.send("p1", "clean up")
-	if result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }); result.ToolUseID != "call_1" || result.Result.Text != "Exit code: 0\n\nhi\n" {
-		t.Errorf("echo hi did not run at once: %+v", result)
+	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
+	select {
+	case <-r.judged:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the model was not asked")
 	}
-	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	if !strings.Contains(string(approval.Request), `"rm notes.txt"`) || r.agent.Snapshot().State != agent.StateRequiresAction {
-		t.Errorf("rm notes.txt did not wait for approval: %s, %+v", approval.Request, r.agent.Snapshot())
+	r.updates = nil
+	interrupt(t, r)
+	if len(r.updates) != 2 || r.updates[0].Result == nil || r.updates[0].Result.Text != "Interrupted" || r.updates[1].State != agent.StateIdle {
+		t.Fatalf("the interrupt did not end the turn: %+v", r.updates)
 	}
 	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); err != nil {
-		t.Errorf("rm notes.txt ran before its approval: %v", err)
-	}
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"keep it"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if result := r.result(); result.IsError || result.Text != "ok" {
-		t.Errorf("result %+v", result)
+		t.Errorf("an interrupted judgment ran its command: %v", err)
 	}
 }
 
@@ -1826,7 +1915,7 @@ func TestUnexpectedExit(t *testing.T) {
 			if err := os.WriteFile(command, []byte("#!/bin/sh\n"+c.script), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			r := &run{t: t, harness: Harness(command, "", t.TempDir(), nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+			r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 			if err := r.launch(""); err != nil {
 				t.Fatal(err)
 			}
@@ -1858,7 +1947,7 @@ func TestSendToGoneUr(t *testing.T) {
 	if err := os.WriteFile(command, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &run{t: t, harness: Harness(command, "", t.TempDir(), nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+	r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}

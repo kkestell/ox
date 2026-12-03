@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -157,7 +158,7 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = t.TempDir()
-			a, err := Start(options, "claude", false, "")
+			a, err := Start(options, "claude", false, "", autocheck.Decider{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +187,7 @@ func TestStartupLimit(t *testing.T) {
 	log := new(startLog)
 	options := log.options()
 	options.Workspace = t.TempDir()
-	a, err := Start(options, "claude", false, "")
+	a, err := Start(options, "claude", false, "", autocheck.Decider{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +347,7 @@ func TestStartupFailureOnStderr(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = workspace
-			a, err := Start(options, "claude", false, "")
+			a, err := Start(options, "claude", false, "", autocheck.Decider{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -561,7 +562,7 @@ const modelList = `{"type":"control_response","response":{"subtype":"success","r
 func TestClaudeModelList(t *testing.T) {
 	runs, argv := filepath.Join(t.TempDir(), "runs"), filepath.Join(t.TempDir(), "argv")
 	script(t, "#!/bin/sh\necho run >> "+runs+"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > "+argv+"\necho '"+modelList+"'\n")
-	h := Harness("claude", false, "")
+	h := Harness("claude", false, "", autocheck.Decider{})
 	five := []string{"low", "medium", "high", "xhigh", "max"}
 	for _, c := range []struct {
 		model   string
@@ -611,7 +612,7 @@ func TestClaudeModelList(t *testing.T) {
 			} else {
 				script(t, c.script)
 			}
-			err := Harness("claude", false, "").CheckEfforts("opus", nil)
+			err := Harness("claude", false, "", autocheck.Decider{}).CheckEfforts("opus", nil)
 			if err == nil || !strings.HasPrefix(err.Error(), "read Claude's models: ") || !strings.Contains(err.Error(), c.reason) {
 				t.Errorf("discovery failure = %v, want it to name %q", err, c.reason)
 			}
@@ -633,7 +634,7 @@ func TestHarnessRunsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	h := Harness(command, false, "")
+	h := Harness(command, false, "", autocheck.Decider{})
 	if err := h.CheckEfforts("opus", []string{"low"}); err != nil {
 		t.Errorf("model discovery: %v", err)
 	}

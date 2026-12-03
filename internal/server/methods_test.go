@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
@@ -36,6 +37,10 @@ func openStore(t *testing.T) *store.Store {
 	t.Cleanup(func() { st.Close() })
 	return st
 }
+
+// noKey is Auto's decision model without an OpenRouter key: every command
+// it would judge waits for the user.
+var noKey = autocheck.Decider{URL: autocheck.DecisionsURL, Key: func() (string, error) { return "", errors.New("no OpenRouter API key") }}
 
 func answer(s *Server, line string) *jsonrpc.Response {
 	request, invalid := jsonrpc.Parse([]byte(line))
@@ -367,7 +372,7 @@ func TestClaudeRefusesSettingCommandsBeforeStarting(t *testing.T) {
 		t.Fatal(err)
 	}
 	starts := make(chan struct{}, 1)
-	h := claude.Harness("claude", false, "")
+	h := claude.Harness("claude", false, "", noKey)
 	h.Start = func(o agent.Options) (agent.Agent, error) {
 		starts <- struct{}{}
 		return fake.Start(o)
@@ -1183,7 +1188,7 @@ while [ ! -e '` + exit + `' ]; do sleep .02; done
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {
 		Models: []config.Model{{ID: "m", Efforts: efforts}, {ID: "new", Efforts: efforts}},
 	}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1288,7 +1293,7 @@ func TestStartAndStopHoldUpNoOtherSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
+	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1414,7 +1419,7 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
+	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1595,7 +1600,7 @@ func unresumableSession(t *testing.T) (*store.Store, *Server, *client, string) {
 	if err := st.AddSession("w", &store.Session{ID: "sender-session", Harness: "claude", Model: "m", PermissionMode: agent.Auto, Directory: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
+	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1626,7 +1631,7 @@ func TestResumeTokenKeptWhenNotStored(t *testing.T) {
 	if err := st.AddSession("w", &store.Session{ID: "s", Harness: "claude", Model: "m", PermissionMode: agent.Auto, Directory: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
+	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2269,7 +2274,7 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "")}, MCP{})
+	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}

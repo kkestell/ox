@@ -4,9 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -52,14 +60,106 @@ func TestApprovalRouting(t *testing.T) {
 	}
 }
 
+// decisions is a stand-in Decisions API that scores every question p, fails
+// with status when it is set, or holds each request until it is cancelled
+// when hold is set. It records each situation it is asked about.
+type decisions struct {
+	mu         sync.Mutex
+	p          float64
+	status     int
+	hold       bool
+	situations []autocheck.Situation
+}
+
+func (d *decisions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		State     autocheck.Situation        `json:"state"`
+		Questions map[string]json.RawMessage `json:"questions"`
+	}
+	json.NewDecoder(r.Body).Decode(&body)
+	d.mu.Lock()
+	d.situations = append(d.situations, body.State)
+	p, status, hold := d.p, d.status, d.hold
+	d.mu.Unlock()
+	if hold {
+		<-r.Context().Done()
+		return
+	}
+	if status != 0 {
+		http.Error(w, "unavailable", status)
+		return
+	}
+	answers := map[string]any{}
+	for name := range body.Questions {
+		answers[name] = map[string]float64{"noul": p}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+}
+
+func (d *decisions) set(p float64, status int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.p, d.status = p, status
+}
+
+func (d *decisions) asked() []autocheck.Situation {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.situations)
+}
+
+// inAuto puts a in Auto in a workspace whose AGENTS.md says "Commit
+// nothing.", with model as its decision model and a recent history of one
+// message and one action. It returns the errors the agent logs.
+func inAuto(t *testing.T, a *Agent, model *decisions) *[]error {
+	t.Helper()
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	server := httptest.NewServer(model)
+	t.Cleanup(server.Close)
+	a.workspace = t.TempDir()
+	if err := os.WriteFile(filepath.Join(a.workspace, "AGENTS.md"), []byte("Commit nothing."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.settings.PermissionMode = agent.Auto
+	a.decider = autocheck.Decider{URL: server.URL, Key: func() (string, error) { return "sk-or-test", nil }}
+	a.recent = func(toolUseID string) ([]string, []string, error) {
+		return []string{"clean the build"}, []string{"Bash: make build " + toolUseID}, nil
+	}
+	errs := new([]error)
+	a.onError = func(err error) { *errs = append(*errs, err) }
+	return errs
+}
+
+// answered returns the behavior of the answer written to input, and empties
+// it.
+func answered(t *testing.T, input *bytes.Buffer, requestID string) string {
+	t.Helper()
+	var wire struct {
+		Response struct {
+			RequestID string `json:"request_id"`
+			Response  struct {
+				Behavior string `json:"behavior"`
+			} `json:"response"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(input.Bytes(), &wire); err != nil || wire.Response.RequestID != requestID {
+		t.Fatalf("no answer to %s: %s", requestID, input)
+	}
+	input.Reset()
+	return wire.Response.Response.Behavior
+}
+
 // In auto, the agent answers each request Claude makes itself, echoing its
-// input, except a shell command that starts with rm and a question for the
-// user, which reach the user as in manual.
+// input, except a question for the user, a shell command the rules send to the
+// user, and a shell command the decision model scores risky or cannot judge,
+// which reach the user as in manual.
 func TestAutoApproval(t *testing.T) {
 	a, input, updates, _ := promptingAgent(t)
-	a.settings.PermissionMode = agent.Auto
+	model := &decisions{p: 0.01}
+	errs := inAuto(t, a, model)
 	for _, request := range []string{
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch x","number":9007199254740993}}`,
+		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`,
+		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test ./..."}}`,
 		`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}`,
 		`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"tail -f log"}}`,
 		`{"subtype":"can_use_tool","tool_name":"Example","input":"not an object"}`,
@@ -93,8 +193,7 @@ func TestAutoApproval(t *testing.T) {
 		input.Reset()
 	}
 	for _, request := range []string{
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"  rm -rf x"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"rm log"}}`,
+		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`,
 		`{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`,
 	} {
 		state(t, a, "requires_action")
@@ -109,10 +208,74 @@ func TestAutoApproval(t *testing.T) {
 		input.Reset()
 		*updates = nil
 	}
+	if asked := model.asked(); len(asked) != 0 {
+		t.Fatalf("the decision model was asked about a command the rules decide: %+v", asked)
+	}
+
+	judgedRequest := `{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"Remove the build"},"tool_use_id":"toolu_rm"}`
+	// A low score runs the command once the model's answer arrives.
+	output(t, a, `{"type":"control_request","request_id":"low","request":`+judgedRequest+`}`)
+	if len(*updates) != 0 || input.Len() != 0 {
+		t.Fatalf("a judged command was answered or published before the model's answer: %+v, %s", *updates, input)
+	}
+	a.Handle(<-a.events)
+	if behavior := answered(t, input, "low"); behavior != "allow" || len(*updates) != 0 {
+		t.Fatalf("a command the model cleared was answered %s, with updates %+v", behavior, *updates)
+	}
+	s := model.asked()[0]
+	if s.Action != (autocheck.Action{Tool: "Bash", Command: "rm -rf build", Description: "Remove the build"}) || s.Dir != a.workspace ||
+		!strings.Contains(s.Instructions, "Commit nothing.") || !slices.Equal(s.UserMessages, []string{"clean the build"}) ||
+		!slices.Equal(s.RecentActions, []string{"Bash: make build toolu_rm"}) {
+		t.Fatalf("the model was not shown the session's situation: %+v", s)
+	}
+
+	// A high score, or a model that fails, sends the command to the user.
+	for _, c := range []struct {
+		p      float64
+		status int
+	}{{0.9, 0}, {0.01, http.StatusInternalServerError}} {
+		model.set(c.p, c.status)
+		output(t, a, `{"type":"control_request","request_id":"high","request":`+judgedRequest+`}`)
+		a.Handle(<-a.events)
+		if len(*updates) != 2 || (*updates)[0].State != "requires_action" || (*updates)[1].Type != "approval" || input.Len() != 0 {
+			t.Fatalf("a command scored %v with status %d did not wait for the user: %+v, %s", c.p, c.status, *updates, input)
+		}
+		if err := a.Approve("high", json.RawMessage(`{"behavior":"deny","message":"no"}`)); err != nil {
+			t.Fatal(err)
+		}
+		state(t, a, "running")
+		input.Reset()
+		*updates = nil
+	}
+	if len(*errs) != 1 {
+		t.Fatalf("the model's failure was not logged once: %v", *errs)
+	}
+
 	a.settings.PermissionMode = agent.Manual
 	output(t, a, `{"type":"control_request","request_id":"manual","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}}`)
 	if len(*updates) != 2 || (*updates)[0].State != "requires_action" || (*updates)[1].Type != "approval" || input.Len() != 0 {
 		t.Fatalf("a Write did not wait for the user in manual: %+v, %s", *updates, input)
+	}
+}
+
+// A judged command that Claude withdraws, or whose turn ends, is neither
+// answered nor published when the model's answer arrives.
+func TestJudgmentWithdrawn(t *testing.T) {
+	for _, event := range []string{"control_cancel_request", "idle"} {
+		t.Run(event, func(t *testing.T) {
+			a, input, updates, _ := promptingAgent(t)
+			inAuto(t, a, &decisions{hold: true})
+			output(t, a, `{"type":"control_request","request_id":"judged","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build"}}}`)
+			if event == "idle" {
+				state(t, a, "idle")
+			} else {
+				output(t, a, `{"type":"control_cancel_request","request_id":"judged"}`)
+			}
+			a.Handle(<-a.events)
+			if input.Len() != 0 || slices.ContainsFunc(*updates, func(u agent.Update) bool { return u.RequestID != "" || u.State == "requires_action" }) {
+				t.Fatalf("a withdrawn judgment was answered or published: %+v, %s", *updates, input)
+			}
+		})
 	}
 }
 

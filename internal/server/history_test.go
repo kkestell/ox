@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +102,56 @@ func TestUnrecordedEndIsRecordedAtLoad(t *testing.T) {
 			t.Fatalf("unexpected history: %v", got)
 		}
 		s.Close()
+	}
+}
+
+// Auto's decision model sees the session's latest messages, including one
+// from another session under its heading, and its latest actions before the
+// judged call, leaving out read-only tools.
+func TestHistoryRecent(t *testing.T) {
+	st := openStore(t)
+	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddSession("w", &store.Session{ID: "s", Directory: "/w", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	h := &history{store: st, sessionID: "s"}
+	bash := func(id, command string) agent.Update {
+		return agent.Update{Type: "tool_use", ToolUseID: id, ToolName: "Bash", Input: json.RawMessage(`{"command":"` + command + `"}`)}
+	}
+	for _, u := range []agent.Update{
+		{Type: "prompt", Text: "first"},
+		bash("t1", "echo one"),
+		{Type: "prompt", Text: "second"},
+		{Type: "prompt", Text: "review this", From: "other", FromLabel: "Planner"},
+		{Type: "prompt", Reports: []agent.Report{{From: "child", Text: "done"}}},
+		bash("t2", "echo two"),
+		{Type: "tool_use", ToolUseID: "t3", ToolName: "Read", Input: json.RawMessage(`{"file_path":"x"}`)},
+		{Type: "tool_use", ToolUseID: "t4", ToolName: "Edit", Input: json.RawMessage(`{"file_path":"x"}`)},
+		bash("t5", "echo five"),
+		bash("t6", "echo six"),
+		bash("t7", "echo seven"),
+		{Type: "prompt", Text: "third"},
+		bash("judged", "rm -rf build"),
+		bash("t8", "echo eight"),
+	} {
+		h.record(u)
+	}
+	messages, actions, err := h.recent("judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"second", "Message from Ox session other (\"Planner\"):\n\nreview this", "third"}
+	if !slices.Equal(messages, want) {
+		t.Fatalf("messages = %q, want %q", messages, want)
+	}
+	want = []string{"Bash: echo two", `Edit: {"file_path":"x"}`, "Bash: echo five", "Bash: echo six", "Bash: echo seven"}
+	if !slices.Equal(actions, want) {
+		t.Fatalf("actions before the judged call = %q, want %q", actions, want)
+	}
+	want = []string{"Bash: echo five", "Bash: echo six", "Bash: echo seven", "Bash: rm -rf build", "Bash: echo eight"}
+	if _, actions, _ = h.recent("unrecorded"); !slices.Equal(actions, want) {
+		t.Fatalf("an unrecorded call's actions are not the latest: %q", actions)
 	}
 }

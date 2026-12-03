@@ -321,6 +321,7 @@ func (sess *session) start() error {
 		Workspace: sess.directory,
 		Resume:    sess.resumeToken,
 		ToolNames: toolNames,
+		Recent:    sess.history.recent,
 		Settings:  sess.settings,
 		MCP: agent.MCPServer{
 			Command:  sess.server.mcp.Forwarder,

@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
@@ -228,10 +229,20 @@ func findBeside(name string) (string, error) {
 // config.Load, and a Claude it does not offer is never started.
 func newHarnesses(cfg *config.Config, urPath, urDir, plugin string) map[string]agent.Harness {
 	c := cfg.Harnesses["claude"]
+	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: openRouterKey}
 	return map[string]agent.Harness{
-		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin),
-		"ur":     ur.Harness(urPath, "", urDir, cfg.Harnesses["ur"].Providers()),
+		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
+		"ur":     ur.Harness(urPath, "", "", urDir, cfg.Harnesses["ur"].Providers()),
 	}
+}
+
+// openRouterKey is the OpenRouter API key in oxd's environment, the one Ur
+// sessions use.
+func openRouterKey() (string, error) {
+	if key := os.Getenv("OPENROUTER_API_KEY"); key != "" {
+		return key, nil
+	}
+	return "", errors.New("OPENROUTER_API_KEY is not set")
 }
 
 // checkConfig refuses a configuration that offers a harness oxd does not
