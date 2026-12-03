@@ -551,6 +551,13 @@ public final class Store {
         return chat(id).pending?.applied(to: live.settings) ?? live.settings
     }
 
+    // usage is the shown session's subscription usage, empty until a turn
+    // reports it.
+    public func usage(_ id: String) -> [UsageWindow] {
+        guard case .live(id, let live) = transcript else { return [] }
+        return live.usage
+    }
+
     // settingMenus are the session's model, effort, and permission mode menus.
     // Effort changes only with two or more efforts to choose from.
     public func settingMenus(_ id: String) -> [SettingMenu] {

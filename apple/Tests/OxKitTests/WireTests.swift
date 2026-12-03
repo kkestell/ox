@@ -55,7 +55,10 @@ private struct Failure: Error {}
                     #expect(!isError)
                     #expect(text == "README.md")
                     #expect(images.isEmpty)
-                case ("state", .state), ("result", .result(false, _)), ("usage", .other):
+                case ("usage", .usage(let windows)):
+                    #expect(windows.map(\.intervalSeconds) == [18000, 604800])
+                    #expect(windows.map(\.usedPercent) == [9, 10])
+                case ("state", .state), ("result", .result(false, _)):
                     break
                 default:
                     Issue.record("\(type) decoded as \(update)")
