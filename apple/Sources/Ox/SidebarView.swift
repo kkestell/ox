@@ -71,7 +71,9 @@ struct SidebarView: View {
     @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
         let name = workspace.name
 #if os(macOS)
-        Text(name)
+        WorkspaceHeader(
+            name: name, canNewSession: store.canNewSession,
+            newSession: { openNewSession(workspace.id) })
 #else
         HStack {
             Text(name)
@@ -103,6 +105,38 @@ struct ReconnectingLabel: View {
         return true
     }
 }
+
+#if os(macOS)
+// WorkspaceHeader is a workspace's section header on the Mac: its name, and a
+// New Session button that shows while the pointer is over the header.
+private struct WorkspaceHeader: View {
+    let name: String
+    let canNewSession: Bool
+    let newSession: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack {
+            Text(name)
+            Spacer()
+            Button(action: newSession) {
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.borderless)
+            .padding(.trailing, 12)
+            .help("New Session…")
+            .accessibilityLabel("New Session in \(name)")
+            .disabled(!canNewSession)
+            .opacity(hovering ? 1 : 0)
+        }
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+}
+#endif
 
 // WorkspaceMenu is a workspace header's menu.
 private struct WorkspaceMenu: View {
@@ -176,82 +210,100 @@ struct ActionButton<Target>: View {
     }
 }
 
-// SessionRows lists sessions with their children beneath them, to any depth.
-// A session with children is expanded unless the user collapsed it.
+// SessionRows lists sessions with their children indented beneath them, to
+// any depth. A session with children has a chevron after its title that hides
+// or shows them, and they show unless the user hid them. The rows stay flat,
+// rather than a disclosure outline, so a row has no space for a chevron
+// beside its icon to keep once its last child goes.
 struct SessionRows: View {
     let nodes: [SessionNode]
     let store: Store
+    var depth = 0
 
     var body: some View {
         ForEach(nodes) { node in
-            if let children = node.children {
-                DisclosureGroup(isExpanded: expanded(node.id)) {
-                    SessionRows(nodes: children, store: store)
-                } label: {
-                    row(node.session)
-                }
+            let expanded = node.children.map { _ in !store.collapsed.contains(node.id) }
+            row(node.session, expanded: expanded)
                 .tag(node.id)
-            } else {
-                row(node.session)
-                    .tag(node.id)
+            if let children = node.children, expanded == true {
+                SessionRows(nodes: children, store: store, depth: depth + 1)
             }
         }
     }
 
-    @ViewBuilder private func row(_ session: Session) -> some View {
+    @ViewBuilder private func row(_ session: Session, expanded: Bool?) -> some View {
+        let row = SessionRow(session: session, expanded: expanded) { store.toggleCollapsed(session.id) }
+            .equatable()
+            .padding(.leading, CGFloat(depth) * 16)
 #if os(iOS)
-        NavigationLink(value: session.id) {
-            SessionRow(session: session).equatable()
-        }
-        .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
+        NavigationLink(value: session.id) { row }
+            .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
 #else
-        SessionRow(session: session).equatable()
+        row
 #endif
-    }
-
-    private func expanded(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { !store.collapsed.contains(id) },
-            set: { if $0 == store.collapsed.contains(id) { store.toggleCollapsed(id) } }
-        )
     }
 }
 
+// SessionRow is a session's row. expanded is nil for a session without
+// children, and otherwise whether they show.
 struct SessionRow: View, Equatable {
     let session: Session
+    let expanded: Bool?
+    let toggle: () -> Void
+
+    nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
+        a.session == b.session && a.expanded == b.expanded
+    }
 
     var body: some View {
         HStack {
-            Label {
-                Text(session.label).lineLimit(1)
-            } icon: {
-                Group {
-                    if session.archived {
-                        Image(systemName: "archivebox")
-                    } else {
-                        switch session.state {
-                        case .running:
-                            ProgressView().controlSize(.small)
-                        case .requiresAction:
-                            Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
-                        case .background:
-                            Image(systemName: "clock")
-                        case .idle:
-                            Image(systemName: "bubble.left.fill")
-                        case .parked:
-                            Image(systemName: "bubble.left")
-                        }
-                    }
+            label
+            if let expanded {
+                Button(action: toggle) {
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
                 }
-                .imageScale(.medium)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
+                .accessibilityLabel(expanded ? "Hide Child Sessions" : "Show Child Sessions")
             }
-            .foregroundStyle(session.archived ? .secondary : .primary)
             if session.pinned {
                 Spacer()
                 Image(systemName: "pin.fill").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
         }
+    }
+
+    private var label: some View {
+        Label {
+            Text(session.label).lineLimit(1)
+        } icon: {
+            Group {
+                if session.archived {
+                    Image(systemName: "archivebox")
+                } else {
+                    switch session.state {
+                    case .running:
+                        ProgressView().controlSize(.small)
+                    case .requiresAction:
+                        Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
+                    case .background:
+                        Image(systemName: "clock")
+                    case .idle:
+                        Image(systemName: "bubble.left.fill")
+                    case .parked:
+                        Image(systemName: "bubble.left")
+                    }
+                }
+            }
+            .imageScale(.medium)
+            .foregroundStyle(.secondary)
+        }
+        .foregroundStyle(session.archived ? .secondary : .primary)
         // VoiceOver reads the label, then the status the icons show.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.label)

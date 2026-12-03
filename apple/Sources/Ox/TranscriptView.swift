@@ -371,15 +371,15 @@ private extension ScrollPhase {
 }
 
 // gap is the space above a row. A reply's chunks sit as far apart as the
-// blocks within a chunk, and a run of tool calls stays compact.
-// Any other change from one item to the next opens a wider gap, so separate
-// items read as separate.
+// blocks within a chunk, and a run of tool calls stays compact; a sent
+// message is a bubble, not part of the run. Any other change from one item to
+// the next opens a wider gap, so separate items read as separate.
 private func gap(above row: Row, after previous: Row?) -> CGFloat {
     guard let previous, !row.isBlank else { return 0 }
     switch (previous.kind, row.kind) {
     case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
-    case (.tool, .tool): return 6
+    case (.tool(let a), .tool(let b)) where a.sentMessage == nil && b.sentMessage == nil: return 6
     default: return 20
     }
 }
@@ -409,14 +409,14 @@ struct RowView: View, Equatable {
         case .input(let header, let chunk, _):
             VStack(alignment: .leading, spacing: 6) {
                 if let header {
-                    Text(header).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("From \(header)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 MarkdownView(blocks: chunk)
             }
-            .inputBubble()
+            .inputBubble(fromSession: header != nil)
         case .inputImages(let ids, _):
             StoredImagesView(ids: ids)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         case .reply(let chunk):
             MarkdownView(blocks: chunk)
         case .replyTail(let text):
@@ -449,9 +449,13 @@ struct RowView: View, Equatable {
                 }
             }
         case .tool(let tool):
-            VStack(alignment: .leading, spacing: 6) {
-                ToolView(tool: tool, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
-                if !tool.images.isEmpty { StoredImagesView(ids: tool.images) }
+            if let message = tool.sentMessage {
+                SentMessageView(tool: tool, message: message, awaiting: awaiting)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ToolView(tool: tool, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
+                    if !tool.images.isEmpty { StoredImagesView(ids: tool.images) }
+                }
             }
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
@@ -489,26 +493,8 @@ struct ToolView: View {
     }
 
     private var line: some View {
-        let status = tool.status(awaiting: awaiting)
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Group {
-                switch status {
-                case .running:
-                    // The spinner takes a hidden symbol's size and baseline,
-                    // so the name beside it lines up with the other rows'.
-                    Image(systemName: "checkmark.circle").hidden().overlay { ProgressView().controlSize(.mini) }
-                case .waiting:
-                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                case .done:
-                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-                case .failed:
-                    Image(systemName: "xmark.circle").foregroundStyle(.red)
-                case .stopped:
-                    Image(systemName: "stop.circle").foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(status.spoken)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            ToolStatusIcon(status: tool.status(awaiting: awaiting))
             Text(tool.label).fontWeight(.medium)
             Text(tool.summary)
                 .font(.callout.monospaced())
@@ -586,12 +572,12 @@ struct QueuedView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let reports = input.reports {
                 ForEach(Array(reports.enumerated()), id: \.offset) { _, report in
-                    Text(report.fromLabel).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("From \(report.fromLabel)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                     MarkdownView(blocks: parseMarkdown(report.text))
                 }
             } else {
                 if let from = input.fromLabel {
-                    Text(from).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("From \(from)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 if !input.text.allSatisfy(\.isWhitespace) { MarkdownView(blocks: parseMarkdown(input.text)) }
             }
@@ -605,18 +591,116 @@ struct QueuedView: View {
                 }
             }
         }
-        .inputBubble()
+        .inputBubble(fromSession: input.reports != nil || input.fromLabel != nil)
         .opacity(0.5)
         .padding(.top, gap)
     }
 }
 
+// ToolStatusIcon is a tool call's status as an icon.
+struct ToolStatusIcon: View {
+    let status: Tool.Status
+
+    var body: some View {
+        Group {
+            switch status {
+            case .running:
+                // The spinner takes a hidden symbol's size and baseline,
+                // so the name beside it lines up with the other rows'.
+                Image(systemName: "checkmark.circle").hidden().overlay { ProgressView().controlSize(.mini) }
+            case .waiting:
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            case .done:
+                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            case .failed:
+                Image(systemName: "xmark.circle").foregroundStyle(.red)
+            case .stopped:
+                Image(systemName: "stop.circle").foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status.spoken)
+    }
+}
+
+// SentMessageView is a message the session sent another session, drawn as
+// the messages it receives are, at the leading edge: the recipient, then the
+// text. The call's status shows beside the recipient until it is done.
+struct SentMessageView: View {
+    @Environment(Store.self) private var store
+    let tool: Tool
+    let message: Tool.Message
+    let awaiting: Set<String>
+
+    var body: some View {
+        let status = tool.status(awaiting: awaiting)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if status != .done { ToolStatusIcon(status: status) }
+                Text("To \(store.listing?.sessions[message.to]?.label ?? message.to)")
+                    .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            MarkdownView(blocks: parseMarkdown(message.text))
+        }
+        .messageBubble(edge: .leading, fromSession: true)
+    }
+}
+
 extension View {
-    // inputBubble draws the user's prompt, or a report, as a filled bubble.
-    func inputBubble() -> some View {
-        padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.fill.secondary, in: RoundedRectangle(cornerRadius: 18))
+    // inputBubble draws the session's input as a filled bubble at the
+    // trailing edge: the user's prompt, or a message or report from a session.
+    func inputBubble(fromSession: Bool) -> some View {
+        messageBubble(edge: .trailing, fromSession: fromSession)
+    }
+
+    // messageBubble draws a message as a filled bubble at edge, tinted when
+    // it passes between sessions rather than coming from the user.
+    func messageBubble(edge: HorizontalEdge, fromSession: Bool) -> some View {
+        modifier(MessageBubble(edge: edge, fromSession: fromSession))
+    }
+}
+
+private struct MessageBubble: ViewModifier {
+    let edge: HorizontalEdge
+    let fromSession: Bool
+
+#if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var fraction: CGFloat { sizeClass == .compact ? 1 : 0.75 }
+#else
+    private let fraction: CGFloat = 0.75
+#endif
+
+    func body(content: Content) -> some View {
+        BubbleLayout(fraction: fraction, edge: edge) {
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    fromSession ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(.fill.secondary),
+                    in: RoundedRectangle(cornerRadius: 18))
+        }
+    }
+}
+
+// BubbleLayout fills the width it is offered and places its one subview at
+// edge, no wider than fraction of that width.
+struct BubbleLayout: Layout {
+    let fraction: CGFloat
+    let edge: HorizontalEdge
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let width = proposal.width ?? subview.sizeThatFits(.unspecified).width / fraction
+        let size = subview.sizeThatFits(ProposedViewSize(width: width * fraction, height: nil))
+        return CGSize(width: width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        let offer = ProposedViewSize(width: bounds.width * fraction, height: nil)
+        let size = subview.sizeThatFits(offer)
+        let x = edge == .leading ? bounds.minX : bounds.maxX - size.width
+        subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: offer)
     }
 }
