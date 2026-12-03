@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"log"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -236,10 +238,13 @@ func (r *run) launch(token string) error {
 		return err
 	}
 	r.agent = a
+	// ur may still be writing its conversation when it is stopped, so the
+	// test's directories are removed only once it has exited.
 	r.t.Cleanup(func() {
 		if !a.Exited() {
 			a.Stop()
 		}
+		<-a.Reaped()
 	})
 	return nil
 }
@@ -464,8 +469,8 @@ func finishing(w http.ResponseWriter, reason string) {
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-// A failed turn ends with its error. The next request carries the reply the
-// user saw, and no empty reply when there was none.
+// A failed turn ends with its error after one request. The next request
+// carries the reply the user saw, and no empty reply when there was none.
 func TestStreamErrors(t *testing.T) {
 	for name, c := range map[string]struct {
 		handle handler
@@ -491,13 +496,13 @@ func TestStreamErrors(t *testing.T) {
 			fmt.Fprint(w, `{"error":{"code":401,"message":"No auth credentials found"}}`)
 		}, "OpenRouter 401 Unauthorized: No auth credentials found", []string{"user", "user"}},
 		"refused request without a message": {func(w http.ResponseWriter, _ *http.Request, _ int) {
-			w.WriteHeader(http.StatusBadGateway)
-			fmt.Fprint(w, "upstream down")
-		}, "OpenRouter 502 Bad Gateway", []string{"user", "user"}},
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, "bad request")
+		}, "OpenRouter 400 Bad Request", []string{"user", "user"}},
 		"refused request with an error without a message": {func(w http.ResponseWriter, _ *http.Request, _ int) {
-			w.WriteHeader(http.StatusBadGateway)
-			fmt.Fprint(w, `{"error":{"code":502}}`)
-		}, "OpenRouter 502 Bad Gateway", []string{"user", "user"}},
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"code":400}}`)
+		}, "OpenRouter 400 Bad Request", []string{"user", "user"}},
 		"unfinished stream": {func(w http.ResponseWriter, _ *http.Request, _ int) {
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"par\"}}]}\n\n")
 		}, "OpenRouter stream ended before the response finished", []string{"user", "assistant", "user"}},
@@ -534,6 +539,134 @@ func TestStreamErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rateLimited answers 429, naming no wait so the retry follows at once.
+func rateLimited(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "0")
+	w.WriteHeader(http.StatusTooManyRequests)
+	fmt.Fprint(w, `{"error":{"code":429,"message":"Rate limit exceeded"}}`)
+}
+
+// logged returns a channel closed once the log has a line containing text.
+func logged(t *testing.T, text string) <-chan struct{} {
+	t.Helper()
+	previous := log.Writer()
+	w := &logWatch{text: text, found: make(chan struct{}), out: previous}
+	log.SetOutput(w)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	return w.found
+}
+
+// logWatch passes the log on to out, and closes found at the first write
+// containing text.
+type logWatch struct {
+	text  string
+	once  sync.Once
+	found chan struct{}
+	out   io.Writer
+}
+
+func (w *logWatch) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), w.text) {
+		w.once.Do(func() { close(w.found) })
+	}
+	return w.out.Write(p)
+}
+
+// A request OpenRouter turns away as rate-limited or with a server error, or
+// that fails before a response starts, is sent again, up to three times.
+func TestRetry(t *testing.T) {
+	settings := agent.Settings{Model: model, PermissionMode: agent.Manual}
+
+	t.Run("429 then success", func(t *testing.T) {
+		r := start(t, settings, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				rateLimited(w)
+				return
+			}
+			sse(w, "ok")
+		})
+		r.send("p1", "hi")
+		var results []agent.Result
+		for _, u := range r.turn() {
+			if u.Type == agent.UpdateResult {
+				results = append(results, *u.Result)
+			}
+		}
+		if len(results) != 1 || results[0].IsError || results[0].Text != "ok" {
+			t.Errorf("the turn ended with %+v, not one result ok", results)
+		}
+		if first, second := r.request().body, r.request().body; !reflect.DeepEqual(first, second) {
+			t.Errorf("the retry sent %v, not %v", second, first)
+		}
+	})
+
+	t.Run("5xx every time", func(t *testing.T) {
+		r := start(t, settings, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n >= 3 {
+				sse(w, "ok")
+				return
+			}
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		})
+		r.send("p1", "hi")
+		if result := r.result(); !result.IsError || result.Text != "OpenRouter 503 Service Unavailable" {
+			t.Errorf("result %+v, not the 503", result)
+		}
+		r.idle()
+		for range 3 {
+			if got := roles(r.request().body); !slices.Equal(got, []string{"user"}) {
+				t.Errorf("a retry's messages %q", got)
+			}
+		}
+		r.send("p2", "again")
+		r.idle()
+		if got := contents(r.request().body); !slices.Equal(got, []string{"hi", "again"}) {
+			t.Errorf("the next send's request carries %q", got)
+		}
+	})
+
+	t.Run("connection error before the response", func(t *testing.T) {
+		r := start(t, settings, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				panic(http.ErrAbortHandler)
+			}
+			sse(w, "ok")
+		})
+		r.send("p1", "hi")
+		if result := r.result(); result.IsError || result.Text != "ok" {
+			t.Errorf("result %+v, not ok", result)
+		}
+		r.request()
+		r.request()
+	})
+
+	t.Run("interrupt during the wait", func(t *testing.T) {
+		r := start(t, settings, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			sse(w, "ok")
+		})
+		waiting := logged(t, "retrying in 30s")
+		r.send("p1", "hi")
+		r.request()
+		select {
+		case <-waiting:
+		case <-time.After(5 * time.Second):
+			t.Fatal("ur did not wait to retry")
+		}
+		interrupt(t, r)
+		r.send("p2", "again")
+		r.idle()
+		if got := roles(r.request().body); !slices.Equal(got, []string{"user", "user"}) {
+			t.Errorf("the request after the interrupt has messages %q, not the next send's", got)
+		}
+	})
 }
 
 // interrupt interrupts the agent and handles events until the answer, which
@@ -711,14 +844,20 @@ func TestConfigure(t *testing.T) {
 }
 
 // Ask posts one request without tools, with the instructions as the system
-// message, and returns the whole streamed reply.
+// message, and returns the whole streamed reply, retrying a rate-limited
+// request.
 func TestAsk(t *testing.T) {
 	requests := make(chan map[string]any, 1)
+	var busy atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		data, _ := io.ReadAll(req.Body)
 		var body map[string]any
 		json.Unmarshal(data, &body)
 		requests <- body
+		if body["model"] == "busy" && !busy.Swap(true) {
+			rateLimited(w)
+			return
+		}
 		if body["model"] == "unknown" {
 			w.WriteHeader(http.StatusBadRequest)
 			fmt.Fprint(w, `{"error":{"code":400,"message":"model not found"}}`)
@@ -767,6 +906,18 @@ func TestAsk(t *testing.T) {
 		t.Errorf("cut-off Ask: %v", err)
 	}
 	<-requests
+
+	// The stand-in refuses the first request with 429 and answers the retry.
+	done := make(chan struct{})
+	go func() {
+		<-requests
+		<-requests
+		close(done)
+	}()
+	if reply, err := h.Ask(t.Context(), "busy", "", "i", "t"); err != nil || reply != "A title" {
+		t.Errorf("rate-limited Ask = %q, %v", reply, err)
+	}
+	<-done
 }
 
 // Start and Ask refuse with no key, returning ErrNoKey as it is, and wrap

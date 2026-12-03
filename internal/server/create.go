@@ -149,7 +149,10 @@ func (s *Server) abandonWorktree(w *workspace, sessionID, root string, err error
 	if root == "" {
 		return err
 	}
-	if discardErr := discardWorktree(w.path, root); discardErr != nil {
+	worktreeGit.Lock()
+	discardErr := discardWorktree(w.path, root)
+	worktreeGit.Unlock()
+	if discardErr != nil {
 		if err == nil {
 			log.Printf("session %s: %v", sessionID, discardErr)
 		} else {

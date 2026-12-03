@@ -382,9 +382,12 @@ title.
 
 - **Ur sessions.** Ur chats through OpenRouter with the user's OpenRouter API
   key, streaming its replies; a send to an Ur session without a key is refused
-  with an error that says to set one in Settings. An Ur session parks and
-  resumes its conversation like a Claude session, including a reply cut off
-  partway.
+  with an error that says to set one in Settings. When OpenRouter turns a
+  request away as rate-limited or with a server error, or cannot be reached,
+  before a reply starts, Ur tries it twice more after a short wait, or after the
+  wait OpenRouter asks for, before the turn or title fails with OpenRouter's
+  reason. An Ur session parks and resumes its conversation like a Claude
+  session, including a reply cut off partway.
 - **OpenRouter API key.** The user saves or removes the OpenRouter API key in
   Ox.app's Settings, which never show it again once saved. Ox keeps it in the
   macOS Keychain, and no agent's command can read it without the user's
