@@ -62,7 +62,8 @@ changes into it with `make restart`.
 │   ├── harnesses
 │   │   └── claude-code.md     # observed Claude Code behavior
 │   ├── orchestration.md       # running several sessions on one goal
-│   └── protocol.md            # the interface oxd serves
+│   ├── protocol.md            # the interface oxd serves
+│   └── shell-rules.md         # what Auto does with each shell command
 ├── dprint.json                # Markdown formatting for docs
 ├── go.mod                     # Go module
 ├── go.sum                     # dependency checksums
@@ -538,6 +539,9 @@ facts listed for it:
 - `docs/orchestration.md`: how to run several sessions together on one goal:
   the brief a session gets, where it works, the patterns, and their costs. It
   links to the protocol and requirements for what Ox's tools do.
+- `docs/shell-rules.md`: Auto's shell rules in `internal/autocheck`: which
+  commands run, go to the decision model, or ask the user, and the reason each
+  verdict reports. A change to the rules updates it.
 - `docs/harnesses/claude-code.md`: how Claude Code behaves when driven with `claude -p`
   and stream-json, as observed.
 - `docs/functional-requirements.md`: the behavior the person using Ox can see
