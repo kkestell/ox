@@ -73,7 +73,6 @@ struct ComposerView<Settings: View>: View {
                 }
                 .animation(.smooth, value: skills.isEmpty)
             }
-            UsageLine(windows: store.usage(session))
         }
         .onChange(of: store.draft(session)) { _, draft in
             highlighted = 0
@@ -81,7 +80,7 @@ struct ComposerView<Settings: View>: View {
         }
         .frame(maxWidth: 800)
         .frame(maxWidth: .infinity)
-        .padding(12)
+        .padding([.horizontal, .top], 12)
     }
 
     // box is the glass box: the prompt fills its top, over a row of the
@@ -185,29 +184,41 @@ struct ComposerView<Settings: View>: View {
     }
 }
 
-// UsageLine is the session's subscription usage under the composer, one entry
-// per limit, refreshed each minute. It keeps its height while there is no
-// usage to show, so the composer stays put when the first reading arrives.
+// StatusLine is the line under the composer, outside the transcript, so the
+// transcript fades under the composer and never shows behind the line. Its
+// content sits at its trailing edge, and it keeps one line's height while
+// empty, so the composer stays put when content arrives.
+struct StatusLine<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        // The blank line sets the height; the content lies over it.
+        Text(" ")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .overlay(alignment: .trailing) { content }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, boxPadding)
+            .frame(maxWidth: 800)
+            .frame(maxWidth: .infinity)
+            .padding(12)
+    }
+}
+
+// UsageLine is the session's subscription usage, one entry per limit,
+// refreshed each minute.
 struct UsageLine: View {
     let windows: [UsageWindow]
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            // The blank line sets the height; the windows lie over it.
-            Text(" ")
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .overlay(alignment: .trailing) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(windows.enumerated()), id: \.element.intervalSeconds) { index, window in
-                            if index > 0 { Text("·").foregroundStyle(.tertiary) }
-                            label(window, at: context.date)
-                        }
-                    }
+            HStack(spacing: 8) {
+                ForEach(Array(windows.enumerated()), id: \.element.intervalSeconds) { index, window in
+                    if index > 0 { Text("·").foregroundStyle(.tertiary) }
+                    label(window, at: context.date)
                 }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, boxPadding)
+            }
         }
     }
 
