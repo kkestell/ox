@@ -121,9 +121,9 @@ enum FileRoute: Hashable {
     case file(String)
 }
 
-// FileView shows the text of the session's file at path, unwrapped, in a
-// monospaced font, scrolling both ways, titled with its name and, on the
-// Mac, the folder that holds it.
+// FileView shows the text of the session's file at path, highlighted, in a
+// monospaced font, titled with its name and, on the Mac, the folder that
+// holds it. The Mac leaves lines unwrapped and scrolls both ways.
 struct FileView: View {
     let store: Store
     let path: String
@@ -138,14 +138,8 @@ struct FileView: View {
                 ContentUnavailableView(
                     "Can’t Open File", systemImage: "exclamationmark.triangle", description: Text(message))
             case .value(let text):
-                ScrollView([.horizontal, .vertical]) {
-                    Text(verbatim: text)
-                        .font(.body.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize()
-                        .padding()
-                }
-                .defaultScrollAnchor(.topLeading)
+                SourceView(text: text, path: path)
+                    .id(path)
             }
         }
         .navigationTitle(URL(filePath: path).lastPathComponent)

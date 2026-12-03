@@ -36,9 +36,9 @@ struct BlockView: View {
                     .padding(.leading, CGFloat(item.depth) * 18)
                 }
             }
-        case .code(_, let code):
+        case .code(let language, let code):
             ScrollView(.horizontal) {
-                Text(code).font(.body.monospaced()).padding(10)
+                CodeText(code: code, language: language).padding(10)
             }
             .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 6))
         case .quote(let blocks):

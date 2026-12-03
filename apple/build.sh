@@ -14,6 +14,8 @@ app=build/Ox.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Ox"
+# Packages' resource bundles, such as the tree-sitter grammars' queries.
+cp -R "$(dirname "$bin")"/*.bundle "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/Info.plist"
 cp Ox.icns "$app/Contents/Resources/Ox.icns"
 [ $# -eq 0 ] || cp "$@" "$app/Contents/MacOS/"
