@@ -656,11 +656,14 @@ top-level `Agent` tool call and result.
 ### Approval lifecycle
 
 In `manual`, every request the harness makes reaches clients as an approval. In
-`auto`, Ox answers each request itself, allowing it, except a shell command that
-starts with `rm` and a question for the user, which reach clients as in
-`manual`. A request Ox answers publishes no approval and no `requires_action`
-state. Claude always runs in its own manual mode, which asks only about the
-calls its rules do not already allow; see
+`auto`, Ox answers each request itself, allowing it, except a question for the
+user and the shell commands the Permission modes requirement under
+[Approvals](functional-requirements.md#approvals) sends to the user, which reach
+clients as in `manual`. A request Ox answers publishes no approval and no
+`requires_action` state. A shell command waiting on the decision model is
+neither an approval nor a state: the session stays `running` until Ox runs the
+command or publishes its approval. Claude always runs in its own manual mode,
+which asks only about the calls its rules do not already allow; see
 [`can_use_tool`](harnesses/claude-code.md#can_use_tool).
 
 Ox forwards the complete [`can_use_tool`](harnesses/claude-code.md#can_use_tool)

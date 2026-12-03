@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 )
 
 // Harness starts Claude agents by running command, which stream a summary of
@@ -16,8 +17,9 @@ import (
 // directory plugin when it is not empty. It reads Claude's model
 // list once, the first time it checks a model, and refuses a model or effort
 // level the list does not offer, both in the configuration and in a session
-// it starts.
-func Harness(command string, thinkingSummaries bool, plugin string) agent.Harness {
+// it starts. In Auto, its agents ask decider about the shell commands
+// autocheck.Check judges.
+func Harness(command string, thinkingSummaries bool, plugin string, decider autocheck.Decider) agent.Harness {
 	check := checkEfforts(sync.OnceValues(func() (map[string][]string, error) { return discoverModels(command) }))
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
@@ -28,7 +30,7 @@ func Harness(command string, thinkingSummaries bool, plugin string) agent.Harnes
 			if err := check(options.Settings.Model, efforts); err != nil {
 				return nil, err
 			}
-			return Start(options, command, thinkingSummaries, plugin)
+			return Start(options, command, thinkingSummaries, plugin, decider)
 		},
 		CheckPrompt:  checkPrompt,
 		CheckEfforts: check,

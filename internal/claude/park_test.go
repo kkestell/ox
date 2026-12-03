@@ -129,3 +129,19 @@ func TestResumeHoldsSchedulesOnlyAfterCronCreate(t *testing.T) {
 		t.Fatal("a Stop report with no schedules kept the resumed agent from parking")
 	}
 }
+
+// A command the decision model is judging keeps the agent from parking until
+// it is settled.
+func TestJudgingIsNotParkable(t *testing.T) {
+	a, _, _ := testAgent()
+	inAuto(t, a, &decisions{hold: true})
+	output(t, a, `{"type":"control_request","request_id":"judged","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build"}}}`)
+	if a.Parkable() {
+		t.Fatal("a judged command left the agent parkable")
+	}
+	output(t, a, `{"type":"control_cancel_request","request_id":"judged"}`)
+	a.Handle(<-a.events)
+	if !a.Parkable() {
+		t.Fatal("a withdrawn judgment kept the agent from parking")
+	}
+}

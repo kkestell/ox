@@ -33,7 +33,7 @@ full behavior Ox guarantees.
 - dprint, for `make docs` and the pre-commit hook
 - Claude Code (`claude` on `PATH`) for Claude sessions
 - `OPENROUTER_API_KEY` in `oxd`'s environment (or in `.env` when running via
-  `make`) for Ur sessions
+  `make`) for Ur sessions and Auto's decision model
 - `git` for worktree sessions
 
 ## Quick start

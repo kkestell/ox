@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -76,6 +77,7 @@ type Agent struct {
 	// in prompting.
 	tracker          *agent.Tracker
 	approvals        []agent.Approval // pending, in arrival order
+	judging          []judgment       // requests the decision model is judging, none also in approvals
 	stops            []stop           // interrupts written whose turn has not ended
 	settings         agent.Settings   // the settings the process is using
 	onUpdate         func(agent.Update)
@@ -87,6 +89,9 @@ type Agent struct {
 	streamedText     bool   // the current turn published a text delta
 	mayHaveSchedules bool   // a scheduled or restored job may be pending; a Stop report settles it
 	plainText        string // Claude's last plain-text line on stdout after startup
+	workspace        string
+	decider          autocheck.Decider
+	recent           func(toolUseID string) (messages, actions []string, err error)
 }
 
 type controlTimeout struct{ requestID string }
@@ -106,8 +111,9 @@ const lostConversation = "Claude could not resume the earlier conversation; the 
 // Start launches Claude by running command and returns the agent starting,
 // before Claude has answered initialize. With thinkingSummaries, Claude
 // streams a summary of its thinking. A plugin that is not empty is a plugin
-// directory Claude loads.
-func Start(options agent.Options, command string, thinkingSummaries bool, plugin string) (agent.Agent, error) {
+// directory Claude loads. In Auto, decider judges the shell commands
+// autocheck.Check does not clear.
+func Start(options agent.Options, command string, thinkingSummaries bool, plugin string, decider autocheck.Decider) (agent.Agent, error) {
 	sessionID, resume := options.Resume, options.Resume != ""
 	if !resume {
 		sessionID = newUUID()
@@ -118,6 +124,7 @@ func Start(options agent.Options, command string, thinkingSummaries bool, plugin
 		return nil, err
 	}
 	a := newAgent(input, events, done, proc, options)
+	a.decider = decider
 	// A failed write means Claude has exited or is exiting; its exit ends
 	// the start.
 	if err := input.Control("initialize", json.RawMessage(initializeRequest)); err != nil {
@@ -135,6 +142,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		phase:    &starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
+		workspace: options.Workspace, recent: options.Recent,
 		// --resume restores only the jobs of main-thread CronCreate calls.
 		mayHaveSchedules: options.Resume != "" && slices.Contains(options.ToolNames, "CronCreate"),
 	}
@@ -160,6 +168,8 @@ func (a *Agent) Handle(event agent.Event) {
 		a.exit(e)
 	case controlTimeout:
 		a.controlTimedOut(e.requestID)
+	case judged:
+		a.judged(e)
 	case startupTimeout:
 		// The exit ends the start, with Claude's stderr tail in its reason.
 		if s, ok := a.phase.(*starting); ok {

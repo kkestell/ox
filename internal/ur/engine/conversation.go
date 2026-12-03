@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/kkestell/ox/internal/autocheck"
 )
 
 // conversation is the file <dir>/<token>.jsonl, one message per line, whose
@@ -147,4 +149,34 @@ func (c *conversation) reply() string {
 		text.WriteString(m.Content.Text)
 	}
 	return text.String()
+}
+
+// How many of the conversation's latest user messages and actions Auto's
+// decision model sees.
+const (
+	recentMessages = 3
+	recentActions  = 5
+)
+
+// recent returns, oldest first, the text of the latest user entries and the
+// latest tool calls before the call id that autocheck.ActionText keeps.
+func (c *conversation) recent(id string) (messages, actions []string) {
+	var calls []toolCall
+	for _, m := range c.entries {
+		switch m.Role {
+		case "user":
+			messages = append(messages, m.Content.Text)
+		case "assistant":
+			calls = append(calls, m.ToolCalls...)
+		}
+	}
+	if i := slices.IndexFunc(calls, func(call toolCall) bool { return call.ID == id }); i >= 0 {
+		calls = calls[:i]
+	}
+	for _, call := range calls {
+		if text, ok := autocheck.ActionText(call.Function.Name, json.RawMessage(call.Function.Arguments)); ok {
+			actions = append(actions, text)
+		}
+	}
+	return messages[max(0, len(messages)-recentMessages):], actions[max(0, len(actions)-recentActions):]
 }

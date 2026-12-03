@@ -46,7 +46,7 @@ type Agent struct {
 }
 
 // startAgent launches ur in the session's workspace.
-func startAgent(command, endpoint, dir string, providers map[string][]string, options agent.Options) (agent.Agent, error) {
+func startAgent(command, endpoint, decisions, dir string, providers map[string][]string, options agent.Options) (agent.Agent, error) {
 	if os.Getenv("OPENROUTER_API_KEY") == "" {
 		return nil, errors.New("OPENROUTER_API_KEY is not set")
 	}
@@ -57,6 +57,9 @@ func startAgent(command, endpoint, dir string, providers map[string][]string, op
 	}
 	args := append([]string{"-dir=" + dir, "-permission-mode=" + string(options.Settings.PermissionMode)},
 		requestFlags(endpoint, providers, options.Settings.Model, options.Settings.Effort)...)
+	if decisions != "" {
+		args = append(args, "-decisions="+decisions)
+	}
 	if options.Resume != "" {
 		args = append(args, "-resume="+options.Resume)
 	}

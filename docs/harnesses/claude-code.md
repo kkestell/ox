@@ -108,6 +108,13 @@ claude -p \
   `permissionMode` and its approval requests both follow the flag).
 - `--session-id` must be a UUID.
 - Set the process's working directory to the session's directory.
+- Claude loads instruction files into an `instructions` attachment in its
+  transcript, in this order: `$CLAUDE_CONFIG_DIR/CLAUDE.md` (or
+  `~/.claude/CLAUDE.md`), then for each directory from `/` down to the working
+  directory its `CLAUDE.md`, `.claude/CLAUDE.md`, and `CLAUDE.local.md`. When no
+  directory on that path has any of those three, it loads each directory's
+  `AGENTS.md` instead, root first; otherwise it loads no `AGENTS.md`. A Git
+  repository changes nothing (2.1.335).
 
 ### Environment
 

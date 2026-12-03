@@ -1,12 +1,14 @@
 package claude
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 )
 
 func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
@@ -30,44 +32,120 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		ToolName                string          `json:"tool_name"`
 		Input                   json.RawMessage `json:"input"`
 		RequiresUserInteraction bool            `json:"requires_user_interaction"`
+		ToolUseID               string          `json:"tool_use_id"`
 	}
 	json.Unmarshal(request, &tool)
-	if a.settings.PermissionMode == agent.Auto && autoAllows(tool.ToolName, tool.Input, tool.RequiresUserInteraction) {
-		input := tool.Input
-		if len(input) == 0 || input[0] != '{' {
-			input = json.RawMessage("{}")
-		}
-		response, _ := json.Marshal(map[string]any{"behavior": "allow", "updatedInput": input})
-		// A failed write means Claude has exited or is exiting; its exit
-		// ends the turn.
-		if err := a.input.Respond(requestID, json.RawMessage(response)); err != nil {
-			a.onError(fmt.Errorf("answer Claude: %w", err))
-		}
+	if a.settings.PermissionMode != agent.Auto || tool.RequiresUserInteraction {
+		a.ask(requestID, request)
 		return
 	}
-	// Claude reports requires_action before every request, including those
-	// Ox answers itself, so the agent reports it only for the requests the
-	// user answers.
+	switch tool.ToolName {
+	case "Bash", "Monitor":
+	default:
+		a.allow(requestID, tool.Input)
+		return
+	}
+	var shell struct {
+		Command     string `json:"command"`
+		Description string `json:"description"`
+	}
+	json.Unmarshal(tool.Input, &shell)
+	switch autocheck.Check(shell.Command, a.workspace).Verdict {
+	case autocheck.Run:
+		a.allow(requestID, tool.Input)
+	case autocheck.Ask:
+		a.ask(requestID, request)
+	case autocheck.Judge:
+		a.judge(requestID, request, tool.ToolUseID, autocheck.Action{Tool: tool.ToolName, Command: shell.Command, Description: shell.Description})
+	}
+}
+
+// allow answers a request allow, echoing its tool's input.
+func (a *Agent) allow(requestID string, input json.RawMessage) {
+	if len(input) == 0 || input[0] != '{' {
+		input = json.RawMessage("{}")
+	}
+	response, _ := json.Marshal(map[string]any{"behavior": "allow", "updatedInput": input})
+	// A failed write means Claude has exited or is exiting; its exit ends the
+	// turn.
+	if err := a.input.Respond(requestID, json.RawMessage(response)); err != nil {
+		a.onError(fmt.Errorf("answer Claude: %w", err))
+	}
+}
+
+// ask publishes a request as an approval for the user. Claude reports
+// requires_action before every request, including those Ox answers itself,
+// so the agent reports it only for the requests the user answers.
+func (a *Agent) ask(requestID string, request json.RawMessage) {
 	a.tracker.Report(agent.StateRequiresAction, "")
 	a.approvals = append(a.approvals, agent.Approval{RequestID: requestID, Request: request})
 	a.publish(agent.Update{Type: agent.UpdateApproval, RequestID: requestID, Request: request})
 }
 
-// autoAllows reports whether Ox answers a tool call itself in auto: every
-// call except a question for the user and a shell command AutoRuns refuses.
-func autoAllows(toolName string, input json.RawMessage, requiresUserInteraction bool) bool {
-	if requiresUserInteraction {
-		return false
+// judgment is a request the decision model is judging. Canceling it ends the
+// model request.
+type judgment struct {
+	requestID string
+	request   json.RawMessage
+	cancel    context.CancelFunc
+}
+
+// judged is the decision model's answer to the request requestID: whether
+// its command runs, or the error that kept the model from answering.
+type judged struct {
+	requestID string
+	runs      bool
+	err       error
+}
+
+// judge asks the decision model about a shell command on its own goroutine,
+// which delivers judged. The situation is the session's instruction files,
+// read there, and its latest messages and actions before the call
+// toolUseID. A history that cannot be read sends the command to the user.
+func (a *Agent) judge(requestID string, request json.RawMessage, toolUseID string, action autocheck.Action) {
+	messages, actions, err := a.recent(toolUseID)
+	if err != nil {
+		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
+		a.ask(requestID, request)
+		return
 	}
-	switch toolName {
-	case "Bash", "Monitor":
-		var shell struct {
-			Command string `json:"command"`
+	ctx, cancel := context.WithCancel(context.Background())
+	a.judging = append(a.judging, judgment{requestID, request, cancel})
+	decider, workspace := a.decider, a.workspace
+	go func() {
+		runs, err := decider.Runs(ctx, autocheck.Situation{
+			Instructions: instructions(workspace), Dir: workspace,
+			UserMessages: messages, RecentActions: actions, Action: action,
+		})
+		select {
+		case a.events <- judged{requestID, runs, err}:
+		case <-a.done:
 		}
-		json.Unmarshal(input, &shell)
-		return agent.AutoRuns(shell.Command)
+	}()
+}
+
+// judged allows the request the model cleared and sends any other to the
+// user. A request no longer judging was withdrawn, and its answer is dropped.
+func (a *Agent) judged(j judged) {
+	i := slices.IndexFunc(a.judging, func(p judgment) bool { return p.requestID == j.requestID })
+	if i < 0 {
+		return
 	}
-	return true
+	p := a.judging[i]
+	p.cancel()
+	a.judging = slices.Delete(a.judging, i, i+1)
+	if j.runs {
+		var tool struct {
+			Input json.RawMessage `json:"input"`
+		}
+		json.Unmarshal(p.request, &tool)
+		a.allow(p.requestID, tool.Input)
+		return
+	}
+	if j.err != nil {
+		a.onError(fmt.Errorf("judge a shell command: %w", j.err))
+	}
+	a.ask(p.requestID, p.request)
 }
 
 func (a *Agent) Approve(requestID string, response json.RawMessage) error {
@@ -87,7 +165,14 @@ func (a *Agent) Approve(requestID string, response json.RawMessage) error {
 	return nil
 }
 
+// cancelApproval withdraws a request Claude cancelled, whether it waits on the
+// user or on the decision model.
 func (a *Agent) cancelApproval(requestID string) {
+	if i := slices.IndexFunc(a.judging, func(p judgment) bool { return p.requestID == requestID }); i >= 0 {
+		a.judging[i].cancel()
+		a.judging = slices.Delete(a.judging, i, i+1)
+		return
+	}
 	if a.removeApproval(requestID) {
 		a.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: requestID})
 	}
@@ -103,7 +188,13 @@ func (a *Agent) removeApproval(requestID string) bool {
 	return true
 }
 
+// withdrawApprovals withdraws every request, at idle or the agent's end: it
+// cancels each judgment and tells clients each approval is gone.
 func (a *Agent) withdrawApprovals() {
+	for _, p := range a.judging {
+		p.cancel()
+	}
+	a.judging = nil
 	approvals := a.approvals
 	a.approvals = nil
 	for _, p := range approvals {

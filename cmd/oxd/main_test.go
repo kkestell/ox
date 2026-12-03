@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
@@ -264,8 +265,8 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		return nil
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": claude.Harness("claude", false, ""),
-		"ur":     ur.Harness("ur", "", t.TempDir(), nil),
+		"claude": claude.Harness("claude", false, "", autocheck.Decider{}),
+		"ur":     ur.Harness("ur", "", "", t.TempDir(), nil),
 		"picky":  {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"plain":  {Start: fake.Start},
 	}

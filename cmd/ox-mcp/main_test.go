@@ -601,7 +601,7 @@ func TestUr(t *testing.T) {
 	}
 	harnesses := map[string]agent.Harness{
 		"fake": {Start: fake.Start, Ask: fake.Ask},
-		"ur":   ur.Harness(urCommand, endpoint.URL, filepath.Join(dir, "conversations"), nil),
+		"ur":   ur.Harness(urCommand, endpoint.URL, "", filepath.Join(dir, "conversations"), nil),
 	}
 	socket := filepath.Join(dir, "s.sock")
 	s, err := server.New(st, cfg, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir(), "", nil)

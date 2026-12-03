@@ -460,6 +460,33 @@ func (s *Store) UserPrompts(sessionID string) iter.Seq2[string, error] {
 	}
 }
 
+// LatestEvents yields the data of the session's events of eventType, newest
+// first. The caller makes no other store call until it stops.
+func (s *Store) LatestEvents(sessionID, eventType string) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		rows, err := s.db.Query(`SELECT data FROM events WHERE session_id = ?
+			AND json_extract(data, '$.type') = ? ORDER BY id DESC`, sessionID, eventType)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var data string
+			if err := rows.Scan(&data); err != nil {
+				yield(nil, err)
+				return
+			}
+			if !yield([]byte(data), nil) {
+				return
+			}
+		}
+		if err := rows.Err(); err != nil {
+			yield(nil, err)
+		}
+	}
+}
+
 // AddImages stores a session's images together.
 func (s *Store) AddImages(sessionID string, images []Image) error {
 	return withTx(s.db, func(tx *sql.Tx) error {

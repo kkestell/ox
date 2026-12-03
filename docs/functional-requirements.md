@@ -195,8 +195,13 @@ title.
   In Manual the user approves each tool call the agent asks about; Claude reads
   files, runs read-only commands, and makes the calls the user's Claude settings
   allow without asking. In Auto, Ox approves each tool call itself, except a
-  shell command that starts with `rm` and a question for the user, which wait
-  for the user as in Manual.
+  question for the user and a shell command Ox judges risky, which wait for the
+  user as in Manual. Ox runs read-only commands and local work in the session's
+  directory at once, always asks about commands such as `sudo` or a download
+  piped into a shell, and sends the rest, with the session's instructions and
+  recent messages and actions, through OpenRouter to a decision model that
+  judges the risk. A command waits for the user when the model cannot be reached
+  or Ox has no OpenRouter API key.
 - **Allow and Deny.** Allow approves the tool's input exactly as shown; Deny, or
   a typed reply, denies with that message.
 - **Questions from Claude.** A question from Claude appears as a form with its

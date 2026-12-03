@@ -11,14 +11,16 @@ import (
 	"syscall"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/ur/wire"
 )
 
-// engine runs one conversation. Its client, workspace, forwarder, and output
-// are set before the loop starts, and request and command goroutines read
-// them; loopState is the loop's own.
+// engine runs one conversation. Its client, decider, workspace, forwarder,
+// and output are set before the loop starts, and request, judgment, and
+// command goroutines read them; loopState is the loop's own.
 type engine struct {
 	client    client
+	decider   autocheck.Decider
 	workspace string
 	ox        *forwarder    // nil without -mcp
 	out       *json.Encoder // ur's stdout
@@ -72,6 +74,7 @@ func (inputEnded) isEvent()      {}
 func (delta) isEvent()           {}
 func (streamed) isEvent()        {}
 func (ran) isEvent()             {}
+func (judged) isEvent()          {}
 func (answered) isEvent()        {}
 func (forwarderExited) isEvent() {}
 
@@ -168,6 +171,8 @@ func (e *engine) handle(ev event) error {
 		return e.onStreamed(ev)
 	case ran:
 		return e.onRan(ev)
+	case judged:
+		return e.onJudged(ev)
 	case answered:
 		return e.onAnswered(ev)
 	case inputEnded, forwarderExited:

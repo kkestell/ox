@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/ur/wire"
 )
 
@@ -48,6 +49,12 @@ type asking struct {
 	requestID string
 }
 
+// judging waits on the decision model's answer about call's command.
+type judging struct {
+	pending
+	command shellCommand
+}
+
 // executing waits on call's command.
 type executing struct{ pending }
 
@@ -60,6 +67,7 @@ type calling struct {
 
 func (streaming) isStep()  {}
 func (*asking) isStep()    {}
+func (*judging) isStep()   {}
 func (*executing) isStep() {}
 func (*calling) isStep()   {}
 
@@ -82,6 +90,14 @@ type streamed struct {
 type ran struct {
 	turn    *turn
 	outcome outcome
+}
+
+// judged ends a turn's judgment: whether its command runs, or the error that
+// kept the model from answering.
+type judged struct {
+	turn *turn
+	runs bool
+	err  error
 }
 
 // begin starts a turn with the queued inputs. An input read during a turn is
@@ -193,8 +209,8 @@ func (e *engine) onAnswered(ev answered) error {
 // arguments are invalid is answered at once. A call of one of Ox's tools runs
 // without asking. A view_image call is answered at once with the image it
 // names, read on the loop goroutine, so no interrupt or stop lands between the
-// call and its answer. A shell call runs at once when the auto permission mode
-// lets it, and asks for approval otherwise.
+// call and its answer. In Auto, a shell call takes autocheck.Check's verdict:
+// it runs, goes to the decision model, or asks for approval. In Manual it asks.
 func (e *engine) next(calls []toolCall) error {
 	if len(calls) == 0 {
 		return e.request()
@@ -228,14 +244,68 @@ func (e *engine) next(calls []toolCall) error {
 		return e.answer(p, outcome{text: err.Error(), isError: true})
 	case name == "view_image":
 		return e.answer(p, readImage(e.workspace, path))
-	case e.settings.PermissionMode == agent.Auto && agent.AutoRuns(command.Command):
-		return e.execute(p, command)
+	case e.settings.PermissionMode == agent.Auto:
+		switch autocheck.Check(command.Command, e.workspace).Verdict {
+		case autocheck.Run:
+			return e.execute(p, command)
+		case autocheck.Judge:
+			return e.judge(p, command)
+		case autocheck.Ask:
+		}
 	}
+	e.ask(p, command)
+	return nil
+}
+
+// ask publishes command, p's call's arguments, as an approval for the user.
+func (e *engine) ask(p pending, command shellCommand) {
 	s := &asking{pending: p, command: command, requestID: rand.Text()}
 	e.turn.step = s
 	e.state(agent.StateRequiresAction)
 	request, _ := json.Marshal(map[string]any{"tool_name": "shell", "input": s.command, "tool_use_id": s.call.ID}) // strings and valid JSON always marshal
 	e.publish(agent.Update{Type: agent.UpdateApproval, RequestID: s.requestID, Request: request})
+}
+
+// judge asks the decision model about command, p's call's arguments, on its
+// own goroutine, which delivers judged. The model sees the workspace's
+// AGENTS.md and the conversation's latest user messages and actions before
+// the call. A workspace whose AGENTS.md cannot be read sends the command to
+// the user.
+func (e *engine) judge(p pending, command shellCommand) error {
+	agents, err := readAgents(e.workspace)
+	if err != nil {
+		fmt.Fprintf(e.stderr, "read AGENTS.md for Auto: %v\n", err)
+		e.ask(p, command)
+		return nil
+	}
+	messages, actions := e.conv.recent(p.call.ID)
+	s := autocheck.Situation{
+		Instructions: agents, Dir: e.workspace, UserMessages: messages, RecentActions: actions,
+		Action: autocheck.Action{Tool: "shell", Command: command.Command},
+	}
+	t := e.turn
+	t.step = &judging{p, command}
+	go func() {
+		runs, err := e.decider.Runs(t.ctx, s)
+		e.deliver(judged{t, runs, err})
+	}()
+	return nil
+}
+
+// onJudged runs the command the model cleared when its turn is running, and
+// otherwise asks the user.
+func (e *engine) onJudged(ev judged) error {
+	if ev.turn != e.turn {
+		return nil
+	}
+	s := e.turn.step.(*judging)
+	if ev.runs {
+		return e.execute(s.pending, s.command)
+	}
+	if ev.err != nil {
+		fmt.Fprintf(e.stderr, "judge a shell command: %v\n", ev.err)
+	}
+	e.ask(s.pending, s.command)
 	return nil
 }
 

@@ -113,9 +113,13 @@ type Options struct {
 	// ToolNames are the names of the tool calls the session's history
 	// records, each once.
 	ToolNames []string
-	Settings  Settings
-	MCP       MCPServer
-	OnUpdate  func(Update)
+	// Recent returns, oldest first, the latest messages the session took and
+	// its latest actions before the tool call toolUseID, for Auto's decision
+	// model. The harness calls it during a Handle.
+	Recent   func(toolUseID string) (messages, actions []string, err error)
+	Settings Settings
+	MCP      MCPServer
+	OnUpdate func(Update)
 	// OnResumable receives the token when a newly observed conversation is
 	// saved and can be resumed, including when the conversation changes, and
 	// an empty token when the harness no longer has the conversation to
@@ -151,7 +155,8 @@ type SettingsPatch struct {
 
 // PermissionMode is how a session's tool calls are approved, the same for
 // every harness: in Manual the user answers each call the harness asks
-// about, and in Auto Ox answers each call AutoRuns allows.
+// about, and in Auto Ox answers each call except a question for the user and
+// a shell command internal/autocheck does not clear.
 type PermissionMode string
 
 const (

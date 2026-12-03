@@ -27,14 +27,15 @@ func checkEfforts(model string, efforts []string) error {
 }
 
 // Harness starts agents that run command, the ur executable, posting to
-// endpoint and keeping their conversations in dir, which is relative to
-// oxd's working directory. An empty endpoint leaves
-// ur's own, OpenRouter's. providers maps a model ID to the provider order its
-// requests pin; a model without one routes freely.
-func Harness(command, endpoint, dir string, providers map[string][]string) agent.Harness {
+// endpoint, asking the Decisions API at decisions in Auto, and keeping their
+// conversations in dir, which is relative to oxd's working directory. An
+// empty endpoint or decisions leaves ur's own, OpenRouter's. providers maps a
+// model ID to the provider order its requests pin; a model without one routes
+// freely.
+func Harness(command, endpoint, decisions, dir string, providers map[string][]string) agent.Harness {
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
-			return startAgent(command, endpoint, dir, providers, options)
+			return startAgent(command, endpoint, decisions, dir, providers, options)
 		},
 		CheckEfforts:   checkEfforts,
 		TakesProviders: true,
