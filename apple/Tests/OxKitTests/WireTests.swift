@@ -410,6 +410,7 @@ private struct Failure: Error {}
         ("mcp__ox__create_session", #"{"name":"n","title":"Plan it","brief":"b"}"#, "CreateSession", "Plan it"),
         ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", "Top"),
         ("mcp__ox__list_sessions", "{}", "ListSessions", ""),
+        ("mcp__ox__archive_session", #"{"session_id":"abc"}"#, "ArchiveSession", "abc"),
                 ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
         ("mcp__other__tool", #"{"zeta":"z","alpha":1,"beta":"b"}"#, "mcp__other__tool", "b"),
                 ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),

@@ -56,3 +56,5 @@ Write the answer: the conclusion first, each supporting fact with its source,
 then conflicts and gaps stated as such. Where the evidence cannot settle a
 point, keep the disagreement and say so. If the answer is longer than a screen,
 write it to `W/answer.md` and give the user the conclusion and the path.
+
+Once the answer is written, archive every child with `archive_session`.

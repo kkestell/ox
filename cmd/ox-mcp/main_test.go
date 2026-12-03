@@ -289,13 +289,13 @@ func TestForwarder(t *testing.T) {
 		} `json:"tools"`
 	}
 	json.Unmarshal(r.Result, &list)
-	if len(list.Tools) != 6 {
+	if len(list.Tools) != 8 {
 		t.Fatalf("tools/list returned %s", r.Result)
 	}
 	for i, want := range []struct {
 		name     string
 		required string
-	}{{"list_models", ""}, {"list_sessions", ""}, {"send_message", "to,text"}, {"read_session", "to"}, {"create_session", "name,title,message"},
+	}{{"list_models", ""}, {"list_sessions", ""}, {"send_message", "to,text"}, {"read_session", "to"}, {"archive_session", "session_id"}, {"unarchive_session", "session_id"}, {"create_session", "name,title,message"},
 		{"create_top_level_session", "title,message"}} {
 		got := list.Tools[i]
 		if got.Name != want.name || got.InputSchema.Type != "object" ||

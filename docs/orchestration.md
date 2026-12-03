@@ -33,11 +33,13 @@ same.
 Sessions work together through Ox's [tools](protocol.md#tools): `create_session`
 starts a child, `create_top_level_session` starts a top-level session in a
 worktree of its own, `send_message` and `read_session` talk to and read another
-session, and `list_sessions` and `list_models` show what there is to work with.
-A session another session started sends its final reply back as a
+session, `archive_session` and `unarchive_session` archive and bring back a
+session it started, and `list_sessions` and `list_models` show what there is to
+work with. A session another session started sends its final reply back as a
 [report](protocol.md#session-reports) each time its turn ends, unless its last
-action was a message to the session that started it. What the user sees of all
-this is in
+action was a message to the session that started it. A session archives each
+session it started once that one has sent its final reply and will be sent
+nothing more. What the user sees of all this is in
 [Sessions working together](functional-requirements.md#sessions-working-together).
 
 ## Choosing to delegate

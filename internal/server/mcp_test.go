@@ -1122,6 +1122,10 @@ func TestArchive(t *testing.T) {
 	c.call("session/send", map[string]string{"session_id": g, "text": "approve Bash {}"})
 	asked := c.update(g, "approval")
 	refused(c.request("session/archive", map[string]string{"session_id": a}), sessionBusy, "session is busy")
+	if text, isError := fromA.tool("archive_session", map[string]string{"session_id": k}); !isError ||
+		text != "the session or one beneath it is busy; archive it after its turn ends" {
+		t.Fatalf("archive_session on a busy family returned %q, %v", text, isError)
+	}
 	for _, id := range []string{a, k, g} {
 		for _, m := range c.received(id) {
 			if m.Method == "session/archived" {
@@ -1262,6 +1266,66 @@ func TestArchive(t *testing.T) {
 	}
 	c.call("session/unarchive", map[string]string{"session_id": g})
 	notified("session/unarchived", g)
+
+	t.Log("a session archives and unarchives its child with the sessions beneath it")
+	if text, isError := fromA.tool("archive_session", map[string]string{"session_id": k}); isError || text != "Archived "+k+"." {
+		t.Fatalf("archive_session returned %q, %v", text, isError)
+	}
+	notified("session/archived", k)
+	notified("session/archived", g)
+	if got := archivedIn(c); got[a] || !got[k] || !got[g] {
+		t.Fatalf("archive_session on the child marked %v", got)
+	}
+	if text, isError := fromA.tool("unarchive_session", map[string]string{"session_id": k}); isError || text != "Unarchived "+k+"." {
+		t.Fatalf("unarchive_session returned %q, %v", text, isError)
+	}
+	notified("session/unarchived", k)
+	notified("session/unarchived", g)
+	if got := archivedIn(c); got[a] || got[k] || got[g] {
+		t.Fatalf("unarchive_session on the child marked %v", got)
+	}
+
+	t.Log("a session archives only the sessions that report to it")
+	for _, id := range []string{g, b, a} {
+		for _, name := range []string{"archive_session", "unarchive_session"} {
+			if text, isError := fromA.tool(name, map[string]string{"session_id": id}); !isError || text != "not a child of yours or a top-level session you started" {
+				t.Fatalf("%s on %s returned %q, %v", name, id, text, isError)
+			}
+		}
+	}
+	for _, name := range []string{"archive_session", "unarchive_session"} {
+		if text, isError := fromA.tool(name, map[string]string{"session_id": "nope"}); !isError || text != "session not found" {
+			t.Fatalf("%s on an unknown session returned %q, %v", name, text, isError)
+		}
+		if text, isError := fromA.tool(name, map[string]string{"session_id": " "}); !isError || text != "session_id is required" {
+			t.Fatalf("%s without a session returned %q, %v", name, text, isError)
+		}
+	}
+	if got := archivedIn(c); got[a] || got[b] || got[g] {
+		t.Fatalf("a refused archive_session marked %v", got)
+	}
+
+	t.Log("a session archives and unarchives a top-level session it started")
+	text, isError = fromA.tool("create_top_level_session", map[string]any{"title": "Started", "message": "hi", "worktree": false})
+	var startedResult struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal([]byte(text), &startedResult) != nil || isError {
+		t.Fatalf("create_top_level_session returned %q, %v", text, isError)
+	}
+	started := startedResult.SessionID
+	reportsTaken(t, c, a, map[string]int{started: 1})
+	if text, isError := fromA.tool("archive_session", map[string]string{"session_id": started}); isError || text != "Archived "+started+"." {
+		t.Fatalf("archive_session on a started session returned %q, %v", text, isError)
+	}
+	notified("session/archived", started)
+	if text, isError := fromA.tool("unarchive_session", map[string]string{"session_id": started}); isError || text != "Unarchived "+started+"." {
+		t.Fatalf("unarchive_session on a started session returned %q, %v", text, isError)
+	}
+	notified("session/unarchived", started)
+	if got := archivedIn(c); got[started] {
+		t.Fatalf("unarchive_session left the started session archived: %v", got)
+	}
 
 	t.Log("an archived session can be deleted, and keeps its workspace")
 	c.call("session/archive", map[string]string{"session_id": k})
