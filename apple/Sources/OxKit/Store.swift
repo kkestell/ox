@@ -370,10 +370,16 @@ public final class Store {
         Set(actions.values.filter(\.hides).compactMap(\.target))
     }
 
-    // shownWorkspaces are the workspaces the sidebar shows.
+    // shownWorkspaces are the workspaces not being removed, by name.
     public var shownWorkspaces: [Workspace] {
         let hidden = hidden
-        return listing?.workspaces.filter { !hidden.contains($0.id) } ?? []
+        return byName(listing?.workspaces.filter { !hidden.contains($0.id) } ?? [])
+    }
+
+    // sidebar is what the sidebar lists.
+    public var sidebar: Sidebar {
+        guard let listing else { return Sidebar(sections: [], empty: []) }
+        return OxKit.sidebar(listing, showArchived: showArchived, hidden: hidden)
     }
 
     // tree is the sessions the sidebar shows in a workspace.

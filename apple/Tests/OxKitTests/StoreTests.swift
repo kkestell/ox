@@ -1459,10 +1459,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // draftID is the new-session draft's session ID.
     private func draftID(_ h: Harness) -> String { h.store.newSession!.sessionID }
 
-    // openDraft starts the new-session draft, answers its workspace/get with
+    // openDraft starts the new-session draft in workspace, answers its workspace/get with
     // repository, and types text.
     private func openDraft(_ h: Harness, repository: Bool, text: String = "Go.") async throws {
-        h.store.openNewSession()
+        h.store.openNewSession(workspace: workspace)
         let probe = try h.peer.request()
         #expect(probe.method == "workspace/get")
         #expect(probe.params["workspace_id"] as? String == workspace)
@@ -1556,7 +1556,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func changingTheWorkspaceAsksAgainWithANewID() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        h.store.openNewSession()
+        h.store.openNewSession(workspace: workspace)
         let first = try h.peer.request()
         let firstID = h.store.newSession!.sessionID
         var form = h.store.newSession!.form
