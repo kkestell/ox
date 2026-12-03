@@ -179,16 +179,16 @@ private struct DraftView: View {
 
     var body: some View {
         TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DraftRows(store: store, draft: draft)
+            }
             .safeAreaBar(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 0) {
-                    DraftRows(store: store, draft: draft)
-                    ComposerView(store: store, session: draft.sessionID) {
-                        NewSessionMenus(store: store, draft: draft, catalog: catalog)
-                    }
-                    // A new identity gives the editor focus each time the
-                    // draft appears.
-                    .id(draft.sessionID)
+                ComposerView(store: store, session: draft.sessionID) {
+                    NewSessionMenus(store: store, draft: draft, catalog: catalog)
                 }
+                // A new identity gives the editor focus each time the
+                // draft appears.
+                .id(draft.sessionID)
             }
             .droppingImages { store.beginAttachment(draft.sessionID) }
             .sessionTitle("New Session")
