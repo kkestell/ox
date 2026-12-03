@@ -290,7 +290,7 @@ public enum Update: Sendable, Equatable {
     case promptCancelled(messageID: String?)
     case textDelta(String)
     case reasoningDelta(String)
-    case toolUse(id: String, label: String, summary: String, command: String? = nil)
+    case toolUse(id: String, label: String, summary: String, detail: Tool.Detail = .none)
     // toolResult's images are the IDs of the images the result returned.
     case toolResult(id: String, isError: Bool, text: String = "", images: [String] = [])
     case state(SessionState)
@@ -990,7 +990,7 @@ extension Update: Decodable {
                 id: try c.decode(String.self, forKey: .toolUseID),
                 label: toolLabel(name),
                 summary: toolSummary(name, keys: input?.allKeys.map(\.stringValue) ?? [], string),
-                command: toolCommand(name, string)
+                detail: toolDetail(name, string)
             )
         case "tool_result":
             let outcome = try c.decode(Outcome.self, forKey: .result)
@@ -1072,8 +1072,18 @@ func toolSummary(_ tool: String, keys: [String], _ string: (String) -> String?) 
     return ""
 }
 
-// toolCommand is a shell call's command, which its row shows expanded, or nil
-// for any other tool.
+// toolCommand is a shell call's command, or nil for any other tool.
 func toolCommand(_ tool: String, _ string: (String) -> String?) -> String? {
     toolLabel(tool) == "Bash" ? string("command") : nil
+}
+
+// toolDetail is what a call's row keeps from its input: a shell call's
+// command, which the row shows expanded, or a send_message call's recipient
+// and text, which the row shows as a message.
+func toolDetail(_ tool: String, _ string: (String) -> String?) -> Tool.Detail {
+    if let command = toolCommand(tool, string) { return .shell(Tool.Shell(command: command)) }
+    if oxTool(tool) == "send_message", let to = string("to"), let text = string("text") {
+        return .message(Tool.Message(to: to, text: text))
+    }
+    return .none
 }

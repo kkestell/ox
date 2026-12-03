@@ -47,10 +47,10 @@ private struct Failure: Error {}
                     #expect(input.text == params["text"] as? String)
                 case ("reasoning_delta", .reasoningDelta(let text)), ("text_delta", .textDelta(let text)):
                     #expect(text == params["text"] as? String)
-                case ("tool_use", .toolUse(_, let label, let summary, let command)):
+                case ("tool_use", .toolUse(_, let label, let summary, let detail)):
                     #expect(label == "Bash")
                     #expect(summary == "List files in current directory")
-                    #expect(command == "ls")
+                    #expect(detail == .shell(Tool.Shell(command: "ls")))
                 case ("tool_result", .toolResult(_, let isError, let text, let images)):
                     #expect(!isError)
                     #expect(text == "README.md")
@@ -407,8 +407,6 @@ private struct Failure: Error {}
     }
 
     @Test(arguments: [
-        ("mcp__ox__send_message", #"{"to":"abc","text":"\n  \nhello\nworld"}"#, "SendMessage", "hello"),
-        ("send_message", #"{"text":"hi","to":"abc"}"#, "SendMessage", "hi"),
         ("mcp__ox__create_session", #"{"name":"n","title":"Plan it","brief":"b"}"#, "CreateSession", "Plan it"),
         ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", "Top"),
         ("mcp__ox__list_sessions", "{}", "ListSessions", ""),
@@ -430,6 +428,20 @@ private struct Failure: Error {}
         let command = try #require(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])["command"]
         #expect(
             try toolUse(name, try json(input))
-                == .toolUse(id: "t", label: "Bash", summary: summary, command: command as? String))
+                == .toolUse(
+                    id: "t", label: "Bash", summary: summary,
+                    detail: .shell(Tool.Shell(command: try #require(command as? String)))))
+    }
+
+    @Test(arguments: [
+        ("mcp__ox__send_message", #"{"to":"abc","text":"\n  \nhello\nworld"}"#, "hello", "\n  \nhello\nworld"),
+        ("send_message", #"{"text":"hi","to":"abc"}"#, "hi", "hi"),
+    ])
+    func sentMessagesCarryTheirRecipientAndText(name: String, input: String, summary: String, text: String) throws {
+        #expect(
+            try toolUse(name, try json(input))
+                == .toolUse(
+                    id: "t", label: "SendMessage", summary: summary,
+                    detail: .message(Tool.Message(to: "abc", text: text))))
     }
 }

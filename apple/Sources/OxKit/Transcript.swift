@@ -18,25 +18,50 @@ public struct Tool: Sendable, Equatable {
         public var output: String?
     }
 
+    // Message is a send_message call's recipient, a session ID, and its text.
+    public struct Message: Sendable, Equatable {
+        public let to: String
+        public let text: String
+    }
+
+    // Detail is what a call keeps beyond its label and summary: a shell
+    // call's command and output, or a send_message call's message. Other
+    // calls keep neither input nor result text.
+    public enum Detail: Sendable, Equatable {
+        case shell(Shell)
+        case message(Message)
+        case none
+    }
+
     public let id: String
     public let label: String
     public let summary: String
     public var outcome: Outcome
     // images are the IDs of the images the tool's result returned.
     public var images: [String]
-    // shell is set for a shell call only. Other calls keep neither input nor
-    // result text.
-    public var shell: Shell?
+    public var detail: Detail
 
     public init(
-        id: String, label: String, summary: String, outcome: Outcome, images: [String] = [], shell: Shell? = nil
+        id: String, label: String, summary: String, outcome: Outcome, images: [String] = [], detail: Detail = .none
     ) {
         self.id = id
         self.label = label
         self.summary = summary
         self.outcome = outcome
         self.images = images
-        self.shell = shell
+        self.detail = detail
+    }
+
+    public var shell: Shell? {
+        if case .shell(let shell) = detail { shell } else { nil }
+    }
+
+    // sentMessage is a send_message call's message while the call runs or
+    // once it succeeds. A send that fails or is stopped has none, so it shows
+    // as a tool call that says which.
+    public var sentMessage: Message? {
+        guard case .message(let message) = detail, outcome == .running || outcome == .done else { return nil }
+        return message
     }
 
     // status takes the IDs of the tool calls whose approvals wait on the user.
@@ -132,15 +157,17 @@ public struct Transcript: Sendable {
             } else {
                 append(.reasoning(text))
             }
-        case .toolUse(let id, let label, let summary, let command):
+        case .toolUse(let id, let label, let summary, let detail):
             closeReply()
-            let shell = command.map { Tool.Shell(command: $0) }
-            append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running, shell: shell)))
+            append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running, detail: detail)))
         case .toolResult(let id, let isError, let text, let images):
             updateTools(where: { $0.id == id }) { tool in
                 tool.outcome = isError ? .failed : .done
                 if !images.isEmpty { tool.images = images }
-                tool.shell?.output = text
+                if case .shell(var shell) = tool.detail {
+                    shell.output = text
+                    tool.detail = .shell(shell)
+                }
             }
         case .result(let isError, let text):
             // A successful result's text already arrived as text_delta.

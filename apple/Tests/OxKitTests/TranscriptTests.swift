@@ -102,13 +102,30 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     @Test func shellCallsKeepTheirCommandAndOutput() {
         let transcript = built([
             prompt,
-            .toolUse(id: "a", label: "Bash", summary: "List files", command: "ls"),
+            .toolUse(id: "a", label: "Bash", summary: "List files", detail: .shell(Tool.Shell(command: "ls"))),
             .toolUse(id: "b", label: "Read", summary: "x"),
             .toolResult(id: "a", isError: false, text: "README.md"),
             .toolResult(id: "b", isError: false, text: "contents"),
         ])
         let shells = transcript.rows.compactMap { if case .tool(let tool) = $0.kind { tool.shell } else { nil } }
         #expect(shells == [Tool.Shell(command: "ls", output: "README.md")])
+    }
+
+    @Test func onlyASendThatRunsOrSucceedsShowsAsAMessage() {
+        let message = Tool.Message(to: "s2", text: "hi")
+        func send(_ id: String) -> Update {
+            .toolUse(id: id, label: "SendMessage", summary: "hi", detail: .message(message))
+        }
+        let transcript = built([
+            prompt,
+            send("ok"), .toolResult(id: "ok", isError: false),
+            send("bad"), .toolResult(id: "bad", isError: true),
+            send("running"),
+        ])
+        let sent = transcript.rows.compactMap { if case .tool(let tool) = $0.kind { tool.sentMessage } else { nil } }
+        #expect(sent == [message, message])
+        let stopped = built([prompt, send("a"), .parked])
+        #expect(stopped.rows.contains { if case .tool(let tool) = $0.kind { tool.sentMessage == nil } else { false } })
     }
 
     @Test func onlyARunningToolWithAWaitingApprovalWaits() {

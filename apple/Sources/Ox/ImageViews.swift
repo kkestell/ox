@@ -82,15 +82,22 @@ struct Thumbnail: View, Equatable {
 struct StoredImagesView: View {
     let ids: [String]
 
+    // Images that fit take only their own width, so their row can place them;
+    // more scroll sideways.
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                    StoredImageView(id: id, label: "Image \(index + 1) of \(ids.count)")
-                }
+        ViewThatFits(in: .horizontal) {
+            images
+            ScrollView(.horizontal) { images }
+                .scrollIndicators(.hidden)
+        }
+    }
+
+    private var images: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                StoredImageView(id: id, label: "Image \(index + 1) of \(ids.count)")
             }
         }
-        .scrollIndicators(.hidden)
     }
 }
 
