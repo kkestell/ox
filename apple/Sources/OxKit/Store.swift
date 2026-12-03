@@ -185,9 +185,6 @@ public final class Store {
     public private(set) var newSession: NewSession?
     // actions are the sidebar requests in flight.
     public private(set) var actions: [RequestID: ListAction] = [:]
-    // showArchived are the workspaces whose archived sessions the sidebar
-    // shows.
-    public private(set) var showArchived: Set<String> = []
     // failure is the alert's message: why oxd refused an action.
     public private(set) var failure: String?
     // confirmation is the question waiting on the user.
@@ -360,10 +357,6 @@ public final class Store {
         if collapsed.remove(id) == nil { collapsed.insert(id) }
     }
 
-    public func toggleShowArchived(_ workspace: String) {
-        if showArchived.remove(workspace) == nil { showArchived.insert(workspace) }
-    }
-
     // hidden are the workspaces and sessions the sidebar leaves out while
     // their removal is in flight.
     public var hidden: Set<String> {
@@ -377,22 +370,22 @@ public final class Store {
     }
 
     // sidebar is what the sidebar lists.
-    public var sidebar: Sidebar {
-        guard let listing else { return Sidebar(sections: [], empty: []) }
-        return OxKit.sidebar(listing, showArchived: showArchived, hidden: hidden)
+    public var sidebar: [SidebarSection] {
+        guard let listing else { return [] }
+        return OxKit.sidebar(listing, hidden: hidden)
     }
 
     // tree is the sessions the sidebar shows in a workspace.
     public func tree(_ workspace: String) -> [SessionNode] {
         guard let listing else { return [] }
-        return sidebarTree(listing, workspace: workspace, showArchived: showArchived.contains(workspace), hidden: hidden)
+        return sidebarTree(listing, workspace: workspace, hidden: hidden)
     }
 
     // sidebarNeighbor is the shown session beside the selection, or the first
     // or last shown one when the selection is not shown.
     private func sidebarNeighbor(forward: Bool) -> String? {
         guard let listing else { return nil }
-        let order = sidebarOrder(listing, collapsed: collapsed, showArchived: showArchived, hidden: hidden)
+        let order = sidebarOrder(listing, collapsed: collapsed, hidden: hidden)
         guard let at = selection.flatMap({ order.firstIndex(of: $0) }) else {
             return forward ? order.first : order.last
         }

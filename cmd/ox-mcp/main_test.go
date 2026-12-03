@@ -594,10 +594,9 @@ func TestUr(t *testing.T) {
 			"fake": {Models: []config.Model{{ID: "m"}}},
 			"ur":   {Models: []config.Model{{ID: "u"}}},
 		},
-		Titling:            config.Titling{Harness: "fake", Model: "m"},
-		MaxChildDepth:      1,
-		AutoArchiveMinutes: new(0),
-		AutoParkMinutes:    new(0),
+		Titling:         config.Titling{Harness: "fake", Model: "m"},
+		MaxChildDepth:   1,
+		AutoParkMinutes: new(0),
 	}
 	harnesses := map[string]agent.Harness{
 		"fake": {Start: fake.Start, Ask: fake.Ask},

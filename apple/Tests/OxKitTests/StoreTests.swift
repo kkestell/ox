@@ -1248,7 +1248,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async throws {
         let h = try Harness()
         try await h.connect()
-        let order = sidebarOrder(h.store.listing!, collapsed: [], showArchived: [], hidden: [])
+        let order = sidebarOrder(h.store.listing!, collapsed: [], hidden: [])
         #expect(order.first == pinned && order.count > 2)
         #expect(h.store.canSelectNext && h.store.canSelectPrevious)
         h.store.selectNext()
@@ -1259,9 +1259,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.selection == order[1])
         h.store.toggleCollapsed(top)
         h.store.selectNext()
-        #expect(h.store.selection == order[1], "the collapsed group's children are skipped")
+        #expect(h.store.selection == order.last, "the collapsed group's children are skipped")
         h.store.selectPrevious()
-        #expect(h.store.selection == pinned)
+        #expect(h.store.selection == order[1])
         h.store.toggleCollapsed(top)
         h.store.select(order.last)
         #expect(!h.store.canSelectNext)
@@ -1272,15 +1272,16 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aSelectionHiddenByACollapseMovesToTheEnds() async throws {
         let h = try Harness()
         try await h.connect()
-        let order = sidebarOrder(h.store.listing!, collapsed: [], showArchived: [], hidden: [])
-        h.store.select(order.last)
+        let order = sidebarOrder(h.store.listing!, collapsed: [], hidden: [])
+        let child = order[order.firstIndex(of: top)! + 1]
+        h.store.select(child)
         h.store.toggleCollapsed(top)
-        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, showArchived: [], hidden: []).contains(order.last!))
+        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, hidden: []).contains(child))
         h.store.selectNext()
         #expect(h.store.selection == pinned)
-        h.store.select(order.last)
+        h.store.select(child)
         h.store.selectPrevious()
-        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, showArchived: [], hidden: []).last)
+        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, hidden: []).last)
     }
 
     // MARK: Skills

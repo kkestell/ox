@@ -581,10 +581,7 @@ session keeps its history; it refuses `session/send`, `session/configure`, and
 [`send_message`](#tools), and [`list_sessions`](#tools) leaves it out.
 `session/get`, `session/interrupt`, `session/destroy`, and
 [`read_session`](#tools) work on it as on any parked session. Archived sessions
-stay archived when the daemon restarts. `oxd` also archives a top-level session
-and every session beneath it on its own, once the family is idle as
-[Configuration](configuration.md) sets and the top-level session is not pinned,
-and announces it the same way.
+stay archived when the daemon restarts.
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"session/archive","params":{"session_id":"session-id"}}
@@ -613,8 +610,7 @@ session that is not archived succeeds.
 
 Require `session_id`. Pin or unpin a top-level session, announcing it with
 `session/pinned` or `session/unpinned` before the response. A pin lasts through
-daemon restarts and keeps the session's family from being archived
-automatically. A child returns `-32000` `only a top-level session can be
+daemon restarts. A child returns `-32000` `only a top-level session can be
 pinned`. Pinning a pinned or archived session, and unpinning an unpinned one,
 succeed.
 

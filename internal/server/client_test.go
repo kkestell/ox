@@ -31,7 +31,7 @@ func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, har
 		}
 		harnesses["titler"] = agent.Harness{Ask: fake.Ask}
 	}
-	return open(st, cfg, parkAfter, 0, harnesses, mcp, os.TempDir(), "", openrouter.NewMemory(""))
+	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), "", openrouter.NewMemory(""))
 }
 
 type message struct {

@@ -26,10 +26,6 @@ type Config struct {
 	// MaxChildDepth is how many levels of child sessions a top-level session
 	// can have beneath it.
 	MaxChildDepth int `json:"max_child_depth"`
-	// AutoArchiveMinutes is how long a session family stays parked and unused
-	// before oxd archives it, 0 for never. A pointer, so a missing field is
-	// told from 0.
-	AutoArchiveMinutes *int `json:"auto_archive_minutes"`
 	// AutoParkMinutes is how long a session's harness process stays unused
 	// before oxd stops it, 0 for never. A pointer, so a missing field is told
 	// from 0.
@@ -110,12 +106,6 @@ func Load(path string) (*Config, error) {
 	if config.MaxChildDepth < 1 {
 		return nil, fmt.Errorf("%s: max_child_depth must be at least 1", path)
 	}
-	if config.AutoArchiveMinutes == nil {
-		return nil, fmt.Errorf("%s: auto_archive_minutes is required", path)
-	}
-	if *config.AutoArchiveMinutes < 0 {
-		return nil, fmt.Errorf("%s: auto_archive_minutes must be 0 or more", path)
-	}
 	if config.AutoParkMinutes == nil {
 		return nil, fmt.Errorf("%s: auto_park_minutes is required", path)
 	}
@@ -126,12 +116,6 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: iphone_port must be at least 1024", path)
 	}
 	return &config, nil
-}
-
-// ArchiveAfter is how long a session family stays parked and unused before
-// oxd archives it, 0 for never.
-func (c *Config) ArchiveAfter() time.Duration {
-	return time.Duration(*c.AutoArchiveMinutes) * time.Minute
 }
 
 // ParkAfter is how long a session's harness process stays unused before oxd

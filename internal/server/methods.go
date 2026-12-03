@@ -616,7 +616,7 @@ func (s *Server) destroySession(reply replyFunc, id, params json.RawMessage) {
 // every member has stopped.
 func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionID(reply, id, params, func(sess *session) {
-		replyEmpty(reply, id)(sess.archive(false))
+		replyEmpty(reply, id)(sess.archive())
 	})
 }
 
@@ -647,8 +647,7 @@ func (s *Server) pinSession(reply replyFunc, id, params json.RawMessage, pinned 
 }
 
 // setPinnedLocked stores and sets the session's pinned flag and tells every
-// client. Unpinning gives the session the full auto-archive period. The
-// caller holds s.mu.
+// client. The caller holds s.mu.
 func (s *Server) setPinnedLocked(sessionID string, pinned bool) error {
 	sess := s.sessions[sessionID]
 	switch {
@@ -667,7 +666,6 @@ func (s *Server) setPinnedLocked(sessionID string, pinned bool) error {
 	method := "session/pinned"
 	if !pinned {
 		method = "session/unpinned"
-		sess.activeAt = time.Now()
 	}
 	s.broadcast(method, struct {
 		SessionID string `json:"session_id"`

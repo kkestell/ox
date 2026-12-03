@@ -17,9 +17,6 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("built-in configuration: %v", err)
 	}
-	if builtIn.ArchiveAfter() != time.Hour {
-		t.Errorf("built-in ArchiveAfter() = %v, want an hour", builtIn.ArchiveAfter())
-	}
 	if builtIn.ParkAfter() != 5*time.Minute {
 		t.Errorf("built-in ParkAfter() = %v, want 5 minutes", builtIn.ParkAfter())
 	}
@@ -38,9 +35,9 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		`{"harness":"h","model":"m","effort":"low"}`:                                 false,
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{` + harnesses + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}`
+		data := `{` + harnesses + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}`
 		if defaults != "" {
-			data = `{` + harnesses + `,"defaults":` + defaults + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}`
+			data = `{` + harnesses + `,"defaults":` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}`
 		}
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -62,32 +59,12 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	}
 
 	for _, c := range []struct{ field, err string }{
-		{``, "auto_archive_minutes is required"},
-		{`,"auto_archive_minutes":-1`, "auto_archive_minutes must be 0 or more"},
-		{`,"auto_archive_minutes":0`, ""},
-	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_park_minutes":5`+c.field+`}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := Load(path)
-		switch {
-		case c.err == "" && err != nil:
-			t.Errorf("auto_archive_minutes %q: %v", c.field, err)
-		case c.err == "" && cfg.ArchiveAfter() != 0:
-			t.Errorf("auto_archive_minutes %q: ArchiveAfter() = %v", c.field, cfg.ArchiveAfter())
-		case c.err != "" && (err == nil || !strings.HasSuffix(err.Error(), c.err)):
-			t.Errorf("auto_archive_minutes %q: got %v, want %q", c.field, err, c.err)
-		}
-	}
-
-	for _, c := range []struct{ field, err string }{
 		{``, "auto_park_minutes is required"},
 		{`,"auto_park_minutes":-1`, "auto_park_minutes must be 0 or more"},
 		{`,"auto_park_minutes":0`, ""},
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_archive_minutes":60`+c.field+`}`), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2`+c.field+`}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := Load(path)
@@ -102,7 +79,7 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5,"web_address":"localhost:8080"}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_park_minutes":5,"web_address":"localhost:8080"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `unknown field "web_address"`) {
@@ -110,7 +87,7 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	}
 
 	path = filepath.Join(t.TempDir(), "config.json")
-	data := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}}`
+	data := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}}`
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +148,7 @@ func TestPermissionModesAreNotConfigured(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	data := `{"harnesses":{"h":{"models":[{"id":"m","name":"M"}],"permission_modes":[{"id":"auto","name":"Auto"}]}},` +
 		`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-		`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}`
+		`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_park_minutes":5}`
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +168,7 @@ func TestTitling(t *testing.T) {
 		t.Errorf("built-in titling = %+v", cfg.Titling)
 	}
 	const catalog = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}]}},` +
-		`"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5`
+		`"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"max_child_depth":2,"auto_park_minutes":5`
 	for _, c := range []struct{ titling, err string }{
 		{`,"titling":{"harness":"h","model":"m","effort":"low"}`, ""},
 		{``, "titling is required: name the harness, model, and effort that title sessions"},
@@ -253,7 +230,7 @@ const harnessH = `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]}}`
 // catalog is a configuration's fields.
 const catalog = harnessH + `,` +
 	`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-	`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5`
+	`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_park_minutes":5`
 
 // load loads a configuration file holding fields.
 func load(t *testing.T, fields string) (*Config, error) {
@@ -272,7 +249,7 @@ func TestCatalogListsArePresent(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.json")
 		data := `{"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},` +
 			`"other":` + other + `},"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-			`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}`
+			`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_park_minutes":5}`
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -315,7 +292,7 @@ func TestChoiceIDsAndNames(t *testing.T) {
 		{`{"models":[{"id":"m","name":"M","efforts":[{"id":"low"}]}]}`, `every effort level needs a name, and "low" has none`},
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{"harnesses":{"h":` + c.harness + `},"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":"low"},"max_child_depth":2,"auto_archive_minutes":60,"auto_park_minutes":5}`
+		data := `{"harnesses":{"h":` + c.harness + `},"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":"low"},"max_child_depth":2,"auto_park_minutes":5}`
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}

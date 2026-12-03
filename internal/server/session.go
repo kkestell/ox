@@ -48,9 +48,6 @@ type session struct {
 	// pinned is set for a top-level session the user pinned, and never for a
 	// child. Guarded by Server.mu.
 	pinned bool
-	// activeAt is when the session was last used: its last update other than
-	// parked, settings change, unarchive, or unpin. Guarded by Server.mu.
-	activeAt time.Time
 	// The first nonblank first line of the prompts the user sent a top-level
 	// session, shortened, empty before it has one. Written only by run.
 	firstLine string
@@ -87,7 +84,7 @@ type session struct {
 func (s *Server) newSession(record *store.Session, workspace, firstLine string) *session {
 	sess := &session{
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, creator: record.Creator, createdAt: record.CreatedAt,
-		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, activeAt: record.ActiveAt, firstLine: firstLine, title: record.Title,
+		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, firstLine: firstLine, title: record.Title,
 		state:       agent.StateParked,
 		settings:    agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode},
 		resumeToken: record.ResumeToken,
@@ -476,10 +473,6 @@ func (sess *session) update(update agent.Update) {
 	case agent.UpdateParked:
 		sess.state = agent.StateParked
 	}
-	if update.Type != agent.UpdateParked {
-		sess.activeAt = time.Now()
-	}
-
 	// A session another session starts, child or top-level, is held outside
 	// membership until its agent has accepted the first input; publication
 	// then reports its state.
@@ -541,9 +534,6 @@ func (sess *session) adopt(settings agent.Settings) {
 		return
 	}
 	sess.settings = settings
-	sess.server.mu.Lock()
-	sess.activeAt = time.Now()
-	sess.server.mu.Unlock()
 	if err := sess.save(); err != nil {
 		log.Printf("session %s: store settings: %v", sess.id, err)
 	}
