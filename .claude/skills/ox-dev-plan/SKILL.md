@@ -25,7 +25,7 @@ Brief each child as follows:
 - Tell it to reply with `send_message`, change no files except temporary ones it removes, and start no sessions of its own.
 - End your turn until every child has answered.
 
-A child's answer is evidence. Before you record a decision that rests on a fact a child reported, confirm the fact in the code.
+A child's answer is evidence. Before you record a decision that rests on a fact a child reported, confirm the fact in the code. Once you have confirmed or decided a child's answer, archive the child with `archive_session`.
 
 Keep this work in this session:
 

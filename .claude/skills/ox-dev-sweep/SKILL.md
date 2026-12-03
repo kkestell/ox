@@ -44,7 +44,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 
 ## Child sessions
 
-8. Give each child its own detached worktree at the swept revision, made with `git worktree add --detach "${TMPDIR:-/tmp}/ox-dev-sweep/<child>" HEAD`, so the children's builds, tests, and probes cannot collide. Remove the worktrees once the children have answered.
+8. Give each child its own detached worktree at the swept revision, made with `git worktree add --detach "${TMPDIR:-/tmp}/ox-dev-sweep/<child>" HEAD`, so the children's builds, tests, and probes cannot collide. Remove the worktrees, and archive the children with `archive_session`, once the children have answered.
 9. Start one child per workflow group and input source, and the tests and docs child, and run them concurrently: an Ox session started with `create_session` on this session's model and effort. Brief each one in full; a child does not inherit this skill or your conversation. Give it:
    - Its worktree's absolute path and revision, and two sentences on what Ox is.
    - The files to read first: `AGENTS.md`, `docs/functional-requirements.md`, the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/claude-code.md` its scope touches.

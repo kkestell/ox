@@ -29,7 +29,7 @@ Brief each child as follows:
 - Tell it to change no files except temporary ones it removes, reply with `send_message`, and start no sessions of its own.
 - End your turn until every child has answered.
 
-A child proposes findings, and you decide them. Confirm every finding a child reports yourself, as step 6 describes, and give it its action.
+A child proposes findings, and you decide them. Confirm every finding a child reports yourself, as step 6 describes, and give it its action. Once you have decided a child's findings, archive the child with `archive_session`.
 
 Keep this work in this session:
 

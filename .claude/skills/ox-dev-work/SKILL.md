@@ -22,7 +22,7 @@ Before you start the children:
 
 Then end your turn until every child has answered.
 
-Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 7 describes. Children do not run `make test`, `make mac-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree.
+Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 7 describes. Children do not run `make test`, `make mac-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree. Once the integrated tree passes them, archive the children with `archive_session`.
 
 Keep this work in this session:
 

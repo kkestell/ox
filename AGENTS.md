@@ -391,7 +391,8 @@ alternative before any session builds it.
    in its worktree, and, when both `git status --porcelain` and
    `git diff origin/main HEAD` are empty, resets the worktree's branch with
    `git reset --hard origin/main`, so the next change starts from `main`. When either is not empty, it reports what remains
-   instead of resetting. It then gives the user its
+   instead of resetting. It archives the sessions it started for the change
+   with `archive_session`. It then gives the user its
    [handoff](#handoff).
 
 The user owns `docs/functional-requirements.md`. It changes only when a change
