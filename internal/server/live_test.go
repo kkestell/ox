@@ -550,6 +550,23 @@ func TestLive(t *testing.T) {
 		}
 	})
 
+	section("slash command title", func(l *live) {
+		// A first prompt that is a slash command is titled as the user's
+		// request, not as a command the titling model cannot run.
+		id := l.create("manual")
+		l.turn(id, "/ox-plan", allow)
+		if first := labelIn(l.c, id); first != "/ox-plan" {
+			l.t.Errorf("the first prompt labeled its session %q", first)
+		}
+		title := labelIn(l.c, id)
+		lower := strings.ToLower(title)
+		for _, word := range []string{"unavailable", "not available", "unknown", "missing", "not found", "disabled"} {
+			if strings.Contains(lower, word) {
+				l.t.Errorf("the session was titled %q", title)
+			}
+		}
+	})
+
 	section("image prompt", func(l *live) {
 		picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
 		draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
