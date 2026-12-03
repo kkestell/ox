@@ -40,6 +40,9 @@ changes into it with `make restart`.
 │   ├── oxd
 │   └── ur
 ├── cmd
+│   ├── autoeval               # measures Auto's check against Claude Code history
+│   │   ├── main.go            # mining, scoring, and reports
+│   │   └── rules.go           # the user's Claude Bash allow rules
 │   ├── ox-mcp                 # MCP forwarder
 │   │   ├── main_test.go       # forwarder tests
 │   │   └── main.go            # stdio forwarder to oxd
@@ -66,9 +69,13 @@ changes into it with `make restart`.
 ├── internal
 │   ├── agent
 │   │   ├── agent.go           # harness interface
-│   │   ├── auto.go            # Auto's shell command rule
 │   │   ├── tracker_test.go    # tracker tests
 │   │   └── tracker.go         # untaken inputs and published state
+│   ├── autocheck
+│   │   ├── autocheck_test.go  # shell rule tests
+│   │   ├── autocheck.go       # Auto's shell rules
+│   │   ├── model_test.go      # decision model client tests
+│   │   └── model.go           # Auto's decision model client
 │   ├── children
 │   │   └── children.go        # processes oxd waits for and kills
 │   ├── claude
@@ -81,6 +88,7 @@ changes into it with `make restart`.
 │   │   ├── claude.go          # Claude process and input
 │   │   ├── configure_test.go  # configuration tests
 │   │   ├── configure.go       # setting changes on a running process
+│   │   ├── instructions.go    # the instruction files Claude Code loads
 │   │   ├── messages.go        # Claude output format
 │   │   ├── park_test.go       # parking tests
 │   │   ├── park.go            # when the process can be parked
