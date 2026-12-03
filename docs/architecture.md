@@ -485,8 +485,9 @@ that socket once, and when nothing answers, `DaemonLauncher` starts the `oxd`
 beside Ox's executable in `Contents/MacOS` as `<login shell> -l -i -c "exec
 '<oxd>' -menu-bar '-socket=<socket>'"`, so `oxd` gets the user's environment and
 agrees with the app on the socket. It spawns with `POSIX_SPAWN_SETSID`, stdin on
-`/dev/null`, and stdout and stderr appended to the `oxd` log, so no pipe or
-process group ties `oxd` to the app. With `--socket`, the app only dials.
+`/dev/null`, and stdout and stderr appended to the
+[`oxd` log](../README.md#files), so no pipe or process group ties `oxd` to the
+app. With `--socket`, the app only dials.
 
 `DaemonLauncher` owns the one process it starts and its state: `idle`,
 `starting(pid)`, or `failed(reason)`. Every Mac dial of the `Store` goes through
