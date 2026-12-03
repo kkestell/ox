@@ -14,6 +14,15 @@ struct SidebarView: View {
             ForEach(store.sidebar) { section in
                 Section {
                     SessionRows(nodes: section.sessions, store: store)
+#if os(macOS)
+                    if !section.older.isEmpty {
+                        let open = store.openOlder.contains(section.id)
+                        olderRow(section, open: open)
+                        if open {
+                            SessionRows(nodes: section.older, store: store)
+                        }
+                    }
+#else
                     if !section.older.isEmpty {
                         DisclosureGroup(
                             isExpanded: Binding(
@@ -25,6 +34,7 @@ struct SidebarView: View {
                             olderLabel(section)
                         }
                     }
+#endif
                 } header: {
                     heading(section.workspace)
                 }
@@ -72,25 +82,40 @@ struct SidebarView: View {
         }
     }
 
-    // olderLabel is the label of a workspace's older group, which never
-    // selects. On the Mac a click on a disclosure group's label toggles it;
-    // on iPhone a tap would select the row, so the label is a button that
-    // toggles the group.
-    @ViewBuilder private func olderLabel(_ section: SidebarSection) -> some View {
-        let text = Text("Older (\(section.older.count))")
-            .foregroundStyle(.secondary)
-            // Matches the gap between a session's chevron and its icon.
-            .padding(.leading, 5)
 #if os(macOS)
-        text.selectionDisabled()
-#else
+    // olderRow heads a workspace's older sessions, which follow it while it is
+    // open. A click anywhere on it opens or closes it, and it never selects.
+    private func olderRow(_ section: SidebarSection, open: Bool) -> some View {
         Button { store.toggleOlder(section.id) } label: {
-            text.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            HStack {
+                Text("Older (\(section.older.count))").font(.callout).foregroundStyle(.secondary)
+                    // Lines the text up with the sessions' circles.
+                    .padding(.leading, 6)
+                Spacer(minLength: 0)
+                DisclosureChevron.image(open: open)
+            }
+            .padding(.trailing, trailingInset)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .selectionDisabled()
-#endif
     }
+#else
+    // olderLabel is the label of a workspace's older group, which never
+    // selects. A tap would select the row, so the label is a button that
+    // toggles the group.
+    private func olderLabel(_ section: SidebarSection) -> some View {
+        Button { store.toggleOlder(section.id) } label: {
+            Text("Older (\(section.older.count))")
+                .foregroundStyle(.secondary)
+                // Matches the gap between a session's chevron and its icon.
+                .padding(.leading, 5)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .selectionDisabled()
+    }
+#endif
 
     @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
         let name = workspace.name
@@ -153,7 +178,7 @@ private struct WorkspaceHeader: View {
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.borderless)
-            .padding(.trailing, 12)
+            .padding(.trailing, 17)
             .help("New Session…")
             .accessibilityLabel("New Session in \(name)")
             .disabled(!canNewSession)
@@ -233,6 +258,57 @@ struct ActionButton<Target>: View {
     }
 }
 
+#if os(macOS)
+// SessionRows lists sessions as an outline: each session's children follow it,
+// indented a step, unless the user hid them with the chevron at the end of its
+// row.
+struct SessionRows: View {
+    let nodes: [SessionNode]
+    let store: Store
+    var depth = 0
+
+    // childIndent puts a child's circle under its parent's title.
+    private let childIndent: CGFloat = 20
+
+    var body: some View {
+        ForEach(nodes) { node in
+            let open = !store.collapsed.contains(node.id)
+            HStack {
+                SessionRow(session: node.session).equatable()
+                if node.children != nil {
+                    DisclosureChevron(open: open) { store.toggleCollapsed(node.id) }
+                }
+            }
+            .padding(.leading, CGFloat(depth) * childIndent)
+            .padding(.trailing, trailingInset)
+            .tag(node.id)
+            if let children = node.children, open {
+                SessionRows(nodes: children, store: store, depth: depth + 1)
+            }
+        }
+    }
+}
+
+// DisclosureChevron shows and hides what follows a sidebar row: right while
+// hidden, down while shown.
+struct DisclosureChevron: View {
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) { Self.image(open: open).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? "Collapse" : "Expand")
+    }
+
+    static func image(open: Bool) -> some View {
+        Image(systemName: open ? "chevron.down" : "chevron.right")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: trailingColumn, height: 16)
+    }
+}
+#else
 // SessionRows lists sessions as an outline, each session with children a
 // disclosure group whose children show unless the user hid them.
 struct SessionRows: View {
@@ -257,15 +333,34 @@ struct SessionRows: View {
         }
     }
 
-    @ViewBuilder private func row(_ session: Session) -> some View {
-        let row = SessionRow(session: session).equatable()
-#if os(iOS)
-        NavigationLink(value: session.id) { row }
+    private func row(_ session: Session) -> some View {
+        NavigationLink(value: session.id) { SessionRow(session: session).equatable() }
             .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
             .tag(session.id)
-#else
-        row.tag(session.id)
+    }
+}
 #endif
+
+// trailingColumn is the width of the column that holds a row's pin and
+// chevron, so their centers line up.
+private let trailingColumn: CGFloat = 16
+
+#if os(macOS)
+// trailingInset moves a row's trailing column in, so the gap after it matches
+// the gap before the row's circle.
+private let trailingInset: CGFloat = 6
+#endif
+
+// StatusDot is the small circle that shows a session's or a tool call's
+// state: filled or outlined, in the state's color.
+struct StatusDot: View {
+    let filled: Bool
+    let color: Color
+
+    var body: some View {
+        Image(systemName: filled ? "circle.fill" : "circle")
+            .font(.system(size: 7, weight: .semibold))
+            .foregroundStyle(color)
     }
 }
 
@@ -276,9 +371,9 @@ struct SessionRow: View, Equatable {
     var body: some View {
         HStack {
             label
+            Spacer(minLength: 0)
             if session.pinned {
-                Spacer()
-                Image(systemName: "pin.fill").foregroundStyle(.secondary)
+                Image(systemName: "pin.fill").foregroundStyle(.secondary).frame(width: trailingColumn)
                     .accessibilityHidden(true)
             }
         }
@@ -288,32 +383,32 @@ struct SessionRow: View, Equatable {
         Label {
             Text(session.label).lineLimit(1)
         } icon: {
-            Group {
-                if session.archived {
-                    Image(systemName: "archivebox")
-                } else {
-                    switch session.state {
-                    case .running:
-                        ProgressView().controlSize(.small)
-                    case .requiresAction:
-                        Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(.orange)
-                    case .background:
-                        Image(systemName: "clock")
-                    case .idle:
-                        Image(systemName: "bubble.left.fill")
-                    case .parked:
-                        Image(systemName: "bubble.left")
-                    }
-                }
-            }
-            .imageScale(.medium)
-            .foregroundStyle(.secondary)
+            statusDot
         }
-        .foregroundStyle(session.archived ? .secondary : .primary)
+        .foregroundStyle(titleStyle)
         // VoiceOver reads the label, then the status the icons show.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.label)
         .accessibilityValue(status)
+    }
+
+    // titleStyle dims a parked session's title, and an archived one's more.
+    private var titleStyle: HierarchicalShapeStyle {
+        if session.archived { return .tertiary }
+        return session.state == .parked ? .secondary : .primary
+    }
+
+    // statusDot shows the session's state as a colored circle, outlined for
+    // background work, parked, and archived sessions.
+    private var statusDot: StatusDot {
+        if session.archived { return StatusDot(filled: false, color: .gray.opacity(0.45)) }
+        return switch session.state {
+        case .running: StatusDot(filled: true, color: .green)
+        case .requiresAction: StatusDot(filled: true, color: .orange)
+        case .background: StatusDot(filled: false, color: Color(red: 0.1, green: 0.5, blue: 0.2))
+        case .idle: StatusDot(filled: true, color: .gray)
+        case .parked: StatusDot(filled: false, color: .gray)
+        }
     }
 
     private var status: String {
