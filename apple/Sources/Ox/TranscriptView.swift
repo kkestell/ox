@@ -94,30 +94,35 @@ struct DetailView: View {
         let dropAttachment: (@MainActor () -> AttachmentCompletion)? = if let session, composing, !session.archived {
             { store.beginAttachment(session.id) }
         } else { nil }
-        return content
-            .safeAreaBar(edge: .bottom) {
-                if let session, composing {
-                    if session.archived {
-                        Button("Unarchive") { store.unarchive(session.id) }
-                            .disabled(!store.canUnarchive(session.id))
-                            .frame(maxWidth: .infinity)
-                            .padding(12)
-                            .background(.bar)
-                    } else {
-                        ComposerView(store: store, session: session.id) {
-                            SettingsMenus(store: store, session: session.id)
+        return VStack(spacing: 0) {
+            content
+                .safeAreaBar(edge: .bottom) {
+                    if let session, composing {
+                        if session.archived {
+                            Button("Unarchive") { store.unarchive(session.id) }
+                                .disabled(!store.canUnarchive(session.id))
+                                .frame(maxWidth: .infinity)
+                                .padding(12)
+                                .background(.bar)
+                        } else {
+                            ComposerView(store: store, session: session.id) {
+                                SettingsMenus(store: store, session: session.id)
+                            }
+                            // Each session gets its own editor, which takes focus
+                            // as soon as the session is selected.
+                            .id(session.id)
                         }
-                        // Each session gets its own editor, which takes focus
-                        // as soon as the session is selected.
-                        .id(session.id)
                     }
                 }
+            if let session, composing {
+                StatusLine { UsageLine(windows: store.usage(session.id)) }
             }
-            .droppingImages(beginAttachment: dropAttachment)
-            .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
-                ImageSheet(store: store)
-            }
-            .sessionTitle(session?.label ?? "Ox")
+        }
+        .droppingImages(beginAttachment: dropAttachment)
+        .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
+            ImageSheet(store: store)
+        }
+        .sessionTitle(session?.label ?? "Ox")
     }
 
     private var session: Session? {
@@ -178,20 +183,23 @@ private struct DraftView: View {
     let catalog: Catalog
 
     var body: some View {
-        TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                DraftRows(store: store, draft: draft)
-            }
-            .safeAreaBar(edge: .bottom) {
-                ComposerView(store: store, session: draft.sessionID) {
-                    NewSessionMenus(store: store, draft: draft, catalog: catalog)
+        VStack(spacing: 0) {
+            TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    DraftRows(store: store, draft: draft)
                 }
-                // A new identity gives the editor focus each time the
-                // draft appears.
-                .id(draft.sessionID)
-            }
-            .droppingImages { store.beginAttachment(draft.sessionID) }
-            .sessionTitle("New Session")
+                .safeAreaBar(edge: .bottom) {
+                    ComposerView(store: store, session: draft.sessionID) {
+                        NewSessionMenus(store: store, draft: draft, catalog: catalog)
+                    }
+                    // A new identity gives the editor focus each time the
+                    // draft appears.
+                    .id(draft.sessionID)
+                }
+            StatusLine {}
+        }
+        .droppingImages { store.beginAttachment(draft.sessionID) }
+        .sessionTitle("New Session")
     }
 }
 
