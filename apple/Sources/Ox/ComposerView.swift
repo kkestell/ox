@@ -6,8 +6,9 @@ import UIKit
 
 // ComposerView is the box under the transcript: the prompt and its attached
 // images over a row of the attach button, the settings menu, and one button
-// that is Send while the session is idle and Stop while it works. A draft
-// that is a slash token opens the skill menu above the box.
+// that is Send while the draft is sendable and Stop while the session works.
+// While the session works, Escape and the button's long-press menu also stop
+// it. A draft that is a slash token opens the skill menu above the box.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
@@ -130,17 +131,23 @@ struct ComposerView<Settings: View>: View {
                 PromptEditor(text: draft, submit: { store.send(session) }, menuKey: menuKey,
                              beginAttachment: { store.beginAttachment(session) })
 #else
-                PromptEditor(text: draft, beginAttachment: { store.beginAttachment(session) })
+                PromptEditor(text: draft, stop: { store.interrupt(session) },
+                             beginAttachment: { store.beginAttachment(session) })
 #endif
             }
     }
 
 #if os(macOS)
     // menuKey moves the skill menu's highlight, chooses its highlighted
-    // skill, or dismisses it, and takes no key while it is closed.
+    // skill, or dismisses it. While the menu is closed, it takes Escape to
+    // stop a working session, and no other key.
     private func menuKey(_ key: MenuKey) -> Bool {
         let skills = menuSkills
-        guard !skills.isEmpty else { return false }
+        guard !skills.isEmpty else {
+            guard key == .dismiss, store.canStop(session) else { return false }
+            store.interrupt(session)
+            return true
+        }
         let current = min(highlighted, skills.count - 1)
         switch key {
         case .up: highlighted = max(current - 1, 0)
@@ -153,7 +160,8 @@ struct ComposerView<Settings: View>: View {
 #endif
 
     // actionButton is Stop while the session works and the draft is blank, and
-    // Send otherwise: a white glyph in an accent circle.
+    // Send otherwise: a white glyph in an accent circle. While the session
+    // works, its long-press menu holds Stop.
     @ViewBuilder private var actionButton: some View {
         let stopping = store.isWorking(session) && !store.sendable(session)
         Button {
@@ -168,6 +176,11 @@ struct ComposerView<Settings: View>: View {
         .buttonStyle(.plain)
         .disabled(stopping ? !store.canStop(session) : !store.canSend(session))
         .accessibilityLabel(stopping ? "Stop" : "Send")
+        .contextMenu {
+            if store.canStop(session) {
+                Button("Stop", systemImage: "stop.circle") { store.interrupt(session) }
+            }
+        }
     }
 }
 

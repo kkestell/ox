@@ -630,6 +630,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canStop(pinned))
         #expect(!h.store.canConfigure(pinned))
         h.store.setDraft(pinned, "Queued.")
+        #expect(h.store.canStop(pinned) && h.store.canSend(pinned), "a draft leaves the turn stoppable")
         let (id, send) = try await sentPrompt(h, "Queued.")
         try h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Queued."]),

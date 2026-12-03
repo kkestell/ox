@@ -166,9 +166,11 @@ func imageData(from pasteboard: NSPasteboard) -> Result<[Data], AttachError>? {
 import UIKit
 
 // UIKit handles multiline typing and text paste. Image paste attaches to the
-// prompt instead of putting an attachment into the text buffer.
+// prompt instead of putting an attachment into the text buffer. Escape on a
+// hardware keyboard calls stop.
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String
+    let stop: () -> Void
     let beginAttachment: @MainActor () -> AttachmentCompletion
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -183,12 +185,14 @@ struct PromptEditor: UIViewRepresentable {
         view.text = text
         view.delegate = context.coordinator
         view.beginAttachment = beginAttachment
+        view.stop = stop
         return view
     }
 
     func updateUIView(_ view: PromptTextView, context: Context) {
         context.coordinator.parent = self
         view.beginAttachment = beginAttachment
+        view.stop = stop
         view.isEditable = context.environment.isEnabled
         // A change from outside leaves the caret at the end.
         if view.text != text, view.markedTextRange == nil {
@@ -212,6 +216,17 @@ struct PromptEditor: UIViewRepresentable {
 
 final class PromptTextView: UITextView {
     var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
+    var stop: () -> Void = {}
+
+    override var keyCommands: [UIKeyCommand]? {
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape))
+        escape.wantsPriorityOverSystemBehavior = true
+        return (super.keyCommands ?? []) + [escape]
+    }
+
+    @objc private func escape() {
+        stop()
+    }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)), isEditable, UIPasteboard.general.hasImages { return true }
