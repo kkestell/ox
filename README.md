@@ -32,8 +32,8 @@ full behavior Ox guarantees.
 - Node.js, for `make dev`, `make test`, and `make skills`
 - dprint, for `make docs` and the pre-commit hook
 - Claude Code (`claude` on `PATH`) for Claude sessions
-- `OPENROUTER_API_KEY` in `oxd`'s environment (or in `.env` when running via
-  `make`) for Ur sessions and Auto's decision model
+- An OpenRouter API key, saved in Ox.app's Settings, for Ur sessions and Auto's
+  decision model
 - `git` for worktree sessions
 
 ## Quick start
@@ -62,7 +62,8 @@ leaves `oxd` and its sessions running. Press Enter in the `make dev` terminal,
 or run `make restart`, to rebuild, restart whichever changed, and reopen the
 app. Ctrl-C stops both. Every checkout's `make dev` keeps its configuration,
 state, and socket under `.state/`, and the app uses that socket, so it runs
-beside the installed Ox and other checkouts.
+beside the installed Ox and other checkouts. `make dev` and `make live` take
+the OpenRouter API key from `OPENROUTER_API_KEY` in the main checkout's `.env`.
 
 To build and run them directly:
 

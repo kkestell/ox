@@ -38,17 +38,24 @@ const Endpoint = "https://openrouter.ai/api/v1/chat/completions"
 //
 //	ur -ask -model <id> [-effort <e>] -instructions <text> [-providers <json>] [-endpoint <url>]
 //
-// sends the text on stdin and prints the reply.
+// sends the text on stdin and prints the reply. In both modes, ur reads the
+// OpenRouter API key from fd 3 to its end before anything else.
 func Main(args []string) int {
 	// A Ctrl-C in oxd's terminal reaches ur only as oxd's orderly stop. A
 	// write to an oxd that has gone fails instead of killing ur before it has
 	// killed its commands. The signals are handled rather than ignored, so
 	// each command starts with their defaults.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGPIPE)
-	return run(args, os.Stdin, os.Stdout, os.Stderr)
+	keyFile := os.NewFile(3, "key")
+	var key []byte
+	if keyFile != nil {
+		key, _ = io.ReadAll(keyFile)
+		keyFile.Close()
+	}
+	return run(args, string(key), os.Stdin, os.Stdout, os.Stderr)
 }
 
-func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func run(args []string, key string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("ur", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	askMode := flags.Bool("ask", false, "send the text on stdin once and print the reply")
@@ -78,9 +85,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	c.key = os.Getenv("OPENROUTER_API_KEY")
+	c.key = key
 	if c.key == "" {
-		fmt.Fprintln(stderr, "OPENROUTER_API_KEY is not set")
+		fmt.Fprintln(stderr, "no OpenRouter API key on fd 3")
 		return 1
 	}
 	if *askMode {

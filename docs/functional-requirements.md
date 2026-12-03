@@ -380,10 +380,16 @@ title.
 
 ## Ur
 
-- **Ur sessions.** Ur chats through OpenRouter with the user's
-  `OPENROUTER_API_KEY`, streaming its replies; a send to an Ur session without
-  the key is refused with an error. An Ur session parks and resumes its
-  conversation like a Claude session, including a reply cut off partway.
+- **Ur sessions.** Ur chats through OpenRouter with the user's OpenRouter API
+  key, streaming its replies; a send to an Ur session without a key is refused
+  with an error that says to set one in Settings. An Ur session parks and
+  resumes its conversation like a Claude session, including a reply cut off
+  partway.
+- **OpenRouter API key.** The user saves or removes the OpenRouter API key in
+  Ox.app's Settings, which never show it again once saved. Ox keeps it in the
+  macOS Keychain, and no agent's command can read it without the user's
+  approval. A new key reaches an Ur session the next time it starts; one already
+  running keeps its old key until it parks or stops.
 - **Ur's shell commands.** Ur can run shell commands in the session's directory,
   without `OPENROUTER_API_KEY` in their environment. Each command runs or asks
   for approval first as its session's permission mode says, and a denied command

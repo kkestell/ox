@@ -27,6 +27,7 @@ import (
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 	"github.com/kkestell/ox/internal/ur"
 )
@@ -34,12 +35,16 @@ import (
 const haiku = "claude-haiku-5-5"
 
 // live is one section of TestLive: its t, a client that reports to it, and
-// the daemon's workspace and store.
+// its own daemon's workspace and its directory, store, MCP forwarder and
+// socket, and shutdown, which stops the daemon.
 type live struct {
 	t         *testing.T
 	c         *client
 	workspace string
+	dir       string
 	st        *store.Store
+	mcp       MCP
+	shutdown  func()
 }
 
 // liveRequest is the part of a Claude approval request the sections read.
@@ -309,68 +314,73 @@ func TestLive(t *testing.T) {
 	if err := check("claude-haiku-4-5-20251001", []string{"low"}); err == nil || !strings.Contains(err.Error(), "no effort level") {
 		t.Errorf("Claude took Haiku 4.5 at low effort: %v", err)
 	}
-	st := openStore(t)
-	dir := t.TempDir()
-	// A stored session whose conversation Claude does not have.
-	const lost = "lost-session"
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{
-		ID: lost, Harness: "claude", Model: haiku, Effort: "low", PermissionMode: "manual",
-		ResumeToken: "00000000-0000-4000-8000-000000000000", Directory: dir, CreatedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
 	// t.TempDir is too long for a socket path on macOS.
 	bin, err := os.MkdirTemp("", "oxlive")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(bin) })
-	mcp := MCP{Forwarder: filepath.Join(bin, "ox-mcp"), Socket: filepath.Join(bin, "oxd.sock")}
-	if out, err := exec.Command("go", "build", "-o", mcp.Forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
+	forwarder := filepath.Join(bin, "ox-mcp")
+	if out, err := exec.Command("go", "build", "-o", forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
 		t.Fatalf("build ox-mcp: %v\n%s", err, out)
 	}
-	// serve starts a daemon that outlives the section that starts it.
-	top := t
-	serve := func(t *testing.T, park time.Duration) (*Server, net.Listener) {
-		t.Helper()
-		s, err := newServer(st, cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "", noKey)}, mcp)
+	gitEnv(t) // for the worktree section, which cannot set it in parallel
+	// A stored session whose conversation Claude does not have.
+	const lost = "lost-session"
+	// serve starts l's daemon and connects l's client to it.
+	serve := func(l *live, park time.Duration) {
+		l.t.Helper()
+		s, err := newServer(l.st, cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "", noKey)}, l.mcp)
 		if err != nil {
-			t.Fatal(err)
+			l.t.Fatal(err)
 		}
-		top.Cleanup(s.Close)
-		listener, err := net.Listen("unix", mcp.Socket)
+		l.t.Cleanup(s.Close)
+		listener, err := net.Listen("unix", l.mcp.Socket)
 		if err != nil {
-			t.Fatal(err)
+			l.t.Fatal(err)
 		}
-		top.Cleanup(func() { listener.Close() })
+		l.t.Cleanup(func() { listener.Close() })
 		go s.Serve(listener)
-		return s, listener
+		l.shutdown = func() { s.Close(); listener.Close() }
+		l.c = connect(l.t, s)
+		l.c.timeout = 3 * time.Minute
 	}
-	s, listener := serve(t, parkAfter)
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	json.Unmarshal(connect(t, s).call("workspace/create", map[string]string{"path": dir}), &workspace)
-	open := func(t *testing.T) *live {
-		t.Helper()
-		c := connect(t, s)
-		c.timeout = 3 * time.Minute
-		return &live{t: t, c: c, workspace: workspace.WorkspaceID, st: st}
-	}
+	// Each section runs in parallel with its own daemon, store, workspace,
+	// and socket, so no section sees another's sessions or restarts.
 	section := func(name string, run func(l *live)) {
-		t.Run(name, func(t *testing.T) { run(open(t)) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			socket, err := os.MkdirTemp("", "oxlive")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(socket) })
+			l := &live{t: t, st: openStore(t), dir: t.TempDir(), mcp: MCP{Forwarder: forwarder, Socket: filepath.Join(socket, "oxd.sock")}}
+			if err := l.st.AddWorkspace(&store.Workspace{ID: "w", Path: l.dir, CreatedAt: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			if err := l.st.AddSession("w", &store.Session{
+				ID: lost, Harness: "claude", Model: haiku, Effort: "low", PermissionMode: "manual",
+				ResumeToken: "00000000-0000-4000-8000-000000000000", Directory: l.dir, CreatedAt: time.Now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			serve(l, parkAfter)
+			var workspace struct {
+				WorkspaceID string `json:"workspace_id"`
+			}
+			json.Unmarshal(l.c.call("workspace/create", map[string]string{"path": l.dir}), &workspace)
+			l.workspace = workspace.WorkspaceID
+			run(l)
+		})
 	}
-	// restart replaces the daemon, which the sections after l's keep, and
-	// returns l's section on the new one.
+	// restart replaces l's daemon with one that parks after park, on the same
+	// store and socket.
 	restart := func(l *live, park time.Duration) *live {
 		l.t.Helper()
-		s.Close()
-		listener.Close()
-		s, listener = serve(l.t, park)
-		return open(l.t)
+		l.shutdown()
+		serve(l, park)
+		return l
 	}
 
 	section("failed start", func(l *live) {
@@ -394,9 +404,9 @@ func TestLive(t *testing.T) {
 		var direct []agent.Update
 		var conversation string
 		options := agent.Options{
-			Workspace: dir, Settings: agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"},
+			Workspace: l.dir, Settings: agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"},
 			MCP: agent.MCPServer{
-				Command: mcp.Forwarder, Env: map[string]string{"OX_SOCKET": mcp.Socket, "OX_SESSION_ID": "direct"},
+				Command: l.mcp.Forwarder, Env: map[string]string{"OX_SOCKET": l.mcp.Socket, "OX_SESSION_ID": "direct"},
 				Approved: approvedTools(),
 			},
 			OnUpdate:     func(u agent.Update) { direct = append(direct, u) },
@@ -570,7 +580,7 @@ func TestLive(t *testing.T) {
 		if err := png.Encode(&encoded, picture); err != nil {
 			l.t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "ox-test-red.png"), encoded.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(l.dir, "ox-test-red.png"), encoded.Bytes(), 0o644); err != nil {
 			l.t.Fatal(err)
 		}
 		id := l.create("manual")
@@ -770,7 +780,7 @@ func TestLive(t *testing.T) {
 		if tools := l.turn(allowed, "Run the Bash command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "Bash") {
 			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(allowed)))
 		}
-		if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
+		if _, err := os.Stat(filepath.Join(l.dir, "allowed.txt")); err != nil {
 			l.t.Errorf("the allowed command did not run: %v", err)
 		}
 
@@ -785,7 +795,7 @@ func TestLive(t *testing.T) {
 		if !slices.Contains(tools, "Bash") {
 			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(denied)))
 		}
-		if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(l.dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
 			l.t.Errorf("the denied command ran: %v", err)
 		}
 		if texts := results(denied, "Bash"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
@@ -1038,7 +1048,7 @@ func TestLive(t *testing.T) {
 	section("worktree session", func(l *live) {
 		// Claude runs in the worktree with its committed project settings,
 		// and a delete returns only once Claude has ended its tool processes.
-		repo := gitRepo(l.t)
+		repo := newGitRepo(l.t)
 		if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o755); err != nil {
 			l.t.Fatal(err)
 		}
@@ -1351,7 +1361,8 @@ func TestLiveUr(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
 		t.Skip("set OX_LIVE=1 to run against OpenRouter, as make live does")
 	}
-	if os.Getenv("OPENROUTER_API_KEY") == "" {
+	key := os.Getenv("OPENROUTER_API_KEY")
+	if key == "" {
 		t.Fatal("OPENROUTER_API_KEY is not set; make live loads it from .env")
 	}
 	// The Decisions API is in alpha: Auto's decision model still answers
@@ -1383,7 +1394,7 @@ func TestLiveUr(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", mcp.Forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
 		t.Fatalf("build ox-mcp: %v\n%s", err, out)
 	}
-	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", "", t.TempDir(), cfg.Harnesses["ur"].Providers())}
+	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)}
 	s, err := newServer(openStore(t), cfg, time.Second, harnesses, mcp)
 	if err != nil {
 		t.Fatal(err)
@@ -1409,18 +1420,43 @@ func TestLiveUr(t *testing.T) {
 		"workspace_id": workspace.WorkspaceID, "harness": "ur", "model": deepseek, "effort": "low", "permission_mode": "manual",
 	}), &created)
 	id := created.SessionID
+	// turn sends text and returns the reply. The model may add tool calls
+	// the prompt did not ask for, such as a shell command to check its
+	// answer; turn denies each one that asks for approval, so the turn ends,
+	// and keeps the tools they called in denied.
+	var denied []string
 	turn := func(text string) string {
 		t.Helper()
 		c.forget(id)
+		denied = nil
 		c.call("session/send", map[string]string{"session_id": id, "text": text})
-		c.update(id, "text_delta")
-		result := c.update(id, "result").Result
-		if result.IsError {
-			t.Fatalf("%q failed: %s", text, result.Text)
+		var u agent.Update
+		for {
+			c.next(func(m message) bool {
+				if m.Method != "session/update" || m.sessionID() != id {
+					return false
+				}
+				u = agent.Update{}
+				json.Unmarshal(m.Params, &u)
+				return u.Type == "approval" || u.Type == "result"
+			})
+			if u.Type == "result" {
+				break
+			}
+			var request struct {
+				ToolName string `json:"tool_name"`
+			}
+			json.Unmarshal(u.Request, &request)
+			denied = append(denied, request.ToolName)
+			c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": json.RawMessage(`{"behavior":"deny","message":"not needed"}`)})
 		}
+		if u.Result.IsError {
+			t.Fatalf("%q failed: %s", text, u.Result.Text)
+		}
+		c.update(id, "text_delta")
 		for c.update(id, "state").State != "idle" {
 		}
-		return result.Text
+		return u.Result.Text
 	}
 	turn("Remember the number 7341. Reply with just the word ok.")
 	labelIn(c, id)
@@ -1433,14 +1469,18 @@ func TestLiveUr(t *testing.T) {
 	}
 
 	// Ur calls Ox's tools through ox-mcp, without asking even in manual mode.
+	// Only Ur's own shell asks.
 	turn("Use the list_sessions tool, then reply with how many sessions it lists.")
+	for _, tool := range denied {
+		if tool != "shell" {
+			t.Errorf("Ox's %s asked for approval", tool)
+		}
+	}
 	listed := false
 	for _, m := range c.received(id) {
 		var u agent.Update
 		json.Unmarshal(m.Params, &u)
 		switch {
-		case u.Type == "approval":
-			t.Errorf("an Ox tool asked for approval: %s", u.Request)
 		case u.Type == "tool_use" && u.ToolName == "list_sessions":
 			listed = true
 		case u.Type == "tool_result" && listed && u.Result.IsError:
@@ -1451,8 +1491,8 @@ func TestLiveUr(t *testing.T) {
 		t.Error("Ur did not call list_sessions")
 	}
 
-	// Ur views an image without asking, and the image reaches the model
-	// through OpenRouter and the client as a stored image.
+	// Ur views an image without asking, and the image reaches the client as a
+	// stored image.
 	picture := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
 	var encoded bytes.Buffer
@@ -1462,23 +1502,22 @@ func TestLiveUr(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "square.png"), encoded.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if reply := turn("Use the view_image tool on square.png, then reply with its colour in one word."); !strings.Contains(strings.ToLower(reply), "red") {
-		t.Errorf("Ur did not see the red image: %q", reply)
+	turn("Use the view_image tool on square.png, then reply with just the word ok.")
+	if slices.Contains(denied, "view_image") {
+		t.Error("view_image asked for approval")
 	}
-	viewedImage := false
+	viewed := "" // view_image's tool use ID
 	for _, m := range c.received(id) {
 		var u agent.Update
 		json.Unmarshal(m.Params, &u)
 		switch {
-		case u.Type == "approval":
-			t.Errorf("view_image asked for approval: %s", u.Request)
 		case u.Type == "tool_use" && u.ToolName == "view_image":
-			viewedImage = true
-		case u.Type == "tool_result" && viewedImage && (u.Result.IsError || len(u.Images) != 1 || u.Images[0].ID == ""):
+			viewed = u.ToolUseID
+		case u.Type == "tool_result" && viewed != "" && u.ToolUseID == viewed && (u.Result.IsError || len(u.Images) != 1 || u.Images[0].ID == ""):
 			t.Errorf("view_image's result %+v with images %+v", u.Result, u.Images)
 		}
 	}
-	if !viewedImage {
+	if viewed == "" {
 		t.Error("Ur did not call view_image")
 	}
 

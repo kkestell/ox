@@ -15,6 +15,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/skills"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -61,6 +62,12 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listSkills(reply, id)
 	case "iphone/addresses":
 		s.iphoneAddresses(reply, id)
+	case "openrouter/get":
+		s.getOpenRouterKey(reply, id)
+	case "openrouter/set":
+		s.setOpenRouterKey(reply, id, params)
+	case "openrouter/clear":
+		s.clearOpenRouterKey(reply, id)
 	case "session/create":
 		s.createSession(reply, id, params)
 	case "session/get":
@@ -122,6 +129,47 @@ func (s *Server) iphoneAddresses(reply replyFunc, id json.RawMessage) {
 		}
 	}
 	reply(jsonrpc.Success(id, listener))
+}
+
+// getOpenRouterKey serves whether an OpenRouter API key is stored, never the
+// key.
+func (s *Server) getOpenRouterKey(reply replyFunc, id json.RawMessage) {
+	_, err := s.openrouter.Get()
+	if err != nil && !errors.Is(err, openrouter.ErrNoKey) {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, map[string]bool{"key_set": err == nil}))
+}
+
+// setOpenRouterKey stores the key, without surrounding whitespace.
+func (s *Server) setOpenRouterKey(reply replyFunc, id, params json.RawMessage) {
+	var input struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(params, &input); err != nil {
+		reply(invalidParams(id, "key is not a string"))
+		return
+	}
+	key := strings.TrimSpace(input.Key)
+	if key == "" {
+		reply(invalidParams(id, "key is empty"))
+		return
+	}
+	if err := s.openrouter.Set(key); err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, struct{}{}))
+}
+
+// clearOpenRouterKey removes the stored key, if any.
+func (s *Server) clearOpenRouterKey(reply replyFunc, id json.RawMessage) {
+	if err := s.openrouter.Clear(); err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, struct{}{}))
 }
 
 // codedError is an error whose reply carries code.

@@ -1366,6 +1366,93 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.store.iphone == .value(IPhoneListener(port: nil, addresses: [])) }
     }
 
+    // MARK: OpenRouter key
+
+    // loadedOpenRouterKey connects and answers openrouter/get with keySet.
+    private func loadedOpenRouterKey(keySet: Bool) async throws -> Harness {
+        let h = try Harness()
+        try await h.connect()
+        h.store.loadOpenRouterKey()
+        let get = try h.peer.request()
+        #expect(get.method == "openrouter/get")
+        try h.peer.write(reply(get.id, ["key_set": keySet]))
+        try await waitUntil { h.store.openRouterKey == .value(keySet ? .present : .absent) }
+        return h
+    }
+
+    private func refuse(_ h: Harness, _ id: Int, _ message: String) throws {
+        try h.peer.write(line(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]]))
+    }
+
+    @Test func loadOpenRouterKeyShowsTheReply() async throws {
+        _ = try await loadedOpenRouterKey(keySet: true)
+        let h = try await loadedOpenRouterKey(keySet: false)
+        h.store.loadOpenRouterKey()
+        let get = try h.peer.request()
+        try refuse(h, get.id, "keychain: denied")
+        try await waitUntil { h.store.openRouterKey == .failed("keychain: denied") }
+    }
+
+    @Test func saveOpenRouterKeyShowsItStoredAtOnce() async throws {
+        let h = try await loadedOpenRouterKey(keySet: false)
+        h.store.saveOpenRouterKey("k")
+        #expect(h.store.openRouterKey == .value(.saving))
+        #expect(h.store.openRouterBusy)
+        let set = try h.peer.request()
+        #expect(set.method == "openrouter/set")
+        #expect(set.params as? [String: String] == ["key": "k"])
+        try h.peer.write(reply(set.id, [String: Any]()))
+        try await waitUntil { h.store.openRouterKey == .value(.present) }
+        #expect(!h.store.openRouterBusy)
+        #expect(h.store.openRouterError == nil)
+    }
+
+    @Test func refusedSaveReturnsToAbsentWithTheMessage() async throws {
+        let h = try await loadedOpenRouterKey(keySet: false)
+        h.store.saveOpenRouterKey("k")
+        try refuse(h, try h.peer.request().id, "keychain: denied")
+        try await waitUntil { h.store.openRouterKey == .value(.absent) }
+        #expect(h.store.openRouterError == "keychain: denied")
+    }
+
+    @Test func removeOpenRouterKeyShowsItGoneAtOnce() async throws {
+        let h = try await loadedOpenRouterKey(keySet: true)
+        h.store.removeOpenRouterKey()
+        #expect(h.store.openRouterKey == .value(.removing))
+        let clear = try h.peer.request()
+        #expect(clear.method == "openrouter/clear")
+        try h.peer.write(reply(clear.id, [String: Any]()))
+        try await waitUntil { h.store.openRouterKey == .value(.absent) }
+
+        // A refused removal returns to present with the message.
+        let refused = try await loadedOpenRouterKey(keySet: true)
+        refused.store.removeOpenRouterKey()
+        try refuse(refused, try refused.peer.request().id, "keychain: denied")
+        try await waitUntil { refused.store.openRouterKey == .value(.present) }
+        #expect(refused.store.openRouterError == "keychain: denied")
+    }
+
+    @Test func lostConnectionMidSaveReturnsToAbsent() async throws {
+        let h = try await loadedOpenRouterKey(keySet: false)
+        h.store.saveOpenRouterKey("k")
+        #expect(try h.peer.request().method == "openrouter/set")
+        try await h.reconnect()
+        #expect(h.store.openRouterKey == .value(.absent))
+        #expect(h.store.openRouterError == "lost connection to oxd")
+        #expect(!h.store.openRouterBusy)
+
+        // The reload after the reconnect shows whether oxd stored it, and the
+        // message goes with the state it explained.
+        #expect(try h.peer.request().method == "workspace/list")
+        #expect(try h.peer.request().method == "harness/list")
+        h.store.loadOpenRouterKey()
+        let get = try h.peer.request()
+        #expect(get.method == "openrouter/get")
+        try h.peer.write(reply(get.id, ["key_set": true]))
+        try await waitUntil { h.store.openRouterKey == .value(.present) }
+        #expect(h.store.openRouterError == nil)
+    }
+
     // MARK: New session
 
     // draftID is the new-session draft's session ID.

@@ -19,6 +19,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -1281,7 +1282,7 @@ func TestAutoArchive(t *testing.T) {
 		Titling: config.Titling{Harness: "fake", Model: "m"}, MaxChildDepth: 1}
 	harnesses := map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}
 	st := openStore(t)
-	s, err := open(st, cfg, 10*time.Millisecond, archiveAfter, harnesses, MCP{}, os.TempDir(), "")
+	s, err := open(st, cfg, 10*time.Millisecond, archiveAfter, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1446,7 +1447,7 @@ func TestAutoArchive(t *testing.T) {
 	t.Log("a pin survives a restart")
 	c.call("session/pin", map[string]string{"session_id": a})
 	s.Close()
-	restarted, err := open(st, cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "")
+	restarted, err := open(st, cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1805,7 +1806,7 @@ func TestRefusedDeleteKeepsReports(t *testing.T) {
 		}
 		return reapGateAgent{a, gate}, nil
 	}
-	s, err := open(openStore(t), worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: startAgent, Ask: fake.Ask}}, MCP{}, t.TempDir(), "")
+	s, err := open(openStore(t), worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: startAgent, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2027,7 +2028,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	st := openStore(t)
 	serve := func() (*Server, *client) {
 		t.Helper()
-		s, err := open(st, cfg, 0, 0, harnesses, MCP{}, worktrees, "")
+		s, err := open(st, cfg, 0, 0, harnesses, MCP{}, worktrees, "", openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}

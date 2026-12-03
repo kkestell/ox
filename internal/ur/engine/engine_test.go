@@ -37,7 +37,6 @@ func waitFile(t *testing.T, file string) {
 // When oxd goes without stopping ur, ur's stdin ends, and ur kills its
 // command's process group before it exits.
 func TestEndOfInputEndsCommands(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	arguments, _ := json.Marshal(map[string]string{"command": "echo $$ > shell; sleep 60 & echo $! > child; sleep 60"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		call, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
@@ -53,7 +52,7 @@ func TestEndOfInputEndsCommands(t *testing.T) {
 	output, stdout := io.Pipe()
 	returned := make(chan int, 1)
 	go func() {
-		returned <- run([]string{"-dir=" + t.TempDir(), "-model=m", "-permission-mode=auto", "-endpoint=" + server.URL}, stdin, stdout, io.Discard)
+		returned <- run([]string{"-dir=" + t.TempDir(), "-model=m", "-permission-mode=auto", "-endpoint=" + server.URL}, "test-key", stdin, stdout, io.Discard)
 	}()
 	go json.NewEncoder(input).Encode(wire.Command{Type: wire.CommandInput, Input: &wire.Input{MessageID: "p1", Content: "go"}})
 	events := json.NewDecoder(output)
@@ -81,7 +80,6 @@ func TestEndOfInputEndsCommands(t *testing.T) {
 // A command from oxd that ur cannot read or carry out ends ur with status 1
 // and an error that names it.
 func TestBadCommand(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	for line, want := range map[string]string{
 		`not json`:             "read command: ",
 		`{"type":"bogus"}`:     `unknown command "bogus"`,
@@ -90,11 +88,20 @@ func TestBadCommand(t *testing.T) {
 	} {
 		t.Run(line, func(t *testing.T) {
 			stderr := new(bytes.Buffer)
-			status := run([]string{"-dir=" + t.TempDir(), "-model=m"}, strings.NewReader(line+"\n"), io.Discard, stderr)
+			status := run([]string{"-dir=" + t.TempDir(), "-model=m"}, "test-key", strings.NewReader(line+"\n"), io.Discard, stderr)
 			if status != 1 || !strings.Contains(stderr.String(), want) {
 				t.Errorf("status %d and stderr %q, not 1 and %q", status, stderr, want)
 			}
 		})
+	}
+}
+
+// ur given no key on fd 3 exits with status 1 and says so.
+func TestNoKey(t *testing.T) {
+	stderr := new(bytes.Buffer)
+	status := run([]string{"-dir=" + t.TempDir(), "-model=m"}, "", strings.NewReader(""), io.Discard, stderr)
+	if want := "no OpenRouter API key on fd 3"; status != 1 || !strings.Contains(stderr.String(), want) {
+		t.Errorf("status %d and stderr %q, not 1 and %q", status, stderr, want)
 	}
 }
 

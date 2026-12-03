@@ -19,6 +19,8 @@ const oxdArgs = [
   `-ur=${join(state, "ur")}`,
   `-plugin=${join(state, "plugin")}`,
   `-worktrees=${join(tmpdir(), "ox-dev-worktrees")}`,
+  // make dev takes the OpenRouter API key from .env, not the Keychain.
+  "-openrouter-key-env",
 ];
 const appArgs = ["--socket", socket];
 

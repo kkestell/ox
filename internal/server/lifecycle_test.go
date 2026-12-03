@@ -16,6 +16,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -378,7 +379,7 @@ func newLifecycle(t *testing.T) *lifecycle {
 			return errors.New("first message refused")
 		}}, nil
 	}
-	s, err := open(l.st, lifecycleConfig, 0, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, l.worktrees, "")
+	s, err := open(l.st, lifecycleConfig, 0, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, l.worktrees, "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}

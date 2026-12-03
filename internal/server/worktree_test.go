@@ -15,6 +15,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -156,7 +157,7 @@ var worktreeConfig = &config.Config{
 // worktrees.
 func worktreeServer(t *testing.T, st *store.Store, worktrees string) *Server {
 	t.Helper()
-	s, err := open(st, worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, "")
+	s, err := open(st, worktreeConfig, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}

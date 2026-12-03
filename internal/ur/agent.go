@@ -46,10 +46,7 @@ type Agent struct {
 }
 
 // startAgent launches ur in the session's workspace.
-func startAgent(command, endpoint, decisions, dir string, providers map[string][]string, options agent.Options) (agent.Agent, error) {
-	if os.Getenv("OPENROUTER_API_KEY") == "" {
-		return nil, errors.New("OPENROUTER_API_KEY is not set")
-	}
+func startAgent(command, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error), options agent.Options) (agent.Agent, error) {
 	// ur runs in the session's workspace, so a relative dir is made oxd's.
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -67,8 +64,14 @@ func startAgent(command, endpoint, decisions, dir string, providers map[string][
 		mcp, _ := json.Marshal(options.MCP) // strings always marshal
 		args = append(args, "-mcp="+string(mcp), "-session-id="+options.SessionID)
 	}
+	keyFile, err := keyPipe(key)
+	if err != nil {
+		return nil, err
+	}
+	defer keyFile.Close()
 	cmd := exec.Command(command, args...)
 	cmd.Dir = options.Workspace
+	cmd.ExtraFiles = []*os.File{keyFile}
 	a := &Agent{
 		events: make(chan agent.Event), done: make(chan struct{}), settings: options.Settings,
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured,

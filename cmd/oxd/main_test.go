@@ -23,6 +23,7 @@ import (
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 	"github.com/kkestell/ox/internal/ur"
 )
@@ -266,7 +267,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	}
 	harnesses := map[string]agent.Harness{
 		"claude": claude.Harness("claude", false, "", autocheck.Decider{}),
-		"ur":     ur.Harness("ur", "", "", t.TempDir(), nil),
+		"ur":     ur.Harness("ur", "", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
 		"picky":  {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"plain":  {Start: fake.Start},
 	}
@@ -325,7 +326,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	plugin := t.TempDir()
-	a, err := newHarnesses(cfg, "ur", t.TempDir(), plugin)["claude"].Start(agent.Options{
+	a, err := newHarnesses(cfg, "ur", t.TempDir(), plugin, openrouter.NewMemory(""))["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {
@@ -646,5 +647,26 @@ exec sleep 60
 	}
 	if err != nil || !slices.Equal(got, []string{"prompt", "exited", "parked"}) {
 		t.Fatalf("the stopped session's history is %q: %v", got, err)
+	}
+}
+
+// oxd unsets OPENROUTER_API_KEY whichever source it uses, so no process it
+// starts inherits the key; with -openrouter-key-env it keeps the variable's
+// value in memory.
+func TestOpenRouterKeyLeavesNoVariable(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "env-key")
+	key := openRouterKey(true)
+	if _, set := os.LookupEnv("OPENROUTER_API_KEY"); set {
+		t.Error("-openrouter-key-env left OPENROUTER_API_KEY set")
+	}
+	if got, err := key.Get(); err != nil || got != "env-key" {
+		t.Errorf("Get = %q, %v, not env-key", got, err)
+	}
+	t.Setenv("OPENROUTER_API_KEY", "env-key")
+	if _, ok := openRouterKey(false).(openrouter.Keychain); !ok {
+		t.Error("without -openrouter-key-env the key is not the Keychain's")
+	}
+	if _, set := os.LookupEnv("OPENROUTER_API_KEY"); set {
+		t.Error("the Keychain source left OPENROUTER_API_KEY set")
 	}
 }

@@ -52,11 +52,10 @@ func gone(t *testing.T, file string) {
 
 func TestShellOutputAndStatus(t *testing.T) {
 	o, workspace := runShell(t, t.Context(), `{"command":"pwd; printf out; printf err >&2; read v || echo no-input"}`)
-	real, _ := filepath.EvalSymlinks(workspace)
 	if o.isError || !strings.HasPrefix(o.text, "Exit code: 0\n\n") {
 		t.Errorf("outcome %+v", o)
 	}
-	for _, want := range []string{real, "out", "err", "no-input"} {
+	for _, want := range []string{workspace, "out", "err", "no-input"} {
 		if !strings.Contains(o.text, want) {
 			t.Errorf("output %q lacks %q", o.text, want)
 		}
@@ -67,14 +66,6 @@ func TestShellOutputAndStatus(t *testing.T) {
 	}
 	if o, _ := runShell(t, t.Context(), `{"command":"kill -TERM $$"}`); !o.isError || !strings.HasPrefix(o.text, "Terminated by signal: 15\n") {
 		t.Errorf("kill: %+v", o)
-	}
-}
-
-func TestShellWithoutKey(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "secret")
-	o, _ := runShell(t, t.Context(), `{"command":"echo \"key=${OPENROUTER_API_KEY-unset}\""}`)
-	if !strings.Contains(o.text, "key=unset") {
-		t.Errorf("the command saw the key: %q", o.text)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -93,7 +92,6 @@ func startShell(ctx context.Context, workspace string, c shellCommand) (*shell, 
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	cmd := exec.CommandContext(ctx, "bash", "-c", c.Command)
 	cmd.Dir = workspace
-	cmd.Env = environment()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	// A descendant holding the output pipe open holds Wait at most this long.
@@ -124,17 +122,6 @@ func (s *shell) wait() outcome {
 		line = fmt.Sprintf("Terminated by signal: %d", status.Signal())
 	}
 	return outcome{text: line + "\n\n" + s.output.text(), isError: line != "Exit code: 0"}
-}
-
-// environment is ur's environment without the OpenRouter key.
-func environment() []string {
-	var env []string
-	for _, variable := range os.Environ() {
-		if !strings.HasPrefix(variable, "OPENROUTER_API_KEY=") {
-			env = append(env, variable)
-		}
-	}
-	return env
 }
 
 // killGroup kills the process group led by pid. A group that has already

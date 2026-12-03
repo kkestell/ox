@@ -57,6 +57,34 @@ public enum Loaded<Value: Sendable & Equatable>: Sendable, Equatable {
     case failed(String)
 }
 
+// OpenRouterKey is whether oxd has an OpenRouter API key stored, or the
+// change to it in flight: saving starts only from absent and removing only
+// from present.
+public enum OpenRouterKey: Sendable, Equatable {
+    case absent
+    case present
+    case saving
+    case removing
+
+    // settled is the stored state once the change in flight is done.
+    var settled: OpenRouterKey {
+        switch self {
+        case .saving: .present
+        case .removing: .absent
+        default: self
+        }
+    }
+
+    // reverted is the stored state the change in flight started from.
+    var reverted: OpenRouterKey {
+        switch self {
+        case .saving: .absent
+        case .removing: .present
+        default: self
+        }
+    }
+}
+
 // FileTarget is what a file browser request lists or reads.
 private enum FileTarget: Hashable {
     case folder(String)
@@ -135,6 +163,13 @@ public final class Store {
     public private(set) var skills: [Skill] = []
     // iphone is oxd's iPhone listener as of the last iphone/addresses reply.
     public private(set) var iphone: Loaded<IPhoneListener>?
+    // openRouterKey is whether oxd has an OpenRouter API key, as of the last
+    // openrouter/get reply and the changes made since, and openRouterError
+    // why oxd refused the last change, until the key's state is read again.
+    public private(set) var openRouterKey: Loaded<OpenRouterKey>?
+    public private(set) var openRouterError: String?
+    // openRouterRequest is the pending openrouter/get, set, or clear.
+    private var openRouterRequest: RequestID?
     // collapsed are the sessions whose children the sidebar hides.
     public private(set) var collapsed: Set<String> = []
     // chats is each session's chat, from the user's first action on it.
@@ -386,6 +421,33 @@ public final class Store {
     public func loadIPhone() {
         guard iphoneRequest == nil, let connection else { return }
         iphoneRequest = connection.send(.iphoneAddresses)
+    }
+
+    // openRouterBusy is whether an openrouter request is in flight, during
+    // which the key can be neither saved nor removed.
+    public var openRouterBusy: Bool { openRouterRequest != nil }
+
+    // loadOpenRouterKey asks oxd whether it has an OpenRouter API key when
+    // the link is up and no request is pending.
+    public func loadOpenRouterKey() {
+        guard openRouterRequest == nil, let connection else { return }
+        openRouterRequest = connection.send(.openRouterGet)
+    }
+
+    // saveOpenRouterKey stores key in oxd, showing it stored at once.
+    public func saveOpenRouterKey(_ key: String) {
+        guard openRouterRequest == nil, openRouterKey == .value(.absent), let connection else { return }
+        openRouterError = nil
+        openRouterKey = .value(.saving)
+        openRouterRequest = connection.send(.openRouterSet(key))
+    }
+
+    // removeOpenRouterKey removes oxd's key, showing it gone at once.
+    public func removeOpenRouterKey() {
+        guard openRouterRequest == nil, openRouterKey == .value(.present), let connection else { return }
+        openRouterError = nil
+        openRouterKey = .value(.removing)
+        openRouterRequest = connection.send(.openRouterClear)
     }
 
     // offeredSkills are the skills the session's draft completes to. Only a
@@ -1021,10 +1083,18 @@ public final class Store {
 
     // failRequests fails every request in flight, as the connection that would
     // answer them is gone. A send's or a creation's prompt returns to the
-    // draft, and each image load waits for the next connection.
+    // draft, an OpenRouter key change returns to the state before it, and each
+    // image load waits for the next connection.
     private func failRequests() {
         skillsRequest = nil
         iphoneRequest = nil
+        if openRouterRequest != nil {
+            openRouterRequest = nil
+            if case .value(let key) = openRouterKey, key != key.reverted {
+                openRouterKey = .value(key.reverted)
+                openRouterError = "lost connection to oxd"
+            }
+        }
         for image in images.values {
             if case .loading? = image.load { image.load = .loading(nil) }
         }
@@ -1050,6 +1120,26 @@ public final class Store {
             failure = "lost connection to oxd"
         }
         if case .unknown = newSession?.repository { newSession!.repository = .unknown(nil) }
+    }
+
+    // applyOpenRouterReply applies the reply to openrouter/get, or to the
+    // change in flight: done settles it, and a refusal returns to the state
+    // before it.
+    private func applyOpenRouterReply(_ reply: Reply) {
+        switch (reply, openRouterKey) {
+        case (.openRouter(let set), _):
+            openRouterKey = .value(set ? .present : .absent)
+            openRouterError = nil
+        case (.done, .value(let key)?):
+            openRouterKey = .value(key.settled)
+        case (.failure(let message), .value(let key)?) where key != key.reverted:
+            openRouterKey = .value(key.reverted)
+            openRouterError = message
+        case (.failure(let message), _):
+            openRouterKey = .failed(message)
+        default:
+            break
+        }
     }
 
     private func applyReply(_ id: RequestID, _ reply: Reply) {
@@ -1078,6 +1168,11 @@ public final class Store {
             case .failure(let message): iphone = .failed(message)
             default: break
             }
+            return
+        }
+        if id == openRouterRequest {
+            openRouterRequest = nil
+            applyOpenRouterReply(reply)
             return
         }
         if let session = chats.first(where: { $0.value.request?.id == id })?.key {
