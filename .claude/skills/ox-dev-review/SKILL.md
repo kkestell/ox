@@ -61,8 +61,10 @@ Keep this work in this session:
    - **Conventions.** The rules in `AGENTS.md`, such as one name per field and log lines that name the session.
    - **Documentation.** Each changed fact is stated only by the document `AGENTS.md` assigns it, other documents link to it, and no document contradicts the code.
 6. Confirm each suspected finding by tracing the code, reproducing it, or running a focused check: a stand-in `claude` script, or a probe against built binaries on a temporary socket and database. Report missing handling only when a requirement or a failure normal use reaches needs it. Do not ask for tests of hypothetical cases. Leave out what you cannot confirm. Reject a finding whose trigger needs an injected fault, a contrived action, or an unusual environment, with that reason. Revert every edit a check needs before you finish.
+
+   Settle each finding with the cheapest evidence that decides it: the source first, then one reproduction. Run a check only when its result could change the finding or its action. One reproduction confirms an intermittent failure; the review states it as intermittent, without a measured rate. Whether a failure predates the change comes from the diff: a failure in code the change leaves untouched predates it, and becomes a `Record` finding that does not block the change. A live check against Claude Code or OpenRouter spends the user's money and minutes, so it runs once for step 8 and once more only to reproduce a finding.
 7. Skip the defects open `bug` issues record, and check the issues the change resolves, as `AGENTS.md` ("Defects") says.
-8. Take the checks from the Checks in `/ox-dev-work`'s final response: each check `AGENTS.md` ("Verification") requires for the change ran on the final tree and passed. A required check that is missing, failed, or blocked by something the implementer could change is a finding. Run another suite only to confirm or reject a finding, as step 6 describes.
+8. Take the checks from the Checks in `/ox-dev-work`'s final response: each check `AGENTS.md` ("Verification") requires for the change ran on the final tree and passed. A required check that is missing, failed, or blocked by something the implementer could change is a finding. A check the final response reports as run and passed counts as run. Run a required check yourself only when the final response does not report it, and another suite only to confirm or reject a finding, as step 6 describes.
 
 ## Write the review
 
@@ -76,7 +78,7 @@ Keep this work in this session:
 Run this when asked to verify the fixes for an existing review.
 
 13. Read the review. Inspect the changes made since it was written, and the code each `Fix` and `Record` finding names.
-14. For each `Fix` and `Record` finding, confirm the change addresses its cause, and that its test exists and passes. A `Record` finding is resolved by its `bug` issue. Mark each finding `Resolved` or `Open`, with the evidence. Do not raise a `Rejected` finding again.
+14. For each `Fix` and `Record` finding, confirm from the source that the change addresses its cause, and that its test exists and passes, by one run of the suite that holds it. A `Record` finding is resolved by its `bug` issue. Mark each finding `Resolved` or `Open`, with the evidence. Do not raise a `Rejected` finding again.
 15. Review the changes made since the review as in [Review](#review), for regressions and new defects, and apply step 8 to the final response of the fixes. Add each new finding with the next ID and its action.
 16. Add a verification round to the review: the revision you checked, each finding's status, the new findings, and the checks run. Then give the final response and stop.
 
