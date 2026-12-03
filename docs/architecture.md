@@ -533,9 +533,12 @@ and show the first IPv4 address, else the first address, as a QR code.
 `sidebarTree` orders all of a workspace's sessions as
 [Session order](functional-requirements.md#session-list) says, from oxd's order,
 and the targets of a delete or workspace removal in flight are left out.
-`Store.collapsed` holds the sessions whose children the sidebar hides, and
-`sidebarOrder` lists the shown sessions from top to bottom for Previous and Next
-Session. `Transcript` is built by one reducer from both the `session/get`
+`sidebar` splits each workspace's trees into its main list and its
+[older group](functional-requirements.md#session-list). `Store.collapsed` holds
+the sessions whose children the sidebar hides, `Store.openOlder` holds the
+workspaces whose older group is open, and `sidebarOrder` lists the shown
+sessions from top to bottom for Previous and Next Session, skipping a closed
+older group. `Transcript` is built by one reducer from both the `session/get`
 history and the live stream, so both give the same rows. A row is the unit the
 view lays out lazily: a prompt or reply is one row per Markdown chunk, split
 where a chunk parses on its own as it does within the whole text. Closed chunks

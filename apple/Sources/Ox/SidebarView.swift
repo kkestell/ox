@@ -14,6 +14,17 @@ struct SidebarView: View {
             ForEach(store.sidebar) { section in
                 Section {
                     SessionRows(nodes: section.sessions, store: store)
+                    if !section.older.isEmpty {
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { store.openOlder.contains(section.id) },
+                                set: { if $0 != store.openOlder.contains(section.id) { store.toggleOlder(section.id) } })
+                        ) {
+                            SessionRows(nodes: section.older, store: store)
+                        } label: {
+                            olderLabel(section)
+                        }
+                    }
                 } header: {
                     heading(section.workspace)
                 }
@@ -59,6 +70,26 @@ struct SidebarView: View {
             }
             .padding(10)
         }
+    }
+
+    // olderLabel is the label of a workspace's older group, which never
+    // selects. On the Mac a click on a disclosure group's label toggles it;
+    // on iPhone a tap would select the row, so the label is a button that
+    // toggles the group.
+    @ViewBuilder private func olderLabel(_ section: SidebarSection) -> some View {
+        let text = Text("Older (\(section.older.count))")
+            .foregroundStyle(.secondary)
+            // Matches the gap between a session's chevron and its icon.
+            .padding(.leading, 5)
+#if os(macOS)
+        text.selectionDisabled()
+#else
+        Button { store.toggleOlder(section.id) } label: {
+            text.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .selectionDisabled()
+#endif
     }
 
     @ViewBuilder private func heading(_ workspace: Workspace) -> some View {
@@ -202,66 +233,49 @@ struct ActionButton<Target>: View {
     }
 }
 
-// SessionRows lists sessions with their children indented beneath them, to
-// any depth. A session with children has a chevron after its title that hides
-// or shows them, and they show unless the user hid them. The rows stay flat,
-// rather than a disclosure outline, so a row has no space for a chevron
-// beside its icon to keep once its last child goes.
+// SessionRows lists sessions as an outline, each session with children a
+// disclosure group whose children show unless the user hid them.
 struct SessionRows: View {
     let nodes: [SessionNode]
     let store: Store
-    var depth = 0
 
     var body: some View {
         ForEach(nodes) { node in
-            let expanded = node.children.map { _ in !store.collapsed.contains(node.id) }
-            row(node.session, expanded: expanded)
-                .tag(node.id)
-            if let children = node.children, expanded == true {
-                SessionRows(nodes: children, store: store, depth: depth + 1)
+            if let children = node.children {
+                DisclosureGroup(
+                    isExpanded: Binding(
+                        get: { !store.collapsed.contains(node.id) },
+                        set: { if $0 == store.collapsed.contains(node.id) { store.toggleCollapsed(node.id) } })
+                ) {
+                    SessionRows(nodes: children, store: store)
+                } label: {
+                    row(node.session)
+                }
+            } else {
+                row(node.session)
             }
         }
     }
 
-    @ViewBuilder private func row(_ session: Session, expanded: Bool?) -> some View {
-        let row = SessionRow(session: session, expanded: expanded) { store.toggleCollapsed(session.id) }
-            .equatable()
-            .padding(.leading, CGFloat(depth) * 16)
+    @ViewBuilder private func row(_ session: Session) -> some View {
+        let row = SessionRow(session: session).equatable()
 #if os(iOS)
         NavigationLink(value: session.id) { row }
             .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
+            .tag(session.id)
 #else
-        row
+        row.tag(session.id)
 #endif
     }
 }
 
-// SessionRow is a session's row. expanded is nil for a session without
-// children, and otherwise whether they show.
+// SessionRow is a session's row.
 struct SessionRow: View, Equatable {
     let session: Session
-    let expanded: Bool?
-    let toggle: () -> Void
-
-    nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
-        a.session == b.session && a.expanded == b.expanded
-    }
 
     var body: some View {
         HStack {
             label
-            if let expanded {
-                Button(action: toggle) {
-                    Image(systemName: "chevron.right")
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(expanded ? "Hide Child Sessions" : "Show Child Sessions")
-            }
             if session.pinned {
                 Spacer()
                 Image(systemName: "pin.fill").foregroundStyle(.secondary)

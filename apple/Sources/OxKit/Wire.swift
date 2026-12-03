@@ -469,12 +469,15 @@ public struct Session: Sendable, Equatable, Identifiable {
     public var archived: Bool
     public var pinned: Bool
     public let harness: String
+    public let createdAt: Date
 
     public init(
         id: String, workspaceID: String, label: String, directory: String, state: SessionState,
-        parentID: String? = nil, archived: Bool = false, pinned: Bool = false, harness: String
+        parentID: String? = nil, archived: Bool = false, pinned: Bool = false, harness: String,
+        createdAt: Date = .now
     ) {
         self.harness = harness
+        self.createdAt = createdAt
         self.id = id
         self.workspaceID = workspaceID
         self.label = label
@@ -892,16 +895,19 @@ private struct SessionFields: Decodable {
     let archived: Bool?
     let pinned: Bool?
     let harness: String
+    let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
+        case createdAt = "created_at"
         case label, directory, state, child, archived, pinned, harness
     }
 
     func session(in workspaceID: String) -> Session {
         Session(
             id: sessionID, workspaceID: workspaceID, label: label, directory: directory, state: state,
-            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false, harness: harness
+            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false, harness: harness,
+            createdAt: createdAt
         )
     }
 }
