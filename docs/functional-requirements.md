@@ -19,6 +19,11 @@ title.
   them its archived top-level sessions, newest first. Each session is followed
   by its child sessions, oldest first, and a child's own children follow it the
   same way; a child archived without its parent stays beneath its parent.
+- **Older sessions.** Each workspace groups its unpinned top-level sessions
+  created more than a day ago, archived ones included, at the end of its list
+  under a closed Older entry, in the same order as the rest, each with its child
+  sessions. The user opens or closes the group; it closes again the next time
+  Ox.app opens. A pinned session never moves into the group.
 - **Workspace order.** The session list shows every workspace by name, including
   those with no sessions.
 - **Session labels.** A child session, or a session another session started, is

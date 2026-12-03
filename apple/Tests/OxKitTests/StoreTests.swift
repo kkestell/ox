@@ -1248,7 +1248,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async throws {
         let h = try Harness()
         try await h.connect()
-        let order = sidebarOrder(h.store.listing!, collapsed: [], hidden: [])
+        // The fixture's sessions are over a day old, so their group opens.
+        h.store.toggleOlder(h.store.listing!.workspaces[0].id)
+        let order = sidebarOrder(h.store.listing!, collapsed: [], openOlder: h.store.openOlder, hidden: [])
         #expect(order.first == pinned && order.count > 2)
         #expect(h.store.canSelectNext && h.store.canSelectPrevious)
         h.store.selectNext()
@@ -1272,16 +1274,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aSelectionHiddenByACollapseMovesToTheEnds() async throws {
         let h = try Harness()
         try await h.connect()
-        let order = sidebarOrder(h.store.listing!, collapsed: [], hidden: [])
+        // The fixture's sessions are over a day old, so their group opens.
+        h.store.toggleOlder(h.store.listing!.workspaces[0].id)
+        let order = sidebarOrder(h.store.listing!, collapsed: [], openOlder: h.store.openOlder, hidden: [])
         let child = order[order.firstIndex(of: top)! + 1]
         h.store.select(child)
         h.store.toggleCollapsed(top)
-        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, hidden: []).contains(child))
+        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, openOlder: h.store.openOlder, hidden: []).contains(child))
         h.store.selectNext()
         #expect(h.store.selection == pinned)
         h.store.select(child)
         h.store.selectPrevious()
-        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, hidden: []).last)
+        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, openOlder: h.store.openOlder, hidden: []).last)
     }
 
     // MARK: Skills
@@ -1319,7 +1323,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         try h.peer.write(event("session/created", [
             "workspace_id": workspace, "session_id": "ur-session", "label": "Ur", "harness": "ur",
-            "directory": "/tmp/oxfixture", "state": "parked",
+            "directory": "/tmp/oxfixture", "state": "parked", "created_at": "2026-12-01T00:00:00Z",
         ]))
         try await waitUntil { h.session["ur-session"] != nil }
         h.store.setDraft("ur-session", "/")
@@ -1486,7 +1490,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     private func created(_ session: String, in workspaceID: String = workspace) -> String {
         event("session/created", [
             "workspace_id": workspaceID, "session_id": session, "label": session, "harness": "claude",
-            "directory": "/tmp/oxfixture", "state": "parked",
+            "directory": "/tmp/oxfixture", "state": "parked", "created_at": "2026-12-01T00:00:00Z",
         ])
     }
 
@@ -1508,7 +1512,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         if let session {
             workspaces[0]["sessions"] = (workspaces[0]["sessions"] as! [[String: Any]]) + [[
                 "session_id": session, "label": session, "harness": "claude", "directory": "/tmp/oxfixture",
-                "state": "parked",
+                "state": "parked", "created_at": "2026-12-01T00:00:00Z",
             ]]
         }
         listing["workspaces"] = workspaces + more
@@ -1963,7 +1967,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             ["workspace_id": "empty", "path": "/tmp/empty", "sessions": []],
             ["workspace_id": "old", "path": "/tmp/old", "sessions": [[
                 "session_id": "o", "label": "o", "harness": "claude", "directory": "/tmp/old", "state": "parked",
-                "archived": true,
+                "archived": true, "created_at": "2026-12-01T00:00:00Z",
             ]]],
         ]))
         #expect(h.store.canRemoveWorkspace("empty"))

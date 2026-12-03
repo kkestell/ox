@@ -357,6 +357,13 @@ public final class Store {
         if collapsed.remove(id) == nil { collapsed.insert(id) }
     }
 
+    // openOlder are the workspaces whose older group the sidebar shows.
+    public private(set) var openOlder: Set<String> = []
+
+    public func toggleOlder(_ workspace: String) {
+        if openOlder.remove(workspace) == nil { openOlder.insert(workspace) }
+    }
+
     // hidden are the workspaces and sessions the sidebar leaves out while
     // their removal is in flight.
     public var hidden: Set<String> {
@@ -385,7 +392,7 @@ public final class Store {
     // or last shown one when the selection is not shown.
     private func sidebarNeighbor(forward: Bool) -> String? {
         guard let listing else { return nil }
-        let order = sidebarOrder(listing, collapsed: collapsed, hidden: hidden)
+        let order = sidebarOrder(listing, collapsed: collapsed, openOlder: openOlder, hidden: hidden)
         guard let at = selection.flatMap({ order.firstIndex(of: $0) }) else {
             return forward ? order.first : order.last
         }

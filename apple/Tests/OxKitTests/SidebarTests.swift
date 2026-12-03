@@ -2,10 +2,12 @@ import Foundation
 import Testing
 @testable import OxKit
 
-private func session(_ id: String, parent: String? = nil, pinned: Bool = false, archived: Bool = false) -> Session {
+private func session(
+    _ id: String, parent: String? = nil, pinned: Bool = false, archived: Bool = false, createdAt: Date = .now
+) -> Session {
     Session(
         id: id, workspaceID: "w", label: id, directory: "/w", state: .idle, parentID: parent, archived: archived,
-        pinned: pinned, harness: "claude")
+        pinned: pinned, harness: "claude", createdAt: createdAt)
 }
 
 // ids lays a tree out as "id(children)" strings.
@@ -23,6 +25,8 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             Issue.record("no listing")
             return
         }
+        let created = try #require(listing.sessions["C4wYpLfLEVk"]?.createdAt)
+        #expect(abs(created.timeIntervalSince1970 - 1_796_089_617.028) < 0.001)
         let tree = sidebarTree(listing, workspace: listing.workspaces[0].id, hidden: [])
         #expect(ids(tree) == ["C4wYpLfLEVk", "iEc9box6muF(Pse3KU84w58(Y18hoPbASeo))", "Tg1qhqfJq47"])
     }
@@ -61,9 +65,9 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             id: "v1", workspaceID: "v", label: "v1", directory: "/v", state: .idle, parentID: nil, archived: false,
             pinned: false, harness: "claude")
         listing.order["v"] = ["v1"]
-        #expect(sidebarOrder(listing, collapsed: [], hidden: []) == ["v1", "p", "a", "a1", "a1x", "old"])
-        #expect(sidebarOrder(listing, collapsed: ["a1"], hidden: []) == ["v1", "p", "a", "a1", "old"])
-        #expect(sidebarOrder(listing, collapsed: ["a"], hidden: []) == ["v1", "p", "a", "old"])
+        #expect(sidebarOrder(listing, collapsed: [], openOlder: [], hidden: []) == ["v1", "p", "a", "a1", "a1x", "old"])
+        #expect(sidebarOrder(listing, collapsed: ["a1"], openOlder: [], hidden: []) == ["v1", "p", "a", "a1", "old"])
+        #expect(sidebarOrder(listing, collapsed: ["a"], openOlder: [], hidden: []) == ["v1", "p", "a", "old"])
     }
 
     @Test func archivedSessionsListBelowTheRest() {
@@ -77,7 +81,7 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             session("c"),
         ])
         #expect(ids(sidebarTree(listing, workspace: "w", hidden: [])) == ["c", "b(b1)", "a", "kept", "old(old1)"])
-        #expect(sidebarOrder(listing, collapsed: [], hidden: []) == ["c", "b", "b1", "a", "kept", "old", "old1"])
+        #expect(sidebarOrder(listing, collapsed: [], openOlder: [], hidden: []) == ["c", "b", "b1", "a", "kept", "old", "old1"])
     }
 
     @Test func hiddenSessionsAndWorkspacesAreLeftOut() {
@@ -88,7 +92,7 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
             id: "v1", workspaceID: "v", label: "v1", directory: "/v", state: .idle, harness: "claude")
         listing.order["v"] = ["v1"]
         #expect(ids(sidebarTree(listing, workspace: "w", hidden: ["a"])) == ["b(b1)"])
-        #expect(sidebarOrder(listing, collapsed: [], hidden: ["b1", "v"]) == ["b", "a"])
+        #expect(sidebarOrder(listing, collapsed: [], openOlder: [], hidden: ["b1", "v"]) == ["b", "a"])
     }
 
     @Test func everyWorkspaceListsByName() {
@@ -107,5 +111,33 @@ private func ids(_ nodes: [SessionNode]) -> [String] {
         let laid = sidebar(listing, hidden: ["gone"])
         #expect(laid.map(\.id) == ["a9", "a10", "alpha", "Beta", "old", "w"])
         #expect(laid.map { ids($0.sessions) } == [[], [], [], [], ["o"], ["a"]])
+    }
+
+    @Test func unpinnedSessionsOlderThanADayGroupAtTheEnd() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let day: TimeInterval = 24 * 60 * 60
+        let old = now.addingTimeInterval(-day - 1)
+        let listing = Listing(workspaces: [Workspace(id: "w", path: "/w")], sessions: [
+            session("stale", createdAt: old),
+            session("stale1", parent: "stale", createdAt: old),
+            session("keep", pinned: true, createdAt: old),
+            session("gone", archived: true, createdAt: old),
+            session("edge", createdAt: now.addingTimeInterval(-day)),
+            session("fresh", createdAt: now),
+            session("put", archived: true, createdAt: now),
+        ])
+        let laid = sidebar(listing, hidden: [], now: now)
+        #expect(laid.map { ids($0.sessions) } == [["keep", "fresh", "edge", "put"]])
+        #expect(laid.map { ids($0.older) } == [["stale(stale1)", "gone"]])
+    }
+
+    @Test func orderSkipsAClosedOlderGroup() {
+        let old = Date.now.addingTimeInterval(-2 * 24 * 60 * 60)
+        let listing = Listing(workspaces: [Workspace(id: "w", path: "/w")], sessions: [
+            session("stale", createdAt: old), session("stale1", parent: "stale", createdAt: old), session("fresh"),
+        ])
+        #expect(sidebarOrder(listing, collapsed: [], openOlder: [], hidden: []) == ["fresh"])
+        #expect(sidebarOrder(listing, collapsed: [], openOlder: ["w"], hidden: []) == ["fresh", "stale", "stale1"])
+        #expect(sidebarOrder(listing, collapsed: ["stale"], openOlder: ["w"], hidden: []) == ["fresh", "stale"])
     }
 }
