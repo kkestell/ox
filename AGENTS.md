@@ -262,8 +262,11 @@ need them cannot happen.
   describe, on a typical macOS setup. Behavior reached only by an
   injected fault, a contrived sequence of actions, or an unusual environment
   is not a defect, however reproducible.
-- Fix every confirmed defect. A defect is confirmed live, from the source, or
-  by an injected fault that stands in for a failure normal use reaches.
+- Fix every confirmed defect a change introduces or makes worse, in that
+  change. A defect that predates the change and that the change does not
+  touch is recorded as a `bug` issue, and its own change fixes it. A defect is
+  confirmed live, from the source, or by an injected fault that stands in for
+  a failure normal use reaches.
 - Fix a defect at its cause. A race that normal use reaches and that leaves
   state the design says cannot exist comes from who owns the state. Fix it by
   changing who owns the state, not by handling the interleaving. A race
@@ -273,13 +276,15 @@ need them cannot happen.
   reproduce goes in the review as unconfirmed, and the reviewer does not chase
   it.
 - A review gives each finding one of three outcomes:
-  - **Fix:** a confirmed defect, or a design, test, or documentation problem
-    whose fix costs less than keeping it.
+  - **Fix:** a confirmed defect the change introduces or makes worse, or a
+    design, test, or documentation problem in the change whose fix costs less
+    than keeping it.
   - **Reject,** with the reason in the review: the finding is speculative,
     is not reached in normal use, misreads the intended behavior, or costs
     less to keep than to fix, such
     as an unmeasured scaling cost.
-  - **Record** as a GitHub issue labeled `bug`: a defect that cannot be fixed
+  - **Record** as a GitHub issue labeled `bug`: a defect that predates the
+    change and that the change does not touch, or one that cannot be fixed
     yet, because it needs reproducing or depends on behavior of Claude Code or
     OpenRouter that Ox cannot change. The issue states the defect's worst
     cost, how it was found, and what it waits on.
@@ -482,6 +487,15 @@ that can observe the change ran.
   shows. A check that cannot observe the change is skipped. A check that can
   observe it is reported as not run only when something the agent cannot change
   blocks it, named in the report.
+- Each check runs once per round, after the last edit. Long checks, such as
+  `make live` and the iPhone UI tests, start together in the background.
+- A failure at a line the change does not reach predates the change; the diff
+  and the failing line show it. The agent reruns that check once, records the
+  failure as a `bug` issue unless an open one records it, and reports the check
+  with the issue's number. Measuring the failure's rate, building `main` to
+  compare, and repeated live runs belong to the change that fixes the issue.
+- A look at Ox.app needs a session that can drive the Mac's UI. A session
+  without one lists the look under Blocked and moves on.
 
 ## Documentation
 

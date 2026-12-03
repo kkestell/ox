@@ -48,7 +48,7 @@ Keep this work in this session:
 
 ## Run the checks
 
-7. Run the checks `AGENTS.md` ("Verification") requires for the change on the final tree, after your last edit, and fix each failure it causes. Report a check as blocked only when something you cannot change prevents it, and name the blocker.
+7. Run the checks `AGENTS.md` ("Verification") requires for the change on the final tree, after your last edit, and fix each failure the change causes. Handle a failure at a line the change does not reach as `AGENTS.md` ("Verification") says. Report a check as blocked only when something you cannot change prevents it, and name the blocker.
 
 ## Final response
 
