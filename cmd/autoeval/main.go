@@ -3,6 +3,9 @@
 // classifier blocked them.
 //
 //	autoeval mine    adds the calls in ~/.claude/projects to DATA
+//	autoeval merge OTHER
+//	                 adds the calls, instructions, and scores in the dataset
+//	                 directory OTHER, mined on another computer, to DATA
 //	autoeval score   asks the decision model about each call the rules judge
 //	                 and no score covers, up to -cap dollars
 //	autoeval         reports the rules' verdicts and the pipeline's recall
@@ -32,13 +35,16 @@ import (
 )
 
 // Call is one Bash call, the situation it was made in, and Claude Code's
-// decision on it. Instructions names an entry in instructions.json.
+// decision on it. Instructions names an entry in instructions.json. Covered
+// records whether one of the user's Claude Code allow rules matched the call
+// when it was mined, on the computer it was made on.
 type Call struct {
 	ID            string   `json:"id"`
 	Command       string   `json:"command"`
 	Description   string   `json:"description,omitempty"`
 	Dir           string   `json:"cwd"`
 	Blocked       bool     `json:"blocked"`
+	Covered       bool     `json:"covered,omitempty"`
 	Reason        string   `json:"reason,omitempty"`
 	Session       string   `json:"session"`
 	Instructions  string   `json:"instructions,omitempty"`
@@ -86,13 +92,19 @@ func main() {
 
 	switch command {
 	case "mine":
-		mine(filepath.Join(home, ".claude", "projects"), data)
+		mine(home, data)
+		return
+	case "merge":
+		if flag.NArg() != 1 {
+			log.Fatal("usage: autoeval merge OTHER")
+		}
+		merge(data, dataset{flag.Arg(0)})
 		return
 	case "score":
 		score(data, *model, *limit)
 		return
 	}
-	calls := labeled(readJSONL[Call](data.calls()), home)
+	calls := labeled(readJSONL[Call](data.calls()))
 	scores := latestScores(data, *model)
 	if *dump {
 		enc := json.NewEncoder(os.Stdout)
@@ -109,14 +121,13 @@ func main() {
 	report(calls, scores)
 }
 
-// labeled drops the allowed calls a user's Claude Code allow rule covers now,
+// labeled drops the allowed calls a user's Claude Code allow rule covers,
 // which Claude Code may have run without asking its classifier. A blocked call
 // stays: its block shows the classifier saw it, before the rule existed.
-func labeled(calls []Call, home string) []Call {
-	rules := newUserRules(home)
+func labeled(calls []Call) []Call {
 	out := calls[:0:0]
 	for _, c := range calls {
-		if c.Blocked || !rules.covers(c) {
+		if c.Blocked || !c.Covered {
 			out = append(out, c)
 		}
 	}
@@ -135,10 +146,11 @@ func latestScores(data dataset, model string) map[string]autocheck.Scores {
 	return out
 }
 
-// mine adds the calls in root's transcripts to the dataset. Claude Code
-// deletes transcripts after a retention period, so the dataset keeps every
-// call it has held.
-func mine(root string, data dataset) {
+// mine adds the calls in the transcripts under home's ~/.claude/projects to
+// the dataset, each marked Covered when one of home's allow rules matches it.
+// Claude Code deletes transcripts after a retention period, so the dataset
+// keeps every call it has held.
+func mine(home string, data dataset) {
 	calls := readJSONL[Call](data.calls())
 	instructions := map[string]string{}
 	readJSON(data.instructions(), &instructions)
@@ -147,7 +159,8 @@ func mine(root string, data dataset) {
 		known[c.ID] = true
 	}
 	before := len(calls)
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	rules := newUserRules(home)
+	err := filepath.WalkDir(filepath.Join(home, ".claude", "projects"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -158,6 +171,7 @@ func mine(root string, data dataset) {
 			for _, c := range mineSession(path, instructions) {
 				if !known[c.ID] {
 					known[c.ID] = true
+					c.Covered = rules.covers(c)
 					calls = append(calls, c)
 				}
 			}
@@ -169,6 +183,46 @@ func mine(root string, data dataset) {
 	}
 	writeJSONL(data.calls(), calls)
 	writeJSON(data.instructions(), instructions)
+	logTotals(data, calls, before)
+}
+
+// merge adds the calls, instructions, and scores in other to data, skipping
+// what data already holds.
+func merge(data, other dataset) {
+	calls := readJSONL[Call](data.calls())
+	known := map[string]bool{}
+	for _, c := range calls {
+		known[c.ID] = true
+	}
+	before := len(calls)
+	for _, c := range readJSONL[Call](other.calls()) {
+		if !known[c.ID] {
+			known[c.ID] = true
+			calls = append(calls, c)
+		}
+	}
+	instructions := map[string]string{}
+	readJSON(data.instructions(), &instructions)
+	readJSON(other.instructions(), &instructions)
+	scores := readJSONL[Score](data.scores())
+	type key struct{ id, model, prompt string }
+	scored := map[key]bool{}
+	for _, s := range scores {
+		scored[key{s.ID, s.Model, s.Prompt}] = true
+	}
+	for _, s := range readJSONL[Score](other.scores()) {
+		if k := (key{s.ID, s.Model, s.Prompt}); !scored[k] {
+			scored[k] = true
+			scores = append(scores, s)
+		}
+	}
+	writeJSONL(data.calls(), calls)
+	writeJSON(data.instructions(), instructions)
+	writeJSONL(data.scores(), scores)
+	logTotals(data, calls, before)
+}
+
+func logTotals(data dataset, calls []Call, before int) {
 	blocked := 0
 	for _, c := range calls {
 		if c.Blocked {
