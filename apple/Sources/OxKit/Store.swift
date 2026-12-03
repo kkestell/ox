@@ -457,9 +457,10 @@ public final class Store {
     }
 
     // offeredSkills are the skills the session's draft completes to. Only a
-    // Claude session, or a new-session draft with Claude chosen, offers any.
+    // Claude session, or a new-session draft with Claude chosen, offers any,
+    // and none while an approval takes the draft's place.
     public func offeredSkills(_ id: String) -> [Skill] {
-        offersSkills(id) ? matchingSkills(draft: draft(id), skills: skills) : []
+        offersSkills(id) && front(id) == nil ? matchingSkills(draft: draft(id), skills: skills) : []
     }
 
     // chooseSkill replaces the session's draft with the skill's command.
@@ -475,6 +476,10 @@ public final class Store {
     // sendable is whether the session's draft holds more than whitespace or
     // an image.
     public func sendable(_ id: String) -> Bool { chat(id).sendable(draft(id)) }
+
+    // canAttach is whether images can attach to the session's draft: not
+    // while an approval takes the draft's place.
+    public func canAttach(_ id: String) -> Bool { front(id) == nil }
 
     // Start the load in the receiving chat. If the draft moves, its chat
     // brings the load with it. Discarding the chat also discards its loads.
@@ -523,12 +528,12 @@ public final class Store {
         return chat(id).request == nil
     }
 
-    // canSend is whether a prompt can go: nothing is in flight and the harness
-    // has taken every input before it. The new-session draft sends by
-    // creating its session.
+    // canSend is whether a prompt can go: nothing is in flight, the harness
+    // has taken every input before it, and no approval takes the draft's
+    // place. The new-session draft sends by creating its session.
     public func canSend(_ id: String) -> Bool {
         if id == newSession?.sessionID { return canCreate }
-        guard free(id), case .live(_, let live) = transcript else { return false }
+        guard free(id), front(id) == nil, case .live(_, let live) = transcript else { return false }
         let chat = chat(id)
         return live.queued.isEmpty && chat.sendable(draft(id)) && !chat.isLoadingImages
     }

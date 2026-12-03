@@ -1192,6 +1192,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.front(pinned)?.id == "b")
     }
 
+    @Test func aWaitingApprovalHoldsTheDraft() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(top, history: [], approvals: [approvalFields("a")])
+        h.store.setDraft(top, "/")
+        let list = try h.peer.request()
+        #expect(list.method == "skill/list")
+        try h.peer.write(reply(list.id, ["skills": [["name": "echo"]]]))
+        try await waitUntil { h.store.skills.count == 1 }
+        #expect(h.store.offeredSkills(top).isEmpty, "the card hides the draft and its menu")
+        #expect(!h.store.canSend(top), "the card takes the prompt's place")
+        #expect(!h.store.canAttach(top), "nor do images attach under it")
+        #expect(h.store.draft(top) == "/", "the draft waits under the card")
+    }
+
     @Test func allowAndDenyFollowTheCardsDraft() async throws {
         let h = try Harness()
         try await h.connect()

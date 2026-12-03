@@ -7,8 +7,10 @@ import UIKit
 // ComposerView is the box under the transcript: the prompt and its attached
 // images over a row of the attach button, the settings menu, and one button
 // that is Send while the draft is sendable and Stop while the session works.
-// While the session works, Escape and the button's long-press menu also stop
-// it. A draft that is a slash token opens the skill menu above the box.
+// While the session works, the button's long-press menu also stops it, as
+// Escape does while the prompt shows. A draft that is a slash token opens the
+// skill menu above the box. While an approval waits, its card takes the
+// prompt's place, the draft kept unseen, and the button is Stop.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
@@ -49,30 +51,26 @@ struct ComposerView<Settings: View>: View {
                 ProgressView("Loading images…")
                     .controlSize(.small)
             }
-            VStack(spacing: 0) {
-                if let approval = store.front(session) {
-                    PendingView(store: store, session: session, approval: approval)
-                }
-                // The menu and the box are one glass surface, which the
-                // menu grows out of as it opens and merges back into as it
-                // closes.
-                let skills = menuSkills
-                GlassEffectContainer(spacing: 20) {
-                    VStack(spacing: 6) {
-                        if !skills.isEmpty {
-                            SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
-                                store.chooseSkill(session, $0)
-                            }
-                            .glassEffectID("menu", in: glass)
-                            .glassEffectUnion(id: "composer", namespace: glass)
+            // The menu and the box are one glass surface, which the
+            // menu grows out of as it opens and merges back into as it
+            // closes.
+            let skills = menuSkills
+            GlassEffectContainer(spacing: 20) {
+                VStack(spacing: 6) {
+                    if !skills.isEmpty {
+                        SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
+                            store.chooseSkill(session, $0)
                         }
-                        box
-                            .glassEffectID("box", in: glass)
-                            .glassEffectUnion(id: "composer", namespace: glass)
+                        .glassEffectID("menu", in: glass)
+                        .glassEffectUnion(id: "composer", namespace: glass)
                     }
+                    box
+                        .glassEffectID("box", in: glass)
+                        .glassEffectUnion(id: "composer", namespace: glass)
                 }
-                .animation(.smooth, value: skills.isEmpty)
             }
+            .animation(.smooth, value: skills.isEmpty)
+            .animation(.smooth, value: store.front(session)?.id)
         }
         .onChange(of: store.draft(session)) { _, draft in
             highlighted = 0
@@ -83,15 +81,23 @@ struct ComposerView<Settings: View>: View {
         .padding([.horizontal, .top], 12)
     }
 
-    // box is the glass box: the prompt fills its top, over a row of the
-    // attach button, the settings, and the action button.
+    // box is the glass box: the prompt, or a waiting approval's card, fills
+    // its top, over a row of the attach button, the settings, and the action
+    // button. The attach button shows while images can attach.
     private var box: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            prompt
+        let approval = store.front(session)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let approval {
+                PendingView(store: store, session: session, approval: approval)
+            } else {
+                prompt
+            }
             HStack(spacing: 12) {
-                AttachButton(beginAttachment: { store.beginAttachment(session) })
-                    .font(.title3)
-                    .foregroundStyle(.primary)
+                if store.canAttach(session) {
+                    AttachButton(beginAttachment: { store.beginAttachment(session) })
+                        .font(.title3)
+                        .foregroundStyle(.primary)
+                }
                 settings
                 Spacer(minLength: 0)
                 actionButton
@@ -159,11 +165,11 @@ struct ComposerView<Settings: View>: View {
     }
 #endif
 
-    // actionButton is Stop while the session works and the draft is blank, and
-    // Send otherwise: a white glyph in an accent circle. While the session
+    // actionButton is Stop while the session works and the draft is blank or
+    // an approval waits, and Send otherwise: a white glyph in an accent circle. While the session
     // works, its long-press menu holds Stop.
     @ViewBuilder private var actionButton: some View {
-        let stopping = store.isWorking(session) && !store.sendable(session)
+        let stopping = store.isWorking(session) && (store.front(session) != nil || !store.sendable(session))
         Button {
             if stopping { store.interrupt(session) } else { store.send(session) }
         } label: {
