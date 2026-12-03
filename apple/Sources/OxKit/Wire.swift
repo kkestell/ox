@@ -13,6 +13,9 @@ public enum Request: Sendable {
     case harnessList
     case skillList
     case iphoneAddresses
+    case openRouterGet
+    case openRouterSet(String)
+    case openRouterClear
     case sessionGet(String)
     // sessionSend's images are each image's bytes, sent as base64.
     case sessionSend(String, messageID: String, text: String, images: [Data])
@@ -40,6 +43,7 @@ public enum Request: Sendable {
         case .harnessList: .harnessList
         case .skillList: .skillList
         case .iphoneAddresses: .iphoneAddresses
+        case .openRouterGet: .openRouter
         case .sessionGet: .sessionGet
         case .workspaceGet: .repository
         case .sessionCreate: .created
@@ -47,7 +51,7 @@ public enum Request: Sendable {
         case .sessionListFolder: .folder
         case .sessionReadFile: .file
         case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
-            .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy:
+            .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy, .openRouterSet, .openRouterClear:
             .done
         }
     }
@@ -64,6 +68,12 @@ public enum Request: Sendable {
             (method, params) = ("skill/list", [:])
         case .iphoneAddresses:
             (method, params) = ("iphone/addresses", [:])
+        case .openRouterGet:
+            (method, params) = ("openrouter/get", [:])
+        case .openRouterSet(let key):
+            (method, params) = ("openrouter/set", ["key": .string(key)])
+        case .openRouterClear:
+            (method, params) = ("openrouter/clear", [:])
         case .sessionGet(let sessionID):
             (method, params) = ("session/get", ["session_id": .string(sessionID)])
         case .sessionSend(let sessionID, let messageID, let text, let images):
@@ -203,6 +213,7 @@ public enum ReplyKind: Sendable {
     case harnessList
     case skillList
     case iphoneAddresses
+    case openRouter
     case sessionGet
     case created
     case repository
@@ -220,6 +231,8 @@ public enum Reply: Sendable {
     case catalog(Catalog)
     case skills([Skill])
     case iphone(IPhoneListener)
+    // openRouter is openrouter/get's answer: whether oxd has a key stored.
+    case openRouter(Bool)
     // created is session/create's success; existing is a session already made
     // with the ID.
     case created(existing: Bool)
@@ -672,6 +685,8 @@ private struct Line: Decodable {
                 inbound = .reply(id, .skills(try c.decode(SkillsResult.self, forKey: .result).skills))
             case .iphoneAddresses:
                 inbound = .reply(id, .iphone(try c.decode(IPhoneListener.self, forKey: .result)))
+            case .openRouter:
+                inbound = .reply(id, .openRouter(try c.decode(OpenRouterResult.self, forKey: .result).keySet))
             case .done:
                 inbound = .reply(id, .done)
             case .sessionGet:
@@ -734,6 +749,14 @@ private struct CreatedResult: Decodable {
 
 private struct RepositoryResult: Decodable {
     let repository: Bool
+}
+
+private struct OpenRouterResult: Decodable {
+    let keySet: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case keySet = "key_set"
+    }
 }
 
 // ImageResult is session/image's result; JSONDecoder reads its base64 data.

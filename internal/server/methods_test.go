@@ -25,6 +25,7 @@ import (
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -209,7 +210,7 @@ func TestSkillListServesSkills(t *testing.T) {
 		skillsDir:                           `{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"[text]"},{"name":"plain"}]}`,
 		filepath.Join(skillsDir, "missing"): `{"skills":[]}`,
 	} {
-		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), dir)
+		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), dir, openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +246,7 @@ func TestIPhoneAddressesServesListeners(t *testing.T) {
 	} {
 		cfg := &config.Config{IPhonePort: test.port, Titling: config.Titling{Harness: "titler"}}
 		harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "")
+		s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,6 +265,77 @@ func TestIPhoneAddressesServesListeners(t *testing.T) {
 		s.Close()
 	}
 }
+
+// openrouter/get reports whether a key is stored, openrouter/set stores a
+// trimmed key and refuses an empty one, and openrouter/clear removes it, with
+// nothing to remove also a success.
+func TestOpenRouterKey(t *testing.T) {
+	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	call := func(method, params string) *jsonrpc.Response {
+		t.Helper()
+		return answer(s, `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`)
+	}
+	keySet := func() bool {
+		t.Helper()
+		response := call("openrouter/get", "{}")
+		if response.Error != nil {
+			t.Fatal(response.Error)
+		}
+		return response.Result.(map[string]bool)["key_set"]
+	}
+	if keySet() {
+		t.Error("key_set with no key")
+	}
+	if r := call("openrouter/set", `{"key":"  k \n"}`); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	if key, err := s.openrouter.Get(); err != nil || key != "k" {
+		t.Errorf("stored key %q, %v, not k", key, err)
+	}
+	if !keySet() {
+		t.Error("no key_set after openrouter/set")
+	}
+	if r := call("openrouter/set", `{"key":"  "}`); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams || r.Error.Message != "key is empty" {
+		t.Errorf("blank key: %+v", r.Error)
+	}
+	for range 2 {
+		if r := call("openrouter/clear", "{}"); r.Error != nil {
+			t.Fatal(r.Error)
+		}
+		if keySet() {
+			t.Error("key_set after openrouter/clear")
+		}
+	}
+}
+
+// A key source that fails makes openrouter/get, set, and clear fail with its
+// error.
+func TestOpenRouterKeyFailure(t *testing.T) {
+	cfg := &config.Config{Titling: config.Titling{Harness: "titler"}}
+	harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
+	s, err := open(openStore(t), cfg, 0, 0, harnesses, MCP{}, os.TempDir(), "", failingKey{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	for method, params := range map[string]string{"openrouter/get": "{}", "openrouter/set": `{"key":"k"}`, "openrouter/clear": "{}"} {
+		r := answer(s, `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`)
+		if r.Error == nil || r.Error.Code != operationFailed || r.Error.Message != "keychain: denied" {
+			t.Errorf("%s: %+v", method, r.Error)
+		}
+	}
+}
+
+// failingKey is a key source whose every call fails.
+type failingKey struct{}
+
+func (failingKey) Get() (string, error) { return "", errors.New("keychain: denied") }
+func (failingKey) Set(string) error     { return errors.New("keychain: denied") }
+func (failingKey) Clear() error         { return errors.New("keychain: denied") }
 
 // harness/list serves the choices a client offers, with the permission modes
 // every harness takes, and none of the configuration's other fields.
@@ -1155,7 +1227,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := open(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "")
+	_, err := open(openStore(t), cfg, 0, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err == nil || err.Error() != `titling harness "fake" cannot title sessions` {
 		t.Fatalf("New returned %v", err)
 	}

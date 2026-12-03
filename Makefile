@@ -8,7 +8,8 @@
 GOLANGCI_LINT_VERSION := 2.15.0
 GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-# .env holds OPENROUTER_API_KEY for Ur. Only that key reaches oxd and tests.
+# .env holds OPENROUTER_API_KEY, Ur's key under make dev, make live, and
+# tests. Only that key reaches oxd and tests.
 # It lives in the main checkout, which every worktree reads it from.
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
@@ -38,14 +39,14 @@ test: lint
 	node --test scripts/stack.test.mjs
 
 lint: $(GOLANGCI_LINT)
-	gofmt -l . | (! grep .)
+	gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go') | (! grep .)
 	go mod tidy -diff
 	go fix -diff ./...
 	$(GOLANGCI_LINT) run ./...
 
 # format rewrites the Go in the style lint checks.
 format:
-	gofmt -w .
+	gofmt -w $$(git ls-files --cached --others --exclude-standard '*.go')
 
 # live drives real Claude Code processes with Haiku through oxd, and Ur
 # through OpenRouter.

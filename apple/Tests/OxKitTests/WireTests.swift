@@ -172,6 +172,27 @@ private struct Failure: Error {}
         }
     }
 
+    @Test func encodesOpenRouterRequestsAndDecodesKeySet() throws {
+        func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
+            let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+            return (object["method"] as! String, object["params"] as! [String: AnyHashable])
+        }
+        #expect(try encoded(.openRouterGet) == ("openrouter/get", [:]))
+        #expect(try encoded(.openRouterSet("k")) == ("openrouter/set", ["key": "k"]))
+        #expect(try encoded(.openRouterClear) == ("openrouter/clear", [:]))
+        for keySet in [true, false] {
+            guard case .reply(_, .openRouter(let decoded))? = try decode(reply(1, ["key_set": keySet]), kind: .openRouter) else {
+                Issue.record("not an openrouter/get reply")
+                return
+            }
+            #expect(decoded == keySet)
+        }
+        guard case .reply(_, .done)? = try decode(reply(1, [String: Any]()), kind: .done) else {
+            Issue.record("openrouter/set's reply is not done")
+            return
+        }
+    }
+
     @Test func listRequestsEncodeToTheirProtocolLines() throws {
         func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
             let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))

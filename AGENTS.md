@@ -104,6 +104,11 @@ changes into it with `make restart`.
 │   │   └── fake.go            # echo harness
 │   ├── jsonrpc
 │   │   └── jsonrpc.go         # JSON-RPC messages
+│   ├── openrouter
+│   │   ├── key_test.go        # in-memory key tests
+│   │   ├── key.go             # the key's source and the in-memory key
+│   │   ├── keychain_darwin.go # the key in the macOS Keychain
+│   │   └── keychain_other.go  # no Keychain outside macOS
 │   ├── paths
 │   │   └── paths.go           # XDG file locations
 │   ├── process

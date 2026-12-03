@@ -149,6 +149,43 @@ when no `iphone_port` is configured or the Mac had no Tailscale address.
 {"jsonrpc":"2.0","id":1,"result":{"port":8765,"addresses":["100.101.102.103","fd7a:115c:a1e0::1"]}}
 ```
 
+## OpenRouter methods
+
+The OpenRouter API key, which Ur and Auto's decision model use, is stored by
+`oxd`. No method returns the key. A failure to read or change the stored key is
+an operation failure with its text.
+
+### `openrouter/get`
+
+Returns `key_set`, whether a key is stored.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"openrouter/get","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"key_set":true}}
+```
+
+### `openrouter/set`
+
+Stores `key`, without surrounding whitespace, in place of any stored key, and
+returns `{}`. A key that is empty once trimmed is invalid params (`key is
+empty`).
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"openrouter/set","params":{"key":"sk-or-v1-..."}}
+```
+
+### `openrouter/clear`
+
+Removes the stored key and returns `{}`. With no key stored, it also returns
+`{}`.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"openrouter/clear","params":{}}
+```
+
 ## Workspace methods
 
 ### `workspace/create`

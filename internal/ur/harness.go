@@ -6,10 +6,13 @@ package ur
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/openrouter"
 )
 
 // openRouterEfforts are the reasoning efforts OpenRouter takes.
@@ -31,16 +34,16 @@ func checkEfforts(model string, efforts []string) error {
 // conversations in dir, which is relative to oxd's working directory. An
 // empty endpoint or decisions leaves ur's own, OpenRouter's. providers maps a
 // model ID to the provider order its requests pin; a model without one routes
-// freely.
-func Harness(command, endpoint, decisions, dir string, providers map[string][]string) agent.Harness {
+// freely. key reads the OpenRouter API key each time ur starts.
+func Harness(command, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
-			return startAgent(command, endpoint, decisions, dir, providers, options)
+			return startAgent(command, endpoint, decisions, dir, providers, key, options)
 		},
 		CheckEfforts:   checkEfforts,
 		TakesProviders: true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
-			return ask(ctx, command, endpoint, providers, model, effort, instructions, text)
+			return ask(ctx, command, endpoint, providers, key, model, effort, instructions, text)
 		},
 	}
 }
@@ -59,4 +62,29 @@ func requestFlags(endpoint string, providers map[string][]string, model, effort 
 		args = append(args, "-endpoint="+endpoint)
 	}
 	return args
+}
+
+// keyPipe reads the key and returns the read end of a pipe holding it, for
+// ur's fd 3, which no other process inherits. The caller closes it once ur
+// has started. The key is far smaller than the pipe's buffer, so the write
+// does not block.
+func keyPipe(key func() (string, error)) (*os.File, error) {
+	k, err := key()
+	if errors.Is(err, openrouter.ErrNoKey) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the OpenRouter API key: %w", err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	_, err = w.WriteString(k)
+	w.Close()
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	return r, nil
 }

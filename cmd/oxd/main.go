@@ -19,6 +19,7 @@ import (
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/paths"
 	"github.com/kkestell/ox/internal/server"
 	"github.com/kkestell/ox/internal/store"
@@ -33,7 +34,9 @@ func main() {
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
+	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make dev passes it")
 	flag.Parse()
+	key := openRouterKey(*keyFromEnv)
 	defaultPath(socketPath, paths.Socket)
 	defaultPath(dbPath, paths.Database)
 	defaultPath(configPath, paths.Config)
@@ -77,7 +80,7 @@ func main() {
 	if err := claude.WritePlugin(plugin, skills); err != nil {
 		log.Fatalf("write Claude's ox plugin: %v", err)
 	}
-	harnesses := newHarnesses(cfg, urPath, *urDir, plugin)
+	harnesses := newHarnesses(cfg, urPath, *urDir, plugin, key)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
@@ -98,7 +101,7 @@ func main() {
 		log.Printf("no Tailscale address on this Mac: the iPhone port listens on loopback only")
 	}
 	serve := func() error {
-		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, tailscale)
+		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, tailscale, key)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve)
@@ -169,7 +172,7 @@ func isTailscale(ip net.IP) bool {
 // run holds the listeners until every session has stopped and every child
 // process has exited. The database lock protects the history repair that
 // loading the server does.
-func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, tailscale []net.IP) error {
+func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, tailscale []net.IP, key openrouter.Key) error {
 	defer listener.Close()
 	for _, l := range iphone {
 		defer l.Close()
@@ -179,7 +182,7 @@ func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *confi
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills, tailscale)
+	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills, tailscale, key)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}
@@ -223,26 +226,31 @@ func findBeside(name string) (string, error) {
 	return exec.LookPath(filepath.Join(filepath.Dir(self), name))
 }
 
-// newHarnesses is every harness oxd has, set up as cfg configures them, with
-// Claude loading the plugin directory plugin and Ur run from urPath keeping its
-// conversations in urDir. A Claude cfg offers has its command, by
-// config.Load, and a Claude it does not offer is never started.
-func newHarnesses(cfg *config.Config, urPath, urDir, plugin string) map[string]agent.Harness {
-	c := cfg.Harnesses["claude"]
-	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: openRouterKey}
-	return map[string]agent.Harness{
-		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
-		"ur":     ur.Harness(urPath, "", "", urDir, cfg.Harnesses["ur"].Providers()),
+// openRouterKey is where oxd keeps the OpenRouter API key: in memory, from
+// OPENROUTER_API_KEY, when fromEnv, and otherwise in its Keychain item. Either
+// way the variable is unset, so no process oxd starts inherits it.
+func openRouterKey(fromEnv bool) openrouter.Key {
+	env := os.Getenv("OPENROUTER_API_KEY")
+	os.Unsetenv("OPENROUTER_API_KEY")
+	if fromEnv {
+		return openrouter.NewMemory(env)
 	}
+	return openrouter.Keychain{Service: "com.kkestell.ox", Account: "openrouter", Label: "Ox OpenRouter API key"}
 }
 
-// openRouterKey is the OpenRouter API key in oxd's environment, the one Ur
-// sessions use.
-func openRouterKey() (string, error) {
-	if key := os.Getenv("OPENROUTER_API_KEY"); key != "" {
-		return key, nil
+// newHarnesses is every harness oxd has, set up as cfg configures them, with
+// Claude loading the plugin directory plugin and Ur run from urPath keeping its
+// conversations in urDir, and both reading the OpenRouter API key from key:
+// Ur for its requests, Claude for Auto's decision model. A Claude
+// cfg offers has its command, by config.Load, and a Claude it does not offer
+// is never started.
+func newHarnesses(cfg *config.Config, urPath, urDir, plugin string, key openrouter.Key) map[string]agent.Harness {
+	c := cfg.Harnesses["claude"]
+	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
+	return map[string]agent.Harness{
+		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
+		"ur":     ur.Harness(urPath, "", "", urDir, cfg.Harnesses["ur"].Providers(), key.Get),
 	}
-	return "", errors.New("OPENROUTER_API_KEY is not set")
 }
 
 // checkConfig refuses a configuration that offers a harness oxd does not

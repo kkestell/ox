@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -50,13 +51,12 @@ type response struct {
 }
 
 // startForwarder starts server's forwarder for sessionID, with ur's
-// environment, less the OpenRouter key, and the server's, and its stderr as
-// ur's. It initializes the MCP connection and lists Ox's tools, one request
+// environment and the server's, and its stderr as ur's. It initializes the MCP connection and lists Ox's tools, one request
 // at a time, since oxd may answer concurrent requests in either order. A
 // forwarder that fails to start is ended.
 func startForwarder(server agent.MCPServer, sessionID string, stderr io.Writer) (*forwarder, error) {
 	cmd := exec.Command(server.Command)
-	cmd.Env = environment()
+	cmd.Env = os.Environ()
 	for name, value := range server.Env {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
@@ -141,13 +141,17 @@ func (f *forwarder) request(method string, params any) (json.RawMessage, error) 
 	}
 }
 
-// write writes a request and returns its ID.
+// write writes a request and returns its ID. The forwarder's stdin fails
+// only once it has exited, so a failed write reports that, as a failed read
+// does.
 func (f *forwarder) write(method string, params any) (int, error) {
 	f.lastID++
 	// Strings and the tools' arguments, valid JSON, always marshal.
 	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": f.lastID, "method": method, "params": params})
-	_, err := f.stdin.Write(append(line, '\n'))
-	return f.lastID, err
+	if _, err := f.stdin.Write(append(line, '\n')); err != nil {
+		return f.lastID, errors.New("ox-mcp exited")
+	}
+	return f.lastID, nil
 }
 
 // offers reports whether name is one of Ox's tools. Without a forwarder Ur

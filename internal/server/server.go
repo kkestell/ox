@@ -15,6 +15,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -30,6 +31,7 @@ type Server struct {
 	worktrees    string   // the absolute directory new worktrees are made in
 	skills       string   // the user's skills directory
 	tailscale    []net.IP // the Tailscale addresses the iPhone port listens on
+	openrouter   openrouter.Key
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
@@ -69,10 +71,10 @@ type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks and
 // archives sessions after the times cfg sets. skill/list serves the skills in
-// skills, and iphone/addresses reports tailscale, the Tailscale addresses the
-// iPhone port listens on.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, tailscale []net.IP) (*Server, error) {
-	s, err := open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees, skills)
+// skills, iphone/addresses reports tailscale, the Tailscale addresses the
+// iPhone port listens on, and the openrouter/ methods read and change key.
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, tailscale []net.IP, key openrouter.Key) (*Server, error) {
+	s, err := open(st, cfg, cfg.ParkAfter(), cfg.ArchiveAfter(), harnesses, mcp, worktrees, skills, key)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +83,7 @@ func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness
 }
 
 // open is New with parkAfter and archiveAfter in place of cfg's times.
-func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string) (*Server, error) {
+func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, key openrouter.Key) (*Server, error) {
 	titler := harnesses[cfg.Titling.Harness].Ask
 	if titler == nil {
 		return nil, fmt.Errorf("titling harness %q cannot title sessions", cfg.Titling.Harness)
@@ -91,7 +93,7 @@ func open(st *store.Store, cfg *config.Config, parkAfter, archiveAfter time.Dura
 		return nil, err
 	}
 	s := &Server{
-		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, archiveAfter: archiveAfter, mcp: mcp, worktrees: worktrees, skills: skills, ask: titler,
+		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, archiveAfter: archiveAfter, mcp: mcp, worktrees: worktrees, skills: skills, openrouter: key, ask: titler,
 		sessions: make(map[string]*session), conns: make(map[*conn]struct{}),
 		quit: make(chan struct{}), swept: make(chan struct{}),
 	}

@@ -29,6 +29,7 @@ import (
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/children"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/ur/engine"
 )
 
@@ -99,12 +100,21 @@ func standInForwarder() {
 	}
 }
 
-// urHarness is the harness with this test binary as ur.
+// urHarness is the harness with this test binary as ur, given testKey.
 func urHarness(t *testing.T, endpoint, dir string, providers map[string][]string) agent.Harness {
 	t.Helper()
-	t.Setenv("OX_UR_MAIN", "1")
-	return Harness(os.Args[0], endpoint, endpoint+"/decisions", dir, providers)
+	return keyedHarness(t, endpoint, dir, providers, testKey)
 }
+
+// keyedHarness is the harness with this test binary as ur, reading its key
+// from key.
+func keyedHarness(t *testing.T, endpoint, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
+	t.Helper()
+	t.Setenv("OX_UR_MAIN", "1")
+	return Harness(os.Args[0], endpoint, endpoint+"/decisions", dir, providers, key)
+}
+
+func testKey() (string, error) { return "test-key", nil }
 
 const model = "deepseek/test"
 
@@ -170,7 +180,6 @@ func start(t *testing.T, settings agent.Settings, providers map[string][]string,
 // startMCP starts a run whose agent has mcp as Ox's MCP server.
 func startMCP(t *testing.T, settings agent.Settings, providers map[string][]string, mcp agent.MCPServer, handle handler) *run {
 	t.Helper()
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16), judged: make(chan map[string]any, 16)}
 	r.score.Store(math.Float64bits(0.01))
 	var count atomic.Int32
@@ -704,7 +713,6 @@ func TestConfigure(t *testing.T) {
 // Ask posts one request without tools, with the instructions as the system
 // message, and returns the whole streamed reply.
 func TestAsk(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	requests := make(chan map[string]any, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		data, _ := io.ReadAll(req.Body)
@@ -759,18 +767,25 @@ func TestAsk(t *testing.T) {
 		t.Errorf("cut-off Ask: %v", err)
 	}
 	<-requests
-
-	t.Setenv("OPENROUTER_API_KEY", "")
-	if _, err := h.Ask(t.Context(), model, "", "i", "t"); err == nil || !strings.Contains(err.Error(), "OPENROUTER_API_KEY") {
-		t.Errorf("Ask without a key: %v", err)
-	}
 }
 
-func TestStartWithoutKey(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "")
-	_, err := urHarness(t, "http://unused", t.TempDir(), nil).Start(agent.Options{})
-	if err == nil || !strings.Contains(err.Error(), "OPENROUTER_API_KEY") {
-		t.Fatalf("Start without a key: %v", err)
+// Start and Ask refuse with no key, returning ErrNoKey as it is, and wrap
+// any other error from the key's source.
+func TestWithoutKey(t *testing.T) {
+	noKey := keyedHarness(t, "http://unused", t.TempDir(), nil, func() (string, error) { return "", openrouter.ErrNoKey })
+	if _, err := noKey.Start(agent.Options{}); !errors.Is(err, openrouter.ErrNoKey) || err.Error() != openrouter.ErrNoKey.Error() {
+		t.Errorf("Start without a key: %v", err)
+	}
+	if _, err := noKey.Ask(t.Context(), model, "", "i", "t"); !errors.Is(err, openrouter.ErrNoKey) || err.Error() != openrouter.ErrNoKey.Error() {
+		t.Errorf("Ask without a key: %v", err)
+	}
+	broken := keyedHarness(t, "http://unused", t.TempDir(), nil, func() (string, error) { return "", errors.New("denied") })
+	want := "read the OpenRouter API key: denied"
+	if _, err := broken.Start(agent.Options{}); err == nil || err.Error() != want {
+		t.Errorf("Start with a failing key source: %v", err)
+	}
+	if _, err := broken.Ask(t.Context(), model, "", "i", "t"); err == nil || err.Error() != want {
+		t.Errorf("Ask with a failing key source: %v", err)
 	}
 }
 
@@ -1891,7 +1906,6 @@ func TestKillAllEndsCommands(t *testing.T) {
 // A ur that exits on its own, or breaks the protocol, ends the agent with the
 // reason, dropping the prompt it had not taken.
 func TestUnexpectedExit(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	for name, c := range map[string]struct{ script, want string }{
 		"exit": {
 			"read line\necho 'ur: something broke' >&2\nexit 3\n",
@@ -1915,7 +1929,7 @@ func TestUnexpectedExit(t *testing.T) {
 			if err := os.WriteFile(command, []byte("#!/bin/sh\n"+c.script), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+			r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil, testKey), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 			if err := r.launch(""); err != nil {
 				t.Fatal(err)
 			}
@@ -1942,12 +1956,11 @@ func TestUnexpectedExit(t *testing.T) {
 // An input written to a ur that has gone is refused with an error that names
 // Ur.
 func TestSendToGoneUr(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	command := filepath.Join(t.TempDir(), "ur")
 	if err := os.WriteFile(command, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+	r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil, testKey), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}
@@ -1964,7 +1977,6 @@ func TestSendToGoneUr(t *testing.T) {
 
 // A relative conversation directory is oxd's, not the session's workspace.
 func TestRelativeConversationDirectory(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { sse(w, "ok") }))
 	t.Cleanup(server.Close)
 	cwd := t.TempDir()

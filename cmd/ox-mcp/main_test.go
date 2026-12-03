@@ -23,6 +23,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/server"
 	"github.com/kkestell/ox/internal/store"
 	"github.com/kkestell/ox/internal/ur"
@@ -155,7 +156,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *client, session
 	}
 	// The built-in configuration titles with Claude; this one echoes.
 	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Ask: fake.Ask}}
-	s, err = server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil)
+	s, err = server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -580,7 +581,6 @@ func TestUr(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("OPENROUTER_API_KEY", "test-key")
 	router := &openRouter{}
 	endpoint := httptest.NewServer(router)
 	t.Cleanup(endpoint.Close)
@@ -601,10 +601,10 @@ func TestUr(t *testing.T) {
 	}
 	harnesses := map[string]agent.Harness{
 		"fake": {Start: fake.Start, Ask: fake.Ask},
-		"ur":   ur.Harness(urCommand, endpoint.URL, "", filepath.Join(dir, "conversations"), nil),
+		"ur":   ur.Harness(urCommand, endpoint.URL, "", filepath.Join(dir, "conversations"), nil, openrouter.NewMemory("test-key").Get),
 	}
 	socket := filepath.Join(dir, "s.sock")
-	s, err := server.New(st, cfg, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir(), "", nil)
+	s, err := server.New(st, cfg, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir(), "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}

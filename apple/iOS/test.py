@@ -69,6 +69,7 @@ def main():
         with subprocess.Popen([
             "bin/oxd", f"-config={state / 'config.json'}", f"-socket={state / 'oxd.sock'}",
             f"-db={state / 'ox.db'}", f"-ur={state / 'ur'}", f"-worktrees={state / 'worktrees'}",
+            "-openrouter-key-env",
         ], env=env) as daemon:
             try:
                 address = host, port
