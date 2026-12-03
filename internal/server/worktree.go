@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // gitError is a git command's failure: the step it was part of, git's
@@ -47,6 +48,12 @@ func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 	}
 	return stdout.String(), nil
 }
+
+// worktreeGit serializes Ox's git commands that read or change a
+// repository's worktree registrations. git worktree add reads every
+// registered worktree's admin files, and fails on one that a concurrent add
+// has registered but not yet written. It is never held with Server.mu.
+var worktreeGit sync.Mutex
 
 // worktreePaths lists the worktrees of workspace's repository, as git
 // records them: physical paths.
@@ -176,6 +183,8 @@ func addWorktree(workspace, worktrees string) (root, directory string, err error
 		return "", "", err
 	}
 	top = strings.TrimSuffix(top, "\n")
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
 	physical, err := physicalPath(worktrees)
 	if err != nil {
 		return "", "", err
@@ -224,7 +233,8 @@ func addWorktree(workspace, worktrees string) (root, directory string, err error
 
 // discardWorktree removes a worktree and its branch that no session has
 // used. It runs only before publication, when no process has run in the
-// worktree, so forcing the removal loses nothing.
+// worktree, so forcing the removal loses nothing. The caller holds
+// worktreeGit.
 func discardWorktree(workspace, root string) error {
 	_, removeErr := git("discard worktree", "-C", workspace, "worktree", "remove", "--force", root)
 	_, deleteErr := git("delete branch", "-C", workspace, "branch", "-D", worktreeBranch(root))
@@ -240,6 +250,8 @@ func discardWorktree(workspace, root string) error {
 // removal needs no workspace folder, and otherwise in the workspace.
 func removeWorktree(sessionID, workspace, root string) error {
 	const step = "remove worktree"
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
 	present := exists(root)
 	dir := root
 	if !present {

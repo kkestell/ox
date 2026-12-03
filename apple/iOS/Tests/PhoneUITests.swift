@@ -24,7 +24,8 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["main.go"].waitForExistence(timeout: 10))
         attach(app, "Files")
         app.staticTexts["notes.txt"].tap()
-        XCTAssertTrue(app.staticTexts["Hello from Ox.\n"].waitForExistence(timeout: 10))
+        let file = app.textViews.matching(NSPredicate(format: "value == %@", "Hello from Ox.\n")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
         attach(app, "File")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["main.go"].waitForExistence(timeout: 10))

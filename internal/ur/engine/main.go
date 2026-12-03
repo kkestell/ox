@@ -78,7 +78,7 @@ func run(args []string, key string, stdin io.Reader, stdout, stderr io.Writer) i
 		fmt.Fprintf(stderr, "-permission-mode: %v\n", err)
 		return 2
 	}
-	c := client{endpoint: *endpoint}
+	c := client{endpoint: *endpoint, stderr: stderr}
 	if *providersJSON != "" {
 		if err := json.Unmarshal([]byte(*providersJSON), &c.providers); err != nil {
 			fmt.Fprintf(stderr, "-providers: %v\n", err)

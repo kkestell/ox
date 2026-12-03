@@ -104,10 +104,11 @@ func nothingLeft(t *testing.T, repo, worktrees string) {
 	}
 }
 
-// gitGate puts a stand-in for git first on PATH that holds each worktree add
-// until open is called, and returns open and waiting, which returns once n
-// worktree adds are held.
-func gitGate(t *testing.T) (open func(), waiting func(n int)) {
+// gitGate puts a stand-in for git first on PATH that holds each git command
+// whose arguments contain command, such as "worktree add", until open is
+// called, and returns open and waiting, which returns once n such commands
+// are held. The test fails if two worktree adds ever run at once.
+func gitGate(t *testing.T, command string) (open func(), waiting func(n int)) {
 	t.Helper()
 	real, err := exec.LookPath("git")
 	if err != nil {
@@ -115,11 +116,20 @@ func gitGate(t *testing.T) (open func(), waiting func(n int)) {
 	}
 	dir := t.TempDir()
 	script := "#!/bin/sh\n" +
-		"case \" $* \" in *\" worktree add \"*)\n" +
-		"  touch \"" + dir + "/waiting.$$\"\n" +
-		"  while [ ! -e \"" + dir + "/open\" ]; do sleep .02; done;;\n" +
+		"dir=\"" + dir + "\"\n" +
+		"case \" $* \" in *\" " + command + " \"*)\n" +
+		"  touch \"$dir/waiting.$$\"\n" +
+		"  while [ ! -e \"$dir/open\" ]; do sleep .02; done;;\n" +
 		"esac\n" +
-		"exec \"" + real + "\" \"$@\"\n"
+		"case \" $* \" in *\" worktree add \"*) ;; *) exec \"" + real + "\" \"$@\";; esac\n" +
+		"touch \"$dir/running.$$\"\n" +
+		"for other in \"$dir\"/running.*; do\n" +
+		"  [ \"$other\" != \"$dir/running.$$\" ] && [ -e \"$other\" ] && touch \"$dir/overlap\"\n" +
+		"done\n" +
+		"\"" + real + "\" \"$@\"\n" +
+		"status=$?\n" +
+		"rm \"$dir/running.$$\"\n" +
+		"exit $status\n"
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +139,11 @@ func gitGate(t *testing.T) (open func(), waiting func(n int)) {
 			t.Fatal(err)
 		}
 	}
+	t.Cleanup(func() {
+		if exists(filepath.Join(dir, "overlap")) {
+			t.Error("two worktree adds ran at once")
+		}
+	})
 	t.Cleanup(open)
 	waiting = func(n int) {
 		t.Helper()
@@ -139,7 +154,7 @@ func gitGate(t *testing.T) (open func(), waiting func(n int)) {
 				return
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%d worktree adds held, not %d", len(held), n)
+				t.Fatalf("%d git commands held, not %d", len(held), n)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -436,7 +451,7 @@ func TestWorktreeCreationsWithOneID(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, "other"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	open, waiting := gitGate(t)
+	open, waiting := gitGate(t, "rev-parse --show-prefix")
 	worktrees := t.TempDir()
 	c := connect(t, worktreeServer(t, openStore(t), worktrees))
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
@@ -452,8 +467,11 @@ func TestWorktreeCreationsWithOneID(t *testing.T) {
 		var result struct {
 			Existing bool `json:"existing"`
 		}
-		if response.Error != nil || json.Unmarshal(response.Result, &result) != nil {
-			t.Fatalf("session/create returned %+v", response)
+		if response.Error != nil {
+			t.Fatalf("session/create failed: %s", response.Error.Message)
+		}
+		if err := json.Unmarshal(response.Result, &result); err != nil {
+			t.Fatalf("session/create returned %s: %v", response.Result, err)
 		}
 		if result.Existing {
 			existing++
@@ -474,7 +492,7 @@ func TestWorktreeCreationsWithOneID(t *testing.T) {
 // refused and leaves nothing.
 func TestWorktreeCreationsInTwoWorkspaces(t *testing.T) {
 	repo := gitRepo(t)
-	open, waiting := gitGate(t)
+	open, waiting := gitGate(t, "rev-parse --show-prefix")
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
 	root := addWorkspace(t, c, repo)
@@ -486,7 +504,7 @@ func TestWorktreeCreationsInTwoWorkspaces(t *testing.T) {
 	for _, id := range []string{first, second} {
 		if response := c.response(id); response.Error != nil {
 			if response.Error.Message != "session_id belongs to another workspace" {
-				t.Fatalf("session/create returned %+v", response)
+				t.Fatalf("session/create failed: %s", response.Error.Message)
 			}
 			refused++
 		}
@@ -503,7 +521,7 @@ func TestWorktreeCreationsInTwoWorkspaces(t *testing.T) {
 // nothing.
 func TestWorktreeWorkspaceRemovedDuringCheckout(t *testing.T) {
 	repo := gitRepo(t)
-	open, waiting := gitGate(t)
+	open, waiting := gitGate(t, "worktree add")
 	worktrees := t.TempDir()
 	c := connect(t, worktreeServer(t, openStore(t), worktrees))
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
@@ -520,7 +538,7 @@ func TestWorktreeWorkspaceRemovedDuringCheckout(t *testing.T) {
 // Stopping oxd during a checkout waits for it and discards it.
 func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	repo := gitRepo(t)
-	open, waiting := gitGate(t)
+	open, waiting := gitGate(t, "worktree add")
 	worktrees := t.TempDir()
 	s := worktreeServer(t, openStore(t), worktrees)
 	c := connect(t, s)
@@ -761,7 +779,7 @@ func TestWorktreeDeleteRepeated(t *testing.T) {
 func TestWorktreeAfterRestart(t *testing.T) {
 	repo := gitRepo(t)
 	st := openStore(t)
-	open, waiting := gitGate(t)
+	open, waiting := gitGate(t, "worktree add")
 	s := worktreeServer(t, st, t.TempDir())
 	c := connect(t, s)
 	workspace := addWorkspace(t, c, filepath.Join(repo, "sub"))

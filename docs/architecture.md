@@ -128,6 +128,7 @@ connection writes through its own queue.
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Server.mu`               | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state and `activeAt`, `deleting` (written only by the session goroutine), shutdown flag, and admission to `Server.creations`. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
 | Session goroutine         | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                                                                | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| `worktreeGit`             | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, and each removal.                                                                   | Held for the git commands and file copies of one creation, discard, or removal, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                                     |
 | Unarchive, Pin, and Unpin | Archived and pinned flags and `activeAt` (under `Server.mu`).                                                                                                                                                                        | Look up the session, refuse what they refuse (a child with an archived parent for unarchive; a child for pin and unpin), set the flags and `activeAt` across the sessions they change, and queue the response in one critical section without posting to a goroutine.                                               |
 
 Synchronous waits between session goroutines flow in one direction only, so
@@ -253,9 +254,10 @@ live via `server/worktree.go`.
 
 1. Under `Server.mu`, run normal creation checks and register in
    `Server.creations`, as every admitted creation does.
-2. Without the lock, with `worktree`, create the git worktree.
-3. Without the lock, for a session another session started, store it, launch its
-   harness, and hand it its first message.
+2. Without `Server.mu`, with `worktree`, create the git worktree, holding
+   `worktreeGit` from its checkout to its return.
+3. Without `Server.mu`, for a session another session started, store it, launch
+   its harness, and hand it its first message.
 4. Under `Server.mu`, refuse if shutting down or the workspace is gone, return
    the existing session if the same ID appeared meanwhile, or publish the
    session, storing it first when step 3 did not.

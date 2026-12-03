@@ -14,7 +14,9 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 )
@@ -189,6 +191,7 @@ type client struct {
 	endpoint  string
 	key       string
 	providers map[string][]string // model ID to provider order
+	stderr    io.Writer           // where post reports each retry
 }
 
 // body is a streamed request of messages and tools with settings' model and
@@ -216,24 +219,76 @@ func (c client) ask(ctx context.Context, s agent.Settings, instructions, text st
 	return reply.String(), nil
 }
 
+// attempts is how many times post sends a request that OpenRouter turns away
+// as rate-limited or with a server error, or that fails before a response
+// starts.
+const attempts = 3
+
+// backoff is the wait before each retry when OpenRouter names none: the
+// OpenAI SDK's default schedule without its jitter.
+var backoff = [attempts - 1]time.Duration{500 * time.Millisecond, time.Second}
+
 // post posts body, passing each chunk's reply text and reasoning fragments to
-// onDelta, and returns the response's tool calls.
+// onDelta, and returns the response's tool calls. A request turned away with
+// 429 or a 5xx status, or that fails before a response starts, is sent again
+// after retryDelay, up to attempts times in all; once a response has started,
+// nothing is retried.
 func (c client) post(ctx context.Context, body []byte, onDelta func(string, []reasoningDetail)) ([]toolCall, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.key)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		var delay time.Duration
+		switch {
+		case err != nil:
+			if ctx.Err() != nil || attempt == attempts {
+				return nil, err
+			}
+			delay = retryDelay(nil, attempt)
+		case resp.StatusCode == http.StatusOK:
+			calls, err := read(resp.Body, onDelta)
+			resp.Body.Close()
+			return calls, err
+		default:
+			err = statusError(resp)
+			resp.Body.Close()
+			retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+			if !retryable || attempt == attempts {
+				return nil, err
+			}
+			delay = retryDelay(resp, attempt)
+		}
+		fmt.Fprintf(c.stderr, "%v; retrying in %v\n", err, delay)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
+}
+
+// retryDelay is the wait before the retry that follows attempt, counting from
+// 1: the response's Retry-After, in whole seconds or as an HTTP date, when it
+// is from 0 to 60 seconds away, and otherwise backoff's. resp is nil when no
+// response came.
+func retryDelay(resp *http.Response, attempt int) time.Duration {
+	if resp != nil {
+		value := resp.Header.Get("Retry-After")
+		delay := time.Duration(-1)
+		if seconds, err := strconv.Atoi(value); err == nil {
+			delay = time.Duration(seconds) * time.Second
+		} else if date, err := http.ParseTime(value); err == nil {
+			delay = time.Until(date)
+		}
+		if delay >= 0 && delay <= time.Minute {
+			return delay
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, statusError(resp)
-	}
-	return read(resp.Body, onDelta)
+	return backoff[attempt-1]
 }
 
 // statusError reports a refused request with OpenRouter's message, if its
