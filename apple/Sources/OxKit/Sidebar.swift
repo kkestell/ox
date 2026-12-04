@@ -1,32 +1,5 @@
 import Foundation
 
-// SessionNode is a shown session with the shown sessions beneath it.
-// children is nil for a session without any.
-public struct SessionNode: Sendable, Equatable, Identifiable {
-    public let session: Session
-    public let children: [SessionNode]?
-    public var id: String { session.id }
-}
-
-// sidebarTree is a workspace's sessions as trees: its top-level sessions that
-// are not archived, pinned ones first and then the others, each newest first,
-// then its archived top-level sessions newest first, and each session's
-// children oldest first beneath it, archived or not. Hidden sessions do not
-// show. A shown session's parent is shown, since destroying acts on whole
-// families.
-public func sidebarTree(_ listing: Listing, workspace: String, hidden: Set<String>) -> [SessionNode] {
-    let shown = (listing.order[workspace] ?? []).compactMap { listing.sessions[$0] }.filter {
-        !hidden.contains($0.id)
-    }
-    let byParent = Dictionary(grouping: shown) { $0.parentID ?? "" }
-    func node(_ session: Session) -> SessionNode {
-        SessionNode(session: session, children: byParent[session.id]?.map(node))
-    }
-    let top = (byParent[""] ?? []).reversed()
-    let current = top.filter { !$0.archived }
-    return (current.filter(\.pinned) + current.filter { !$0.pinned } + top.filter(\.archived)).map(node)
-}
-
 // byName orders workspaces by name, as Finder does, and by path among
 // workspaces with the same name.
 public func byName(_ workspaces: [Workspace]) -> [Workspace] {
@@ -39,42 +12,105 @@ public func byName(_ workspaces: [Workspace]) -> [Workspace] {
     }
 }
 
-// SidebarSection is a workspace the sidebar lists and its trees, which are
-// empty for a workspace with no sessions. older holds the unpinned top-level
-// sessions created more than a day ago, which the sidebar groups at the end.
-public struct SidebarSection: Sendable, Equatable, Identifiable {
+// SessionNode is a session the sidebar shows and its children beneath it,
+// oldest first.
+public struct SessionNode: Sendable, Equatable, Identifiable {
+    public let session: Session
+    public let children: [SessionNode]
+    public var id: String { session.id }
+
+    // flattened is the session and every session beneath it, from top to
+    // bottom, each with its depth below this one.
+    public func flattened(depth: Int = 0) -> [(session: Session, depth: Int)] {
+        [(session, depth)] + children.flatMap { $0.flattened(depth: depth + 1) }
+    }
+}
+
+// WorkspaceSessions is a workspace and the top-level sessions listed under it.
+public struct WorkspaceSessions: Sendable, Equatable, Identifiable {
     public let workspace: Workspace
     public let sessions: [SessionNode]
-    public let older: [SessionNode]
     public var id: String { workspace.id }
 }
 
-// olderThan is how long after its creation an unpinned session moves into
-// its workspace's older group.
-let olderThan: TimeInterval = 24 * 60 * 60
+// SessionGroups is what the sidebar lists, each top-level session with its
+// children beneath it: the active ones, which are those not parked, across
+// every workspace; each workspace's sessions that are not archived; and the
+// archived ones of each workspace that has any.
+public struct SessionGroups: Sendable, Equatable {
+    public let active: [SessionNode]
+    public let workspaces: [WorkspaceSessions]
+    public let archived: [WorkspaceSessions]
 
-// sidebar lists every workspace that is not hidden, by name, with its trees.
-// hidden holds the workspaces and sessions that do not show.
-public func sidebar(_ listing: Listing, hidden: Set<String>, now: Date = .now) -> [SidebarSection] {
-    let cutoff = now.addingTimeInterval(-olderThan)
-    return byName(listing.workspaces.filter { !hidden.contains($0.id) }).map {
-        let tree = sidebarTree(listing, workspace: $0.id, hidden: hidden)
-        let isOlder = { (node: SessionNode) in !node.session.pinned && node.session.createdAt < cutoff }
-        return SidebarSection(
-            workspace: $0, sessions: tree.filter { !isOlder($0) }, older: tree.filter(isOlder))
+    public static let empty = SessionGroups(active: [], workspaces: [], archived: [])
+}
+
+// SidebarGroup is a group the user can close in the sidebar: one of the
+// three top groups, or a workspace within Workspaces or within Archived.
+public enum SidebarGroup: Hashable, Sendable {
+    case active, workspaces, archived
+    case workspace(String)
+    case archivedWorkspace(String)
+}
+
+// sessionGroups groups the sessions that are not hidden. Each workspace lists
+// its pinned top-level sessions first and then the others, each newest first,
+// and its archived ones newest first. A session's children follow it, archived
+// or not. A shown session's parent is shown, since destroying acts on whole
+// families.
+public func sessionGroups(_ listing: Listing, hidden: Set<String>) -> SessionGroups {
+    let all = byName(listing.workspaces.filter { !hidden.contains($0.id) }).map { workspace in
+        let shown = (listing.order[workspace.id] ?? []).compactMap { listing.sessions[$0] }.filter {
+            !hidden.contains($0.id)
+        }
+        let byParent = Dictionary(grouping: shown) { $0.parentID ?? "" }
+        func node(_ session: Session) -> SessionNode {
+            SessionNode(session: session, children: (byParent[session.id] ?? []).map(node))
+        }
+        return (workspace: workspace, top: (byParent[""] ?? []).reversed().map(node))
+    }
+    let current = all.map { entry in
+        let nodes = entry.top.filter { !$0.session.archived }
+        return WorkspaceSessions(
+            workspace: entry.workspace,
+            sessions: nodes.filter(\.session.pinned) + nodes.filter { !$0.session.pinned })
+    }
+    let archived = all.map {
+        WorkspaceSessions(workspace: $0.workspace, sessions: $0.top.filter(\.session.archived))
+    }
+    return SessionGroups(
+        active: current.flatMap(\.sessions).filter { $0.session.state != .parked },
+        workspaces: current,
+        archived: archived.filter { !$0.sessions.isEmpty })
+}
+
+// SidebarRow is a session's row in the sidebar: the group it shows in, and
+// the session. A session not parked has a row under Active and one under its
+// workspace.
+public struct SidebarRow: Hashable, Sendable {
+    public let group: SidebarGroup
+    public let session: String
+
+    public init(group: SidebarGroup, session: String) {
+        self.group = group
+        self.session = session
     }
 }
 
-// sidebarOrder is the IDs of the sessions the sidebar shows, from top to
-// bottom: each section's trees in order, without the children of a collapsed
-// session, then its older group's when the user opened it.
-public func sidebarOrder(
-    _ listing: Listing, collapsed: Set<String>, openOlder: Set<String>, hidden: Set<String>
-) -> [String] {
-    func visible(_ nodes: [SessionNode]) -> [String] {
-        nodes.flatMap { [$0.id] + (collapsed.contains($0.id) ? [] : visible($0.children ?? [])) }
+// sidebarOrder is the session rows the sidebar shows, from top to bottom,
+// skipping closed groups.
+public func sidebarOrder(_ groups: SessionGroups, collapsed: Set<SidebarGroup>) -> [SidebarRow] {
+    func rows(_ nodes: [SessionNode], in group: SidebarGroup) -> [SidebarRow] {
+        collapsed.contains(group) ? [] : nodes.flatMap { $0.flattened() }.map {
+            SidebarRow(group: group, session: $0.session.id)
+        }
     }
-    return sidebar(listing, hidden: hidden).flatMap {
-        visible($0.sessions) + (openOlder.contains($0.id) ? visible($0.older) : [])
+    var order = rows(groups.active, in: .active)
+    if !collapsed.contains(.workspaces) {
+        order += groups.workspaces.flatMap { rows($0.sessions, in: .workspace($0.id)) }
     }
+    if !collapsed.contains(.archived) {
+        order += groups.archived.flatMap { rows($0.sessions, in: .archivedWorkspace($0.id)) }
+    }
+    return order
 }

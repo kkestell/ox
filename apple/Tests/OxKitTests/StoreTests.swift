@@ -1260,47 +1260,69 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canAllow(pinned, a) && !h.store.canAnswer(pinned, a))
     }
 
-    @Test func nextAndPreviousSessionStopAtTheEndsAndSkipCollapsedChildren() async throws {
+    @Test func nextAndPreviousSessionStopAtTheEndsAndSkipClosedGroups() async throws {
         let h = try Harness()
         try await h.connect()
-        // The fixture's sessions are over a day old, so their group opens.
-        h.store.toggleOlder(h.store.listing!.workspaces[0].id)
-        let order = sidebarOrder(h.store.listing!, collapsed: [], openOlder: h.store.openOlder, hidden: [])
-        #expect(order.first == pinned && order.count > 2)
+        let archived = "Tg1qhqfJq47"
+        let child = "Pse3KU84w58"
+        let grandchild = "Y18hoPbASeo"
+        let active = [pinned, top, child, grandchild].map { SidebarRow(group: .active, session: $0) }
+        let listed = [pinned, top, child, grandchild].map { SidebarRow(group: .workspace(workspace), session: $0) }
+        let last = SidebarRow(group: .archivedWorkspace(workspace), session: archived)
+        #expect(sidebarOrder(h.store.sessionGroups, collapsed: []) == active + listed + [last])
         #expect(h.store.canSelectNext && h.store.canSelectPrevious)
         h.store.selectNext()
-        #expect(h.store.selection == pinned, "no selection starts at the top")
+        #expect(h.store.selectedRow == active[0], "no selection starts at the top")
         #expect(!h.store.canSelectPrevious)
         _ = try h.peer.request()
         h.store.selectNext()
-        #expect(h.store.selection == order[1])
-        h.store.toggleCollapsed(top)
+        #expect(h.store.selection == top)
+        h.store.select(row: listed[3])
+        h.store.toggleCollapsed(.archived)
+        #expect(!h.store.canSelectNext, "the closed group's sessions are skipped")
+        h.store.toggleCollapsed(.archived)
         h.store.selectNext()
-        #expect(h.store.selection == order.last, "the collapsed group's children are skipped")
-        h.store.selectPrevious()
-        #expect(h.store.selection == order[1])
-        h.store.toggleCollapsed(top)
-        h.store.select(order.last)
+        #expect(h.store.selection == archived)
         #expect(!h.store.canSelectNext)
-        h.store.selectNext()
-        #expect(h.store.selection == order.last)
+        h.store.selectPrevious()
+        #expect(h.store.selectedRow == listed[3])
     }
 
-    @Test func aSelectionHiddenByACollapseMovesToTheEnds() async throws {
+    @Test func aSessionShownTwiceIsSelectedInTheRowTheUserChose() async throws {
         let h = try Harness()
         try await h.connect()
-        // The fixture's sessions are over a day old, so their group opens.
-        h.store.toggleOlder(h.store.listing!.workspaces[0].id)
-        let order = sidebarOrder(h.store.listing!, collapsed: [], openOlder: h.store.openOlder, hidden: [])
-        let child = order[order.firstIndex(of: top)! + 1]
-        h.store.select(child)
-        h.store.toggleCollapsed(top)
-        #expect(!sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, openOlder: h.store.openOlder, hidden: []).contains(child))
+        let grandchild = "Y18hoPbASeo"
+        let underActive = SidebarRow(group: .active, session: top)
+        let underWorkspace = SidebarRow(group: .workspace(workspace), session: top)
+        h.store.select(top)
+        #expect(h.store.selectedRow == underActive, "a session selected outside the sidebar takes its first row")
+        h.store.select(row: underWorkspace)
+        #expect(h.store.selectedRow == underWorkspace)
+        h.store.toggleCollapsed(.workspace(workspace))
+        #expect(h.store.selectedRow == underActive, "a hidden row gives way to the session's shown one")
+        h.store.toggleCollapsed(.workspace(workspace))
+        h.store.select(row: SidebarRow(group: .active, session: grandchild))
         h.store.selectNext()
-        #expect(h.store.selection == pinned)
-        h.store.select(child)
+        #expect(h.store.selectedRow == SidebarRow(group: .workspace(workspace), session: pinned))
+        h.store.selectNext()
+        #expect(h.store.selectedRow == underWorkspace, "next steps through the second copy too")
+    }
+
+    @Test func aSelectionHiddenByAClosedGroupMovesToTheEnds() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let archived = "Tg1qhqfJq47"
+        h.store.select(top)
+        h.store.toggleCollapsed(.active)
+        h.store.toggleCollapsed(.workspace(workspace))
+        #expect(
+            sidebarOrder(h.store.sessionGroups, collapsed: h.store.collapsed)
+                == [SidebarRow(group: .archivedWorkspace(workspace), session: archived)])
+        h.store.selectNext()
+        #expect(h.store.selection == archived)
+        h.store.select(top)
         h.store.selectPrevious()
-        #expect(h.store.selection == sidebarOrder(h.store.listing!, collapsed: h.store.collapsed, openOlder: h.store.openOlder, hidden: []).last)
+        #expect(h.store.selection == archived)
     }
 
     // MARK: Skills
@@ -2039,16 +2061,17 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func deletingHidesTheSessionUntilOxdAnswers() async throws {
         let h = try Harness()
         try await h.connect()
-        h.store.askToDestroy("Y18hoPbASeo")
-        #expect(h.store.confirmation == .destroy("Y18hoPbASeo"))
+        let grandchild = "Y18hoPbASeo"
+        h.store.askToDestroy(grandchild)
+        #expect(h.store.confirmation == .destroy(grandchild))
         h.store.confirm()
         let request = try h.peer.request()
         #expect(request.method == "session/destroy")
-        #expect(request.params as? [String: String] == ["session_id": "Y18hoPbASeo"])
+        #expect(request.params as? [String: String] == ["session_id": grandchild])
         #expect(h.store.confirmation == nil)
-        #expect(h.store.hidden == ["Y18hoPbASeo"])
-        func shown(_ nodes: [SessionNode]) -> [String] { nodes.flatMap { [$0.id] + shown($0.children ?? []) } }
-        #expect(!shown(h.store.tree(workspace)).contains("Y18hoPbASeo"))
+        #expect(h.store.hidden == [grandchild])
+        let shown = h.store.sessionGroups.workspaces.flatMap(\.sessions).flatMap { $0.flattened() }.map(\.session.id)
+        #expect(!shown.contains(grandchild))
         try h.peer.write(refuse(request.id, "worktree has uncommitted changes"))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.hidden.isEmpty)

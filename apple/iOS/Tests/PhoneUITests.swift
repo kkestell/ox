@@ -46,9 +46,10 @@ final class PhoneUITests: XCTestCase {
         dialog.buttons["Add"].tap()
 
         let workspace = URL(fileURLWithPath: path).lastPathComponent
-        let actions = app.buttons["Actions for \(workspace)"]
-        XCTAssertTrue(actions.waitForExistence(timeout: 10))
-        actions.tap()
+        let heading = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'workspace-' AND label == %@", workspace)).firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        heading.press(forDuration: 1)
         let new = app.buttons["New Session…"].firstMatch
         XCTAssertTrue(new.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         new.tap()

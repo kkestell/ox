@@ -24,7 +24,6 @@ import shutil
 import signal
 import socket
 import socketserver
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -118,9 +117,6 @@ class Daemon:
             created = rpc(self.socket, "workspace/create", path=str(path))
             self.workspaces[workspace["name"]] = dict(id=created["workspace_id"], path=str(path))
         self.sessions = [self.add_session(s) for s in spec.get("sessions", [])]
-        older = [s["id"] for s, want in zip(self.sessions, spec.get("sessions", [])) if want.get("older")]
-        if older:
-            self.age(older)
 
     def start(self):
         env = dict(os.environ, OPENROUTER_API_KEY="stand-in", XDG_CONFIG_HOME=str(self.root / "xdg-config"))
@@ -171,16 +167,6 @@ class Daemon:
         # idle, and one that asks for approval waits on the user.
         wait_until(lambda: self.listing()[id]["state"] in ("idle", "requires_action"),
                    f"session {id} to go idle", 30)
-
-    def age(self, ids):
-        """Moves sessions' creation two days back, which needs oxd stopped."""
-        self.stop_process()
-        with sqlite3.connect(self.root / "ox.db") as db:
-            old = time.strftime("%Y-%m-%dT%H:%M:%S.000000000Z", time.gmtime(time.time() - 2 * 86400))
-            db.executemany("UPDATE sessions SET created_at = ? WHERE id = ?", [(old, id) for id in ids])
-        self.start()
-        for s in self.sessions:
-            s["label"] = self.label(s["id"])
 
     def stop_process(self):
         if self.process and self.process.poll() is None:

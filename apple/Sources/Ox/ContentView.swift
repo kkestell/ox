@@ -76,7 +76,7 @@ struct ContentView: View {
 #else
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
             sidebar
-                .navigationTitle("Ox")
+                .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button(action: editConnection) {
