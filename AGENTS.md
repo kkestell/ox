@@ -325,7 +325,10 @@ in it, related or not, is made in that worktree, on its one branch, and lands
 in its one pull request. Before its first commit, the top-level agent renames
 the worktree's branch for the change with `git branch -m <slug>`. A child
 session that finds uncommitted work outside its brief, other than its sibling
-children's, stops and reports it to the session that started it. Features and
+children's, stops and reports it to the session that started it. A session
+learns what other changes are in flight from Git: `git fetch`,
+`git log origin/main`, and `gh pr list`. Sessions on different changes do not
+message each other; a conflict is resolved at rebase. Features and
 bug fixes reach `main` only by pull request, which the top-level agent merges
 once its checks pass. Workflow and meta work, meaning `AGENTS.md`, the skills
 in `.claude/skills`, and audits and sweeps in `agents/audits`, goes straight to
