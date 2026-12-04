@@ -758,7 +758,7 @@ func goRule(args []*syntax.Word) (Verdict, string) {
 	return Judge, "go " + words[0]
 }
 
-var makeTargets = set("all build test lint check fmt format vet docs e2e live mac-test metrics")
+var makeTargets = set("all build test lint check fmt format vet docs e2e live kit-test metrics")
 
 func makeRule(args []*syntax.Word) (Verdict, string) {
 	targets := 0

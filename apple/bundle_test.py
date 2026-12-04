@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that opening Ox.app launches Ox while its bundled oxd runs.
 
-Copies apple/build/Ox.app, built by make mac-app, under its own bundle IDs, so
+Copies apple/build/Ox.app, built by make release, under its own bundle IDs, so
 open never reaches the installed Ox.app or its oxd. Starts the copy's oxd with
 its menu bar item, opens the copy, and waits for Ox to start.
 """

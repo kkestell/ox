@@ -96,9 +96,19 @@ func event(_ method: String, _ params: [String: Any]) -> String {
     line(["jsonrpc": "2.0", "method": method, "params": params])
 }
 
+// blocking runs a blocking system call on a dispatch thread, so that it does
+// not hold a thread of the Swift concurrency pool that the code the test waits
+// on needs to run.
+private func blocking<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(returning: work()) }
+    }
+}
+
 // Peer is the test's end of a socket, standing in for oxd. A read waits at
-// most five seconds for the client.
-final class Peer {
+// most five seconds for the client. A test drives a Peer from one task at a
+// time.
+final class Peer: @unchecked Sendable {
     private(set) var fd: Int32
     private var buffer: [UInt8] = []
 
@@ -117,24 +127,28 @@ final class Peer {
         fd = -1
     }
 
-    func write(_ lines: [String]) throws {
-        try write(raw: lines.map { $0 + "\n" }.joined())
+    func write(_ lines: [String]) async throws {
+        try await write(raw: lines.map { $0 + "\n" }.joined())
     }
 
-    func write(raw text: String) throws {
+    func write(raw text: String) async throws {
         let data = Array(text.utf8)
+        let fd = fd
         var offset = 0
         while offset < data.count {
-            let n = data[offset...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-            try #require(n > 0, "write: \(String(cString: strerror(errno)))")
+            let start = offset
+            let (n, error) = await blocking {
+                (data[start...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }, errno)
+            }
+            try #require(n > 0, "write: \(String(cString: strerror(error)))")
             offset += n
         }
     }
 
-    func write(_ line: String) throws { try write([line]) }
+    func write(_ line: String) async throws { try await write([line]) }
 
     // request reads the next request the client wrote.
-    func request() throws -> (id: Int, method: String, params: [String: Any]) {
+    func request() async throws -> (id: Int, method: String, params: [String: Any]) {
         var scanned = 0
         while true {
             if let newline = buffer[scanned...].firstIndex(of: 0x0A) {
@@ -147,12 +161,23 @@ final class Peer {
                 )
             }
             scanned = buffer.count
-            var chunk = [UInt8](repeating: 0, count: 4096)
-            let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
-            let reason = n == 0 ? "the client closed the connection" : "no request: \(String(cString: strerror(errno)))"
+            let fd = fd
+            let (chunk, n, error) = await blocking {
+                var chunk = [UInt8](repeating: 0, count: 4096)
+                let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+                return (chunk, n, errno)
+            }
+            let reason = n == 0 ? "the client closed the connection" : "no request: \(String(cString: strerror(error)))"
             try #require(n > 0, "\(reason)")
             buffer += chunk[..<n]
         }
+    }
+
+    // requests reads the next n requests the client wrote.
+    func requests(_ n: Int) async throws -> [(id: Int, method: String, params: [String: Any])] {
+        var requests: [(id: Int, method: String, params: [String: Any])] = []
+        for _ in 0..<n { requests.append(try await request()) }
+        return requests
     }
 
     func shut() {
@@ -162,7 +187,7 @@ final class Peer {
 
 // UnixPeerListener listens on a Unix socket in a short temporary directory,
 // standing in for oxd, and accepts each connection as a Peer.
-final class UnixPeerListener {
+final class UnixPeerListener: @unchecked Sendable {
     private var fd: Int32
     private let directory: String
     let path: String
@@ -192,7 +217,7 @@ final class UnixPeerListener {
         try? FileManager.default.removeItem(atPath: directory)
     }
 
-    func accept() throws -> Peer { try acceptPeer(fd) }
+    func accept() async throws -> Peer { try await acceptPeer(fd) }
 
     // close stops listening and leaves the socket file behind.
     func close() {
@@ -203,7 +228,7 @@ final class UnixPeerListener {
 
 // TCPPeerListener accepts the same Peer used for Unix tests on a real
 // loopback TCP socket. The OS chooses the port so tests can run in parallel.
-final class TCPPeerListener {
+final class TCPPeerListener: @unchecked Sendable {
     private let fd: Int32
     let port: UInt16
 
@@ -228,14 +253,16 @@ final class TCPPeerListener {
 
     deinit { Darwin.close(fd) }
 
-    func accept() throws -> Peer { try acceptPeer(fd) }
+    func accept() async throws -> Peer { try await acceptPeer(fd) }
 }
 
 // acceptPeer accepts the next connection on listener within 5 seconds.
-private func acceptPeer(_ listener: Int32) throws -> Peer {
-    var pending = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-    try #require(poll(&pending, 1, 5000) == 1, "no connection reached the test listener")
-    let socket = Darwin.accept(listener, nil, nil)
-    try #require(socket >= 0)
-    return Peer(fd: socket)
+private func acceptPeer(_ listener: Int32) async throws -> Peer {
+    let socket = await blocking { () -> Int32? in
+        var pending = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        return poll(&pending, 1, 5000) == 1 ? Darwin.accept(listener, nil, nil) : nil
+    }
+    let accepted = try #require(socket, "no connection reached the test listener")
+    try #require(accepted >= 0)
+    return Peer(fd: accepted)
 }

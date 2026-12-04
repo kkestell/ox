@@ -64,7 +64,7 @@ Keep this work in this session:
 9. Choose the tests at the cheapest layer that observes each behavior:
     - Harness logic: `internal/claude`, `internal/pi`, or `internal/ur` tests that build state through `Send` and `Handle` with harness messages and assert through public methods, recorded updates, and bytes written. Process I/O uses a stand-in process.
     - Daemon behavior: `internal/server` tests that speak the protocol with the fake harness. A server path the fake harness does not reach needs the fake to reach it, or a live case.
-    - Ox.app logic: `apple/Tests/OxKitTests` through `make mac-test`.
+    - Ox.app logic: `apple/Tests/OxKitTests` through `make kit-test`.
     - Real harness behavior: the live tests in `internal/server/live_test.go`.
 
     Put each case in an existing test whose setup already reaches it, and add a new test only when none does. A change that replaces behavior replaces the tests of the old behavior.

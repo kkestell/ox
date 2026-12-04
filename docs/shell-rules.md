@@ -211,7 +211,7 @@ comes from `-X` or `--method`; without one, `-f`, `-F`, `--field`,
 ### make
 
 `make` runs when every argument is a flag, a `NAME=value`, or one of the targets
-`all build test lint check fmt format vet docs e2e live mac-test metrics`, and
+`all build test lint check fmt format vet docs e2e live kit-test metrics`, and
 at least one target is given. `-C`, `-f`, and `-j` take the next argument. A
 computed argument is judged with reason `make with a computed argument`, another
 target with `make <target>`, and no target with `make's default target`.

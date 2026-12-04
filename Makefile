@@ -1,4 +1,4 @@
-.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test mac-ui mac-app mac-bundle-test ios iphone install
+.PHONY: dev restart build test live lint format metrics docs hooks skills mac kit-test mac-ui release ios iphone install
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -53,11 +53,12 @@ format:
 live:
 	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
 
-# mac builds apple/build/Ox.app, and mac-test runs its tests.
+# mac builds apple/build/Ox.app.
 mac:
 	apple/build.sh
 
-mac-test:
+# kit-test runs the tests of OxKit, the logic the Mac and iPhone apps share.
+kit-test:
 	cd apple && swift test
 
 # mac-ui runs the Mac UI tests, or the ones named in ONLY, such as
@@ -77,23 +78,20 @@ ios:
 iphone:
 	apple/iOS/install.py $(IPHONE)
 
-# mac-app builds apple/build/Ox.app with oxd, ox-mcp, and ur in its helper
-# app, without the race detector, and mac-bundle-test opens a copy of it while
-# its oxd runs.
-mac-app:
+# release builds apple/build/Ox.app with oxd, ox-mcp, and ur in its helper
+# app, without the race detector.
+release:
 	go build -buildvcs=false -o apple/build/bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd apple/build/bin/ur
 
-mac-bundle-test: mac-app
-	apple/bundle_test.py
-
-# install replaces /Applications/Ox.app with the app mac-app builds. It refuses
-# while the installed Ox.app or its oxd runs, since that oxd would start the
-# new ur and ox-mcp.
-install: mac-app
+# install checks that the app release builds opens while its oxd runs, then
+# replaces /Applications/Ox.app with it. It refuses while the installed Ox.app
+# or its oxd runs, since that oxd would start the new ur and ox-mcp.
+install: release
 	@if pgrep -f '^/Applications/Ox.app/Contents/' >/dev/null; then \
 		echo "quit Ox and its menu bar oxd first" >&2; exit 1; \
 	fi
+	apple/bundle_test.py
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
 

@@ -22,7 +22,7 @@ Before you start the children:
 
 Then end your turn until every child has answered.
 
-Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 8 describes. Children do not run `make test`, `make mac-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree. Once the integrated tree passes them, archive the children with `archive_session`.
+Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 8 describes. Children do not run `make test`, `make kit-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree. Once the integrated tree passes them, archive the children with `archive_session`.
 
 Keep this work in this session:
 
@@ -74,7 +74,7 @@ One or two sentences: what the change does, and whether it is ready for review.
 
 **Decisions made:** each decision the plan or review left to the implementer, and what was chosen, for the reviewer to check.
 
-**Checks:** `make test` passed; `make mac-test` passed; `make live` passed.
+**Checks:** `make test` passed; `make kit-test` passed; `make live` passed.
 
 **Blocked:** `make live`: the command's error. Not ready for review until it runs.
 ```
