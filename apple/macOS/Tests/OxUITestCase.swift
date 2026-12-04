@@ -192,8 +192,8 @@ extension XCUIApplication {
     }
 
     // session is a session's first row in the sidebar, and sessions every
-    // row of it: one under Active while it is not parked, and one in its
-    // workspace's group.
+    // row of it: one in each section, when a child is archived without its
+    // parent or the other way.
     func session(_ id: String) -> XCUIElement { element("session-\(id)") }
     func sessions(_ id: String) -> XCUIElementQuery {
         descendants(matching: .any).matching(identifier: "session-\(id)")
@@ -206,14 +206,13 @@ extension XCUIApplication {
     }
 
     // workspace is a workspace's heading under Workspaces, by its ID or its
-    // name, and group one of the sidebar's top headings: active, workspaces,
-    // or archived.
+    // name, and section the sidebar's switch to one of its sections, by title.
     func workspace(_ id: String) -> XCUIElement { element("workspace-\(id)") }
     func workspace(named name: String) -> XCUIElement {
         descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'workspace-' AND label == %@", name)).firstMatch
     }
-    func group(_ name: String) -> XCUIElement { element("group-\(name)") }
+    func section(_ title: String) -> XCUIElement { radioButtons[title] }
     var prompt: XCUIElement { textViews["prompt"] }
     var action: XCUIElement { buttons["composer-action"] }
 

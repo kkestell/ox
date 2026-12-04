@@ -1,10 +1,10 @@
 import OxKit
 import SwiftUI
 
-// SidebarView lists top-level sessions in groups the user opens and closes:
-// the active ones, every workspace's by name, and the archived ones. Each
-// workspace and session has a menu of actions, and the bottom bar adds a
-// workspace.
+// SidebarView lists top-level sessions in one of three sections, which a
+// segmented control in the toolbar switches between: every workspace's by
+// name, and the archived ones by workspace. Each workspace and
+// session has a menu of actions, and the bottom bar adds a workspace.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
@@ -13,28 +13,35 @@ struct SidebarView: View {
     var body: some View {
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
             let groups = store.sessionGroups
-            if !groups.active.isEmpty {
-                group(.active, "Active") {
-                    sessionRows(groups.active, in: .active)
+            switch store.section {
+            case .workspaces:
+                ForEach(groups.workspaces.map { Keyed(id: .workspace($0.id), value: $0) }) { entry in
+                    workspaceGroup(entry.value, key: entry.id)
                 }
-            }
-            if store.listing != nil {
-                group(.workspaces, "Workspaces") {
-                    ForEach(groups.workspaces.map { Keyed(id: .workspace($0.id), value: $0) }) { entry in
-                        workspaceGroup(entry.value, key: entry.id)
-                    }
-                }
-            }
-            if !groups.archived.isEmpty {
-                group(.archived, "Archived") {
-                    ForEach(groups.archived.map { Keyed(id: .archivedWorkspace($0.id), value: $0) }) { entry in
-                        workspaceGroup(entry.value, key: entry.id)
-                    }
+            case .archived:
+                ForEach(groups.archived.map { Keyed(id: .archivedWorkspace($0.id), value: $0) }) { entry in
+                    workspaceGroup(entry.value, key: entry.id)
                 }
             }
         }
         .listStyle(.sidebar)
+        .toolbar {
+#if os(macOS)
+            ToolbarItem { sectionPicker }
+#else
+            ToolbarItem(placement: .principal) { sectionPicker }
+#endif
+        }
+        .overlay {
+            if let empty = emptySection {
+                Text(empty).foregroundStyle(.secondary)
+            }
+        }
         .contentMargins(.top, 8, for: .scrollContent)
+#if os(iOS)
+        // Rows sit closer than iOS's default, as in a Mac sidebar.
+        .environment(\.defaultMinListRowHeight, 28)
+#endif
         // The list draws no background of its own, so the sidebar is one
         // color from the window's top edge down, under the toolbar too.
         .scrollContentBackground(.hidden)
@@ -78,18 +85,29 @@ struct SidebarView: View {
 #endif
     }
 
-    // group lists a heading the user clicks or taps to show or hide content,
-    // and the content while it shows. Groups are rows rather than sections or
-    // disclosure groups, so every row starts at the same left edge.
-    @ViewBuilder private func group(
-        _ key: SidebarGroup, _ title: String, @ViewBuilder content: () -> some View
-    ) -> some View {
-        let open = !store.collapsed.contains(key)
-        GroupHeading(open: open, identifier: "group-\(title.lowercased())", toggle: { toggle(key) }) {
-            Text(title).font(groupFont).foregroundStyle(.secondary)
+    // emptySection says why the shown section lists nothing.
+    private var emptySection: String? {
+        guard store.listing != nil else { return nil }
+        let groups = store.sessionGroups
+        return switch store.section {
+        case .workspaces: groups.workspaces.isEmpty ? "No Workspaces" : nil
+        case .archived: groups.archived.isEmpty ? "No Archived Sessions" : nil
         }
-        .padding(.top, 12)
-        if open { content() }
+    }
+
+    // sectionPicker switches the section the list shows.
+    private var sectionPicker: some View {
+        Picker("Section", selection: Binding(get: { store.section }, set: { store.section = $0 })) {
+            ForEach(SidebarSection.allCases, id: \.self) { section in
+                Label(section.title, systemImage: section.systemImage)
+                    .labelStyle(.iconOnly)
+                    .help(section.title)
+                    .tag(section)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityIdentifier("sidebar-section")
     }
 
     private func toggle(_ key: SidebarGroup) {
@@ -103,55 +121,49 @@ struct SidebarView: View {
 
     // workspaceGroup lists a workspace as a group of its sessions, under
     // Workspaces or under Archived, which the user opens and closes apart from
-    // the same workspace in the other group. Under Workspaces, its heading
-    // starts a session in it and has its menu.
+    // the same workspace in the other group. Closed, it lists only its active
+    // families, so its heading has a chevron only when some are not active.
+    // Under Workspaces, its heading has its menu.
     @ViewBuilder private func workspaceGroup(_ entry: WorkspaceSessions, key: SidebarGroup) -> some View {
         let archived = key == .archivedWorkspace(entry.id)
         let open = !store.collapsed.contains(key)
+        let closes = entry.sessions.contains { !$0.active }
         GroupHeading(
-            open: open, identifier: archived ? "archived-workspace-\(entry.id)" : "workspace-\(entry.id)",
+            open: closes ? open : nil, identifier: archived ? "archived-workspace-\(entry.id)" : "workspace-\(entry.id)",
             toggle: { toggle(key) }
         ) {
-            Text(entry.workspace.name).font(.headline).foregroundStyle(.primary)
-        } accessory: {
-            if !archived {
-                Button { openNewSession(entry.id) } label: {
-                    Image(systemName: "square.and.pencil")
-                }
-                .buttonStyle(.borderless)
-                .tint(.primary)
-                .help("New Session…")
-                .accessibilityLabel("New Session in \(entry.workspace.name)")
-                .accessibilityIdentifier("new-session-\(entry.id)")
-                .disabled(!store.canNewSession)
-            }
+            Text(entry.workspace.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
         }
+        // Space above each workspace sets its group apart from the one above.
+        .padding(.top, 10)
         .contextMenu {
             if !archived {
                 WorkspaceMenu(store: store, workspace: entry.id, openNewSession: openNewSession)
             }
         }
-        if open {
-            sessionRows(entry.sessions, in: key)
-        }
+        sessionRows(shownSessions(entry.sessions, closed: !open), in: key)
     }
 
     // sessionRows lists each session with its children beneath it, a step
-    // further in for each level.
+    // further in for each level, while its family is open. A session with
+    // children has a chevron that opens and closes its family.
     private func sessionRows(_ nodes: [SessionNode], in group: SidebarGroup) -> some View {
-        let rows = nodes.flatMap { $0.flattened() }.map {
-            Keyed(id: SidebarRow(group: group, session: $0.session.id), value: $0)
-        }
-        return ForEach(rows) { row in
-            SidebarSessionRow(store: store, row: row.id, session: row.value.session, depth: row.value.depth)
+        ForEach(sidebarEntries(nodes, in: group, toggled: store.toggledFamilies)) { entry in
+            let family = entry.hasChildren ? familyOpen(entry.row, toggled: store.toggledFamilies) : nil
+            SidebarSessionRow(
+                store: store, row: entry.row, session: entry.session, depth: entry.depth, family: family,
+                toggle: { toggleFamily(entry.row) })
         }
     }
 
-#if os(macOS)
-    private let groupFont = Font.subheadline.weight(.semibold)
-#else
-    private let groupFont = Font.title3.weight(.semibold)
-#endif
+    private func toggleFamily(_ row: SidebarRow) {
+        let closing = familyOpen(row, toggled: store.toggledFamilies)
+        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
+            store.toggleFamily(row)
+        }
+    }
 }
 
 struct ReconnectingLabel: View {
@@ -177,6 +189,15 @@ struct NoListing: View {
             ContentUnavailableView(title, systemImage: "bolt.horizontal.circle", description: Text(error))
         } else {
             ProgressView()
+        }
+    }
+}
+
+extension SidebarSection {
+    var systemImage: String {
+        switch self {
+        case .workspaces: "folder"
+        case .archived: "archivebox"
         }
     }
 }
@@ -262,37 +283,43 @@ private struct Keyed<ID: Hashable, Value>: Identifiable {
 }
 
 // GroupHeading is a row that heads a group in the sidebar: its label, then a
-// chevron, down while the group shows and right while it is hidden, then its
-// accessory at the trailing edge. A click or tap anywhere but the accessory
-// shows or hides the group, and it never selects.
-private struct GroupHeading<Label: View, Accessory: View>: View {
-    let open: Bool
+// chevron, down while the group shows and right while it is hidden. A click or
+// tap anywhere on it shows or hides the group, and it never selects. A group
+// with nothing to show, whose open is nil, has no chevron and does not toggle.
+private struct GroupHeading<Label: View>: View {
+    let open: Bool?
     let identifier: String
     let toggle: () -> Void
     @ViewBuilder let label: Label
-    @ViewBuilder let accessory: Accessory
 
     var body: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 6) {
-                label
-                Image(systemName: "chevron.right")
-                    .font(chevronFont)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .frame(width: trailingColumn)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityValue(open ? "Expanded" : "Collapsed")
-            .accessibilityAction(.default, toggle)
-            .accessibilityIdentifier(identifier)
+            label
+            if let open { Chevron(open: open) }
             Spacer(minLength: 0)
-            accessory
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(open == nil ? [] : .isButton)
+        .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+        .accessibilityAction(.default) { if open != nil { toggle() } }
+        .accessibilityIdentifier(identifier)
         .contentShape(Rectangle())
-        .onTapGesture(perform: toggle)
+        .onTapGesture { if open != nil { toggle() } }
         .selectionDisabled()
         .sidebarRow()
+    }
+}
+
+// Chevron points down while its group or family shows and right while it is
+// hidden.
+private struct Chevron: View {
+    let open: Bool
+
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(chevronFont)
+            .rotationEffect(.degrees(open ? 90 : 0))
+            .frame(width: trailingColumn)
     }
 
 #if os(macOS)
@@ -302,18 +329,12 @@ private struct GroupHeading<Label: View, Accessory: View>: View {
 #endif
 }
 
-extension GroupHeading where Accessory == EmptyView {
-    init(open: Bool, identifier: String, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label) {
-        self.init(open: open, identifier: identifier, toggle: toggle, label: label, accessory: { EmptyView() })
-    }
-}
-
 extension View {
     // sidebarRow draws a sidebar row with no background or separator, and on
     // iPhone with no indent.
     func sidebarRow() -> some View {
 #if os(macOS)
-        listRowBackground(Color.clear)
+        listRowBackground(Color.clear).background(RefusesFirstResponder())
 #else
         listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.leading, 0)
 #endif
@@ -328,6 +349,10 @@ struct SidebarSessionRow: View {
     let row: SidebarRow
     let session: Session
     let depth: Int
+    // family is whether the session's children show, or nil when its row has
+    // no chevron.
+    let family: Bool?
+    let toggle: () -> Void
 
     var body: some View {
 #if os(macOS)
@@ -340,19 +365,28 @@ struct SidebarSessionRow: View {
             .contextMenu { SessionActions(store: store, session: session.id, inContextMenu: true) }
             .tag(row)
             .sidebarRow()
+            .listRowInsets(.vertical, 0)
 #endif
     }
 
+    // label sets a child's title a size smaller than its parent's, in a
+    // shorter row.
     private var label: some View {
-        SessionRow(session: session).equatable()
+        SessionRow(session: session, family: family, toggle: toggle).equatable()
+            .font(depth > 0 ? .callout : nil)
+            .padding(.vertical, depth > 0 ? childPadding : rowPadding)
             .padding(.leading, CGFloat(depth) * childIndent)
     }
 
-    // childIndent puts a child's circle under its parent's title.
+    // childIndent steps each child in from its parent.
 #if os(macOS)
     private let childIndent: CGFloat = 20
+    private let rowPadding: CGFloat = 0
+    private let childPadding: CGFloat = 0
 #else
-    private let childIndent: CGFloat = 30
+    private let childIndent: CGFloat = 24
+    private let rowPadding: CGFloat = 8
+    private let childPadding: CGFloat = 4
 #endif
 }
 
@@ -372,28 +406,49 @@ struct StatusDot: View {
     }
 }
 
-// SessionRow is a session's row.
+// SessionRow is a session's row, with the chevron that shows or hides its
+// children when it has one.
 struct SessionRow: View, Equatable {
     let session: Session
+    var family: Bool? = nil
+    var toggle: () -> Void = {}
+
+    nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
+        a.session == b.session && a.family == b.family
+    }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 6) {
             label
+            if let family {
+                Chevron(open: family)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: toggle)
+                    .accessibilityElement()
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
+                    .accessibilityAction(.default, toggle)
+                    .accessibilityIdentifier("family-\(session.id)")
+            }
             Spacer(minLength: 0)
             if session.pinned {
                 Image(systemName: "pin.fill").foregroundStyle(.secondary).frame(width: trailingColumn)
                     .accessibilityHidden(true)
             }
+            // Every row keeps the dot's column, so the dots line up.
+            Group {
+                if let statusDot { statusDot } else { Color.clear }
+            }
+            .frame(width: trailingColumn)
+            .accessibilityHidden(true)
         }
     }
 
+    // label dims a parked session's title a little. Archived sessions are
+    // all parked, and their section already sets them apart.
     private var label: some View {
-        Label {
-            Text(session.label).lineLimit(1)
-        } icon: {
-            statusDot
-        }
-        .foregroundStyle(titleStyle)
+        Text(session.label).lineLimit(1)
+            .foregroundStyle(.primary.opacity(session.state == .parked && !session.archived ? 0.7 : 1))
         // VoiceOver reads the label, then the status the icons show.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.label)
@@ -401,22 +456,16 @@ struct SessionRow: View, Equatable {
         .accessibilityIdentifier("session-\(session.id)")
     }
 
-    // titleStyle dims a parked session's title, and an archived one's more.
-    private var titleStyle: HierarchicalShapeStyle {
-        if session.archived { return .tertiary }
-        return session.state == .parked ? .secondary : .primary
-    }
-
-    // statusDot shows the session's state as a colored circle, outlined for
-    // background work, parked, and archived sessions.
-    private var statusDot: StatusDot {
-        if session.archived { return StatusDot(filled: false, color: .gray.opacity(0.45)) }
+    // statusDot shows a running session, one waiting on the user, and one with
+    // background work as a colored circle, outlined for background work. An
+    // idle, parked, or archived session has none.
+    private var statusDot: StatusDot? {
+        if session.archived { return nil }
         return switch session.state {
         case .running: StatusDot(filled: true, color: .green)
         case .requiresAction: StatusDot(filled: true, color: .orange)
         case .background: StatusDot(filled: false, color: Color(red: 0.1, green: 0.5, blue: 0.2))
-        case .idle: StatusDot(filled: true, color: .gray)
-        case .parked: StatusDot(filled: false, color: .gray)
+        case .idle, .parked: nil
         }
     }
 
@@ -436,3 +485,22 @@ struct SessionRow: View, Equatable {
         return session.pinned ? state + ", Pinned" : state
     }
 }
+
+#if os(macOS)
+// RefusesFirstResponder keeps the table it sits in from taking keyboard focus
+// when clicked. The sidebar is used with the pointer, and a table without
+// focus draws its selection gray rather than in the accent color.
+private struct RefusesFirstResponder: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Finder() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var view = superview
+            while let current = view, !(current is NSTableView) { view = current.superview }
+            (view as? NSTableView)?.refusesFirstResponder = true
+        }
+    }
+}
+#endif

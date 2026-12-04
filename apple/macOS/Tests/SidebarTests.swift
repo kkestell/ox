@@ -1,6 +1,6 @@
 import XCTest
 
-// The sidebar: its groups, workspaces, sessions and their states, and each
+// The sidebar: its sections, workspaces, sessions and their states, and each
 // session's actions.
 final class SidebarTests: OxUITestCase {
     func testListsWorkspacesAndSessions() throws {
@@ -9,35 +9,57 @@ final class SidebarTests: OxUITestCase {
             sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
         let alpha = try XCTUnwrap(fixture.workspaces["alpha"])
         let beta = try XCTUnwrap(fixture.workspaces["beta"])
+        let listed = app.session(fixture.sessions[0].id)
+        expectExists(listed, "Workspaces, shown first, lists the session")
         XCTAssertEqual(app.workspace(alpha.id).label, "alpha")
         XCTAssertEqual(app.workspace(beta.id).label, "beta")
-        let rows = app.sessions(fixture.sessions[0].id)
-        eventually("Active and the session's workspace each list it") { rows.count == 2 }
-        let active = rows.element(boundBy: 0), listed = rows.element(boundBy: 1)
         XCTAssertEqual(listed.label, "Titled hello there friend")
         let alphaFrame = app.workspace(alpha.id).frame, betaFrame = app.workspace(beta.id).frame
-        XCTAssertLessThan(app.group("active").frame.minY, active.frame.minY, "Active lists the idle session")
-        XCTAssertLessThan(active.frame.minY, app.group("workspaces").frame.minY, "Active comes first")
         XCTAssertTrue(
             listed.frame.minY > alphaFrame.minY && listed.frame.minY < betaFrame.minY,
             "the session is listed under its workspace")
     }
 
-    func testGroupsOpenAndClose() throws {
+    // A closed workspace keeps its sessions that are not parked, and one
+    // with no parked session has nothing to close.
+    func testWorkspacesOpenAndClose() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
+            sessions: [
+                SessionSpec(workspace: "alpha", prompt: "wake me up"),
+                SessionSpec(workspace: "alpha", prompt: "let me sleep"),
+            ]))
         let workspace = app.workspace(try XCTUnwrap(fixture.workspaces["alpha"]).id)
-        let rows = app.sessions(fixture.sessions[0].id)
-        eventually("Active and the workspace each list the session") { rows.count == 2 }
-        app.group("active").click()
-        eventually("closing Active hides its rows") { rows.count == 1 }
+        let awake = app.session(fixture.sessions[0].id), asleep = app.session(fixture.sessions[1].id)
+        expectExists(asleep)
+        XCTAssertEqual(workspace.value as? String, "", "a workspace with no parked session can't close")
+        // oxd parks every session when it restarts.
+        try fixture.stopDaemon()
+        try fixture.startDaemon()
+        expect(workspace, "value == 'Expanded'", timeout: 20)
+        awake.click()
+        send("good morning")
+        waitForTurn()
         workspace.click()
-        eventually("closing the workspace hides its rows") { rows.count == 0 }
+        expectGone(asleep, "closing the workspace hides its parked session")
+        XCTAssertTrue(awake.exists, "a closed workspace keeps its sessions that are not parked")
         XCTAssertEqual(workspace.value as? String, "Collapsed")
         workspace.click()
-        app.group("active").click()
-        eventually("opening both shows the session in each again") { rows.count == 2 }
+        expectExists(asleep, "opening it shows the parked session again")
+    }
+
+    func testChildSessionsOpenAndClose() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "child Helper")]))
+        let child = app.session(labeled: "Helper")
+        expectExists(child, "a child shows open under Workspaces", timeout: 20)
+        let chevron = app.element("family-\(fixture.sessions[0].id)")
+        expect(chevron, "label == 'Hide Child Sessions'")
+        chevron.click()
+        expectGone(child, "closing the parent hides its child")
+        chevron.click()
+        expectExists(child, "opening the parent shows its child again")
     }
 
     func testPinnedSessionsComeFirst() throws {
@@ -89,7 +111,8 @@ final class SidebarTests: OxUITestCase {
         let unarchive = app.buttons["unarchive"]
         expectExists(unarchive, "an archived session offers Unarchive")
         XCTAssertFalse(app.prompt.exists, "an archived session has no composer")
-        XCTAssertTrue(row.exists, "an archived session stays listed")
+        app.section("Archived").click()
+        expectExists(row, "Archived lists the archived session")
         unarchive.click()
         expectExists(app.prompt, "the composer returns")
         expectGone(unarchive)

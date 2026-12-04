@@ -186,8 +186,13 @@ public final class Store {
     public private(set) var openRouterError: String?
     // openRouterRequest is the pending openrouter/get, set, or clear.
     private var openRouterRequest: RequestID?
-    // collapsed are the sidebar groups the user closed.
+    // section is the part of the session list the sidebar shows.
+    public var section: SidebarSection = .workspaces
+    // collapsed are the workspaces the user closed in the sidebar.
     public private(set) var collapsed: Set<SidebarGroup> = []
+    // toggledFamilies are the session rows whose children the user showed or
+    // hid against familyOpen's default.
+    public private(set) var toggledFamilies: Set<SidebarRow> = []
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
     // texts is each session's unsent text, apart from its chat, so a
@@ -379,7 +384,7 @@ public final class Store {
     // chose while it shows, otherwise its first shown row.
     public var selectedRow: SidebarRow? {
         guard let selection else { return nil }
-        let rows = sidebarOrder(sessionGroups, collapsed: collapsed)
+        let rows = sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
         if let selectionGroup, rows.contains(SidebarRow(group: selectionGroup, session: selection)) {
             return SidebarRow(group: selectionGroup, session: selection)
         }
@@ -388,6 +393,11 @@ public final class Store {
 
     public func toggleCollapsed(_ group: SidebarGroup) {
         if collapsed.remove(group) == nil { collapsed.insert(group) }
+    }
+
+    // toggleFamily shows or hides the sessions beneath a session's row.
+    public func toggleFamily(_ row: SidebarRow) {
+        if toggledFamilies.remove(row) == nil { toggledFamilies.insert(row) }
     }
 
     // hidden are the workspaces and sessions the sidebar leaves out while
@@ -410,7 +420,7 @@ public final class Store {
     // sidebarNeighbor is the shown row beside the selected one, or the first
     // or last shown one when the selection is not shown.
     private func sidebarNeighbor(forward: Bool) -> SidebarRow? {
-        let order = sidebarOrder(sessionGroups, collapsed: collapsed)
+        let order = sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
         guard let at = selectedRow.flatMap({ order.firstIndex(of: $0) }) else {
             return forward ? order.first : order.last
         }
@@ -976,6 +986,8 @@ public final class Store {
         if canPin(id), session(id)?.pinned == true { act(.sessionUnpin(id), .unpin(id)) }
     }
 
+    // addWorkspace adds the folder at path as a workspace. One added while
+    // the new-session draft shows becomes the draft's workspace.
     public func addWorkspace(path: String) {
         if canAddWorkspace { act(.workspaceCreate(path: path), .addWorkspace) }
     }
@@ -1246,6 +1258,11 @@ public final class Store {
             switch (action, reply) {
             case (.archive(let session), .unsavedWork(let reason)):
                 confirmation = .archive(session, reason: reason)
+            case (.addWorkspace, .workspace(let workspaceID)):
+                if var form = shownNewSession?.form {
+                    form.workspaceID = workspaceID
+                    editNewSession(form)
+                }
             case (_, .failure(let message)), (_, .unsavedWork(let message)):
                 failure = message
             default:

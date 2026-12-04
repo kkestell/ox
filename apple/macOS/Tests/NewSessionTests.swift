@@ -37,10 +37,22 @@ final class NewSessionTests: OxUITestCase {
         expectExists(app.menuButton("composer-settings", "Other Model"), "the session's composer shows its model")
     }
 
-    func testNewSessionFromAWorkspaceHeading() throws {
-        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "beta")]))
-        app.element("new-session-\(try XCTUnwrap(fixture.workspaces["beta"]).id)").click()
-        expectExists(app.menuButton("draft-workspace", "beta"))
+    func testAddsAWorkspaceFromTheDraft() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "added", unregistered: true)]))
+        let path = try XCTUnwrap(fixture.workspaces["added"]).path
+        app.typeKey("n", modifierFlags: .command)
+        let workspace = app.menuButton("draft-workspace", "alpha")
+        expectExists(workspace)
+        workspace.click()
+        app.windows.menuItems["Add Workspace…"].click()
+        let open = app.buttons.matching(named("Open"))
+        XCTAssertTrue(onScreen(open, "the folder panel opens").exists)
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(path + "\r")
+        onScreen(open).click()
+        expectOffScreen(open)
+        expectExists(app.menuButton("draft-workspace", "added"), "the added workspace becomes the draft's")
     }
 
     func testNewSessionFromAWorkspacesMenu() throws {
@@ -53,14 +65,14 @@ final class NewSessionTests: OxUITestCase {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "repo", git: "commit"), WorkspaceSpec(name: "empty", git: "empty")]))
         let repo = try XCTUnwrap(fixture.workspaces["repo"])
         let path = repo.path
-        app.element("new-session-\(repo.id)").click()
+        contextMenu(app.workspace(repo.id), "New Session…")
         expectExists(app.menuButton("draft-worktree", "New Worktree"), "a repository offers a worktree")
         send("in a worktree")
         expectExists(app.text("You said: in a worktree"))
         let session = try XCTUnwrap(try fixture.listing().values.first)
         let directory = try XCTUnwrap(session["directory"] as? String)
         XCTAssertNotEqual(directory, path, "the session works in its own worktree")
-        app.element("new-session-\(try XCTUnwrap(fixture.workspaces["empty"]).id)").click()
+        contextMenu(app.workspace(try XCTUnwrap(fixture.workspaces["empty"]).id), "New Session…")
         expectExists(app.menuButton("draft-workspace", "empty"))
         XCTAssertFalse(app.element("draft-worktree").exists, "a repository without a commit offers no worktree")
     }

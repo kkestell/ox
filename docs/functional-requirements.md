@@ -7,28 +7,33 @@ title.
 
 - **Adding a workspace.** The user adds a workspace by giving the absolute path
   of an existing directory; adding the same directory again changes nothing. The
-  session list shows it by its directory's name.
+  session list shows it by its directory's name. A workspace added from the
+  new-session form becomes the form's workspace.
 - **Removing a workspace.** A workspace can be removed only when it has no
   sessions, archived ones included. Removing it asks first, and leaves the
   directory on disk.
 
 ## Session list
 
-- **Session groups.** The session list has three groups the user opens or
-  closes: Active, Workspaces, and Archived. Active lists every top-level session
-  that is not parked or has a session beneath it that is not parked, from every
-  workspace. Workspaces lists every workspace by name, including those with no
+- **Session sections.** The session list shows one of two sections at a time,
+  chosen with a switch above the list: Workspaces and Archived. Ox.app opens on
+  Workspaces. Workspaces lists every workspace by name, including those with no
   sessions, each with its top-level sessions that are not archived. Archived
   lists, by name, each workspace that has archived top-level sessions, with
-  those sessions. The user also opens or closes each workspace within Workspaces
-  or Archived. Closing a group never closes the open session, and every group
-  shows again the next time Ox.app opens.
+  those sessions. The user opens or closes each workspace. A closed workspace
+  under Workspaces still lists each top-level session that is not parked or has
+  a session beneath it that is not parked, and a workspace can be closed only
+  when closing it would hide a session. Every workspace shows open again the
+  next time Ox.app opens. Switching sections or closing a workspace never closes
+  the open session.
+- **Child sessions.** The user opens or closes the child sessions beneath any
+  session that has them. They show open under Workspaces and closed under
+  Archived until the user changes them.
 - **Session order.** Within each workspace, pinned sessions come first and then
-  the others, each newest first. Archived sessions list newest first. Active
-  follows the order of the workspaces and their sessions. Each session is
-  followed, indented, by its child sessions, oldest first, and a child's own
-  children follow it the same way. A child archived without its parent stays
-  beneath its parent.
+  the others, each newest first. Archived sessions list newest first. Each
+  session is followed, indented, by its child sessions, oldest first, and a
+  child's own children follow it the same way. A child archived without its
+  parent stays beneath its parent.
 - **Starting a session in a workspace.** The user can start a new session in any
   workspace.
 - **Session labels.** A child session, or a session another session started, is
@@ -38,9 +43,9 @@ title.
   arrives and lasts through restarts. Until then, or if titling fails, the
   session is labeled with that prompt's first line, shortened, or a short
   identifier before it has one.
-- **Session status.** Each session shows whether it is parked, idle, idle while
-  background work Claude started still runs, running, waiting on the user, or
-  archived, as soon as the session list shows it.
+- **Session status.** Each session shows whether it is running, waiting on the
+  user, or idle while background work Claude started still runs, and whether it
+  is parked, as soon as the session list shows it.
 - **Pinning sessions.** The user can pin or unpin a top-level session. A pinned
   session is marked as pinned and stays pinned through `oxd` restarts and while
   archived.
@@ -386,10 +391,10 @@ title.
   refuses to start, and says so.
 - **Subscription billing.** Claude's work is billed to the user's Claude
   subscription, never to an API key or token in Ox's environment.
-- **Subscription usage.** A Claude session shows each subscription usage limit
-  Claude reports, how much is used and when it resets, from its latest turn,
-  through parking and restarts, and shows when a reading is out of date because
-  its limit has reset.
+- **Subscription usage.** A Claude session that is not archived shows each
+  subscription usage limit Claude reports, how much is used and when it resets,
+  from its latest turn, through parking and restarts, and shows when a reading
+  is out of date because its limit has reset.
 - **Ox's instructions.** Claude knows that it is an Ox session, which one, and
   how to reach the other sessions, and follows Ox's style.
 - **Claude's workspace access.** Claude changes the workspace only as its

@@ -18,6 +18,7 @@ struct ContentView: View {
     var body: some View {
         navigation
             .environment(store)
+            .environment(\.addWorkspace, addWorkspace)
             .task { openLaunchSelection() }
 #if os(macOS)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
@@ -94,15 +95,18 @@ struct ContentView: View {
     private var sidebar: some View {
         SidebarView(
             store: store,
-            addWorkspace: {
-#if os(iOS)
-                workspacePath = ""
-#endif
-                addingWorkspace = true
-            },
+            addWorkspace: addWorkspace,
             openNewSession: openNewSession
         )
         .navigationSplitViewColumnWidth(min: 220, ideal: 280)
+    }
+
+    // addWorkspace opens the folder panel, or on iPhone the path prompt.
+    private func addWorkspace() {
+#if os(iOS)
+        workspacePath = ""
+#endif
+        addingWorkspace = true
     }
 
     private var newSession: some View {
@@ -156,3 +160,8 @@ extension EnvironmentValues {
     @Entry var windowSize = CGSize(width: 840, height: 700)
 }
 #endif
+
+extension EnvironmentValues {
+    // addWorkspace starts adding a workspace.
+    @Entry var addWorkspace: () -> Void = {}
+}

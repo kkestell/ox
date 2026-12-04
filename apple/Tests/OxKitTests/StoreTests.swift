@@ -1300,64 +1300,49 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canAllow(pinned, a) && !h.store.canAnswer(pinned, a))
     }
 
-    @Test func nextAndPreviousSessionStopAtTheEndsAndSkipClosedGroups() async throws {
+    @Test func nextAndPreviousSessionStepThroughTheShownSection() async throws {
         let h = try Harness()
         try await h.connect()
         let archived = "Tg1qhqfJq47"
         let child = "Pse3KU84w58"
         let grandchild = "Y18hoPbASeo"
-        let active = [pinned, top, child, grandchild].map { SidebarRow(group: .active, session: $0) }
         let listed = [pinned, top, child, grandchild].map { SidebarRow(group: .workspace(workspace), session: $0) }
         let last = SidebarRow(group: .archivedWorkspace(workspace), session: archived)
-        #expect(sidebarOrder(h.store.sessionGroups, collapsed: []) == active + listed + [last])
-        #expect(h.store.canSelectNext && h.store.canSelectPrevious)
+        let groups = h.store.sessionGroups
+        #expect(h.store.section == .workspaces, "the sidebar opens on Workspaces")
+        #expect(sidebarOrder(groups, section: .workspaces, collapsed: []) == listed)
+        #expect(sidebarOrder(groups, section: .archived, collapsed: []) == [last])
         h.store.selectNext()
-        #expect(h.store.selectedRow == active[0], "no selection starts at the top")
+        #expect(h.store.selectedRow == listed[0], "no selection starts at the top")
         #expect(!h.store.canSelectPrevious)
         _ = try h.peer.request()
-        h.store.selectNext()
-        #expect(h.store.selection == top)
         h.store.select(row: listed[3])
-        h.store.toggleCollapsed(.archived)
-        #expect(!h.store.canSelectNext, "the closed group's sessions are skipped")
-        h.store.toggleCollapsed(.archived)
+        #expect(!h.store.canSelectNext, "next stops at the end of the section")
+        h.store.selectPrevious()
+        #expect(h.store.selectedRow == listed[2])
+        h.store.section = .archived
         h.store.selectNext()
         #expect(h.store.selection == archived)
-        #expect(!h.store.canSelectNext)
-        h.store.selectPrevious()
-        #expect(h.store.selectedRow == listed[3])
+        #expect(!h.store.canSelectNext && !h.store.canSelectPrevious)
     }
 
-    @Test func aSessionShownTwiceIsSelectedInTheRowTheUserChose() async throws {
+    @Test func aClosedWorkspaceKeepsItsActiveSelectedSession() async throws {
         let h = try Harness()
         try await h.connect()
-        let grandchild = "Y18hoPbASeo"
-        let underActive = SidebarRow(group: .active, session: top)
-        let underWorkspace = SidebarRow(group: .workspace(workspace), session: top)
         h.store.select(top)
-        #expect(h.store.selectedRow == underActive, "a session selected outside the sidebar takes its first row")
-        h.store.select(row: underWorkspace)
-        #expect(h.store.selectedRow == underWorkspace)
+        let row = SidebarRow(group: .workspace(workspace), session: top)
+        #expect(h.store.selectedRow == row)
         h.store.toggleCollapsed(.workspace(workspace))
-        #expect(h.store.selectedRow == underActive, "a hidden row gives way to the session's shown one")
-        h.store.toggleCollapsed(.workspace(workspace))
-        h.store.select(row: SidebarRow(group: .active, session: grandchild))
-        h.store.selectNext()
-        #expect(h.store.selectedRow == SidebarRow(group: .workspace(workspace), session: pinned))
-        h.store.selectNext()
-        #expect(h.store.selectedRow == underWorkspace, "next steps through the second copy too")
+        #expect(h.store.selectedRow == row, "a closed workspace still lists its active sessions")
     }
 
-    @Test func aSelectionHiddenByAClosedGroupMovesToTheEnds() async throws {
+    @Test func aSelectionTheSectionDoesNotShowMovesToItsEnds() async throws {
         let h = try Harness()
         try await h.connect()
         let archived = "Tg1qhqfJq47"
+        h.store.section = .archived
         h.store.select(top)
-        h.store.toggleCollapsed(.active)
-        h.store.toggleCollapsed(.workspace(workspace))
-        #expect(
-            sidebarOrder(h.store.sessionGroups, collapsed: h.store.collapsed)
-                == [SidebarRow(group: .archivedWorkspace(workspace), session: archived)])
+        #expect(h.store.selectedRow == nil)
         h.store.selectNext()
         #expect(h.store.selection == archived)
         h.store.select(top)
@@ -1643,6 +1628,39 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try h.peer.write([reply(first.id, ["repository": true]), reply(second.id, ["repository": false])])
         try await waitUntil { if case .known = h.store.newSession!.repository { true } else { false } }
         #expect(h.store.newSession!.repository == .known(false), "the first workspace's answer is ignored")
+    }
+
+    @Test func aWorkspaceAddedWhileTheDraftShowsBecomesItsWorkspace() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.openNewSession(workspace: workspace)
+        let probe = try h.peer.request()
+        try h.peer.write(reply(probe.id, ["repository": true]))
+        h.store.addWorkspace(path: "/tmp/new")
+        let create = try h.peer.request()
+        #expect(create.method == "workspace/create")
+        try h.peer.write([
+            event("workspace/created", ["workspace_id": "new", "path": "/tmp/new"]),
+            reply(create.id, ["workspace_id": "new"]),
+        ])
+        try await waitUntil { h.store.newSession?.form.workspaceID == "new" }
+        let next = try h.peer.request()
+        #expect(next.method == "workspace/get", "the draft asks about its new workspace")
+    }
+
+    @Test func aWorkspaceAddedWhileASessionShowsLeavesTheDraftsWorkspace() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.openNewSession(workspace: workspace)
+        let probe = try h.peer.request()
+        try h.peer.write(reply(probe.id, ["repository": true]))
+        h.store.select(top)
+        _ = try h.peer.request()
+        h.store.addWorkspace(path: "/tmp/new")
+        let create = try h.peer.request()
+        try h.peer.write(reply(create.id, ["workspace_id": "new"]))
+        try await waitUntil { h.store.actions.isEmpty }
+        #expect(h.store.newSession?.form.workspaceID == workspace)
     }
 
     @Test func anAttachmentInFlightFollowsTheDraftToItsNewWorkspace() async throws {
@@ -2022,19 +2040,20 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func eachActionSendsItsRequestAndSettlesByItsReply() async throws {
         let h = try Harness()
         try await h.connect()
-        let actions: [(() -> Void, String, [String: String])] = [
-            ({ h.store.archive(pinned) }, "session/archive", ["session_id": pinned]),
-            ({ h.store.unarchive("Tg1qhqfJq47") }, "session/unarchive", ["session_id": "Tg1qhqfJq47"]),
-            ({ h.store.unpin(pinned) }, "session/unpin", ["session_id": pinned]),
-            ({ h.store.pin(top) }, "session/pin", ["session_id": top]),
-            ({ h.store.addWorkspace(path: "/tmp/new") }, "workspace/create", ["path": "/tmp/new"]),
+        let actions: [(() -> Void, String, [String: String], [String: Any])] = [
+            ({ h.store.archive(pinned) }, "session/archive", ["session_id": pinned], [:]),
+            ({ h.store.unarchive("Tg1qhqfJq47") }, "session/unarchive", ["session_id": "Tg1qhqfJq47"], [:]),
+            ({ h.store.unpin(pinned) }, "session/unpin", ["session_id": pinned], [:]),
+            ({ h.store.pin(top) }, "session/pin", ["session_id": top], [:]),
+            ({ h.store.addWorkspace(path: "/tmp/new") }, "workspace/create", ["path": "/tmp/new"],
+             ["workspace_id": "new"]),
         ]
-        for (act, method, params) in actions {
+        for (act, method, params, result) in actions {
             act()
             let request = try h.peer.request()
             #expect(request.method == method)
             #expect(request.params as? [String: String] == params)
-            try h.peer.write(reply(request.id, [String: Any]()))
+            try h.peer.write(reply(request.id, result))
             try await waitUntil { h.store.actions.isEmpty }
         }
         #expect(h.store.failure == nil)
