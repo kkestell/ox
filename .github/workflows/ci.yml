@@ -23,23 +23,6 @@ jobs:
       - uses: dprint/check@v2.6
       - run: make test
 
-  # mac-ui runs Ox.app's UI tests on a hosted Mac.
-  mac-ui:
-    if: github.event_name == 'pull_request'
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: make mac-ui
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: mac-ui-tests.xcresult
-          path: apple/build/mac-ui-tests.xcresult
-
   # check is the status branch protection requires. It runs whatever the jobs
   # it needs did, because GitHub counts a skipped required check as passing.
   check:

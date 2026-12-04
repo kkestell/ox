@@ -1,0 +1,33 @@
+name: Mac UI tests
+
+# The Mac UI tests take over a Mac's screen for about 15 minutes, so they run
+# when started from the Actions tab or with `gh workflow run mac-ui.yml`.
+on:
+  workflow_dispatch:
+
+jobs:
+  mac-ui:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # setup-go caches Go's modules and build cache, keyed on go.sum.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # SwiftPM's packages and builds, and the UI test bundle's build. Each
+      # run saves its own and starts from the newest, so builds are
+      # incremental.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            apple/.build
+            apple/build/mac-ui-tests
+          key: mac-ui-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
+          restore-keys: mac-ui-${{ hashFiles('apple/Package.resolved') }}-
+      - run: make mac-ui
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-ui-tests.xcresult
+          path: apple/build/mac-ui-tests.xcresult
