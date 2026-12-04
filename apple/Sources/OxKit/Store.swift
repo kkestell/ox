@@ -19,6 +19,16 @@ public enum TranscriptLoad: Sendable {
     case loading(String, request: RequestID?, previous: Transcript?)
     case failed(String, String)
     case live(String, Transcript)
+
+    // shown is the transcript the detail shows: the live one, or while
+    // loading the previous one, so one view shows the session across a
+    // reload.
+    public var shown: (id: String, transcript: Transcript)? {
+        switch self {
+        case .live(let id, let transcript), .loading(let id, _, let transcript?): (id, transcript)
+        default: nil
+        }
+    }
 }
 
 // SettingMenu is one of a session's settings as a menu: its choices, the

@@ -62,6 +62,15 @@ public struct Chat: Sendable, Equatable {
     // still waiting on its reply can be cut off.
     public internal(set) var answering: [String: ApprovalAnswer] = [:]
 
+    // acting is the IDs of what the user sent and answered: the outgoing
+    // prompt's message ID and the approvals answered. Each send or answer
+    // adds an ID to it; everything else only removes.
+    public var acting: Set<String> {
+        var ids = Set(answering.keys)
+        if let outgoing { ids.insert(outgoing.id) }
+        return ids
+    }
+
     public init() {}
 
     // sendable is whether draft holds more than whitespace or the chat an

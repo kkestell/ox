@@ -75,6 +75,67 @@ final class TranscriptTests: OxUITestCase {
         eventually("the last line is back in view") { last.isHittable }
     }
 
+    // scrollUp scrolls the transcript up until it offers the way back to its
+    // bottom.
+    private func scrollUp() {
+        app.scrollViews.containing(.any, identifier: "row-reply").firstMatch.scroll(byDeltaX: 0, deltaY: 3000)
+        expectExists(app.buttons["Scroll to Bottom"], "scrolling up offers the way back")
+    }
+
+    func testKeepsItsPlaceAcrossAReconnect() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        expectExists(app.staticTexts["Line 80."])
+        send("reason deeply")
+        let reasoning = app.buttons["Reasoning"]
+        expectExists(reasoning)
+        waitForTurn()
+        reasoning.click()
+        expect(reasoning, "value == 'Expanded'")
+        scrollUp()
+        try fixture.stopDaemon()
+        let banner = app.staticTexts["Reconnecting to oxd…"]
+        expectExists(banner)
+        try fixture.startDaemon()
+        expectGone(banner, timeout: 20)
+        // The composer shows the model only once the reloaded transcript is
+        // live.
+        expectExists(app.menuButton("composer-settings", "Test Model"), "the transcript reloads")
+        let jump = app.buttons["Scroll to Bottom"]
+        XCTAssertTrue(jump.exists, "the view stays scrolled up")
+        XCTAssertFalse(app.staticTexts["Line 80."].isHittable)
+        jump.click()
+        expectGone(jump)
+        // The opened row stays open.
+        expect(reasoning, "value == 'Expanded'")
+    }
+
+    func testSendingReturnsToTheBottom() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        expectExists(app.staticTexts["Line 80."])
+        scrollUp()
+        send("back down")
+        expectGone(app.buttons["Scroll to Bottom"], "sending returns to the bottom")
+        let reply = app.text("You said: back down")
+        expectExists(reply, timeout: 20)
+        eventually("the reply is in view") { reply.isHittable }
+    }
+
+    func testAnsweringReturnsToTheBottom() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        expectExists(app.staticTexts["Line 80."])
+        send("shell echo hi")
+        expectExists(app.element("permission-request"), timeout: 20)
+        scrollUp()
+        app.buttons["Deny"].click()
+        expectGone(app.buttons["Scroll to Bottom"], "answering returns to the bottom")
+    }
+
     func testMessagesBetweenSessions() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

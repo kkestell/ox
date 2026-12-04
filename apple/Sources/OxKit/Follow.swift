@@ -1,6 +1,7 @@
 // Follow decides whether the transcript keeps to its bottom. It follows from
 // load, and stops when the user scrolls away from the bottom or opens a
-// disclosure. It follows again once the view is at its bottom.
+// disclosure. It follows again once the view is at its bottom, and when the
+// user sends a prompt or answers an approval, which returns the view there.
 //
 // The lazy stack estimates the height of rows it has not measured, so the
 // content's end moves as rows are measured, and the view can be left past it.
@@ -90,5 +91,10 @@ public struct Follow: Sendable, Equatable {
     // opened holds the view still for the disclosure's growth.
     public mutating func opened() {
         if state == .following { state = .opening }
+    }
+
+    // returned follows again, as the view scrolls back to its bottom.
+    public mutating func returned() {
+        state = .following
     }
 }
