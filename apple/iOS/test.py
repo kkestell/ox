@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Run the iPhone UI test on a disposable simulator against a disposable oxd with no harness credentials."""
+"""Run the iPhone UI tests on a disposable simulator against a disposable oxd.
+
+The oxd runs Ur against the Mac UI tests' stand-in model, and the app reaches
+it through a proxy that delays each chunk 150 ms in each direction, as a phone
+on a network does.
+"""
 
 import argparse
 from contextlib import contextmanager
+import importlib.util
 import json
 import os
 from pathlib import Path
+import queue
 import secrets
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
@@ -40,6 +48,70 @@ def wait_for_daemon(daemon, address):
         except OSError:
             time.sleep(0.05)
     raise RuntimeError("disposable oxd did not answer")
+
+
+def stand_in_model(apple):
+    """Starts the Mac UI tests' stand-in model and returns its endpoint."""
+    spec = importlib.util.spec_from_file_location("mac_test", apple / "macOS" / "test.py")
+    mac = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mac)
+    server = mac.Server(("127.0.0.1", 0), mac.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host, port = server.server_address
+    return f"http://{host}:{port}/v1/chat/completions"
+
+
+def delaying_proxy(target, delay=0.15):
+    """Listens on a new port and forwards each connection to target, delivering each chunk delay seconds
+    late, in order, in each direction. Returns the port's address."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+
+    def pipe(source, sink):
+        chunks = queue.Queue()
+
+        def deliver():
+            while (chunk := chunks.get()) is not None:
+                due, data = chunk
+                time.sleep(max(0, due - time.monotonic()))
+                try:
+                    sink.sendall(data)
+                except OSError:
+                    break
+            try:
+                sink.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+        threading.Thread(target=deliver, daemon=True).start()
+        try:
+            while data := source.recv(65536):
+                chunks.put((time.monotonic() + delay, data))
+        except OSError:
+            pass
+        chunks.put(None)
+
+    def accept():
+        while True:
+            client, _ = listener.accept()
+            server = socket.create_connection(target)
+            threading.Thread(target=pipe, args=(client, server), daemon=True).start()
+            threading.Thread(target=pipe, args=(server, client), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return listener.getsockname()
+
+
+def wait_idle(address, id):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        sessions = [s for w in call(address, "workspace/list")["workspaces"] for s in w["sessions"]]
+        session = next(s for s in sessions if s["session_id"] == id)
+        if session["state"] == "idle" and session["label"].startswith("Titled"):
+            return session["label"]
+        time.sleep(0.05)
+    raise RuntimeError(f"session {id} did not finish its turn")
 
 
 @contextmanager
@@ -76,10 +148,6 @@ def main():
         with socket.socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             host, port = reserved.getsockname()
-        # Ur posts to a port nothing listens on, so the first turn fails at once.
-        with socket.socket() as closed:
-            closed.bind(("127.0.0.1", 0))
-            endpoint = "http://127.0.0.1:%d/v1/chat/completions" % closed.getsockname()[1]
         model = dict(id="test-model", name="Test Model")
         choice = dict(harness="ur", model=model["id"])
         config = dict(
@@ -88,25 +156,35 @@ def main():
             max_child_depth=1, auto_park_minutes=0,
         )
         (state / "config.json").write_text(json.dumps(config))
-        env = os.environ.copy()
-        env["OPENROUTER_API_KEY"] = "stand-in"
+        env = dict(os.environ, OPENROUTER_API_KEY="stand-in")
         with subprocess.Popen([
             "bin/oxd", f"-config={state / 'config.json'}", f"-socket={state / 'oxd.sock'}",
             f"-db={state / 'ox.db'}", f"-ur={state / 'ur'}", f"-worktrees={state / 'worktrees'}",
-            "-openrouter-key-env", f"-ur-endpoint={endpoint}",
+            "-openrouter-key-env", f"-ur-endpoint={stand_in_model(apple)}",
         ], env=env) as daemon:
             try:
                 address = host, port
                 wait_for_daemon(daemon, address)
                 workspace = call(address, "workspace/create", path=str(existing))
-                call(address, "session/create", **workspace, **choice, permission_mode="manual", text="Hello.")
+                empty = call(address, "session/create", **workspace, **choice, permission_mode="manual",
+                             text="Hello.")
                 listing = call(address, "workspace/list")
-                label = listing["workspaces"][0]["sessions"][0]["label"]
+                label = next(s["label"] for s in listing["workspaces"][0]["sessions"]
+                             if s["session_id"] == empty["session_id"])
+                running = call(address, "session/create", **workspace, **choice,
+                               permission_mode="manual", text="long")["session_id"]
+                wait_idle(address, running)
+                call(address, "session/send", session_id=running, text="reason deeply")
+                running_label = wait_idle(address, running)
+                proxy_host, proxy_port = delaying_proxy(address)
                 env.update(
-                    TEST_RUNNER_OX_TEST_ENDPOINT=f"{host}:{port}",
+                    TEST_RUNNER_OX_TEST_ENDPOINT=f"{proxy_host}:{proxy_port}",
                     TEST_RUNNER_OX_TEST_WORKSPACE=str(new),
                     TEST_RUNNER_OX_TEST_SESSION_LABEL=label,
+                    TEST_RUNNER_OX_TEST_RUNNING_LABEL=running_label,
                 )
+                # The running session streams for the whole run.
+                call(address, "session/send", session_id=running, text="slow 900")
                 subprocess.run([
                     "xcodebuild", "-project", str(apple / "Ox.xcodeproj"), "-scheme", "Ox",
                     "-destination", f"platform=iOS Simulator,id={simulator_id}",

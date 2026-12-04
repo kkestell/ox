@@ -276,9 +276,11 @@ private extension View {
 }
 
 // TranscriptView lays out a transcript's rows lazily, starting at its bottom.
-// At its bottom it follows new output. Opening a disclosure or scrolling up
-// holds it still, and it offers a button back to the bottom. Sending a prompt
-// or answering an approval returns it to the bottom.
+// While following, SwiftUI's size-change anchor holds the bottom in place as
+// output arrives, and every return to the bottom is a scroll to the bottom
+// edge, which SwiftUI resolves from its own layout. Scrolling up or opening a
+// disclosure holds the view still, and it offers a button back to the bottom.
+// Sending a prompt or answering an approval returns it to the bottom.
 struct TranscriptView: View {
     let transcript: Transcript
     // pending is the prompt sent and not yet taken, unless the transcript's
@@ -289,15 +291,14 @@ struct TranscriptView: View {
     // acting holds the IDs of the user's prompt on the way and answers on
     // the way. A new ID means the user acted.
     let acting: Set<String>
-    // The view keeps to its bottom by scrolling to the bottom marker, a view
-    // after the last row, which the lazy stack lays out and places exactly.
-    private static let bottom = "bottom"
-    @State private var position = ScrollPosition(idType: String.self)
+    @State private var position = ScrollPosition()
     @State private var follow = Follow()
     // expanded holds the ids of the reasoning rows and shell call rows the
     // user opened. The lazy stack recycles row views, so the views cannot
     // keep it.
     @State private var expanded: Set<Int> = []
+    // appeared is whether the view has opened at its bottom.
+    @State private var appeared = false
 
     var body: some View {
         ScrollView {
@@ -317,12 +318,9 @@ struct TranscriptView: View {
                         input: Input(messageID: pending.id, text: pending.text), attachments: pending.images,
                         gap: transcript.rows.isEmpty && transcript.queued.isEmpty ? 0 : 20)
                 }
-                // The marker is the stack's bottom margin, so the view
-                // scrolled to it is at the content's end.
-                Color.clear.frame(height: 20).id(Self.bottom)
             }
             .textSelection(.enabled)
-            .padding([.horizontal, .top], 20)
+            .padding(20)
             .frame(maxWidth: 800, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -330,31 +328,33 @@ struct TranscriptView: View {
         .scrollDismissesKeyboard(.interactively)
 #endif
         .scrollEdgeEffectStyle(.soft, for: .bottom)
-        .scrollPosition($position)
+        .scrollPosition($position, anchor: .bottom)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .onScrollGeometryChange(for: Follow.Extent.self, of: extent) { old, new in
-            let scroll = follow.changed(from: old, to: new)
-            if scroll {
-                position.scrollTo(id: Self.bottom, anchor: .bottom)
+        .defaultScrollAnchor(follow.holdsBottom ? .bottom : nil, for: .sizeChanges)
+        .onAppear {
+            // On iPhone the view appears again when Files is popped, and
+            // keeps the place the user left it at.
+            if !appeared {
+                appeared = true
+                returnToBottom()
             }
         }
         .onChange(of: acting) { old, new in
-            if !new.isSubset(of: old) {
-                follow.returned()
-                position.scrollTo(id: Self.bottom, anchor: .bottom)
-            }
+            if !new.isSubset(of: old) { returnToBottom() }
         }
-        .onScrollPhaseChange { _, phase, context in
-            let scroll = follow.userScrolled(phase.byUser, at: extent(context.geometry))
-            if scroll {
-                position.scrollTo(id: Self.bottom, anchor: .bottom)
+        .onScrollGeometryChange(for: Double.self, of: bottomGap) { _, gap in
+            follow.moved(gap: gap)
+        }
+        .onScrollPhaseChange { old, new, context in
+            if new.byUser && !old.byUser {
+                follow.began()
+            } else if new == .idle {
+                if follow.ended(gap: bottomGap(context.geometry)) { returnToBottom() }
             }
         }
         .overlay(alignment: .bottomTrailing) {
             if follow.state == .away {
-                Button {
-                    position.scrollTo(id: Self.bottom, anchor: .bottom)
-                } label: {
+                Button(action: returnToBottom) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.title)
                         .symbolRenderingMode(.hierarchical)
@@ -367,15 +367,20 @@ struct TranscriptView: View {
         }
     }
 
-    private func extent(_ geometry: ScrollGeometry) -> Follow.Extent {
-        Follow.Extent(
-            visibleMaxY: Double(geometry.visibleRect.maxY), visibleHeight: Double(geometry.visibleRect.height),
-            height: Double(geometry.contentSize.height), topInset: Double(geometry.contentInsets.top),
-            bottomInset: Double(geometry.contentInsets.bottom))
+    // bottomGap is how far the content's bottom lies below the visible area.
+    private func bottomGap(_ geometry: ScrollGeometry) -> Double {
+        Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY)
+    }
+
+    // returnToBottom follows again and scrolls to the bottom edge.
+    private func returnToBottom() {
+        follow.returned()
+        position.scrollTo(edge: .bottom)
     }
 
     // setExpanded opens or closes a reasoning row or shell call row. Opening
-    // one holds the view still, so its content opens below its header.
+    // one holds the view still in the same update, so its content opens
+    // below its header.
     private func setExpanded(_ id: Int, _ open: Bool) {
         if open {
             expanded.insert(id)
