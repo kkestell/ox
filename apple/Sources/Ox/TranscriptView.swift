@@ -119,7 +119,9 @@ struct DetailView: View {
                     }
                 }
             if let session, composing {
-                StatusLine { UsageLine(windows: store.usage(session.id)) }
+                StatusLine {
+                    if !session.archived { UsageLine(windows: store.usage(session.id)) }
+                }
             }
         }
         .droppingImages(beginAttachment: dropAttachment)
@@ -210,6 +212,7 @@ private struct DraftView: View {
 private struct DraftRows: View {
     let store: Store
     let draft: NewSession
+    @Environment(\.addWorkspace) private var addWorkspace
 
     var body: some View {
         let form = draft.form
@@ -221,6 +224,9 @@ private struct DraftRows: View {
                     }
                 }
                 .pickerStyle(.inline)
+                Divider()
+                Button("Add Workspace…", systemImage: "folder.badge.plus", action: addWorkspace)
+                    .disabled(!store.canAddWorkspace)
             } label: {
                 row(store.shownWorkspaces.first { $0.id == form.workspaceID }
                     .map(\.name) ?? "Workspace", systemImage: "folder")

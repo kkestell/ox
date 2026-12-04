@@ -168,9 +168,7 @@ def main():
                 workspace = call(address, "workspace/create", path=str(existing))
                 empty = call(address, "session/create", **workspace, **choice, permission_mode="manual",
                              text="Hello.")
-                listing = call(address, "workspace/list")
-                label = next(s["label"] for s in listing["workspaces"][0]["sessions"]
-                             if s["session_id"] == empty["session_id"])
+                label = wait_idle(address, empty["session_id"])
                 running = call(address, "session/create", **workspace, **choice,
                                permission_mode="manual", text="long")["session_id"]
                 wait_idle(address, running)

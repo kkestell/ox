@@ -53,7 +53,8 @@ public enum Request: Sendable {
         case .sessionListFolder: .folder
         case .sessionReadFile: .file
         case .sessionSend: .sent
-        case .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
+        case .workspaceCreate: .workspace
+        case .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceRemove,
             .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy, .openRouterSet, .openRouterClear:
             .done
         }
@@ -229,6 +230,7 @@ public enum ReplyKind: Sendable {
     case sent
     case created
     case repository
+    case workspace
     case image
     case folder
     case file
@@ -252,6 +254,8 @@ public enum Reply: Sendable {
     // repository is workspace/get's answer: whether the workspace is in a git
     // repository.
     case repository(Bool)
+    // workspace is workspace/create's success: the workspace's ID.
+    case workspace(String)
     // image is session/image's answer: the image's bytes.
     case image(Data)
     // folder is session/list_folder's answer: the folder's entries.
@@ -757,6 +761,8 @@ private struct Line: Decodable {
                 inbound = .reply(id, .created(sessionID: result.sessionID, messageID: result.messageID))
             case .repository:
                 inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
+            case .workspace:
+                inbound = .reply(id, .workspace(try c.decode(WorkspaceID.self, forKey: .result).workspaceID))
             case .image:
                 inbound = .reply(id, .image(try c.decode(ImageResult.self, forKey: .result).data))
             case .folder:

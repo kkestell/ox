@@ -39,22 +39,31 @@ public struct WorkspaceSessions: Sendable, Equatable, Identifiable {
 }
 
 // SessionGroups is what the sidebar lists, each top-level session with its
-// children beneath it: the active ones, those not archived where the session
-// or any session beneath it is not parked, across every workspace; each
-// workspace's sessions that are not archived; and the archived ones of each
-// workspace that has any.
+// children beneath it: each workspace's sessions that are not archived, and
+// the archived ones of each workspace that has any.
 public struct SessionGroups: Sendable, Equatable {
-    public let active: [SessionNode]
     public let workspaces: [WorkspaceSessions]
     public let archived: [WorkspaceSessions]
 
-    public static let empty = SessionGroups(active: [], workspaces: [], archived: [])
+    public static let empty = SessionGroups(workspaces: [], archived: [])
 }
 
-// SidebarGroup is a group the user can close in the sidebar: one of the
-// three top groups, or a workspace within Workspaces or within Archived.
+// SidebarSection is the part of the session list the sidebar shows, one at a
+// time.
+public enum SidebarSection: String, CaseIterable, Hashable, Sendable {
+    case workspaces, archived
+
+    public var title: String {
+        switch self {
+        case .workspaces: "Workspaces"
+        case .archived: "Archived"
+        }
+    }
+}
+
+// SidebarGroup is the group a session's row shows in: a workspace within
+// Workspaces or within Archived, which the user can close.
 public enum SidebarGroup: Hashable, Sendable {
-    case active, workspaces, archived
     case workspace(String)
     case archivedWorkspace(String)
 }
@@ -85,14 +94,13 @@ public func sessionGroups(_ listing: Listing, hidden: Set<String>) -> SessionGro
         WorkspaceSessions(workspace: $0.workspace, sessions: $0.top.filter(\.session.archived))
     }
     return SessionGroups(
-        active: current.flatMap(\.sessions).filter(\.active),
         workspaces: current,
         archived: archived.filter { !$0.sessions.isEmpty })
 }
 
 // SidebarRow is a session's row in the sidebar: the group it shows in, and
-// the session. A session in an active family has a row under Active and one
-// under its workspace.
+// the session. A child whose parent is archived and it is not, or the other
+// way, shows in both sections.
 public struct SidebarRow: Hashable, Sendable {
     public let group: SidebarGroup
     public let session: String
@@ -103,20 +111,58 @@ public struct SidebarRow: Hashable, Sendable {
     }
 }
 
-// sidebarOrder is the session rows the sidebar shows, from top to bottom,
-// skipping closed groups.
-public func sidebarOrder(_ groups: SessionGroups, collapsed: Set<SidebarGroup>) -> [SidebarRow] {
+// familyOpen is whether a session's row shows the sessions beneath it: under
+// Workspaces until the user closes it, and under Archived once the user opens
+// it.
+public func familyOpen(_ row: SidebarRow, toggled: Set<SidebarRow>) -> Bool {
+    switch row.group {
+    case .workspace: !toggled.contains(row)
+    case .archivedWorkspace: toggled.contains(row)
+    }
+}
+
+// SidebarEntry is a session's row as the sidebar shows it: its depth below
+// its top-level session, and whether it has sessions beneath it.
+public struct SidebarEntry: Sendable, Identifiable {
+    public let row: SidebarRow
+    public let session: Session
+    public let hasChildren: Bool
+    public let depth: Int
+    public var id: SidebarRow { row }
+}
+
+// sidebarEntries is the rows of nodes in group, from top to bottom, each
+// session followed by the sessions beneath it while its family is open.
+public func sidebarEntries(
+    _ nodes: [SessionNode], in group: SidebarGroup, toggled: Set<SidebarRow>
+) -> [SidebarEntry] {
+    func entries(_ node: SessionNode, depth: Int) -> [SidebarEntry] {
+        let row = SidebarRow(group: group, session: node.session.id)
+        let entry = SidebarEntry(row: row, session: node.session, hasChildren: !node.children.isEmpty, depth: depth)
+        guard familyOpen(row, toggled: toggled) else { return [entry] }
+        return [entry] + node.children.flatMap { entries($0, depth: depth + 1) }
+    }
+    return nodes.flatMap { entries($0, depth: 0) }
+}
+
+// shownSessions is the top-level sessions a workspace lists: all of them
+// while it is open, and while it is closed those whose family is active.
+public func shownSessions(_ nodes: [SessionNode], closed: Bool) -> [SessionNode] {
+    closed ? nodes.filter(\.active) : nodes
+}
+
+// sidebarOrder is the session rows the sidebar shows in section, from top to
+// bottom, keeping only active families in closed workspaces and skipping
+// closed families.
+public func sidebarOrder(
+    _ groups: SessionGroups, section: SidebarSection, collapsed: Set<SidebarGroup>, toggled: Set<SidebarRow> = []
+) -> [SidebarRow] {
     func rows(_ nodes: [SessionNode], in group: SidebarGroup) -> [SidebarRow] {
-        collapsed.contains(group) ? [] : nodes.flatMap { $0.flattened() }.map {
-            SidebarRow(group: group, session: $0.session.id)
-        }
+        sidebarEntries(shownSessions(nodes, closed: collapsed.contains(group)), in: group, toggled: toggled)
+            .map(\.row)
     }
-    var order = rows(groups.active, in: .active)
-    if !collapsed.contains(.workspaces) {
-        order += groups.workspaces.flatMap { rows($0.sessions, in: .workspace($0.id)) }
+    return switch section {
+    case .workspaces: groups.workspaces.flatMap { rows($0.sessions, in: .workspace($0.id)) }
+    case .archived: groups.archived.flatMap { rows($0.sessions, in: .archivedWorkspace($0.id)) }
     }
-    if !collapsed.contains(.archived) {
-        order += groups.archived.flatMap { rows($0.sessions, in: .archivedWorkspace($0.id)) }
-    }
-    return order
 }

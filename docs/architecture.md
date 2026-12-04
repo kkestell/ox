@@ -609,18 +609,22 @@ and choose the first IPv4 address, else the first address, for the QR code.
 
 ### Sidebar and transcript
 
-`sessionGroups` builds the sidebar's Active, Workspaces, and Archived groups as
-[Session groups and Session order](functional-requirements.md#session-list) say,
-from oxd's order, and the targets of a delete or workspace removal in flight are
-left out. `Store.collapsed` holds the groups the user closed. `sidebarOrder`
-lists the shown rows from top to bottom for Previous and Next Session, skipping
-closed groups, and `Store` keeps the group of the row the user chose, from which
-`selectedRow` picks the one row the sidebar highlights. `Transcript` is built by
-one reducer from both the `session/get` history and the live stream, so both
-give the same rows. A row is the unit the view lays out lazily: a prompt or
-reply is one row per Markdown chunk, split where a chunk parses on its own as it
-does within the whole text. Closed chunks are parsed once; the open reply's tail
-is parsed as it renders.
+`sessionGroups` builds the sidebar's Workspaces and Archived sections as
+[Session sections and Session order](functional-requirements.md#session-list)
+say, from oxd's order, and the targets of a delete or workspace removal in
+flight are left out. `Store.section` is the section the sidebar shows,
+`Store.collapsed` holds the workspaces the user closed, and
+`Store.toggledFamilies` the session rows whose children the user opened or
+closed against their section's default. `shownSessions` keeps a closed
+workspace's active families, and `sidebarEntries` lays out a group's rows with
+their depth. `sidebarOrder` lists the shown section's rows from top to bottom
+for Previous and Next Session from the same two functions, and `Store` keeps the
+group of the row the user chose, from which `selectedRow` picks the one row the
+sidebar highlights. `Transcript` is built by one reducer from both the
+`session/get` history and the live stream, so both give the same rows. A row is
+the unit the view lays out lazily: a prompt or reply is one row per Markdown
+chunk, split where a chunk parses on its own as it does within the whole text.
+Closed chunks are parsed once; the open reply's tail is parsed as it renders.
 
 ### Chat
 
