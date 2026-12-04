@@ -1,11 +1,13 @@
 import Foundation
 
 // NewSession is the new-session draft's settings, from when the user starts it
-// until its session is created or its workspace is removed. sessionID is the
-// ID the creation sends, so a retry after a lost reply finds the session it
-// made; the draft's text, images, error, and creation live in the store's
-// chat for that ID.
+// until its session is created or its workspace is removed. The draft's text,
+// images, error, and creation live in the store's chat under chatKey.
 public struct NewSession: Sendable, Equatable {
+    // chatKey keys the draft's chat. Its "-" is outside base58, so no session
+    // ID equals it.
+    public static let chatKey = "new-session"
+
     // Repository is whether the workspace is in a git repository: unknown
     // while workspace/get is pending, with its request, or nil while the link
     // is down, and then known.
@@ -14,7 +16,6 @@ public struct NewSession: Sendable, Equatable {
         case known(Bool)
     }
 
-    public internal(set) var sessionID: String
     public internal(set) var form: NewSessionForm
     public internal(set) var repository: Repository
 

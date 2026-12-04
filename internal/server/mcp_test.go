@@ -33,6 +33,21 @@ func (a snapshotReadAgent) Snapshot() agent.Snapshot {
 	return a.Agent.Snapshot()
 }
 
+// storeParked stores a workspace in a new directory holding a fake session
+// for each ID, parked and never started, for a server that opens st later.
+func storeParked(t *testing.T, st *store.Store, ids ...string) {
+	t.Helper()
+	dir, workspaceID := t.TempDir(), newID()
+	if err := st.AddWorkspace(&store.Workspace{ID: workspaceID, Path: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if err := st.AddSession(workspaceID, &store.Session{ID: id, Harness: "fake", Model: "m", PermissionMode: "manual", Directory: dir, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestListSessionsReadsEachSessionFromItsOwner(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
@@ -282,14 +297,13 @@ func TestCreateSession(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "high", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "high", "permission_mode": "manual", "text": "parent A",
 	}), &parent)
 	a := parent.SessionID
 	idle := func(c *client, id string) {
 		for c.update(id, "state").State != "idle" {
 		}
 	}
-	c.call("session/send", map[string]string{"session_id": a, "text": "parent A"})
 	idle(c, a)
 	fromA := attach(t, s, a)
 
@@ -549,7 +563,7 @@ func TestCreateSession(t *testing.T) {
 		var created struct {
 			SessionID string `json:"session_id"`
 		}
-		params := createParams(addWorkspace(t, c, filepath.Join(repo, "sub")), "")
+		params := createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))
 		params["effort"] = "high"
 		json.Unmarshal(c.call("session/create", params), &created)
 		owner = listed(t, c, created.SessionID)
@@ -591,7 +605,7 @@ func TestCreateSession(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "high", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "high", "permission_mode": "manual", "text": "first",
 	}), &local)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(owner.Directory, link); err != nil {
@@ -632,7 +646,7 @@ func TestCreateSessionByDeletedCaller(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first",
 	}), &parent)
 	text, refused := attach(t, s, parent.SessionID).tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "hi"})
 	var kid struct {
@@ -676,9 +690,8 @@ func TestCreateTopLevelSessionByArchivedCaller(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "hi",
 	}), &caller)
-	c.call("session/send", map[string]string{"session_id": caller.SessionID, "text": "hi"})
 	for c.update(caller.SessionID, agent.UpdateState).State != agent.StateIdle {
 	}
 	c.call("session/archive", map[string]string{"session_id": caller.SessionID})
@@ -716,7 +729,8 @@ func TestFailedLaunchKeepsItsErrorWhenDeleteFails(t *testing.T) {
 		"fake": {Models: []config.Model{{ID: "m"}}},
 	}, MaxChildDepth: 1}
 	st := openStore(t)
-	// The parent is never prompted, so the only start is the child's.
+	// The parent never runs, so the only start is the child's.
+	storeParked(t, st, "parent-session")
 	start := func(agent.Options) (agent.Agent, error) {
 		st.Close()
 		return nil, errors.New("no such harness binary")
@@ -729,18 +743,7 @@ func TestFailedLaunchKeepsItsErrorWhenDeleteFails(t *testing.T) {
 	logged := &lockedBuffer{}
 	log.SetOutput(logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	c := connect(t, s)
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
-	var parent struct {
-		SessionID string `json:"session_id"`
-	}
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
-	}), &parent)
-	if text, refused := attach(t, s, parent.SessionID).tool("create_session", map[string]string{"name": "doomed", "title": "Doomed", "message": "hi"}); !refused || text != "no such harness binary" {
+	if text, refused := attach(t, s, "parent-session").tool("create_session", map[string]string{"name": "doomed", "title": "Doomed", "message": "hi"}); !refused || text != "no such harness binary" {
 		t.Fatalf("create_session with an unlaunchable harness and a closed store returned %q, %v", text, refused)
 	}
 	if !strings.Contains(logged.String(), "delete unpublished session") {
@@ -781,7 +784,7 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 	for _, tool := range tools {
 		for _, gateSend := range []bool{false, true} {
 			t.Run(tool.name+"/"+map[bool]string{false: "start", true: "send"}[gateSend], func(t *testing.T) {
-				// The parent is never prompted, so the only start is the started
+				// The parent never runs, so the only start is the started
 				// session's.
 				gated, release := make(chan struct{}), make(chan struct{})
 				gate := func() {
@@ -799,6 +802,8 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 					return a, err
 				}
 				st := openStore(t)
+				storeParked(t, st, "parent-session")
+				storeParked(t, st, "unrelated-session")
 				s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
 				if err != nil {
 					t.Fatal(err)
@@ -807,26 +812,19 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 				unblock := sync.OnceFunc(func() { close(release) })
 				t.Cleanup(unblock)
 				c := connect(t, s)
-				addSession := func() string {
-					var workspace, session struct {
-						WorkspaceID string `json:"workspace_id"`
-						SessionID   string `json:"session_id"`
-					}
-					json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
-					json.Unmarshal(c.call("session/create", map[string]string{
-						"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
-					}), &session)
-					return session.SessionID
-				}
-				parent, unrelated := addSession(), addSession()
+				parent, unrelated := "parent-session", "unrelated-session"
 				fromParent := attach(t, s, parent)
 
+				// A top-level session is published and answered at admission,
+				// and starts on its own goroutine; a child is published once
+				// its agent holds its first message.
+				topLevel := tool.name == "create_top_level_session"
 				creating := fromParent.send("tools/call", map[string]any{"name": tool.name, "arguments": tool.arguments})
 				<-gated
 				c.call("session/get", map[string]string{"session_id": unrelated})
 				c.call("harness/list", map[string]any{})
-				if created := c.created(); len(created) != 2 {
-					t.Fatalf("a session was published before its agent held its first message: %+v", created)
+				if created := c.created(); len(created) != map[bool]int{false: 0, true: 1}[topLevel] {
+					t.Fatalf("%s published %+v during its start", tool.name, created)
 				}
 
 				closed := make(chan struct{})
@@ -845,11 +843,19 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 					IsError bool `json:"isError"`
 				}
 				json.Unmarshal(fromParent.response(creating).Result, &result)
-				if len(result.Content) != 1 || !result.IsError || result.Content[0].Text != "daemon is shutting down" {
+				var started struct {
+					SessionID string `json:"session_id"`
+				}
+				switch {
+				case len(result.Content) != 1:
+					t.Fatalf("%s returned %+v", tool.name, result)
+				case topLevel && (result.IsError || json.Unmarshal([]byte(result.Content[0].Text), &started) != nil):
+					t.Fatalf("%s returned %+v", tool.name, result)
+				case !topLevel && (!result.IsError || result.Content[0].Text != "daemon is shutting down"):
 					t.Fatalf("%s refused at publication returned %+v", tool.name, result)
 				}
 				<-closed
-				if created := c.created(); len(created) != 2 {
+				if created := c.created(); !topLevel && len(created) != 0 {
 					t.Fatalf("a refused session was published: %+v", created)
 				}
 
@@ -873,7 +879,12 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 						ids = append(ids, sess.SessionID)
 					}
 				}
-				if want := []string{parent, unrelated}; !slices.Equal(ids, want) {
+				want := []string{parent, unrelated}
+				if topLevel {
+					// Shutdown waits for the start, and the session remains.
+					want = []string{parent, started.SessionID, unrelated}
+				}
+				if !slices.Equal(ids, want) {
 					t.Fatalf("after a restart workspace/list listed %v, want %v", ids, want)
 				}
 			})
@@ -888,7 +899,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
 		"fake": {Models: []config.Model{{ID: "m"}}},
 	}, MaxChildDepth: 1}
-	// The parent is never prompted, so the first Send is the child's.
+	// The parent never runs, so the first Send is the child's.
 	var refusedID string
 	refused := false
 	start := func(o agent.Options) (agent.Agent, error) {
@@ -905,21 +916,14 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 		}}, nil
 	}
 	st := openStore(t)
+	parent := "parent-session"
+	storeParked(t, st, parent)
 	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	var workspace, session struct {
-		WorkspaceID string `json:"workspace_id"`
-		SessionID   string `json:"session_id"`
-	}
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
-	}), &session)
-	parent := session.SessionID
 	fromParent := attach(t, s, parent)
 	arguments := map[string]string{"name": "worker", "title": "Worker", "message": "hi"}
 
@@ -948,7 +952,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	if ids := listed(c); !slices.Equal(ids, []string{parent}) {
 		t.Fatalf("after a refused child workspace/list listed %v", ids)
 	}
-	if created := c.created(); len(created) != 1 {
+	if created := c.created(); len(created) != 0 {
 		t.Fatalf("a refused child was published: %+v", created)
 	}
 	if heard := c.received(refusedID); len(heard) != 0 {
@@ -1019,7 +1023,7 @@ func TestArchive(t *testing.T) {
 			SessionID string `json:"session_id"`
 		}
 		json.Unmarshal(c.call("session/create", map[string]string{
-			"workspace_id": workspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "manual",
+			"workspace_id": workspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "manual", "text": "first",
 		}), &created)
 		return created.SessionID
 	}
@@ -1331,13 +1335,12 @@ func TestArchive(t *testing.T) {
 	repo := gitRepo(t)
 	ws := worktreeServer(t, openStore(t), t.TempDir())
 	wc := connect(t, ws)
-	orchestratorParams := createParams(addWorkspace(t, wc, repo), "")
+	orchestratorParams := createParams(addWorkspace(t, wc, repo))
 	delete(orchestratorParams, "worktree")
 	var orchestrator struct {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(wc.call("session/create", orchestratorParams), &orchestrator)
-	wc.call("session/send", map[string]string{"session_id": orchestrator.SessionID, "text": "orchestrator"})
 	untilIdle(t, wc, orchestrator.SessionID)
 	fromOrchestrator := attach(t, ws, orchestrator.SessionID)
 	text, isError = fromOrchestrator.tool("create_top_level_session", map[string]any{"title": "Dirty", "message": "hi", "worktree": true})
@@ -1388,7 +1391,7 @@ func TestPinning(t *testing.T) {
 			SessionID string `json:"session_id"`
 		}
 		json.Unmarshal(c.call("session/create", map[string]string{
-			"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+			"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first",
 		}), &created)
 		return created.SessionID
 	}
@@ -1467,26 +1470,15 @@ func TestChildReports(t *testing.T) {
 	}, MaxChildDepth: 1}
 	harnesses := map[string]agent.Harness{"fake": {Start: fake.Start}}
 	st := openStore(t)
+	// The parents are parked and have never run.
+	p, x := "parent-session", "other-session"
+	storeParked(t, st, p, x)
 	s, err := newServer(st, cfg, 0, harnesses, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
-	newSession := func() string {
-		var created struct {
-			SessionID string `json:"session_id"`
-		}
-		json.Unmarshal(c.call("session/create", map[string]string{
-			"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
-		}), &created)
-		return created.SessionID
-	}
-	p, x := newSession(), newSession()
 	fromP := attach(t, s, p)
 	createChild := func(name, title string) string {
 		t.Helper()
@@ -2044,11 +2036,10 @@ func TestCreateTopLevelSession(t *testing.T) {
 			SessionID string `json:"session_id"`
 		}
 		json.Unmarshal(c.call("session/create", map[string]string{
-			"workspace_id": inRepo, "harness": "fake", "model": "m", "permission_mode": "auto",
+			"workspace_id": inRepo, "harness": "fake", "model": "m", "permission_mode": "auto", "text": "orchestrator",
 		}), &created)
 		creator = created.SessionID
 	}
-	c.call("session/send", map[string]string{"session_id": creator, "text": "orchestrator"})
 	for c.update(creator, agent.UpdateState).State != agent.StateIdle {
 	}
 	fromCreator := attach(t, s, creator)
@@ -2058,13 +2049,21 @@ func TestCreateTopLevelSession(t *testing.T) {
 		Directory string `json:"directory"`
 		Worktree  string `json:"worktree"`
 	}
-	start := func(from *client, arguments map[string]any) result {
+	// start answers at admission; startedOnly waits only for the answer, and
+	// start also for the session's agent to take its first message.
+	startedOnly := func(from *client, arguments map[string]any) result {
 		t.Helper()
 		text, refused := from.tool("create_top_level_session", arguments)
 		var started result
 		if err := json.Unmarshal([]byte(text), &started); refused || err != nil {
 			t.Fatalf("create_top_level_session %v returned %q, %v", arguments, text, refused)
 		}
+		return started
+	}
+	start := func(from *client, arguments map[string]any) result {
+		t.Helper()
+		started := startedOnly(from, arguments)
+		c.update(started.SessionID, agent.UpdatePromptQueued)
 		return started
 	}
 	// workspaceOf is the workspace workspace/list lists the session in, and its
@@ -2091,7 +2090,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 
 	t.Log("a workspace that is not a git repository refuses with git's reason and leaves nothing")
 	if text, refused := fromCreator.tool("create_top_level_session", map[string]any{"title": "T", "message": "hi", "workspace": plain}); !refused ||
-		!strings.HasPrefix(text, "create worktree: ") {
+		!strings.HasPrefix(text, "check repository: ") {
 		t.Fatalf("a worktree of a plain folder returned %q, %v", text, refused)
 	}
 	nothingLeft(t, repo, worktrees)
@@ -2099,31 +2098,22 @@ func TestCreateTopLevelSession(t *testing.T) {
 		t.Fatalf("the refused creation was published: %v", created)
 	}
 
-	t.Log("a harness that cannot launch refuses with its error and leaves nothing, with or without a worktree")
+	t.Log("a harness that cannot launch leaves the session listed and parked, its message dropped and its creator told")
 	for _, arguments := range []map[string]any{
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m"},
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m", "worktree": false},
 	} {
-		if text, refused := fromCreator.tool("create_top_level_session", arguments); !refused || text != "no such harness binary" {
-			t.Fatalf("create_top_level_session %v returned %q, %v", arguments, text, refused)
+		broken := startedOnly(fromCreator, arguments)
+		if dropped := c.update(broken.SessionID, agent.UpdatePromptCancelled); dropped.From != creator || dropped.Text != "hi" {
+			t.Fatalf("session %s dropped %+v", broken.SessionID, dropped)
 		}
-		nothingLeft(t, repo, worktrees)
-		if created := c.created(); len(created) != 1 {
-			t.Fatalf("a session that could not launch was published: %v", created)
+		if exited := c.update(broken.SessionID, agent.UpdateExited); exited.Error != "no such harness binary" {
+			t.Fatalf("session %s exited with %q", broken.SessionID, exited.Error)
 		}
-		workspaces, err := st.Workspaces()
-		if err != nil {
-			t.Fatal(err)
+		if _, entry := workspaceOf(c, broken.SessionID); entry["state"] != agent.StateParked {
+			t.Fatalf("session %s is listed %v", broken.SessionID, entry)
 		}
-		var stored []string
-		for _, w := range workspaces {
-			for _, record := range w.Sessions {
-				stored = append(stored, record.ID)
-			}
-		}
-		if !slices.Equal(stored, []string{creator}) {
-			t.Fatalf("the store holds sessions %v, want only the creator", stored)
-		}
+		reportsTaken(t, c, creator, map[string]int{broken.SessionID: 2})
 	}
 
 	t.Log("by default the session runs in a new worktree, with the creator's permission mode, and hears from it first")

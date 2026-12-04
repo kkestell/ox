@@ -372,9 +372,9 @@ func (s *Server) removeWorkspace(reply replyFunc, id, params json.RawMessage) {
 	replyEmpty(reply, id)(s.removeWorkspaceLocked(input.WorkspaceID))
 }
 
-// getWorkspace reports whether a workspace's directory is in a Git
-// repository, the first check a worktree's creation makes. Git runs outside
-// s.mu, so a slow git holds up no other request. Any git failure is false.
+// getWorkspace reports whether a workspace can have a worktree session, by
+// the check session/create makes. Git runs outside s.mu, so a slow git holds
+// up no other request. Any failure is false.
 func (s *Server) getWorkspace(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
 		WorkspaceID string `json:"workspace_id"`
@@ -391,7 +391,7 @@ func (s *Server) getWorkspace(reply replyFunc, id, params json.RawMessage) {
 		return
 	}
 	// A workspace's path never changes.
-	_, err := git("check repository", "-C", w.path, "rev-parse", "--show-toplevel")
+	_, _, err := repository(w.path, s.worktrees)
 	reply(jsonrpc.Success(id, struct {
 		Repository bool `json:"repository"`
 	}{err == nil}))
@@ -421,14 +421,17 @@ func (s *Server) removeWorkspaceLocked(workspaceID string) error {
 	return nil
 }
 
-// createSession creates a top-level session from a client's request.
+// createSession creates a top-level session from a client's request and hands
+// it the request's prompt. Every check runs before the session is stored, so
+// a refusal makes nothing. The answer, the session's ID, precedes
+// session/created.
 func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID   string `json:"session_id"`
 		WorkspaceID string `json:"workspace_id"`
 		Harness     string `json:"harness"`
 		Worktree    bool   `json:"worktree"`
 		agent.Settings
+		promptParams
 	}
 	if err := json.Unmarshal(params, &input); err != nil {
 		reply(invalidParams(id, err.Error()))
@@ -438,20 +441,23 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		reply(invalidParams(id, "workspace_id, harness, model, and permission_mode are required"))
 		return
 	}
-	if input.SessionID != "" && !isID(input.SessionID) {
-		reply(invalidParams(id, "session_id must be a base58 ID"))
-		return
-	}
-	record := &store.Session{
-		ID: cmp.Or(input.SessionID, newID()), Harness: input.Harness,
-		Model: input.Model, Effort: input.Effort, PermissionMode: input.PermissionMode,
-	}
-	result, err := s.createTopLevel(input.WorkspaceID, record, input.Worktree, nil)
+	prompt, err := s.checkPrompt(input.Harness, input.promptParams)
 	if err != nil {
 		reply(failure(id, err))
 		return
 	}
-	reply(jsonrpc.Success(id, result))
+	record := &store.Session{Harness: input.Harness, Model: input.Model, Effort: input.Effort, PermissionMode: input.PermissionMode}
+	answer := func(c created) {
+		reply(jsonrpc.Success(id, struct {
+			SessionID string `json:"session_id"`
+		}{c.SessionID}))
+	}
+	first := func(*session) agent.Input {
+		return agent.Input{MessageID: cmp.Or(prompt.messageID, newID()), Text: prompt.text, Images: prompt.images, Content: prompt.text}
+	}
+	if err := s.createTopLevel(input.WorkspaceID, record, input.Worktree, prompt.text, answer, first); err != nil {
+		reply(failure(id, err))
+	}
 }
 
 // getSession returns a session's settings, history, queue, approvals, and
@@ -498,39 +504,62 @@ func decodeImages(encoded []string) ([]agent.Image, error) {
 	return images, nil
 }
 
+// promptParams is a user's prompt as session/send and session/create take it.
+type promptParams struct {
+	MessageID string   `json:"message_id"`
+	Text      string   `json:"text"`
+	Images    []string `json:"images"`
+}
+
+// userPrompt is a user's prompt that passed checkPrompt.
+type userPrompt struct {
+	messageID string // "" for one oxd assigns
+	text      string
+	images    []agent.Image
+}
+
+// checkPrompt checks a user's prompt for a session on harness and decodes its
+// images. Every refusal is invalid params.
+func (s *Server) checkPrompt(harness string, p promptParams) (userPrompt, error) {
+	refuse := func(message string) (userPrompt, error) {
+		return userPrompt{}, &codedError{jsonrpc.InvalidParams, message}
+	}
+	switch {
+	case strings.TrimSpace(p.Text) == "" && len(p.Images) == 0:
+		return refuse("text or images are required")
+	case p.MessageID != "" && !isID(p.MessageID):
+		return refuse("message_id must be a base58 ID")
+	case len(p.Text) > 1<<20:
+		return refuse("prompt is larger than 1 MiB")
+	}
+	images, err := decodeImages(p.Images)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	if check := s.harnesses[harness].CheckPrompt; check != nil {
+		if err := check(p.Text); err != nil {
+			return refuse(err.Error())
+		}
+	}
+	return userPrompt{messageID: p.MessageID, text: p.Text, images: images}, nil
+}
+
 func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string   `json:"session_id"`
-		MessageID string   `json:"message_id"`
-		Text      string   `json:"text"`
-		Images    []string `json:"images"`
+		SessionID string `json:"session_id"`
+		promptParams
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" ||
-		(strings.TrimSpace(input.Text) == "" && len(input.Images) == 0) {
-		reply(invalidParams(id, "session_id and text or images are required"))
-		return
-	}
-	if input.MessageID != "" && !isID(input.MessageID) {
-		reply(invalidParams(id, "message_id must be a base58 ID"))
-		return
-	}
-	if len(input.Text) > 1<<20 {
-		reply(invalidParams(id, "prompt is larger than 1 MiB"))
-		return
-	}
-	images, err := decodeImages(input.Images)
-	if err != nil {
-		reply(invalidParams(id, err.Error()))
+	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
+		reply(invalidParams(id, "session_id is required"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		if check := s.harnesses[sess.harness].CheckPrompt; check != nil {
-			if err := check(input.Text); err != nil {
-				reply(invalidParams(id, err.Error()))
-				return
-			}
+		prompt, err := s.checkPrompt(sess.harness, input.promptParams)
+		if err != nil {
+			reply(failure(id, err))
+			return
 		}
-		messageID, err := sess.sendPrompt(input.MessageID, input.Text, images)
+		messageID, err := sess.sendPrompt(prompt)
 		if err != nil {
 			reply(failure(id, err))
 			return

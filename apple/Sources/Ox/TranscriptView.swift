@@ -191,22 +191,22 @@ private struct DraftView: View {
     var body: some View {
         VStack(spacing: 0) {
             TranscriptView(
-                transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [],
-                acting: store.chat(draft.sessionID).acting)
+                transcript: Transcript(), pending: store.chat(NewSession.chatKey).outgoing, awaiting: [],
+                acting: store.chat(NewSession.chatKey).acting)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
                 }
                 .safeAreaBar(edge: .bottom) {
-                    ComposerView(store: store, session: draft.sessionID) {
+                    ComposerView(store: store, session: NewSession.chatKey) {
                         NewSessionMenus(store: store, draft: draft, catalog: catalog)
                     }
                     // A new identity gives the editor focus each time the
                     // draft appears.
-                    .id(draft.sessionID)
+                    .id(NewSession.chatKey)
                 }
             StatusLine {}
         }
-        .droppingImages { store.beginAttachment(draft.sessionID) }
+        .droppingImages { store.beginAttachment(NewSession.chatKey) }
         .sessionTitle("New Session")
     }
 }

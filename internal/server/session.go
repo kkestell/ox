@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -143,23 +144,20 @@ func (sess *session) snapshot() agent.Snapshot {
 // take it; a message waits its turn instead. It stores the prompt's images
 // before sending, so a client can load them as soon as it sees the prompt, and
 // deletes them when the send fails.
-// An empty messageID gets a generated one.
-func (sess *session) sendPrompt(messageID, text string, images []agent.Image) (string, error) {
+// A prompt without a message ID gets a generated one.
+func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 	if len(sess.snapshot().Queued) != 0 {
 		return "", agent.ErrBusy
 	}
 	if err := sess.startForInput(); err != nil {
 		return "", err
 	}
-	images, err := sess.storeImages(images)
+	images, err := sess.storeImages(prompt.images)
 	if err != nil {
 		log.Printf("session %s: store images: %v", sess.id, err)
 		return "", err
 	}
-	if messageID == "" {
-		messageID = newID()
-	}
-	input := agent.Input{MessageID: messageID, Text: text, Images: images, Content: text}
+	input := agent.Input{MessageID: cmp.Or(prompt.messageID, newID()), Text: prompt.text, Images: images, Content: prompt.text}
 	if err := sess.agent.Send(input); err != nil {
 		sess.deleteImages(input.Images)
 		return "", err
@@ -343,24 +341,20 @@ func (sess *session) start() error {
 	return nil
 }
 
-// runDirectory is where the harness runs. A session in its top-level
-// session's worktree whose folder is gone has the worktree made again from
-// its branch, or, when the branch is gone too, runs in the workspace. Any
-// other session runs in its directory, which must exist. The fallback is
-// decided on each start, so a branch that reappears is used again.
+// runDirectory is where the harness runs: the session's directory, which
+// must exist. A session in its top-level session's worktree has the worktree
+// made first when its folder is gone, from its branch, or on a new branch
+// when the branch is gone too. A new worktree session's first start takes
+// that last case.
 func (sess *session) runDirectory() (string, error) {
 	s := sess.server
 	s.mu.Lock()
 	top := s.topLocked(sess)
-	root, branch := top.worktree, top.worktreeBranch
+	root, branch, directory := top.worktree, top.worktreeBranch, top.directory
 	s.mu.Unlock()
 	if root != "" && within(sess.directory, root) {
-		present, err := restoreWorktree(sess.id, sess.workspace, root, branch)
-		if err != nil {
+		if err := ensureWorktree(sess.id, sess.workspace, root, directory, branch); err != nil {
 			return "", err
-		}
-		if !present {
-			return sess.workspace, nil
 		}
 	}
 	if info, err := os.Stat(sess.directory); err != nil || !info.IsDir() {
@@ -505,9 +499,8 @@ func (sess *session) update(update agent.Update) {
 	case agent.UpdateParked:
 		sess.state = agent.StateParked
 	}
-	// A session another session starts, child or top-level, is held outside
-	// membership until its agent has accepted the first input; publication
-	// then reports its state.
+	// A child session is held outside membership until its agent has
+	// accepted the first input; publication then reports its state.
 	if s.sessions[sess.id] == sess {
 		s.broadcast("session/update", notification)
 		if update.Type == agent.UpdateState || update.Type == agent.UpdateParked {

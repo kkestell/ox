@@ -488,7 +488,7 @@ public final class Store {
     }
 
     private func offersSkills(_ id: String) -> Bool {
-        let harness = newSession?.sessionID == id ? newSession?.form.harness : session(id)?.harness
+        let harness = id == NewSession.chatKey ? newSession?.form.harness : session(id)?.harness
         return harness == "claude"
     }
 
@@ -503,7 +503,7 @@ public final class Store {
     // Start the load in the receiving chat. If the draft moves, its chat
     // brings the load with it. Discarding the chat also discards its loads.
     public func beginAttachment(_ id: String) -> AttachmentCompletion {
-        guard newSession?.sessionID == id || session(id) != nil else { return { _ in } }
+        guard (id == NewSession.chatKey && newSession != nil) || session(id) != nil else { return { _ in } }
         let load = UUID()
         chats[id, default: Chat()].imageLoads.insert(load)
         return { [weak self] result in
@@ -551,7 +551,7 @@ public final class Store {
     // has taken every input before it, and no approval takes the draft's
     // place. The new-session draft sends by creating its session.
     public func canSend(_ id: String) -> Bool {
-        if id == newSession?.sessionID { return canCreate }
+        if id == NewSession.chatKey { return canCreate }
         guard free(id), front(id) == nil, case .live(_, let live) = transcript else { return false }
         let chat = chat(id)
         return live.queued.isEmpty && chat.sendable(draft(id)) && !chat.isLoadingImages
@@ -614,7 +614,7 @@ public final class Store {
 
     // send takes the draft out of the composer and sends it as a prompt.
     public func send(_ id: String) {
-        if id == newSession?.sessionID { return create() }
+        if id == NewSession.chatKey { return create() }
         guard canSend(id), let connection else { return }
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
         let request = connection.send(prompt.request(id))
@@ -798,7 +798,7 @@ public final class Store {
 
     // creatingNewSession is whether the draft's creation is in flight.
     public var creatingNewSession: Bool {
-        guard let draft = newSession, case .create = chats[draft.sessionID]?.request else { return false }
+        guard newSession != nil, case .create = chats[NewSession.chatKey]?.request else { return false }
         return true
     }
 
@@ -824,25 +824,18 @@ public final class Store {
             let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
             let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
             newSession = NewSession(
-                sessionID: newID(), form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
+                form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
                 repository: .unknown(connection?.send(.workspaceGet(id))))
         }
         select(nil)
     }
 
     // editNewSession replaces the draft's form while no creation is in
-    // flight. A new workspace takes a new session ID, as oxd refuses an ID one
-    // workspace used in another, and the draft's chat moves to it. It also
-    // takes a new question about its repository; the answer about the old
-    // one no longer matches and is ignored.
+    // flight. A new workspace takes a new question about its repository; the
+    // answer about the old one no longer matches and is ignored.
     public func editNewSession(_ form: NewSessionForm) {
         guard var draft = newSession, !creatingNewSession else { return }
         if form.workspaceID != draft.form.workspaceID {
-            let chat = chats.removeValue(forKey: draft.sessionID)
-            let text = texts.removeValue(forKey: draft.sessionID)
-            draft.sessionID = newID()
-            chats[draft.sessionID] = chat
-            texts[draft.sessionID] = text
             draft.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
         }
         draft.form = form
@@ -853,75 +846,55 @@ public final class Store {
     // text or images, and the composer must have no work in flight.
     public var canCreate: Bool {
         guard connection != nil, let draft = newSession, case .known = draft.repository else { return false }
-        let chat = chat(draft.sessionID)
-        return chat.request == nil && chat.sendable(self.draft(draft.sessionID)) && !chat.isLoadingImages
+        let chat = chat(NewSession.chatKey)
+        return chat.request == nil && chat.sendable(self.draft(NewSession.chatKey)) && !chat.isLoadingImages
     }
 
-    // create takes the draft's prompt and sends session/create with its
+    // create takes the draft's prompt and sends it in session/create with its
     // settings, and a worktree only when the user chose one in a repository.
     public func create() {
         guard canCreate, let connection, let draft = newSession else { return }
-        let id = draft.sessionID
+        let key = NewSession.chatKey
         let form = draft.form
-        _ = chats[id, default: Chat()].take(&texts[id, default: ""])
+        let prompt = chats[key, default: Chat()].take(&texts[key, default: ""])
         let request = connection.send(
             .sessionCreate(
                 Creation(
-                    sessionID: id, workspaceID: form.workspaceID, harness: form.harness,
-                    model: form.model, effort: form.effort, permissionMode: form.permissionMode,
-                    worktree: form.worktree && draft.offersWorktree)))
-        chats[id]!.request = .create(request)
-        chats[id]!.error = nil
+                    workspaceID: form.workspaceID, harness: form.harness, model: form.model, effort: form.effort,
+                    permissionMode: form.permissionMode, worktree: form.worktree && draft.offersWorktree, prompt: prompt)))
+        chats[key]!.request = .create(request)
+        chats[key]!.error = nil
     }
 
-    // applyCreationReply settles the draft's creation. A new session gets the
-    // taken prompt as its first send; a session oxd already had gets it back
-    // unsent; a refusal returns it to the draft with the error. Either success
-    // ends the draft, and selects the session only if the draft is shown.
-    private func applyCreationReply(_ id: String, _ reply: Reply) {
+    // applyCreationReply settles the draft's creation. A new session takes the
+    // draft's chat and text, with the outgoing prompt, which then settles as a
+    // sent prompt does; the draft ends, and the session is selected only if
+    // the draft is shown. A refusal returns the prompt to the draft with the
+    // error.
+    private func applyCreationReply(_ reply: Reply) {
+        let key = NewSession.chatKey
         switch reply {
-        case .created(existing: false):
-            if let connection, let prompt = chats[id]!.outgoing {
-                chats[id]!.request = .send(connection.send(prompt.request(id)))
-            }
+        case .created(let sessionID):
+            chats[sessionID] = chats.removeValue(forKey: key)
+            texts[sessionID] = texts.removeValue(forKey: key)
             let shown = shownNewSession != nil
             newSession = nil
             // The empty transcript keeps the pending prompt and the composer
             // in view until session/get answers.
-            if shown { select(id, previous: Transcript()) }
-        case .created(existing: true):
-            recover(id)
+            if shown { select(sessionID, previous: Transcript()) }
         case .failure(let message):
-            chats[id]!.restore(&texts[id, default: ""])
-            chats[id]!.error = message
+            chats[key]!.restore(&texts[key, default: ""])
+            chats[key]!.error = message
         default:
             break
         }
     }
 
-    // recover ends the draft whose session oxd already has, and gives the
-    // session the prompt unsent, asking the user to review its settings. It
-    // selects the session only if the draft is shown.
-    private func recover(_ id: String) {
-        chats[id, default: Chat()].restore(&texts[id, default: ""])
-        chats[id]!.error = "check this session's settings, then send"
-        let shown = shownNewSession != nil
-        newSession = nil
-        if shown { select(id) }
-    }
-
-    // recoverIfCreated recovers a creation whose reply was lost, once oxd
-    // shows its session.
-    private func recoverIfCreated(_ sessionID: String) {
-        guard newSession?.sessionID == sessionID, !creatingNewSession else { return }
-        recover(sessionID)
-    }
-
     // dropNewSession ends the draft and its chat, as its workspace is gone.
     private func dropNewSession() {
-        guard let draft = newSession else { return }
-        chats.removeValue(forKey: draft.sessionID)
-        texts.removeValue(forKey: draft.sessionID)
+        guard newSession != nil else { return }
+        chats.removeValue(forKey: NewSession.chatKey)
+        texts.removeValue(forKey: NewSession.chatKey)
         newSession = nil
     }
 
@@ -1248,12 +1221,8 @@ public final class Store {
                 // An approval that ended while the link was down sent no
                 // update: its session is gone or no longer requires action.
                 withdrawNotices { new.sessions[$0]?.state != .requiresAction }
-                if let draft = newSession {
-                    if new.order[draft.form.workspaceID] == nil {
-                        dropNewSession()
-                    } else if new.sessions[draft.sessionID] != nil {
-                        recoverIfCreated(draft.sessionID)
-                    }
+                if let draft = newSession, new.order[draft.form.workspaceID] == nil {
+                    dropNewSession()
                 }
             case .failure(let message): logger.error("workspace/list: \(message, privacy: .public)")
             default: break
@@ -1322,7 +1291,7 @@ public final class Store {
     private func applyChatReply(_ id: String, _ reply: Reply) {
         let request = chats[id]!.request
         chats[id]!.request = nil
-        if case .create = request { return applyCreationReply(id, reply) }
+        if case .create = request { return applyCreationReply(reply) }
         switch reply {
         case .failure(let message):
             chats[id]!.error = message
@@ -1353,7 +1322,6 @@ public final class Store {
             guard listing!.order[session.workspaceID] != nil else { return }
             listing!.sessions[session.id] = session
             listing!.order[session.workspaceID]!.append(session.id)
-            recoverIfCreated(session.id)
         case .sessionLabeled(let id, let label):
             listing!.sessions[id]?.label = label
         case .sessionConfigured(let id, let settings):

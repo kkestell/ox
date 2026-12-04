@@ -79,10 +79,8 @@ public enum Request: Sendable {
         case .sessionGet(let sessionID):
             (method, params) = ("session/get", ["session_id": .string(sessionID)])
         case .sessionSend(let sessionID, let messageID, let text, let images):
-            var send: [String: JSONValue] = [
-                "session_id": .string(sessionID), "message_id": .string(messageID), "text": .string(text),
-            ]
-            if !images.isEmpty { send["images"] = .array(images.map { .string($0.base64EncodedString()) }) }
+            var send = promptParams(messageID: messageID, text: text, images: images)
+            send["session_id"] = .string(sessionID)
             (method, params) = ("session/send", send)
         case .sessionConfigure(let sessionID, let patch):
             (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field.rawValue: .string(patch.value)])
@@ -133,23 +131,31 @@ public enum Request: Sendable {
     }
 }
 
-// Creation is a session/create: the client-chosen session ID, the workspace,
-// and the settings. An empty effort is left out, and worktree is sent only
-// when true.
+// promptParams are a prompt's fields as session/send and session/create take
+// them. Images are sent as base64, and only when there are any.
+func promptParams(messageID: String, text: String, images: [Data]) -> [String: JSONValue] {
+    var params: [String: JSONValue] = ["message_id": .string(messageID), "text": .string(text)]
+    if !images.isEmpty { params["images"] = .array(images.map { .string($0.base64EncodedString()) }) }
+    return params
+}
+
+// Creation is a session/create: the workspace, the settings, and the first
+// prompt. An empty effort is left out, and worktree is sent only when true.
 public struct Creation: Sendable, Equatable {
-    public let sessionID: String
     public let workspaceID: String
     public let harness: String
     public let model: String
     public let effort: String
     public let permissionMode: String
     public let worktree: Bool
+    public let prompt: Outgoing
 
     var params: [String: JSONValue] {
-        var params: [String: JSONValue] = [
-            "session_id": .string(sessionID), "workspace_id": .string(workspaceID), "harness": .string(harness),
-            "model": .string(model), "permission_mode": .string(permissionMode),
-        ]
+        var params = promptParams(messageID: prompt.id, text: prompt.text, images: prompt.images.map(\.data))
+        params["workspace_id"] = .string(workspaceID)
+        params["harness"] = .string(harness)
+        params["model"] = .string(model)
+        params["permission_mode"] = .string(permissionMode)
         if !effort.isEmpty { params["effort"] = .string(effort) }
         if worktree { params["worktree"] = .bool(true) }
         return params
@@ -237,9 +243,8 @@ public enum Reply: Sendable {
     case iphone(IPhoneListener)
     // openRouter is openrouter/get's answer: whether oxd has a key stored.
     case openRouter(Bool)
-    // created is session/create's success; existing is a session already made
-    // with the ID.
-    case created(existing: Bool)
+    // created is session/create's success: the new session's ID.
+    case created(sessionID: String)
     // repository is workspace/get's answer: whether the workspace is in a git
     // repository.
     case repository(Bool)
@@ -771,7 +776,7 @@ private struct Line: Decodable {
             case .sessionGet:
                 inbound = .reply(id, .transcript(Transcript(snapshot: try c.decode(Snapshot.self, forKey: .result))))
             case .created:
-                inbound = .reply(id, .created(existing: try c.decode(CreatedResult.self, forKey: .result).existing ?? false))
+                inbound = .reply(id, .created(sessionID: try c.decode(CreatedResult.self, forKey: .result).sessionID))
             case .repository:
                 inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
             case .image:
@@ -823,7 +828,10 @@ private struct SkillsResult: Decodable {
 }
 
 private struct CreatedResult: Decodable {
-    let existing: Bool?
+    let sessionID: String
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+    }
 }
 
 private struct RepositoryResult: Decodable {

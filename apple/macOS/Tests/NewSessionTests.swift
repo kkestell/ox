@@ -50,15 +50,19 @@ final class NewSessionTests: OxUITestCase {
     }
 
     func testOffersAWorktreeInARepository() throws {
-        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "repo", git: "commit")]))
-        let path = try XCTUnwrap(fixture.workspaces["repo"]).path
-        app.typeKey("n", modifierFlags: .command)
+        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "repo", git: "commit"), WorkspaceSpec(name: "empty", git: "empty")]))
+        let repo = try XCTUnwrap(fixture.workspaces["repo"])
+        let path = repo.path
+        app.element("new-session-\(repo.id)").click()
         expectExists(app.menuButton("draft-worktree", "New Worktree"), "a repository offers a worktree")
         send("in a worktree")
         expectExists(app.text("You said: in a worktree"))
         let session = try XCTUnwrap(try fixture.listing().values.first)
         let directory = try XCTUnwrap(session["directory"] as? String)
         XCTAssertNotEqual(directory, path, "the session works in its own worktree")
+        app.element("new-session-\(try XCTUnwrap(fixture.workspaces["empty"]).id)").click()
+        expectExists(app.menuButton("draft-workspace", "empty"))
+        XCTAssertFalse(app.element("draft-worktree").exists, "a repository without a commit offers no worktree")
     }
 
     func testWorksLocallyWhenChosen() throws {
@@ -77,12 +81,15 @@ final class NewSessionTests: OxUITestCase {
     }
 
     func testAFailedCreationKeepsThePrompt() throws {
-        try launch(Spec(workspaces: [WorkspaceSpec(name: "repo", git: "empty")]))
+        try requireClaude()
+        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")], claude: true))
         app.typeKey("n", modifierFlags: .command)
-        expectExists(app.element("draft-worktree"))
-        send("keep this text")
+        choose("Model", "Haiku")
+        expectExists(app.menuButton("composer-settings", "Haiku"))
+        send("/model sonnet")
         expectExists(app.element("composer-error"), "the refusal shows in the composer")
-        expect(app.prompt, "value == 'keep this text'")
+        expect(app.prompt, "value == '/model sonnet'")
         expect(app.window, "title == 'New Session'")
+        XCTAssertEqual(try fixture.listing().count, 0, "a refused creation makes no session")
     }
 }

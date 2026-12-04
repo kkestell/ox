@@ -124,13 +124,13 @@ Session state is split strictly between `Server.mu` and per-session goroutines.
 Each connection handles incoming requests on separate goroutines, and each
 connection writes through its own queue.
 
-| Owner             | Owns                                                                                                                                                                                                                  | Access rule                                                                                                                                                                                                                                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), shutdown flag, and admission to `Server.creations`. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
-| Session goroutine | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                                                 | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
-| `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore.                          | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
-| Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                                                   | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
-| Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                                                     | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
+| Owner             | Owns                                                                                                                                                                                         | Access rule                                                                                                                                                                                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), and shutdown flag.         | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
+| Session goroutine | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                        | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore. | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
+| Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                          | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
+| Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                            | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
 
 Synchronous waits between session goroutines flow in one direction only, so
 cycles cannot happen:
@@ -224,11 +224,10 @@ are created only on the parent's goroutine, none can appear during destroy.
 
 **Started sessions (`create_top_level_session`):** The call goroutine posts once
 to the caller's goroutine to check the caller and resolve the settings, then
-creates the session through `createTopLevel`, which stores, launches, and hands
-it its first message off the lock and publishes it only once it holds the
-message, as for a child. The session's `creator`, stored in a `creators` row
-with its session row, is fixed at creation; the row cascades with either
-session.
+creates the session through `createTopLevel`, which stores and publishes it at
+admission and posts its first message to it, as `session/create` posts the first
+prompt. The session's `creator`, stored in a `creators` row with its session
+row, is fixed at creation; the row cascades with either session.
 
 **Turn reports:** A session reports to at most one recipient, which
 `session.reportsTo` derives from its `child` parent or its `creator`. Its
@@ -255,20 +254,14 @@ live via `server/worktree.go`.
 **Creation (git never runs under `Server.mu`):** `session/create` and
 `create_top_level_session` both go through `Server.createTopLevel`.
 
-1. Under `Server.mu`, run normal creation checks and register in
-   `Server.creations`, as every admitted creation does.
-2. Without `Server.mu`, with `worktree`, create the git worktree, holding
-   `worktreeGit` from its checkout to its return.
-3. Without `Server.mu`, for a session another session started, store it, launch
-   its harness, and hand it its first message.
-4. Under `Server.mu`, refuse if shutting down or the workspace is gone, return
-   the existing session if the same ID appeared meanwhile, or publish the
-   session, storing it first when step 3 did not.
-
-Publication is the sole ownership transfer from the request to the session; any
-other outcome stops a launched agent, deletes its row, and removes the worktree
-and branch before replying. `Close` sets the shutdown flag (blocking new
-creations), waits for sessions, and then waits for `Server.creations`.
+With `worktree`, it reads the workspace under `Server.mu` and checks its
+repository without the lock. Then, in one critical section under `Server.mu`,
+admission is creation: it runs the normal creation checks, assigns the session
+ID and the worktree path, stores the session row, queues the reply, publishes
+the session, starts its goroutine, and posts the first input to it. The
+session's start makes the worktree, holding `worktreeGit`, and a start that
+fails drops the input and parks the session. `Close` sets the shutdown flag,
+which blocks new creations, and waits for sessions.
 
 **Worktree branch:** Before an archive removes a top-level session's folder, it
 reads the branch the worktree is on and, when that differs from the one stored,
@@ -283,14 +276,15 @@ worktree session, which `workspace/create` and `create_session` consult.
 
 **Restore on start:** A session whose directory is within its top-level
 session's worktree, read under `Server.mu` with `topLocked`, calls
-`restoreWorktree` on every start. Under `worktreeGit`, a present folder is used
-as is; a missing one is made again at the same path, clearing a stale
-registration first and copying the `.worktreeinclude` files. Its branch is the
-one the stale registration records, or else the session's `worktreeBranch`, or
-else the `ox/` branch Ox made with it. A missing branch runs the harness in the
-workspace. The fallback is derived on each start and never stored, so
-`directory` and `worktree` stay fixed. A parent and child starting together are
-serialized by `worktreeGit`, and the second finds the folder present.
+`ensureWorktree` on every start. Under `worktreeGit`, a present folder is used
+as is; a missing one is made at the same path, clearing a stale registration
+first and copying the `.worktreeinclude` files. Its branch is the one the stale
+registration records, or else the session's `worktreeBranch`, or else the `ox/`
+branch named for the worktree. When that branch is missing, a new `ox/` branch
+is made from the workspace's `HEAD`, which is the case a new session's first
+start takes. `directory` and `worktree` stay fixed. A parent and child starting
+together are serialized by `worktreeGit`, and the second finds the folder
+present.
 
 **Deletion and process reaping:**
 
@@ -611,29 +605,25 @@ Stop, or settings change.
   prompt's image size limit.
 
 `Store.newSession` is the new-session draft, from New Session until its session
-is created or its workspace is removed. It holds the form, the session ID the
-creation sends, and whether the workspace is in a repository. `shownNewSession`
-derives when it shows: while nothing is selected, so selecting a session leaves
-the draft and New Session, which makes one only if there is none, shows it
-again. Its text, images, error, and creation live in the chat for its session
-ID, so the composer works on it as on any session's. The form changes only
-through `editNewSession`, which does nothing while the creation is in flight,
-and the model only through `NewSessionForm.choose`, which keeps the effort valid
-for it. A new workspace takes a new session ID, to which the chat moves, and a
-new [`workspace/get`](protocol.md#workspaceget); an answer about the old one no
-longer matches and is ignored. `create` sends a worktree only when the user
-chose one and oxd reported a repository.
+is created or its workspace is removed. It holds the form and whether the
+workspace is in a repository. `shownNewSession` derives when it shows: while
+nothing is selected, so selecting a session leaves the draft and New Session,
+which makes one only if there is none, shows it again. Its text, images, error,
+and creation live in the chat under `NewSession.chatKey`, so the composer works
+on it as on any session's. The form changes only through `editNewSession`, which
+does nothing while the creation is in flight, and the model only through
+`NewSessionForm.choose`, which keeps the effort valid for it. A new workspace
+takes a new [`workspace/get`](protocol.md#workspaceget); an answer about the old
+one no longer matches and is ignored. `create` sends a worktree only when the
+user chose one and oxd reported a repository.
 
-The creation is the draft chat's request, `session/create`, then `session/send`.
+The creation is the draft chat's request, `session/create` carrying the prompt.
 Send takes the prompt into the chat's outgoing prompt, so the draft shows it at
-once. On success the same prompt goes as `session/send`, the draft ends, and the
-session is selected if the draft is shown, with an empty transcript shown until
-`session/get` answers. `"existing":true`, or a lost reply followed by a listing
-or `session/created` that holds the draft's session ID, ends the draft and
-leaves the session with the prompt unsent and an error asking the user to review
-its settings, selected if the draft is shown. A refusal or a lost connection
-returns the prompt to the draft with the error. `workspace/removed` for the
-draft's workspace, or a listing without it, ends the draft and its chat.
+once, and it settles as a send's does. The reply moves the chat and its unsent
+text to the session ID it carries, ends the draft, and selects the session if
+the draft is shown. A refusal or a lost connection returns the prompt to the
+draft with the error. `workspace/removed` for the draft's workspace, or a
+listing without it, ends the draft and its chat.
 
 ### Approvals
 

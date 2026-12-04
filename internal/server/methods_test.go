@@ -423,12 +423,6 @@ func TestSettingsValidation(t *testing.T) {
 			t.Errorf("%s in acceptEdits: %+v", method, response.Error)
 		}
 	}
-	for _, sessionID := range []string{"00112233445566778899aabbccddeeff", "12"} {
-		params := `{"session_id":"` + sessionID + `","workspace_id":"missing","harness":"h","model":"m","effort":"low","permission_mode":"auto"}`
-		if response := answer(s, request("session/create", params)); response.Error == nil || response.Error.Message != "session_id must be a base58 ID" {
-			t.Errorf("malformed session_id %s: %+v", sessionID, response.Error)
-		}
-	}
 	if response := answer(s, request("session/configure", `{"session_id":"missing","effort":""}`)); response.Error == nil || response.Error.Code != -32001 {
 		t.Fatalf("configuration of one setting did not reach session lookup: %+v", response.Error)
 	}
@@ -478,6 +472,31 @@ func TestClaudeRefusesSettingCommandsBeforeStarting(t *testing.T) {
 	if r := send("/effort high"); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
 		t.Fatalf("a running session accepted a prohibited command: %+v", r.Error)
 	}
+
+	t.Log("a creation whose first prompt is a setting command makes nothing")
+	for len(starts) > 0 {
+		<-starts
+	}
+	created := c.request("session/create", map[string]string{"workspace_id": "w", "harness": "claude", "permission_mode": "manual", "text": "/model sonnet"})
+	if created.Error == nil || created.Error.Code != jsonrpc.InvalidParams || created.Error.Message != "change the model and effort in the session's settings" {
+		t.Fatalf("session/create with /model sonnet returned %+v", created.Error)
+	}
+	var listed struct {
+		Workspaces []struct {
+			Sessions []struct {
+				SessionID string `json:"session_id"`
+			} `json:"sessions"`
+		} `json:"workspaces"`
+	}
+	json.Unmarshal(c.call("workspace/list", map[string]any{}), &listed)
+	if len(listed.Workspaces) != 1 || len(listed.Workspaces[0].Sessions) != 1 || len(c.created()) != 0 {
+		t.Fatalf("a refused creation made a session: %+v", listed)
+	}
+	select {
+	case <-starts:
+		t.Fatal("a refused creation started an agent")
+	default:
+	}
 }
 
 func TestSendPromptSizeCountsDecodedBytes(t *testing.T) {
@@ -489,7 +508,8 @@ func TestSendPromptSizeCountsDecodedBytes(t *testing.T) {
 	if err := st.AddSession("w", &store.Session{ID: "s", Harness: "fake", Directory: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}}}
+	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,6 +527,42 @@ func TestSendPromptSizeCountsDecodedBytes(t *testing.T) {
 	}
 	if got := send(text); got.Error != nil {
 		t.Fatalf("a 1 MiB prompt was refused: %+v", got.Error)
+	}
+	create := func(text string) *jsonrpc.Response {
+		p, err := json.Marshal(map[string]string{"workspace_id": "w", "harness": "fake", "model": "m", "permission_mode": "manual", "text": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer(s, `{"jsonrpc":"2.0","id":1,"method":"session/create","params":`+string(p)+`}`)
+	}
+	if got := create(text + "x"); got.Error == nil || got.Error.Code != jsonrpc.InvalidParams {
+		t.Fatalf("a creation with a prompt over 1 MiB was not refused: %+v", got.Error)
+	}
+	if got := create(text); got.Error != nil {
+		t.Fatalf("a creation with a 1 MiB prompt was refused: %+v", got.Error)
+	}
+}
+
+// session/create answers its requester before session/created and before
+// every update for the session.
+func TestCreationAnswersBeforeItsSessionIsAnnounced(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}}}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	var workspace struct {
+		WorkspaceID string `json:"workspace_id"`
+	}
+	json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
+	id := c.send("session/create", map[string]string{"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first"})
+	first := c.next(func(m message) bool {
+		return string(m.ID) == id || m.Method == "session/created" || m.Method == "session/update"
+	})
+	if string(first.ID) != id || first.Error != nil {
+		t.Fatalf("the creation's first message was %+v, not its answer", first)
 	}
 }
 
@@ -551,9 +607,11 @@ func TestPromptImages(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first",
 	}), &created)
 	id := created.SessionID
+	untilIdle(t, c, id)
+	c.forget(id)
 	image := func(imageID string) message {
 		return c.request("session/image", map[string]string{"session_id": id, "image_id": imageID})
 	}
@@ -582,7 +640,7 @@ func TestPromptImages(t *testing.T) {
 		History []agent.Update `json:"history"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
-	if i := slices.IndexFunc(got.History, func(u agent.Update) bool { return u.Type == "prompt" }); i < 0 ||
+	if i := slices.IndexFunc(got.History, func(u agent.Update) bool { return u.Type == "prompt" && u.MessageID == prompt.MessageID }); i < 0 ||
 		!slices.Equal(imageIDs(got.History[i].Images), []string{imageID}) {
 		t.Fatalf("session/get's history does not name the image: %+v", got.History)
 	}
@@ -655,11 +713,9 @@ func TestToolResultImages(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "read image",
 	}), &created)
 	id := created.SessionID
-
-	c.call("session/send", map[string]any{"session_id": id, "text": "read image"})
 	result := c.update(id, "tool_result")
 	if len(result.Images) != 1 || result.Images[0].ID == "" {
 		t.Fatalf("the tool_result carried %q, not one image ID", imageIDs(result.Images))
@@ -685,57 +741,6 @@ func TestToolResultImages(t *testing.T) {
 	}
 }
 
-// A client that missed its create reply can identify the same parked
-// session without overwriting settings another client has since changed.
-func TestRepeatSessionCreation(t *testing.T) {
-	cfg, err := config.Load(filepath.Join(t.TempDir(), "no-config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Titling = config.Titling{}
-	s, err := newServer(openStore(t), cfg, 0, nil, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-	workspace := func() string {
-		var w struct {
-			ID string `json:"workspace_id"`
-		}
-		json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &w)
-		return w.ID
-	}
-	id := "C3CPq7c8PY"
-	params := map[string]string{
-		"workspace_id": workspace(), "session_id": id, "harness": cfg.Defaults.Harness,
-		"model": cfg.Defaults.Model, "effort": cfg.Defaults.Effort, "permission_mode": string(cfg.Defaults.PermissionMode),
-	}
-	check := func(existing bool) {
-		t.Helper()
-		var got struct {
-			ID       string `json:"session_id"`
-			Existing bool   `json:"existing"`
-		}
-		if err := json.Unmarshal(c.call("session/create", params), &got); err != nil || got.ID != id || got.Existing != existing {
-			t.Fatalf("repeat=%v returned %+v, %v", existing, got, err)
-		}
-	}
-	check(false)
-	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "auto"})
-	params["permission_mode"] = "manual"
-	check(true)
-	var settings agent.Settings
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &settings)
-	if settings.PermissionMode != agent.Auto {
-		t.Fatalf("a retried creation changed existing settings: %+v", settings)
-	}
-	params["workspace_id"] = workspace()
-	if r := c.request("session/create", params); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
-		t.Fatal("a different workspace claimed the session")
-	}
-}
-
 func TestSessionLifecycle(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
 		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}, {ID: "high"}}}},
@@ -755,8 +760,13 @@ func TestSessionLifecycle(t *testing.T) {
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
+	// The reply outlasts the park period, which starts only once the agent
+	// is parkable.
+	prompt := "one two three four five six seven eight"
+	messageID := "1AfUXwLfh7d"
 	json.Unmarshal(c.call("session/create", map[string]string{
 		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
+		"message_id": messageID, "text": prompt,
 	}), &created)
 	id := created.SessionID
 	listedState := func() string {
@@ -782,25 +792,15 @@ func TestSessionLifecycle(t *testing.T) {
 		State string `json:"state"`
 	}
 	json.Unmarshal(c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == id }).Params, &announced)
-	if announced.State != "parked" || listedState() != "parked" {
-		t.Fatalf("a new session was published %q and listed %q, not parked", announced.State, listedState())
+	// A session is published before it starts.
+	if announced.State != "parked" {
+		t.Fatalf("a new session was published %q, not parked", announced.State)
 	}
 
 	if invalid := c.request("session/send", map[string]string{"session_id": id, "message_id": "00112233445566778899aabbccddeeff", "text": "hi"}); invalid.Error == nil || invalid.Error.Code != jsonrpc.InvalidParams || invalid.Error.Message != "message_id must be a base58 ID" {
 		t.Fatalf("a malformed message_id was taken: %+v", invalid.Error)
 	}
 
-	// The reply outlasts the park period, which starts only once the agent
-	// is parkable.
-	prompt := "one two three four five six seven eight"
-	messageID := "1AfUXwLfh7d"
-	var sent struct {
-		MessageID string `json:"message_id"`
-	}
-	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "message_id": messageID, "text": prompt}), &sent)
-	if sent.MessageID != messageID {
-		t.Fatalf("a send with message_id %s returned %s", messageID, sent.MessageID)
-	}
 	for _, kind := range []string{"prompt_queued", "prompt"} {
 		if u := c.update(id, kind); u.MessageID != messageID {
 			t.Fatalf("%s carried message %s, not %s", kind, u.MessageID, messageID)
@@ -857,10 +857,9 @@ func TestSessionLifecycle(t *testing.T) {
 	// A background task that outlasts the park period keeps the session
 	// from parking until it ends.
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto", "text": "background 800",
 	}), &created)
 	worker := created.SessionID
-	c.call("session/send", map[string]string{"session_id": worker, "text": "background 800"})
 	var states []string
 	for len(states) == 0 || states[len(states)-1] != "idle" {
 		var u agent.Update
@@ -924,7 +923,7 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("a removed workspace was removed again: %+v", again.Error)
 	}
 	if late := c.request("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto", "text": "first",
 	}); late.Error == nil || late.Error.Code != notFound {
 		t.Fatalf("a session was created in a removed workspace: %+v", late.Error)
 	}
@@ -952,6 +951,14 @@ func TestConfigurationTakenButNotStored(t *testing.T) {
 		started <- options.Settings
 		return fake.Start(options)
 	}
+	// A parked session that has never run.
+	parked, dir := "parked-session", t.TempDir()
+	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddSession("w", &store.Session{ID: parked, Harness: "fake", Model: "m", Effort: "low", PermissionMode: "auto", Directory: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	s, err := newServer(st, cfg, 100*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
@@ -965,17 +972,12 @@ func TestConfigurationTakenButNotStored(t *testing.T) {
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
-	}), &created)
-	id := created.SessionID
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
-	}), &created)
-	parked := created.SessionID
 	// The background task keeps the running session from parking until it
 	// has taken its configuration.
-	c.call("session/send", map[string]string{"session_id": id, "text": "background 2000"})
+	json.Unmarshal(c.call("session/create", map[string]string{
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto", "text": "background 2000",
+	}), &created)
+	id := created.SessionID
 	<-started
 	for c.update(id, "state").State != "background" {
 	}
@@ -999,7 +1001,8 @@ func TestConfigurationTakenButNotStored(t *testing.T) {
 }
 
 // A top-level session is labeled with the first line of the first prompt the
-// user sent it, shortened, until the titling model's title replaces it. A
+// user sent it, shortened, from its creation when its first prompt has one,
+// until the titling model's title replaces it. A
 // session is titled once, and its title survives a restart.
 func TestSessionLabel(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
@@ -1056,19 +1059,18 @@ func TestSessionLabel(t *testing.T) {
 		SessionID string `json:"session_id"`
 		Label     string `json:"label"`
 	}
-	create := func() string {
+	// create creates a session with a first prompt and returns its ID and
+	// the label session/created carries.
+	create := func(text string, images ...string) (string, string) {
+		t.Helper()
 		var created labeled
-		json.Unmarshal(c.call("session/create", map[string]string{
-			"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+		json.Unmarshal(c.call("session/create", map[string]any{
+			"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": text, "images": images,
 		}), &created)
 		event := c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == created.SessionID })
 		json.Unmarshal(event.Params, &created)
-		if created.Label != created.SessionID[:8] {
-			t.Fatalf("session/created labeled %s %q", created.SessionID, created.Label)
-		}
-		return created.SessionID
+		return created.SessionID, created.Label
 	}
-	a, b := create(), create()
 	labelOf := func(c *client, id string) string {
 		t.Helper()
 		label := c.next(func(m message) bool { return m.Method == "session/labeled" && m.sessionID() == id })
@@ -1109,34 +1111,20 @@ func TestSessionLabel(t *testing.T) {
 	}
 
 	// A no-break space is blank to Go and not to SQLite's trim.
-	c.call("session/send", map[string]any{"session_id": a, "text": "\u00a0", "images": []string{pngBase64(16)}})
-	idle(c, a)
-	if got := labels(c, a); got != nil {
-		t.Fatalf("an image-only prompt labeled A: %s", got)
+	b, label := create("\u00a0", pngBase64(16))
+	if label != b[:8] {
+		t.Fatalf("an image-only prompt labeled B %q", label)
 	}
-	if got := listed(c, a); got != a[:8] {
-		t.Fatalf("an image-only prompt labeled A %q", got)
+	idle(c, b)
+	if got := labels(c, b); got != nil {
+		t.Fatalf("an image-only prompt labeled B: %s", got)
 	}
 
-	t.Log("the first prompt labels A with its first line before the agent takes it, then its title")
+	t.Log("the first prompt labels A with its first line at creation, then its title")
 	first := "\u0085\nActual title\nmore"
-	c.forget(a)
-	c.call("session/send", map[string]string{"session_id": a, "text": first})
-	labeledOrTaken := c.next(func(m message) bool {
-		if m.sessionID() != a {
-			return false
-		}
-		var update struct{ Type string }
-		json.Unmarshal(m.Params, &update)
-		return m.Method == "session/labeled" || m.Method == "session/update" && update.Type == agent.UpdatePrompt
-	})
-	if labeledOrTaken.Method != "session/labeled" {
-		t.Fatal("the agent took A's first prompt before it labeled A")
-	}
-	var firstLabel labeled
-	json.Unmarshal(labeledOrTaken.Params, &firstLabel)
-	if firstLabel.Label != "Actual title" {
-		t.Fatalf("session/labeled labeled A %q", firstLabel.Label)
+	a, label := create(first)
+	if label != "Actual title" {
+		t.Fatalf("session/created labeled A %q", label)
 	}
 	titling := nextAsk()
 	if titling.text != first || titling.instructions != titleInstructions || titling.model != "titler" || titling.effort != "low" {
@@ -1171,11 +1159,10 @@ func TestSessionLabel(t *testing.T) {
 	idle(c, a)
 
 	t.Log("a long first line is shortened, titling reads its start, and a failed title leaves it")
-	long := create()
 	line := strings.Repeat("é", titleInputRunes+10)
-	c.call("session/send", map[string]string{"session_id": long, "text": line})
-	if got := labelOf(c, long); got != strings.Repeat("é", 47)+"…" {
-		t.Fatalf("a long first line labeled its session %q", got)
+	long, label := create(line)
+	if label != strings.Repeat("é", 47)+"…" {
+		t.Fatalf("a long first line labeled its session %q", label)
 	}
 	// The image-only prompt and A's later prompts asked nothing, so this is
 	// the next request.
@@ -1186,9 +1173,7 @@ func TestSessionLabel(t *testing.T) {
 	}
 
 	t.Log("a session destroyed while it is titled is labeled no more")
-	doomed := create()
-	c.call("session/send", map[string]string{"session_id": doomed, "text": "Doomed"})
-	labelOf(c, doomed)
+	doomed, _ := create("Doomed")
 	titling = nextAsk()
 	idle(c, doomed)
 	c.call("session/destroy", map[string]string{"session_id": doomed})
@@ -1201,7 +1186,7 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("a destroyed session was labeled %s", got)
 	}
 
-	t.Log("a prompt and title that could not be stored label B")
+	t.Log("a later prompt labels a session its first prompt left unlabeled, and a prompt and title that could not be stored label B")
 	st.Close()
 	c.call("session/send", map[string]string{"session_id": b, "text": "Unsaved title"})
 	if got := labelOf(c, b); got != "Unsaved title" {
@@ -1274,10 +1259,9 @@ while [ ! -e '` + exit + `' ]; do sleep .02; done
 		ID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.ID, "harness": "claude", "model": "m", "effort": "low", "permission_mode": "auto",
+		"workspace_id": workspace.ID, "harness": "claude", "model": "m", "effort": "low", "permission_mode": "auto", "text": "hi",
 	}), &created)
 	id := created.ID
-	c.call("session/send", map[string]string{"session_id": id, "text": "hi"})
 	for c.update(id, "state").State != "idle" {
 	}
 
@@ -1743,7 +1727,7 @@ func TestApprovalAnsweredOnce(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first",
 	}), &created)
 	id := created.SessionID
 	approve := func(requestID, response string) message {
@@ -1813,10 +1797,9 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 				SessionID string `json:"session_id"`
 			}
 			json.Unmarshal(c.call("session/create", map[string]string{
-				"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual",
+				"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "approve Bash {}",
 			}), &created)
 			id := created.SessionID
-			c.call("session/send", map[string]string{"session_id": id, "text": "approve Bash {}"})
 			asked := c.update(id, "approval")
 			c.forget(id)
 
@@ -1944,9 +1927,8 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "auto",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "auto", "text": "hi",
 	}), &created)
-	c.call("session/send", map[string]string{"session_id": created.SessionID, "text": "hi"})
 	c.update(created.SessionID, "parked")
 
 	const held = 300 * time.Millisecond
@@ -1989,32 +1971,43 @@ func TestSendMessage(t *testing.T) {
 		asked <- text
 		return text, nil
 	}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: start}, "broken": {Start: broken}, "titler": titler}, MCP{})
+	// B, C, and D are parked and have never run.
+	st, dir := openStore(t), t.TempDir()
+	b, cs, d := "session-b", "session-c", "session-d"
+	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	seeded := time.Now()
+	for i, id := range []string{b, cs, d} {
+		harness := "fake"
+		if id == d {
+			harness = "broken"
+		}
+		if err := st.AddSession("w", &store.Session{ID: id, Harness: harness, Model: "m", PermissionMode: "manual", Directory: dir, CreatedAt: seeded.Add(time.Duration(i) * time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start}, "broken": {Start: broken}, "titler": titler}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	dir := t.TempDir()
 	var workspace struct {
 		WorkspaceID string `json:"workspace_id"`
 	}
 	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
-	create := func(harness string) string {
-		var created struct {
-			SessionID string `json:"session_id"`
-		}
-		json.Unmarshal(c.call("session/create", map[string]string{
-			"workspace_id": workspace.WorkspaceID, "harness": harness, "model": "m", "permission_mode": "manual",
-		}), &created)
-		return created.SessionID
+	var created struct {
+		SessionID string `json:"session_id"`
 	}
+	json.Unmarshal(c.call("session/create", map[string]string{
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first from A\nmore",
+	}), &created)
+	a := created.SessionID
 	idle := func(id string) {
 		for c.update(id, "state").State != "idle" {
 		}
 	}
-	a, b, cs, d := create("fake"), create("fake"), create("fake"), create("broken")
-	c.call("session/send", map[string]string{"session_id": a, "text": "first from A\nmore"})
 	idle(a)
 	fromA, fromC := attach(t, s, a), attach(t, s, cs)
 
@@ -2438,9 +2431,10 @@ func TestModelChangeKeepsCurrentEffort(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c1.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "a", "effort": "low", "permission_mode": "auto",
+		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "a", "effort": "low", "permission_mode": "auto", "text": "first",
 	}), &created)
 	id := created.SessionID
+	untilIdle(t, c1, id)
 	settings := func() string {
 		var got agent.Settings
 		json.Unmarshal(c1.call("session/get", map[string]string{"session_id": id}), &got)

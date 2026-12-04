@@ -199,27 +199,20 @@ func copyFile(src, dst, root string) error {
 	return out.Close()
 }
 
-// addWorktree makes a worktree of workspace's repository in worktrees, on a
-// new branch from HEAD, both named for a fresh name. It returns the
-// worktree's physical root and its copy of workspace, holding the committed
-// files and those .worktreeinclude lists. On failure it leaves
-// nothing behind, unless discarding fails too, which its error says.
-func addWorktree(workspace, worktrees string) (root, directory string, err error) {
-	const step = "create worktree"
-	prefix, err := git(step, "-C", workspace, "rev-parse", "--show-prefix")
+// repository checks that workspace can have a worktree session in
+// worktrees: it is in a git repository that has a commit, and worktrees is
+// outside every worktree of that repository. It returns workspace's path
+// within the repository and worktrees' physical path. It changes nothing.
+func repository(workspace, worktrees string) (prefix, physical string, err error) {
+	const step = "check repository"
+	prefix, err = git(step, "-C", workspace, "rev-parse", "--show-prefix")
 	if err != nil {
 		return "", "", err
 	}
-	prefix = strings.TrimSuffix(prefix, "\n")
-	top, err := git(step, "-C", workspace, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", "", err
+	if _, err := git(step, "-C", workspace, "rev-parse", "--verify", "-q", "HEAD"); err != nil {
+		return "", "", errors.New("repository has no commit")
 	}
-	top = strings.TrimSuffix(top, "\n")
-	worktreeGit.Lock()
-	defer worktreeGit.Unlock()
-	physical, err := physicalPath(worktrees)
-	if err != nil {
+	if physical, err = physicalPath(worktrees); err != nil {
 		return "", "", err
 	}
 	listed, err := worktreePaths(step, workspace)
@@ -231,43 +224,52 @@ func addWorktree(workspace, worktrees string) (root, directory string, err error
 			return "", "", fmt.Errorf("worktree directory %s is inside the repository at %s", worktrees, path)
 		}
 	}
-	if err := os.MkdirAll(worktrees, 0o700); err != nil {
-		return "", "", err
+	return strings.TrimSuffix(prefix, "\n"), physical, nil
+}
+
+// addWorktree makes the worktree at root of workspace's repository on a new
+// branch from HEAD, named for root, holding the committed files and those
+// .worktreeinclude lists, and checks that directory, the session's copy of
+// the workspace, is in it. On failure it leaves no worktree or branch,
+// unless discarding fails too, which its error says. The caller holds
+// worktreeGit.
+func addWorktree(workspace, root, directory string) error {
+	const step = "create worktree"
+	top, err := git(step, "-C", workspace, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
 	}
-	path := filepath.Join(worktrees, newID())
-	branch := worktreeBranch(path)
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		return err
+	}
+	branch := worktreeBranch(root)
 	if _, err := git(step, "-C", workspace, "branch", branch, "HEAD"); err != nil {
-		return "", "", err
+		return err
 	}
 	// With hooks off, nothing runs after the checkout, and git removes a
 	// checkout that fails partway itself, leaving only the branch.
-	if _, err := git(step, "-c", "core.hooksPath=/dev/null", "-C", workspace, "worktree", "add", path, branch); err != nil {
+	if _, err := git(step, "-c", "core.hooksPath=/dev/null", "-C", workspace, "worktree", "add", root, branch); err != nil {
 		_, deleteErr := git("delete branch", "-C", workspace, "branch", "-D", branch)
-		return "", "", errors.Join(err, deleteErr)
+		return errors.Join(err, deleteErr)
 	}
-	root, err = filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", "", errors.Join(err, discardWorktree(workspace, path))
-	}
-	directory = filepath.Join(root, prefix)
 	// A folder holding only untracked files is absent from the checkout, and
 	// one HEAD has as a symlink can lead out of it.
 	resolved, resolveErr := filepath.EvalSymlinks(directory)
 	info, statErr := os.Stat(resolved)
 	if resolveErr != nil || statErr != nil || !info.IsDir() || !within(resolved, root) {
-		notIn := fmt.Errorf("%s is not in the worktree", strings.TrimSuffix(prefix, "/"))
-		return "", "", errors.Join(notIn, discardWorktree(workspace, root))
+		prefix, _ := filepath.Rel(root, directory)
+		notIn := fmt.Errorf("%s is not in the worktree", prefix)
+		return errors.Join(notIn, discardWorktree(workspace, root))
 	}
-	if err := copyWorktreeInclude(top, root); err != nil {
-		return "", "", errors.Join(err, discardWorktree(workspace, root))
+	if err := copyWorktreeInclude(strings.TrimSuffix(top, "\n"), root); err != nil {
+		return errors.Join(err, discardWorktree(workspace, root))
 	}
-	return root, directory, nil
+	return nil
 }
 
-// discardWorktree removes a worktree and its branch that no session has
-// used. It runs only before publication, when no process has run in the
-// worktree, so forcing the removal loses nothing. The caller holds
-// worktreeGit.
+// discardWorktree removes a worktree and its branch that addWorktree made and
+// no process has run in, so forcing the removal loses nothing. The caller
+// holds worktreeGit.
 func discardWorktree(workspace, root string) error {
 	_, removeErr := git("discard worktree", "-C", workspace, "worktree", "remove", "--force", root)
 	_, deleteErr := git("delete branch", "-C", workspace, "branch", "-D", worktreeBranch(root))
@@ -388,25 +390,30 @@ func removeWorktree(sessionID, workspace, root string, discard bool) error {
 	return nil
 }
 
-// restoreWorktree makes the worktree at root of the session sessionID again,
-// with the files .worktreeinclude lists, when its folder is gone. It uses the
-// branch a stale registration of root still records, or else branch, the one
-// stored when an archive removed the folder, or else the branch Ox made with
-// the worktree. It reports whether the worktree is present afterwards: false,
-// with no error, when that branch is gone. A copy that fails leaves the
-// branch and no worktree.
-func restoreWorktree(sessionID, workspace, root, branch string) (bool, error) {
+// ensureWorktree makes the worktree at root of the session sessionID when its
+// folder is gone. It uses the branch a stale registration of root still
+// records, or else branch, the one stored when an archive removed the folder,
+// or else the branch Ox makes for root, copying the files .worktreeinclude
+// lists. When that branch is gone, it makes the worktree as addWorktree does,
+// checking that directory, the top-level session's copy of the workspace, is
+// in it. A failure leaves no worktree, and no branch it made.
+func ensureWorktree(sessionID, workspace, root, directory, branch string) error {
 	const step = "restore worktree"
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
 	if exists(root) {
-		return true, nil
+		return nil
 	}
 	listed, err := worktreeList(step, workspace)
 	if err != nil {
-		return false, err
+		return err
 	}
 	i := slices.IndexFunc(listed, func(r registration) bool { return r.path == root })
+	if i >= 0 {
+		if err := clearMissingWorktree(step, workspace, root); err != nil {
+			return err
+		}
+	}
 	switch {
 	case i >= 0 && listed[i].branch != "":
 		branch = listed[i].branch
@@ -415,28 +422,27 @@ func restoreWorktree(sessionID, workspace, root, branch string) (bool, error) {
 	}
 	_, err = git(step, "-C", workspace, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
 	if failed, ok := errors.AsType[*gitError](err); ok && failed.code == 1 {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	if i >= 0 {
-		if err := clearMissingWorktree(step, workspace, root); err != nil {
-			return false, err
+		if err := addWorktree(workspace, root, directory); err != nil {
+			return err
 		}
+		log.Printf("session %s: made worktree %s on branch %s", sessionID, root, worktreeBranch(root))
+		return nil
+	} else if err != nil {
+		return err
 	}
 	top, err := git(step, "-C", workspace, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return false, err
+		return err
 	}
 	if _, err := git(step, "-c", "core.hooksPath=/dev/null", "-C", workspace, "worktree", "add", root, branch); err != nil {
-		return false, err
+		return err
 	}
 	if err := copyWorktreeInclude(strings.TrimSuffix(top, "\n"), root); err != nil {
 		_, removeErr := git(step, "-C", workspace, "worktree", "remove", "--force", root)
-		return false, errors.Join(err, removeErr)
+		return errors.Join(err, removeErr)
 	}
 	log.Printf("session %s: restored worktree %s from branch %s", sessionID, root, branch)
-	return true, nil
+	return nil
 }
 
 // nulSeparated yields each path in git's NUL-terminated output.

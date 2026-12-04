@@ -17,8 +17,8 @@ public struct Outgoing: Sendable, Equatable {
 // ChatRequest is the one request the app has in flight for a session. A send,
 // a configuration, and a Stop exclude one another, so oxd receives them in the
 // order the user made them, and the pending change exists only while its
-// request does. A creation is the new-session draft's session/create, whose
-// outgoing prompt is sent once oxd has made the session.
+// request does. A creation is the new-session draft's session/create, which
+// carries the outgoing prompt.
 public enum ChatRequest: Sendable, Equatable {
     case send(RequestID)
     case configure(RequestID, SettingsPatch)
@@ -38,8 +38,8 @@ public enum ChatRequest: Sendable, Equatable {
 // is the store's, kept apart so typing redraws only what reads the text, and
 // each method that moves the prompt takes it. A chat lasts for the app's
 // life, so switching sessions and reconnecting keep the text and the answers.
-// The new-session draft's chat is keyed by the session ID its creation sends,
-// and becomes the session's chat once oxd makes it.
+// The new-session draft's chat is keyed by NewSession.chatKey, and moves to
+// the session's ID once oxd answers its creation.
 public struct Chat: Sendable, Equatable {
     // images are the images attached to the draft.
     public internal(set) var images: [Attachment] = []
@@ -115,8 +115,8 @@ public struct Chat: Sendable, Equatable {
 private let base58 = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 
 // newID is 8 random bytes in Bitcoin's base58, the form oxd takes for a
-// client's message_id and session_id: each leading zero byte is a "1", and the
-// rest is the number in base 58.
+// client's message_id: each leading zero byte is a "1", and the rest is the
+// number in base 58.
 func newID() -> String {
     encodeID(.random(in: .min ... .max))
 }

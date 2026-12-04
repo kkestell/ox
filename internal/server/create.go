@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -14,151 +15,125 @@ import (
 	"github.com/kkestell/ox/internal/store"
 )
 
-// created is session/create's result.
+// created is the answer to a top-level session's creation.
 type created struct {
 	SessionID string `json:"session_id"`
-	Existing  bool   `json:"existing,omitempty"`
+	Directory string `json:"directory"`
+	Worktree  string `json:"worktree,omitempty"`
 }
 
 // createTopLevel creates the top-level session record describes in the
-// workspace. It admits the creation under s.mu, then, without it, makes the
-// worktree, and, given first, launches the session and hands it first's
-// message. It publishes the session under s.mu, deciding then whether the
-// daemon, the workspace, and another session with the ID allow it. A
-// session without first is stored there. A creation that does not publish
-// discards its session and worktree before it returns, and Close waits for
-// every admitted creation to return. It fills in record's directory and
-// worktree.
-func (s *Server) createTopLevel(workspaceID string, record *store.Session, worktree bool, first func(*session) agent.Input) (created, error) {
-	s.mu.Lock()
-	w, existing, err := s.admitSessionLocked(workspaceID, record)
-	switch {
-	case err != nil:
-		s.mu.Unlock()
-		return created{}, err
-	case existing:
-		s.mu.Unlock()
-		return created{SessionID: record.ID, Existing: true}, nil
-	}
-	s.creations.Add(1)
-	s.mu.Unlock()
-	defer s.creations.Done()
-
-	root := ""
+// workspace, with a worktree when worktree is set. Without s.mu it checks that
+// the workspace can have a worktree, which changes nothing. Then, in one
+// critical section under s.mu, it admits the creation, assigns the session's
+// ID and directory, stores it, has answer queue the request's answer, publishes
+// the session, starts its goroutine, and posts the session's first operation,
+// which starts it, making its worktree, and hands it first's input. prompt is
+// the user's prompt that labels and titles the session, or "".
+func (s *Server) createTopLevel(workspaceID string, record *store.Session, worktree bool, prompt string, answer func(created), first func(*session) agent.Input) error {
+	var prefix, worktrees string
 	if worktree {
-		log.Printf("session %s: creating worktree in %s", record.ID, s.worktrees)
-		var directory string
-		if root, directory, err = addWorktree(w.path, s.worktrees); err != nil {
-			return created{}, err
+		s.mu.Lock()
+		w := s.workspace(workspaceID)
+		s.mu.Unlock()
+		if w == nil {
+			return errWorkspaceNotFound
 		}
-		record.Directory, record.Worktree = directory, root
-	}
-
-	var sess *session
-	if first != nil {
-		if sess, err = s.launch(w, record, first); err != nil {
-			return created{}, s.abandonWorktree(w, record.ID, root, err)
+		// A workspace's path never changes.
+		var err error
+		if prefix, worktrees, err = repository(w.path, s.worktrees); err != nil {
+			return err
 		}
 	}
 
 	s.mu.Lock()
-	switch {
-	case s.closed:
-		err = errShuttingDown
-	case !slices.Contains(s.workspaces, w):
-		err = errWorkspaceNotFound
-	default:
-		existing, err = s.existingLocked(w, record.ID)
+	defer s.mu.Unlock()
+	w, err := s.admitSessionLocked(workspaceID, record)
+	if err != nil {
+		return err
 	}
-	if err == nil && !existing && sess == nil {
-		sess, err = s.storeSession(w, record)
+	record.ID = newID()
+	record.Directory = w.path
+	if worktree {
+		record.Worktree = filepath.Join(worktrees, record.ID)
+		record.Directory = filepath.Join(record.Worktree, prefix)
 	}
-	if err == nil && !existing {
-		s.publishLocked(w, sess)
-		s.mu.Unlock()
-		go sess.run()
-		return created{SessionID: record.ID}, nil
+	sess, err := s.storeSession(w, record, firstLine(prompt))
+	if err != nil {
+		return err
 	}
-	s.mu.Unlock()
-	if sess != nil {
-		s.discardUnpublished(sess)
+	answer(created{record.ID, record.Directory, record.Worktree})
+	s.publishLocked(w, sess)
+	go sess.run()
+	// Posted under s.mu, so the first operation runs before the end Close
+	// posts. Nothing else can post to the session until s.mu is released,
+	// which is why the title, whose operation takes s.mu, starts after it.
+	sess.post(func() { sess.deliverFirst(first(sess)) })
+	if sess.firstLine != "" {
+		go sess.generateTitle(prompt)
 	}
-	var result created
-	if existing {
-		result = created{SessionID: record.ID, Existing: true}
+	return nil
+}
+
+// deliverFirst hands a new session its first input, starting it. No request
+// waits on the input, so one the session cannot take is recorded as dropped,
+// with the reason as the session's exit, and the session stays parked.
+func (sess *session) deliverFirst(input agent.Input) {
+	images, err := sess.storeImages(input.Images)
+	if err == nil {
+		input.Images = images
+		err = sess.startForInput()
 	}
-	return result, s.abandonWorktree(w, record.ID, root, err)
+	if err == nil {
+		if err = sess.agent.Send(input); err != nil {
+			sess.agent.Stop()
+		}
+	}
+	if err == nil {
+		return
+	}
+	log.Printf("session %s: first input: %v", sess.id, err)
+	dropped := input.Update(agent.UpdatePromptCancelled)
+	dropped.Time = time.Now()
+	sess.update(dropped)
+	sess.update(agent.Update{Type: agent.UpdateExited, Error: err.Error(), Time: dropped.Time})
+	if sess.agent != nil {
+		sess.parked()
+	}
 }
 
 // admitSessionLocked checks a top-level session's creation and returns its
-// workspace, setting record's directory to the workspace's path, or reports
-// that record's ID names a session already in that workspace. The caller holds
-// s.mu.
-func (s *Server) admitSessionLocked(workspaceID string, record *store.Session) (w *workspace, existing bool, err error) {
+// workspace. The caller holds s.mu.
+func (s *Server) admitSessionLocked(workspaceID string, record *store.Session) (*workspace, error) {
 	// Close ends the goroutine of every session that exists when it starts.
 	if s.closed {
-		return nil, false, errShuttingDown
-	}
-	w = s.workspace(workspaceID)
-	if existing, err := s.existingLocked(w, record.ID); existing || err != nil {
-		return nil, existing, err
+		return nil, errShuttingDown
 	}
 	harness, offered := s.config.Harnesses[record.Harness]
 	if !offered {
-		return nil, false, &codedError{jsonrpc.InvalidParams, fmt.Sprintf("harness %q is not configured", record.Harness)}
+		return nil, &codedError{jsonrpc.InvalidParams, fmt.Sprintf("harness %q is not configured", record.Harness)}
 	}
 	if err := harness.CheckModel(record.Model, record.Effort); err != nil {
-		return nil, false, &codedError{jsonrpc.InvalidParams, err.Error()}
+		return nil, &codedError{jsonrpc.InvalidParams, err.Error()}
 	}
+	w := s.workspace(workspaceID)
 	if w == nil {
-		return nil, false, errWorkspaceNotFound
+		return nil, errWorkspaceNotFound
 	}
-	record.Directory = w.path
-	return w, false, nil
-}
-
-// existingLocked reports whether sessionID names a session in w, and refuses
-// one that names a session elsewhere. The caller holds s.mu.
-func (s *Server) existingLocked(w *workspace, sessionID string) (bool, error) {
-	existing := s.sessions[sessionID]
-	switch {
-	case existing == nil:
-		return false, nil
-	case w == nil || !slices.Contains(w.sessions, existing):
-		return false, &codedError{jsonrpc.InvalidParams, "session_id belongs to another workspace"}
-	}
-	return true, nil
+	return w, nil
 }
 
 // storeSession stores the session record describes in w and builds it,
-// unpublished. Its creation time is set here, just before it is published or
-// launched, so the list and the store order sessions alike.
-func (s *Server) storeSession(w *workspace, record *store.Session) (*session, error) {
+// unpublished, labeled with firstLine, or "". Its creation time is set here,
+// just before it is published or launched, so the list and the store order
+// sessions alike.
+func (s *Server) storeSession(w *workspace, record *store.Session, firstLine string) (*session, error) {
 	record.CreatedAt = time.Now()
 	if err := s.store.AddSession(w.id, record); err != nil {
 		log.Printf("session %s: store session: %v", record.ID, err)
 		return nil, err
 	}
-	return s.newSession(record, w.path, ""), nil
-}
-
-// abandonWorktree removes the worktree at root, if any, of a creation that
-// did not publish, and returns err joined with any failure to remove it.
-func (s *Server) abandonWorktree(w *workspace, sessionID, root string, err error) error {
-	if root == "" {
-		return err
-	}
-	worktreeGit.Lock()
-	discardErr := discardWorktree(w.path, root)
-	worktreeGit.Unlock()
-	if discardErr != nil {
-		if err == nil {
-			log.Printf("session %s: %v", sessionID, discardErr)
-		} else {
-			err = errors.Join(err, discardErr)
-		}
-	}
-	return err
+	return s.newSession(record, w.path, firstLine), nil
 }
 
 // publishLocked adds sess to w and to the sessions requests reach, and tells
@@ -193,7 +168,9 @@ func (s *Server) addChild(parent *session, record *store.Session, physical, text
 		return err
 	}
 
-	sess, err := s.launch(w, record, func(sess *session) agent.Input { return messageInput(parent, label, sess, text) })
+	sess, err := s.launch(w, record, func(sess *session) error {
+		return sess.acceptMessage(messageInput(parent, label, sess, text))
+	})
 	if err != nil {
 		return err
 	}
@@ -210,20 +187,16 @@ func (s *Server) addChild(parent *session, record *store.Session, physical, text
 	return nil
 }
 
-// launch stores the session record describes in w, starts its agent, and
-// hands it first's message, without s.mu. The session is not published, so
-// the caller owns it until it publishes it or discards it with
+// launch stores the session record describes in w and has first hand it its
+// first input, which starts its agent, without s.mu. The session is not
+// published, so the caller owns it until it publishes it or discards it with
 // discardUnpublished. A failure leaves no agent or stored row.
-func (s *Server) launch(w *workspace, record *store.Session, first func(*session) agent.Input) (*session, error) {
-	sess, err := s.storeSession(w, record)
+func (s *Server) launch(w *workspace, record *store.Session, first func(*session) error) (*session, error) {
+	sess, err := s.storeSession(w, record, "")
 	if err != nil {
 		return nil, err
 	}
-	err = sess.start()
-	if err == nil {
-		err = sess.acceptMessage(first(sess))
-	}
-	if err != nil {
+	if err := first(sess); err != nil {
 		s.discardUnpublished(sess)
 		return nil, err
 	}
@@ -233,7 +206,8 @@ func (s *Server) launch(w *workspace, record *store.Session, first func(*session
 // discardUnpublished stops the agent of a session that was never published
 // and waits for its processes to exit, so its directory can be removed, then
 // deletes its stored row. sess.stop would publish parked for a session no
-// client knows.
+// client knows. The session then ends as run would end it, so work it started,
+// such as titling, stops, and a post to it reports false.
 func (s *Server) discardUnpublished(sess *session) {
 	if sess.agent != nil {
 		sess.agent.Stop()
@@ -242,6 +216,8 @@ func (s *Server) discardUnpublished(sess *session) {
 	if err := s.store.DeleteSession(sess.id); err != nil {
 		log.Printf("session %s: delete unpublished session: %v", sess.id, err)
 	}
+	sess.cancel()
+	close(sess.done)
 }
 
 // checkChildLocked reports why parent may not have a child named name now, in

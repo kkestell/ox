@@ -155,7 +155,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *client, session
 		t.Fatal(err)
 	}
 	// The built-in configuration titles with Claude; this one echoes.
-	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Ask: fake.Ask}}
+	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Start: fake.Start, Ask: fake.Ask}}
 	s, err = server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *client, session
 	}
 	r := p.call("session/create", map[string]string{
 		"workspace_id": w.ID, "harness": cfg.Defaults.Harness, "model": cfg.Defaults.Model,
-		"effort": cfg.Defaults.Effort, "permission_mode": string(cfg.Defaults.PermissionMode),
+		"effort": cfg.Defaults.Effort, "permission_mode": string(cfg.Defaults.PermissionMode), "text": "first",
 	})
 	if r.Error != nil {
 		t.Fatalf("session/create: %+v", r.Error)
@@ -625,9 +625,9 @@ func TestUr(t *testing.T) {
 		ID string `json:"workspace_id"`
 	}
 	json.Unmarshal(p.call("workspace/create", map[string]string{"path": t.TempDir()}).Result, &workspace)
-	create := func(harness, model string) string {
+	create := func(harness, model, text string) string {
 		t.Helper()
-		r := p.call("session/create", map[string]string{"workspace_id": workspace.ID, "harness": harness, "model": model, "permission_mode": "manual"})
+		r := p.call("session/create", map[string]string{"workspace_id": workspace.ID, "harness": harness, "model": model, "permission_mode": "manual", "text": text})
 		var created struct {
 			ID string `json:"session_id"`
 		}
@@ -636,7 +636,9 @@ func TestUr(t *testing.T) {
 		}
 		return created.ID
 	}
-	other, urSession := create("fake", "m"), create("ur", "u")
+	other := create("fake", "m", "first")
+	t.Log("a manual Ur session messages another session without asking")
+	urSession := create("ur", "u", runTool+`send_message {"to":"`+other+`","text":"hello"}`)
 	send := func(sessionID, text string) {
 		t.Helper()
 		if r := p.call("session/send", map[string]string{"session_id": sessionID, "text": text}); r.Error != nil {
@@ -644,12 +646,10 @@ func TestUr(t *testing.T) {
 		}
 	}
 
-	t.Log("a manual Ur session messages another session without asking")
-	send(urSession, runTool+`send_message {"to":"`+other+`","text":"hello"}`)
 	if result := toolResult(t, w.turn(urSession)); result.IsError || result.Text != "Message queued for "+other+"." {
 		t.Fatalf("send_message returned %+v", result)
 	}
-	if u := w.update(other, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt }); u.From != urSession || u.Text != "hello" {
+	if u := w.update(other, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.From != "" }); u.From != urSession || u.Text != "hello" {
 		t.Fatalf("the other session took %+v", u)
 	}
 	requests := router.requestsOf(urSession)

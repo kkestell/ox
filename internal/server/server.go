@@ -42,11 +42,6 @@ type Server struct {
 	sessions   map[string]*session
 	closed     bool
 
-	// creations counts the top-level creations admitted under mu while not
-	// closed that have not returned, so Close waits for each to publish or
-	// discard its session and worktree.
-	creations sync.WaitGroup
-
 	connsMu sync.Mutex // guards conns; taken after mu
 	conns   map[*conn]struct{}
 }
@@ -227,7 +222,6 @@ func (s *Server) Close() {
 	for _, sess := range sessions {
 		<-sess.done
 	}
-	s.creations.Wait()
 }
 
 // workspace returns the workspace with id. The caller holds s.mu.
