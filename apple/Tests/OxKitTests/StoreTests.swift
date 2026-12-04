@@ -144,7 +144,6 @@ private var listingFixture: [String: Any] {
     get throws { try #require(try json(fixture("list.jsonl")[0])["result"] as? [String: Any]) }
 }
 
-// catalogFixture is harness.jsonl's harness/list result.
 // editedListing is the fixture's listing with the first workspace's sessions
 // changed by edit.
 private func editedListing(_ edit: ([[String: Any]]) -> [[String: Any]]) throws -> [String: Any] {
@@ -155,6 +154,7 @@ private func editedListing(_ edit: ([[String: Any]]) -> [[String: Any]]) throws 
     return listing
 }
 
+// catalogFixture is harness.jsonl's harness/list result.
 private var catalogFixture: [String: Any] {
     get throws { try #require(try json(fixture("harness.jsonl")[0])["result"] as? [String: Any]) }
 }

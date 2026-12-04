@@ -131,6 +131,13 @@ private func waitUntil(_ condition: () -> Bool) async {
         } throws: { error in
             if case .notListening(socket)? = error as? DialError { true } else { false }
         }
+        // A removed socket file, as a clean oxd exit leaves.
+        unlink(socket)
+        await #expect {
+            _ = try await launcher.dial(path: socket)
+        } throws: { error in
+            if case .notListening(socket)? = error as? DialError { true } else { false }
+        }
         #expect(launcher.state == .idle)
     }
 }
