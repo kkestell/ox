@@ -37,19 +37,13 @@ final class NewSessionTests: OxUITestCase {
         expectExists(app.menuButton("composer-settings", "Other Model"), "the session's composer shows its model")
     }
 
-    // The header's button joins the header's one accessibility element, so
-    // the test sees it appear on hover and can't press it.
-    func testHoveringAWorkspaceHeaderShowsItsNewSessionButton() throws {
-        throw XCTSkip("the pointer left over the header by an earlier test already shows the button")
+    func testNewSessionFromAWorkspaceHeading() throws {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "beta")]))
-        let header = app.workspace(try XCTUnwrap(fixture.workspaces["beta"]).id)
-        XCTAssertEqual(header.label, "beta")
-        header.hover()
-        expect(header, "label == 'beta, New Session in beta'")
+        app.element("new-session-\(try XCTUnwrap(fixture.workspaces["beta"]).id)").click()
+        expectExists(app.menuButton("draft-workspace", "beta"))
     }
 
     func testNewSessionFromAWorkspacesMenu() throws {
-        throw XCTSkip("a header under the pointer joins its button's identifier to its own, so the lookup misses")
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "beta")]))
         contextMenu(app.workspace(try XCTUnwrap(fixture.workspaces["beta"]).id), "New Session…")
         expectExists(app.menuButton("draft-workspace", "beta"))

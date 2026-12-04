@@ -338,10 +338,10 @@ that touches no state owner, protocol, persistence, or harness driving: a style
 rule, copy, a contained bug fix with an obvious cause, or a contained change in
 how Ox.app shows something. A small change may alter a requirement; the
 top-level agent brings the user the new text and commits it once the user
-approves. The top-level agent makes a small change itself in its worktree,
-with a test of it, runs the checks that observe it, and opens
-and merges the pull request as steps 7 and 8 say, with no plan or review
-session. Coral reviews every pull request.
+approves. A child session makes a small change in the worktree, with a test of
+it, and runs the checks that observe it; the top-level agent opens and merges
+the pull request as steps 7 and 8 say, with no plan or review session. Coral
+reviews every pull request.
 Every other change takes the steps below. When in doubt, a change is not
 small.
 
@@ -349,6 +349,11 @@ Plans and reviews are proportional to the change. A plan or review covers only
 the concerns the change touches, at the length they need. Every change that is
 not small takes each step below in its own child session, on Claude with Opus
 5.5 at high effort.
+
+The top-level agent orchestrates: it edits no code and runs no tests or
+checks. It takes each check's result from the implementing session's final
+reply, and reads that session's transcript with `read_session` when it doubts
+one.
 
 When a decision the user approved turns out to need machinery the plan did not
 include, the top-level agent brings the user its cost and the simpler
@@ -366,8 +371,9 @@ alternative before any session builds it.
    the verdict is Ready to commit.
 7. The top-level agent sanity-checks the result, including the requirements
    diff, and commits the change with its plan and review in `agents/`. It runs
-   `git fetch` and `git rebase origin/main`, then re-runs the checks that
-   observe the change when the rebase brought in new commits. When the rebase
+   `git fetch` and `git rebase origin/main`. When the rebase brought in new
+   commits, the implementing session re-runs the checks that observe the
+   change. When the rebase
    resolved a conflict in code, the reviewing session runs `/ox-dev-review verify`
    on the rebased commit before the push. The top-level agent pushes with
    `git push -u origin <slug>` and opens the pull request with
@@ -482,16 +488,23 @@ omits Fixes when the change resolves no issue.
 - A change is done once the checks that can observe it have run and passed:
   `make test` for Go and the dev runner; `make live` when it changes how Ox
   drives Claude Code; `make mac-test` for shared app logic, `make ios` and
-  `apple/iOS/test.py <simulator-id>` for iPhone behavior, and a look at Ox.app
-  when it changes what the app shows. A check that cannot observe the change is
-  skipped.
+  `apple/iOS/test.py <simulator-id>` for iPhone behavior, the Mac UI tests that
+  reach the change for Mac behavior, and a look at Ox.app when it changes what
+  the app shows. A check that cannot observe the change is skipped.
+- The Mac UI tests take over the user's keyboard and pointer for as long as
+  they run. An agent runs only the test classes or tests that reach the change,
+  named with `make mac-ui ONLY=<Class or Class/testName>`, and runs the whole
+  suite only when the user asks for it.
 - Every check that can observe the change runs before the change is committed.
-  The agent runs each one; it concludes a check cannot run only from the
-  command's own error. When something the agent cannot change stops a check, the
+  The implementing session runs each one, and no other session runs it again;
+  it concludes a check cannot run only from the command's own error. When something the agent cannot change stops a check, the
   agent stops the change and asks the user to unblock it, with the command and
   its error, and the change waits for the check.
 - Each check runs once per round, after the last edit. Long checks, such as
-  `make live` and the iPhone UI tests, start together in the background.
+  `make live` and the iPhone UI tests, start together in the background. The
+  Mac UI tests run alone, after the iPhone UI tests finish, since the Simulator
+  takes focus from them. A session starts a UI test only while no other
+  session's UI tests run.
 - A failure at a line the change does not reach predates the change; the diff
   and the failing line show it. The agent reruns that check once, records the
   failure as a `bug` issue unless an open one records it, and reports the check

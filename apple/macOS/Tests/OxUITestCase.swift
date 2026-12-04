@@ -191,7 +191,13 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    // session is a session's first row in the sidebar, and sessions every
+    // row of it: one under Active while it is not parked, and one in its
+    // workspace's group.
     func session(_ id: String) -> XCUIElement { element("session-\(id)") }
+    func sessions(_ id: String) -> XCUIElementQuery {
+        descendants(matching: .any).matching(identifier: "session-\(id)")
+    }
 
     // session(labeled:) is the sidebar row whose session has label.
     func session(labeled label: String) -> XCUIElement {
@@ -199,12 +205,15 @@ extension XCUIApplication {
             .matching(NSPredicate(format: "identifier BEGINSWITH 'session-' AND label == %@", label)).firstMatch
     }
 
-    // workspace is a workspace's header. While the pointer is over it, the
-    // header shows its New Session button, whose identifier joins its own.
-    func workspace(_ id: String) -> XCUIElement {
+    // workspace is a workspace's heading under Workspaces, by its ID or its
+    // name, and group one of the sidebar's top headings: active, workspaces,
+    // or archived.
+    func workspace(_ id: String) -> XCUIElement { element("workspace-\(id)") }
+    func workspace(named name: String) -> XCUIElement {
         descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "workspace-\(id)")).firstMatch
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'workspace-' AND label == %@", name)).firstMatch
     }
+    func group(_ name: String) -> XCUIElement { element("group-\(name)") }
     var prompt: XCUIElement { textViews["prompt"] }
     var action: XCUIElement { buttons["composer-action"] }
     var settingsMenu: XCUIElement { element("composer-settings") }

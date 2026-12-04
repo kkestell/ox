@@ -14,18 +14,22 @@ title.
 
 ## Session list
 
-- **Session order.** Each workspace lists its top-level sessions that are not
-  archived, pinned ones first and then the others, each newest first, and below
-  them its archived top-level sessions, newest first. Each session is followed
-  by its child sessions, oldest first, and a child's own children follow it the
-  same way; a child archived without its parent stays beneath its parent.
-- **Older sessions.** Each workspace groups its unpinned top-level sessions
-  created more than a day ago, archived ones included, at the end of its list
-  under a closed Older entry, in the same order as the rest, each with its child
-  sessions. The user opens or closes the group; it closes again the next time
-  Ox.app opens. A pinned session never moves into the group.
-- **Workspace order.** The session list shows every workspace by name, including
-  those with no sessions.
+- **Session groups.** The session list has three groups the user opens or
+  closes: Active, Workspaces, and Archived. Active lists every top-level session
+  that is not parked, from every workspace. Workspaces lists every workspace by
+  name, including those with no sessions, each with its top-level sessions that
+  are not archived. Archived lists, by name, each workspace that has archived
+  top-level sessions, with those sessions. The user also opens or closes each
+  workspace within Workspaces or Archived. Closing a group never closes the open
+  session, and every group shows again the next time Ox.app opens.
+- **Session order.** Within each workspace, pinned sessions come first and then
+  the others, each newest first. Archived sessions list newest first. Active
+  follows the order of the workspaces and their sessions. Each session is
+  followed, indented, by its child sessions, oldest first, and a child's own
+  children follow it the same way. A child archived without its parent stays
+  beneath its parent.
+- **Starting a session in a workspace.** Each workspace under Workspaces has a
+  button that starts a new session in it.
 - **Session labels.** A child session, or a session another session started, is
   labeled with the title it was created with. Any other session is labeled with
   a short title the configured titling model writes from the first prompt with
@@ -40,9 +44,6 @@ title.
   menu. A pinned session is marked as pinned, lists first among its workspace's
   sessions that are not archived, and stays pinned through `oxd` restarts and
   while archived.
-- **Collapsing child sessions.** The user hides or shows every session beneath
-  one that has children; children created while hidden stay hidden, hiding never
-  closes the open session, and they all show again the next time Ox.app opens.
 - **Menus.** Sessions and workspaces each have a menu of actions; an unavailable
   action cannot be chosen.
 - **Copying paths and IDs.** A workspace's menu copies its directory's path, and

@@ -160,6 +160,9 @@ public final class Store {
     public private(set) var link: Link = .down(error: nil)
     public private(set) var listing: Listing?
     public private(set) var selection: String?
+    // selectionGroup is the group of the sidebar row the user last chose,
+    // which tells the selection's rows apart when it shows in two groups.
+    private var selectionGroup: SidebarGroup?
     public private(set) var transcript: TranscriptLoad = .none
     public private(set) var catalog: Catalog?
     // skills are the user's skills as of the last skill/list reply.
@@ -173,8 +176,8 @@ public final class Store {
     public private(set) var openRouterError: String?
     // openRouterRequest is the pending openrouter/get, set, or clear.
     private var openRouterRequest: RequestID?
-    // collapsed are the sessions whose children the sidebar hides.
-    public private(set) var collapsed: Set<String> = []
+    // collapsed are the sidebar groups the user closed.
+    public private(set) var collapsed: Set<SidebarGroup> = []
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
     // texts is each session's unsent text, apart from its chat, so a
@@ -356,15 +359,25 @@ public final class Store {
         transcript = .loading(id, request: connection?.send(.sessionGet(id)), previous: previous)
     }
 
-    public func toggleCollapsed(_ id: String) {
-        if collapsed.remove(id) == nil { collapsed.insert(id) }
+    // select(row) selects the session of a sidebar row, and that row.
+    public func select(row: SidebarRow?) {
+        selectionGroup = row?.group
+        select(row?.session)
     }
 
-    // openOlder are the workspaces whose older group the sidebar shows.
-    public private(set) var openOlder: Set<String> = []
+    // selectedRow is the selection's row in the sidebar: the one the user
+    // chose while it shows, otherwise its first shown row.
+    public var selectedRow: SidebarRow? {
+        guard let selection else { return nil }
+        let rows = sidebarOrder(sessionGroups, collapsed: collapsed)
+        if let selectionGroup, rows.contains(SidebarRow(group: selectionGroup, session: selection)) {
+            return SidebarRow(group: selectionGroup, session: selection)
+        }
+        return rows.first { $0.session == selection }
+    }
 
-    public func toggleOlder(_ workspace: String) {
-        if openOlder.remove(workspace) == nil { openOlder.insert(workspace) }
+    public func toggleCollapsed(_ group: SidebarGroup) {
+        if collapsed.remove(group) == nil { collapsed.insert(group) }
     }
 
     // hidden are the workspaces and sessions the sidebar leaves out while
@@ -379,24 +392,17 @@ public final class Store {
         return byName(listing?.workspaces.filter { !hidden.contains($0.id) } ?? [])
     }
 
-    // sidebar is what the sidebar lists.
-    public var sidebar: [SidebarSection] {
-        guard let listing else { return [] }
-        return OxKit.sidebar(listing, hidden: hidden)
+    // sessionGroups is what the sidebar lists.
+    public var sessionGroups: SessionGroups {
+        guard let listing else { return .empty }
+        return OxKit.sessionGroups(listing, hidden: hidden)
     }
 
-    // tree is the sessions the sidebar shows in a workspace.
-    public func tree(_ workspace: String) -> [SessionNode] {
-        guard let listing else { return [] }
-        return sidebarTree(listing, workspace: workspace, hidden: hidden)
-    }
-
-    // sidebarNeighbor is the shown session beside the selection, or the first
+    // sidebarNeighbor is the shown row beside the selected one, or the first
     // or last shown one when the selection is not shown.
-    private func sidebarNeighbor(forward: Bool) -> String? {
-        guard let listing else { return nil }
-        let order = sidebarOrder(listing, collapsed: collapsed, openOlder: openOlder, hidden: hidden)
-        guard let at = selection.flatMap({ order.firstIndex(of: $0) }) else {
+    private func sidebarNeighbor(forward: Bool) -> SidebarRow? {
+        let order = sidebarOrder(sessionGroups, collapsed: collapsed)
+        guard let at = selectedRow.flatMap({ order.firstIndex(of: $0) }) else {
             return forward ? order.first : order.last
         }
         let next = forward ? at + 1 : at - 1
@@ -405,8 +411,8 @@ public final class Store {
 
     public var canSelectNext: Bool { sidebarNeighbor(forward: true) != nil }
     public var canSelectPrevious: Bool { sidebarNeighbor(forward: false) != nil }
-    public func selectNext() { if let id = sidebarNeighbor(forward: true) { select(id) } }
-    public func selectPrevious() { if let id = sidebarNeighbor(forward: false) { select(id) } }
+    public func selectNext() { if let row = sidebarNeighbor(forward: true) { select(row: row) } }
+    public func selectPrevious() { if let row = sidebarNeighbor(forward: false) { select(row: row) } }
 
     // chat is the session's chat.
     public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }

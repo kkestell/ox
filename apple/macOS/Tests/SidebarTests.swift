@@ -1,7 +1,7 @@
 import XCTest
 
-// The sidebar: workspaces, sessions and their states, and each session's
-// actions.
+// The sidebar: its groups, workspaces, sessions and their states, and each
+// session's actions.
 final class SidebarTests: OxUITestCase {
     func testListsWorkspacesAndSessions() throws {
         let fixture = try launch(Spec(
@@ -11,13 +11,33 @@ final class SidebarTests: OxUITestCase {
         let beta = try XCTUnwrap(fixture.workspaces["beta"])
         XCTAssertEqual(app.workspace(alpha.id).label, "alpha")
         XCTAssertEqual(app.workspace(beta.id).label, "beta")
-        let session = app.session(fixture.sessions[0].id)
-        expectExists(session)
-        XCTAssertEqual(session.label, "Titled hello there friend")
+        let rows = app.sessions(fixture.sessions[0].id)
+        eventually("Active and the session's workspace each list it") { rows.count == 2 }
+        let active = rows.element(boundBy: 0), listed = rows.element(boundBy: 1)
+        XCTAssertEqual(listed.label, "Titled hello there friend")
         let alphaFrame = app.workspace(alpha.id).frame, betaFrame = app.workspace(beta.id).frame
+        XCTAssertLessThan(app.group("active").frame.minY, active.frame.minY, "Active lists the idle session")
+        XCTAssertLessThan(active.frame.minY, app.group("workspaces").frame.minY, "Active comes first")
         XCTAssertTrue(
-            session.frame.minY > alphaFrame.minY && session.frame.minY < betaFrame.minY,
+            listed.frame.minY > alphaFrame.minY && listed.frame.minY < betaFrame.minY,
             "the session is listed under its workspace")
+    }
+
+    func testGroupsOpenAndClose() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
+        let workspace = app.workspace(try XCTUnwrap(fixture.workspaces["alpha"]).id)
+        let rows = app.sessions(fixture.sessions[0].id)
+        eventually("Active and the workspace each list the session") { rows.count == 2 }
+        app.group("active").click()
+        eventually("closing Active hides its rows") { rows.count == 1 }
+        workspace.click()
+        eventually("closing the workspace hides its rows") { rows.count == 0 }
+        XCTAssertEqual(workspace.value as? String, "Collapsed")
+        workspace.click()
+        app.group("active").click()
+        eventually("opening both shows the session in each again") { rows.count == 2 }
     }
 
     func testPinnedSessionsComeFirst() throws {
@@ -129,41 +149,15 @@ final class SidebarTests: OxUITestCase {
         expectGone(row, "Delete removes the session")
     }
 
-    func testOlderSessionsCollapseIntoAGroup() throws {
-        let fixture = try launch(Spec(
-            workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [
-                SessionSpec(workspace: "alpha", prompt: "recent one here"),
-                SessionSpec(workspace: "alpha", prompt: "old one here", older: true),
-            ]))
-        let workspace = try XCTUnwrap(fixture.workspaces["alpha"]).id
-        let recent = app.session(fixture.sessions[0].id)
-        let old = app.session(fixture.sessions[1].id)
-        expectExists(recent)
-        let group = app.element("older-\(workspace)")
-        expectExists(group)
-        XCTAssertEqual(group.label, "Older (1)")
-        XCTAssertFalse(old.exists, "older sessions start hidden")
-        group.click()
-        expectExists(old, "opening the group shows them")
-        group.click()
-        expectGone(old, "closing it hides them")
-    }
-
-    func testChildrenFollowTheirParentAndCollapse() throws {
+    func testChildrenFollowTheirParent() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "child Helper")]))
-        let parent = fixture.sessions[0].id
+        let parent = app.session(fixture.sessions[0].id)
         let child = app.session(labeled: "Helper")
         expectExists(child, "the child shows", timeout: 20)
-        XCTAssertGreaterThan(child.frame.minY, app.session(parent).frame.minY, "the child follows its parent")
-        XCTAssertGreaterThan(child.frame.minX, app.session(parent).frame.minX, "the child is indented")
-        let chevron = app.element("children-\(parent)")
-        chevron.click()
-        expectGone(child, "collapsing hides the child")
-        chevron.click()
-        expectExists(child, "expanding shows it again")
+        XCTAssertGreaterThan(child.frame.minY, parent.frame.minY, "the child follows its parent")
+        XCTAssertGreaterThan(child.frame.minX, parent.frame.minX, "the child is indented")
     }
 
     func testPreviousAndNextSession() throws {
@@ -212,6 +206,6 @@ final class SidebarTests: OxUITestCase {
         app.typeText(path + "\r")
         onScreen(open).click()
         expectOffScreen(open)
-        expectExists(app.staticTexts["added"], "the sidebar lists the new workspace")
+        expectExists(app.workspace(named: "added"), "the sidebar lists the new workspace")
     }
 }
