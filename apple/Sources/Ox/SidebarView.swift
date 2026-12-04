@@ -129,22 +129,25 @@ struct SidebarView: View {
         let archived = key == .archivedWorkspace(entry.id)
         let open = !store.collapsed.contains(key)
         let closes = entry.sessions.contains(where: \.hidesWhenClosed)
-        GroupHeading(
-            open: closes ? open : nil, identifier: archived ? "archived-workspace-\(entry.id)" : "workspace-\(entry.id)",
-            toggle: { toggle(key) }
-        ) {
-            Text(entry.workspace.name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-        }
-        // Space above each workspace sets its group apart from the one above.
-        .padding(.top, 10)
-        .contextMenu {
-            if !archived {
-                WorkspaceMenu(store: store, workspace: entry.id, openNewSession: openNewSession)
+        // Each workspace is its own section, so the list sets its group apart
+        // from the one above.
+        Section {
+            GroupHeading(
+                open: closes ? open : nil,
+                identifier: archived ? "archived-workspace-\(entry.id)" : "workspace-\(entry.id)",
+                toggle: { toggle(key) }
+            ) {
+                Text(entry.workspace.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
+            .contextMenu {
+                if !archived {
+                    WorkspaceMenu(store: store, workspace: entry.id, openNewSession: openNewSession)
+                }
+            }
+            sessionRows(shownSessions(entry.sessions, closed: !open), in: key)
         }
-        sessionRows(shownSessions(entry.sessions, closed: !open), in: key)
     }
 
     // sessionRows lists each session with its children beneath it, a step
