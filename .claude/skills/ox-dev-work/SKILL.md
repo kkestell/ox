@@ -33,7 +33,7 @@ Keep this work in this session:
 
 ## Establish the work
 
-1. Run `git status`. The change's worktree holds only this change: implementing a plan starts from one holding only that plan; fixing a review, from one holding only the reviewed change and its plan and review. If anything else is uncommitted, stop and report it to whoever started the work, as `AGENTS.md` ("Workflow") describes. Then read `<work> $ARGUMENTS </work>`. If it names neither a plan in `agents/plans/` nor a review in `agents/reviews/`, ask what to implement and stop. For a review, also read the plan it names.
+1. Run `git status`. The change's worktree holds only this change: implementing a plan starts from one holding only that plan; fixing a review, from one holding only the reviewed change and its plan and review. If anything else is uncommitted, stop and report it to whoever started the work, as [the workflow](../../../agents/workflow.md#worktrees) describes. Then read `<work> $ARGUMENTS </work>`. If it names neither a plan in `agents/plans/` nor a review in `agents/reviews/`, ask what to implement and stop. For a review, also read the plan it names.
 2. Read `AGENTS.md`, `docs/functional-requirements.md`, and the open `bug` issues (`gh issue list --label bug`). Read the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/` that cover the code the work touches.
 
 ## Implement a plan
@@ -48,7 +48,11 @@ Keep this work in this session:
 
 ## Run the checks
 
-7. Follow [Verification](../../../AGENTS.md#verification) for the checks on the final tree and the handling of failures. Report each blocked check's command and error under Blocked.
+7. Run each check [`AGENTS.md`](../../../AGENTS.md#tests) requires for the change once, on the final tree, after the last edit. You run them all; no other session runs them again.
+   - Start long checks, such as `make live` and the iPhone UI tests, together in the background. Run Mac UI tests alone, after the iPhone UI tests finish, since the Simulator takes focus.
+   - Conclude a check cannot run only from the command's own error, and report it under Blocked.
+   - A failure at a line the change does not reach predates it: rerun that check once, open a `bug` issue unless one is open, and report the check with the issue's number.
+   - To look at Ox.app, start `make dev` in the background, put the app in the state the change affects, find the window's ID as `scripts/hero.py`'s `window_id` does, capture it with `screencapture -x -o -l<window-id> <file>.png`, and read the image. A state reached only slowly or by chance comes from a stand-in `oxd`, as `scripts/hero.py` serves one. On iPhone, create a simulator with `xcrun simctl create`, capture it with `xcrun simctl io <id> screenshot <file>.png`, and delete it afterwards. Clicks and keystrokes go through System Events; a refused grant blocks the check.
 
 ## Final response
 

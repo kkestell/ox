@@ -8,7 +8,7 @@ Use this skill only when the user, or an agent acting on the user's request, inv
 
 ## Objective
 
-Find the defects in Ox's behavior, and write a sweep that tells the user which to take through the [project workflow](../../../AGENTS.md#workflow). `/ox-dev-review` checks one change; this sweep checks the code as it is, against every requirement in `docs/functional-requirements.md`. `/ox-dev-audit` looks for the structures behind classes of defects; this sweep looks for the defects themselves, and for the tests that would not catch them, the documents that misstate them, and the code nothing reaches. Child sessions gather candidates. You confirm them, decide which share a cause, and give each one action, as `AGENTS.md` ("Defects") defines the outcomes:
+Find the defects in Ox's behavior, and write a sweep that tells the user which to take through the [project workflow](../../../agents/workflow.md#changes). `/ox-dev-review` checks one change; this sweep checks the code as it is, against every requirement in `docs/functional-requirements.md`. `/ox-dev-audit` looks for the structures behind classes of defects; this sweep looks for the defects themselves, and for the tests that would not catch them, the documents that misstate them, and the code nothing reaches. Child sessions gather candidates. You confirm them, decide which share a cause, and give each one action, as [the workflow](../../../agents/workflow.md#findings) defines the outcomes:
 
 - `Plan`: a confirmed defect, or a test, document, or piece of dead code, whose fix costs less than keeping it.
 - `Record`: a confirmed defect that cannot be fixed yet, because it needs reproducing or depends on Claude Code behavior Ox cannot change.
@@ -18,7 +18,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 
 ## Gather the evidence
 
-1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the sweep, as `AGENTS.md` ("Workflow") describes. Then read `<sweep_scope> $ARGUMENTS </sweep_scope>`. With no scope, sweep the whole repository. Record the revision and the state of the working tree you sweep.
+1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the sweep, as [the workflow](../../../agents/workflow.md#worktrees) describes. Then read `<sweep_scope> $ARGUMENTS </sweep_scope>`. With no scope, sweep the whole repository. Record the revision and the state of the working tree you sweep.
 2. Read `AGENTS.md`, `docs/functional-requirements.md`, `docs/architecture.md`, `docs/protocol.md`, and both documents in `docs/harnesses/`.
 3. Read the earlier sweeps and audits in `agents/audits/` and the `bug` issues, open and closed (`gh issue list --label bug --state all`). Do not raise a finding an earlier sweep, audit, or review rejected unless the evidence its reason rests on has changed. Skip a defect that an open `bug` issue records, unless what the issue waits on has changed.
 4. Collect the defects fixed since the last sweep, or in all history if there is none: the closed `bug` issues, the `Fix` and `Record` findings in `agents/reviews/`, and the commits that fix behavior. Each one is a lead for the child whose workflow or input it touched, since the same failure often recurs on a neighboring path.
@@ -55,7 +55,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 
 ### Concerns
 
-**Workflows.** For each workflow, list every asynchronous edge it crosses: a request and its reply, an event, a stream opening or closing, a timer, a process exit, a child report. For each edge, check the states normal use puts it in: a reconnect, navigation away and back, and the session parking. Skip orderings and failures that only an injected fault produces. Check that each requirement assigned to you holds through them, and that the Requirements and Settling concerns of `/ox-dev-plan` step 8 hold. State is changed only by its owner: the session goroutine in `oxd`, the `Store` in Ox.app, and races are judged as `AGENTS.md` ("Defects") says.
+**Workflows.** For each workflow, list every asynchronous edge it crosses: a request and its reply, an event, a stream opening or closing, a timer, a process exit, a child report. For each edge, check the states normal use puts it in: a reconnect, navigation away and back, and the session parking. Skip orderings and failures that only an injected fault produces. Check that each requirement assigned to you holds through them, and that the Requirements and Settling concerns of `/ox-dev-plan` step 8 hold. State is changed only by its owner: the session goroutine in `oxd`, the `Store` in Ox.app, and races are judged as [the workflow](../../../agents/workflow.md#findings) says.
 
 **Inputs.** For each place Ox reads your input source, list the forms the input takes in normal use, from the source's documentation, its observed behavior, and the settings a user may have, and check each one: the result Ox shows, the error it reports, the limit it keeps, and what it admits. Also check that:
 
@@ -64,8 +64,8 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 
 **Tests, docs, and dead code.**
 
-- **Hollow tests:** a test whose path or assertion does not reach the behavior it claims, as `AGENTS.md` ("Verification") requires: a test that passes without the behavior, a test of internals instead of the public interface, a test that hands a component the value its real caller would get wrong, or a live check that waits for an earlier event than the one it claims. Say which failure would still pass.
-- **Comments and docs against the code:** what `AGENTS.md` ("Documentation") rules out: a wrong or stale comment or document, a fact stated outside the document that owns it, history or correction narrative, references to plans or issues, and comments that restate the code. Check operational instructions, such as Makefile targets and the steps in `AGENTS.md`, by what they do. Say what a reader relying on the text would get wrong.
+- **Hollow tests:** a test whose path or assertion does not reach the behavior it claims, as `AGENTS.md` ("Tests") requires: a test that passes without the behavior, a test of internals instead of the public interface, a test that hands a component the value its real caller would get wrong, or a live check that waits for an earlier event than the one it claims. Say which failure would still pass.
+- **Comments and docs against the code:** what `AGENTS.md` ("Docs") rules out: a wrong or stale comment or document, a fact stated outside the document that owns it, history or correction narrative, references to plans or issues, and comments that restate the code. Check operational instructions, such as Makefile targets and the steps in `AGENTS.md`, by what they do. Say what a reader relying on the text would get wrong.
 - **Dead code:** unused functions, exports, branches, files, settings, environment variables, flags, Makefile targets, protocol fields, and store columns that the linters in `make lint` do not report. Check every caller, Ox.app, the tests, and the configuration before calling something unused, and say what can be removed and what behavior stays.
 
 ### Child rules
@@ -99,7 +99,7 @@ For a test, document, or dead code, give its exact locations, the callers and te
 17. Make each `Plan` finding complete enough to plan from: the defect, every place it appears, the evidence, the consequence, and the change at the cause. Record a candidate as a `Rejected` finding only when a later sweep or review would otherwise raise it again, and state the reason.
 18. Group the `Plan` findings into changes, each one pull request through the project workflow: findings whose fixes share an owner or the same files form one change, and small unrelated fixes share one change. A finding gets its own change only when its fix is large enough to earn a plan, work, and review cycle. List the changes in the sweep's Changes section, highest-severity first, with the one to take up first. A change's pull request closes the issue of each finding it fixes.
 19. Open one issue labeled `bug` for each `Plan` and `Record` finding, with `gh issue create --label bug`: a title naming the defect, one sentence on what goes wrong, and a link to the finding's section, `https://github.com/kkestell/ox/blob/main/agents/audits/<file>#<section>`, which resolves once the sweep is pushed. A `Record` issue also states the defect's worst cost, how it was found, and what it waits on. Close the issue of an earlier finding that has landed or that this sweep shows does not exist, and edit one this sweep shows is stale.
-20. Commit the sweep file alone, with the sweep's title as the subject, and land it on `main` as `AGENTS.md` ("Workflow") says for workflow and meta work.
+20. Commit the sweep file alone, with the sweep's title as the subject, and land it on `main` as [the workflow](../../../agents/workflow.md#worktrees) says for workflow and meta work.
 21. Give the final response and stop.
 
 ## Final response

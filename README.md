@@ -162,4 +162,5 @@ open -n -W apple/build/Ox.app --args --socket PATH -select ID
 - [docs/protocol.md](docs/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
 - [docs/harnesses/claude-code.md](docs/harnesses/claude-code.md) — observed Claude Code CLI behavior
 - [docs/harnesses/pi.md](docs/harnesses/pi.md) — observed Pi RPC behavior
-- [AGENTS.md](AGENTS.md) — engineering conventions and workflow
+- [AGENTS.md](AGENTS.md) — instructions for agents
+- [agents/workflow.md](agents/workflow.md) — how changes are planned, reviewed, and merged

@@ -13,13 +13,13 @@ Find the structures in Ox that let defects happen, and write an audit that tells
 - `Plan`: a confirmed structure whose replacement costs less than keeping it.
 - `Rejected`: speculative, a misreading of the intended design, or cheaper to keep than to replace. The reason is recorded so the next audit does not raise it again.
 
-The audit recommends which finding to take up first. The user chooses which findings go through the [project workflow](../../../AGENTS.md#workflow).
+The audit recommends which finding to take up first. The user chooses which findings go through the [project workflow](../../../agents/workflow.md#changes).
 
 Change no code, tests, or documentation. Edit and commit only the audit file, push it to `main`, and open, edit, and close `bug` issues for its findings. Do not start other agents.
 
 ## Gather the evidence
 
-1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the audit, as `AGENTS.md` ("Workflow") describes. Then read `<audit_scope> $ARGUMENTS </audit_scope>`. With no scope, audit the whole repository since the last audit in `agents/audits/`, or all history if there is none. Record the revision and the state of the working tree you audit.
+1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the audit, as [the workflow](../../../agents/workflow.md#worktrees) describes. Then read `<audit_scope> $ARGUMENTS </audit_scope>`. With no scope, audit the whole repository since the last audit in `agents/audits/`, or all history if there is none. Record the revision and the state of the working tree you audit.
 2. Read `AGENTS.md`, `docs/functional-requirements.md`, and `docs/architecture.md`. Read the sections of `docs/protocol.md` and `docs/harnesses/` that cover the code in scope.
 3. Read the earlier audits in `agents/audits/` and the `bug` issues, open and closed (`gh issue list --label bug --state all`), and note which earlier findings have landed and which are still open. Do not raise a finding an earlier audit or review rejected unless the evidence its reason rests on has changed.
 4. Collect the defects in scope, starting with the `Fix` and `Record` findings in `agents/reviews/`, the `bug` issues, and the merged pull requests in scope (`gh pr list --state merged`). Then read the messages of the commits in scope, and read the diff of a commit that fixes behavior only when no review explains it. For each defect, note what went wrong, where, and what the fix changed: the structure that allowed it, or a guard, special case, or retry at the symptom.
@@ -27,7 +27,7 @@ Change no code, tests, or documentation. Edit and commit only the audit file, pu
 ## Find the structures
 
 5. Group the defects by the cause they share, across features, files, and components. Two defects with one cause, a fix that guarded a symptom, and a fix that had to touch several places to keep them in agreement each point at a structure. For each group, ask why the code could reach the wrong state at all.
-6. Read the code in scope for structures no defect has exposed yet. Ask of each piece of state what keeps it consistent with everything that depends on it, and of each rule who decides it. The structures `AGENTS.md` ("Correct by construction") names are the common ones; also look for logic written twice that must agree, state copied across a boundary and kept in sync, one concept with several names or representations, an abstraction its callers work around, special cases gathering at one place, checks for states the design says cannot exist, and options, retries, fallbacks, and recovery that no current requirement needs. Code that looks alike but need not agree is not a finding.
+6. Read the code in scope for structures no defect has exposed yet. Ask of each piece of state what keeps it consistent with everything that depends on it, and of each rule who decides it. The structures `AGENTS.md` ("Code") names are the common ones; also look for logic written twice that must agree, state copied across a boundary and kept in sync, one concept with several names or representations, an abstraction its callers work around, special cases gathering at one place, checks for states the design says cannot exist, and options, retries, fallbacks, and recovery that no current requirement needs. Code that looks alike but need not agree is not a finding.
 7. For each candidate, establish:
    - The structure, and every place it appears in the code.
    - The wrong states it lets the code build, which of them have happened, with the defects that showed them, and which are reachable now.
@@ -41,7 +41,7 @@ Change no code, tests, or documentation. Edit and commit only the audit file, pu
 10. Read this skill's `assets/_template.md` and write the audit in `agents/audits/`, named `YYYY-MM-DD-structural-audit.md`.
 11. Make each `Plan` finding complete enough to plan from: the structure, every place it appears, the defects it caused, the wrong states it still permits, the owner or representation that replaces it, and what the replacement removes. Leave the design of the change to the plan. Record a candidate as a `Rejected` finding only when a later audit or review would otherwise raise it again: an earlier review raised it, or it has the shape of a structure this audit looks for. State the reason.
 12. Open one issue labeled `bug` for each `Plan` finding, with `gh issue create --label bug`: a title naming the defect, one sentence on what goes wrong, and a link to the finding's section, `https://github.com/kkestell/ox/blob/main/agents/audits/<file>#<section>`, which resolves once the audit is pushed. Close the issue of an earlier finding that has landed, and edit one this audit shows is stale.
-13. Commit the audit file alone, with the audit's title as the subject. Land it on `main` as `AGENTS.md` ("Workflow") says for workflow and meta work.
+13. Commit the audit file alone, with the audit's title as the subject. Land it on `main` as [the workflow](../../../agents/workflow.md#worktrees) says for workflow and meta work.
 14. Give the final response and stop.
 
 ## Final response
