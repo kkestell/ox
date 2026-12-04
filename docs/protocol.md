@@ -997,15 +997,10 @@ succeed. Refusals, in the order they are checked:
 A child session, and a session another session started, reports to the session
 that started it, its recipient. It makes a report when a turn's `result`
 arrives: the result's text, or `Turn failed: <text>` for an error, including
-`Turn failed: Interrupted`. It makes none for a turn whose last step before the
-result included the `tool_use` of a `send_message` to its recipient that the
-recipient accepted; a step ends at the next `tool_use` after one of its
-`tool_result`s. The call names its `tool_use` by the ID Claude Code and `ur`
-send in the request's `_meta`, `claudecode/toolUseId`; a call without one marks
-no step. It also makes one when `exited` arrives: `Exited: <error>`. A text over
-400 characters keeps its first 400, then `…` and a line `(first 400 of <n>
-characters; read the rest with read_session on <from>.)`. A report to a
-recipient that has been deleted is dropped.
+`Turn failed: Interrupted`. It also makes one when `exited` arrives: `Exited:
+<error>`. A text over 400 characters keeps its first 400, then `…` and a line
+`(first 400 of <n> characters; read the rest with read_session on <from>.)`. A
+report to a recipient that has been deleted is dropped.
 
 `oxd` delivers a recipient's reports when the recipient is `idle`, `background`,
 or `parked` and is not archived. It tries whenever one of these changes: the

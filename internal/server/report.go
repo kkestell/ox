@@ -10,24 +10,6 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 )
 
-// reporting is what a session keeps for the session it reports to, its
-// recipient: the reports the recipient has not taken, oldest first, and which
-// calls in its turn told the recipient itself.
-type reporting struct {
-	// Guarded by Server.mu, beside the session's published state, so its
-	// recipient reads both in one critical section.
-	reports []agent.Report
-
-	// Owned by the session's run, and cleared by a turn's result or exit.
-	// step is the tool_use IDs of the turn's latest step. answered is set
-	// by a tool_result, so the next tool_use begins a step. told is the
-	// tool_use IDs of send_message calls to the recipient that the recipient
-	// accepted; a call's tool_use and its acceptance arrive in either order.
-	step     []string
-	answered bool
-	told     map[string]bool
-}
-
 // reportsTo is the ID of the session sess reports to: a child's parent, or
 // the creator of a session another session started, or "" for a
 // session the user created.
@@ -41,36 +23,18 @@ func (sess *session) reportsTo() string {
 // reportRunes is how much of a session's text a report carries.
 const reportRunes = 400
 
-// report keeps a session's report of a turn's result, unless a send_message
-// in the turn's last step told its recipient itself, or of an exit, and
-// tracks the turn's steps. A turn's result or exit starts the next turn. A
-// session being deleted keeps no report, and a report to a recipient that has
-// been deleted is dropped.
+// report keeps a session's report of a turn's result or of an exit. A session
+// being deleted keeps no report, and a report to a recipient that has been
+// deleted is dropped.
 func (sess *session) report(update agent.Update) {
-	t := sess.reporting
 	var text string
 	switch update.Type {
-	case agent.UpdateToolResult:
-		t.answered = true
-		return
-	case agent.UpdateToolUse:
-		if t.answered {
-			t.step, t.answered = nil, false
-		}
-		t.step = append(t.step, update.ToolUseID)
-		return
 	case agent.UpdateResult:
-		told := slices.ContainsFunc(t.step, func(id string) bool { return t.told[id] })
-		t.step, t.answered, t.told = nil, false, map[string]bool{}
-		if told {
-			return
-		}
 		text = update.Result.Text
 		if update.Result.IsError {
 			text = "Turn failed: " + text
 		}
 	case agent.UpdateExited:
-		t.step, t.answered, t.told = nil, false, map[string]bool{}
 		text = "Exited: " + update.Error
 	default:
 		return
@@ -86,14 +50,8 @@ func (sess *session) report(update agent.Update) {
 	if recipient == nil || sess.deleting != nil {
 		return
 	}
-	t.reports = append(t.reports, agent.Report{From: sess.id, FromLabel: sess.labelLocked(), Text: text})
+	sess.reports = append(sess.reports, agent.Report{From: sess.id, FromLabel: sess.labelLocked(), Text: text})
 	s.familyChangedLocked(recipient)
-}
-
-// told records that the recipient accepted the session's send_message whose
-// tool_use has toolUseID, so the step holding that tool_use sends no report.
-func (sess *session) told(toolUseID string) {
-	sess.reporting.told[toolUseID] = true
 }
 
 // reportsToLocked is the session sess reports to, or nil when it reports to
@@ -137,7 +95,7 @@ func (s *Server) readyLocked(sess *session) (reporters []*session, ready bool) {
 		return nil, false
 	}
 	reporters = s.reportersLocked(sess)
-	return reporters, slices.ContainsFunc(reporters, func(r *session) bool { return len(r.reporting.reports) > 0 })
+	return reporters, slices.ContainsFunc(reporters, func(r *session) bool { return len(r.reports) > 0 })
 }
 
 // familyChangedLocked has sess deliver the reports sent to it when they are
@@ -181,8 +139,8 @@ func (sess *session) takeReports() []agent.Report {
 	}
 	var reports []agent.Report
 	for _, r := range reporters {
-		reports = append(reports, r.reporting.reports...)
-		r.reporting.reports = nil
+		reports = append(reports, r.reports...)
+		r.reports = nil
 	}
 	return reports
 }

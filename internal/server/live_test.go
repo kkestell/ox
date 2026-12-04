@@ -76,22 +76,40 @@ func (l *live) refuse(r liveRequest) any {
 	return map[string]any{"behavior": "deny", "message": "no", "interrupt": true}
 }
 
-// firstPrompt is the prompt create starts each session with.
+// firstPrompt is the prompt createLive starts each session with.
 const firstPrompt = "Reply with just the word ok."
 
-// create creates a session with firstPrompt and returns its ID once that
-// turn has ended, with the client's messages about it forgotten.
-func (l *live) create(mode string) string {
-	l.t.Helper()
+// createLive creates an ordinary session in workspace with firstPrompt and
+// returns its ID at once, without waiting for the first turn. It is the one
+// shape of an ordinary live creation request; worktree has the session work
+// in a new worktree.
+func createLive(c *client, workspace, harness string, settings agent.Settings, worktree bool) string {
+	c.t.Helper()
+	params := map[string]any{
+		"workspace_id": workspace, "harness": harness, "model": settings.Model, "effort": settings.Effort,
+		"permission_mode": settings.PermissionMode, "text": firstPrompt,
+	}
+	if worktree {
+		params["worktree"] = true
+	}
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
-	json.Unmarshal(l.c.call("session/create", map[string]string{
-		"workspace_id": l.workspace, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": mode, "text": firstPrompt,
-	}), &created)
-	l.idle(created.SessionID)
-	l.c.forget(created.SessionID)
+	json.Unmarshal(c.call("session/create", params), &created)
+	if created.SessionID == "" {
+		c.t.Fatal("session/create returned no session_id")
+	}
 	return created.SessionID
+}
+
+// create creates a Claude session and returns its ID once its first turn has
+// ended, with the client's messages about it forgotten.
+func (l *live) create(mode string) string {
+	l.t.Helper()
+	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: agent.PermissionMode(mode)}, false)
+	l.idle(id)
+	l.c.forget(id)
+	return id
 }
 
 // turn sends text to session id, answers each approval with answer, and
@@ -539,13 +557,7 @@ func TestLive(t *testing.T) {
 
 	section("local command output", func(l *live) {
 		// /cost output is visible as reply text even without deltas from Claude.
-		var created struct {
-			SessionID string `json:"session_id"`
-		}
-		json.Unmarshal(l.c.call("session/create", map[string]string{
-			"workspace_id": l.workspace, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": "manual", "text": firstPrompt,
-		}), &created)
-		id := created.SessionID
+		id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, false)
 		// The first prompt labels the session at its creation, then the
 		// titling model's title relabels it.
 		announced := l.c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == id })
@@ -1050,13 +1062,7 @@ func TestLive(t *testing.T) {
 			WorkspaceID string `json:"workspace_id"`
 		}
 		json.Unmarshal(l.c.call("workspace/create", map[string]string{"path": repo}), &workspace)
-		var created struct {
-			SessionID string `json:"session_id"`
-		}
-		json.Unmarshal(l.c.call("session/create", map[string]any{
-			"workspace_id": workspace.WorkspaceID, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": "manual", "worktree": true, "text": firstPrompt,
-		}), &created)
-		id := created.SessionID
+		id := createLive(l.c, workspace.WorkspaceID, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, true)
 		l.idle(id)
 		l.c.forget(id)
 		sess := listed(l.t, l.c, id)
@@ -1124,11 +1130,8 @@ func TestLive(t *testing.T) {
 	})
 
 	section("child reports", func(l *live) {
-		// A child's final reply reaches its parent as a report, unless the
-		// child's last step before it was a message to the parent. Each case
-		// has its own parent, and Haiku may add turns of its own, so each
-		// checks only the reports of its child.
-		const noAnswer = "Hello, nothing to answer."
+		// A child's final reply reaches its parent as a report. Haiku may add
+		// turns of its own, so the case checks only the reports of its child.
 		// child has a new parent start a child with message and returns both.
 		child := func(name, message string) (string, string) {
 			l.t.Helper()
@@ -1167,58 +1170,11 @@ func TestLive(t *testing.T) {
 				}
 			}
 		}
-		// told has a new parent start a child that messages it, then calls
-		// the tools in between, then replies, and returns the parent, the
-		// child, and the child's reply once it is idle.
-		told := func(name, between string) (string, string, string) {
-			l.t.Helper()
-			parent, id := child(name, "Step 1: load and call the mcp__ox__send_message tool with to set to your parent session, "+
-				"and text '"+noAnswer+"'. "+between+"Then reply with just the word done, without calling any other tool.")
-			reply := l.c.update(id, agent.UpdateResult).Result.Text
-			l.idle(id)
-			var got struct {
-				History []agent.Update `json:"history"`
-			}
-			json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": parent}), &got)
-			if !slices.ContainsFunc(got.History, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.From == id }) {
-				l.t.Fatalf("the child sent its parent no message; run again: %s", describe(l.c.received(id)))
-			}
-			return parent, id, reply
-		}
-
 		parent, done := child("done", "Reply with just the word done, without calling any tool.")
 		reply := l.c.update(done, agent.UpdateResult).Result.Text
 		if reports := reportsUntil(parent, done, reply); len(reports) != 1 {
 			l.t.Errorf("the parent took reports %q before the child's reply %q", reports, reply)
 		}
-
-		parent, quiet, reply := told("quiet", "")
-		l.turn(quiet, "Reply with just the word again, without calling any tool.", l.refuse)
-		again := l.c.update(quiet, agent.UpdateResult).Result.Text
-		if reports := reportsUntil(parent, quiet, again); slices.Contains(reports, reply) {
-			l.t.Errorf("a child that told its parent in its last step reported %q", reply)
-		}
-
-		parent, later, reply := told("later", "Step 2: after send_message returns, load and call the mcp__ox__list_sessions tool. ")
-		// The list_sessions call is a later step: its tool_use follows the
-		// message's tool_result. Calls in one step would send no report.
-		sendID, answered, stepped := "", false, false
-		for _, m := range l.c.received(later) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
-			switch {
-			case u.Type == agent.UpdateToolUse && u.ToolName == "mcp__ox__send_message":
-				sendID = u.ToolUseID
-			case u.Type == agent.UpdateToolResult && sendID != "" && u.ToolUseID == sendID:
-				answered = true
-			case u.Type == agent.UpdateToolUse && u.ToolName == "mcp__ox__list_sessions":
-				stepped = answered
-			}
-		}
-		if !stepped {
-			l.t.Fatalf("Haiku did not call list_sessions in a step after send_message; run again: %s", describe(l.c.received(later)))
-		}
-		reportsUntil(parent, later, reply)
 	})
 
 	section("parking", func(l *live) {
@@ -1352,13 +1308,12 @@ func TestLiveUr(t *testing.T) {
 	}
 	dir := t.TempDir()
 	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
-	var created struct {
-		SessionID string `json:"session_id"`
+	id := createLive(c, workspace.WorkspaceID, "ur", agent.Settings{Model: deepseek, Effort: "low", PermissionMode: "manual"}, false)
+	// The generated title arrives once, before the first turn's helper forgets
+	// the messages about the session.
+	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
+		t.Errorf("the session was titled %q", title)
 	}
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "ur", "model": deepseek, "effort": "low", "permission_mode": "manual", "text": "Reply with just the word ok.",
-	}), &created)
-	id := created.SessionID
 	c.update(id, "result")
 	// turn sends text and returns the reply. The model may add tool calls
 	// the prompt did not ask for, such as a shell command to check its
@@ -1399,9 +1354,6 @@ func TestLiveUr(t *testing.T) {
 		return u.Result.Text
 	}
 	turn("Remember the number 7341. Reply with just the word ok.")
-	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
-		t.Errorf("the session was titled %q", title)
-	}
 	c.update(id, "parked")
 	if reply := turn("What number did I ask you to remember? Reply with just the number."); !strings.Contains(reply, "7341") {
 		t.Errorf("the second turn forgot the first: %q", reply)
@@ -1573,13 +1525,14 @@ func TestLivePi(t *testing.T) {
 	}
 	dir := t.TempDir()
 	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
-	var created struct {
-		SessionID string `json:"session_id"`
+	id := createLive(c, workspace.WorkspaceID, "pi", agent.Settings{Model: model, Effort: "low", PermissionMode: "manual"}, false)
+	// The generated title arrives once, before the first turn's helper forgets
+	// the messages about the session. Then the first prompt's turn ends.
+	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
+		t.Errorf("Pi titled the session %q", title)
 	}
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "pi", "model": model, "effort": "low", "permission_mode": "manual",
-	}), &created)
-	id := created.SessionID
+	for c.update(id, "state").State != "idle" {
+	}
 	// turn sends text, answers each approval with response, and returns the
 	// approvals' tools and the turn's updates once the session is idle.
 	turn := func(text, response string) ([]string, []agent.Update) {
@@ -1621,10 +1574,6 @@ func TestLivePi(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
 		t.Errorf("the allowed command did not run: %v", err)
-	}
-	labelIn(c, id)
-	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
-		t.Errorf("Pi titled the session %q", title)
 	}
 
 	// A denied call tells Pi why, and the turn goes on to its result.

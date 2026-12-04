@@ -344,7 +344,7 @@ func (e *engine) callOx(p pending) error {
 	if !ok {
 		return e.answer(p, outcome{text: "arguments: must be one JSON object", isError: true})
 	}
-	id, err := e.ox.call(p.call.Function.Name, arguments, p.call.ID)
+	id, err := e.ox.call(p.call.Function.Name, arguments)
 	if err != nil {
 		return e.answer(p, outcome{text: "Could not reach ox-mcp: " + err.Error(), isError: true})
 	}

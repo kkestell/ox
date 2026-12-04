@@ -679,7 +679,7 @@ func TestUr(t *testing.T) {
 		t.Fatalf("the child was published as %s", created.Params)
 	}
 
-	t.Log("an Ur child whose last step messages its parent sends the parent no report")
+	t.Log("an Ur child whose last step messages its parent still reports its turn")
 	f := startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID="+other)
 	createChild := func(arguments map[string]string) string {
 		t.Helper()
@@ -706,22 +706,10 @@ func TestUr(t *testing.T) {
 	if result := toolResult(t, w.turn(urKid)); result.IsError {
 		t.Fatalf("the child's send_message returned %+v", result)
 	}
-	// The probe's report follows any report the Ur child sent.
-	probe := createChild(map[string]string{"name": "probe", "title": "Work: probe", "message": "hi"})
-	told := false
-	for {
+	told, reported := false, false
+	for !told || !reported {
 		u := w.update(other, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
-		if u.From == urKid && u.Text == "status" {
-			told = true
-		}
-		if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == urKid }) {
-			t.Fatalf("the parent took a report from the Ur child that told it: %+v", u.Reports)
-		}
-		if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == probe }) {
-			break
-		}
-	}
-	if !told {
-		t.Fatal("the parent did not take the Ur child's message")
+		told = told || u.From == urKid && u.Text == "status"
+		reported = reported || slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == urKid })
 	}
 }

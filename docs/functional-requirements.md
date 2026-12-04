@@ -293,9 +293,8 @@ title.
   sending a message. A report arrives as soon as the receiving session is idle
   or parked, even while other sessions it started are still working; reports
   waiting together arrive as one message, after any message already waiting. A
-  report carries only the start of a long reply, none is sent when the sender's
-  last action was a message to the session that started it, and reports not yet
-  delivered are dropped when `oxd` stops or that session is deleted.
+  report carries only the start of a long reply, and reports not yet delivered
+  are dropped when `oxd` stops or that session is deleted.
 - **Working together without approval.** A session of any harness does each of
   these without asking for approval, in either permission mode.
 - **Messages stay in Ox.** Sessions message only Ox's own sessions, and only
