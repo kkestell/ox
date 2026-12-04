@@ -155,13 +155,18 @@ struct DetailView: View {
             } else {
                 ProgressView()
             }
+        } else if let shown = store.transcript.shown {
+            // One view shows the session across a reload, so its scroll
+            // position and opened rows stay.
+            TranscriptView(
+                transcript: shown.transcript, pending: pending, awaiting: awaiting,
+                acting: store.chat(shown.id).acting)
+                .id(shown.id)
         } else {
             switch store.transcript {
             case .none:
                 ContentUnavailableView("No Session Selected", systemImage: "bubble.left.and.bubble.right")
-            case .loading(_, _, let previous?):
-                TranscriptView(transcript: previous, pending: pending, awaiting: awaiting)
-            case .loading:
+            case .loading, .live:
                 // The loading view fills the detail, so the composer under
                 // it stays at the bottom.
                 ProgressView()
@@ -169,9 +174,6 @@ struct DetailView: View {
             case .failed(_, let message):
                 ContentUnavailableView(
                     "Can’t Load Session", systemImage: "exclamationmark.triangle", description: Text(message))
-            case .live(let id, let transcript):
-                TranscriptView(transcript: transcript, pending: pending, awaiting: awaiting)
-                    .id(id)
             }
         }
     }
@@ -188,7 +190,9 @@ private struct DraftView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TranscriptView(transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [])
+            TranscriptView(
+                transcript: Transcript(), pending: store.chat(draft.sessionID).outgoing, awaiting: [],
+                acting: store.chat(draft.sessionID).acting)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
                 }
@@ -273,7 +277,8 @@ private extension View {
 
 // TranscriptView lays out a transcript's rows lazily, starting at its bottom.
 // At its bottom it follows new output. Opening a disclosure or scrolling up
-// holds it still, and it offers a button back to the bottom.
+// holds it still, and it offers a button back to the bottom. Sending a prompt
+// or answering an approval returns it to the bottom.
 struct TranscriptView: View {
     let transcript: Transcript
     // pending is the prompt sent and not yet taken, unless the transcript's
@@ -281,6 +286,9 @@ struct TranscriptView: View {
     let pending: Outgoing?
     // awaiting holds the tool calls whose approvals wait on the user.
     let awaiting: Set<String>
+    // acting holds the IDs of the user's prompt on the way and answers on
+    // the way. A new ID means the user acted.
+    let acting: Set<String>
     // The view keeps to its bottom by scrolling to the bottom marker, a view
     // after the last row, which the lazy stack lays out and places exactly.
     private static let bottom = "bottom"
@@ -327,6 +335,12 @@ struct TranscriptView: View {
         .onScrollGeometryChange(for: Follow.Extent.self, of: extent) { old, new in
             let scroll = follow.changed(from: old, to: new)
             if scroll {
+                position.scrollTo(id: Self.bottom, anchor: .bottom)
+            }
+        }
+        .onChange(of: acting) { old, new in
+            if !new.isSubset(of: old) {
+                follow.returned()
                 position.scrollTo(id: Self.bottom, anchor: .bottom)
             }
         }

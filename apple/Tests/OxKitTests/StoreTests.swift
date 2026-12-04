@@ -343,6 +343,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [prompt("Before.")])
         let before = h.live!.rows
+        #expect(h.store.chat(pinned).acting.isEmpty)
         guard case .up(let first) = h.store.link else { return }
         h.peer.shut()
         try await waitUntil { if case .up(let c) = h.store.link { c !== first } else { false } }
@@ -365,6 +366,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             reply(get.id, snapshot([prompt("Before."), delta("After.")])),
         ])
         try await waitUntil { h.live?.rows.count == 2 }
+        #expect(h.store.chat(pinned).acting.isEmpty, "a reload is not the user acting")
     }
 
     @Test func destroyingTheSelectionClearsItAndArchivingKeepsIt() async throws {
@@ -447,7 +449,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(pinned).images.isEmpty)
         h.store.attach(pinned, .success([gif, png]))
         h.store.detach(pinned, h.store.chat(pinned).images[0].id)
+        #expect(h.store.chat(pinned).acting.isEmpty)
         let (id, request) = try await sentPrompt(h)
+        #expect(h.store.chat(pinned).acting == [id])
         #expect(h.store.draft(pinned) == "")
         #expect(h.store.chat(pinned).images.isEmpty)
         #expect(h.store.chat(pinned).error == nil)
@@ -889,7 +893,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         let a = h.store.waiting(pinned)[0]
+        #expect(h.store.chat(pinned).acting.isEmpty)
         h.store.answer(pinned, a, .allow(updatedInput: .object(a.input)))
+        #expect(h.store.chat(pinned).acting == ["a"])
         let request = try h.peer.request()
         #expect(request.method == "session/approve")
         #expect(request.params["session_id"] as? String == pinned)
@@ -961,6 +967,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try h.peer.write(ended(pinned, "a"))
         try await waitUntil { waiting(h).isEmpty }
         #expect(h.store.chat(pinned).drafts.isEmpty)
+        #expect(h.store.chat(pinned).acting.isEmpty, "an answer made elsewhere is not the user acting here")
         h.store.answer(pinned, a, .deny(message: "Late."))
         #expect(h.store.chat(pinned).answering.isEmpty, "a gone approval is not answered")
     }

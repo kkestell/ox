@@ -122,6 +122,17 @@ private func away() -> Follow {
         #expect(follow.state == .away)
     }
 
+    @Test func returningFollowsTheNextGrowth() {
+        var opening = Follow()
+        opening.opened()
+        for var follow in [away(), opening] {
+            follow.returned()
+            #expect(follow.state == .following)
+            let scrolls = follow.changed(from: extent(1000, 1000), to: extent(1000, 1200))
+            #expect(scrolls)
+        }
+    }
+
     @Test func growthBelowWhileAwayHoldsStill() {
         var follow = away()
         let scrolls = follow.changed(from: extent(600, 1000), to: extent(600, 1400))
