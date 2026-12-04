@@ -530,13 +530,16 @@ them.
 ### Starting oxd
 
 On Mac, Ox.app without `--socket` owns the default socket. At launch it dials
-that socket once, and when nothing answers, `DaemonLauncher` starts the `oxd`
-beside Ox's executable in `Contents/MacOS` as `<login shell> -l -i -c "exec
-'<oxd>' -menu-bar '-socket=<socket>'"`, so `oxd` gets the user's environment and
-agrees with the app on the socket. It spawns with `POSIX_SPAWN_SETSID`, stdin on
-`/dev/null`, and stdout and stderr appended to the
-[`oxd` log](../README.md#files), so no pipe or process group ties `oxd` to the
-app. With `--socket`, the app only dials.
+that socket once, and when nothing answers, `DaemonLauncher` starts the `oxd` in
+Ox.app's helper app, `Contents/Helpers/oxd.app`, as `<login shell> -l -i -c
+"exec '<oxd>' -menu-bar '-socket=<socket>'"`, so `oxd` gets the user's
+environment and agrees with the app on the socket. The helper's own bundle ID
+and `LSUIElement` make LaunchServices register `oxd` apart from Ox.app, so
+opening Ox.app launches Ox while `oxd` runs, and keep `oxd` out of the Dock.
+`ox-mcp` and `ur` sit beside `oxd` in the helper. `DaemonLauncher` spawns `oxd`
+with `POSIX_SPAWN_SETSID`, stdin on `/dev/null`, and stdout and stderr appended
+to the [`oxd` log](../README.md#files), so no pipe or process group ties `oxd`
+to the app. With `--socket`, the app only dials.
 
 `DaemonLauncher` owns the one process it starts and its state: `idle`,
 `starting(pid)`, or `failed(reason)`. Every Mac dial of the `Store` goes through

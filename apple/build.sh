@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds Ox.app in apple/build, copying each executable given as an argument
-# into Contents/MacOS beside Ox.
+# Builds Ox.app in apple/build. Given executables as arguments, among them oxd,
+# it also builds the helper app Contents/Helpers/oxd.app, whose Contents/MacOS
+# holds them, with oxd as its main executable.
 set -eu
 # Make each argument absolute before the cd below.
 for executable; do
@@ -11,6 +12,7 @@ cd "$(dirname "$0")"
 swift build -c release --product Ox
 bin="$(swift build -c release --product Ox --show-bin-path)/Ox"
 app=build/Ox.app
+helper="$app/Contents/Helpers/oxd.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Ox"
@@ -18,14 +20,19 @@ cp "$bin" "$app/Contents/MacOS/Ox"
 cp -R "$(dirname "$bin")"/*.bundle "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/Info.plist"
 cp Ox.icns "$app/Contents/Resources/Ox.icns"
-[ $# -eq 0 ] || cp "$@" "$app/Contents/MacOS/"
-# Ox.app and its executables are signed with the keychain's first Apple
-# Development identity, or ad hoc without one. An identity keeps the app's
-# designated requirement, and so its privacy permissions, the same across
-# builds.
+if [ $# -gt 0 ]; then
+	mkdir -p "$helper/Contents/MacOS"
+	cp "$@" "$helper/Contents/MacOS/"
+	cp oxd-Info.plist "$helper/Contents/Info.plist"
+fi
+# Ox.app and its helper are signed with the keychain's first Apple Development
+# identity, or ad hoc without one. An identity keeps the app's designated
+# requirement, and so its privacy permissions, the same across builds. Nested
+# code is signed inside out: the helper's executables, the helper, then Ox.app.
 identity="$(security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2; exit }')"
 for executable; do
-	codesign --force --sign "${identity:--}" "$app/Contents/MacOS/$(basename "$executable")"
+	codesign --force --sign "${identity:--}" "$helper/Contents/MacOS/$(basename "$executable")"
 done
+[ $# -eq 0 ] || codesign --force --sign "${identity:--}" "$helper"
 codesign --force --sign "${identity:--}" "$app"
 echo "$app"

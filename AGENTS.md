@@ -47,8 +47,6 @@ changes into it with `make restart`.
 │   │   ├── main_test.go       # forwarder tests
 │   │   └── main.go            # stdio forwarder to oxd
 │   ├── oxd                    # daemon
-│   │   ├── dock_darwin.go     # hides oxd from the Dock
-│   │   ├── dock_other.go      # no Dock outside macOS
 │   │   ├── main_test.go       # startup tests
 │   │   ├── main.go            # daemon startup
 │   │   ├── menubar.go         # menu bar item with Quit
@@ -174,9 +172,11 @@ changes into it with `make restart`.
 │   │   ├── test.py            # runs the iPhone UI tests on a simulator
 │   │   └── Tests              # iPhone UI tests
 │   ├── build.sh               # builds build/Ox.app
+│   ├── bundle_test.py         # opens Ox.app while its bundled oxd runs
 │   ├── icon.svg               # Mac app icon source
 │   ├── Info.plist             # Mac app bundle metadata
 │   ├── Ox.icns                # Mac app icon
+│   ├── oxd-Info.plist         # oxd helper app bundle metadata
 │   ├── Package.resolved       # pinned Swift package versions
 │   ├── Package.swift          # Swift package for the Mac app and shared logic
 │   ├── Sources
@@ -495,8 +495,9 @@ omits Fixes when the change resolves no issue.
   `make test` for Go and the dev runner; `make live` when it changes how Ox
   drives Claude Code; `make mac-test` for shared app logic, `make ios` and
   `apple/iOS/test.py` for iPhone behavior, the Mac UI tests that reach the
-  change for Mac behavior, and a look at Ox.app when it changes what the app
-  shows. A check that cannot observe the change is skipped.
+  change for Mac behavior, `make mac-bundle-test` when it changes how Ox.app's
+  bundle is built, and a look at Ox.app when it changes what the app shows. A
+  check that cannot observe the change is skipped.
 - The Mac UI tests take over the user's keyboard and pointer for as long as
   they run. An agent runs only the test classes or tests that reach the change,
   named with `make mac-ui ONLY=<Class or Class/testName>`, and runs the whole
