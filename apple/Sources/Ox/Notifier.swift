@@ -21,8 +21,8 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     // the first notice. macOS remembers the answer, so a later launch's
     // request returns at once.
     private var authorization: Task<Bool, Never>?
-    // waiting are the approvals whose notice awaits the answer.
-    private var waiting: Set<String> = []
+    // waiting are the notices that await the answer.
+    private var waiting: Set<NoticeKey> = []
 
     // attach selects a clicked notice's session in the store and shows the
     // window with showWindow.
@@ -52,10 +52,10 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     func post(_ notice: Notice) {
         guard let center else { return }
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-        waiting.insert(notice.approvalID)
+        waiting.insert(notice.key)
         Task {
             let granted = await authorized(center)
-            guard waiting.remove(notice.approvalID) != nil, granted else { return }
+            guard waiting.remove(notice.key) != nil, granted else { return }
             let content = UNMutableNotificationContent()
             content.title = notice.title
             content.body = notice.body
@@ -63,16 +63,16 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
             content.userInfo = ["session_id": notice.sessionID]
             do {
                 try await center.add(
-                    UNNotificationRequest(identifier: notice.approvalID, content: content, trigger: nil))
+                    UNNotificationRequest(identifier: notice.key.identifier, content: content, trigger: nil))
             } catch {
                 logger.error("notification: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
 
-    func withdraw(approvalID: String) {
-        waiting.remove(approvalID)
-        center?.removeDeliveredNotifications(withIdentifiers: [approvalID])
+    func withdraw(_ key: NoticeKey) {
+        waiting.remove(key)
+        center?.removeDeliveredNotifications(withIdentifiers: [key.identifier])
     }
 
     nonisolated func userNotificationCenter(

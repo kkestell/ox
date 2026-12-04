@@ -46,6 +46,12 @@ title.
 - **Session status.** Each session shows whether it is running, waiting on the
   user, or idle while background work Claude started still runs, and whether it
   is parked, as soon as the session list shows it.
+- **Unread sessions.** When a turn ends, finished or failed, in a session that
+  does not report to another session, the session list marks it unread beside
+  its status. The mark stays until the user has the session on screen in Ox.app
+  on Mac or iPhone. The mark lasts through parking, archiving, and `oxd`
+  restarts. Reading the session on one device clears it on the other. A turn
+  that ends after the user last had the session on screen stays unread.
 - **Pinning sessions.** The user can pin or unpin a top-level session. A pinned
   session is marked as pinned and stays pinned through `oxd` restarts and while
   archived.
@@ -242,7 +248,11 @@ title.
   the frontmost Ox.app. Requests already pending when Ox.app opens or
   reconnects, and requests of archived sessions, do not notify, and a request
   notifies once. A notice is withdrawn when its request is answered or
-  withdrawn, and clicking it opens its session.
+  withdrawn. A turn that leaves a session unread notifies the user while Ox.app
+  is not in front, replacing that session's earlier notice. Sessions already
+  unread when Ox.app opens or reconnects do not notify. This notice is withdrawn
+  once the session is read on either device. Clicking any notice opens its
+  session.
 
 ## Sessions working together
 

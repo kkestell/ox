@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -298,5 +299,88 @@ func TestPinned(t *testing.T) {
 	}
 	if workspaces, err = st.Workspaces(); err != nil || workspaces[0].Sessions[0].Pinned {
 		t.Errorf("unpinned session listed pinned: %v", err)
+	}
+}
+
+// Events have positions that grow, a session's read position only moves
+// forward, and its finished position comes from its results and exits. A
+// database from before read positions starts each session read through its
+// latest event.
+func TestReads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ox.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if err := st.AddSession("w", &Session{ID: id, Directory: "/w", CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(id, data string) int64 {
+		t.Helper()
+		position, err := st.AddEvent(id, Event{CreatedAt: time.Now(), Data: []byte(data)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return position
+	}
+	sessions := func(st *Store) map[string]*Session {
+		t.Helper()
+		workspaces, err := st.Workspaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		byID := map[string]*Session{}
+		for _, s := range workspaces[0].Sessions {
+			byID[s.ID] = s
+		}
+		return byID
+	}
+
+	t.Log("positions grow, and only results and exits finish a turn")
+	prompt := add("a", `{"type":"prompt"}`)
+	result := add("a", `{"type":"result"}`)
+	add("b", `{"type":"text_delta"}`)
+	exited := add("b", `{"type":"exited"}`)
+	trailing := add("a", `{"type":"parked"}`)
+	if prompt >= result || result >= exited || exited >= trailing {
+		t.Fatalf("positions %d, %d, %d, %d do not grow", prompt, result, exited, trailing)
+	}
+	if got := sessions(st); got["a"].Finished != result || got["b"].Finished != exited || got["a"].Read != 0 {
+		t.Fatalf("a finished %d read %d, b finished %d; want %d, 0, %d", got["a"].Finished, got["a"].Read, got["b"].Finished, result, exited)
+	}
+
+	t.Log("the read position only moves forward")
+	for _, step := range []struct{ set, want int64 }{{result, result}, {prompt, result}, {trailing, trailing}} {
+		if err := st.SetRead("a", step.set); err != nil {
+			t.Fatal(err)
+		}
+		if got := sessions(st)["a"].Read; got != step.want {
+			t.Fatalf("after SetRead(%d) the read position is %d, want %d", step.set, got, step.want)
+		}
+	}
+
+	t.Log("a database without read positions starts each session read through its latest event")
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`DROP TABLE reads`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	if st, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if got := sessions(st); got["a"].Read != trailing || got["b"].Read != exited {
+		t.Fatalf("seeded read positions are a %d, b %d; want %d, %d", got["a"].Read, got["b"].Read, trailing, exited)
 	}
 }

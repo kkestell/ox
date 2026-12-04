@@ -18,11 +18,14 @@ type history struct {
 	sessionID string
 }
 
-func (h *history) record(update agent.Update) {
+// record stores the update when the history keeps its type, and returns its
+// history position, or 0 when it is not kept or storing it failed.
+func (h *history) record(update agent.Update) int64 {
 	switch update.Type {
 	case agent.UpdatePrompt, agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdateParked, agent.UpdateUsage:
-		h.append(update)
+		return h.append(update)
 	}
+	return 0
 }
 
 // recordEnd records that the session's last process has ended when the
@@ -40,16 +43,19 @@ func (h *history) recordEnd() {
 	}
 }
 
-func (h *history) append(update agent.Update) {
+func (h *history) append(update agent.Update) int64 {
 	at := update.Time
 	update.Time = time.Time{}
 	data, err := json.Marshal(update)
+	var position int64
 	if err == nil {
-		err = h.store.AddEvent(h.sessionID, store.Event{CreatedAt: at, Data: data})
+		position, err = h.store.AddEvent(h.sessionID, store.Event{CreatedAt: at, Data: data})
 	}
 	if err != nil {
 		log.Printf("record session %s history: %v", h.sessionID, err)
+		return 0
 	}
+	return position
 }
 
 // entries returns the recorded updates, with consecutive text_delta or

@@ -372,7 +372,7 @@ struct SidebarSessionRow: View {
     // label sets a child's title a size smaller than its parent's, in a
     // shorter row.
     private var label: some View {
-        SessionRow(session: session, family: family, toggle: toggle).equatable()
+        SessionRow(session: session, unread: store.isUnread(session.id), family: family, toggle: toggle).equatable()
             .font(depth > 0 ? .callout : nil)
             .padding(.vertical, depth > 0 ? childPadding : rowPadding)
             .padding(.leading, CGFloat(depth) * childIndent)
@@ -390,7 +390,8 @@ struct SidebarSessionRow: View {
 #endif
 }
 
-// trailingColumn is the width of a row's pin and of a heading's chevron.
+// trailingColumn is the width of a row's unread mark and pin and of a heading's
+// chevron.
 private let trailingColumn: CGFloat = 16
 
 // StatusDot is the small circle that shows a session's or a tool call's
@@ -410,11 +411,13 @@ struct StatusDot: View {
 // children when it has one.
 struct SessionRow: View, Equatable {
     let session: Session
+    // unread is whether the row marks the session's latest turn unread.
+    let unread: Bool
     var family: Bool? = nil
     var toggle: () -> Void = {}
 
     nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
-        a.session == b.session && a.family == b.family
+        a.session == b.session && a.unread == b.unread && a.family == b.family
     }
 
     var body: some View {
@@ -431,6 +434,10 @@ struct SessionRow: View, Equatable {
                     .accessibilityIdentifier("family-\(session.id)")
             }
             Spacer(minLength: 0)
+            if unread {
+                StatusDot(filled: true, color: .accentColor).frame(width: trailingColumn)
+                    .accessibilityHidden(true)
+            }
             if session.pinned {
                 Image(systemName: "pin.fill").foregroundStyle(.secondary).frame(width: trailingColumn)
                     .accessibilityHidden(true)
@@ -482,7 +489,7 @@ struct SessionRow: View, Equatable {
                 case .parked: "Parked"
                 }
             }
-        return session.pinned ? state + ", Pinned" : state
+        return state + (unread ? ", Unread" : "") + (session.pinned ? ", Pinned" : "")
     }
 }
 

@@ -54,6 +54,12 @@ type Session struct {
 	// WorktreeBranch is the branch the worktree was on when an archive last
 	// removed its folder, empty before one has.
 	WorktreeBranch string
+	// Read is the history position through which the user has read the
+	// session, 0 before any.
+	Read int64
+	// Finished is the history position of the session's latest result or
+	// exit, 0 before any.
+	Finished int64
 }
 
 // Child is what makes a session a child: its parent, its name among the
@@ -139,6 +145,14 @@ CREATE INDEX IF NOT EXISTS events_session ON events (session_id, id);
 CREATE INDEX IF NOT EXISTS images_session ON images (session_id);
 `
 
+// readsSchema stores how far the user has read each session.
+const readsSchema = `
+CREATE TABLE reads (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	position   INTEGER NOT NULL
+);
+`
+
 // Store holds its database exclusively, through a lock on a file beside it,
 // from Open until Close.
 type Store struct {
@@ -183,12 +197,31 @@ func Open(path string) (*Store, error) {
 	}
 	// Serialize this store's operations on one SQLite connection.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
 		lock.Close()
 		return nil, err
 	}
 	return &Store{db, lock}, nil
+}
+
+// migrate creates the tables a database lacks. A database that predates read
+// positions has each of its sessions start out read, through its latest event.
+func migrate(db *sql.DB) error {
+	return withTx(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reads')`).Scan(&exists); err != nil || exists {
+			return err
+		}
+		if _, err := tx.Exec(readsSchema); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO reads (session_id, position) SELECT session_id, max(id) FROM events GROUP BY session_id`)
+		return err
+	})
 }
 
 // withTx runs f in a transaction that commits only when f returns nil.
@@ -222,10 +255,11 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 
 	rows, err := s.db.Query(`SELECT s.id, s.workspace_id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
 			c.parent_id, c.name, c.title, coalesce(cr.creator_id, ''), a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
-			p.session_id IS NOT NULL, coalesce(wb.branch, '')
+			p.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
+			coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id AND json_extract(e.data, '$.type') IN ('result', 'exited')), 0)
 		FROM sessions s LEFT JOIN children c ON c.session_id = s.id LEFT JOIN creators cr ON cr.session_id = s.id
 			LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
-			LEFT JOIN worktree_branches wb ON wb.session_id = s.id
+			LEFT JOIN worktree_branches wb ON wb.session_id = s.id LEFT JOIN reads rd ON rd.session_id = s.id
 		ORDER BY s.created_at, s.rowid`)
 	if err != nil {
 		return nil, err
@@ -237,7 +271,7 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 		var parentID, name, title sql.NullString
 		if err := rows.Scan(&r.ID, &workspaceID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
 			&parentID, &name, &title, &r.Creator, &r.Archived, &r.Title, &r.Worktree,
-			&r.Pinned, &r.WorktreeBranch); err != nil {
+			&r.Pinned, &r.WorktreeBranch, &r.Read, &r.Finished); err != nil {
 			return nil, err
 		}
 		if parentID.Valid {
@@ -374,9 +408,22 @@ func (s *Store) DeleteSession(id string) error {
 	return err
 }
 
-func (s *Store) AddEvent(sessionID string, e Event) error {
-	_, err := s.db.Exec(`INSERT INTO events (session_id, created_at, data) VALUES (?, ?, ?)`,
+// AddEvent records the event and returns its history position, which grows
+// with each event the session records.
+func (s *Store) AddEvent(sessionID string, e Event) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO events (session_id, created_at, data) VALUES (?, ?, ?)`,
 		sessionID, formatTime(e.CreatedAt), string(e.Data))
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetRead moves the session's read position forward to position. It never
+// moves it back.
+func (s *Store) SetRead(sessionID string, position int64) error {
+	_, err := s.db.Exec(`INSERT INTO reads (session_id, position) VALUES (?, ?)
+		ON CONFLICT (session_id) DO UPDATE SET position = max(position, excluded.position)`, sessionID, position)
 	return err
 }
 

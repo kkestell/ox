@@ -63,6 +63,11 @@ type session struct {
 	// session: its builder until run starts, then run, under Server.mu once
 	// the session is published.
 	state string
+	// finished is the history position of the session's latest result or
+	// exit, 0 before any, and read is the position through which the user has
+	// read it, never above finished. Written only by run, under the lock, so
+	// run reads them without it.
+	finished, read int64
 	// deleting answers the delete in progress, nil when none is. Written
 	// only by run, under the lock, so run reads it without the lock.
 	deleting func(error)
@@ -93,6 +98,8 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, creator: record.Creator, createdAt: record.CreatedAt,
 		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
 		state:       agent.StateParked,
+		finished:    record.Finished,
+		read:        record.Read,
 		settings:    agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode},
 		resumeToken: record.ResumeToken,
 		history:     history{store: s.store, sessionID: record.ID},
@@ -481,18 +488,34 @@ func (sess *session) update(update agent.Update) {
 		}
 		update.Images = images
 	}
-	sess.history.record(update)
+	position := sess.history.record(update)
 	notification := struct {
 		SessionID string `json:"session_id"`
 		agent.Update
 	}{sess.id, update}
 	s := sess.server
 	s.mu.Lock()
+	unread := sess.unreadLocked()
 	switch update.Type {
 	case agent.UpdateState:
 		sess.state = update.State
 	case agent.UpdateParked:
 		sess.state = agent.StateParked
+	case agent.UpdateResult, agent.UpdateExited:
+		// A turn that is not recorded has no position, and is not read or
+		// unread.
+		if position > 0 {
+			sess.finished = position
+			// A session that reports to another session has its turns read
+			// as they end, so one that later reports to no one starts with
+			// every earlier turn read.
+			if s.reportsToLocked(sess) != nil {
+				if err := s.store.SetRead(sess.id, position); err != nil {
+					log.Printf("session %s: store read position: %v", sess.id, err)
+				}
+				sess.read = position
+			}
+		}
 	}
 	// A child session is held outside membership until its agent has
 	// accepted the first input; publication then reports its state.
@@ -501,6 +524,7 @@ func (sess *session) update(update agent.Update) {
 		if update.Type == agent.UpdateState || update.Type == agent.UpdateParked {
 			s.familyChangedLocked(sess)
 		}
+		sess.unreadChangedLocked(unread)
 	}
 	s.mu.Unlock()
 	switch {
@@ -513,6 +537,64 @@ func (sess *session) update(update agent.Update) {
 		sess.labelFrom(update.Text)
 	}
 	sess.report(update)
+}
+
+// unreadLocked is the history position of the latest turn the user has not
+// read, or 0 when the user has read every turn or the session reports to
+// another session, which handles its turns. The caller holds Server.mu.
+func (sess *session) unreadLocked() int64 {
+	if sess.finished > sess.read && sess.server.reportsToLocked(sess) == nil {
+		return sess.finished
+	}
+	return 0
+}
+
+// unreadChangedLocked tells every client when the session's unread position
+// is no longer before: session/unread with the new position, or session/read
+// when nothing is unread. The caller holds Server.mu, and has changed finished
+// or read in the same critical section it read before in.
+func (sess *session) unreadChangedLocked(before int64) {
+	after := sess.unreadLocked()
+	if after == before {
+		return
+	}
+	if after == 0 {
+		sess.server.broadcast("session/read", struct {
+			SessionID string `json:"session_id"`
+		}{sess.id})
+		return
+	}
+	sess.server.broadcast("session/unread", struct {
+		SessionID string `json:"session_id"`
+		Unread    int64  `json:"unread"`
+	}{sess.id, after})
+}
+
+// markRead moves the read position forward through the position the user
+// has seen, no further than the latest finished turn, so a turn that ended
+// since stays unread. A session that reports to another session has none to
+// read.
+func (sess *session) markRead(through int64) {
+	through = min(through, sess.finished)
+	if through <= sess.read {
+		return
+	}
+	s := sess.server
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reportsToLocked(sess) != nil {
+		return
+	}
+	before := sess.unreadLocked()
+	// The position advances even when storing it fails, as adopt keeps
+	// settings.
+	if err := s.store.SetRead(sess.id, through); err != nil {
+		log.Printf("session %s: store read position: %v", sess.id, err)
+	}
+	sess.read = through
+	if s.sessions[sess.id] == sess {
+		sess.unreadChangedLocked(before)
+	}
 }
 
 // tellDropped sends the sender of a dropped message a notice that it was

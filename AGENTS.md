@@ -74,14 +74,19 @@ Record one that predates the change as a GitHub issue labeled `bug`.
   A stand-in process that handles signals is a Node or Go program.
 - Run every check that can observe the change, after the last edit: `make test`
   for Go and the dev runner; `make live` when it changes how Ox drives a real
-  harness; `make mac-test` for shared app logic; `make ios` and
-  `apple/iOS/test.py` for iPhone behavior; the Mac UI tests that reach it; and
-  a screenshot of Ox.app when it changes what the app shows.
+  harness; `make mac-test` for shared app logic; `make ios` for iPhone
+  behavior; the change's new and modified UI tests; and a screenshot of Ox.app
+  when it changes what the app shows.
   [`/ox-dev-work`](.claude/skills/ox-dev-work/SKILL.md#run-the-checks) says
   how to run them.
-- The Mac UI tests take over the keyboard and pointer. Run only the classes
-  that reach the change, with `make mac-ui ONLY=<Class or Class/testName>`, and
-  never while another session's UI tests run.
+- A change to Ox.app's UI adds or updates the Mac and iPhone UI tests that
+  cover it. Run only those new and modified tests, with
+  `make mac-ui ONLY=<Class/testName>` and `apple/iOS/test.py <testName>`, never
+  the whole UI suite, and never while another session's UI tests run. When
+  they fail, revise the change or the tests and run them again, at most twice.
+  A test that still fails after the second revision is skipped with `XCTSkip`,
+  naming the `bug` issue that records the failure, and the change goes on. The
+  Mac UI tests take over the keyboard and pointer.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 

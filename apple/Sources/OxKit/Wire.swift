@@ -32,6 +32,9 @@ public enum Request: Sendable {
     case sessionUnarchive(String)
     case sessionPin(String)
     case sessionUnpin(String)
+    // sessionMarkRead marks the session read through the history position
+    // of its latest unread turn that the user has seen.
+    case sessionMarkRead(String, through: Int64)
     case sessionDestroy(String)
     case sessionImage(String, imageID: String)
     // sessionListFolder and sessionReadFile take a path relative to the
@@ -55,7 +58,7 @@ public enum Request: Sendable {
         case .sessionSend: .sent
         case .workspaceCreate: .workspace
         case .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceRemove,
-            .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy, .openRouterSet, .openRouterClear:
+            .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionMarkRead, .sessionDestroy, .openRouterSet, .openRouterClear:
             .done
         }
     }
@@ -111,6 +114,8 @@ public enum Request: Sendable {
             (method, params) = ("session/pin", ["session_id": .string(sessionID)])
         case .sessionUnpin(let sessionID):
             (method, params) = ("session/unpin", ["session_id": .string(sessionID)])
+        case .sessionMarkRead(let sessionID, let through):
+            (method, params) = ("session/mark_read", ["session_id": .string(sessionID), "through": .number(Decimal(through))])
         case .sessionDestroy(let sessionID):
             (method, params) = ("session/destroy", ["session_id": .string(sessionID)])
         case .sessionImage(let sessionID, let imageID):
@@ -294,6 +299,10 @@ public enum Event: Sendable, Equatable {
     case sessionDestroyed(String)
     case sessionArchived(String, Bool)
     case sessionPinned(String, Bool)
+    // sessionUnread carries the history position of the session's latest
+    // unread turn.
+    case sessionUnread(String, Int64)
+    case sessionRead(String)
     case sessionConfigured(String, Settings)
 }
 
@@ -472,14 +481,18 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let parentID: String?
     public var archived: Bool
     public var pinned: Bool
+    // unread is the history position of the latest turn the user has not
+    // read, nil when none is.
+    public var unread: Int64?
     public let harness: String
     public let createdAt: Date
 
     public init(
         id: String, workspaceID: String, label: String, directory: String, state: SessionState,
-        parentID: String? = nil, archived: Bool = false, pinned: Bool = false, harness: String,
-        createdAt: Date = .now
+        parentID: String? = nil, archived: Bool = false, pinned: Bool = false, unread: Int64? = nil,
+        harness: String, createdAt: Date = .now
     ) {
+        self.unread = unread
         self.harness = harness
         self.createdAt = createdAt
         self.id = id
@@ -801,6 +814,11 @@ private struct Line: Decodable {
             return .event(.sessionArchived(try params(SessionID.self).sessionID, method == "session/archived"))
         case "session/pinned", "session/unpinned":
             return .event(.sessionPinned(try params(SessionID.self).sessionID, method == "session/pinned"))
+        case "session/unread":
+            let p = try params(UnreadParams.self)
+            return .event(.sessionUnread(p.sessionID, p.unread))
+        case "session/read":
+            return .event(.sessionRead(try params(SessionID.self).sessionID))
         default:
             return nil
         }
@@ -906,21 +924,31 @@ private struct SessionFields: Decodable {
     let child: Child?
     let archived: Bool?
     let pinned: Bool?
+    let unread: Int64?
     let harness: String
     let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
         case createdAt = "created_at"
-        case label, directory, state, child, archived, pinned, harness
+        case label, directory, state, child, archived, pinned, unread, harness
     }
 
     func session(in workspaceID: String) -> Session {
         Session(
             id: sessionID, workspaceID: workspaceID, label: label, directory: directory, state: state,
-            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false, harness: harness,
-            createdAt: createdAt
+            parentID: child?.parentID, archived: archived ?? false, pinned: pinned ?? false, unread: unread,
+            harness: harness, createdAt: createdAt
         )
+    }
+}
+
+private struct UnreadParams: Decodable {
+    let sessionID: String
+    let unread: Int64
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case unread
     }
 }
 
