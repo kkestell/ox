@@ -195,9 +195,6 @@ func (c *checker) isMktemp(word *syntax.Word) bool {
 
 // write checks a file the command writes.
 func (c *checker) write(word *syntax.Word, what string) {
-	if word == nil {
-		return
-	}
 	path, ok := literal(word)
 	if !ok {
 		if c.tempPath(word) {
@@ -226,9 +223,6 @@ func (c *checker) write(word *syntax.Word, what string) {
 // tempPath reports whether word is $TMPDIR/… or $v/… for a v this command set
 // from mktemp, with no .. after it.
 func (c *checker) tempPath(word *syntax.Word) bool {
-	if len(word.Parts) == 0 {
-		return false
-	}
 	param, ok := word.Parts[0].(*syntax.ParamExp)
 	if !ok || param.Param == nil || param.Exp != nil || param.Index != nil {
 		return false
@@ -247,8 +241,12 @@ func (c *checker) tempPath(word *syntax.Word) bool {
 
 // inTemp reports whether an absolute path lies in a temporary directory.
 func (c *checker) inTemp(path string) bool {
-	path = filepath.Clean(path)
-	for _, root := range tempRoots {
+	return under(filepath.Clean(path), tempRoots...)
+}
+
+// under reports whether path is one of roots or lies below one.
+func under(path string, roots ...string) bool {
+	for _, root := range roots {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
 		}
@@ -268,13 +266,7 @@ func (c *checker) inRoots(path string) bool {
 		}
 		path = filepath.Join(c.cwd, path)
 	}
-	path = filepath.Clean(path)
-	for _, root := range append([]string{c.dir}, tempRoots...) {
-		if path == root || strings.HasPrefix(path, root+"/") {
-			return true
-		}
-	}
-	return false
+	return under(filepath.Clean(path), append([]string{c.dir}, tempRoots...)...)
 }
 
 // cwdInDir reports whether the command's current directory is the working
@@ -387,9 +379,6 @@ func unwrap(name string, args []*syntax.Word) []*syntax.Word {
 			}
 			rest = rest[1:]
 		}
-		if len(rest) == 0 {
-			return nil
-		}
 	default:
 		return nil
 	}
@@ -404,12 +393,13 @@ func isFlag(word *syntax.Word) bool {
 	return ok && strings.HasPrefix(v, "-")
 }
 
-// readOnly programs only read files and print.
-var readOnly = set(`ls cat head tail wc grep rg egrep fgrep pwd echo printf which type file stat du df
-sort uniq cut tr diff cmp comm paste fold rev tac jq yq basename dirname realpath readlink date
+// readOnly programs run without a judgment: they read files, print, or change
+// only the shell and the working directory.
+var readOnly = set(`ls cat head tail wc grep rg egrep fgrep pwd which type file stat du df
+uniq cut tr diff cmp comm paste fold rev tac jq yq basename dirname realpath readlink date
 true false test [ : seq tree column nl less more strings od xxd hexdump shasum sha256sum md5 md5sum
 sleep ps pgrep lsof uname whoami id hostname mktemp base64 expr bc wait set shift read exit return
-fd bat sw_vers otool nm file mdls lipo pbpaste mkdir touch`)
+fd bat sw_vers otool nm mdls lipo pbpaste mkdir touch`)
 
 func (c *checker) rule(name string, args []*syntax.Word) (Verdict, string) {
 	switch name {
@@ -850,7 +840,7 @@ func subcommand(args []*syntax.Word, name string, allowed map[string]bool) (Verd
 	return Judge, name + " " + words[0]
 }
 
-var httpWrites = set("-X --request -d --data --data-raw --data-binary --data-urlencode --json -F --form --form-string -T --upload-file --post-data --post-file --method --body-data --body-file")
+var httpWrites = set("-d --data --data-raw --data-binary --data-urlencode --json -F --form --form-string -T --upload-file --post-data --post-file --body-data --body-file")
 
 func (c *checker) httpRule(name string, args []*syntax.Word) (Verdict, string) {
 	for i, arg := range args {

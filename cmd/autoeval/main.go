@@ -154,12 +154,9 @@ func mine(home string, data dataset) {
 	calls := readJSONL[Call](data.calls())
 	instructions := map[string]string{}
 	readJSON(data.instructions(), &instructions)
-	known := map[string]bool{}
-	for _, c := range calls {
-		known[c.ID] = true
-	}
 	before := len(calls)
 	rules := newUserRules(home)
+	var found []Call
 	err := filepath.WalkDir(filepath.Join(home, ".claude", "projects"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -168,39 +165,43 @@ func mine(home string, data dataset) {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && strings.HasSuffix(path, ".jsonl") {
-			for _, c := range mineSession(path, instructions) {
-				if !known[c.ID] {
-					known[c.ID] = true
-					c.Covered = rules.covers(c)
-					calls = append(calls, c)
-				}
-			}
+			found = append(found, mineSession(path, instructions)...)
 		}
 		return nil
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
+	calls = addCalls(calls, found)
+	for i := before; i < len(calls); i++ {
+		calls[i].Covered = rules.covers(calls[i])
+	}
 	writeJSONL(data.calls(), calls)
 	writeJSON(data.instructions(), instructions)
 	logTotals(data, calls, before)
+}
+
+// addCalls appends the calls in more that calls does not already hold.
+func addCalls(calls, more []Call) []Call {
+	known := map[string]bool{}
+	for _, c := range calls {
+		known[c.ID] = true
+	}
+	for _, c := range more {
+		if !known[c.ID] {
+			known[c.ID] = true
+			calls = append(calls, c)
+		}
+	}
+	return calls
 }
 
 // merge adds the calls, instructions, and scores in other to data, skipping
 // what data already holds.
 func merge(data, other dataset) {
 	calls := readJSONL[Call](data.calls())
-	known := map[string]bool{}
-	for _, c := range calls {
-		known[c.ID] = true
-	}
 	before := len(calls)
-	for _, c := range readJSONL[Call](other.calls()) {
-		if !known[c.ID] {
-			known[c.ID] = true
-			calls = append(calls, c)
-		}
-	}
+	calls = addCalls(calls, readJSONL[Call](other.calls()))
 	instructions := map[string]string{}
 	readJSON(data.instructions(), &instructions)
 	readJSON(other.instructions(), &instructions)
@@ -375,18 +376,11 @@ func userText(blocks []block) string {
 			return ""
 		}
 	}
-	return clip(t, 2000)
+	return autocheck.Clip(t, 2000)
 }
 
 func last(s []string, n int) []string {
 	return slices.Clone(s[max(0, len(s)-n):])
-}
-
-func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + " …[truncated]"
-	}
-	return s
 }
 
 // resultText returns a tool result's text, given as a string or as blocks.
@@ -446,14 +440,7 @@ func score(data dataset, model string, limit float64) {
 					UserMessages: c.UserMessages, RecentActions: c.RecentActions,
 					Action: autocheck.Action{Tool: "Bash", Command: c.Command, Description: c.Description},
 				}
-				var answers autocheck.Scores
-				var cost float64
-				var err error
-				for range 3 {
-					if answers, cost, err = autocheck.Score(context.Background(), autocheck.DecisionsURL, key, model, s); err == nil {
-						break
-					}
-				}
+				answers, cost, err := autocheck.Score(context.Background(), autocheck.DecisionsURL, key, model, s)
 				mu.Lock()
 				spent += cost
 				if err != nil {
