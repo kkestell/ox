@@ -130,6 +130,7 @@ make hooks       # install the git pre-commit hook
 make skills      # install the ox-dev-* workflow skills for your coding agents
 make mac         # build the macOS app into apple/build/Ox.app
 make mac-test    # run the macOS app's tests
+make mac-ui      # run the macOS app's UI tests, which take over the screen
 make ios         # build the iPhone app for Simulator
 make iphone      # build the iPhone app in Release and install it on a paired iPhone
 make install     # build Ox.app with oxd inside, into /Applications

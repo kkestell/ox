@@ -38,6 +38,7 @@ struct PromptEditor: NSViewRepresentable {
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.string = text
         view.setAccessibilityLabel("Prompt")
+        view.setAccessibilityIdentifier("prompt")
         view.delegate = context.coordinator
         view.beginAttachment = { [coordinator = context.coordinator] in coordinator.parent.beginAttachment() }
         view.updateDragTypeRegistration()

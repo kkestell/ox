@@ -82,6 +82,8 @@ struct PermissionCardView: View {
                 Text("Allow \(approval.label)?").font(.headline)
                 call
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("permission-request")
         } buttons: {
             HStack(spacing: 8) {
 #if os(iOS)
@@ -108,6 +110,7 @@ struct PermissionCardView: View {
                 })
         )
         .replyFieldStyle()
+        .accessibilityIdentifier("permission-reply")
         .onSubmit { if draft.replied { store.deny(session, approval) } }
     }
 

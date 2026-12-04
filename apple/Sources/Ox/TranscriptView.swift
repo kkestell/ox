@@ -32,6 +32,7 @@ struct DetailView: View {
                                 Label("Back", systemImage: "chevron.left")
                             }
                             .help("Back")
+                            .accessibilityIdentifier("file-back")
                             .keyboardShortcut("[", modifiers: .command)
                         }
                     }
@@ -45,6 +46,7 @@ struct DetailView: View {
                     Label("Files", systemImage: "folder")
                 }
                 .help("Files")
+                .accessibilityIdentifier("files")
                 .disabled(session == nil)
             }
         }
@@ -101,6 +103,7 @@ struct DetailView: View {
                     if let session, composing {
                         if session.archived {
                             Button("Unarchive") { store.unarchive(session.id) }
+                                .accessibilityIdentifier("unarchive")
                                 .disabled(!store.canUnarchive(session.id))
                                 .frame(maxWidth: .infinity)
                                 .padding(12)
@@ -225,6 +228,7 @@ private struct DraftRows: View {
                 row(store.shownWorkspaces.first { $0.id == form.workspaceID }
                     .map(\.name) ?? "Workspace", systemImage: "folder")
             }
+            .accessibilityIdentifier("draft-workspace")
             if draft.offersWorktree {
                 Menu {
                     Picker("Worktree", selection: newSessionBinding(store, draft, \.worktree)) {
@@ -236,6 +240,7 @@ private struct DraftRows: View {
                     row(form.worktree ? "New Worktree" : "Work Locally",
                         systemImage: form.worktree ? "arrow.triangle.branch" : "laptopcomputer")
                 }
+                .accessibilityIdentifier("draft-worktree")
             }
         }
         .settingsMenuStyle()
@@ -367,6 +372,20 @@ struct TranscriptView: View {
     }
 }
 
+private extension Row.Kind {
+    // accessibilityIdentifier names the row's kind for UI tests.
+    var accessibilityIdentifier: String {
+        switch self {
+        case .input: "row-input"
+        case .inputImages: "row-input-images"
+        case .reply, .replyTail: "row-reply"
+        case .reasoning: "row-reasoning"
+        case .tool(let tool): tool.sentMessage == nil ? "row-tool" : "row-sent-message"
+        case .error: "row-error"
+        }
+    }
+}
+
 private extension ScrollPhase {
     // byUser is whether the user is moving the view, by hand or by the
     // momentum of a scroll they made.
@@ -411,6 +430,8 @@ struct RowView: View, Equatable {
 
     var body: some View {
         content.padding(.top, gap)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(row.kind.accessibilityIdentifier)
     }
 
     @ViewBuilder private var content: some View {
@@ -603,6 +624,8 @@ struct QueuedView: View {
         .inputBubble(fromSession: input.reports != nil || input.fromLabel != nil)
         .opacity(0.5)
         .padding(.top, gap)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("row-pending")
     }
 }
 

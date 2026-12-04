@@ -5,3 +5,4 @@
 /apple/.build/
 /apple/build/
 xcuserdata/
+__pycache__/
