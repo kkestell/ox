@@ -273,7 +273,7 @@ struct RPCError: Decodable {
 public enum Inbound: Sendable {
     case reply(RequestID, Reply)
     case event(Event)
-    case update(String, Update, time: Date)
+    case update(String, Update)
     case closed(String)
 }
 
@@ -382,26 +382,6 @@ private func compact(_ seconds: Int, units: Int) -> String {
     let parts = [(seconds / 86400, "d"), (seconds % 86400 / 3600, "h"), (seconds % 3600 / 60, "m")]
     guard let first = parts.firstIndex(where: { $0.0 > 0 }) else { return "0m" }
     return parts[first...].prefix(units).filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
-}
-
-// Timed is an update with its publication time, which oxd sends on every
-// update and history entry as ISO 8601. Its decoder uses the .iso8601 date
-// strategy, as decodeLine's does.
-public struct Timed: Sendable, Equatable, Decodable {
-    public let update: Update
-    public let time: Date
-
-    public init(_ update: Update, at time: Date) {
-        self.update = update
-        self.time = time
-    }
-
-    private enum CodingKeys: String, CodingKey { case time }
-
-    public init(from decoder: Decoder) throws {
-        update = try Update(from: decoder)
-        time = try decoder.container(keyedBy: CodingKeys.self).decode(Date.self, forKey: .time)
-    }
 }
 
 // Input is a prompt, a message from another session, or session reports.
@@ -599,15 +579,6 @@ public struct Model: Sendable, Equatable, Decodable, Hashable {
         self.name = name
         self.efforts = efforts
     }
-
-    enum CodingKeys: String, CodingKey { case id, name, efforts }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        name = try c.decode(String.self, forKey: .name)
-        efforts = try c.decodeIfPresent([Option].self, forKey: .efforts) ?? []
-    }
 }
 
 // Catalog is harness/list's result: each harness's models, the permission
@@ -697,11 +668,11 @@ public struct Skill: Sendable, Equatable, Decodable {
 public struct Snapshot: Sendable, Decodable {
     public let settings: Settings
     public let queued: [Input]
-    public let history: [Timed]
+    public let history: [Update]
     public let approvals: [Approval]
 
     public init(
-        settings: Settings = Settings(), queued: [Input], history: [Timed], approvals: [Approval] = []
+        settings: Settings = Settings(), queued: [Input], history: [Update], approvals: [Approval] = []
     ) {
         self.settings = settings
         self.queued = queued
@@ -715,7 +686,7 @@ public struct Snapshot: Sendable, Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         settings = try Settings(from: decoder)
         queued = try c.decode([Input].self, forKey: .queued)
-        history = try c.decode([Timed].self, forKey: .history)
+        history = try c.decode([Update].self, forKey: .history)
         approvals = try c.decodeIfPresent([Approval].self, forKey: .approvals) ?? []
     }
 }
@@ -796,7 +767,7 @@ private struct Line: Decodable {
         switch method {
         case "session/update":
             let p = try params(UpdateParams.self)
-            return .update(p.sessionID, p.update.update, time: p.update.time)
+            return .update(p.sessionID, p.update)
         case "workspace/created":
             let p = try params(WorkspaceFields.self)
             return .event(.workspaceCreated(Workspace(id: p.workspaceID, path: p.path)))
@@ -966,13 +937,13 @@ private struct ListingResult: Decodable {
 
 private struct UpdateParams: Decodable {
     let sessionID: String
-    let update: Timed
+    let update: Update
 
     enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
 
     init(from decoder: Decoder) throws {
         sessionID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .sessionID)
-        update = try Timed(from: decoder)
+        update = try Update(from: decoder)
     }
 }
 

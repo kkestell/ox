@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import OxKit
 
-private func updates(_ lines: [String]) -> [Timed] {
+private func updates(_ lines: [String]) -> [Update] {
     lines.compactMap {
-        if case .update(_, let update, let time)? = try! decodeLine(Data($0.utf8), kinds: { _ in nil }) {
-            return Timed(update, at: time)
+        if case .update(_, let update)? = try! decodeLine(Data($0.utf8), kinds: { _ in nil }) {
+            return update
         }
         return nil
     }
@@ -19,14 +19,9 @@ private let timedDecoder = {
     return decoder
 }()
 
-// built applies updates one second apart, starting at epoch.
 private func built(_ updates: [Update]) -> Transcript {
-    built(updates.enumerated().map { Timed($1, at: epoch + TimeInterval($0)) })
-}
-
-private func built(_ updates: [Timed]) -> Transcript {
     var transcript = Transcript()
-    for entry in updates { transcript.apply(entry.update, at: entry.time) }
+    for update in updates { transcript.apply(update) }
     return transcript
 }
 
@@ -173,11 +168,11 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let b = Input(messageID: "b", text: "B")
         let c = Input(messageID: "c", text: "C")
         var transcript = Transcript(snapshot: Snapshot(queued: [a], history: []))
-        transcript.apply(.promptQueued(b), at: epoch)
-        transcript.apply(.promptQueued(c), at: epoch)
+        transcript.apply(.promptQueued(b))
+        transcript.apply(.promptQueued(c))
         #expect(transcript.queued == [a, b, c])
-        transcript.apply(.prompt(a), at: epoch)
-        transcript.apply(.promptCancelled(messageID: "c"), at: epoch)
+        transcript.apply(.prompt(a))
+        transcript.apply(.promptCancelled(messageID: "c"))
         #expect(transcript.queued == [b])
     }
 
@@ -206,13 +201,13 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     @Test func replyClosesIntoChunksAsItStreams() {
         var transcript = built([prompt, .textDelta("One.\n\nTw")])
         #expect(transcript.rows.dropFirst().map(\.kind) == [.replyTail("One.\n\nTw")])
-        transcript.apply(.textDelta("o.\n"), at: epoch)
+        transcript.apply(.textDelta("o.\n"))
         #expect(transcript.rows.dropFirst().map(\.kind) == [
             .reply([.paragraph(AttributedString("One."))]),
             .replyTail("Two.\n"),
         ])
-        transcript.apply(.reasoningDelta("Next"), at: epoch)
-        transcript.apply(.reasoningDelta(" step"), at: epoch)
+        transcript.apply(.reasoningDelta("Next"))
+        transcript.apply(.reasoningDelta(" step"))
         #expect(transcript.rows.dropFirst().map(\.kind) == [
             .reply([.paragraph(AttributedString("One."))]),
             .reply([.paragraph(AttributedString("Two."))]),
@@ -253,16 +248,16 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         func ask(_ id: String) -> Update { .approval(Approval(id: id, tool: "Bash", input: ["command": .string(id)])) }
         var transcript = built([ask("a"), ask("b"), ask("a")])
         #expect(transcript.approvals.map(\.id) == ["a", "b"])
-        transcript.apply(.approvalEnded("a"), at: epoch)
+        transcript.apply(.approvalEnded("a"))
         #expect(transcript.approvals.map(\.id) == ["b"])
-        transcript.apply(.approvalEnded("b"), at: epoch)
-        transcript.apply(.approvalEnded("b"), at: epoch)
+        transcript.apply(.approvalEnded("b"))
+        transcript.apply(.approvalEnded("b"))
         #expect(transcript.approvals.isEmpty)
     }
 
     @Test func snapshotApprovalsWinOverReplayedHistory() {
         let kept = Approval(id: "kept", tool: "Bash", input: [:])
-        let snapshot = Snapshot(queued: [], history: [Timed(.approval(Approval(id: "gone", tool: "Bash", input: [:])), at: epoch)], approvals: [kept])
+        let snapshot = Snapshot(queued: [], history: [.approval(Approval(id: "gone", tool: "Bash", input: [:]))], approvals: [kept])
         #expect(Transcript(snapshot: snapshot).approvals == [kept])
     }
 

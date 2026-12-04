@@ -131,13 +131,12 @@ public struct Transcript: Sendable {
 
     public init(snapshot: Snapshot) {
         settings = snapshot.settings
-        for entry in snapshot.history { apply(entry.update, at: entry.time) }
+        for update in snapshot.history { apply(update) }
         queued = snapshot.queued
         approvals = snapshot.approvals
     }
 
-    // apply takes an update and the time oxd published it.
-    public mutating func apply(_ update: Update, at time: Date) {
+    public mutating func apply(_ update: Update) {
         switch update {
         case .prompt(let input):
             closeReply()

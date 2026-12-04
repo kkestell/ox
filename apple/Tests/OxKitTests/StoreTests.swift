@@ -116,7 +116,10 @@ private final class Harness {
 
     // reconnect closes oxd's end and waits for the store's next connection.
     func reconnect() async throws {
-        guard case .up(let first) = store.link else { return }
+        guard case .up(let first) = store.link else {
+            Issue.record("link is \(store.link)")
+            return
+        }
         peer.shut()
         try await waitUntil { if case .up(let c) = self.store.link { c !== first } else { false } }
     }
@@ -142,17 +145,26 @@ private var listingFixture: [String: Any] {
 }
 
 // catalogFixture is harness.jsonl's harness/list result.
+// editedListing is the fixture's listing with the first workspace's sessions
+// changed by edit.
+private func editedListing(_ edit: ([[String: Any]]) -> [[String: Any]]) throws -> [String: Any] {
+    var listing = try listingFixture
+    var workspaces = listing["workspaces"] as! [[String: Any]]
+    workspaces[0]["sessions"] = edit(workspaces[0]["sessions"] as! [[String: Any]])
+    listing["workspaces"] = workspaces
+    return listing
+}
+
 private var catalogFixture: [String: Any] {
     get throws { try #require(try json(fixture("harness.jsonl")[0])["result"] as? [String: Any]) }
 }
 
 // snapshot is a session/get result with the session's settings.
 private func snapshot(
-    _ history: [[String: Any]] = [], queued: [[String: Any]] = [], model: String = "claude-haiku-5-5",
-    approvals: [[String: Any]] = []
+    _ history: [[String: Any]] = [], queued: [[String: Any]] = [], approvals: [[String: Any]] = []
 ) -> [String: Any] {
     [
-        "model": model, "effort": "low", "permission_mode": "manual", "state": "idle", "queued": queued,
+        "model": "claude-haiku-5-5", "effort": "low", "permission_mode": "manual", "state": "idle", "queued": queued,
         "history": history.map { ["time": "2026-11-30T00:00:00Z"].merging($0) { $1 } }, "approvals": approvals,
     ]
 }
@@ -188,7 +200,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         store.start()
         defer { store.suspend() }
         try await waitUntil { if case .up = store.link { true } else { false } }
-        guard case .up(let original) = store.link else { return }
+        guard case .up(let original) = store.link else {
+            Issue.record("link is \(store.link)")
+            return
+        }
         let peer = try listener.accept()
         let initialList = try peer.request()
         let initialCatalog = try peer.request()
@@ -306,9 +321,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         h.store.select(top)
         let request = try h.peer.request()
-        try h.peer.write(line(["jsonrpc": "2.0", "id": request.id, "error": ["code": -32602, "message": "unknown session"]]))
+        try h.peer.write(refuse(request.id, "unknown session", code: -32602))
         try await waitUntil { if case .failed = h.store.transcript { true } else { false } }
-        guard case .failed(let id, let message) = h.store.transcript else { return }
+        guard case .failed(let id, let message) = h.store.transcript else {
+            Issue.record("transcript is \(h.store.transcript)")
+            return
+        }
         #expect(id == top)
         #expect(message == "unknown session")
     }
@@ -344,7 +362,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.open(pinned, history: [prompt("Before.")])
         let before = h.live!.rows
         #expect(h.store.chat(pinned).acting.isEmpty)
-        guard case .up(let first) = h.store.link else { return }
+        guard case .up(let first) = h.store.link else {
+            Issue.record("link is \(h.store.link)")
+            return
+        }
         h.peer.shut()
         try await waitUntil { if case .up(let c) = h.store.link { c !== first } else { false } }
         #expect(h.errorAtDial == [nil, "oxd closed the connection"])
@@ -388,12 +409,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     @Test func eventsChangeTheListing() async throws {
         // The listing without the sessions the stream creates.
-        var listing = try listingFixture
-        var workspaces = listing["workspaces"] as! [[String: Any]]
-        workspaces[0]["sessions"] = (workspaces[0]["sessions"] as! [[String: Any]]).filter {
-            ![pinned, "Tg1qhqfJq47"].contains($0["session_id"] as! String)
+        let listing = try editedListing {
+            $0.filter { ![pinned, "Tg1qhqfJq47"].contains($0["session_id"] as! String) }
         }
-        listing["workspaces"] = workspaces
         let h = try Harness()
         try await h.connect(listing)
         try h.peer.write(fixture("stream.jsonl"))
@@ -485,7 +503,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setDraft(pinned, "Typed since.")
         h.store.attach(pinned, .success([png]))
         let since = h.store.chat(pinned).images
-        try h.peer.write(line(["jsonrpc": "2.0", "id": request, "error": ["code": -32602, "message": "use configure"]]))
+        try h.peer.write(refuse(request, "use configure", code: -32602))
         try await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.draft(pinned) == "/model x\nTyped since.")
         #expect(h.store.chat(pinned).images == sent + since)
@@ -517,18 +535,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setDraft(pinned, "Unsent.")
         h.store.attach(pinned, .success([png]))
         let attached = h.store.chat(pinned).images
-        h.store.select(top)
-        let get = try h.peer.request()
-        try h.peer.write(reply(get.id, snapshot()))
-        try await waitUntil { if case .live(top, _) = h.store.transcript { true } else { false } }
+        try await h.open(top, history: [])
         #expect(h.store.draft(top) == "")
         #expect(h.store.chat(top).images.isEmpty)
-        h.store.select(pinned)
+        try await h.open(pinned, history: [])
         #expect(h.store.draft(pinned) == "Unsent.")
         #expect(h.store.chat(pinned).images == attached)
-        let again = try h.peer.request()
-        try h.peer.write(reply(again.id, snapshot()))
-        try await waitUntil { if case .live(pinned, _) = h.store.transcript { true } else { false } }
         try await h.reconnect()
         #expect(h.store.draft(pinned) == "Unsent.")
         #expect(h.store.chat(pinned).images == attached)
@@ -558,7 +570,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.configure(pinned, SettingsPatch(.effort, "high"))
         let effort = try h.peer.request()
         #expect(effort.params as? [String: String] == ["session_id": pinned, "effort": "high"])
-        try h.peer.write(line(["jsonrpc": "2.0", "id": effort.id, "error": ["code": -32000, "message": "not accepted"]]))
+        try h.peer.write(refuse(effort.id, "not accepted"))
         try await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.settings(pinned)?.effort == "medium")
         #expect(h.store.chat(pinned).error == "not accepted")
@@ -692,7 +704,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(b.params["image_id"] as? String == "b", "a second load of a sends nothing")
         try h.peer.write([
             reply(a.id, ["mime_type": "image/png", "data": png.base64EncodedString()]),
-            line(["jsonrpc": "2.0", "id": b.id, "error": ["code": -32001, "message": "image not found"]]),
+            refuse(b.id, "image not found", code: -32001),
         ])
         try await waitUntil { h.store.image("b").load != nil && h.store.image("b").load != .loading(RequestID(value: b.id)) }
         #expect(h.store.image("a").load == .loaded(png))
@@ -743,7 +755,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setExpanded("src", true)
         let src = try h.peer.request()
         #expect(src.params["path"] as? String == "src")
-        try h.peer.write(line(["jsonrpc": "2.0", "id": src.id, "error": ["code": -32000, "message": "permission denied"]]))
+        try h.peer.write(refuse(src.id, "permission denied"))
         try await waitUntil { h.store.folders["src"] != nil }
         #expect(h.store.folders["src"] == .failed("permission denied"))
 
@@ -937,7 +949,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setDraft(pinned, a, draft)
         h.store.answer(pinned, a, draft.denial)
         let request = try h.peer.request()
-        try h.peer.write(line(["jsonrpc": "2.0", "id": request.id, "error": ["code": -32003, "message": "approval is no longer pending"]]))
+        try h.peer.write(refuse(request.id, "approval is no longer pending", code: -32003))
         try await waitUntil { h.store.chat(pinned).error != nil }
         #expect(h.store.chat(pinned).error == "approval is no longer pending")
         #expect(waiting(h) == ["a"])
@@ -1058,7 +1070,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let first = try h.peer.request()
         let second = try h.peer.request()
         #expect([first, second].map { $0.params["request_id"] as? String } == ["a", "b"])
-        try h.peer.write(line(["jsonrpc": "2.0", "id": first.id, "error": ["code": -32003, "message": "gone"]]))
+        try h.peer.write(refuse(first.id, "gone", code: -32003))
         try h.peer.write([reply(second.id, [String: Any]()), ended(pinned, "b")])
         try await waitUntil { h.live?.approvals.map(\.id) == ["a"] }
         #expect(waiting(h) == ["a"])
@@ -1111,18 +1123,17 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try h.peer.write([asked(top, "c"), asked(pinned, "d"), asked("Y18hoPbASeo", "e")])
         try await waitUntil { h.notices.posted.count == 5 }
         try await h.reconnect()
-        var listing = try listingFixture
-        var workspaces = listing["workspaces"] as! [[String: Any]]
-        workspaces[0]["sessions"] = (workspaces[0]["sessions"] as! [[String: Any]]).compactMap { (fields: [String: Any]) -> [String: Any]? in
-            var session = fields
-            switch session["session_id"] as! String {
-            case pinned: return nil
-            case top: session["state"] = "requires_action"
-            default: break
+        let listing = try editedListing {
+            $0.compactMap { (fields: [String: Any]) -> [String: Any]? in
+                var session = fields
+                switch session["session_id"] as! String {
+                case pinned: return nil
+                case top: session["state"] = "requires_action"
+                default: break
+                }
+                return session
             }
-            return session
         }
-        listing["workspaces"] = workspaces
         let list = try h.peer.request()
         #expect(list.method == "workspace/list")
         try h.peer.write(reply(list.id, listing))
@@ -1397,7 +1408,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let second = try h.peer.request()
         #expect(second.method == "iphone/addresses")
         #expect(second.id == first.id + 1)
-        try h.peer.write(line(["jsonrpc": "2.0", "id": second.id, "error": ["code": -32601, "message": "Method not found"]]))
+        try h.peer.write(refuse(second.id, "Method not found", code: -32601))
         try await waitUntil { h.store.iphone == .failed("Method not found") }
     }
 
@@ -1430,16 +1441,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         return h
     }
 
-    private func refuse(_ h: Harness, _ id: Int, _ message: String) throws {
-        try h.peer.write(line(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]]))
-    }
-
     @Test func loadOpenRouterKeyShowsTheReply() async throws {
         _ = try await loadedOpenRouterKey(keySet: true)
         let h = try await loadedOpenRouterKey(keySet: false)
         h.store.loadOpenRouterKey()
         let get = try h.peer.request()
-        try refuse(h, get.id, "keychain: denied")
+        try h.peer.write(refuse(get.id, "keychain: denied"))
         try await waitUntil { h.store.openRouterKey == .failed("keychain: denied") }
     }
 
@@ -1460,7 +1467,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func refusedSaveReturnsToAbsentWithTheMessage() async throws {
         let h = try await loadedOpenRouterKey(keySet: false)
         h.store.saveOpenRouterKey("k")
-        try refuse(h, try h.peer.request().id, "keychain: denied")
+        try h.peer.write(refuse(try h.peer.request().id, "keychain: denied"))
         try await waitUntil { h.store.openRouterKey == .value(.absent) }
         #expect(h.store.openRouterError == "keychain: denied")
     }
@@ -1477,7 +1484,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         // A refused removal returns to present with the message.
         let refused = try await loadedOpenRouterKey(keySet: true)
         refused.store.removeOpenRouterKey()
-        try refuse(refused, try refused.peer.request().id, "keychain: denied")
+        try refused.peer.write(refuse(try refused.peer.request().id, "keychain: denied"))
         try await waitUntil { refused.store.openRouterKey == .value(.present) }
         #expect(refused.store.openRouterError == "keychain: denied")
     }
@@ -1530,10 +1537,6 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         return h.store.chat(draftID(h)).images
     }
 
-    private func refuse(_ id: Int, _ message: String) -> String {
-        line(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]])
-    }
-
     private func created(_ session: String, in workspaceID: String = workspace) -> String {
         event("session/created", [
             "workspace_id": workspaceID, "session_id": session, "label": session, "harness": "claude",
@@ -1554,15 +1557,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // listing is the fixture's listing, with a session in its workspace and
     // more workspaces.
     private func listing(adding session: String? = nil, workspaces more: [[String: Any]] = []) throws -> [String: Any] {
-        var listing = try listingFixture
-        var workspaces = listing["workspaces"] as! [[String: Any]]
-        if let session {
-            workspaces[0]["sessions"] = (workspaces[0]["sessions"] as! [[String: Any]]) + [[
-                "session_id": session, "label": session, "harness": "claude", "directory": "/tmp/oxfixture",
+        var listing = try editedListing { sessions in
+            sessions + (session.map { [[
+                "session_id": $0, "label": $0, "harness": "claude", "directory": "/tmp/oxfixture",
                 "state": "parked", "created_at": "2026-12-01T00:00:00Z",
-            ]]
+            ]] } ?? [])
         }
-        listing["workspaces"] = workspaces + more
+        listing["workspaces"] = (listing["workspaces"] as! [[String: Any]]) + more
         return listing
     }
 
@@ -2055,9 +2056,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         h.store.archive(pinned)
         var request = try h.peer.request()
-        try h.peer.write(line([
-            "jsonrpc": "2.0", "id": request.id, "error": ["code": -32004, "message": "worktree has uncommitted changes"],
-        ]))
+        try h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
         try await waitUntil { h.store.confirmation != nil }
         #expect(h.store.confirmation == .archive(pinned, reason: "worktree has uncommitted changes"))
         #expect(h.store.failure == nil)
@@ -2082,9 +2081,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.askToDestroy("Y18hoPbASeo")
         h.store.confirm()
         let request = try h.peer.request()
-        try h.peer.write(line([
-            "jsonrpc": "2.0", "id": request.id, "error": ["code": -32004, "message": "worktree has uncommitted changes"],
-        ]))
+        try h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.failure == "worktree has uncommitted changes")
         #expect(h.store.confirmation == nil)

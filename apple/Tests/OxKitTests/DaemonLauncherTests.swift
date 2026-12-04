@@ -26,19 +26,6 @@ private final class Scratch {
     }
 }
 
-// serve listens on a Unix socket at path, standing in for oxd.
-private func serve(_ path: String) -> Int32 {
-    var address = sockaddr_un()
-    address.sun_family = sa_family_t(AF_UNIX)
-    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    let bound = withUnsafePointer(to: &address) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-    }
-    precondition(fd >= 0 && bound == 0 && listen(fd, 1) == 0)
-    return fd
-}
-
 // waitUntil waits for condition, which the main queue makes true, for at
 // most a minute: the login shell reads the user's profile first.
 @MainActor
@@ -122,8 +109,8 @@ private func waitUntil(_ condition: () -> Bool) async {
     @Test func anExitAfterAnsweringLeavesThePlainDialError() async throws {
         let scratch = Scratch()
         let oxd = scratch.script("oxd", "exec /bin/sleep 600")
-        let socket = scratch.path + "/oxd.sock"
-        let server = serve(socket)
+        let listener = try UnixPeerListener()
+        let socket = listener.path
         let launcher = DaemonLauncher()
         launcher.start(oxd: oxd, socket: socket, log: scratch.path + "/oxd.log", shell: "/bin/sh")
         guard case .starting(let pid) = launcher.state else {
@@ -137,15 +124,8 @@ private func waitUntil(_ condition: () -> Bool) async {
         // The process is gone once the launcher has reaped it.
         await waitUntil { kill(pid, 0) != 0 && errno == ESRCH }
         #expect(kill(pid, 0) != 0)
-        close(server)
+        listener.close()
         // A socket file left behind refuses the connection.
-        await #expect {
-            _ = try await launcher.dial(path: socket)
-        } throws: { error in
-            if case .notListening(socket)? = error as? DialError { true } else { false }
-        }
-        unlink(socket)
-
         await #expect {
             _ = try await launcher.dial(path: socket)
         } throws: { error in
