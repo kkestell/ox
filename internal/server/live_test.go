@@ -343,7 +343,6 @@ func TestLive(t *testing.T) {
 		go s.Serve(listener)
 		l.shutdown = func() { s.Close(); listener.Close() }
 		l.c = connect(l.t, s)
-		l.c.timeout = 3 * time.Minute
 	}
 	// Each section runs in parallel with its own daemon, store, workspace,
 	// and socket, so no section sees another's sessions or restarts.
@@ -1424,7 +1423,6 @@ func TestLiveUr(t *testing.T) {
 	t.Cleanup(func() { listener.Close() })
 	go s.Serve(listener)
 	c := connect(t, s)
-	c.timeout = time.Minute
 	var workspace struct {
 		WorkspaceID string `json:"workspace_id"`
 	}

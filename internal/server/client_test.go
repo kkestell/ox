@@ -54,8 +54,7 @@ type client struct {
 	t        *testing.T
 	conn     net.Conn
 	messages chan message
-	backlog  []message     // read but not yet matched, oldest first
-	timeout  time.Duration // how long next waits for a match
+	backlog  []message // read but not yet matched, oldest first
 	nextID   int
 }
 
@@ -68,7 +67,7 @@ func connect(t *testing.T, s *Server) *client {
 
 func newClient(t *testing.T, socket net.Conn) *client {
 	t.Helper()
-	c := &client{t: t, conn: socket, messages: make(chan message, 1024), timeout: 5 * time.Second}
+	c := &client{t: t, conn: socket, messages: make(chan message, 1024)}
 	go func() {
 		decoder := json.NewDecoder(socket)
 		for {
@@ -94,7 +93,7 @@ func (c *client) next(matches func(message) bool) message {
 			return m
 		}
 	}
-	timeout := time.After(c.timeout)
+	expired := expiry(c.t)
 	for {
 		select {
 		case m, ok := <-c.messages:
@@ -105,10 +104,23 @@ func (c *client) next(matches func(message) bool) message {
 				return m
 			}
 			c.backlog = append(c.backlog, m)
-		case <-timeout:
-			c.t.Fatalf("no matching message within %v", c.timeout)
+		case <-expired:
+			c.t.Fatal("no matching message before the test's deadline")
 		}
 	}
+}
+
+// expiry fires shortly before go test's -timeout stops the test binary, so a
+// wait for an event that never comes fails with what it waited for. Waits
+// have no shorter deadline: each one is for an event the test caused, and a
+// loaded machine can delay it by any amount, such as a git worktree add.
+func expiry(t *testing.T) <-chan time.Time {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if !ok {
+		return nil
+	}
+	return time.After(time.Until(deadline) - 5*time.Second)
 }
 
 // received drains pending reads and returns this session's unmatched
