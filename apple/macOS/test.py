@@ -404,6 +404,8 @@ def main():
         result = APPLE / "build" / "mac-ui-tests.xcresult"
         shutil.rmtree(result, ignore_errors=True)
         env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=fixtures, TEST_RUNNER_OX_TEST_APP=str(TEST_APP))
+        if shutil.which("claude"):
+            env["TEST_RUNNER_OX_CLAUDE"] = "1"
         command = ["xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "MacUITests",
                    "-destination", "platform=macOS", "-derivedDataPath", str(APPLE / "build" / "mac-ui-tests"),
                    "-resultBundlePath", str(result), "test"]

@@ -82,16 +82,13 @@ final class SidebarTests: OxUITestCase {
         let row = app.session(fixture.sessions[0].id)
         expectExists(row)
         contextMenu(row, "Delete…")
-        let cancel = app.buttons["Cancel"]
-        expectExists(cancel, "deleting asks first")
-        XCTAssertTrue(app.text("Delete “Titled delete me now”?").exists)
-        cancel.click()
-        expectGone(cancel)
+        let cancel = app.buttons.matching(named("Cancel"))
+        onScreen(cancel, "deleting asks first").click()
+        expectOffScreen(cancel)
         XCTAssertTrue(row.exists, "Cancel keeps the session")
         contextMenu(row, "Delete…")
-        let delete = app.buttons["Delete"]
-        expectExists(delete)
-        delete.click()
+        XCTAssertTrue(app.text("Delete “Titled delete me now”?").waitForExistence(timeout: 5))
+        onScreen(app.buttons.matching(named("Delete"))).click()
         expectGone(row, "Delete removes the session")
     }
 
@@ -157,14 +154,12 @@ final class SidebarTests: OxUITestCase {
         let busy = app.workspace(try XCTUnwrap(fixture.workspaces["busy"]).id)
         let empty = app.workspace(try XCTUnwrap(fixture.workspaces["empty"]).id)
         expectExists(empty)
-        busy.rightClick()
-        let remove = app.menuItems["Remove Workspace…"]
-        expectExists(remove)
+        let remove = openContextMenu(busy, "Remove Workspace…")
         XCTAssertFalse(remove.isEnabled, "a workspace with sessions can't be removed")
         app.typeKey(.escape, modifierFlags: [])
         contextMenu(empty, "Remove Workspace…")
         XCTAssertTrue(app.text("Remove “empty”?").waitForExistence(timeout: 5), "removing asks first")
-        app.buttons["Remove"].click()
+        onScreen(app.buttons.matching(named("Remove"))).click()
         expectGone(empty, "Remove removes the workspace")
         XCTAssertTrue(busy.exists)
     }
@@ -174,13 +169,12 @@ final class SidebarTests: OxUITestCase {
             workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "added", unregistered: true)]))
         let path = try XCTUnwrap(fixture.workspaces["added"]).path
         menu("File", "Add Workspace…")
-        let open = app.buttons["Open"]
-        expectExists(open, "the folder panel opens")
+        let open = app.buttons.matching(named("Open"))
+        XCTAssertTrue(onScreen(open, "the folder panel opens").exists)
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText(path + "\r")
-        XCTAssertTrue(open.isEnabled)
-        open.click()
-        expectGone(open)
+        onScreen(open).click()
+        expectOffScreen(open)
         expectExists(app.staticTexts["added"], "the sidebar lists the new workspace")
     }
 }

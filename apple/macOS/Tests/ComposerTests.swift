@@ -59,6 +59,7 @@ final class ComposerTests: OxUITestCase {
     }
 
     func testSkillCompletion() throws {
+        try requireClaude()
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             skills: [SkillSpec(name: "review", description: "Review the change")], claude: true))
@@ -74,6 +75,7 @@ final class ComposerTests: OxUITestCase {
     }
 
     func testEscapeClosesTheSkillMenu() throws {
+        try requireClaude()
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             skills: [SkillSpec(name: "review", description: "Review the change")], claude: true))

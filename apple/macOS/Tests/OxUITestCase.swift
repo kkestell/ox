@@ -8,6 +8,14 @@ class OxUITestCase: XCTestCase {
     var app: XCUIApplication!
     var fixture: Fixture!
 
+    // requireClaude skips a test that needs Claude Code where it isn't
+    // installed, since oxd reads Claude's models when it starts.
+    func requireClaude() throws {
+        if ProcessInfo.processInfo.environment["OX_CLAUDE"] == nil {
+            throw XCTSkip("Claude Code isn't installed")
+        }
+    }
+
     // launch starts oxd from spec and opens Ox.app on it, on the session at
     // index selecting in spec's sessions if given.
     @discardableResult
@@ -70,13 +78,32 @@ class OxUITestCase: XCTestCase {
     // hittable.
     func openContextMenu(_ element: XCUIElement, _ item: String) -> XCUIElement {
         element.rightClick()
-        let items = app.menuItems.matching(NSPredicate(format: "title == %@", item))
-        let deadline = Date.now.addingTimeInterval(5)
+        return onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", item)), "the context menu has \(item)")
+    }
+
+    // onScreen waits for the first element query matches that is on screen.
+    // A control can match more than once, such as a menu item that the menu
+    // bar also holds, unshown, or a dialog's button on some Macs.
+    func onScreen(
+        _ query: XCUIElementQuery, _ message: String = "", timeout: TimeInterval = 10,
+        file: StaticString = #filePath, line: UInt = #line
+    ) -> XCUIElement {
+        let deadline = Date.now.addingTimeInterval(timeout)
         repeat {
-            if let open = items.allElementsBoundByIndex.first(where: \.isHittable) { return open }
+            if let shown = query.allElementsBoundByIndex.first(where: \.isHittable) { return shown }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
         } while Date.now < deadline
-        XCTFail("the context menu has \(item)")
-        return items.firstMatch
+        XCTFail("\(message) \(query)", file: file, line: line)
+        return query.firstMatch
+    }
+
+    // expectOffScreen waits until no element query matches is on screen.
+    func expectOffScreen(
+        _ query: XCUIElementQuery, _ message: String = "", file: StaticString = #filePath, line: UInt = #line
+    ) {
+        eventually("\(message) \(query)", file: file, line: line) {
+            !query.allElementsBoundByIndex.contains(where: \.isHittable)
+        }
     }
 
     // expect waits until element satisfies format.
@@ -124,12 +151,8 @@ class OxUITestCase: XCTestCase {
         let parts = app.menuButtons.matching(identifier: "composer-settings")
         expectExists(parts.firstMatch)
         parts.element(boundBy: parts.count - 1).click()
-        let menu = app.menuItems[submenu]
-        expectExists(menu)
-        menu.hover()
-        let entry = app.menuItems[item]
-        expectExists(entry)
-        entry.click()
+        onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", submenu))).hover()
+        onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", item))).click()
     }
 
     // paste presses Command-V in the focused prompt.
@@ -154,6 +177,12 @@ class OxUITestCase: XCTestCase {
     func waitForTurn(file: StaticString = #filePath, line: UInt = #line) {
         expect(app.action, "label == 'Send'", timeout: 20, file: file, line: line)
     }
+}
+
+// named matches an element whose identifier, title, or label is name, as
+// subscripting a query does.
+func named(_ name: String) -> NSPredicate {
+    NSPredicate(format: "identifier == %@ OR title == %@ OR label == %@", name, name, name)
 }
 
 // The app's elements, by the identifiers and labels the views give them.
