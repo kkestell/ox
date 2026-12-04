@@ -22,8 +22,8 @@ Start child sessions with Ox's `create_session` for research that is independent
 Brief each child as follows:
 
 - Give it a question with a factual answer, the files and documents to start from, what you already know, and the form its answer should take.
-- Tell it to reply with `send_message`, change no files except temporary ones it removes, and start no sessions of its own.
-- End your turn until every child has answered.
+- Tell it to answer by ending its turn, with its conclusion first, change no files except temporary ones it removes, and start no sessions of its own.
+- End your turn until every child has answered. A child's answer arrives as a report holding the first 400 characters of its final reply; read a longer one in full with `read_session`.
 
 A child's answer is evidence. Before you record a decision that rests on a fact a child reported, confirm the fact in the code. Once you have confirmed or decided a child's answer, archive the child with `archive_session`.
 

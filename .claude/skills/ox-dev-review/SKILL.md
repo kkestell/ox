@@ -26,8 +26,8 @@ Brief each child as follows:
 
 - Give it the base revision, the revision or working tree under review, the plan's path when there is one, and its concern or suspected finding with the categories from step 5 that apply. Give it nothing else, so it reads the code without the implementer's account or your suspicions.
 - Tell it to report each suspected finding with its location, the steps a user takes in normal use to reach it, and the evidence that confirms it, and to propose no action. A concern reviewer also lists the edges or inputs it checked.
-- Tell it to change no files except temporary ones it removes, reply with `send_message`, and start no sessions of its own.
-- End your turn until every child has answered.
+- Tell it to change no files except temporary ones it removes, answer by ending its turn, with its conclusion first, and start no sessions of its own.
+- End your turn until every child has answered. A child's answer arrives as a report holding the first 400 characters of its final reply; read a longer one in full with `read_session`.
 
 A child proposes findings, and you decide them. Confirm every finding a child reports yourself, as step 6 describes, and give it its action. Once you have decided a child's findings, archive the child with `archive_session`.
 

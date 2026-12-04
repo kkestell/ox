@@ -30,9 +30,6 @@ type session struct {
 	directory string       // where the harness runs
 	worktree  string       // the root of the session's worktree, or ""
 	child     *store.Child // nil for a top-level session
-	// creator is the ID of the session whose Claude started this top-level
-	// session, or "".
-	creator   string
 	createdAt time.Time
 	ops       chan func()
 	done      chan struct{} // closed once run returns
@@ -95,7 +92,7 @@ type session struct {
 // or "".
 func (s *Server) newSession(record *store.Session, workspace, firstLine string) *session {
 	sess := &session{
-		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, creator: record.Creator, createdAt: record.CreatedAt,
+		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, createdAt: record.CreatedAt,
 		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
 		state:       agent.StateParked,
 		finished:    record.Finished,

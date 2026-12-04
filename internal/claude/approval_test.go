@@ -226,6 +226,8 @@ func TestAutoApproval(t *testing.T) {
 	for _, request := range []string{
 		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`,
 		`{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`,
+		// --allowedTools pre-approves the Ox tools that do not ask.
+		`{"subtype":"can_use_tool","tool_name":"mcp__ox__create_top_level_session","input":{"title":"T","message":"m"}}`,
 	} {
 		state(t, a, "requires_action")
 		output(t, a, `{"type":"control_request","request_id":"asks","request":`+request+`}`)

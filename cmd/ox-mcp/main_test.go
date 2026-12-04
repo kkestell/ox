@@ -634,8 +634,6 @@ func TestUr(t *testing.T) {
 		return created.ID
 	}
 	other := create("fake", "m", "first")
-	t.Log("a manual Ur session messages another session without asking")
-	urSession := create("ur", "u", runTool+`send_message {"to":"`+other+`","text":"hello"}`)
 	send := func(sessionID, text string) {
 		t.Helper()
 		if r := p.call("session/send", map[string]string{"session_id": sessionID, "text": text}); r.Error != nil {
@@ -643,23 +641,8 @@ func TestUr(t *testing.T) {
 		}
 	}
 
-	if result := toolResult(t, w.turn(urSession)); result.IsError || result.Text != "Message queued for "+other+"." {
-		t.Fatalf("send_message returned %+v", result)
-	}
-	if u := w.update(other, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.From != "" }); u.From != urSession || u.Text != "hello" {
-		t.Fatalf("the other session took %+v", u)
-	}
-	requests := router.requestsOf(urSession)
-	if len(requests) != 2 {
-		t.Fatalf("%d requests name the Ur session", len(requests))
-	}
-	toolMessage := requests[1]["messages"].([]any)[3].(map[string]any)
-	if toolMessage["role"] != "tool" || toolMessage["content"] != "Message queued for "+other+"." {
-		t.Fatalf("the model read %v", toolMessage)
-	}
-
 	t.Log("a manual Ur session starts a manual child of its own")
-	send(urSession, runTool+`create_session {"name":"kid","title":"Work: kid","message":"hi"}`)
+	urSession := create("ur", "u", runTool+`create_session {"name":"kid","title":"Work: kid","message":"hi"}`)
 	result := toolResult(t, w.turn(urSession))
 	var kid struct {
 		SessionID string `json:"session_id"`
@@ -678,8 +661,27 @@ func TestUr(t *testing.T) {
 	if json.Unmarshal(created.Params, &published) != nil || published.Child == nil || published.Child.ParentID != urSession {
 		t.Fatalf("the child was published as %s", created.Params)
 	}
+	// The child's report starts the parent's next turn.
+	w.update(urSession, func(u agent.Update) bool {
+		return u.Type == agent.UpdatePrompt && slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == kid.SessionID })
+	})
+	w.turn(urSession)
 
-	t.Log("an Ur child whose last step messages its parent still reports its turn")
+	t.Log("a manual Ur session messages its child without asking")
+	send(urSession, runTool+`send_message {"to":"`+kid.SessionID+`","text":"hello"}`)
+	if result := toolResult(t, w.turn(urSession)); result.IsError || result.Text != "Message queued for "+kid.SessionID+"." {
+		t.Fatalf("send_message returned %+v", result)
+	}
+	if u := w.update(kid.SessionID, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.Text == "hello" }); u.From != urSession {
+		t.Fatalf("the child took %+v", u)
+	}
+	requests := router.requestsOf(urSession)
+	ms := requests[len(requests)-1]["messages"].([]any)
+	if toolMessage := ms[len(ms)-1].(map[string]any); toolMessage["role"] != "tool" || toolMessage["content"] != "Message queued for "+kid.SessionID+"." {
+		t.Fatalf("the model read %v", toolMessage)
+	}
+
+	t.Log("an Ur child whose last step's message to its parent is refused still reports its turn")
 	f := startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID="+other)
 	createChild := func(arguments map[string]string) string {
 		t.Helper()
@@ -703,13 +705,10 @@ func TestUr(t *testing.T) {
 		"name": "ur-kid", "title": "Work: ur-kid", "harness": "ur", "model": "u",
 		"message": runTool + `send_message {"to":"` + other + `","text":"status"}`,
 	})
-	if result := toolResult(t, w.turn(urKid)); result.IsError {
-		t.Fatalf("the child's send_message returned %+v", result)
+	if result := toolResult(t, w.turn(urKid)); !result.IsError || result.Text != "not a child of yours" {
+		t.Fatalf("the child's send_message to its parent returned %+v", result)
 	}
-	told, reported := false, false
-	for !told || !reported {
-		u := w.update(other, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
-		told = told || u.From == urKid && u.Text == "status"
-		reported = reported || slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == urKid })
-	}
+	w.update(other, func(u agent.Update) bool {
+		return u.Type == agent.UpdatePrompt && slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == urKid })
+	})
 }

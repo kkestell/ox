@@ -251,8 +251,8 @@ func (a *Agent) Send(input agent.Input) error {
 	return nil
 }
 
-// Approve answers the pending shell call's approval. Allow runs the command as
-// the model wrote it; deny tells the model the user's message.
+// Approve answers a pending call's approval. Allow runs the call as the model
+// wrote it; deny tells the model the user's message.
 func (a *Agent) Approve(requestID string, raw json.RawMessage) error {
 	var response struct {
 		Behavior string `json:"behavior"`

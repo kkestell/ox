@@ -2211,8 +2211,15 @@ func toolNames(body map[string]any) []string {
 
 // standIn is Ox's MCP server as the stand-in forwarder, which writes its PID
 // to pidFile.
+// standIn is the stand-in forwarder, whose echo tool runs without asking.
 func standIn(pidFile string) agent.MCPServer {
-	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}}
+	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Approved: []string{"echo"}}
+}
+
+// outcomeText is a tool result's text and whether it is an error.
+type outcomeText struct {
+	text    string
+	isError bool
 }
 
 func TestOxTools(t *testing.T) {
@@ -2251,6 +2258,53 @@ func TestOxTools(t *testing.T) {
 		}
 		if got := messages(r.request().body)[2]; got["tool_call_id"] != "call_1" || got["content"] != "hi" {
 			t.Errorf("the call's answer %v", got)
+		}
+	})
+
+	// An Ox tool missing from Approved asks even in Auto. Allowed, it calls the
+	// forwarder; denied, it answers the denial without calling it: the
+	// stand-in exits on "exit", which would end ur.
+	t.Run("unapproved asks", func(t *testing.T) {
+		for _, allow := range []bool{true, false} {
+			t.Run(fmt.Sprint(allow), func(t *testing.T) {
+				mcp := standIn(filepath.Join(t.TempDir(), "pid"))
+				mcp.Approved = nil
+				text := "hi"
+				if !allow {
+					text = "exit"
+				}
+				r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Auto}, nil, mcp, func(w http.ResponseWriter, _ *http.Request, n int) {
+					if n == 0 {
+						sseCalls(w, "", call{"call_1", "echo", `{"text":"` + text + `"}`})
+						return
+					}
+					sse(w, "ok")
+				})
+				r.send("p1", "go")
+				approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+				var request struct {
+					ToolName  string          `json:"tool_name"`
+					Input     json.RawMessage `json:"input"`
+					ToolUseID string          `json:"tool_use_id"`
+				}
+				if json.Unmarshal(approval.Request, &request) != nil || request.ToolName != "echo" || string(request.Input) != `{"text":"`+text+`"}` || request.ToolUseID != "call_1" {
+					t.Errorf("approval request %s", approval.Request)
+				}
+				response, want := `{"behavior":"allow"}`, outcomeText{"hi", false}
+				if !allow {
+					response, want = `{"behavior":"deny","message":"no"}`, outcomeText{"The user denied this call: no", true}
+				}
+				if err := r.agent.Approve(approval.RequestID, json.RawMessage(response)); err != nil {
+					t.Fatal(err)
+				}
+				result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }).Result
+				if got := (outcomeText{result.Text, result.IsError}); got != want {
+					t.Errorf("tool_result %+v, expected %+v", got, want)
+				}
+				if final := r.result(); final.IsError || final.Text != "ok" {
+					t.Errorf("result %+v", final)
+				}
+			})
 		}
 	})
 

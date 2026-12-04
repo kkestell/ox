@@ -41,11 +41,11 @@ type pending struct {
 // streaming waits on the request.
 type streaming struct{}
 
-// asking waits on the approval of call, whose arguments are command, the
-// value the approval card shows and that runs.
+// asking waits on the approval of call. allow runs the call as the approval
+// card showed it.
 type asking struct {
 	pending
-	command   shellCommand
+	allow     func() error
 	requestID string
 }
 
@@ -207,7 +207,8 @@ func (e *engine) onAnswered(ev answered) error {
 // next takes up calls, the response's calls not yet answered, oldest first,
 // and posts the next request once every call is answered. A call whose
 // arguments are invalid is answered at once. A call of one of Ox's tools runs
-// without asking. A view_image call is answered at once with the image it
+// without asking unless the tool is not approved, when it asks in Manual
+// and Auto. A view_image call is answered at once with the image it
 // names, read on the loop goroutine, so no interrupt or stop lands between the
 // call and its answer. In Auto, a shell call takes autocheck.Check's verdict:
 // it runs, goes to the decision model, or asks for approval. In Manual it asks.
@@ -257,16 +258,23 @@ func (e *engine) next(calls []toolCall) error {
 		case autocheck.Ask:
 		}
 	}
-	e.ask(p, command)
+	e.askShell(p, command)
 	return nil
 }
 
-// ask publishes command, p's call's arguments, as an approval for the user.
-func (e *engine) ask(p pending, command shellCommand) {
-	s := &asking{pending: p, command: command, requestID: rand.Text()}
+// askShell asks the user about command, p's call's arguments, which runs if
+// allowed.
+func (e *engine) askShell(p pending, command shellCommand) {
+	e.ask(p, command, func() error { return e.execute(p, command) })
+}
+
+// ask publishes input, p's call's arguments as the card shows them, as an
+// approval for the user, which runs allow if allowed.
+func (e *engine) ask(p pending, input any, allow func() error) {
+	s := &asking{pending: p, allow: allow, requestID: rand.Text()}
 	e.turn.step = s
 	e.state(agent.StateRequiresAction)
-	request, _ := json.Marshal(map[string]any{"tool_name": "shell", "input": s.command, "tool_use_id": s.call.ID}) // strings and valid JSON always marshal
+	request, _ := json.Marshal(map[string]any{"tool_name": p.call.Function.Name, "input": input, "tool_use_id": p.call.ID}) // strings and valid JSON always marshal
 	e.publish(agent.Update{Type: agent.UpdateApproval, RequestID: s.requestID, Request: request})
 }
 
@@ -279,7 +287,7 @@ func (e *engine) judge(p pending, command shellCommand) error {
 	agents, err := readAgents(e.workspace)
 	if err != nil {
 		fmt.Fprintf(e.stderr, "read AGENTS.md for Auto: %v\n", err)
-		e.ask(p, command)
+		e.askShell(p, command)
 		return nil
 	}
 	messages, actions := e.conv.recent(p.call.ID)
@@ -309,7 +317,7 @@ func (e *engine) onJudged(ev judged) error {
 	if ev.err != nil {
 		fmt.Fprintf(e.stderr, "judge a shell command: %v\n", ev.err)
 	}
-	e.ask(s.pending, s.command)
+	e.askShell(s.pending, s.command)
 	return nil
 }
 
@@ -337,15 +345,25 @@ func decodeArguments(arguments string, v any) error {
 	return nil
 }
 
-// callOx writes p's call, a call of one of Ox's tools, to the forwarder, and
-// waits on its answer. Arguments that are not one JSON object are answered at
-// once.
+// callOx takes up p's call, a call of one of Ox's tools: it asks the user
+// first when the tool asks, and otherwise calls it. Arguments that are not one
+// JSON object are answered at once.
 func (e *engine) callOx(p pending) error {
 	arguments, ok := shown(p.call.Function.Arguments)
 	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: arguments})
-	if !ok {
+	switch {
+	case !ok:
 		return e.answer(p, outcome{text: "arguments: must be one JSON object", isError: true})
+	case e.ox.asks(p.call.Function.Name) && e.settings.PermissionMode != agent.YOLO:
+		e.ask(p, arguments, func() error { return e.forward(p, arguments) })
+		return nil
 	}
+	return e.forward(p, arguments)
+}
+
+// forward writes p's call, a call of one of Ox's tools with arguments, to the
+// forwarder, and waits on its answer.
+func (e *engine) forward(p pending, arguments json.RawMessage) error {
 	id, err := e.ox.call(p.call.Function.Name, arguments)
 	if err != nil {
 		return e.answer(p, outcome{text: "Could not reach ox-mcp: " + err.Error(), isError: true})
@@ -391,8 +409,8 @@ func (e *engine) answer(p pending, o outcome) error {
 	return e.next(p.rest)
 }
 
-// approve answers the pending shell call's approval when it names it. Allow
-// runs the command the card showed; deny tells the model the user's message.
+// approve answers the pending call's approval when it names it. Allow runs
+// the call the card showed; deny tells the model the user's message.
 func (e *engine) approve(a approval) error {
 	var s *asking
 	if e.turn != nil {
@@ -403,9 +421,13 @@ func (e *engine) approve(a approval) error {
 	}
 	e.state(agent.StateRunning)
 	if a.allow {
-		return e.execute(s.pending, s.command)
+		return s.allow()
 	}
-	return e.answer(s.pending, outcome{text: "The user denied this command: " + a.message, isError: true})
+	denied := "The user denied this command: "
+	if e.ox.offers(s.call.Function.Name) {
+		denied = "The user denied this call: "
+	}
+	return e.answer(s.pending, outcome{text: denied + a.message, isError: true})
 }
 
 // finish ends the running turn with result.

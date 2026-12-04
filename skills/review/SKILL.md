@@ -61,9 +61,10 @@ Finish. Otherwise run at most two rounds, each a repair then a verification:
 
 1. Repair. Send the accepted finding IDs and the path to `W/review.md`:
    - author is you: fix them yourself and rerun the tests;
-   - author is another session: `send_message` asking it to fix each, rerun the
-     tests, and reply with what changed per finding; end your turn;
-   - no author: start a fixer child. Brief: fix the listed findings; edit only
+   - author is your child session: `send_message` asking it to fix each, rerun
+     the tests, and end its turn with what changed per finding; end your turn;
+   - author is another session that is not your child, or no author: start a
+     fixer child. Brief: fix the listed findings; edit only
      the files they name and their tests; no commit; when a fix needs a decision
      or another file, report it instead; Format: what changed per finding, under
      8 lines. End your turn.

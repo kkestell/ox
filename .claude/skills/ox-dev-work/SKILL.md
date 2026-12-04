@@ -18,9 +18,9 @@ Before you start the children:
 
 - Write the shared pieces the parts depend on yourself, such as a type, a protocol field, or a helper. If you cannot, keep the work in this session.
 - Brief each child with the plan's path, its steps from the Implementation plan and Test plan, and the files only it may edit.
-- Tell each child to run only its own package's tests, reply with `send_message` listing the files it changed, and start no sessions of its own. Tell each child that its siblings edit other files in the same checkout at once, and that their edits are not uncommitted work outside its brief.
+- Tell each child to run only its own package's tests, answer by ending its turn with a reply that lists the files it changed, and start no sessions of its own. Tell each child that its siblings edit other files in the same checkout at once, and that their edits are not uncommitted work outside its brief.
 
-Then end your turn until every child has answered.
+Then end your turn until every child has answered. A child's answer arrives as a report holding the first 400 characters of its final reply; read a longer one in full with `read_session`.
 
 Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 8 describes. Children do not run `make test`, `make kit-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree. Once the integrated tree passes them, archive the children with `archive_session`.
 

@@ -136,14 +136,14 @@ struct PermissionCardView: View {
             .disabled(!store.canAllow(session, approval))
     }
 
-    // call is the tool call's subject, with a shell call's whole command
-    // beneath a subject that is not the command. A long command scrolls.
+    // call is the tool call's subject, with its detail, such as a shell
+    // call's whole command, beneath. A long detail scrolls.
     private var call: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let command = approval.command {
+            if let detail = approval.detail {
                 Text(approval.subject)
                 LimitedScroll(limit: 160) {
-                    Text(command)
+                    Text(detail)
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
                 }

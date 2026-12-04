@@ -164,10 +164,12 @@ func gitGate(t *testing.T, command string) (open func(), waiting func(n int)) {
 	return open, waiting
 }
 
-// worktreeConfig offers the fake harness, which also titles sessions.
+// worktreeConfig offers the fake harness, which also titles sessions, and
+// allows children.
 var worktreeConfig = &config.Config{
-	Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}},
-	Titling:   config.Titling{Harness: "fake", Model: "m"},
+	Harnesses:     map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}},
+	Titling:       config.Titling{Harness: "fake", Model: "m"},
+	MaxChildDepth: 1,
 }
 
 // worktreeServer serves st with the fake harness, making worktrees in
@@ -416,11 +418,23 @@ func TestWorktreeSession(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &others); refused || err != nil || len(others) != 1 || others[0] != sess {
 		t.Fatalf("list_sessions listed %q, not %+v", text, sess)
 	}
-	c.forget(plain.SessionID)
-	if text, refused := attach(t, s, sess.SessionID).tool("send_message", map[string]string{"to": plain.SessionID, "text": "hello"}); refused {
+
+	t.Log("a message names the directory its sender works in")
+	fromSess := attach(t, s, sess.SessionID)
+	text, refused = fromSess.tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "first"})
+	var kid struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal([]byte(text), &kid) != nil || refused {
+		t.Fatalf("create_session returned %q, %v", text, refused)
+	}
+	for c.update(kid.SessionID, "state").State != "idle" {
+	}
+	c.forget(kid.SessionID)
+	if text, refused := fromSess.tool("send_message", map[string]string{"to": kid.SessionID, "text": "hello"}); refused {
 		t.Fatalf("send_message returned %q", text)
 	}
-	if reply := c.update(plain.SessionID, "result").Result.Text; !strings.Contains(reply, " in "+sess.Directory+":\n") {
+	if reply := c.update(kid.SessionID, "result").Result.Text; !strings.Contains(reply, "hello") || !strings.Contains(reply, " in "+sess.Directory+":\n") {
 		t.Fatalf("the message reached the model as %q, without its sender's directory %s", reply, sess.Directory)
 	}
 }

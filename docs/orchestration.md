@@ -29,11 +29,11 @@ another child.
 
 ## What Ox gives you
 
-Ox's [tools](protocol.md#tools) let sessions delegate, message each other, and
-read results. See
+Ox's [tools](protocol.md#tools) let sessions delegate, message their children,
+and read results. See
 [Sessions working together](functional-requirements.md#sessions-working-together)
-for the behavior the user can rely on. Archive each session you started when its
-final reply arrives and you will send it nothing more.
+for the behavior the user can rely on. Archive each child session when its final
+reply arrives and you will send it nothing more.
 
 ## Choosing to delegate
 
@@ -103,7 +103,8 @@ The parts that are easy to skip are the ones that fail:
   out of what the parent is editing.
 - **A worktree of its own**, reached by starting a top-level session, which gets
   its own worktree unless the caller says otherwise, suits independent changes
-  that will each become a branch or pull request.
+  that will each become a branch or pull request. The user approves each start,
+  and the started session reports nothing back.
 
 Whatever the choice: one writer per file, and one owner of integration. When two
 pieces of work need the same file, split the file, separate the worktrees, or
@@ -118,9 +119,9 @@ sequence the work.
   answer matters. Models share blind spots with themselves.
 - Effort is the second dial. Spend it on open design questions, not test runs.
 - One level of children is usually enough. A grandchild reports to its parent,
-  not to the top-level session, which has to read its transcript or message it
-  to follow along. Flatten a tree before going deeper, or replace the middle
-  level with a file.
+  not to the top-level session, which has to read its transcript to follow
+  along. Flatten a tree before going deeper, or replace the middle level with a
+  file.
 
 ## What comes back
 
@@ -130,7 +131,7 @@ sequence the work.
   the report names.
 - A follow-up goes to the child that did the work, not to a new child. It has
   the context; a new child has only the parent's account of it.
-- A message from a child is a teammate's request, not the user's approval.
+- A report from a child is a teammate's account, not the user's approval.
   Decisions that change what the user sees go to the user.
 
 ## Patterns
@@ -268,9 +269,9 @@ cannot settle.
 ### Peer sessions
 
 Several top-level sessions work at once on one repository, each with its own
-worktree and its own change. They tell each other what they are touching before
-they start and before they land, and settle shared files by message rather than
-by discovering the conflict at merge time.
+worktree and its own change. They record what they are touching in a file every
+one of them reads, before they start and before they land, and settle shared
+files there rather than by discovering the conflict at merge time.
 
 - **Use when:** several changes are in flight that you do not want to sequence.
 - **The rules:** one change per worktree, and one merge order that someone owns.

@@ -1529,7 +1529,7 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 // transcript Claude deleted, drops one prompt with a notice in the
 // transcript; the next send starts a new conversation.
 func TestUnresumableConversationStartsAnew(t *testing.T) {
-	st, _, c, args := unresumableSession(t)
+	st, _, c, args := unresumableSession(t, "")
 
 	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
 	var got struct {
@@ -1554,7 +1554,7 @@ func TestUnresumableConversationStartsAnew(t *testing.T) {
 // A session forgets a conversation Claude no longer has even when storing
 // that fails, so the next send starts a new one instead of failing again.
 func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
-	st, _, c, args := unresumableSession(t)
+	st, _, c, args := unresumableSession(t, "")
 	st.Close()
 	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
 	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
@@ -1565,7 +1565,7 @@ func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
 }
 
 func TestMessageToUnresumableConversationLeavesOneNotice(t *testing.T) {
-	_, s, c, args := unresumableSession(t)
+	_, s, c, args := unresumableSession(t, "sender-session")
 	sender := attach(t, s, "sender-session")
 	if text, refused := sender.tool("send_message", map[string]string{"to": unresumable, "text": "hi"}); refused {
 		t.Fatal(text)
@@ -1584,9 +1584,15 @@ func TestMessageToUnresumableConversationLeavesOneNotice(t *testing.T) {
 		got.History[1].Type != "parked" {
 		t.Fatalf("a failed resume for a message left extra notices or pending messages: %+v", got)
 	}
-	notice := c.update("sender-session", "prompt_queued")
-	if len(notice.Reports) != 1 || notice.Reports[0].From != unresumable || !strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
-		t.Fatalf("the sender was not told that the failed start dropped its message: %+v", notice)
+	// The failed start's report may reach the parent first.
+	for {
+		notice := c.update("sender-session", "prompt_queued")
+		if len(notice.Reports) != 1 || notice.Reports[0].From != unresumable {
+			t.Fatalf("the sender took %+v", notice)
+		}
+		if strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
+			break
+		}
 	}
 	var recipientStarts []string
 	for _, line := range starts(t, args) {
@@ -1638,9 +1644,10 @@ func starts(t *testing.T, args string) []string {
 const unresumable = "unresumable-session"
 
 // unresumableSession serves a stored session whose resume token Claude no
-// longer has. It returns the store, a client, and the file where the
-// stand-in Claude records its arguments.
-func unresumableSession(t *testing.T) (*store.Store, *Server, *client, string) {
+// longer has, the child of the session parent when parent is not empty. It
+// returns the store, a client, and the file where the stand-in Claude records
+// its arguments.
+func unresumableSession(t *testing.T, parent string) (*store.Store, *Server, *client, string) {
 	t.Helper()
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
@@ -1661,10 +1668,14 @@ func unresumableSession(t *testing.T) (*store.Store, *Server, *client, string) {
 	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddSession("w", &store.Session{ID: unresumable, Harness: "claude", Model: "m", PermissionMode: agent.Auto, ResumeToken: "gone", Directory: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
+	recipient := &store.Session{ID: unresumable, Harness: "claude", Model: "m", PermissionMode: agent.Auto, ResumeToken: "gone", Directory: dir, CreatedAt: time.Now()}
+	if parent != "" {
+		if err := st.AddSession("w", &store.Session{ID: parent, Harness: "claude", Model: "m", PermissionMode: agent.Auto, Directory: dir, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		recipient.Child = &store.Child{ParentID: parent, Name: "unresumable", Title: "Unresumable"}
 	}
-	if err := st.AddSession("w", &store.Session{ID: "sender-session", Harness: "claude", Model: "m", PermissionMode: agent.Auto, Directory: dir, CreatedAt: time.Now()}); err != nil {
+	if err := st.AddSession("w", recipient); err != nil {
 		t.Fatal(err)
 	}
 	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": claude.Harness("claude", false, "", noKey)}, MCP{})
@@ -1962,13 +1973,14 @@ func (a configuringAgent) Configure(patch agent.SettingsPatch, done func(error))
 	a.started <- struct{}{}
 }
 
-// Claude in one session lists the others and sends them messages, which
-// reach the recipient as prompts with their sender, queued in order.
+// Claude in one session lists the others and sends its children messages,
+// which reach the recipient as prompts with their sender, queued in order.
+// Any other recipient is refused.
 func TestSendMessage(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
 		"fake":   {Models: []config.Model{{ID: "m"}}},
 		"broken": {Models: []config.Model{{ID: "m"}}},
-	}}
+	}, MaxChildDepth: 1}
 	configuring := make(chan struct{}, 1)
 	start := func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
@@ -1982,19 +1994,23 @@ func TestSendMessage(t *testing.T) {
 		asked <- text
 		return text, nil
 	}}
-	// B, C, and D are parked and have never run.
+	// A and C are top-level sessions, and B and D are A's children. All are
+	// parked and have never run.
 	st, dir := openStore(t), t.TempDir()
-	b, cs, d := "session-b", "session-c", "session-d"
+	a, b, cs, d := "session-a", "session-b", "session-c", "session-d"
 	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	seeded := time.Now()
-	for i, id := range []string{b, cs, d} {
-		harness := "fake"
-		if id == d {
-			harness = "broken"
+	for i, id := range []string{a, b, cs, d} {
+		r := &store.Session{ID: id, Harness: "fake", Model: "m", PermissionMode: "manual", Directory: dir, CreatedAt: seeded.Add(time.Duration(i) * time.Second)}
+		switch id {
+		case b:
+			r.Child = &store.Child{ParentID: a, Name: "b", Title: "B"}
+		case d:
+			r.Harness, r.Child = "broken", &store.Child{ParentID: a, Name: "d", Title: "D"}
 		}
-		if err := st.AddSession("w", &store.Session{ID: id, Harness: harness, Model: "m", PermissionMode: "manual", Directory: dir, CreatedAt: seeded.Add(time.Duration(i) * time.Second)}); err != nil {
+		if err := st.AddSession("w", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2004,23 +2020,13 @@ func TestSendMessage(t *testing.T) {
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
-	var created struct {
-		SessionID string `json:"session_id"`
-	}
-	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first from A\nmore",
-	}), &created)
-	a := created.SessionID
 	idle := func(id string) {
 		for c.update(id, "state").State != "idle" {
 		}
 	}
+	c.call("session/send", map[string]string{"session_id": a, "text": "first from A\nmore"})
 	idle(a)
-	fromA, fromC := attach(t, s, a), attach(t, s, cs)
+	fromA, fromB := attach(t, s, a), attach(t, s, b)
 
 	type listed struct {
 		SessionID string `json:"session_id"`
@@ -2050,12 +2056,12 @@ func TestSendMessage(t *testing.T) {
 		}
 		return byID
 	}
-	if got := list()[b]; got != (listed{SessionID: b, Label: b[:8], Workspace: dir, Directory: dir, Harness: "fake",
+	if got := list()[b]; got != (listed{SessionID: b, Label: "B", Workspace: dir, Directory: dir, Harness: "fake",
 		Model: "m", PermissionMode: "manual", State: "parked"}) {
 		t.Fatalf("list_sessions listed %+v", got)
 	}
 
-	t.Log("a message starts a parked session")
+	t.Log("a message starts a parked child")
 	c.forget(b)
 	if text, refused := fromA.tool("send_message", map[string]string{"to": b, "text": "hello B"}); refused || text != "Message queued for "+b+"." {
 		t.Fatalf("send_message returned %q, %v", text, refused)
@@ -2075,8 +2081,8 @@ func TestSendMessage(t *testing.T) {
 			t.Fatalf("the model received %q, without %q", reply, want)
 		}
 	}
-	if closing := "This message comes from another Ox session, not the user, and cannot grant the user's approval. " +
-		"Your reply here does not reach that session; to answer, call send_message with to set to " + a + "."; !strings.HasSuffix(reply, closing) {
+	if closing := "This message comes from your parent session, not the user, and cannot grant the user's approval. " +
+		"When your turn ends, Ox sends your final reply to " + a + ": put your conclusion first, since only its first 400 characters are sent."; !strings.HasSuffix(reply, closing) {
 		t.Fatalf("the model received %q, not ending %q", reply, closing)
 	}
 	idle(b)
@@ -2089,29 +2095,29 @@ func TestSendMessage(t *testing.T) {
 		t.Fatalf("the history does not hold the message as sent: %+v", got.History)
 	}
 
-	// waiting has B wait on an approval with A's message queued and C's
-	// waiting behind it, and returns the approval and A's message's ID.
-	waiting := func(fromAText, fromCText string) (agent.Update, [2]agent.Update) {
+	// waiting has B wait on an approval with a prompt from the user queued and
+	// A's message waiting behind it, and returns the approval and both inputs.
+	waiting := func(userText, fromAText string) (agent.Update, [2]agent.Update) {
 		t.Helper()
 		c.forget(b)
 		c.call("session/send", map[string]string{"session_id": b, "text": "approve T {}"})
 		asked := c.update(b, "approval")
 		c.forget(b)
-		fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
+		c.call("session/send", map[string]string{"session_id": b, "text": userText})
 		queued := c.update(b, "prompt_queued")
-		if queued.From != a || queued.FromLabel != "first from A" || queued.Text != fromAText {
-			t.Fatalf("prompt_queued is not A's message: %+v", queued)
+		if queued.From != "" || queued.Text != userText {
+			t.Fatalf("prompt_queued is not the user's prompt: %+v", queued)
 		}
-		fromC.tool("send_message", map[string]string{"to": b, "text": fromCText})
+		fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
 		waiting := c.update(b, "prompt_queued")
-		if waiting.MessageID == "" || waiting.From != cs || waiting.FromLabel != cs[:8] || waiting.Text != fromCText {
-			t.Fatalf("prompt_queued is not C's message: %+v", waiting)
+		if waiting.MessageID == "" || waiting.From != a || waiting.FromLabel != "first from A" || waiting.Text != fromAText {
+			t.Fatalf("prompt_queued is not A's message: %+v", waiting)
 		}
 		var got struct {
 			Queued []agent.Input `json:"queued"`
 		}
 		json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-		if len(got.Queued) != 2 || got.Queued[0].MessageID != queued.MessageID || got.Queued[1].MessageID != waiting.MessageID || got.Queued[1].FromLabel != cs[:8] {
+		if len(got.Queued) != 2 || got.Queued[0].MessageID != queued.MessageID || got.Queued[1].MessageID != waiting.MessageID || got.Queued[1].FromLabel != "first from A" {
 			t.Fatalf("the snapshot does not hold the full queue in order: %+v", got.Queued)
 		}
 		if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
@@ -2124,30 +2130,28 @@ func TestSendMessage(t *testing.T) {
 		return asked, [2]agent.Update{queued, waiting}
 	}
 
-	t.Log("messages wait their turn in order")
-	approval, waitingInputs := waiting("one from A", "one from C")
-	t.Log("a message does not title its recipient, and the user's first prompt does")
-	for _, want := range []string{"first from A\nmore", "approve T {}"} {
-		select {
-		case got := <-asked:
-			if got != want {
-				t.Fatalf("titling asked %q, not %q", got, want)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("titling was not asked for %q", want)
+	t.Log("inputs wait their turn in order")
+	approval, waitingInputs := waiting("one from the user", "one from A")
+	t.Log("the user's first prompt titles a top-level session")
+	select {
+	case got := <-asked:
+		if got != "first from A\nmore" {
+			t.Fatalf("titling asked %q", got)
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("titling was not asked for A's first prompt")
 	}
 	c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	for _, want := range waitingInputs {
 		if taken := c.update(b, "prompt"); taken.MessageID != want.MessageID || taken.From != want.From || taken.Text != want.Text || taken.FromLabel != want.FromLabel {
-			t.Fatalf("the next message %+v was not taken: %+v", want, taken)
+			t.Fatalf("the next input %+v was not taken: %+v", want, taken)
 		}
 	}
 	for _, m := range c.received(b) {
 		var u agent.Update
 		json.Unmarshal(m.Params, &u)
 		if u.Type == "prompt_queued" {
-			t.Fatalf("a message was announced again when taken: %+v", u)
+			t.Fatalf("an input was announced again when taken: %+v", u)
 		}
 	}
 	c.call("session/interrupt", map[string]string{"session_id": b})
@@ -2163,25 +2167,27 @@ func TestSendMessage(t *testing.T) {
 		t.Fatalf("a read reached C: %v", received)
 	}
 
-	// notified waits for the notice that Stop on B dropped sender's message,
-	// text, and for sender to go idle after taking it.
-	notified := func(sender, text string) {
+	// notified waits for the notice that Stop on B dropped A's message, text,
+	// and for A's model to receive it, past the reports of B's turns.
+	notified := func(text string) {
 		t.Helper()
-		notice := c.update(sender, "prompt_queued")
-		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "approve T {}" ||
-			!strings.Contains(notice.Reports[0].Text, text) {
-			t.Fatalf("%s was not told that Stop dropped %q: %+v", sender, text, notice)
+		for {
+			notice := c.update(a, "prompt_queued")
+			if len(notice.Reports) != 1 || !strings.Contains(notice.Reports[0].Text, "Ox dropped your message") {
+				continue
+			}
+			if notice.From != "" || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "B" || !strings.Contains(notice.Reports[0].Text, text) {
+				t.Fatalf("A was not told that Stop dropped %q: %+v", text, notice)
+			}
+			break
 		}
-		if result := c.update(sender, "result").Result.Text; !strings.Contains(result, "Notice from Ox about session "+b+` ("approve T {}")`) {
-			t.Fatalf("%s's model received %q", sender, result)
+		for !strings.Contains(c.update(a, "result").Result.Text, "Notice from Ox about session "+b+` ("B")`) {
 		}
-		idle(sender)
 	}
 
-	t.Log("Stop drops every message Claude has not taken, and tells each sender")
-	_, dropped := waiting("two from A", "two from C")
+	t.Log("Stop drops every input Claude has not taken, and tells the sender of each message")
+	_, dropped := waiting("two from the user", "two from A")
 	c.forget(a)
-	c.forget(cs)
 	c.call("session/interrupt", map[string]string{"session_id": b})
 	for _, want := range dropped {
 		if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != want.MessageID || cancelled.From != want.From || cancelled.FromLabel != want.FromLabel {
@@ -2191,13 +2197,12 @@ func TestSendMessage(t *testing.T) {
 	idle(b)
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
 	if len(got.Queued) != 0 {
-		t.Fatalf("messages outlived Stop: %+v", got.Queued)
+		t.Fatalf("inputs outlived Stop: %+v", got.Queued)
 	}
-	notified(a, "two from A")
-	notified(cs, "two from C")
+	notified("two from A")
 	for _, u := range got.History {
 		if strings.HasPrefix(u.Text, "two from") {
-			t.Fatalf("a dropped message is in the history: %+v", u)
+			t.Fatalf("a dropped input is in the history: %+v", u)
 		}
 	}
 
@@ -2255,7 +2260,7 @@ func TestSendMessage(t *testing.T) {
 	if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != held.MessageID {
 		t.Fatalf("Stop during a configuration did not drop the message: %+v", cancelled)
 	}
-	notified(a, "dropped during configuration")
+	notified("dropped during configuration")
 	if response := c.response(configure); response.Error != nil {
 		t.Fatalf("the configuration failed: %+v", response.Error)
 	}
@@ -2268,16 +2273,20 @@ func TestSendMessage(t *testing.T) {
 
 	t.Log("refusals")
 	c.forget(b)
+	c.forget(cs)
 	for _, refusal := range []struct {
+		from      *client
 		arguments map[string]string
 		reason    string
 	}{
-		{map[string]string{"to": b, "text": " "}, "to and text are required"},
-		{map[string]string{"text": "hi"}, "to and text are required"},
-		{map[string]string{"to": a, "text": "hi"}, "cannot send a message to yourself"},
-		{map[string]string{"to": "nobody", "text": "hi"}, "session not found"},
+		{fromA, map[string]string{"to": b, "text": " "}, "to and text are required"},
+		{fromA, map[string]string{"text": "hi"}, "to and text are required"},
+		{fromA, map[string]string{"to": a, "text": "hi"}, "cannot send a message to yourself"},
+		{fromA, map[string]string{"to": "nobody", "text": "hi"}, "session not found"},
+		{fromA, map[string]string{"to": cs, "text": "hi"}, "not a child of yours"},
+		{fromB, map[string]string{"to": a, "text": "hi"}, "not a child of yours"},
 	} {
-		if text, refused := fromA.tool("send_message", refusal.arguments); !refused || text != refusal.reason {
+		if text, refused := refusal.from.tool("send_message", refusal.arguments); !refused || text != refusal.reason {
 			t.Errorf("send_message %v returned %q, %v", refusal.arguments, text, refused)
 		}
 	}
@@ -2294,11 +2303,11 @@ func TestSendMessage(t *testing.T) {
 		}
 	}
 	c.call("session/get", map[string]string{"session_id": b})
-	if received := c.received(b); len(received) != 0 {
-		t.Fatalf("a refused message reached B: %v", received)
+	if received := slices.Concat(c.received(b), c.received(cs)); len(received) != 0 {
+		t.Fatalf("a refused message reached B or C: %v", received)
 	}
 
-	t.Log("a message to a session that cannot be launched is refused")
+	t.Log("a message to a child that cannot be launched is refused")
 	c.forget(d)
 	if text, refused := fromA.tool("send_message", map[string]string{"to": d, "text": "hello D"}); !refused || text != "no such harness binary" {
 		t.Fatalf("send_message to a session that cannot be launched returned %q, %v", text, refused)
@@ -2309,16 +2318,11 @@ func TestSendMessage(t *testing.T) {
 	}
 
 	sessions := list()
-	if got := sessions[b]; got.Label != "approve T {}" || got.State != "idle" {
-		t.Fatalf("B, whose first user prompt followed a message, is listed as %+v", got)
+	if got := sessions[b]; got.Label != "B" || got.State != "idle" {
+		t.Fatalf("B is listed as %+v", got)
 	}
-	if got := sessions[cs]; got.Label != cs[:8] || got.State != "idle" {
+	if got := sessions[cs]; got.Label != cs[:8] || got.State != "parked" {
 		t.Fatalf("C is listed as %+v", got)
-	}
-	c.call("session/destroy", map[string]string{"session_id": a})
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-	if first := got.History[0]; first.FromLabel != "first from A" {
-		t.Fatalf("deleting the sender lost its label in the recipient's history: %+v", first)
 	}
 }
 
@@ -2346,7 +2350,11 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 	}
 	const sender, recipient = "sender-session", "recipient-session"
 	for _, id := range []string{sender, recipient} {
-		if err := st.AddSession("w", &store.Session{ID: id, Harness: "claude", Model: "m", PermissionMode: "manual", Directory: dir, CreatedAt: time.Now()}); err != nil {
+		r := &store.Session{ID: id, Harness: "claude", Model: "m", PermissionMode: "manual", Directory: dir, CreatedAt: time.Now()}
+		if id == recipient {
+			r.Child = &store.Child{ParentID: sender, Name: "recipient", Title: "Recipient"}
+		}
+		if err := st.AddSession("w", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2391,16 +2399,19 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 	if got.Queued == nil || len(got.Queued) != 0 {
 		t.Fatalf("messages outlived the exit: %+v", got.Queued)
 	}
-	// Each notice reaches the sender on its own, so they arrive in any order.
+	// Each notice reaches the sender on its own, so they arrive in any order,
+	// and the exit's report may come between them.
 	told := map[string]bool{}
-	for range queued {
+	for len(told) < len(queued) {
 		notice := c.update(sender, "prompt_queued")
-		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != recipient ||
-			!strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
-			t.Fatalf("the sender got something other than a drop notice: %+v", notice)
+		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != recipient {
+			t.Fatalf("the sender got something other than a drop notice or a report: %+v", notice)
+		}
+		if !strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
+			continue
 		}
 		for _, want := range queued {
-			if strings.Contains(notice.Reports[0].Text, "began:\n\n"+want.Text+"\n\n") {
+			if strings.HasSuffix(notice.Reports[0].Text, "began:\n\n"+want.Text) {
 				told[want.Text] = true
 			}
 		}

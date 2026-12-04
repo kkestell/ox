@@ -106,11 +106,13 @@ func (s *Server) handleMCP(reply replyFunc, sessionID string, request jsonrpc.Re
 }
 
 // tool is one of Ox's MCP tools. Its call answers through respond with the
-// result's text, or with the reason it refuses, which the model reads.
+// result's text, or with the reason it refuses, which the model reads. A tool
+// that asks waits for the user's approval in Manual and Auto.
 type tool struct {
 	name        string
 	description string
 	inputSchema map[string]any
+	asks        bool
 	call        func(s *Server, caller *session, arguments json.RawMessage, respond func(text string, err error))
 }
 
@@ -135,13 +137,13 @@ func init() {
 		},
 		{
 			name: "send_message",
-			description: "Send a message to another Ox session, named by its session ID from list_sessions. " +
+			description: "Send a message to one of your child sessions, named by its session ID from create_session or list_sessions. " +
 				"It takes the message after its current step, or runs it next, and a parked session starts for it. " +
-				"Its reply does not come back; it can answer with send_message.",
+				"When its turn ends, its final reply reaches you as a report. Any other session is refused.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"to":   map[string]any{"type": "string", "description": "the recipient's session ID"},
+					"to":   map[string]any{"type": "string", "description": "the session ID of your child session"},
 					"text": map[string]any{"type": "string", "description": "the message"},
 				},
 				"required": []string{"to", "text"},
@@ -167,11 +169,9 @@ func init() {
 		},
 		{
 			name: "archive_session",
-			description: "Archive a session you started, a child or a top-level session, with every session beneath it, once you will send it nothing more. " +
+			description: "Archive one of your child sessions, with every session beneath it, once you will send it nothing more. " +
 				"Archiving stops its process, keeps its transcript, refuses messages to it, and leaves it out of list_sessions. " +
-				"Archiving a top-level session that works in a worktree removes the worktree's folder and keeps its branch. " +
-				"A session that is not idle, or has one beneath it that is not, is refused; archive it after its turn ends. " +
-				"A worktree with uncommitted work is refused with the reason, and nothing is archived.",
+				"A session that is not idle, or has one beneath it that is not, is refused; archive it after its turn ends.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -183,7 +183,7 @@ func init() {
 		},
 		{
 			name: "unarchive_session",
-			description: "Unarchive a session you archived, a child or a top-level session you started, with every session beneath it, " +
+			description: "Unarchive a child session of yours, with every session beneath it, " +
 				"named by the session ID archive_session took. It stays parked until a message starts it.",
 			inputSchema: map[string]any{
 				"type": "object",
@@ -222,14 +222,14 @@ func init() {
 			name: "create_top_level_session",
 			description: "Start a top-level Ox session and send it its first message. " +
 				"Use it only when the user, or the session that gave you your task, asks for a separate top-level session, such as one for each change when several run at once; " +
-				"for help with your own task, use create_session. Only a session the user created can use it. " +
+				"for help with your own task, use create_session. Only a top-level session can use it, and Ox asks the user before it runs. " +
 				"title is its label in Ox, one line of at most 48 characters naming its task. " +
 				"workspace is the path of an Ox workspace as list_sessions reports it; without it, the session starts in yours. " +
 				"Ox makes a new git worktree of the workspace's repository, on a new branch from its current commit, holding the committed files and the ignored files its .worktreeinclude lists, and runs the session there, " +
 				"unless worktree is false, which runs it in the workspace directory. " +
 				"The session takes your permission mode, and your harness, model, and effort unless harness, model, or effort is given; list_models lists the choices. " +
 				"The message reaches it as a message from you. It can start child sessions of its own. " +
-				"Each time its turn ends, its final reply reaches you as a report. Returns its session ID, directory, and worktree.",
+				"It is not your child: its replies do not reach you, and you cannot message or archive it. Returns its session ID, directory, and worktree.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -243,16 +243,20 @@ func init() {
 				},
 				"required": []string{"title", "message"},
 			},
+			asks: true,
 			call: createTopLevelSession,
 		},
 	}
 }
 
-// approvedTools are every tool, which run without an approval prompt.
+// approvedTools are the tools that do not ask, which run without an approval
+// prompt.
 func approvedTools() []string {
-	names := make([]string, len(tools))
-	for i, t := range tools {
-		names[i] = t.name
+	var names []string
+	for _, t := range tools {
+		if !t.asks {
+			names = append(names, t.name)
+		}
 	}
 	return names
 }
@@ -317,11 +321,11 @@ func sendMessage(s *Server, caller *session, arguments json.RawMessage, respond 
 		return
 	}
 	s.mu.Lock()
-	recipient := s.sessions[input.To]
+	recipient, err := s.childOfLocked(caller, input.To)
 	label := caller.labelLocked()
 	s.mu.Unlock()
-	if recipient == nil {
-		respond("", errSessionNotFound)
+	if err != nil {
+		respond("", err)
 		return
 	}
 	message := messageInput(caller, label, recipient, input.Text)
@@ -419,8 +423,8 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, respon
 	}
 }
 
-// createTopLevelSession starts a top-level session for a caller the user
-// created and hands it its first message. The call goroutine checks the
+// createTopLevelSession starts a top-level session for a top-level caller and
+// hands it its first message. The call goroutine checks the
 // arguments and finds the workspace. The caller's goroutine, which owns its
 // settings, checks that the caller may start a session and resolves the new
 // session's settings. The call goroutine then creates the session as
@@ -442,8 +446,8 @@ func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage
 	}
 	title, err := checkTitle(input.Title)
 	switch {
-	case caller.reportsTo() != "":
-		respond("", errors.New("only a session the user created can start top-level sessions"))
+	case caller.child != nil:
+		respond("", errors.New("a child session cannot start top-level sessions"))
 		return
 	case err != nil:
 		respond("", err)
@@ -503,7 +507,7 @@ func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage
 		return
 	}
 	record := a.record
-	record.Creator, record.Title = caller.id, title
+	record.Title = title
 	first := func(sess *session) agent.Input {
 		message := messageInput(caller, a.label, sess, input.Message)
 		message.MessageID = newID()
@@ -572,7 +576,7 @@ func readSession(s *Server, caller *session, arguments json.RawMessage, respond 
 
 var (
 	errSessionIDRequired = errors.New("session_id is required")
-	errNotReporter       = errors.New("not a child of yours or a top-level session you started")
+	errNotChild          = errors.New("not a child of yours")
 	errFamilyBusy        = errors.New("the session or one beneath it is busy; archive it after its turn ends")
 )
 
@@ -587,21 +591,21 @@ func sessionIDArgument(arguments json.RawMessage) (string, error) {
 	return input.SessionID, nil
 }
 
-// reporterOfLocked is the session with id when it reports to caller: a child
-// of the caller or a top-level session the caller started. reportsTo reads
-// fields fixed at creation, so the check needs no post. The caller holds s.mu.
-func (s *Server) reporterOfLocked(caller *session, id string) (*session, error) {
+// childOfLocked is the session with id when it is a child of caller, the only
+// session caller may message or archive. A child's parent is fixed at
+// creation, so the check needs no post. The caller holds s.mu.
+func (s *Server) childOfLocked(caller *session, id string) (*session, error) {
 	target := s.sessions[id]
 	switch {
 	case target == nil:
 		return nil, errSessionNotFound
 	case target.reportsTo() != caller.id:
-		return nil, errNotReporter
+		return nil, errNotChild
 	}
 	return target, nil
 }
 
-// archiveSessionTool archives a session that reports to the caller, with
+// archiveSessionTool archives a child of the caller, with
 // every session beneath it, on the target's goroutine, as session/archive
 // does. The archive holds only the target's family, never the caller.
 func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
@@ -611,7 +615,7 @@ func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, r
 		return
 	}
 	s.mu.Lock()
-	target, err := s.reporterOfLocked(caller, id)
+	target, err := s.childOfLocked(caller, id)
 	s.mu.Unlock()
 	if err != nil {
 		respond("", err)
@@ -631,7 +635,7 @@ func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, r
 	}
 }
 
-// unarchiveSessionTool unarchives a session that reports to the caller, with
+// unarchiveSessionTool unarchives a child of the caller, with
 // every session beneath it, on the target's goroutine under s.mu, as
 // session/unarchive does.
 func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
@@ -641,7 +645,7 @@ func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage,
 		return
 	}
 	s.mu.Lock()
-	target, err := s.reporterOfLocked(caller, id)
+	target, err := s.childOfLocked(caller, id)
 	s.mu.Unlock()
 	if err != nil {
 		respond("", err)

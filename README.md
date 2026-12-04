@@ -16,11 +16,12 @@ are available on either device.
 - Run sessions across your local repositories, each in its own Git worktree on
   a new branch by default, so several sessions can change the same codebase at
   once.
-- Let any session hand work to child sessions on any harness, and let the
-  sessions you create start top-level sessions too. Each reports its finished
-  turns back to the session that started it.
-- Let sessions message each other and read each other's transcripts, so agents
-  working in the same codebase can divide the work and settle what they share.
+- Let any session hand work to child sessions on any harness and message them.
+  Each child reports its finished turns back to its parent.
+- Let top-level sessions start other top-level sessions, once you approve each.
+  The new session has no link to its starter: no reports, no messaging.
+- Let sessions read each other's transcripts, so agents working in the same
+  codebase can divide the work and settle what they share.
 - Approve tool calls, answer questions, and send follow-up prompts mid-turn.
 - Run your own skills in Claude sessions as `/ox:<name>`.
 - Keep sessions running after you quit Ox.app. Transcripts survive restarts,

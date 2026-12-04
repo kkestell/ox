@@ -277,8 +277,9 @@ func (l *live) steer(id string) (agent.Update, string) {
 	return asked, queued.MessageID
 }
 
-// message has a session in mode list the sessions and message a new parked
-// one, without asking, and the recipient starts and takes it.
+// message has a session in mode list the sessions and message another
+// top-level one, without asking, and Ox refuses the message, which never
+// reaches the other session.
 func (l *live) message(mode string) {
 	l.t.Helper()
 	from, to := l.create(mode), l.create("manual")
@@ -288,21 +289,30 @@ func (l *live) message(mode string) {
 	if !slices.Contains(tools, "mcp__ox__list_sessions") || !slices.Contains(tools, "mcp__ox__send_message") {
 		l.t.Fatalf("Haiku did not call list_sessions and send_message (%v); run again: %s", tools, describe(l.c.received(from)))
 	}
-	listedRecipient := false
+	listedRecipient, refused := false, false
 	for _, m := range l.c.received(from) {
 		var u agent.Update
 		json.Unmarshal(m.Params, &u)
-		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id":"`+to+`"`) {
+		switch {
+		case u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id":"`+to+`"`):
 			listedRecipient = true
+		case u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "not a child of yours"):
+			refused = true
 		}
 	}
 	if !listedRecipient {
-		l.t.Errorf("list_sessions did not list the recipient: %v", l.c.received(from))
+		l.t.Errorf("list_sessions did not list the other session: %v", l.c.received(from))
 	}
-	if u := l.c.update(to, "prompt"); u.From != from {
-		l.t.Errorf("the recipient took a prompt from %q, not %q", u.From, from)
+	if !refused {
+		l.t.Errorf("the message to another top-level session was not refused: %v", l.c.received(from))
 	}
-	l.idle(to)
+	for _, m := range l.c.received(to) {
+		var u agent.Update
+		json.Unmarshal(m.Params, &u)
+		if u.Type == "prompt_queued" || u.Type == "prompt" {
+			l.t.Errorf("the refused message reached the other session: %s", m.Params)
+		}
+	}
 }
 
 func describe(messages []message) string {
@@ -935,8 +945,8 @@ func TestLive(t *testing.T) {
 		}
 	})
 
-	section("message parked session", func(l *live) {
-		// Claude lists sessions and messages a parked one.
+	section("peer message refused", func(l *live) {
+		// Claude lists sessions and messages one that is not its child.
 		l.message("manual")
 		l.message("auto")
 	})
@@ -1042,8 +1052,75 @@ func TestLive(t *testing.T) {
 		}
 		l.idle(started.SessionID)
 		l.idle(leaf)
+
+		// Claude messages its child without asking, and the child takes it.
+		tools = l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+started.SessionID+
+			` and text "Reply with just the word pong, without calling any tool." Then reply with just ok.`, l.refuse)
+		if !slices.Contains(tools, "mcp__ox__send_message") {
+			l.t.Fatalf("Haiku did not call send_message (%v); run again: %s", tools, describe(l.c.received(parent)))
+		}
+		var u agent.Update
+		l.c.next(func(m message) bool {
+			if m.Method != "session/update" || m.sessionID() != started.SessionID {
+				return false
+			}
+			u = agent.Update{}
+			json.Unmarshal(m.Params, &u)
+			return u.Type == "prompt" && strings.Contains(u.Text, "pong")
+		})
+		if u.From != parent {
+			l.t.Errorf("the child took the message from %q, not %q", u.From, parent)
+		}
+		l.idle(started.SessionID)
 		l.c.call("session/destroy", map[string]string{"session_id": leaf})
 		l.c.call("session/destroy", map[string]string{"session_id": started.SessionID})
+	})
+
+	section("top-level session asks", func(l *live) {
+		// In Auto, Ox asks once before Claude starts a top-level session, and
+		// the started session's turn sends its starter no report.
+		starter := l.create("auto")
+		asked := 0
+		tools := l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
+			`and message "Reply with just the word ok, without calling any tool." Then reply with just ok.`, func(r liveRequest) any {
+			if r.ToolName != "mcp__ox__create_top_level_session" {
+				return l.refuse(r)
+			}
+			asked++
+			return allow(r)
+		})
+		if !slices.Contains(tools, "mcp__ox__create_top_level_session") {
+			l.t.Fatalf("Haiku did not call create_top_level_session (%v); run again: %s", tools, describe(l.c.received(starter)))
+		}
+		if asked != 1 {
+			l.t.Errorf("Ox asked %d times about create_top_level_session", asked)
+		}
+		var started string
+		for _, m := range l.c.created() {
+			var created struct {
+				Child *store.Child `json:"child"`
+			}
+			json.Unmarshal(m.Params, &created)
+			if created.Child == nil && m.sessionID() != starter {
+				started = m.sessionID()
+			}
+		}
+		if started == "" {
+			l.t.Fatalf("create_top_level_session published no session: %s", describe(l.c.received(starter)))
+		}
+		if u := l.c.update(started, agent.UpdateResult); u.Result.IsError {
+			l.t.Errorf("the started session's turn failed: %s", u.Result.Text)
+		}
+		l.turn(starter, "Reply with just ok, without calling any tool.", l.refuse)
+		var history struct {
+			History []agent.Update `json:"history"`
+		}
+		json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
+		for _, u := range history.History {
+			if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == started }) {
+				l.t.Errorf("the started session reported to its starter: %+v", u.Reports)
+			}
+		}
 	})
 
 	section("worktree session", func(l *live) {

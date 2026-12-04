@@ -94,39 +94,30 @@ func TestChildren(t *testing.T) {
 	if err := add("second", "worker"); err != nil {
 		t.Fatalf("a deleted child's name stayed taken: %v", err)
 	}
+}
 
-	if err := st.AddSession("w", &Session{ID: "both", Directory: "/w", CreatedAt: time.Now(),
-		Child: &Child{ParentID: "parent", Name: "both", Title: "Both"}, Creator: "parent"}); err == nil {
-		t.Fatal("a child with a creator was stored")
-	}
-	if err := add("creator", ""); err != nil {
+// A database with the creators table of a store that recorded who started a
+// session opens, without the table.
+func TestOpenDropsCreators(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ox.db")
+	st, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddSession("w", &Session{ID: "started", Directory: "/w", CreatedAt: time.Now(), Creator: "creator", Title: "Started"}); err != nil {
+	if _, err := st.db.Exec(`CREATE TABLE creators (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	creator_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE
+)`); err != nil {
 		t.Fatal(err)
 	}
-	started := func() *Session {
-		t.Helper()
-		workspaces, err := st.Workspaces()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, r := range workspaces[0].Sessions {
-			if r.ID == "started" {
-				return r
-			}
-		}
-		t.Fatal("the started session was not read")
-		return nil
+	st.Close()
+	if st, err = Open(path); err != nil {
+		t.Fatalf("a database with a creators table did not open: %v", err)
 	}
-	if r := started(); r.Creator != "creator" || r.Title != "Started" || r.Child != nil {
-		t.Fatalf("Workspaces read the started session %+v", r)
-	}
-	if err := st.DeleteSession("creator"); err != nil {
-		t.Fatalf("a creator with a started session was not deleted: %v", err)
-	}
-	if r := started(); r.Creator != "" || r.Title != "Started" {
-		t.Fatalf("after its creator was deleted Workspaces read the started session %+v", r)
+	defer st.Close()
+	var n int
+	if err := st.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'creators'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("the creators table remains: %d, %v", n, err)
 	}
 }
 
