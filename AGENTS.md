@@ -332,16 +332,6 @@ once its checks pass. Workflow and meta work goes straight to `main`:
 `agents/audits`. Its agent commits it alone, runs `git fetch` and
 `git rebase origin/main`, and pushes with `git push origin HEAD:main`.
 
-Several changes run at once, each with its own top-level agent. Those agents
-are peers: each decides for its own change, and they settle what their changes
-share by talking with `send_message`. Before its plan starts, and again before
-its push, a top-level agent checks the other worktrees (`git worktree list`)
-and open pull requests for changes to the same code, protocol, requirements,
-or agent instructions, and tells each one's top-level agent what its change
-alters there. A change to `AGENTS.md`, a skill, or a requirement reaches other
-worktrees only when they rebase, so its agent sends the new text to every
-other top-level agent with a change in flight.
-
 The steps scale with what the change can break. A small change is one whose
 whole effect a single check observes, that leaves no design decision open, and
 that touches no state owner, protocol, persistence, or harness driving: a style
