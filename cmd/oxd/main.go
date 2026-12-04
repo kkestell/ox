@@ -21,6 +21,7 @@ import (
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/paths"
+	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/server"
 	"github.com/kkestell/ox/internal/store"
 	"github.com/kkestell/ox/internal/ur"
@@ -33,6 +34,7 @@ func main() {
 	urDir := flag.String("ur", "", "override Ur's directory in the user state directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
+	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make dev passes it")
 	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
@@ -44,6 +46,7 @@ func main() {
 	defaultPath(urDir, paths.Ur)
 	defaultPath(worktreesDir, paths.Worktrees)
 	defaultPath(pluginDir, paths.Plugin)
+	defaultPath(piPath, paths.Pi)
 	// The forwarder runs in a session's workspace, so it needs an absolute
 	// socket path.
 	socket, err := absolute(*socketPath)
@@ -81,7 +84,18 @@ func main() {
 	if err := claude.WritePlugin(plugin, skills); err != nil {
 		log.Fatalf("write Claude's ox plugin: %v", err)
 	}
-	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, key)
+	// Pi runs in a session's workspace, so it needs an absolute extension
+	// path.
+	extension, err := absolute(*piPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, ok := cfg.Harnesses["pi"]; ok {
+		if err := pi.WriteExtension(extension); err != nil {
+			log.Fatalf("write Pi's ox extension: %v", err)
+		}
+	}
+	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, extension, key)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
@@ -240,23 +254,31 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 }
 
 // newHarnesses is every harness oxd has, set up as cfg configures them, with
-// Claude loading the plugin directory plugin and Ur run from urPath posting to
-// urEndpoint, OpenRouter's when empty, and keeping its conversations in urDir, and both reading the OpenRouter API key from key:
-// Ur for its requests, Claude for Auto's decision model. A Claude
-// cfg offers has its command, by config.Load, and a Claude it does not offer
-// is never started.
-func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin string, key openrouter.Key) map[string]agent.Harness {
-	c := cfg.Harnesses["claude"]
+// Claude loading the plugin directory plugin, Pi loading the extension file
+// extension, and Ur run from urPath posting to urEndpoint, OpenRouter's when
+// empty, and keeping its conversations in urDir, all reading the OpenRouter
+// API key from key: Ur for its requests, Claude and Pi for Auto's decision
+// model. A Claude or Pi cfg offers has its command, by config.Load, and one it
+// does not offer is never started.
+func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extension string, key openrouter.Key) map[string]agent.Harness {
+	c, p := cfg.Harnesses["claude"], cfg.Harnesses["pi"]
 	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
+	models := make([]string, len(p.Models))
+	for i, m := range p.Models {
+		models[i] = m.ID
+	}
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
 		"ur":     ur.Harness(urPath, urEndpoint, "", urDir, cfg.Harnesses["ur"].Providers(), key.Get),
+		"pi":     pi.Harness(p.Command, extension, models, decider),
 	}
 }
 
 // checkConfig refuses a configuration that offers a harness oxd does not
-// have or a choice its harness does not take.
+// have or a choice its harness does not take, except that it leaves out, and
+// logs, each model an optional harness refuses.
 func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
+	withheld := map[string][]string{}
 	for name, offered := range cfg.Harnesses {
 		harness := harnesses[name]
 		if harness.Start == nil {
@@ -274,8 +296,17 @@ func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 				efforts[i] = effort.ID
 			}
 			if err := harness.CheckEfforts(model.ID, efforts); err != nil {
-				return fmt.Errorf("model %q: %w", model.ID, err)
+				if !harness.Optional {
+					return fmt.Errorf("model %q: %w", model.ID, err)
+				}
+				log.Printf("left out %s model %q: %v", name, model.ID, err)
+				withheld[name] = append(withheld[name], model.ID)
 			}
+		}
+	}
+	for name, models := range withheld {
+		if err := cfg.Withhold(name, models); err != nil {
+			return err
 		}
 	}
 	return nil

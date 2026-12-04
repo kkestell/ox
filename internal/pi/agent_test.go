@@ -1,0 +1,566 @@
+package pi
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
+	"github.com/kkestell/ox/internal/process"
+)
+
+// fixture is an agent over a buffer for Pi's stdin and no process. The test
+// feeds Pi's records through Handle and reads what the agent writes and
+// publishes.
+type fixture struct {
+	t          *testing.T
+	a          *Agent
+	stdin      *bytes.Buffer
+	updates    []agent.Update
+	resumable  []string
+	configured []agent.Settings
+	errs       []error
+	terminated int
+}
+
+// newFixture starts an agent on model p/m at low effort in Manual, with
+// Ox's list_sessions approved, after changing its options with change.
+func newFixture(t *testing.T, change func(*agent.Options)) *fixture {
+	t.Helper()
+	return newDecidingFixture(t, change, autocheck.Decider{})
+}
+
+// newDecidingFixture is newFixture with decider as Auto's decision model.
+func newDecidingFixture(t *testing.T, change func(*agent.Options), decider autocheck.Decider) *fixture {
+	t.Helper()
+	f := &fixture{t: t, stdin: &bytes.Buffer{}}
+	options := agent.Options{
+		SessionID: "s", Workspace: t.TempDir(),
+		Settings: agent.Settings{Model: "p/m", Effort: "low", PermissionMode: agent.Manual},
+		MCP:      agent.MCPServer{Approved: []string{"list_sessions"}},
+		Recent:   func(string) ([]string, []string, error) { return nil, nil, nil },
+		OnUpdate: func(u agent.Update) {
+			u.Time = time.Time{}
+			f.updates = append(f.updates, u)
+		},
+		OnResumable:  func(token string) { f.resumable = append(f.resumable, token) },
+		OnConfigured: func(s agent.Settings) { f.configured = append(f.configured, s) },
+		OnError:      func(err error) { f.errs = append(f.errs, err) },
+	}
+	if change != nil {
+		change(&options)
+	}
+	f.a = newAgent(f.stdin, make(chan agent.Event), make(chan struct{}), func() { f.terminated++ }, nil, options, decider)
+	f.a.begin()
+	t.Cleanup(func() {
+		if !f.a.Exited() {
+			f.a.Stop()
+		}
+	})
+	return f
+}
+
+// feed hands Pi's records to the agent.
+func (f *fixture) feed(records ...string) {
+	f.t.Helper()
+	for _, r := range records {
+		f.a.Handle(parse([]byte(r)))
+	}
+}
+
+// command is one record the agent wrote to Pi.
+type command struct {
+	ID                string `json:"id"`
+	Type              string `json:"type"`
+	Message           string `json:"message"`
+	StreamingBehavior string `json:"streamingBehavior"`
+	Provider          string `json:"provider"`
+	ModelID           string `json:"modelId"`
+	Level             string `json:"level"`
+	Value             string `json:"value"`
+	Cancelled         bool   `json:"cancelled"`
+	Images            []struct {
+		MimeType string `json:"mimeType"`
+		Data     []byte `json:"data"`
+	} `json:"images"`
+}
+
+// written returns the records the agent wrote since the last call.
+func (f *fixture) written() []command {
+	f.t.Helper()
+	var commands []command
+	for line := range strings.Lines(f.stdin.String()) {
+		var c command
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			f.t.Fatalf("the agent wrote %q: %v", line, err)
+		}
+		commands = append(commands, c)
+	}
+	f.stdin.Reset()
+	return commands
+}
+
+// types are the types of commands, in order.
+func types(commands []command) []string {
+	var t []string
+	for _, c := range commands {
+		t = append(t, c.Type)
+	}
+	return t
+}
+
+// one returns the only record written since the last call, of type kind.
+func (f *fixture) one(kind string) command {
+	f.t.Helper()
+	commands := f.written()
+	if len(commands) != 1 || commands[0].Type != kind {
+		f.t.Fatalf("the agent wrote %v, not one %s", types(commands), kind)
+	}
+	return commands[0]
+}
+
+func response(id, command string, success bool, data string) string {
+	if data == "" {
+		data = "null"
+	}
+	return fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":%v,"data":%s,"error":"refused"}`, id, command, success, data)
+}
+
+func stateData(model, level, file string, messages int) string {
+	provider, id, _ := strings.Cut(model, "/")
+	return fmt.Sprintf(`{"model":{"provider":%q,"id":%q},"thinkingLevel":%q,"sessionFile":%q,"messageCount":%d}`, provider, id, level, file, messages)
+}
+
+// ready answers the startup get_state with the asked model and level.
+func (f *fixture) ready() {
+	f.t.Helper()
+	c := f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "low", "/sessions/s.jsonl", 0)))
+}
+
+// send sends an input whose ID and text are id.
+func (f *fixture) send(id string) {
+	f.t.Helper()
+	if err := f.a.Send(agent.Input{MessageID: id, Text: id, Content: id}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// kinds are the published updates' types, with a state update's state, since
+// the last call.
+func (f *fixture) kinds() []string {
+	var k []string
+	for _, u := range f.updates {
+		s := u.Type
+		if u.Type == agent.UpdateState {
+			s += " " + u.State
+		}
+		if u.MessageID != "" {
+			s += " " + u.MessageID
+		}
+		k = append(k, s)
+	}
+	f.updates = nil
+	return k
+}
+
+func (f *fixture) wantKinds(want ...string) {
+	f.t.Helper()
+	if got := f.kinds(); !slices.Equal(got, want) {
+		f.t.Errorf("published %q, want %q", got, want)
+	}
+}
+
+const (
+	userMessage   = `{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"x"}]}}`
+	systemMessage = `{"type":"message_start","message":{"role":"system","content":""}}`
+	agentStart    = `{"type":"agent_start"}`
+	settled       = `{"type":"agent_settled","aborted":false}`
+	abortSettled  = `{"type":"agent_settled","aborted":true}`
+)
+
+func assistantEnd(text, stopReason, errorMessage string) string {
+	return fmt.Sprintf(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":%q}],"stopReason":%q,"errorMessage":%q}}`, text, stopReason, errorMessage)
+}
+
+// Pi's startup state must show the model and thinking level Ox asked for.
+func TestStartupChecksPiState(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	if f.a.Exited() || !f.a.Idle() {
+		t.Fatal("the agent did not become ready")
+	}
+	for name, data := range map[string]string{
+		"another model": stateData("p/other", "low", "", 0),
+		"another level": stateData("p/m", "medium", "", 0),
+	} {
+		f := newFixture(t, nil)
+		f.send("held")
+		c := f.one("get_state")
+		f.feed(response(c.ID, "get_state", true, data))
+		if !f.a.Exited() || f.terminated == 0 {
+			t.Fatalf("%s: the agent did not end", name)
+		}
+		last := f.updates[len(f.updates)-1]
+		if last.Type != agent.UpdateExited || !strings.HasPrefix(last.Error, "Pi selected") || last.MessageID != "held" {
+			t.Errorf("%s: last update %+v", name, last)
+		}
+		if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Type == agent.UpdatePromptCancelled }) {
+			t.Errorf("%s: the held prompt was not returned: %+v", name, f.updates)
+		}
+	}
+}
+
+// Pi exiting at start ends the agent with Pi's stderr.
+func TestFailedStartShowsStderr(t *testing.T) {
+	f := newFixture(t, nil)
+	f.send("held")
+	f.a.Handle(process.Exit{Err: errors.New("exit status 1"), Stderr: `Error: Unknown provider "p".`})
+	last := f.updates[len(f.updates)-1]
+	if !f.a.Exited() || last.Type != agent.UpdateExited || last.Error != `Error: Unknown provider "p".` {
+		t.Errorf("the failed start ended with %+v", last)
+	}
+	f = newFixture(t, nil)
+	f.a.Handle(startupTimeout{})
+	if f.terminated != 1 || f.a.Exited() {
+		t.Fatalf("the timed-out start: terminated %d, exited %v", f.terminated, f.a.Exited())
+	}
+	f.a.Handle(process.Exit{Err: errors.New("signal: terminated"), Stderr: "loading"})
+	if last := f.updates[len(f.updates)-1]; last.Error != "Pi did not answer within one minute\nloading" {
+		t.Errorf("the timed-out start ended with %q", last.Error)
+	}
+}
+
+// Inputs wait for Pi to start, then go to Pi one at a time, each once Pi has
+// answered the one before.
+func TestSendsOnePromptAtATime(t *testing.T) {
+	f := newFixture(t, nil)
+	f.send("a")
+	f.send("b")
+	f.ready()
+	first := f.one("prompt")
+	if first.Message != "a" || first.StreamingBehavior != "steer" {
+		t.Errorf("first prompt %+v", first)
+	}
+	f.feed(response(first.ID, "prompt", true, `{"disposition":"started"}`), agentStart, systemMessage, userMessage)
+	second := f.one("prompt")
+	if second.Message != "b" {
+		t.Errorf("second prompt %+v", second)
+	}
+	f.feed(response(second.ID, "prompt", true, `{"disposition":"queued"}`))
+	f.wantKinds("prompt_queued a", "state running a", "prompt_queued b", "prompt a")
+	if got := f.a.Snapshot().Queued; len(got) != 1 || got[0].MessageID != "b" {
+		t.Errorf("queued %+v", got)
+	}
+	// Pi takes the steer at its next turn.
+	f.feed(userMessage)
+	f.wantKinds("prompt b")
+	f.feed(assistantEnd("done", "stop", ""), settled)
+	f.wantKinds("result b", "state idle b")
+	if !f.a.Idle() {
+		t.Error("the agent is not idle after the run")
+	}
+}
+
+// A prompt's images go to Pi with it.
+func TestPromptImages(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	png := []byte("\x89PNG\r\n\x1a\nrest")
+	if err := f.a.Send(agent.Input{MessageID: "a", Content: "look", Images: []agent.Image{{ID: "i", MimeType: "image/png", Data: png}}}); err != nil {
+		t.Fatal(err)
+	}
+	c := f.one("prompt")
+	if len(c.Images) != 1 || c.Images[0].MimeType != "image/png" || !bytes.Equal(c.Images[0].Data, png) {
+		t.Errorf("the prompt's images %+v", c.Images)
+	}
+}
+
+// A prompt an extension command handles, or one Pi refuses, is taken and
+// ends at once.
+func TestHandledAndRefusedPrompts(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	f.send("a")
+	c := f.one("prompt")
+	f.feed(response(c.ID, "prompt", true, `{"disposition":"handled"}`))
+	f.wantKinds("prompt_queued a", "state running a", "prompt a", "state idle a")
+	f.send("b")
+	c = f.one("prompt")
+	f.feed(response(c.ID, "prompt", false, ""))
+	f.wantKinds("prompt_queued b", "state running b", "prompt b", "result b", "state idle b")
+	if !f.a.Idle() {
+		t.Error("the agent is not idle")
+	}
+}
+
+// Pi refuses a prompt while it compacts, so inputs wait for compaction to
+// end.
+func TestCompactionHoldsWriting(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	f.feed(`{"type":"compaction_start","reason":"threshold"}`)
+	f.send("a")
+	if c := f.written(); len(c) != 0 {
+		t.Fatalf("the agent wrote %v during compaction", types(c))
+	}
+	f.feed(`{"type":"compaction_end","reason":"threshold","aborted":false,"willRetry":false}`)
+	f.one("prompt")
+}
+
+// running starts a run with input a, which Pi has taken.
+func (f *fixture) running() {
+	f.t.Helper()
+	f.ready()
+	f.send("a")
+	c := f.one("prompt")
+	f.feed(response(c.ID, "prompt", true, `{"disposition":"started"}`), agentStart, userMessage)
+	f.kinds()
+}
+
+// A run's text, reasoning, and top-level tool calls are published, and its
+// result is its last assistant message's text, its error, or Interrupted.
+func TestTurnUpdates(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.feed(
+		`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"hm"}}`,
+		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"hi"}}`,
+		`{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"command":"ls"}}`,
+		`{"type":"tool_execution_start","toolCallId":"t1/1","toolName":"read","args":{},"parentToolCallId":"t1"}`,
+		`{"type":"tool_execution_end","toolCallId":"t1/1","toolName":"read","result":{"content":[]},"isError":false,"parentToolCallId":"t1"}`,
+		`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"out"},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}]},"isError":true}`,
+		assistantEnd("done", "stop", ""), settled,
+	)
+	var tool, result agent.Update
+	for _, u := range f.updates {
+		switch u.Type {
+		case agent.UpdateToolUse:
+			tool = u
+		case agent.UpdateToolResult:
+			result = u
+		}
+	}
+	f.wantKinds("reasoning_delta a", "text_delta a", "tool_use a", "tool_result a", "result a", "state idle a")
+	if tool.ToolUseID != "t1" || tool.ToolName != "bash" || string(tool.Input) != `{"command":"ls"}` {
+		t.Errorf("tool_use %+v", tool)
+	}
+	if result.ToolUseID != "t1" || result.Result.Text != "out" || !result.Result.IsError || len(result.Images) != 1 || result.Images[0].MimeType != "image/png" {
+		t.Errorf("tool_result %+v", result)
+	}
+	for name, c := range map[string]struct {
+		records []string
+		want    agent.Result
+	}{
+		"stop":    {[]string{assistantEnd("done", "stop", ""), settled}, agent.Result{Text: "done"}},
+		"error":   {[]string{assistantEnd("", "error", "429 rate limited"), settled}, agent.Result{Text: "429 rate limited", IsError: true}},
+		"aborted": {[]string{assistantEnd("part", "aborted", ""), abortSettled}, agent.Result{Text: "Interrupted", IsError: true}},
+	} {
+		f := newFixture(t, nil)
+		f.running()
+		f.feed(c.records...)
+		if got := f.updates[0]; got.Type != agent.UpdateResult || *got.Result != c.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// An interrupt of an idle agent, or one whose inputs Pi has not been sent,
+// ends at once.
+func TestInterruptWithNothingSent(t *testing.T) {
+	f := newFixture(t, nil)
+	f.send("held")
+	stopped := false
+	f.a.Interrupt(func(error) { stopped = true })
+	if !stopped || len(f.a.Snapshot().Queued) != 0 {
+		t.Fatalf("stopped %v, queued %+v", stopped, f.a.Snapshot().Queued)
+	}
+	f.ready()
+	if c := f.written(); len(c) != 0 {
+		t.Errorf("the agent wrote %v", types(c))
+	}
+	stopped = false
+	f.a.Interrupt(func(error) { stopped = true })
+	if !stopped {
+		t.Error("an idle interrupt did not end at once")
+	}
+}
+
+// An interrupt waits for Pi to answer the prompt in flight, then drops Pi's
+// queued inputs and aborts the run. Inputs sent meanwhile are written once
+// Pi has answered the abort.
+func TestInterruptWithQueuedSteers(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.send("b")
+	steer := f.one("prompt")
+	f.send("c")
+	stops := 0
+	f.a.Interrupt(func(error) { stops++ })
+	f.wantKinds("prompt_queued b", "prompt_queued c", "prompt_cancelled c")
+	if c := f.written(); len(c) != 0 {
+		t.Fatalf("the agent wrote %v before Pi answered the prompt", types(c))
+	}
+	f.a.Interrupt(func(error) { stops++ })
+	f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`))
+	commands := f.written()
+	if !slices.Equal(types(commands), []string{"clear_queue", "abort"}) {
+		t.Fatalf("the agent wrote %v", types(commands))
+	}
+	f.send("d")
+	f.feed(
+		`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"The turn was stopped"}]},"isError":true}`,
+		assistantEnd("", "aborted", ""), abortSettled,
+	)
+	if stops != 0 {
+		t.Fatal("the interrupt ended before Pi answered abort")
+	}
+	f.feed(response(commands[1].ID, "abort", true, ""))
+	if stops != 2 {
+		t.Errorf("%d of 2 interrupts ended", stops)
+	}
+	f.wantKinds("prompt_queued d", "result a", "prompt_cancelled b")
+	if next := f.one("prompt"); next.Message != "d" {
+		t.Errorf("after the interrupt the agent wrote %+v", next)
+	}
+	if f.updates = nil; f.a.Snapshot().State != agent.StateRunning {
+		t.Errorf("state %s while d waits", f.a.Snapshot().State)
+	}
+}
+
+// A tool call dialog Pi opens after an interrupt has started is cancelled
+// without asking, so Pi can answer the abort.
+func TestInterruptCancelsLateToolCalls(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.feed(toolCall("first", "bash", `{"command":"make"}`))
+	f.written()
+	stopped := false
+	f.a.Interrupt(func(error) { stopped = true })
+	commands := f.written()
+	if !slices.Equal(types(commands), []string{"extension_ui_response", "clear_queue", "abort"}) || !commands[0].Cancelled || commands[0].ID != "first" {
+		t.Fatalf("the interrupt wrote %+v", commands)
+	}
+	f.kinds()
+	f.feed(toolCall("second", "bash", `{"command":"make test"}`))
+	if c := f.one("extension_ui_response"); c.ID != "second" || !c.Cancelled {
+		t.Errorf("the late dialog was answered %+v", c)
+	}
+	if len(f.a.Snapshot().Approvals) != 0 {
+		t.Errorf("the late dialog became an approval: %+v", f.a.Snapshot().Approvals)
+	}
+	f.feed(assistantEnd("", "aborted", ""), abortSettled, response(commands[2].ID, "abort", true, ""))
+	f.wantKinds("result a", "state idle a")
+	if !stopped || !f.a.Idle() {
+		t.Errorf("after Pi answered abort: stopped %v, idle %v", stopped, f.a.Idle())
+	}
+}
+
+// A model and effort change selects the model, then the level, then reads
+// Pi's state back; a mismatch fails the change.
+func TestConfigure(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	model, effort := "q/n", "high"
+	err := errors.New("pending")
+	f.a.Configure(agent.SettingsPatch{Model: &model, Effort: &effort}, func(e error) { err = e })
+	c := f.one("set_model")
+	if c.Provider != "q" || c.ModelID != "n" {
+		t.Errorf("set_model %+v", c)
+	}
+	f.send("held")
+	f.feed(response(c.ID, "set_model", true, "{}"))
+	c = f.one("set_thinking_level")
+	if c.Level != "high" {
+		t.Errorf("set_thinking_level %+v", c)
+	}
+	f.feed(response(c.ID, "set_thinking_level", true, ""))
+	c = f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("q/n", "high", "", 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (agent.Settings{Model: "q/n", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
+		t.Errorf("configured %+v", f.configured)
+	}
+	if next := f.one("prompt"); next.Message != "held" {
+		t.Errorf("the held input was not written: %+v", next)
+	}
+
+	f = newFixture(t, nil)
+	f.ready()
+	effort = "xhigh"
+	f.a.Configure(agent.SettingsPatch{Effort: &effort}, func(e error) { err = e })
+	c = f.one("set_thinking_level")
+	f.feed(response(c.ID, "set_thinking_level", true, ""))
+	c = f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "high", "", 0)))
+	if err == nil || err.Error() != "Pi selected thinking level high instead of xhigh" {
+		t.Errorf("a clamped level: %v", err)
+	}
+	if want := (agent.Settings{Model: "p/m", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
+		t.Errorf("configured %+v", f.configured)
+	}
+
+	f = newFixture(t, nil)
+	f.ready()
+	auto := agent.Auto
+	err = errors.New("pending")
+	f.a.Configure(agent.SettingsPatch{PermissionMode: &auto}, func(e error) { err = e })
+	if err != nil || len(f.written()) != 0 || len(f.configured) != 1 || f.configured[0].PermissionMode != agent.Auto {
+		t.Errorf("a permission mode change: %v, configured %+v", err, f.configured)
+	}
+}
+
+// A new conversation becomes resumable at its first message, under Pi's
+// session file.
+func TestResumable(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.feed(`{"type":"message_end","message":{"role":"user","content":"a"}}`, assistantEnd("ok", "stop", ""))
+	if !slices.Equal(f.resumable, []string{"/sessions/s.jsonl"}) {
+		t.Errorf("resumable %q", f.resumable)
+	}
+}
+
+// A forked conversation becomes resumable at its next message, under the
+// fork's session file.
+func TestForkResumable(t *testing.T) {
+	f := newFixture(t, func(o *agent.Options) { o.Resume = "/sessions/old.jsonl" })
+	c := f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "low", "/sessions/fork.jsonl", 3)))
+	f.send("a")
+	pr := f.one("prompt")
+	f.feed(response(pr.ID, "prompt", true, `{"disposition":"started"}`), agentStart, userMessage, assistantEnd("ok", "stop", ""))
+	if !slices.Equal(f.resumable, []string{"/sessions/fork.jsonl"}) {
+		t.Errorf("resumable %q", f.resumable)
+	}
+}
+
+// A resumed conversation that Pi no longer has ends the agent with the lost
+// conversation notice and returns the prompt.
+func TestLostConversation(t *testing.T) {
+	f := newFixture(t, func(o *agent.Options) { o.Resume = "/sessions/gone.jsonl" })
+	f.send("held")
+	c := f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "low", "/sessions/gone.jsonl", 0)))
+	if !slices.Equal(f.resumable, []string{""}) || !f.a.Exited() || f.terminated == 0 {
+		t.Fatalf("resumable %q, exited %v", f.resumable, f.a.Exited())
+	}
+	f.wantKinds("prompt_queued held", "state running held", "prompt_cancelled held", "exited held")
+	f = newFixture(t, func(o *agent.Options) { o.Resume = "/sessions/kept.jsonl" })
+	c = f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "low", "/sessions/kept.jsonl", 4)))
+	f.send("a")
+	pr := f.one("prompt")
+	f.feed(response(pr.ID, "prompt", true, `{"disposition":"started"}`), agentStart, userMessage, assistantEnd("ok", "stop", ""))
+	if f.a.Exited() || len(f.resumable) != 0 {
+		t.Errorf("a resumed conversation: exited %v, resumable %q", f.a.Exited(), f.resumable)
+	}
+}

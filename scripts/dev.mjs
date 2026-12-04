@@ -18,6 +18,7 @@ const oxdArgs = [
   `-db=${join(state, "ox.db")}`,
   `-ur=${join(state, "ur")}`,
   `-plugin=${join(state, "plugin")}`,
+  `-pi=${join(state, "pi", "ox.js")}`,
   `-worktrees=${join(tmpdir(), "ox-dev-worktrees")}`,
   // make dev takes the OpenRouter API key from .env, not the Keychain.
   "-openrouter-key-env",

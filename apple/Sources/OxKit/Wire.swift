@@ -1050,16 +1050,19 @@ struct AnyKey: CodingKey {
     init?(intValue: Int) { nil }
 }
 
-// Ox's own MCP tools, which Claude Code names with the mcp__ox__ prefix and
-// Ur names as Ox does.
+// Ox's own MCP tools, which Claude Code and Pi name with the mcp__ox__ prefix
+// and Ur names as Ox does.
 private let oxPrefix = "mcp__ox__"
 private let oxTools: Set = [
     "list_models", "list_sessions", "send_message", "read_session", "archive_session", "unarchive_session",
     "create_session", "create_top_level_session",
 ]
 
-// Ur's tools, shown by the name of Claude Code's matching tool.
-private let urLabels = ["shell": "Bash", "view_image": "View"]
+// Ur's and Pi's tools, shown by the name of Claude Code's matching tool.
+private let harnessLabels = [
+    "shell": "Bash", "view_image": "View",
+    "bash": "Bash", "read": "Read", "edit": "Edit", "write": "Write", "grep": "Grep", "find": "Glob", "ls": "LS",
+]
 
 // The input field that summarizes a tool call ahead of the known fields, by
 // the tool's name, Ox's tools without their prefix.
@@ -1078,10 +1081,11 @@ func oxTool(_ tool: String) -> String? {
     return oxTools.contains(name) ? name : nil
 }
 
-// toolLabel is the name a tool call shows: Ur's tools by their Claude Code
-// names, Ox's tools in PascalCase, and every other tool as it arrives.
+// toolLabel is the name a tool call shows: Ur's and Pi's tools by their
+// Claude Code names, Ox's tools in PascalCase, and every other tool as it
+// arrives.
 func toolLabel(_ tool: String) -> String {
-    if let label = urLabels[tool] { return label }
+    if let label = harnessLabels[tool] { return label }
     guard let name = oxTool(tool) else { return tool }
     return name.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
 }

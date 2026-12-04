@@ -58,7 +58,8 @@ changes into it with `make restart`.
 │   ├── configuration.md       # the configuration file
 │   ├── functional-requirements.md # what users see and rely on
 │   ├── harnesses
-│   │   └── claude-code.md     # observed Claude Code behavior
+│   │   ├── claude-code.md     # observed Claude Code behavior
+│   │   └── pi.md              # observed Pi behavior
 │   ├── orchestration.md       # running several sessions on one goal
 │   ├── protocol.md            # the interface oxd serves
 │   └── shell-rules.md         # what Auto does with each shell command
@@ -110,6 +111,16 @@ changes into it with `make restart`.
 │   │   └── keychain_other.go  # no Keychain outside macOS
 │   ├── paths
 │   │   └── paths.go           # XDG file locations
+│   ├── pi                     # Pi harness
+│   │   ├── agent_test.go      # agent tests
+│   │   ├── agent.go           # Pi agent state machine
+│   │   ├── approval_test.go   # approval tests
+│   │   ├── approval.go        # tool call routing and approvals
+│   │   ├── extension.go       # writes Ox's Pi extension
+│   │   ├── harness_test.go    # startup check and one-shot prompt tests
+│   │   ├── harness.go         # harness, startup check, and pi -p
+│   │   ├── messages.go        # Pi's RPC records
+│   │   └── ox.js              # Ox's Pi extension
 │   ├── process
 │   │   ├── process_test.go    # delivery tests
 │   │   └── process.go         # harness process I/O
@@ -483,7 +494,8 @@ omits Fixes when the change resolves no issue.
 - Prefer small live tests against real Claude Code processes, using Haiku only.
   They live in `TestLive`, and run with `make live`. Ur's live test,
   `TestLiveUr`, uses the built-in DeepSeek model through OpenRouter with
-  `OPENROUTER_API_KEY` from `.env`.
+  `OPENROUTER_API_KEY` from `.env`. Pi's, `TestLivePi`, uses Haiku through the
+  user's Pi login for opencode-go.
 - A test checks Ox's behavior. In a live test the model only drives Ox: it is
   asked for the tool calls that reach the behavior, and the test asserts on
   what Ox did, such as its updates, state, files, and processes. A test
@@ -565,6 +577,8 @@ facts listed for it:
   verdict reports. A change to the rules updates it.
 - `docs/harnesses/claude-code.md`: how Claude Code behaves when driven with `claude -p`
   and stream-json, as observed.
+- `docs/harnesses/pi.md`: how Pi behaves when driven with `pi --mode rpc`, as
+  observed.
 - `docs/functional-requirements.md`: the behavior the person using Ox can see
   and rely on, each one a user would call a bug if it broke. A requirement
   states it in the words the user would use to report it broken: outcomes, the

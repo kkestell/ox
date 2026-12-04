@@ -72,7 +72,7 @@ def start_oxd(root):
         process = subprocess.Popen([
             str(HELPER / "Contents" / "MacOS" / "oxd"), "-menu-bar", "-openrouter-key-env",
             f"-config={root / 'config.json'}", f"-socket={sock}", f"-db={root / 'ox.db'}",
-            f"-ur={root / 'ur'}", f"-plugin={root / 'plugin'}", f"-worktrees={root / 'worktrees'}",
+            f"-ur={root / 'ur'}", f"-plugin={root / 'plugin'}", f"-pi={root / 'pi' / 'ox.js'}", f"-worktrees={root / 'worktrees'}",
         ], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
     def ready():

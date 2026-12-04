@@ -28,6 +28,7 @@ import (
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/store"
 	"github.com/kkestell/ox/internal/ur"
 )
@@ -1529,4 +1530,280 @@ func TestLiveUr(t *testing.T) {
 	}
 	// The next request answers the stopped call, or the provider refuses it.
 	turn("Reply with just the word ok.")
+}
+
+// TestLivePi drives the user's real pi with Haiku through opencode-go, which
+// must be logged in to Pi: Manual approvals that allow and deny, Ox's tools
+// without approval, an interrupt that drops a queued prompt, park and resume,
+// a lost conversation, and titling.
+func TestLivePi(t *testing.T) {
+	if os.Getenv("OX_LIVE") == "" {
+		t.Skip("set OX_LIVE=1 to run against real Pi, as make live does")
+	}
+	const model = "opencode-go/claude-haiku-5-5"
+	extension := filepath.Join(t.TempDir(), "ox.js")
+	if err := pi.WriteExtension(extension); err != nil {
+		t.Fatal(err)
+	}
+	harness := pi.Harness("pi", extension, []string{model}, autocheck.Decider{})
+	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
+		t.Fatalf("Pi does not run %s at low: %v", model, err)
+	}
+	cfg := &config.Config{
+		Harnesses: map[string]config.Harness{"pi": {Command: "pi", Models: []config.Model{
+			{ID: model, Name: "Haiku", Efforts: []config.Option{{ID: "low", Name: "Low"}}},
+		}}},
+		Defaults:      config.Defaults{Harness: "pi", Model: model, Effort: "low", PermissionMode: agent.Manual},
+		Titling:       config.Titling{Harness: "pi", Model: model, Effort: "low"},
+		MaxChildDepth: 2,
+	}
+	// t.TempDir is too long for a socket path on macOS.
+	bin, err := os.MkdirTemp("", "oxlive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(bin) })
+	mcp := MCP{Forwarder: filepath.Join(bin, "ox-mcp"), Socket: filepath.Join(bin, "oxd.sock")}
+	if out, err := exec.Command("go", "build", "-o", mcp.Forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
+		t.Fatalf("build ox-mcp: %v\n%s", err, out)
+	}
+	st := openStore(t)
+	s, err := newServer(st, cfg, 3*time.Second, map[string]agent.Harness{"pi": harness}, mcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	listener, err := net.Listen("unix", mcp.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go s.Serve(listener)
+	c := connect(t, s)
+	var workspace struct {
+		WorkspaceID string `json:"workspace_id"`
+	}
+	dir := t.TempDir()
+	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(c.call("session/create", map[string]string{
+		"workspace_id": workspace.WorkspaceID, "harness": "pi", "model": model, "effort": "low", "permission_mode": "manual",
+	}), &created)
+	id := created.SessionID
+	// turn sends text, answers each approval with response, and returns the
+	// approvals' tools and the turn's updates once the session is idle.
+	turn := func(text, response string) ([]string, []agent.Update) {
+		t.Helper()
+		c.forget(id)
+		c.call("session/send", map[string]string{"session_id": id, "text": text})
+		var asked []string
+		var updates []agent.Update
+		for {
+			var u agent.Update
+			c.next(func(m message) bool {
+				if m.Method != "session/update" || m.sessionID() != id {
+					return false
+				}
+				json.Unmarshal(m.Params, &u)
+				return true
+			})
+			updates = append(updates, u)
+			switch {
+			case u.Type == "approval":
+				var request struct {
+					ToolName string `json:"tool_name"`
+				}
+				json.Unmarshal(u.Request, &request)
+				asked = append(asked, request.ToolName)
+				c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": json.RawMessage(response)})
+			case u.Type == "exited":
+				t.Fatalf("%q ended the session: %s", text, u.Error)
+			case u.Type == "state" && u.State == "idle":
+				return asked, updates
+			}
+		}
+	}
+
+	// In Manual, the shell command waits for the user, and runs once allowed.
+	asked, _ := turn("Use the bash tool to run `touch allowed.txt`, then reply with just the word done.", `{"behavior":"allow"}`)
+	if !slices.Contains(asked, "bash") {
+		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
+		t.Errorf("the allowed command did not run: %v", err)
+	}
+	labelIn(c, id)
+	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
+		t.Errorf("Pi titled the session %q", title)
+	}
+
+	// A denied call tells Pi why, and the turn goes on to its result.
+	asked, updates := turn("Use the bash tool to run `touch denied.txt`, then reply with just the word done.", `{"behavior":"deny","message":"not now"}`)
+	if !slices.Contains(asked, "bash") {
+		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the denied command ran: %v", err)
+	}
+	told, ended := false, false
+	for _, u := range updates {
+		told = told || u.Type == "tool_result" && u.Result.IsError && u.Result.Text == "The user denied this tool call: not now"
+		ended = ended || u.Type == "result" && !u.Result.IsError
+	}
+	if !told || !ended {
+		t.Errorf("after the denial: told Pi %v, turn ended %v: %+v", told, ended, updates)
+	}
+
+	// Ox's tools run without asking, even in Manual.
+	asked, updates = turn("Call the mcp__ox__list_models tool now, then reply with just ok.", `{"behavior":"deny","message":"no"}`)
+	listed := false
+	for _, u := range updates {
+		if u.Type == "tool_use" && u.ToolName == "mcp__ox__list_models" {
+			listed = true
+		}
+		if u.Type == "tool_result" && listed && (u.Result.IsError || !strings.Contains(u.Result.Text, model)) {
+			t.Errorf("list_models returned %+v", u.Result)
+		}
+	}
+	if !listed {
+		t.Fatalf("Haiku did not call mcp__ox__list_models; run again: %+v", updates)
+	}
+	if len(asked) > 0 {
+		t.Errorf("Ox's tool asked for approval: %v", asked)
+	}
+
+	// Stop drops a prompt Pi holds queued and ends the turn, and Pi never
+	// takes it.
+	const steer = "Then reply with the word steered."
+	c.forget(id)
+	c.call("session/send", map[string]string{"session_id": id, "text": "Use the bash tool to run `sleep 30`, then reply with just the word done."})
+	approval := c.update(id, "approval")
+	c.call("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+	var queued struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": steer}), &queued)
+	for c.update(id, "prompt_queued").MessageID != queued.MessageID {
+	}
+	c.call("session/interrupt", map[string]string{"session_id": id})
+	if u := c.update(id, "prompt_cancelled"); u.MessageID != queued.MessageID {
+		t.Errorf("the interrupt dropped %+v", u)
+	}
+	if result := c.update(id, "result").Result; !result.IsError || result.Text != "Interrupted" {
+		t.Errorf("the interrupted turn's result %+v", result)
+	}
+	for c.update(id, "state").State != "idle" {
+	}
+	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
+	tokenOf := func() string {
+		t.Helper()
+		workspaces, err := st.Workspaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range workspaces {
+			for _, record := range w.Sessions {
+				if record.ID == id {
+					return record.ResumeToken
+				}
+			}
+		}
+		t.Fatal("the session is not stored")
+		return ""
+	}
+	// userTexts are the user messages in Pi's session file.
+	userTexts := func(file string) []string {
+		t.Helper()
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for line := range strings.Lines(string(data)) {
+			var entry struct {
+				Message struct {
+					Role    string `json:"role"`
+					Content []struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"message"`
+			}
+			json.Unmarshal([]byte(line), &entry)
+			if entry.Message.Role == "user" {
+				for _, block := range entry.Message.Content {
+					texts = append(texts, block.Text)
+				}
+			}
+		}
+		return texts
+	}
+	if texts := userTexts(tokenOf()); slices.Contains(texts, steer) {
+		t.Errorf("Pi took the dropped steer: %q", texts)
+	}
+
+	// A parked session resumes its conversation.
+	c.update(id, "parked")
+	token := tokenOf()
+	if token == "" {
+		t.Fatal("the session has no resume token")
+	}
+	if _, err := os.Stat(token); err != nil {
+		t.Fatalf("the resume token is not Pi's session file: %v", err)
+	}
+	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
+	if tokenOf() != token {
+		t.Errorf("resuming changed the token from %q to %q", token, tokenOf())
+	}
+
+	// A parked session whose recorded directory is gone, such as a removed
+	// worktree, continues its conversation in the run directory under a new
+	// session file.
+	c.update(id, "parked")
+	gone := t.TempDir()
+	os.Remove(gone)
+	data, err := os.ReadFile(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, rest, _ := strings.Cut(string(data), "\n")
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(header), &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["cwd"] = gone
+	moved, _ := json.Marshal(fields)
+	if err := os.WriteFile(token, append(append(moved, '\n'), rest...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
+	if fork := tokenOf(); fork == token {
+		t.Error("the session resumed the file recorded in the missing directory")
+	} else if texts := userTexts(fork); len(texts) < 2 {
+		t.Errorf("the fork does not hold the earlier conversation: %q", texts)
+	}
+	token = tokenOf()
+
+	// A parked session whose conversation Pi no longer has says so and
+	// returns the prompt.
+	c.update(id, "parked")
+	if err := os.Remove(token); err != nil {
+		t.Fatal(err)
+	}
+	c.forget(id)
+	var lost struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "Reply with just the word ok."}), &lost)
+	if u := c.update(id, "prompt_cancelled"); u.MessageID != lost.MessageID {
+		t.Errorf("the lost conversation kept the prompt: %+v", u)
+	}
+	if u := c.update(id, "exited"); !strings.Contains(u.Error, "could not resume the earlier conversation") {
+		t.Errorf("the lost conversation ended with %q", u.Error)
+	}
+	c.update(id, "parked")
+	if token := tokenOf(); token != "" {
+		t.Errorf("the lost conversation's token was kept: %q", token)
+	}
 }

@@ -101,6 +101,9 @@ type Harness struct {
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts   func(model string, efforts []string) error
 	TakesProviders bool // whether a model may set a provider order
+	// Optional is whether oxd leaves out a model CheckEfforts refuses, and
+	// the harness when it refuses every model, instead of refusing to start.
+	Optional bool
 	// Ask sends one stateless request to model at effort, with instructions
 	// as the system prompt and text as the user's message, and returns the
 	// reply's text. nil means the harness takes no one-shot requests.

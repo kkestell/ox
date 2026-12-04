@@ -66,7 +66,7 @@ private struct LimitedScroll<Content: View>: View {
 // PermissionCardView shows the call, then Deny and Allow, with Allow
 // prominent. Return alone does not allow, since the card can arrive while the
 // user is typing a prompt. Text typed in the reply field denies with the reply
-// as Claude's message; Return in the field sends it. On iPhone the buttons
+// as the agent's message; Return in the field sends it. On iPhone the buttons
 // lead the row, away from the composer's Stop button beneath its trailing
 // edge.
 struct PermissionCardView: View {
@@ -100,7 +100,7 @@ struct PermissionCardView: View {
 
     private var replyField: some View {
         TextField(
-            "Tell Claude what to do instead",
+            replyPrompt,
             text: Binding(
                 get: { draft.reply },
                 set: { reply in
@@ -112,6 +112,12 @@ struct PermissionCardView: View {
         .replyFieldStyle()
         .accessibilityIdentifier("permission-reply")
         .onSubmit { if draft.replied { store.deny(session, approval) } }
+    }
+
+    // replyPrompt names Claude in a Claude session, as Claude Code does.
+    private var replyPrompt: String {
+        store.listing?.sessions[session]?.harness == "claude"
+            ? "Tell Claude what to do instead" : "Tell the agent what to do instead"
     }
 
     @ViewBuilder private var buttons: some View {

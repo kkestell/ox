@@ -12,7 +12,7 @@ are available on either device.
 ## Features
 
 - Run Claude Code with your Claude subscription alongside Ur, Ox's built-in
-  harness for OpenRouter models.
+  harness for OpenRouter models, and Pi with your own Pi setup.
 - Run sessions across your local repositories, each in its own Git worktree on
   a new branch by default, so several sessions can change the same codebase at
   once.
@@ -37,6 +37,8 @@ full behavior Ox guarantees.
 - Node.js, for `make dev`, `make test`, and `make skills`
 - dprint, for `make docs` and the pre-commit hook
 - Claude Code (`claude` on `PATH`) for Claude sessions
+- Pi (`pi` on `PATH`), logged in to the providers of its models, for Pi
+  sessions; without it, Ox offers no Pi models
 - An OpenRouter API key, saved in Ox.app's Settings, for Ur sessions and Auto's
   decision model
 - `git` for worktree sessions
@@ -113,6 +115,7 @@ chooses another path:
 | Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `oxd.sock` beside the database     | `-socket`    |
 | Session worktrees | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)       | `-worktrees` |
 | Claude's plugin   | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)             | `-plugin`    |
+| Pi's extension    | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)           | `-pi`        |
 | `oxd` log         | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)            |              |
 
 Ox.app takes `--socket`. The `oxd` log is Ox.app's: the output of each `oxd`
@@ -123,7 +126,7 @@ it starts, appended across runs.
 ```sh
 make build       # build the Go binaries into bin/
 make test        # run linters, Go tests (with -race), and the dev runner's tests
-make live        # run live tests against Claude Code (Haiku) and Ur (OpenRouter)
+make live        # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make format      # gofmt
 make docs        # format docs/ with dprint
 make hooks       # install the git pre-commit hook
@@ -162,4 +165,5 @@ open -n -W apple/build/Ox.app --args --socket PATH -select ID
 - [docs/orchestration.md](docs/orchestration.md) — running several sessions on one goal
 - [docs/protocol.md](docs/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
 - [docs/harnesses/claude-code.md](docs/harnesses/claude-code.md) — observed Claude Code CLI behavior
+- [docs/harnesses/pi.md](docs/harnesses/pi.md) — observed Pi RPC behavior
 - [AGENTS.md](AGENTS.md) — engineering conventions and workflow

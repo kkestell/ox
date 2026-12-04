@@ -24,6 +24,7 @@ import (
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/store"
 	"github.com/kkestell/ox/internal/ur"
 )
@@ -266,13 +267,42 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		return nil
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": claude.Harness("claude", false, "", autocheck.Decider{}),
-		"ur":     ur.Harness("ur", "", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
-		"picky":  {Start: fake.Start, CheckEfforts: refuseEfforts},
-		"plain":  {Start: fake.Start},
+		"claude":   claude.Harness("claude", false, "", autocheck.Decider{}),
+		"ur":       ur.Harness("ur", "", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
+		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", nil, autocheck.Decider{}),
+		"picky":    {Start: fake.Start, CheckEfforts: refuseEfforts},
+		"optional": {Start: fake.Start, CheckEfforts: refuseEfforts, Optional: true},
+		"plain":    {Start: fake.Start},
 	}
+	// Without a pi to run, oxd serves the built-in configuration without Pi.
 	if err := checkConfig(builtIn, harnesses); err != nil {
 		t.Fatalf("the built-in configuration was refused: %v", err)
+	}
+	if _, ok := builtIn.Harnesses["pi"]; ok {
+		t.Error("oxd offered Pi without a pi to run")
+	}
+	// An optional harness is served without the models it refuses, and left
+	// out when it refuses every one.
+	optional := &config.Config{
+		Harnesses: map[string]config.Harness{
+			"plain":    {Models: []config.Model{{ID: "m"}}},
+			"optional": {Models: []config.Model{{ID: "refused", Efforts: []config.Option{{ID: "low"}}}, {ID: "taken"}}},
+		},
+		Defaults: config.Defaults{Harness: "plain", Model: "m", PermissionMode: "manual"},
+		Titling:  config.Titling{Harness: "plain", Model: "m"},
+	}
+	if err := checkConfig(optional, harnesses); err != nil {
+		t.Fatalf("an optional harness's refused model refused the configuration: %v", err)
+	}
+	if models := optional.Harnesses["optional"].Models; len(models) != 1 || models[0].ID != "taken" {
+		t.Errorf("oxd served the optional harness's models %+v", models)
+	}
+	optional.Harnesses["optional"] = config.Harness{Models: []config.Model{{ID: "refused", Efforts: []config.Option{{ID: "low"}}}}}
+	if err := checkConfig(optional, harnesses); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := optional.Harnesses["optional"]; ok {
+		t.Error("oxd served an optional harness that refused every model")
 	}
 	plain := &config.Config{Harnesses: map[string]config.Harness{"plain": {
 		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "any"}}}},
@@ -306,6 +336,15 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		"a provider order on a Claude model": {offeredClaude(
 			config.Model{ID: "claude-haiku-5-5", Providers: []string{"anthropic"}},
 		), ""},
+		"a provider order on a Pi model": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
+			Models: []config.Model{{ID: "openrouter/m", Providers: []string{"p"}}}, Command: "pi",
+		}}}, `model "openrouter/m": harness "pi" takes no providers`},
+		"defaults naming a model an optional harness refuses": {&config.Config{
+			Harnesses: map[string]config.Harness{"optional": {Models: []config.Model{
+				{ID: "refused", Efforts: []config.Option{{ID: "low"}}}, {ID: "taken"},
+			}}},
+			Defaults: config.Defaults{Harness: "optional", Model: "refused", Effort: "low", PermissionMode: "manual"},
+		}, `defaults: model "refused" is not configured`},
 	} {
 		err := checkConfig(c.cfg, harnesses)
 		if err == nil || c.want != "" && err.Error() != c.want {
@@ -326,7 +365,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	plugin := t.TempDir()
-	a, err := newHarnesses(cfg, "ur", "", t.TempDir(), plugin, openrouter.NewMemory(""))["claude"].Start(agent.Options{
+	a, err := newHarnesses(cfg, "ur", "", t.TempDir(), plugin, "", openrouter.NewMemory(""))["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {
@@ -448,7 +487,7 @@ func TestRefusesToStartWithoutClaude(t *testing.T) {
 	// the deadline started without Claude, and is killed.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"))
+	oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"))
 	oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+t.TempDir())
 	out, err := oxd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -493,8 +532,9 @@ exec sleep 60
 	}
 	// The stand-in Claude never starts the forwarder, and no session runs Ur;
 	// oxd only needs them there. The stand-in gh keeps oxd's startup fetch
-	// from running the user's own.
-	for _, name := range []string{"ox-mcp", "ur", "gh"} {
+	// from running the user's own, and the stand-in pi, which cannot run,
+	// keeps Pi out of the configuration oxd serves.
+	for _, name := range []string{"ox-mcp", "ur", "gh", "pi"} {
 		if err := os.WriteFile(filepath.Join(bin, name), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -510,7 +550,7 @@ exec sleep 60
 	// Every file oxd keeps is placed by a flag, as make dev places them in a
 	// linked worktree.
 	command := func(ctx context.Context, socket string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-ur="+filepath.Join(dir, "ur"), "-plugin="+filepath.Join(dir, "plugin"))
+		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-ur="+filepath.Join(dir, "ur"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"))
 		cmd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		return cmd
 	}

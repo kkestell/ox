@@ -24,6 +24,12 @@ func Plugin() (string, error) {
 	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), "plugin")
 }
 
+// Pi is the file of the Pi extension oxd generates, beneath $XDG_DATA_HOME or
+// ~/.local/share.
+func Pi() (string, error) {
+	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), filepath.Join("pi", "ox.js"))
+}
+
 // Database is the database file, beneath $XDG_STATE_HOME or ~/.local/state.
 func Database() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ox.db")

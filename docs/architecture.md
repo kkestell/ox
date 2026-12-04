@@ -55,6 +55,7 @@ flowchart TD
   children["internal/children"]
   fake["internal/fake"]
   ur["internal/ur"]
+  pi["internal/pi"]
   engine["internal/ur/engine"]
   wire["internal/ur/wire"]
   process["internal/process"]
@@ -69,6 +70,7 @@ flowchart TD
   oxd --> children
   oxd --> claude
   oxd --> ur
+  oxd --> pi
   oxd --> server
   oxd --> agent
   config --> agent
@@ -81,6 +83,9 @@ flowchart TD
   ur --> process
   ur --> children
   ur --> wire
+  pi --> agent
+  pi --> process
+  pi --> children
   process --> agent
   process --> children
   urcmd --> engine
@@ -110,6 +115,7 @@ flowchart TD
 | `process`    | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                                                                                                                                                                     |
 | `claude`     | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                    |
 | `ur`         | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                                                                                                                                                                          |
+| `pi`         | The Pi harness: starting `pi --mode rpc` with Ox's extension, adapting Pi's RPC records to an `Agent`, routing its tool calls, checking its models at startup, and running `pi -p`.                                                                                                                                                                                          |
 | `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                                                                                                                                                                                 |
 | `autocheck`  | Auto's decision on a shell command: bash rules that run, judge, or ask, and the decision model client for the commands they judge.                                                                                                                                                                                                                                           |
 | `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                                                                                                                                                                                   |
@@ -455,6 +461,52 @@ or dropped, the pending approvals, the running turn's input, and the interrupts
 written and not yet carried out. It is the one place that tags and times Ur's
 updates. It reports `Parkable` when idle, and ends the agent when `ur` exits,
 reports the conversation lost, or breaks the protocol.
+
+### The Pi agent
+
+`oxd` starts one `pi --mode rpc` process per running Pi session, in the
+session's directory, with the model, thinking level, Ox's instructions, Ox's
+extension, and the session file to resume as flags, and drives it over
+[Pi's RPC protocol](harnesses/pi.md). Pi loads the user's own Pi setup beside
+Ox's extension.
+
+`oxd` writes Ox's extension, embedded from
+[`internal/pi/ox.js`](../internal/pi/ox.js), at startup when the configuration
+offers Pi, replacing it by a rename. The extension registers Ox's MCP server
+from `OX_PI_MCP`, which it removes from the environment Pi's tools inherit, and
+forwards every tool call to `oxd` as an input dialog titled `ox:tool_call`. It
+decides nothing: `internal/pi/approval.go` routes each call as
+[Pi's tool approvals](functional-requirements.md#pi) say, with `autocheck.Check`
+for `bash` in `auto`. A judged command joins `judging` while a goroutine reads
+the instruction files Pi loads and asks the decision model, delivering the
+answer through `Events`. Every other dialog, from the user's own extensions, is
+declined at once.
+
+The agent's phase is one value:
+
+| Phase          | Meaning                                                                                                              | Leaves on                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `starting`     | Pi has not answered `get_state`; inputs sent meanwhile wait unwritten.                                               | `get_state` matches, mismatch, startup limit, exit, `Stop`. |
+| `ready`        | Inputs are written, one `prompt` outstanding at a time.                                                              | Configuration, interrupt, exit, `Stop`.                     |
+| `configuring`  | `set_model`, `set_thinking_level`, and `get_state` run in turn; inputs wait unwritten.                               | `get_state` read back, exit, `Stop`.                        |
+| `interrupting` | Waiting for the outstanding `prompt`'s answer, then for `abort`'s; inputs wait unwritten, and dialogs are cancelled. | `abort` answered, exit, `Stop`.                             |
+| `exited`       | The agent has ended and dropped every untaken input.                                                                 | —                                                           |
+
+- **Inputs:** Each input is written as a `prompt` that steers, once Pi has
+  answered the one before and is not compacting. `sent` counts the inputs
+  written and not yet taken; Pi's next user message takes the oldest.
+- **Interrupts:** Drop every unwritten input. While Pi runs or holds inputs, the
+  agent waits for the outstanding `prompt`'s answer, cancels every open dialog,
+  since Pi answers `abort` only once none is open, writes `clear_queue` and
+  `abort`, and on `abort`'s answer drops the inputs Pi held.
+- **Resume:** The resume token is Pi's session file, reported at the
+  conversation's first message. A resumed file Pi reports empty ends the agent
+  with the lost-conversation notice.
+- **Startup check:** `pi.Harness` is optional. Its `CheckEfforts` runs `pi
+  --mode rpc --no-session` once to list the models Pi offers and their thinking
+  levels, and `cmd/oxd` withholds each configured Pi model it refuses, and Pi
+  when it refuses all, through `config.Withhold`, so the configuration `oxd`
+  serves is the one place that says what is offered.
 
 ### The Fake agent
 
