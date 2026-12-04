@@ -16,12 +16,13 @@ title.
 
 - **Session groups.** The session list has three groups the user opens or
   closes: Active, Workspaces, and Archived. Active lists every top-level session
-  that is not parked, from every workspace. Workspaces lists every workspace by
-  name, including those with no sessions, each with its top-level sessions that
-  are not archived. Archived lists, by name, each workspace that has archived
-  top-level sessions, with those sessions. The user also opens or closes each
-  workspace within Workspaces or Archived. Closing a group never closes the open
-  session, and every group shows again the next time Ox.app opens.
+  that is not parked or has a session beneath it that is not parked, from every
+  workspace. Workspaces lists every workspace by name, including those with no
+  sessions, each with its top-level sessions that are not archived. Archived
+  lists, by name, each workspace that has archived top-level sessions, with
+  those sessions. The user also opens or closes each workspace within Workspaces
+  or Archived. Closing a group never closes the open session, and every group
+  shows again the next time Ox.app opens.
 - **Session order.** Within each workspace, pinned sessions come first and then
   the others, each newest first. Archived sessions list newest first. Active
   follows the order of the workspaces and their sessions. Each session is

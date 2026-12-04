@@ -70,6 +70,15 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(ids(groups.workspaces) == [["bg", "parked"], ["wait", "run", "idle(child)"]])
     }
 
+    @Test func activeListsParkedSessionsWithASessionBeneathNotParked() {
+        let groups = sessionGroups(listing([
+            session("p", .parked), session("p1", .running, parent: "p"),
+            session("g", .parked), session("g1", .parked, parent: "g"), session("g2", .requiresAction, parent: "g1"),
+            session("all", .parked), session("all1", .parked, parent: "all"), session("all2", .parked, parent: "all1"),
+        ]), hidden: [])
+        #expect(tree(groups.active) == ["g(g1(g2))", "p(p1)"])
+    }
+
     @Test func followsOxdOrderNotCreationTime() {
         // A session appended after the others is the newest, whatever its
         // created_at, as session/created appends it.
@@ -101,7 +110,7 @@ private func listing(_ sessions: [Session]) -> Listing {
     @Test func orderListsTheShownRowsAndSkipsClosedGroups() {
         let groups = sessionGroups(listing([
             session("idle"), session("run", .running), session("old", archived: true), session("nap", .parked),
-            session("nap1", parent: "nap"), session("v1", in: "v"),
+            session("nap1", .parked, parent: "nap"), session("v1", in: "v"),
         ]), hidden: [])
         func order(_ collapsed: Set<SidebarGroup>) -> [String] {
             sidebarOrder(groups, collapsed: collapsed).map { "\($0.group):\($0.session)" }
