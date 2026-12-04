@@ -5,7 +5,7 @@ import XCTest
 final class ComposerTests: OxUITestCase {
     func testReturnSendsAndShiftReturnStartsALine() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         type("line one")
         app.typeKey(.return, modifierFlags: .shift)
@@ -13,21 +13,19 @@ final class ComposerTests: OxUITestCase {
         expect(app.prompt, "value == 'line one\\nline two'")
         app.typeKey(.return, modifierFlags: [])
         expect(app.prompt, "value == ''")
-        expectExists(app.rows("input").firstMatch, "the prompt shows in the transcript")
         expectExists(app.text("You said: line one"))
-        expectExists(app.session(labeled: "Titled line one line"), "the first prompt titles the session")
     }
 
     func testABlankPromptIsNotSent() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         XCTAssertFalse(app.action.isEnabled, "Send is off while the prompt is empty")
         type("   ")
         XCTAssertFalse(app.action.isEnabled, "Send is off while the prompt is blank")
         app.typeKey(.return, modifierFlags: [])
         expect(app.prompt, "value == '   '")
-        XCTAssertFalse(app.rows("input").firstMatch.exists, "nothing was sent")
+        XCTAssertEqual(app.rows("input").count, 1, "nothing was sent after the first prompt")
     }
 
     func testTheDraftSurvivesSwitchingSessions() throws {
@@ -49,7 +47,7 @@ final class ComposerTests: OxUITestCase {
 
     func testSendButtonSends() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         type("by the button")
         XCTAssertEqual(app.action.label, "Send")
@@ -91,7 +89,7 @@ final class ComposerTests: OxUITestCase {
 
     func testAPromptSentWhileWorkingIsPending() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         send("slow")
         expect(app.action, "label == 'Stop'")
@@ -110,7 +108,7 @@ final class ComposerTests: OxUITestCase {
 
     func testEscapeStops() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         send("slow")
         expect(app.action, "label == 'Stop'")
@@ -123,7 +121,7 @@ final class ComposerTests: OxUITestCase {
 
     func testStopFromTheButtonsMenu() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         send("slow")
         type("half typed")
@@ -138,7 +136,7 @@ final class ComposerTests: OxUITestCase {
 
     func testPastedImagesAttachAndSend() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         expectExists(app.prompt)
         copy(png())
@@ -167,7 +165,7 @@ final class ComposerTests: OxUITestCase {
 
     func testImagesOverTheLimitAreRefused() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         expectExists(app.prompt)
         // A PNG signature is all the composer checks before the size.
@@ -183,7 +181,7 @@ final class ComposerTests: OxUITestCase {
 
     func testAPromptOverTheSizeLimitIsRefused() throws {
         let fixture = try launch(
-            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha")]))
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         expectExists(app.prompt)
         let text = String(repeating: "a", count: (1 << 20) + 10)
@@ -194,7 +192,7 @@ final class ComposerTests: OxUITestCase {
         app.typeKey(.return, modifierFlags: [])
         let error = app.element("composer-error")
         expectExists(error, "the prompt is refused")
-        XCTAssertFalse(app.rows("input").firstMatch.exists, "nothing was sent")
+        XCTAssertEqual(app.rows("input").count, 1, "nothing was sent")
         XCTAssertEqual((app.prompt.value as? String)?.count, text.count, "the prompt stays")
     }
 

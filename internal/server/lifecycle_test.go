@@ -32,9 +32,6 @@ func TestLifecycle(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		for _, path := range creationPaths {
 			for _, outcome := range []creationOutcome{succeeds, launchFails, firstMessageRefused} {
-				if !path.tool && outcome != succeeds {
-					continue // session/create launches nothing
-				}
 				t.Run(path.name+"/"+outcome.String(), func(t *testing.T) {
 					t.Parallel()
 					newLifecycle(t).create(path, outcome)
@@ -73,10 +70,10 @@ type creationPath struct {
 
 var creationPaths = []creationPath{
 	{name: "session/create", create: func(l *lifecycle, _ *lifecycleSession) (string, bool) {
-		return l.createTop(false)
+		return l.createTop(false, userMessageID)
 	}},
 	{name: "session/create with worktree", worktree: true, create: func(l *lifecycle, _ *lifecycleSession) (string, bool) {
-		return l.createTop(true)
+		return l.createTop(true, userMessageID)
 	}},
 	{name: "create_session", tool: true, create: func(l *lifecycle, caller *lifecycleSession) (string, bool) {
 		return l.createChild(caller, "kid")
@@ -101,14 +98,19 @@ func (o creationOutcome) String() string {
 	return [...]string{"succeeds", "launch fails", "first message refused"}[o]
 }
 
+// userMessageID is the message ID of the prompt a creation path's
+// session/create carries.
+var userMessageID = newID()
+
 // create creates a session on path, from a session the user created, with
 // the harness armed for outcome. A success is listed, stored, and broadcast,
-// with its creator's message first, and its worktree and branch. A failure
-// is refused and leaves no row, broadcast, worktree, or branch.
+// with its first prompt the user's or its creator's message, and its worktree
+// and branch. A failure is refused and leaves no row, broadcast, worktree, or
+// branch.
 func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	t := l.t
 	t.Helper()
-	l.createTop(false)
+	l.createTop(false, newID())
 	caller := l.sorted()[0]
 	l.check(l.settle(), l.git())
 	before := l.snapshot()
@@ -117,11 +119,13 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	}
 	l.created = nil
 	text, refused := path.create(l, caller)
-	l.armed.Store(nil)
+	// A top-level session starts after its creation answers.
 	listed := l.settle()
+	l.armed.Store(nil)
 	g := l.git()
 	l.check(listed, g)
-	if outcome != succeeds {
+	child := path.name == "create_session"
+	if outcome != succeeds && child {
 		if !refused || len(l.created) > 0 {
 			t.Fatalf("a creation that %s returned %q, %v, and published %v", outcome, text, refused, l.created)
 		}
@@ -148,15 +152,34 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	if path.worktree && !slices.Contains(g.branches, worktreeBranch(worktree)) {
 		t.Fatalf("git has branches %v, without the worktree's", g.branches)
 	}
-	if path.tool {
-		var got struct {
-			History []agent.Update `json:"history"`
+	var got struct {
+		History []agent.Update `json:"history"`
+	}
+	json.Unmarshal(l.request("session/get", map[string]string{"session_id": id}).Result, &got)
+	if outcome != succeeds {
+		// A top-level session is admitted before it starts, so a failed first
+		// start leaves it listed and parked, its first input dropped and the
+		// reason recorded. settle has delivered a tool caller its drop notice.
+		reason := map[creationOutcome]string{launchFails: "harness cannot be launched", firstMessageRefused: "first message refused"}[outcome]
+		sess := l.sessions[id]
+		exited := slices.ContainsFunc(got.History, func(u agent.Update) bool { return u.Type == agent.UpdateExited && u.Error == reason })
+		if sess.state != agent.StateParked || len(sess.dropped) != 1 || !exited {
+			t.Fatalf("a creation that %s left session %s %s, dropping %+v, with history %+v", outcome, id, sess.state, sess.dropped, got.History)
 		}
-		json.Unmarshal(l.request("session/get", map[string]string{"session_id": id}).Result, &got)
-		i := slices.IndexFunc(got.History, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
-		if i < 0 || got.History[i].From != caller.id {
-			t.Fatalf("session %s's first prompt is not from %s: %+v", id, caller.id, got.History)
+		if want := map[bool]string{true: caller.id}[path.tool]; sess.dropped[0].From != want {
+			t.Fatalf("session %s dropped %+v, not a prompt from %q", id, sess.dropped[0], want)
 		}
+		l.finish()
+		return
+	}
+	i := slices.IndexFunc(got.History, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
+	switch {
+	case i < 0:
+		t.Fatalf("session %s has no prompt: %+v", id, got.History)
+	case path.tool && got.History[i].From != caller.id:
+		t.Fatalf("session %s's first prompt is not from %s: %+v", id, caller.id, got.History[i])
+	case !path.tool && (got.History[i].From != "" || got.History[i].MessageID != userMessageID):
+		t.Fatalf("session %s's first prompt is not the user's %s: %+v", id, userMessageID, got.History[i])
 	}
 	l.finish()
 }
@@ -284,14 +307,14 @@ func (l *lifecycle) reporterOf(target *lifecycleSession) *lifecycleSession {
 func (l *lifecycle) family() family {
 	t := l.t
 	t.Helper()
-	l.createTop(true)
+	l.createTop(true, newID())
 	parent := l.sorted()[0]
 	l.settle()
 	if text, refused := l.createChild(parent, "kid"); refused {
 		t.Fatalf("create_session returned %q", text)
 	}
 	l.settle()
-	l.createTop(true)
+	l.createTop(true, newID())
 	recipient := l.sorted()[2]
 	l.settle()
 	if text, refused := l.createStarted(recipient, false); refused {
@@ -329,6 +352,9 @@ type lifecycleSession struct {
 	dirty     bool // an untracked file in its worktree
 	gone      bool // its worktree's folder was removed by an archive
 	deleting  bool // its delete request is in flight
+	awaiting  bool // a top-level session whose first input its agent has not taken or dropped
+	taken     int  // inputs taken into the running turn
+	dropped   []agent.Update
 }
 
 type lifecycle struct {
@@ -343,11 +369,12 @@ type lifecycle struct {
 	workspace string
 
 	sessions map[string]*lifecycleSession
-	pending  map[string]int // reports made and not yet delivered, by sender
-	creator  string         // the caller of the create_top_level_session in flight
-	created  []string       // the sessions published since the case last cleared it
-	branches []string       // the branches of every worktree session published
-	order    int            // how many sessions the model has seen created
+	queued   map[string]bool // the message IDs of the inputs sessions took
+	pending  map[string]int  // reports made and not yet delivered, by sender
+	creator  string          // the caller of the create_top_level_session in flight
+	created  []string        // the sessions published since the case last cleared it
+	branches []string        // the branches of every worktree session published
+	order    int             // how many sessions the model has seen created
 }
 
 var lifecycleConfig = &config.Config{
@@ -360,7 +387,7 @@ func newLifecycle(t *testing.T) *lifecycle {
 	t.Helper()
 	l := &lifecycle{
 		t: t, repo: newGitRepo(t), worktrees: t.TempDir(), st: openStore(t),
-		sessions: map[string]*lifecycleSession{}, pending: map[string]int{},
+		sessions: map[string]*lifecycleSession{}, queued: map[string]bool{}, pending: map[string]int{},
 	}
 	start := func(options agent.Options) (agent.Agent, error) {
 		f := l.armed.Load()
@@ -426,6 +453,9 @@ func (l *lifecycle) apply(m message) {
 		} else {
 			sess.recipient = l.creator
 		}
+		// A top-level session is published before it starts with its first
+		// input; a child, once its agent holds it.
+		sess.awaiting = params.Child == nil
 		if params.State == agent.StateRunning {
 			sess.open = 1
 		}
@@ -461,10 +491,12 @@ func (l *lifecycle) apply(m message) {
 		case agent.UpdateParked:
 			sess.state = agent.StateParked
 		case agent.UpdatePromptQueued:
+			sess.awaiting = false
 			// Only a started agent takes an input, and a start makes its
 			// worktree again.
 			l.top(sess).gone = false
 			sess.open++
+			l.queued[u.MessageID] = true
 			for _, r := range u.Reports {
 				if l.pending[r.From] == 0 {
 					t.Fatalf("session %s took a report from %s that was not pending: %+v", sess.id, r.From, u.Reports)
@@ -474,10 +506,26 @@ func (l *lifecycle) apply(m message) {
 				}
 				l.pending[r.From]--
 			}
+		case agent.UpdatePrompt:
+			if l.queued[u.MessageID] {
+				sess.taken++
+			}
 		case agent.UpdatePromptCancelled:
-			sess.open--
+			// A first input a session could not take was never queued. A
+			// dropped message's sender is told.
+			sess.awaiting = false
+			sess.dropped = append(sess.dropped, u)
+			if l.queued[u.MessageID] {
+				sess.open--
+			}
+			if l.sessions[u.From] != nil {
+				l.pending[sess.id]++
+			}
 		case agent.UpdateResult, agent.UpdateExited:
-			sess.open--
+			// A turn ends every input it took, since an input sent during a
+			// turn joins it; a failed first start ends none.
+			sess.open = max(sess.open-max(sess.taken, 1), 0)
+			sess.taken = 0
 			sess.long = false
 			if l.sessions[sess.recipient] != nil && (u.Type != agent.UpdateExited || !sess.deleting) {
 				l.pending[sess.id]++
@@ -589,15 +637,24 @@ func callTool(s *Server, sessionID, name string, arguments any) (string, bool, e
 	return result.Result.Content[0].Text, result.Result.IsError, nil
 }
 
-// createTop creates a session as the user, and returns session/create's
-// result and whether it failed.
-func (l *lifecycle) createTop(worktree bool) (string, bool) {
+// createTop creates a session as the user, with a first prompt whose message
+// ID is messageID, and returns session/create's result and whether it failed.
+func (l *lifecycle) createTop(worktree bool, messageID string) (string, bool) {
 	l.t.Helper()
-	params := createParams(l.workspace, "")
+	params := createParams(l.workspace)
 	params["worktree"] = worktree
+	params["message_id"] = messageID
 	response := l.request("session/create", params)
 	if response.Error != nil {
 		return response.Error.Message, true
+	}
+	var result struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(response.Result, &result)
+	// The answer precedes session/created.
+	for l.sessions[result.SessionID] == nil {
+		l.apply(l.next("session/created for " + result.SessionID))
 	}
 	return string(response.Result), false
 }
@@ -757,6 +814,9 @@ func (l *lifecycle) pendingReports() int {
 // that can take it has been delivered.
 func (l *lifecycle) settledLocally() bool {
 	for _, sess := range l.sessions {
+		if sess.awaiting {
+			return false
+		}
 		open := sess.open
 		if sess.long {
 			open--

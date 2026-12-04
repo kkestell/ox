@@ -76,6 +76,10 @@ def main():
         with socket.socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             host, port = reserved.getsockname()
+        # Ur posts to a port nothing listens on, so the first turn fails at once.
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            endpoint = "http://127.0.0.1:%d/v1/chat/completions" % closed.getsockname()[1]
         model = dict(id="test-model", name="Test Model")
         choice = dict(harness="ur", model=model["id"])
         config = dict(
@@ -85,17 +89,17 @@ def main():
         )
         (state / "config.json").write_text(json.dumps(config))
         env = os.environ.copy()
-        env.pop("OPENROUTER_API_KEY", None)
+        env["OPENROUTER_API_KEY"] = "stand-in"
         with subprocess.Popen([
             "bin/oxd", f"-config={state / 'config.json'}", f"-socket={state / 'oxd.sock'}",
             f"-db={state / 'ox.db'}", f"-ur={state / 'ur'}", f"-worktrees={state / 'worktrees'}",
-            "-openrouter-key-env",
+            "-openrouter-key-env", f"-ur-endpoint={endpoint}",
         ], env=env) as daemon:
             try:
                 address = host, port
                 wait_for_daemon(daemon, address)
                 workspace = call(address, "workspace/create", path=str(existing))
-                call(address, "session/create", **workspace, **choice, permission_mode="manual")
+                call(address, "session/create", **workspace, **choice, permission_mode="manual", text="Hello.")
                 listing = call(address, "workspace/list")
                 label = listing["workspaces"][0]["sessions"][0]["label"]
                 env.update(

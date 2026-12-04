@@ -75,14 +75,21 @@ func (l *live) refuse(r liveRequest) any {
 	return map[string]any{"behavior": "deny", "message": "no", "interrupt": true}
 }
 
+// firstPrompt is the prompt create starts each session with.
+const firstPrompt = "Reply with just the word ok."
+
+// create creates a session with firstPrompt and returns its ID once that
+// turn has ended, with the client's messages about it forgotten.
 func (l *live) create(mode string) string {
 	l.t.Helper()
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(l.c.call("session/create", map[string]string{
-		"workspace_id": l.workspace, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": mode,
+		"workspace_id": l.workspace, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": mode, "text": firstPrompt,
 	}), &created)
+	l.idle(created.SessionID)
+	l.c.forget(created.SessionID)
 	return created.SessionID
 }
 
@@ -531,16 +538,26 @@ func TestLive(t *testing.T) {
 
 	section("local command output", func(l *live) {
 		// /cost output is visible as reply text even without deltas from Claude.
-		id := l.create("manual")
-		l.turn(id, "Reply with just the word ok.", allow)
-		// The first prompt labels the session, then the titling model's title
-		// relabels it.
-		if first := labelIn(l.c, id); first != "Reply with just the word ok." {
-			l.t.Errorf("the first prompt labeled its session %q", first)
+		var created struct {
+			SessionID string `json:"session_id"`
+		}
+		json.Unmarshal(l.c.call("session/create", map[string]string{
+			"workspace_id": l.workspace, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": "manual", "text": firstPrompt,
+		}), &created)
+		id := created.SessionID
+		// The first prompt labels the session at its creation, then the
+		// titling model's title relabels it.
+		announced := l.c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == id })
+		var params struct {
+			Label string `json:"label"`
+		}
+		if json.Unmarshal(announced.Params, &params); params.Label != firstPrompt {
+			l.t.Errorf("the first prompt labeled its session %q", params.Label)
 		}
 		if title := labelIn(l.c, id); strings.TrimSpace(title) == "" || strings.ContainsAny(title, "\r\n") || utf8.RuneCountInString(title) > titleRunes {
 			l.t.Errorf("the session was titled %q", title)
 		}
+		l.idle(id)
 		l.turn(id, "/cost", allow)
 		delta, result := l.c.update(id, "text_delta"), l.c.update(id, "result")
 		if result.Result.IsError || delta.Text == "" || delta.Text != result.Result.Text || delta.MessageID != result.MessageID {
@@ -1036,9 +1053,11 @@ func TestLive(t *testing.T) {
 			SessionID string `json:"session_id"`
 		}
 		json.Unmarshal(l.c.call("session/create", map[string]any{
-			"workspace_id": workspace.WorkspaceID, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": "manual", "worktree": true,
+			"workspace_id": workspace.WorkspaceID, "harness": "claude", "model": haiku, "effort": "low", "permission_mode": "manual", "worktree": true, "text": firstPrompt,
 		}), &created)
 		id := created.SessionID
+		l.idle(id)
+		l.c.forget(id)
 		sess := listed(l.t, l.c, id)
 		if sess.Worktree == "" || sess.Directory != sess.Worktree {
 			l.t.Fatalf("the session was created in %q with worktree %q", sess.Directory, sess.Worktree)
@@ -1336,9 +1355,10 @@ func TestLiveUr(t *testing.T) {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", map[string]string{
-		"workspace_id": workspace.WorkspaceID, "harness": "ur", "model": deepseek, "effort": "low", "permission_mode": "manual",
+		"workspace_id": workspace.WorkspaceID, "harness": "ur", "model": deepseek, "effort": "low", "permission_mode": "manual", "text": "Reply with just the word ok.",
 	}), &created)
 	id := created.SessionID
+	c.update(id, "result")
 	// turn sends text and returns the reply. The model may add tool calls
 	// the prompt did not ask for, such as a shell command to check its
 	// answer; turn denies each one that asks for approval, so the turn ends,
@@ -1378,7 +1398,6 @@ func TestLiveUr(t *testing.T) {
 		return u.Result.Text
 	}
 	turn("Remember the number 7341. Reply with just the word ok.")
-	labelIn(c, id)
 	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
 		t.Errorf("the session was titled %q", title)
 	}

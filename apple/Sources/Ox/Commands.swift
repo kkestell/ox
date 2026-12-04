@@ -19,7 +19,7 @@ struct OxCommands: Commands {
                 .disabled(!store.canAddWorkspace)
         }
         CommandMenu("Session") {
-            let id = store.selection ?? store.shownNewSession?.sessionID
+            let id = store.selection ?? store.shownNewSession.map { _ in NewSession.chatKey }
             ActionButton("Send", on: id, can: store.canSend, act: store.send)
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             ActionButton("Stop", on: id, can: store.canStop, act: store.interrupt)

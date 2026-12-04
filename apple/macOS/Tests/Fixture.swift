@@ -21,8 +21,9 @@ struct WorkspaceSpec: Encodable {
 
 struct SessionSpec: Encodable {
     var workspace: String
-    // prompt is sent once, and the session waits for its turn and title.
-    var prompt: String?
+    // prompt is the session's first prompt, and the session waits for its
+    // turn and title.
+    var prompt: String
     var pinned = false
     var archived = false
     // worktree creates the session in a worktree of its git workspace, and

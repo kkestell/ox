@@ -57,25 +57,29 @@ title.
   harness, model, effort, and permission mode.
 - **New-session choices.** Before sending, the user can pick any offered
   harness, model, effort, and permission mode for a new session.
-- **Worktrees.** Before sending, in a workspace that is in a git repository, the
-  user can choose to run a new session in its own git worktree or in the
-  workspace directory; in any other workspace, a new session runs in the
-  workspace directory. Ox makes the worktree outside the repository, on a new
-  branch from the workspace's current commit, holding the committed files and
-  the ignored files the repository's `.worktreeinclude` lists, and runs the
-  session in the worktree's copy of the workspace directory; if it cannot make
-  the worktree or copy a listed file, creation fails with the reason and leaves
-  no worktree or branch behind.
+- **Worktrees.** Before sending, in a workspace that is in a git repository with
+  a commit, the user can choose to run a new session in its own git worktree or
+  in the workspace directory; in any other workspace, a new session runs in the
+  workspace directory. Ox makes the worktree when the session first starts,
+  outside the repository, on a new branch from the workspace's current commit,
+  holding the committed files and the ignored files the repository's
+  `.worktreeinclude` lists, and runs the session in the worktree's copy of the
+  workspace directory. If it cannot make the worktree or copy a listed file, it
+  leaves no worktree or branch behind, the session does not start, its
+  transcript shows why, and the prompt returns to its composer; the next send
+  tries again.
 - **Creating a session.** Submitting a new session creates it and sends the
   prompt exactly once.
 - **Creation keeps the user's view.** A session whose creation finishes after
   the user has moved to another view does not take them away from it.
-- **Failed creation.** If creating a session fails, its text, images, and
-  settings stay where the user wrote them, with the error, and the user can
-  submit again.
-- **Lost creation reply.** If Ox.app loses the reply to a creation but the
-  session exists, it opens the session with the prompt unsent and asks the user
-  to review its settings and send.
+- **Failed creation.** If Ox refuses a new session, such as for its prompt or
+  its settings, no session is made, and its text, images, and settings stay
+  where the user wrote them, with the error, and the user can submit again. A
+  session that is made but cannot start shows why, and its prompt returns to
+  that session's composer.
+- **Lost creation reply.** If Ox.app loses the reply to a creation, the prompt's
+  text and images stay where the user wrote them, with the error; a session
+  created anyway shows in the session list like any other.
 
 ## Sending prompts
 
@@ -379,10 +383,10 @@ title.
   directory, its copy in the session's worktree, or for a child session, the
   directory it was created in. When a session that works in a worktree starts
   and the worktree's folder is gone, Ox makes the worktree again from its
-  branch, with the files `.worktreeinclude` lists, or, when the branch is gone
-  too, runs the session in the workspace directory; the conversation continues
-  either way. Any other session whose directory no longer exists refuses to
-  start, and says so.
+  branch, or, when the branch is gone too, on a new branch from the workspace's
+  current commit, with the files `.worktreeinclude` lists; the conversation
+  continues either way. Any other session whose directory no longer exists
+  refuses to start, and says so.
 - **Subscription billing.** Claude's work is billed to the user's Claude
   subscription, never to an API key or token in Ox's environment.
 - **Subscription usage.** A Claude session shows each subscription usage limit
@@ -446,8 +450,8 @@ title.
 - **Independent sessions.** One session starting, changing settings, or running
   never holds up another session.
 - **Stopping oxd.** Stopping `oxd` stops every Claude process and Ur command it
-  runs, and undoes a worktree it is still making; a second stop request ends it
-  at once, which can leave that worktree and its branch behind.
+  runs, once any worktree a starting session is making is made; a second stop
+  request ends it at once, which can leave that worktree half made.
 - **Socket safety.** After `oxd` exits, even by crashing, it starts again.
   Starting a second `oxd` while one runs fails and leaves the running one alone,
   and `oxd` never overwrites another file at its socket's path.

@@ -213,24 +213,25 @@ private struct Failure: Error {}
         #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
         #expect(try encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
         let creation = Creation(
-            sessionID: "s", workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
-            worktree: false)
+            workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
+            worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
         #expect(try encoded(.sessionCreate(creation)) == ("session/create", [
-            "session_id": "s", "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
+            "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
+            "message_id": "m1", "text": "Hello.",
         ]))
+        let attached = image()
         let worktree = Creation(
-            sessionID: "s", workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
-            worktree: true)
+            workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
+            worktree: true, prompt: Outgoing(id: "m2", text: "", images: [attached]))
         #expect(try encoded(.sessionCreate(worktree)) == ("session/create", [
-            "session_id": "s", "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
-            "permission_mode": "auto", "worktree": true,
+            "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
+            "permission_mode": "auto", "worktree": true, "message_id": "m2", "text": "",
+            "images": [attached.data.base64EncodedString()] as [AnyHashable],
         ]))
     }
 
     @Test func createdAndRepositoryRepliesDecode() throws {
-        guard case .reply(_, .created(existing: false))? = try decode(reply(3, ["session_id": "s"]), kind: .created),
-            case .reply(_, .created(existing: true))? = try decode(
-                reply(3, ["session_id": "s", "existing": true]), kind: .created),
+        guard case .reply(_, .created(sessionID: "s"))? = try decode(reply(3, ["session_id": "s"]), kind: .created),
             case .reply(_, .repository(true))? = try decode(reply(3, ["repository": true]), kind: .repository),
             case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository),
             case .reply(_, .image(Data([1, 2, 3])))? = try decode(

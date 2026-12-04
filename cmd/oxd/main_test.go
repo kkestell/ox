@@ -563,9 +563,8 @@ exec sleep 60
 	}
 	workspace := call(1, "workspace/create", map[string]string{"path": dir})["workspace_id"]
 	session := call(2, "session/create", map[string]string{
-		"workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5", "effort": "low", "permission_mode": "manual",
+		"workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5", "effort": "low", "permission_mode": "manual", "text": "hello",
 	})["session_id"]
-	call(3, "session/send", map[string]string{"session_id": session, "text": "hello"})
 	for lines.Scan() {
 		if strings.Contains(lines.Text(), `"type":"prompt"`) {
 			break
@@ -574,10 +573,9 @@ exec sleep 60
 	if err := lines.Err(); err != nil {
 		t.Fatal(err)
 	}
-	loading := call(4, "session/create", map[string]string{
-		"workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5", "effort": "high", "permission_mode": "manual",
-	})["session_id"]
-	send(5, "session/send", map[string]string{"session_id": loading, "text": "hello"})
+	call(4, "session/create", map[string]string{
+		"workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5", "effort": "high", "permission_mode": "manual", "text": "hello",
+	})
 	pid := func(name string) int {
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
 			data, _ := os.ReadFile(filepath.Join(dir, name))

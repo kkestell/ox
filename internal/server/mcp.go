@@ -522,17 +522,18 @@ func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage
 	}
 	record := a.record
 	record.Creator, record.Title = caller.id, title
-	first := func(sess *session) agent.Input { return messageInput(caller, a.label, sess, input.Message) }
-	if _, err := s.createTopLevel(w.id, record, input.Worktree == nil || *input.Worktree, first); err != nil {
-		respond("", err)
-		return
+	first := func(sess *session) agent.Input {
+		message := messageInput(caller, a.label, sess, input.Message)
+		message.MessageID = newID()
+		return message
 	}
-	text, err := json.Marshal(struct {
-		SessionID string `json:"session_id"`
-		Directory string `json:"directory"`
-		Worktree  string `json:"worktree,omitempty"`
-	}{record.ID, record.Directory, record.Worktree})
-	respond(string(text), err)
+	reply := func(c created) {
+		text, err := json.Marshal(c)
+		respond(string(text), err)
+	}
+	if err := s.createTopLevel(w.id, record, input.Worktree == nil || *input.Worktree, "", reply, first); err != nil {
+		respond("", err)
+	}
 }
 
 var errNotWorkspace = errors.New("workspace must be the path of an Ox workspace")

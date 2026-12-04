@@ -27,13 +27,13 @@ buffers a limited backlog and gives each socket write five seconds. A timed-out
 write that sent bytes resumes at those bytes' end. A write that makes no
 progress within five seconds closes the connection.
 
-| Identifier     | Meaning                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`           | Client-chosen JSON-RPC request identifier, echoed in its response.                                                                                           |
-| `workspace_id` | Opaque identifier returned by `workspace/create`.                                                                                                            |
-| `session_id`   | Opaque identifier returned by `session/create`.                                                                                                              |
-| `message_id`   | Input identifier chosen by the client or returned by `session/send` for a user prompt, and included in [updates](#session-updates) for prompts and messages. |
-| `request_id`   | The harness's identifier for an approval, used to answer or withdraw it.                                                                                     |
+| Identifier     | Meaning                                                                                                                                                                                               |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | Client-chosen JSON-RPC request identifier, echoed in its response.                                                                                                                                    |
+| `workspace_id` | Opaque identifier returned by `workspace/create`.                                                                                                                                                     |
+| `session_id`   | Opaque identifier the daemon assigns, returned by `session/create`.                                                                                                                                   |
+| `message_id`   | Input identifier chosen by the client in `session/create` or `session/send`, or else assigned by the daemon, for a user prompt, and included in [updates](#session-updates) for prompts and messages. |
+| `request_id`   | The harness's identifier for an approval, used to answer or withdraw it.                                                                                                                              |
 
 ## Workspaces and sessions
 
@@ -47,7 +47,8 @@ Each session has a `directory`, where its harness runs, fixed at creation: a
 top-level session's is its workspace's directory, or that directory's copy in
 its worktree. A top-level session created with [`worktree`](#sessioncreate) has
 a `worktree`, the physical path of the git worktree's root, fixed at creation; a
-session without one has no `worktree`.
+session without one has no `worktree`. The worktree itself is made when the
+session starts.
 
 A child session is one another session started with [`create_session`](#tools).
 It has a `child` object, fixed at creation: `parent_id`, the session that
@@ -61,7 +62,8 @@ A top-level session may have been started by another session with
 is fixed at creation and receives its [reports](#session-reports) until the
 creator is deleted. Its label is the title it was started with.
 
-A new session starts parked. `session/send` starts its harness and resumes its
+A session starts with its first prompt or message, and parks when its harness
+exits. `session/send` starts a parked session's harness and resumes its
 conversation when a resume token is available. When the harness no longer has
 the conversation, as after Claude
 [deletes the transcript](harnesses/claude-code.md#10-transcripts-on-disk), the
@@ -91,9 +93,9 @@ session starts with.
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
 It passes them to the harness as they are, so a configured value the harness
-does not accept surfaces as its error, usually after the next `session/send`. A
-session stored with a Claude model, or an effort level for its model, that
-Claude does not take fails to start; see
+does not accept surfaces as its error, after the request that starts the
+process. A session stored with a Claude model, or an effort level for its model,
+that Claude does not take fails to start; see
 [Claude's model list](harnesses/claude-code.md#initialize-first).
 
 ```json
@@ -240,10 +242,9 @@ has sessions`; destroy its sessions first.
 ### `workspace/get`
 
 Requires `workspace_id`. Returns `repository`: whether the workspace's directory
-is in a git repository, so a [`session/create`](#sessioncreate) with `worktree`
-can make a worktree of it. The daemon asks git each time; any git failure is
-`false`. A repository without a commit is `true`, and a worktree creation in it
-fails with git's reason.
+is in a git repository with a commit, outside the worktree directory, so a
+[`session/create`](#sessioncreate) with `worktree` can make a worktree of it.
+The daemon asks git each time; any git failure is `false`.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"workspace/get","params":{"workspace_id":"workspace-id"}}
@@ -257,48 +258,43 @@ fails with git's reason.
 
 ### `session/create`
 
-Records a parked session in the workspace and returns its ID. The first
-[`session/send`](#sessionsend) starts the harness, so startup errors surface
-after it. A setting [`harness/list`](#harnesslist) does not offer returns
-`-32602`.
+Creates a session in the workspace with its first prompt, and returns its
+`session_id`. It takes the prompt's `message_id`, `text`, and `images` with
+[`session/send`](#sessionsend)'s checks, and a setting
+[`harness/list`](#harnesslist) does not offer returns `-32602`; a refused
+request records nothing. The reply is sent when the session is recorded, before
+its `session/created` [event](#workspace-and-session-events). The daemon then
+starts the session with the prompt. A start that fails drops the prompt with
+`prompt_cancelled` and reports why with `exited`, and the session remains,
+parked.
 
 | Parameter         | Required | Meaning                                                                                                                                                      |
 | ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `session_id`      | No       | A client-chosen ID: 64 random bits in Bitcoin's base58. Omit it for a daemon-generated ID.                                                                   |
 | `workspace_id`    | Yes      | The workspace whose directory the harness runs in.                                                                                                           |
 | `harness`         | Yes      | A harness in the configuration.                                                                                                                              |
 | `model`           | Yes      | One of the harness's models, passed to the harness as is.                                                                                                    |
 | `effort`          | Yes      | One of the model's effort levels, passed to the harness as is. A model without effort levels takes an empty or omitted value, which leaves the effort unset. |
 | `permission_mode` | Yes      | `manual` or `auto`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                            |
 | `worktree`        | No       | `true` runs the session in a git worktree of its own.                                                                                                        |
+| `message_id`      | No       | The first prompt's ID, as in `session/send`.                                                                                                                 |
+| `text`, `images`  | Yes      | The first prompt, as in `session/send`.                                                                                                                      |
 
-A repeat using the same ID in the same workspace returns the existing ID and
-`"existing":true`. It leaves the session and its settings intact. An ID already
-used by another workspace is refused. Each process starts with the session's
-stored settings.
+Each process starts with the session's stored settings.
 
-With `worktree`, the daemon checks the request, then makes a worktree of the
-workspace's repository with git: under a fresh name, `<name>` in the worktree
-directory, on a new branch `ox/<name>` from the workspace's `HEAD`, with git's
-hooks off; the worktree directory is in [Files](../README.md#files). The
-session's `directory` is the worktree's copy of the workspace's directory. Only
-then does the daemon decide whether the session can be created: a daemon
-shutting down, a workspace removed meanwhile, and a session created meanwhile
-with the same ID each answer as they do without `worktree`, including
-`"existing":true`. Every creation that does not record the session removes its
-worktree and branch before it replies. These return `-32000` with git's reason
-or the daemon's, and leave no worktree or branch:
-
-- a workspace outside any git repository, such as `create worktree: fatal: not a
-  git repository (or any of the parent directories): .git`, or a repository
-  without a commit;
-- a worktree directory inside one of the repository's worktrees: `worktree
-  directory <worktrees> is inside the repository at <path>`;
-- a workspace directory that is not in the worktree, as one holding only
-  untracked files: `<path in the repository> is not in the worktree`.
+With `worktree`, the daemon first checks the workspace's repository, refusing
+with `-32000` and git's reason or its own: a workspace outside any git
+repository, a repository without a commit, or a worktree directory inside the
+repository: `worktree directory <worktrees> is inside the repository at <path>`.
+The session's start makes the worktree with git, named for the session ID in the
+worktree directory, on a new branch `ox/<session ID>` from the workspace's
+`HEAD`, with git's hooks off; the worktree directory is in
+[Files](../README.md#files). The session's `directory` is the worktree's copy of
+the workspace's directory. A workspace directory that is not in the worktree, as
+one holding only untracked files, fails the start with `<path in the repository>
+is not in the worktree`, and the daemon removes the worktree and branch.
 
 ```json
-{"jsonrpc":"2.0","id":3,"method":"session/create","params":{"workspace_id":"workspace-id","harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}
+{"jsonrpc":"2.0","id":3,"method":"session/create","params":{"workspace_id":"workspace-id","harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","text":"Explain this repository."}}
 ```
 
 ```json
@@ -323,10 +319,10 @@ A session whose directory is in its top-level session's worktree, when the
 worktree's folder is gone, first has the worktree made again at the same path
 from its branch, the one it was on when an archive removed it or when it was
 removed by hand, with the files `.worktreeinclude` lists, or, when the branch is
-gone too, starts in the workspace directory; a failure to make it returns
-`-32000` with the reason. Any other session whose directory no longer exists
-returns `-32000` `session directory <directory> no longer exists`. Success means
-the prompt was written to the harness, or is held until it has started or a
+gone too, on a new branch from `HEAD`; a failure to make it returns `-32000`
+with the reason. Any other session whose directory no longer exists returns
+`-32000` `session directory <directory> no longer exists`. Success means the
+prompt was written to the harness, or is held until it has started or a
 configuration has ended; its output and eventual result arrive through
 `session/update` notifications. A start that fails, within a one-minute
 initialization limit, drops the prompt with `prompt_cancelled` and reports why
@@ -758,7 +754,7 @@ Every connection is told when workspaces and sessions come and go:
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                         | A workspace was registered.                                                                                                                                         |
 | `workspace/removed`  | `workspace_id`                                                                                                                               | A workspace was removed.                                                                                                                                            |
-| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, and a child's `child` | A session was created: a top-level session from `session/create` `parked`, a child or started session `running` with its first message, whose later updates follow. |
+| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, and a child's `child` | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.   |
 | `session/labeled`    | `session_id`, `label`                                                                                                                        | A top-level session's label changed, to a line of its first prompt and again to its generated title; see [Session labels](functional-requirements.md#session-list). |
 | `session/configured` | `session_id`, `model`, `effort`, `permission_mode`                                                                                           | A session's settings changed, by `session/configure` or by the harness acknowledging it; the fields are the settings the session now uses.                          |
 | `session/destroyed`  | `session_id`                                                                                                                                 | A session was destroyed, after its last update.                                                                                                                     |
@@ -907,11 +903,12 @@ so a symlink to it or a path that differs only in case names it; without it, the
 session starts in the caller's workspace. Unless `worktree` is `false`, the
 session is created in a new worktree as [`session/create`](#sessioncreate)
 creates one with `worktree`; with `false`, it runs in the workspace's directory.
-Its settings are resolved as `create_session` resolves a child's. The message
-reaches the session as `send_message` delivers it, starting it, and the session
-is published, labeled with `title`, once it accepts the message, carrying its
-state then. The result is JSON: `session_id`, `directory`, and `worktree` when
-it has one. Refusals, in the order they are checked:
+Its settings are resolved as `create_session` resolves a child's. The session is
+published, labeled with `title`, and the result returned when it is recorded;
+the message then reaches it as `send_message` delivers it, starting it. A start
+that fails drops the message and tells the caller, and the session remains,
+parked. The result is JSON: `session_id`, `directory`, and `worktree` when it
+has one. Refusals, in the order they are checked:
 
 - arguments that do not decode: `invalid arguments`;
 - a caller that is a child or was itself started by another session: `only a
@@ -926,10 +923,8 @@ it has one. Refusals, in the order they are checked:
 - a caller being deleted: `session is being deleted`;
 - `harness`, `model`, or `effort` refused as `create_session` refuses them;
 - the `session/create` refusals that follow its settings checks, such as `daemon
-  is shutting down`, `workspace not found`, or a worktree that cannot be made;
-  no session is created, and a worktree made for it is discarded;
-- a harness that cannot be launched, or a first message the session refuses: its
-  error; no session is created, and a worktree made for it is discarded.
+  is shutting down`, `workspace not found`, or a repository that cannot have a
+  worktree; no session is created.
 
 Each time the session's turn ends, its final reply reaches the caller as a
 [report](#session-reports). The caller can be deleted or archived while the

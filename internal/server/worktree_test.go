@@ -240,9 +240,9 @@ func addWorkspace(t *testing.T, c *client, path string) string {
 	return workspace.WorkspaceID
 }
 
-// repository is workspace/get's report of whether the workspace is in a Git
-// repository.
-func repository(t *testing.T, c *client, workspaceID string) bool {
+// offersWorktree is workspace/get's report of whether the workspace can have
+// a worktree session.
+func offersWorktree(t *testing.T, c *client, workspaceID string) bool {
 	t.Helper()
 	var result struct {
 		Repository *bool `json:"repository"`
@@ -254,13 +254,9 @@ func repository(t *testing.T, c *client, workspaceID string) bool {
 }
 
 // createParams are session/create's params for the fake harness in a
-// worktree.
-func createParams(workspaceID, sessionID string) map[string]any {
-	params := map[string]any{"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "worktree": true}
-	if sessionID != "" {
-		params["session_id"] = sessionID
-	}
-	return params
+// worktree, with a first prompt.
+func createParams(workspaceID string) map[string]any {
+	return map[string]any{"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "worktree": true, "text": "first"}
 }
 
 // listedWorktree is a session entry from workspace/list.
@@ -299,6 +295,29 @@ func listed(t *testing.T, c *client, sessionID string) listedWorktree {
 	return listedWorktree{}
 }
 
+// listedState is the state workspace/list lists the session in.
+func listedState(t *testing.T, c *client, sessionID string) string {
+	t.Helper()
+	var list struct {
+		Workspaces []struct {
+			Sessions []struct {
+				SessionID string `json:"session_id"`
+				State     string `json:"state"`
+			} `json:"sessions"`
+		} `json:"workspaces"`
+	}
+	json.Unmarshal(c.call("workspace/list", map[string]any{}), &list)
+	for _, w := range list.Workspaces {
+		for _, sess := range w.Sessions {
+			if sess.SessionID == sessionID {
+				return sess.State
+			}
+		}
+	}
+	t.Fatalf("session %s is not listed", sessionID)
+	return ""
+}
+
 // worktreeSession creates a session in a worktree of the workspace and
 // returns its entry.
 func worktreeSession(t *testing.T, c *client, workspaceID string) listedWorktree {
@@ -306,7 +325,10 @@ func worktreeSession(t *testing.T, c *client, workspaceID string) listedWorktree
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
-	json.Unmarshal(c.call("session/create", createParams(workspaceID, "")), &created)
+	json.Unmarshal(c.call("session/create", createParams(workspaceID)), &created)
+	// The session's first start makes its worktree.
+	untilIdle(t, c, created.SessionID)
+	c.forget(created.SessionID)
 	sess := listed(t, c, created.SessionID)
 	if sess.Worktree == "" {
 		t.Fatalf("session %s was created without a worktree", sess.SessionID)
@@ -342,7 +364,7 @@ func TestWorktreeSession(t *testing.T) {
 	s := worktreeServer(t, openStore(t), worktrees)
 	c := connect(t, s)
 	subWorkspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
-	if !repository(t, c, subWorkspace) {
+	if !offersWorktree(t, c, subWorkspace) {
 		t.Fatal("workspace/get reported a repository's subfolder outside a repository")
 	}
 	sess := worktreeSession(t, c, subWorkspace)
@@ -351,7 +373,7 @@ func TestWorktreeSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(sess.Worktree) != physical || sess.Directory != filepath.Join(sess.Worktree, "sub") {
+	if sess.Worktree != filepath.Join(physical, sess.SessionID) || sess.Directory != filepath.Join(sess.Worktree, "sub") {
 		t.Fatalf("the session was listed in %q with worktree %q, not in %s", sess.Directory, sess.Worktree, physical)
 	}
 	if branches := oxBranches(t, repo); len(branches) != 1 || branches[0] != "ox/"+filepath.Base(sess.Worktree) {
@@ -381,7 +403,7 @@ func TestWorktreeSession(t *testing.T) {
 	}
 
 	t.Log("other sessions see where the worktree session works")
-	params := createParams(addWorkspace(t, c, filepath.Join(repo, "sub")), "")
+	params := createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))
 	delete(params, "worktree")
 	var plain struct {
 		SessionID string `json:"session_id"`
@@ -401,8 +423,10 @@ func TestWorktreeSession(t *testing.T) {
 	}
 }
 
-// A creation that cannot make its worktree fails with the reason and leaves
-// nothing behind.
+// A creation in a workspace that cannot have a worktree is refused and makes
+// nothing. A session whose first start cannot make its worktree leaves no
+// worktree or branch, stays listed and parked, drops its first prompt, and
+// reports why, and its next send fails the same way.
 func TestWorktreeCreationFails(t *testing.T) {
 	plain := t.TempDir()
 	empty := t.TempDir()
@@ -452,7 +476,7 @@ func TestWorktreeCreationFails(t *testing.T) {
 		repo                             string
 	}{
 		{"not a repository", plain, t.TempDir(), "not a git repository", ""},
-		{"empty repository", empty, t.TempDir(), "create worktree: ", empty},
+		{"empty repository", empty, t.TempDir(), "repository has no commit", empty},
 		{"untracked folder", untracked, t.TempDir(), "untracked-only is not in the worktree", repo},
 		{"inside the repository", filepath.Join(repo, "sub"), filepath.Join(repo, "worktrees"), "is inside the repository", repo},
 		{"unreadable include file", badInclude, t.TempDir(), "worktreeinclude", badInclude},
@@ -461,8 +485,11 @@ func TestWorktreeCreationFails(t *testing.T) {
 	}
 	t.Run("workspace/get", func(t *testing.T) {
 		c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
-		if repository(t, c, addWorkspace(t, c, plain)) {
+		if offersWorktree(t, c, addWorkspace(t, c, plain)) {
 			t.Fatal("workspace/get reported a directory outside any repository as in one")
+		}
+		if offersWorktree(t, c, addWorkspace(t, c, empty)) {
+			t.Fatal("workspace/get offered a worktree in a repository without a commit")
 		}
 		if response := c.request("workspace/get", map[string]string{"workspace_id": "1AfUXwLfh7d"}); response.Error == nil ||
 			response.Error.Message != "workspace not found" {
@@ -475,12 +502,41 @@ func TestWorktreeCreationFails(t *testing.T) {
 				t.Skip("root reads any file")
 			}
 			c := connect(t, worktreeServer(t, openStore(t), failure.worktrees))
-			response := c.request("session/create", createParams(addWorkspace(t, c, failure.workspace), ""))
-			if response.Error == nil || !strings.Contains(response.Error.Message, failure.want) {
-				t.Fatalf("session/create returned %+v, not %q", response, failure.want)
-			}
-			if sessions := allListed(t, c); len(sessions) != 0 {
-				t.Fatalf("listed %+v", sessions)
+			params := createParams(addWorkspace(t, c, failure.workspace))
+			messageID := newID()
+			params["message_id"] = messageID
+			response := c.request("session/create", params)
+			refused := slices.Contains([]string{"not a repository", "empty repository", "inside the repository"}, failure.name)
+			if refused {
+				if response.Error == nil || !strings.Contains(response.Error.Message, failure.want) {
+					t.Fatalf("session/create returned %+v, not %q", response, failure.want)
+				}
+				if sessions := allListed(t, c); len(sessions) != 0 {
+					t.Fatalf("listed %+v", sessions)
+				}
+			} else {
+				var created struct {
+					SessionID string `json:"session_id"`
+				}
+				if response.Error != nil || json.Unmarshal(response.Result, &created) != nil {
+					t.Fatalf("session/create returned %+v", response)
+				}
+				id := created.SessionID
+				if dropped := c.update(id, agent.UpdatePromptCancelled); dropped.MessageID != messageID {
+					t.Fatalf("session %s dropped %+v, not its first prompt %s", id, dropped, messageID)
+				}
+				if exited := c.update(id, agent.UpdateExited); !strings.Contains(exited.Error, failure.want) {
+					t.Fatalf("session %s exited with %q, not %q", id, exited.Error, failure.want)
+				}
+				if sessions := allListed(t, c); len(sessions) != 1 || sessions[0].SessionID != id {
+					t.Fatalf("listed %+v", sessions)
+				}
+				if state := listedState(t, c, id); state != agent.StateParked {
+					t.Fatalf("session %s is %s, not parked", id, state)
+				}
+				if again := c.request("session/send", map[string]string{"session_id": id, "text": "again"}); again.Error == nil || !strings.Contains(again.Error.Message, failure.want) {
+					t.Fatalf("a send to session %s returned %+v, not %q", id, again.Error, failure.want)
+				}
 			}
 			if failure.repo != "" {
 				nothingLeft(t, failure.repo, failure.worktrees)
@@ -495,105 +551,41 @@ func TestWorktreeCreationFails(t *testing.T) {
 	}
 }
 
-// Two creations with one ID race through their checkouts; one publishes, and
-// the other discards its worktree and branch.
-func TestWorktreeCreationsWithOneID(t *testing.T) {
-	repo := gitRepo(t)
-	if err := os.Mkdir(filepath.Join(repo, "other"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	open, waiting := gitGate(t, "rev-parse --show-prefix")
-	worktrees := t.TempDir()
-	c := connect(t, worktreeServer(t, openStore(t), worktrees))
-	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
-
-	t.Log("in one workspace")
-	first := c.send("session/create", createParams(sub, "1AfUXwLfh7d"))
-	second := c.send("session/create", createParams(sub, "1AfUXwLfh7d"))
-	waiting(2)
-	open()
-	existing := 0
-	for _, id := range []string{first, second} {
-		response := c.response(id)
-		var result struct {
-			Existing bool `json:"existing"`
-		}
-		if response.Error != nil {
-			t.Fatalf("session/create failed: %s", response.Error.Message)
-		}
-		if err := json.Unmarshal(response.Result, &result); err != nil {
-			t.Fatalf("session/create returned %s: %v", response.Result, err)
-		}
-		if result.Existing {
-			existing++
-		}
-	}
-	if existing != 1 {
-		t.Fatalf("%d of the two creations answered existing", existing)
-	}
-	if sessions := allListed(t, c); len(sessions) != 1 {
-		t.Fatalf("listed %+v", sessions)
-	}
-	if paths, branches := registered(t, repo), oxBranches(t, repo); len(paths) != 2 || len(branches) != 1 {
-		t.Fatalf("git registers %v with branches %v", paths, branches)
-	}
-}
-
-// A creation whose ID another workspace publishes during its checkout is
-// refused and leaves nothing.
-func TestWorktreeCreationsInTwoWorkspaces(t *testing.T) {
-	repo := gitRepo(t)
-	open, waiting := gitGate(t, "rev-parse --show-prefix")
-	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
-	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
-	root := addWorkspace(t, c, repo)
-	first := c.send("session/create", createParams(sub, "1AfUXwLfh7d"))
-	second := c.send("session/create", createParams(root, "1AfUXwLfh7d"))
-	waiting(2)
-	open()
-	refused := 0
-	for _, id := range []string{first, second} {
-		if response := c.response(id); response.Error != nil {
-			if response.Error.Message != "session_id belongs to another workspace" {
-				t.Fatalf("session/create failed: %s", response.Error.Message)
-			}
-			refused++
-		}
-	}
-	if refused != 1 {
-		t.Fatalf("%d of the two creations were refused", refused)
-	}
-	if paths, branches := registered(t, repo), oxBranches(t, repo); len(paths) != 2 || len(branches) != 1 {
-		t.Fatalf("git registers %v with branches %v", paths, branches)
-	}
-}
-
-// A workspace removed during a checkout fails the creation, which leaves
-// nothing.
-func TestWorktreeWorkspaceRemovedDuringCheckout(t *testing.T) {
+// A workspace whose session is making its worktree at its first start is not
+// removed, and the session then holds its prompt.
+func TestWorkspaceWithAStartingSessionIsNotRemoved(t *testing.T) {
 	repo := gitRepo(t)
 	open, waiting := gitGate(t, "worktree add")
 	worktrees := t.TempDir()
 	c := connect(t, worktreeServer(t, openStore(t), worktrees))
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
-	creating := c.send("session/create", createParams(sub, ""))
-	waiting(1)
-	c.call("workspace/remove", map[string]string{"workspace_id": sub})
-	open()
-	if response := c.response(creating); response.Error == nil || response.Error.Message != "workspace not found" {
-		t.Fatalf("session/create returned %+v", response)
+	var created struct {
+		SessionID string `json:"session_id"`
 	}
-	nothingLeft(t, repo, worktrees)
+	json.Unmarshal(c.call("session/create", createParams(sub)), &created)
+	waiting(1)
+	if response := c.request("workspace/remove", map[string]string{"workspace_id": sub}); response.Error == nil || response.Error.Message != "workspace has sessions" {
+		t.Fatalf("workspace/remove returned %+v", response)
+	}
+	open()
+	if queued := c.update(created.SessionID, agent.UpdatePromptQueued); queued.Text != "first" {
+		t.Fatalf("the session took %+v", queued)
+	}
 }
 
-// Stopping oxd during a checkout waits for it and discards it.
+// Stopping oxd during a session's first checkout waits for it, and the
+// session stays stored with its worktree.
 func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	repo := gitRepo(t)
 	open, waiting := gitGate(t, "worktree add")
 	worktrees := t.TempDir()
-	s := worktreeServer(t, openStore(t), worktrees)
+	st := openStore(t)
+	s := worktreeServer(t, st, worktrees)
 	c := connect(t, s)
-	creating := c.send("session/create", createParams(addWorkspace(t, c, filepath.Join(repo, "sub")), ""))
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(c.call("session/create", createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))), &created)
 	waiting(1)
 	closed := make(chan struct{})
 	go func() {
@@ -611,10 +603,10 @@ func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close did not return once the checkout ended")
 	}
-	if response := c.response(creating); response.Error == nil || response.Error.Message != "daemon is shutting down" {
-		t.Fatalf("session/create returned %+v", response)
+	sess := listed(t, connect(t, worktreeServer(t, st, worktrees)), created.SessionID)
+	if !exists(sess.Worktree) || !slices.Contains(oxBranches(t, repo), worktreeBranch(sess.Worktree)) {
+		t.Fatalf("session %+v lost its worktree or branch %v", sess, oxBranches(t, repo))
 	}
-	nothingLeft(t, repo, worktrees)
 }
 
 // Delete refuses a worktree with untracked files, with a submodule holding
@@ -720,18 +712,22 @@ func TestWorktreeDelete(t *testing.T) {
 
 // A session whose worktree folder was removed by hand starts in the worktree
 // made again from the branch git's registration records, or, with the branch
-// gone too, in the workspace.
+// gone too, on a new branch from the workspace's HEAD.
 // Delete clears the registration of a worktree whose folder, or whose whole
 // worktree directory, was removed by hand.
 func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	repo := gitRepo(t)
 	worktrees := t.TempDir()
 	st := openStore(t)
-	s, starts := recordingServer(t, st, worktrees)
+	s, _ := recordingServer(t, st, worktrees)
 	c := connect(t, s)
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
 
 	sess := worktreeSession(t, c, sub)
+	// A restart parks the session, so the next send starts it.
+	s.Close()
+	s, starts := recordingServer(t, st, worktrees)
+	c = connect(t, s)
 	// The registration git keeps for the removed folder names the branch,
 	// renamed since the worktree was made.
 	branch := "by-hand"
@@ -761,11 +757,11 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	s, starts = recordingServer(t, st, worktrees)
 	c = connect(t, s)
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
-	if got := startedIn(t, starts, sess.SessionID); got != filepath.Join(repo, "sub") {
-		t.Fatalf("the session started in %s, not the workspace", got)
+	if got := startedIn(t, starts, sess.SessionID); got != sess.Directory {
+		t.Fatalf("the session started in %s, not its worktree's %s", got, sess.Directory)
 	}
-	if exists(sess.Worktree) {
-		t.Fatal("a worktree was made without its branch")
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != worktreeBranch(sess.Worktree) {
+		t.Fatalf("the worktree made without its branch is on %s, not a new %s", got, worktreeBranch(sess.Worktree))
 	}
 	untilIdle(t, c, sess.SessionID)
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
@@ -1031,27 +1027,25 @@ func TestWorktreeAfterRestart(t *testing.T) {
 	s := worktreeServer(t, st, t.TempDir())
 	c := connect(t, s)
 	workspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
-	// A local session created during the worktree session's checkout joins the
-	// list first.
-	creating := c.send("session/create", createParams(workspace, ""))
-	waiting(1)
-	local := createParams(workspace, "")
-	local["worktree"] = false
-	c.call("session/create", local)
-	open()
+	// A local session created during the worktree session's first checkout
+	// joins the list after it.
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
-	if response := c.response(creating); response.Error != nil || json.Unmarshal(response.Result, &created) != nil {
-		t.Fatalf("session/create returned %+v", response)
-	}
+	json.Unmarshal(c.call("session/create", createParams(workspace)), &created)
+	waiting(1)
+	local := createParams(workspace)
+	local["worktree"] = false
+	c.call("session/create", local)
+	open()
+	untilIdle(t, c, created.SessionID)
 	sess := listed(t, c, created.SessionID)
 	if sess.Worktree == "" {
 		t.Fatalf("session %s was created without a worktree", sess.SessionID)
 	}
 	before := allListed(t, c)
-	if len(before) != 2 || before[1] != sess {
-		t.Fatalf("listed %+v, with the worktree session %+v not last", before, sess)
+	if len(before) != 2 || before[0] != sess {
+		t.Fatalf("listed %+v, with the worktree session %+v not first", before, sess)
 	}
 	s.Close()
 
@@ -1068,7 +1062,7 @@ func TestWorktreeAfterRestart(t *testing.T) {
 // A session created without a worktree has none, and deletes without git.
 func TestSessionWithoutWorktree(t *testing.T) {
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
-	params := createParams(addWorkspace(t, c, t.TempDir()), "")
+	params := createParams(addWorkspace(t, c, t.TempDir()))
 	delete(params, "worktree")
 	var created struct {
 		SessionID string `json:"session_id"`

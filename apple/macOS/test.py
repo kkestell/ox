@@ -141,13 +141,12 @@ class Daemon:
         workspace = self.workspaces[want["workspace"]]
         created = rpc(self.socket, "session/create", workspace_id=workspace["id"], harness="ur",
                       model=want.get("model", "test-model"), effort="",
-                      permission_mode=want.get("permission_mode", "manual"), worktree=want.get("worktree", False))
+                      permission_mode=want.get("permission_mode", "manual"), worktree=want.get("worktree", False),
+                      text=want["prompt"])
         id = created["session_id"]
-        if "prompt" in want:
-            rpc(self.socket, "session/send", session_id=id, text=want["prompt"])
-            self.wait_idle(id)
-            if want.get("title_wait", True):
-                wait_until(lambda: self.label(id) != id[:8] and self.label(id).startswith("Titled"), "the title")
+        self.wait_idle(id)
+        if want.get("title_wait", True):
+            wait_until(lambda: self.label(id) != id[:8] and self.label(id).startswith("Titled"), "the title")
         if want.get("dirty"):
             (Path(self.listing()[id]["directory"]) / "untracked.txt").write_text("work\n")
         if want.get("pinned"):
