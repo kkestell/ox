@@ -77,7 +77,7 @@ Record one that predates the change as a GitHub issue labeled `bug`.
   A stand-in process that handles signals is a Node or Go program.
 - Run every check that can observe the change, after the last edit: `make test`
   for Go and the dev runner; `make live` when it changes how Ox drives a real
-  harness; `make mac-test` for shared app logic; `make ios` for iPhone
+  harness; `make kit-test` for shared app logic; `make ios` for iPhone
   behavior; and a screenshot of Ox.app when it edits Ox.app's views or
   styles. A change only to data Ox.app renders as is, such as a catalog entry,
   takes no screenshot.

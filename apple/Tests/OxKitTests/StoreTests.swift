@@ -78,7 +78,7 @@ private final class Harness {
         store = Store(dial: { [unowned self] in
             if case .down(let error) = self.store.link { self.errorAtDial.append(error) }
             let connection = try await dial(path: listener.path)
-            peers.append(try listener.accept())
+            peers.append(try await listener.accept())
             return connection
         }, retryDelay: .zero, notifier: notices)
     }
@@ -95,22 +95,22 @@ private final class Harness {
     // list.jsonl's by default.
     func connect(_ listing: [String: Any]? = nil) async throws {
         try await start()
-        let request = try peer.request()
+        let request = try await peer.request()
         #expect(request.method == "workspace/list")
-        try peer.write(reply(request.id, listing ?? listingFixture))
-        let catalog = try peer.request()
+        try await peer.write(reply(request.id, listing ?? listingFixture))
+        let catalog = try await peer.request()
         #expect(catalog.method == "harness/list")
-        try peer.write(reply(catalog.id, catalogFixture))
+        try await peer.write(reply(catalog.id, catalogFixture))
         try await waitUntil { self.store.listing != nil && self.store.catalog != nil }
     }
 
     // open selects a session and answers its session/get with history.
     func open(_ session: String, history: [[String: Any]], approvals: [[String: Any]] = []) async throws {
         store.select(session)
-        let request = try peer.request()
+        let request = try await peer.request()
         #expect(request.method == "session/get")
         #expect(request.params["session_id"] as? String == session)
-        try peer.write(reply(request.id, snapshot(history, approvals: approvals)))
+        try await peer.write(reply(request.id, snapshot(history, approvals: approvals)))
         try await waitUntil { self.live != nil }
     }
 
@@ -204,28 +204,28 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             Issue.record("link is \(store.link)")
             return
         }
-        let peer = try listener.accept()
-        let initialList = try peer.request()
-        let initialCatalog = try peer.request()
-        try peer.write([reply(initialList.id, listingFixture), reply(initialCatalog.id, catalogFixture)])
+        let peer = try await listener.accept()
+        let initialList = try await peer.request()
+        let initialCatalog = try await peer.request()
+        try await peer.write([reply(initialList.id, listingFixture), reply(initialCatalog.id, catalogFixture)])
         try await waitUntil { store.listing != nil && store.catalog != nil }
         store.select(pinned)
-        let initialGet = try peer.request()
+        let initialGet = try await peer.request()
         #expect(initialGet.method == "session/get")
-        try peer.write(reply(initialGet.id, snapshot([prompt("Before.")])))
+        try await peer.write(reply(initialGet.id, snapshot([prompt("Before.")])))
         try await waitUntil { if case .live = store.transcript { true } else { false } }
         store.setDraft(pinned, "Kept when the connection drops.")
         store.send(pinned)
-        #expect(try peer.request().method == "session/send")
+        #expect(try await peer.request().method == "session/send")
         peer.shut()
 
         try await waitUntil { if case .up(let current) = store.link { current !== original } else { false } }
-        let nextPeer = try listener.accept()
-        let list = try nextPeer.request()
-        let catalog = try nextPeer.request()
-        let get = try nextPeer.request()
+        let nextPeer = try await listener.accept()
+        let list = try await nextPeer.request()
+        let catalog = try await nextPeer.request()
+        let get = try await nextPeer.request()
         #expect([list.method, catalog.method, get.method] == ["workspace/list", "harness/list", "session/get"])
-        try nextPeer.write([
+        try await nextPeer.write([
             reply(list.id, listingFixture),
             reply(catalog.id, catalogFixture),
             reply(get.id, snapshot([prompt("After.")], approvals: [approvalFields("while-away")])),
@@ -262,14 +262,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.select(pinned)
-        let request = try h.peer.request()
-        try h.peer.write([
+        let request = try await h.peer.request()
+        try await h.peer.write([
             update(pinned, delta("A")),
             reply(request.id, snapshot([prompt("Go."), delta("A")])),
             update(pinned, delta("B")),
         ])
         try await waitUntil { h.live != nil }
-        try h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
+        try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
         try await waitUntil { h.session[pinned]?.label == "Marked" }
         #expect(h.live?.rows.map(\.kind) == [
             .input(header: nil, chunk: [.paragraph(AttributedString("Go."))], first: true),
@@ -280,14 +280,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func stateAfterTheListingReplyApplies() async throws {
         let h = try Harness()
         try await h.start()
-        let request = try h.peer.request()
-        try h.peer.write([
+        let request = try await h.peer.request()
+        try await h.peer.write([
             update(top, ["type": "state", "state": "running"]),
             reply(request.id, listingFixture),
             update(pinned, ["type": "state", "state": "requires_action"]),
         ])
         try await waitUntil { h.store.listing != nil }
-        try h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
+        try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
         try await waitUntil { h.session[pinned]?.label == "Marked" }
         #expect(h.session[pinned]?.state == .requiresAction)
         #expect(h.session[top]?.state == .idle)
@@ -297,10 +297,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.select(top)
-        let first = try h.peer.request()
+        let first = try await h.peer.request()
         h.store.select(pinned)
-        let second = try h.peer.request()
-        try h.peer.write([
+        let second = try await h.peer.request()
+        try await h.peer.write([
             reply(first.id, snapshot([prompt("First.")])),
             event("session/labeled", ["session_id": pinned, "label": "Marked"]),
         ])
@@ -309,7 +309,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             Issue.record("transcript is \(h.store.transcript)")
             return
         }
-        try h.peer.write(reply(second.id, snapshot([prompt("Second.")])))
+        try await h.peer.write(reply(second.id, snapshot([prompt("Second.")])))
         try await waitUntil { h.live != nil }
         #expect(h.live?.rows.map(\.kind) == [
             .input(header: nil, chunk: [.paragraph(AttributedString("Second."))], first: true)
@@ -320,8 +320,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.select(top)
-        let request = try h.peer.request()
-        try h.peer.write(refuse(request.id, "unknown session", code: -32602))
+        let request = try await h.peer.request()
+        try await h.peer.write(refuse(request.id, "unknown session", code: -32602))
         try await waitUntil { if case .failed = h.store.transcript { true } else { false } }
         guard case .failed(let id, let message) = h.store.transcript else {
             Issue.record("transcript is \(h.store.transcript)")
@@ -369,9 +369,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.peer.shut()
         try await waitUntil { if case .up(let c) = h.store.link { c !== first } else { false } }
         #expect(h.errorAtDial == [nil, "oxd closed the connection"])
-        let list = try h.peer.request()
-        let catalog = try h.peer.request()
-        let get = try h.peer.request()
+        let list = try await h.peer.request()
+        let catalog = try await h.peer.request()
+        let get = try await h.peer.request()
         #expect(list.method == "workspace/list")
         #expect(catalog.method == "harness/list")
         #expect(get.method == "session/get")
@@ -381,7 +381,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             return
         }
         #expect(previous.rows == before)
-        try h.peer.write([
+        try await h.peer.write([
             reply(list.id, listingFixture),
             reply(catalog.id, catalogFixture),
             reply(get.id, snapshot([prompt("Before."), delta("After.")])),
@@ -394,11 +394,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [prompt("Hi.")])
-        try h.peer.write(event("session/archived", ["session_id": pinned]))
+        try await h.peer.write(event("session/archived", ["session_id": pinned]))
         try await waitUntil { h.session[pinned]?.archived == true }
         #expect(h.store.selection == pinned)
         #expect(h.live != nil)
-        try h.peer.write(event("session/destroyed", ["session_id": pinned]))
+        try await h.peer.write(event("session/destroyed", ["session_id": pinned]))
         try await waitUntil { h.session[pinned] == nil }
         #expect(h.store.selection == nil)
         guard case .none = h.store.transcript else {
@@ -414,13 +414,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         }
         let h = try Harness()
         try await h.connect(listing)
-        try h.peer.write(fixture("stream.jsonl"))
+        try await h.peer.write(fixture("stream.jsonl"))
         try await waitUntil { h.session["Tg1qhqfJq47"]?.archived == true && h.session["9VQukJr6WbR"] == nil }
         #expect(h.store.listing?.order[workspace] == [top, "Pse3KU84w58", "Y18hoPbASeo", pinned, "Tg1qhqfJq47"])
         #expect(h.session[pinned]?.label == "Run ls and Format Markdown Sample")
         #expect(h.session[pinned]?.pinned == true)
         #expect(h.session[pinned]?.state == .idle)
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "state", "state": "running"]),
             event("session/unpinned", ["session_id": pinned]),
             event("session/labeled", ["session_id": pinned, "label": "Relabeled"]),
@@ -428,7 +428,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.session[pinned]?.label == "Relabeled" }
         #expect(h.session[pinned]?.state == .running)
         #expect(h.session[pinned]?.pinned == false)
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "parked"]),
             event("session/unarchived", ["session_id": "Tg1qhqfJq47"]),
         ])
@@ -444,7 +444,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         if !images.isEmpty { h.store.attach(pinned, .success(images)) }
         let attached = h.store.chat(pinned).images.map { $0.data.base64EncodedString() }
         h.store.send(pinned)
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/send")
         #expect(request.params["session_id"] as? String == pinned)
         #expect(request.params["text"] as? String == text)
@@ -478,7 +478,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canSend(pinned))
         h.store.setDraft(pinned, "More.")
         #expect(!h.store.canSend(pinned), "one request at a time")
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]),
             reply(request, ["message_id": id]),
         ])
@@ -486,7 +486,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(pinned).sent?.messageID == id, "pending until the harness takes it")
         #expect(h.store.chat(pinned).acting == [localID], "the reply does not change the local identity")
         #expect(h.live?.queued.map(\.messageID) == [id])
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "prompt", "message_id": id, "text": "Go."]),
             event("session/labeled", ["session_id": pinned, "label": "Marked"]),
         ])
@@ -502,11 +502,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let request = try await sentPrompt(h)
         let prompt = try #require(h.store.chat(pinned).outgoing)
         #expect(h.store.chat(pinned).pendingPrompt(queued: h.live!.queued) == prompt)
-        try h.peer.write(update(pinned, ["type": "prompt_queued", "message_id": "p1", "text": "Go."]))
+        try await h.peer.write(update(pinned, ["type": "prompt_queued", "message_id": "p1", "text": "Go."]))
         try await waitUntil { h.live?.queued.map(\.messageID) == ["p1"] }
         #expect(h.store.chat(pinned).request != nil)
         #expect(h.store.chat(pinned).pendingPrompt(queued: h.live!.queued) == nil)
-        try h.peer.write(reply(request, ["message_id": "p1"]))
+        try await h.peer.write(reply(request, ["message_id": "p1"]))
         try await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.chat(pinned).sent?.messageID == "p1")
         #expect(h.store.chat(pinned).pendingPrompt(queued: h.live!.queued) == nil)
@@ -521,7 +521,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setDraft(pinned, "Typed since.")
         h.store.attach(pinned, .success([png]))
         let since = h.store.chat(pinned).images
-        try h.peer.write(refuse(request, "use configure", code: -32602))
+        try await h.peer.write(refuse(request, "use configure", code: -32602))
         try await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.draft(pinned) == "/model x\nTyped since.")
         #expect(h.store.chat(pinned).images == sent + since)
@@ -539,9 +539,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let sent = h.store.chat(pinned).outgoing!.images
         h.store.attach(pinned, .success([png]))
         let since = h.store.chat(pinned).images
-        try h.peer.write(update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]))
+        try await h.peer.write(update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]))
         let cancelled = update(pinned, ["type": "prompt_cancelled", "message_id": id])
-        try h.peer.write(updateFirst ? [cancelled, reply(request, ["message_id": id])] : [reply(request, ["message_id": id]), cancelled])
+        try await h.peer.write(updateFirst ? [cancelled, reply(request, ["message_id": id])] : [reply(request, ["message_id": id]), cancelled])
         try await waitUntil { h.store.chat(pinned).request == nil && h.store.chat(pinned).outgoing == nil }
         #expect(h.store.draft(pinned) == "Go.")
         #expect(h.store.chat(pinned).images == sent + since)
@@ -573,13 +573,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.settings(pinned)?.model == "claude-haiku-5-5")
         #expect(h.store.canConfigure(pinned))
         h.store.configure(pinned, SettingsPatch(.model, "claude-opus-5-5"))
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/configure")
         #expect(request.params as? [String: String] == ["session_id": pinned, "model": "claude-opus-5-5"])
         #expect(h.store.settings(pinned)?.model == "claude-opus-5-5")
         #expect(h.live?.settings.model == "claude-haiku-5-5")
         #expect(!h.store.canConfigure(pinned))
-        try h.peer.write([
+        try await h.peer.write([
             event("session/configured", [
                 "session_id": pinned, "model": "claude-opus-5-5", "effort": "medium", "permission_mode": "manual",
             ]),
@@ -588,9 +588,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.settings(pinned) == Settings(model: "claude-opus-5-5", effort: "medium", permissionMode: "manual"))
         h.store.configure(pinned, SettingsPatch(.effort, "high"))
-        let effort = try h.peer.request()
+        let effort = try await h.peer.request()
         #expect(effort.params as? [String: String] == ["session_id": pinned, "effort": "high"])
-        try h.peer.write(refuse(effort.id, "not accepted"))
+        try await h.peer.write(refuse(effort.id, "not accepted"))
         try await waitUntil { h.store.chat(pinned).request == nil }
         #expect(h.store.settings(pinned)?.effort == "medium")
         #expect(h.store.chat(pinned).error == "not accepted")
@@ -600,10 +600,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        try h.peer.write(event("session/configured", [
+        try await h.peer.write(event("session/configured", [
             "session_id": pinned, "model": "claude-sonnet-5-5", "effort": "low", "permission_mode": "auto",
         ]))
-        try h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
+        try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
         try await waitUntil { h.session[pinned]?.label == "Marked" }
         #expect(h.store.settings(pinned) == Settings(model: "claude-sonnet-5-5", effort: "low", permissionMode: "auto"))
     }
@@ -631,7 +631,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.open(pinned, history: [])
         let request = try await sentPrompt(h)
         let id = "p1"
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]),
             reply(request, ["message_id": id]),
         ])
@@ -640,14 +640,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         // oxd accepted the prompt and the harness has not taken it; a reconnect
         // asks again.
         try await h.reconnect()
-        _ = try h.peer.request()
-        _ = try h.peer.request()
-        let get = try h.peer.request()
+        _ = try await h.peer.request()
+        _ = try await h.peer.request()
+        let get = try await h.peer.request()
         let input: [String: Any] = ["message_id": id, "text": "Go."]
         switch outcome {
-        case "queued": try h.peer.write(reply(get.id, snapshot(queued: [input])))
-        case "taken": try h.peer.write(reply(get.id, snapshot([["type": "prompt"].merging(input) { a, _ in a }])))
-        default: try h.peer.write(reply(get.id, snapshot()))
+        case "queued": try await h.peer.write(reply(get.id, snapshot(queued: [input])))
+        case "taken": try await h.peer.write(reply(get.id, snapshot([["type": "prompt"].merging(input) { a, _ in a }])))
+        default: try await h.peer.write(reply(get.id, snapshot()))
         }
         try await waitUntil { h.live != nil }
         switch outcome {
@@ -662,7 +662,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [])
         #expect(!h.store.canStop(pinned))
-        try h.peer.write(update(pinned, ["type": "state", "state": "running"]))
+        try await h.peer.write(update(pinned, ["type": "state", "state": "running"]))
         try await waitUntil { h.session[pinned]?.state == .running }
         #expect(h.store.canStop(pinned))
         #expect(!h.store.canConfigure(pinned))
@@ -670,16 +670,16 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canStop(pinned) && h.store.canSend(pinned), "a draft leaves the turn stoppable")
         let send = try await sentPrompt(h, "Queued.")
         let id = "p1"
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Queued."]),
             reply(send, ["message_id": id]),
         ])
         try await waitUntil { h.store.chat(pinned).request == nil }
         h.store.interrupt(pinned)
-        let stop = try h.peer.request()
+        let stop = try await h.peer.request()
         #expect(stop.method == "session/interrupt")
         #expect(!h.store.canStop(pinned) && !h.store.canSend(pinned) && !h.store.canConfigure(pinned))
-        try h.peer.write([
+        try await h.peer.write([
             update(pinned, ["type": "prompt_cancelled", "message_id": id]),
             update(pinned, ["type": "state", "state": "idle"]),
             reply(stop.id, [String: Any]()),
@@ -693,21 +693,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.select(pinned)
-        let get = try h.peer.request()
+        let get = try await h.peer.request()
         h.store.setDraft(pinned, "Go.")
         #expect(!h.store.canSend(pinned), "loading")
-        try h.peer.write(reply(get.id, snapshot(queued: [["message_id": "q", "text": "Held."]])))
+        try await h.peer.write(reply(get.id, snapshot(queued: [["message_id": "q", "text": "Held."]])))
         try await waitUntil { h.live != nil }
         #expect(!h.store.canSend(pinned), "inputs wait to be taken")
         h.store.send(pinned)
-        try h.peer.write(update(pinned, ["type": "prompt", "message_id": "q", "text": "Held."]))
+        try await h.peer.write(update(pinned, ["type": "prompt", "message_id": "q", "text": "Held."]))
         try await waitUntil { h.live?.queued.isEmpty == true }
         #expect(h.store.canSend(pinned))
         h.store.setDraft(pinned, " ")
         #expect(!h.store.canSend(pinned), "blank text and no images")
         h.store.attach(pinned, .success([png]))
         #expect(h.store.canSend(pinned), "images with blank text")
-        try h.peer.write(event("session/archived", ["session_id": pinned]))
+        try await h.peer.write(event("session/archived", ["session_id": pinned]))
         try await waitUntil { h.session[pinned]?.archived == true }
         #expect(!h.store.canSend(pinned) && !h.store.canConfigure(pinned))
     }
@@ -717,14 +717,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [["type": "prompt", "message_id": "m", "text": "", "images": ["a", "b"]]])
         h.store.loadImage("a")
-        let a = try h.peer.request()
+        let a = try await h.peer.request()
         #expect(a.method == "session/image")
         #expect(a.params as? [String: String] == ["session_id": pinned, "image_id": "a"])
         h.store.loadImage("a")
         h.store.loadImage("b")
-        let b = try h.peer.request()
+        let b = try await h.peer.request()
         #expect(b.params["image_id"] as? String == "b", "a second load of a sends nothing")
-        try h.peer.write([
+        try await h.peer.write([
             reply(a.id, ["mime_type": "image/png", "data": png.base64EncodedString()]),
             refuse(b.id, "image not found", code: -32001),
         ])
@@ -736,22 +736,22 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // A reply after the selection changed finds nothing.
         h.store.loadImage("c")
-        let c = try h.peer.request()
+        let c = try await h.peer.request()
         h.store.select(top)
         #expect(h.store.image("c").load == nil && h.store.shownImage == nil)
-        let get = try h.peer.request()
-        try h.peer.write([reply(c.id, ["mime_type": "image/png", "data": png.base64EncodedString()]), reply(get.id, snapshot())])
+        let get = try await h.peer.request()
+        try await h.peer.write([reply(c.id, ["mime_type": "image/png", "data": png.base64EncodedString()]), reply(get.id, snapshot())])
         try await waitUntil { if case .live(top, _) = h.store.transcript { true } else { false } }
         #expect(h.store.image("c").load == nil)
 
         // A load pending at a lost connection is sent on the next.
         h.store.loadImage("d")
-        #expect(try h.peer.request().params["image_id"] as? String == "d")
+        #expect(try await h.peer.request().params["image_id"] as? String == "d")
         try await h.reconnect()
-        let methods = try (0..<4).map { _ in try h.peer.request() }
+        let methods = try await h.peer.requests(4)
         let again = methods.first { $0.method == "session/image" }
         #expect(again?.params as? [String: String] == ["session_id": top, "image_id": "d"])
-        try h.peer.write(reply(again!.id, ["mime_type": "image/png", "data": png.base64EncodedString()]))
+        try await h.peer.write(reply(again!.id, ["mime_type": "image/png", "data": png.base64EncodedString()]))
         try await waitUntil { h.store.image("d").load == .loaded(png) }
     }
 
@@ -760,11 +760,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [])
         h.store.refreshFiles()
-        let root = try h.peer.request()
+        let root = try await h.peer.request()
         #expect(root.method == "session/list_folder")
         #expect(root.params as? [String: String] == ["session_id": pinned, "path": ""])
         h.store.refreshFiles()
-        try h.peer.write(reply(root.id, ["entries": [
+        try await h.peer.write(reply(root.id, ["entries": [
             ["name": "b.txt", "folder": false], ["name": "src", "folder": true], ["name": "a10.txt", "folder": false],
             ["name": "a9.txt", "folder": false],
         ]]))
@@ -775,33 +775,33 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ]), "a second refresh while the first is in flight sends nothing")
 
         h.store.setExpanded("src", true)
-        let src = try h.peer.request()
+        let src = try await h.peer.request()
         #expect(src.params["path"] as? String == "src")
-        try h.peer.write(refuse(src.id, "permission denied"))
+        try await h.peer.write(refuse(src.id, "permission denied"))
         try await waitUntil { h.store.folders["src"] != nil }
         #expect(h.store.folders["src"] == .failed("permission denied"))
 
         // A refresh lists the directory and each expanded folder again.
         h.store.refreshFiles()
-        let refreshed = [try h.peer.request(), try h.peer.request()]
+        let refreshed = [try await h.peer.request(), try await h.peer.request()]
         #expect(Set(refreshed.map { $0.params["path"] as! String }) == ["", "src"])
-        try h.peer.write(refreshed.map { reply($0.id, ["entries": []]) })
+        try await h.peer.write(refreshed.map { reply($0.id, ["entries": []]) })
         try await waitUntil { h.store.folders["src"] == .value([]) }
 
         h.store.showFile("b.txt")
-        let read = try h.peer.request()
+        let read = try await h.peer.request()
         #expect(read.method == "session/read_file")
         #expect(read.params as? [String: String] == ["session_id": pinned, "path": "b.txt"])
-        try h.peer.write(reply(read.id, ["text": "bee\n"]))
+        try await h.peer.write(reply(read.id, ["text": "bee\n"]))
         try await waitUntil { h.store.fileText != nil }
         #expect(h.store.openFile == "b.txt" && h.store.fileText == .value("bee\n"))
 
         // A read for a file closed since finds nothing.
         h.store.showFile("a9.txt")
-        let stale = try h.peer.request()
+        let stale = try await h.peer.request()
         h.store.showFile("a10.txt")
-        let current = try h.peer.request()
-        try h.peer.write([reply(stale.id, ["text": "nine"]), reply(current.id, ["text": "ten"])])
+        let current = try await h.peer.request()
+        try await h.peer.write([reply(stale.id, ["text": "nine"]), reply(current.id, ["text": "ten"])])
         try await waitUntil { h.store.fileText != nil }
         #expect(h.store.openFile == "a10.txt" && h.store.fileText == .value("ten"))
         h.store.closeFile()
@@ -809,9 +809,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // A read pending at a lost connection is sent on the next.
         h.store.showFile("b.txt")
-        _ = try h.peer.request()
+        _ = try await h.peer.request()
         try await h.reconnect()
-        let again = try (0..<4).map { _ in try h.peer.request() }.first { $0.method == "session/read_file" }
+        let again = try await h.peer.requests(4).first { $0.method == "session/read_file" }
         #expect(again?.params["path"] as? String == "b.txt")
 
         // Selecting another session drops the files.
@@ -856,7 +856,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setDraft(pinned, "Unsent.")
         h.store.attach(pinned, .success([png]))
         #expect(h.store.chats[pinned] != nil)
-        try h.peer.write(event("session/destroyed", ["session_id": pinned]))
+        try await h.peer.write(event("session/destroyed", ["session_id": pinned]))
         try await waitUntil { h.session[pinned] == nil }
         #expect(h.store.chats[pinned] == nil)
         #expect(h.store.draft(pinned) == "")
@@ -867,10 +867,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.start()
         h.store.select(pinned)
         try await waitUntil { if case .up = h.store.link { true } else { false } }
-        try #require([try h.peer.request().method, try h.peer.request().method] == ["workspace/list", "harness/list"])
-        #expect(try h.peer.request().method == "session/get")
+        try #require([try await h.peer.request().method, try await h.peer.request().method] == ["workspace/list", "harness/list"])
+        #expect(try await h.peer.request().method == "session/get")
         try await h.reconnect()
-        #expect([try h.peer.request().method, try h.peer.request().method, try h.peer.request().method]
+        #expect([try await h.peer.request().method, try await h.peer.request().method, try await h.peer.request().method]
             == ["workspace/list", "harness/list", "session/get"])
     }
 
@@ -883,9 +883,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         #expect(waiting(h) == ["a"])
-        try h.peer.write(asked(pinned, "b"))
+        try await h.peer.write(asked(pinned, "b"))
         try await waitUntil { waiting(h) == ["a", "b"] }
-        try h.peer.write([ended(pinned, "a"), ended(pinned, "b", "approval_cancelled")])
+        try await h.peer.write([ended(pinned, "a"), ended(pinned, "b", "approval_cancelled")])
         try await waitUntil { waiting(h).isEmpty }
     }
 
@@ -904,15 +904,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(status() == .waiting)
         let a = h.store.waiting(pinned)[0]
         h.store.answer(pinned, a, .allow(updatedInput: .object(a.input)))
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(h.store.awaiting(pinned).isEmpty)
         #expect(status() == .running, "the row leaves waiting with the card")
-        try h.peer.write(refuse(request.id, "approval is no longer pending"))
+        try await h.peer.write(refuse(request.id, "approval is no longer pending"))
         try await waitUntil { h.store.chat(pinned).error != nil }
         #expect(status() == .waiting, "a refused answer returns the row to waiting")
         h.store.answer(pinned, a, .allow(updatedInput: .object(a.input)))
-        let retry = try h.peer.request()
-        try h.peer.write([
+        let retry = try await h.peer.request()
+        try await h.peer.write([
             reply(retry.id, [String: Any]()), ended(pinned, "a"),
             update(pinned, ["type": "tool_result", "tool_use_id": "toolu_1", "result": ["text": "", "is_error": false]]),
         ])
@@ -930,7 +930,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(pinned).acting.isEmpty)
         h.store.answer(pinned, a, .allow(updatedInput: .object(a.input)))
         #expect(h.store.chat(pinned).acting == ["a"])
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/approve")
         #expect(request.params["session_id"] as? String == pinned)
         #expect(request.params["request_id"] as? String == "a")
@@ -940,8 +940,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(waiting(h).isEmpty)
         #expect(!h.store.canAnswer(pinned, a), "one answer in flight per approval")
         h.store.answer(pinned, a, .deny(message: "No."))
-        try h.peer.write(reply(request.id, [String: Any]()))
-        try h.peer.write(ended(pinned, "a"))
+        try await h.peer.write(reply(request.id, [String: Any]()))
+        try await h.peer.write(ended(pinned, "a"))
         try await waitUntil { h.store.chat(pinned).answering.isEmpty && h.live?.approvals.isEmpty == true }
         #expect(waiting(h).isEmpty)
         #expect(h.store.chat(pinned).error == nil)
@@ -953,9 +953,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             try await h.connect()
             try await h.open(pinned, history: [], approvals: [approvalFields("a")])
             h.store.answer(pinned, h.store.waiting(pinned)[0], .deny(message: "No."))
-            let request = try h.peer.request()
+            let request = try await h.peer.request()
             let lines = [reply(request.id, [String: Any]()), ended(pinned, "a")]
-            try h.peer.write(replyFirst ? lines : lines.reversed())
+            try await h.peer.write(replyFirst ? lines : lines.reversed())
             try await waitUntil { h.live?.approvals.isEmpty == true && h.store.chat(pinned).answering.isEmpty }
             #expect(waiting(h).isEmpty)
             #expect(h.store.chat(pinned).drafts.isEmpty)
@@ -970,8 +970,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let draft = ApprovalDraft(reply: "Use rg.")
         h.store.setDraft(pinned, a, draft)
         h.store.answer(pinned, a, draft.denial)
-        let request = try h.peer.request()
-        try h.peer.write(refuse(request.id, "approval is no longer pending", code: -32003))
+        let request = try await h.peer.request()
+        try await h.peer.write(refuse(request.id, "approval is no longer pending", code: -32003))
         try await waitUntil { h.store.chat(pinned).error != nil }
         #expect(h.store.chat(pinned).error == "approval is no longer pending")
         #expect(waiting(h) == ["a"])
@@ -998,7 +998,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let a = h.store.waiting(pinned)[0]
         let draft = ApprovalDraft(reply: "Wait.")
         h.store.setDraft(pinned, a, draft)
-        try h.peer.write(ended(pinned, "a"))
+        try await h.peer.write(ended(pinned, "a"))
         try await waitUntil { waiting(h).isEmpty }
         #expect(h.store.chat(pinned).drafts.isEmpty)
         #expect(h.store.chat(pinned).acting.isEmpty, "an answer made elsewhere is not the user acting here")
@@ -1013,8 +1013,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let a = h.store.waiting(pinned)[0]
         h.store.setDraft(pinned, a, ApprovalDraft())
         try await h.open(top, history: [])
-        try h.peer.write(ended(pinned, "a"))
-        try h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
+        try await h.peer.write(ended(pinned, "a"))
+        try await h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
         try await waitUntil { h.session[top]?.label == "Marked" }
         #expect(h.store.chat(pinned).drafts.isEmpty)
     }
@@ -1029,15 +1029,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.setDraft(pinned, b, ApprovalDraft())
         h.store.answer(pinned, a, .deny(message: "No."))
         h.store.answer(pinned, b, .deny(message: "No."))
-        #expect(try h.peer.request().method == "session/approve")
-        #expect(try h.peer.request().method == "session/approve")
+        #expect(try await h.peer.request().method == "session/approve")
+        #expect(try await h.peer.request().method == "session/approve")
         #expect(waiting(h).isEmpty)
         try await h.reconnect()
         #expect(h.store.chat(pinned).answering.isEmpty)
-        let list = try h.peer.request()
-        let catalog = try h.peer.request()
-        let get = try h.peer.request()
-        try h.peer.write([
+        let list = try await h.peer.request()
+        let catalog = try await h.peer.request()
+        let get = try await h.peer.request()
+        try await h.peer.write([
             reply(list.id, listingFixture), reply(catalog.id, catalogFixture),
             reply(get.id, snapshot(approvals: [approvalFields("b")])),
         ])
@@ -1055,10 +1055,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let draft = ApprovalDraft(reply: "Use rg.")
         h.store.setDraft(pinned, approval, draft)
         h.store.answer(pinned, approval, .deny(message: "Use rg."))
-        let answer = try h.peer.request()
+        let answer = try await h.peer.request()
         #expect(answer.method == "session/approve")
         if accepted {
-            try h.peer.write(reply(answer.id, [String: Any]()))
+            try await h.peer.write(reply(answer.id, [String: Any]()))
             try await waitUntil { h.store.chat(pinned).answering[approval.id] == .accepted }
         }
 
@@ -1066,11 +1066,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(pinned).answering.isEmpty)
         #expect(h.store.chat(pinned).error == (accepted ? nil : "lost connection to oxd"))
         try await h.start()
-        let list = try h.peer.request()
-        let catalog = try h.peer.request()
-        let get = try h.peer.request()
+        let list = try await h.peer.request()
+        let catalog = try await h.peer.request()
+        let get = try await h.peer.request()
         #expect([list.method, catalog.method, get.method] == ["workspace/list", "harness/list", "session/get"])
-        try h.peer.write([
+        try await h.peer.write([
             reply(list.id, listingFixture), reply(catalog.id, catalogFixture),
             reply(get.id, snapshot(approvals: accepted ? [] : [approvalFields("a")])),
         ])
@@ -1079,7 +1079,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(pinned).drafts[approval.id] == (accepted ? nil : draft))
         #expect(h.store.chat(pinned).error == (accepted ? nil : "lost connection to oxd"))
         h.store.openNewSession()
-        #expect(try h.peer.request().method == "workspace/get", "reconnect does not resend the approval")
+        #expect(try await h.peer.request().method == "workspace/get", "reconnect does not resend the approval")
     }
 
     @Test func twoApprovalsAreAnsweredIndependently() async throws {
@@ -1089,11 +1089,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let all = h.store.waiting(pinned)
         h.store.answer(pinned, all[0], .deny(message: "One."))
         h.store.answer(pinned, all[1], .deny(message: "Two."))
-        let first = try h.peer.request()
-        let second = try h.peer.request()
+        let first = try await h.peer.request()
+        let second = try await h.peer.request()
         #expect([first, second].map { $0.params["request_id"] as? String } == ["a", "b"])
-        try h.peer.write(refuse(first.id, "gone", code: -32003))
-        try h.peer.write([reply(second.id, [String: Any]()), ended(pinned, "b")])
+        try await h.peer.write(refuse(first.id, "gone", code: -32003))
+        try await h.peer.write([reply(second.id, [String: Any]()), ended(pinned, "b")])
         try await waitUntil { h.live?.approvals.map(\.id) == ["a"] }
         #expect(waiting(h) == ["a"])
     }
@@ -1102,13 +1102,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.frontmost = true
-        try h.peer.write(asked(top, "a", "Bash", ["command": "rm -rf x"]))
+        try await h.peer.write(asked(top, "a", "Bash", ["command": "rm -rf x"]))
         try await waitUntil { !h.notices.posted.isEmpty }
         let label = h.session[top]!.label
         #expect(h.notices.posted == [Notice(sessionID: top, key: .approval("a"), title: label, body: "Allow Bash? rm -rf x")])
         h.store.frontmost = false
         try await h.open(pinned, history: [])
-        try h.peer.write(asked(pinned, "b"))
+        try await h.peer.write(asked(pinned, "b"))
         try await waitUntil { h.notices.posted.count == 2 }
         #expect(h.notices.posted[1].key == .approval("b"), "not frontmost: the selected session notifies too")
     }
@@ -1118,7 +1118,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("pending")])
         h.store.frontmost = true
-        try h.peer.write([
+        try await h.peer.write([
             asked(pinned, "seen"),
             asked(top, "dup"),
             asked(top, "dup"),
@@ -1134,15 +1134,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func notificationsWithdrawWhenTheApprovalEnds() async throws {
         let h = try Harness()
         try await h.connect()
-        try h.peer.write([asked(top, "a"), asked(top, "b")])
+        try await h.peer.write([asked(top, "a"), asked(top, "b")])
         try await waitUntil { h.notices.posted.count == 2 }
-        try h.peer.write([ended(top, "a"), ended(top, "b", "approval_cancelled"), ended(top, "never")])
+        try await h.peer.write([ended(top, "a"), ended(top, "b", "approval_cancelled"), ended(top, "never")])
         try await waitUntil { h.notices.withdrawn.count == 2 }
         #expect(h.notices.withdrawn == [.approval("a"), .approval("b")])
 
         // Approvals that end while the link is down: the next listing shows
         // their session gone or no longer requiring action.
-        try h.peer.write([asked(top, "c"), asked(pinned, "d"), asked("Y18hoPbASeo", "e")])
+        try await h.peer.write([asked(top, "c"), asked(pinned, "d"), asked("Y18hoPbASeo", "e")])
         try await waitUntil { h.notices.posted.count == 5 }
         try await h.reconnect()
         let listing = try editedListing {
@@ -1156,12 +1156,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
                 return session
             }
         }
-        let list = try h.peer.request()
+        let list = try await h.peer.request()
         #expect(list.method == "workspace/list")
-        try h.peer.write(reply(list.id, listing))
-        let catalog = try h.peer.request()
+        try await h.peer.write(reply(list.id, listing))
+        let catalog = try await h.peer.request()
         #expect(catalog.method == "harness/list")
-        try h.peer.write(reply(catalog.id, catalogFixture))
+        try await h.peer.write(reply(catalog.id, catalogFixture))
         try await waitUntil { h.notices.withdrawn.count == 4 }
         #expect(Set(h.notices.withdrawn.dropFirst(2)) == [.approval("d"), .approval("e")])
     }
@@ -1169,9 +1169,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func destroyingASessionWithdrawsItsNotifications() async throws {
         let h = try Harness()
         try await h.connect()
-        try h.peer.write([asked(top, "a"), asked(pinned, "b")])
+        try await h.peer.write([asked(top, "a"), asked(pinned, "b")])
         try await waitUntil { h.notices.posted.count == 2 }
-        try h.peer.write(event("session/destroyed", ["session_id": top]))
+        try await h.peer.write(event("session/destroyed", ["session_id": top]))
         try await waitUntil { !h.notices.withdrawn.isEmpty }
         #expect(h.notices.withdrawn == [.approval("a")])
     }
@@ -1186,7 +1186,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @discardableResult
     private func markRead(_ h: Harness, _ session: String, through position: Int) async throws -> Int {
         try await waitUntil { h.store.marking.values.contains(MarkRead(session: session, through: Int64(position))) }
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/mark_read")
         #expect(request.params["session_id"] as? String == session)
         #expect(request.params["through"] as? Int == position)
@@ -1196,7 +1196,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aTurnThatEndsMarksTheSessionUnreadUntilItIsSeen() async throws {
         let h = try Harness()
         try await h.connect()
-        try h.peer.write(unread(top, 10))
+        try await h.peer.write(unread(top, 10))
         try await waitUntil { h.session[top]?.unread == 10 }
         #expect(h.store.isUnread(top))
         #expect(!h.store.isUnread(pinned))
@@ -1208,12 +1208,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let id = try await markRead(h, top, through: 10)
         try await waitUntil { !h.store.isUnread(top) }
         #expect(h.session[top]?.unread == 10, "the listing keeps oxd's position until oxd says otherwise")
-        try h.peer.write([event("session/read", ["session_id": top]), reply(id, [String: Any]())])
+        try await h.peer.write([event("session/read", ["session_id": top]), reply(id, [String: Any]())])
         try await waitUntil { h.session[top]?.unread == nil && h.store.marking.isEmpty }
         #expect(!h.store.isUnread(top))
 
         // A later turn in the session on screen is marked as it arrives.
-        try h.peer.write(unread(top, 20))
+        try await h.peer.write(unread(top, 20))
         try await markRead(h, top, through: 20)
         try await waitUntil { !h.store.isUnread(top) }
     }
@@ -1221,7 +1221,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aSessionOnScreenIsReadOnlyWhenTheAppIsInFrontAndItsTranscriptIsLive() async throws {
         let h = try Harness()
         try await h.connect()
-        try h.peer.write(unread(top, 10))
+        try await h.peer.write(unread(top, 10))
         try await waitUntil { h.session[top]?.unread == 10 }
 
         // Selected but not in front: nothing is sent.
@@ -1232,8 +1232,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // The same position is not sent twice; a refusal ends the request and
         // leaves the mark until something decides again.
-        try h.peer.write(unread(top, 10))
-        try h.peer.write(refuse(id, "gone", code: -32001))
+        try await h.peer.write(unread(top, 10))
+        try await h.peer.write(refuse(id, "gone", code: -32001))
         try await waitUntil { h.store.marking.isEmpty }
         #expect(h.store.isUnread(top))
 
@@ -1242,7 +1242,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.select(nil)
         h.store.frontmost = true
         h.store.openNewSession()
-        #expect(try h.peer.request().method == "workspace/get", "no mark_read for a session that is not on screen")
+        #expect(try await h.peer.request().method == "workspace/get", "no mark_read for a session that is not on screen")
     }
 
     @Test func aTurnNotifiesWhileTheAppIsNotInFrontAndReadingWithdrawsIt() async throws {
@@ -1250,26 +1250,26 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         let label = h.session[top]!.label
         try await h.open(top, history: [])
-        try h.peer.write(unread(top, 10))
+        try await h.peer.write(unread(top, 10))
         try await waitUntil { !h.notices.posted.isEmpty }
         #expect(h.notices.posted == [Notice(sessionID: top, key: .turn(top), title: label, body: "Turn ended")])
         #expect(h.store.marking.isEmpty, "not in front: the session is not marked read")
 
         // A later turn replaces the notice under the same key.
-        try h.peer.write(unread(top, 20))
+        try await h.peer.write(unread(top, 20))
         try await waitUntil { h.notices.posted.count == 2 }
         #expect(h.notices.posted.map(\.key) == [.turn(top), .turn(top)])
 
         // Coming to the front reads the session on screen.
         h.store.frontmost = true
         try await markRead(h, top, through: 20)
-        try h.peer.write(event("session/read", ["session_id": top]))
+        try await h.peer.write(event("session/read", ["session_id": top]))
         try await waitUntil { h.notices.withdrawn == [.turn(top)] }
         #expect(h.session[top]?.unread == nil)
 
         // In front, a session on screen or not posts nothing for its turn.
-        try h.peer.write(unread(pinned, 30))
-        try h.peer.write(unread(top, 40))
+        try await h.peer.write(unread(pinned, 30))
+        try await h.peer.write(unread(top, 40))
         try await markRead(h, top, through: 40)
         #expect(h.notices.posted.count == 2)
         #expect(h.session[pinned]?.unread == 30)
@@ -1278,9 +1278,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aListingDecidesWhatIsUnreadAndWhatToWithdraw() async throws {
         let h = try Harness()
         try await h.connect()
-        try h.peer.write([unread(top, 10), unread(pinned, 11)])
+        try await h.peer.write([unread(top, 10), unread(pinned, 11)])
         try await waitUntil { h.notices.posted.count == 2 }
-        try h.peer.write([asked(top, "a")])
+        try await h.peer.write([asked(top, "a")])
         try await waitUntil { h.notices.posted.count == 3 }
 
         // Sessions that are unread when the link comes back post nothing, and
@@ -1299,11 +1299,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
                 return session
             }
         }
-        let list = try h.peer.request()
+        let list = try await h.peer.request()
         #expect(list.method == "workspace/list")
-        try h.peer.write(reply(list.id, listing))
-        let catalog = try h.peer.request()
-        try h.peer.write(reply(catalog.id, catalogFixture))
+        try await h.peer.write(reply(list.id, listing))
+        let catalog = try await h.peer.request()
+        try await h.peer.write(reply(catalog.id, catalogFixture))
         try await waitUntil { h.notices.withdrawn.count == 2 }
         #expect(Set(h.notices.withdrawn) == [.turn(top), .approval("a")])
         #expect(h.notices.posted.count == 3, "unread sessions in a listing post nothing")
@@ -1315,7 +1315,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.frontmost = true
-        try h.peer.write(unread(top, 10))
+        try await h.peer.write(unread(top, 10))
         try await waitUntil { h.session[top]?.unread == 10 }
         try await h.open(top, history: [])
         try await markRead(h, top, through: 10)
@@ -1324,11 +1324,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.reconnect()
         #expect(h.store.marking.isEmpty)
         #expect(h.store.isUnread(top), "the mark returns with the lost request")
-        let list = try h.peer.request()
-        let catalog = try h.peer.request()
-        let get = try h.peer.request()
+        let list = try await h.peer.request()
+        let catalog = try await h.peer.request()
+        let get = try await h.peer.request()
         #expect([list.method, catalog.method, get.method] == ["workspace/list", "harness/list", "session/get"])
-        try h.peer.write([
+        try await h.peer.write([
             reply(list.id, try editedListing { $0.map { $0["session_id"] as? String == top ? $0.merging(["unread": 10]) { $1 } : $0 } }),
             reply(catalog.id, catalogFixture), reply(get.id, snapshot()),
         ])
@@ -1350,7 +1350,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(menus[2].choices.map(\.id) == ["manual", "auto"])
         #expect(menus.allSatisfy(\.enabled) && menus.allSatisfy { !$0.pending })
         #expect(menus.map(\.field) == [.model, .effort, .permissionMode])
-        try h.peer.write(event("session/configured", [
+        try await h.peer.write(event("session/configured", [
             "session_id": pinned, "model": "retired", "effort": "low", "permission_mode": "manual",
         ]))
         try await waitUntil { h.store.settings(pinned)?.model == "retired" }
@@ -1364,7 +1364,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [])
         h.store.configure(pinned, SettingsPatch(.permissionMode, "auto"))
-        _ = try h.peer.request()
+        _ = try await h.peer.request()
         let menus = h.store.settingMenus(pinned)
         #expect(menus.allSatisfy { !$0.enabled })
         #expect(menus.map(\.pending) == [false, false, true])
@@ -1375,7 +1375,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        try h.peer.write(update(pinned, ["type": "state", "state": "running"]))
+        try await h.peer.write(update(pinned, ["type": "state", "state": "running"]))
         try await waitUntil { h.store.isWorking(pinned) }
         #expect(h.store.settingMenus(pinned).allSatisfy { !$0.enabled })
     }
@@ -1388,7 +1388,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.front(pinned)?.id == "a")
         let a = h.store.front(pinned)!
         h.store.deny(pinned, a)
-        _ = try h.peer.request()
+        _ = try await h.peer.request()
         #expect(h.store.front(pinned)?.id == "b")
     }
 
@@ -1397,9 +1397,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(top, history: [], approvals: [approvalFields("a")])
         h.store.setDraft(top, "/")
-        let list = try h.peer.request()
+        let list = try await h.peer.request()
         #expect(list.method == "skill/list")
-        try h.peer.write(reply(list.id, ["skills": [["name": "echo"]]]))
+        try await h.peer.write(reply(list.id, ["skills": [["name": "echo"]]]))
         try await waitUntil { h.store.skills.count == 1 }
         #expect(h.store.offeredSkills(top).isEmpty, "the card hides the draft and its menu")
         #expect(!h.store.canSend(top), "the card takes the prompt's place")
@@ -1417,7 +1417,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canAllow(pinned, a), "a typed reply only denies")
         h.store.allow(pinned, a)
         h.store.deny(pinned, a)
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         let response = request.params["response"] as! [String: Any]
         #expect(response["behavior"] as? String == "deny")
         #expect(response["message"] as? String == "Use rg.")
@@ -1430,7 +1430,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         try await h.open(pinned, history: [], approvals: [approvalFields("a")])
         h.store.allow(pinned, h.store.front(pinned)!)
-        let response = try h.peer.request().params["response"] as! [String: Any]
+        let response = try await h.peer.request().params["response"] as! [String: Any]
         #expect(response["behavior"] as? String == "allow")
     }
 
@@ -1445,7 +1445,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(form.questions != nil)
         #expect(!h.store.canAllow(pinned, form))
         h.store.deny(pinned, form)
-        let response = try h.peer.request().params["response"] as! [String: Any]
+        let response = try await h.peer.request().params["response"] as! [String: Any]
         #expect(response["behavior"] as? String == "deny")
         #expect(response["message"] as? String == "User declined to answer")
     }
@@ -1475,7 +1475,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.selectNext()
         #expect(h.store.selectedRow == listed[0], "no selection starts at the top")
         #expect(!h.store.canSelectPrevious)
-        _ = try h.peer.request()
+        _ = try await h.peer.request()
         h.store.select(row: listed[3])
         #expect(!h.store.canSelectNext, "next stops at the end of the section")
         h.store.selectPrevious()
@@ -1517,9 +1517,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         let skills: [String: Any] = ["skills": [["name": "echo", "description": "Echo."], ["name": "review"]]]
         h.store.setDraft(top, "/")
-        let first = try h.peer.request()
+        let first = try await h.peer.request()
         #expect(first.method == "skill/list")
-        try h.peer.write(reply(first.id, skills))
+        try await h.peer.write(reply(first.id, skills))
         try await waitUntil { h.store.skills.count == 2 }
         #expect(h.store.offeredSkills(top).map(\.name) == ["echo", "review"])
 
@@ -1532,18 +1532,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         // Narrowing and choosing asked nothing: the next request is the
         // new-session draft's probe.
         h.store.openNewSession()
-        let probe = try h.peer.request()
+        let probe = try await h.peer.request()
         #expect(probe.method == "workspace/get")
-        try h.peer.write(reply(probe.id, ["repository": false]))
+        try await h.peer.write(reply(probe.id, ["repository": false]))
 
         h.store.setDraft(top, "")
         h.store.setDraft(top, "/")
-        let second = try h.peer.request()
+        let second = try await h.peer.request()
         #expect(second.method == "skill/list")
-        try h.peer.write(reply(second.id, skills))
+        try await h.peer.write(reply(second.id, skills))
         try await waitUntil { h.store.newSession?.repository == .known(false) }
 
-        try h.peer.write(event("session/created", [
+        try await h.peer.write(event("session/created", [
             "workspace_id": workspace, "session_id": "ur-session", "label": "Ur", "harness": "ur",
             "directory": "/tmp/oxfixture", "state": "parked", "created_at": "2026-12-01T00:00:00Z",
         ]))
@@ -1564,18 +1564,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.iphone == nil)
         h.store.loadIPhone()
         h.store.loadIPhone()
-        let first = try h.peer.request()
+        let first = try await h.peer.request()
         #expect(first.method == "iphone/addresses")
-        try h.peer.write(reply(first.id, ["port": 8765, "addresses": ["100.101.102.103"]]))
+        try await h.peer.write(reply(first.id, ["port": 8765, "addresses": ["100.101.102.103"]]))
         try await waitUntil { h.store.iphone != nil }
         #expect(h.store.iphone == .value(IPhoneListener(port: 8765, addresses: ["100.101.102.103"])))
 
         // The second call sent nothing, so the next request follows the first.
         h.store.loadIPhone()
-        let second = try h.peer.request()
+        let second = try await h.peer.request()
         #expect(second.method == "iphone/addresses")
         #expect(second.id == first.id + 1)
-        try h.peer.write(refuse(second.id, "Method not found", code: -32601))
+        try await h.peer.write(refuse(second.id, "Method not found", code: -32601))
         try await waitUntil { h.store.iphone == .failed("Method not found") }
     }
 
@@ -1583,14 +1583,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.loadIPhone()
-        #expect(try h.peer.request().method == "iphone/addresses")
+        #expect(try await h.peer.request().method == "iphone/addresses")
         try await h.reconnect()
-        #expect(try h.peer.request().method == "workspace/list")
-        #expect(try h.peer.request().method == "harness/list")
+        #expect(try await h.peer.request().method == "workspace/list")
+        #expect(try await h.peer.request().method == "harness/list")
         h.store.loadIPhone()
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "iphone/addresses")
-        try h.peer.write(reply(request.id, ["addresses": [String]()]))
+        try await h.peer.write(reply(request.id, ["addresses": [String]()]))
         try await waitUntil { h.store.iphone == .value(IPhoneListener(port: nil, addresses: [])) }
     }
 
@@ -1601,9 +1601,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.loadOpenRouterKey()
-        let get = try h.peer.request()
+        let get = try await h.peer.request()
         #expect(get.method == "openrouter/get")
-        try h.peer.write(reply(get.id, ["key_set": keySet]))
+        try await h.peer.write(reply(get.id, ["key_set": keySet]))
         try await waitUntil { h.store.openRouterKey == .value(keySet ? .present : .absent) }
         return h
     }
@@ -1612,8 +1612,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         _ = try await loadedOpenRouterKey(keySet: true)
         let h = try await loadedOpenRouterKey(keySet: false)
         h.store.loadOpenRouterKey()
-        let get = try h.peer.request()
-        try h.peer.write(refuse(get.id, "keychain: denied"))
+        let get = try await h.peer.request()
+        try await h.peer.write(refuse(get.id, "keychain: denied"))
         try await waitUntil { h.store.openRouterKey == .failed("keychain: denied") }
     }
 
@@ -1622,10 +1622,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.saveOpenRouterKey("k")
         #expect(h.store.openRouterKey == .value(.saving))
         #expect(h.store.openRouterBusy)
-        let set = try h.peer.request()
+        let set = try await h.peer.request()
         #expect(set.method == "openrouter/set")
         #expect(set.params as? [String: String] == ["key": "k"])
-        try h.peer.write(reply(set.id, [String: Any]()))
+        try await h.peer.write(reply(set.id, [String: Any]()))
         try await waitUntil { h.store.openRouterKey == .value(.present) }
         #expect(!h.store.openRouterBusy)
         #expect(h.store.openRouterError == nil)
@@ -1634,7 +1634,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func refusedSaveReturnsToAbsentWithTheMessage() async throws {
         let h = try await loadedOpenRouterKey(keySet: false)
         h.store.saveOpenRouterKey("k")
-        try h.peer.write(refuse(try h.peer.request().id, "keychain: denied"))
+        try await h.peer.write(refuse(try await h.peer.request().id, "keychain: denied"))
         try await waitUntil { h.store.openRouterKey == .value(.absent) }
         #expect(h.store.openRouterError == "keychain: denied")
     }
@@ -1643,15 +1643,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try await loadedOpenRouterKey(keySet: true)
         h.store.removeOpenRouterKey()
         #expect(h.store.openRouterKey == .value(.removing))
-        let clear = try h.peer.request()
+        let clear = try await h.peer.request()
         #expect(clear.method == "openrouter/clear")
-        try h.peer.write(reply(clear.id, [String: Any]()))
+        try await h.peer.write(reply(clear.id, [String: Any]()))
         try await waitUntil { h.store.openRouterKey == .value(.absent) }
 
         // A refused removal returns to present with the message.
         let refused = try await loadedOpenRouterKey(keySet: true)
         refused.store.removeOpenRouterKey()
-        try refused.peer.write(refuse(try refused.peer.request().id, "keychain: denied"))
+        try await refused.peer.write(refuse(try await refused.peer.request().id, "keychain: denied"))
         try await waitUntil { refused.store.openRouterKey == .value(.present) }
         #expect(refused.store.openRouterError == "keychain: denied")
     }
@@ -1659,7 +1659,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func lostConnectionMidSaveReturnsToAbsent() async throws {
         let h = try await loadedOpenRouterKey(keySet: false)
         h.store.saveOpenRouterKey("k")
-        #expect(try h.peer.request().method == "openrouter/set")
+        #expect(try await h.peer.request().method == "openrouter/set")
         try await h.reconnect()
         #expect(h.store.openRouterKey == .value(.absent))
         #expect(h.store.openRouterError == "lost connection to oxd")
@@ -1667,12 +1667,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // The reload after the reconnect shows whether oxd stored it, and the
         // message goes with the state it explained.
-        #expect(try h.peer.request().method == "workspace/list")
-        #expect(try h.peer.request().method == "harness/list")
+        #expect(try await h.peer.request().method == "workspace/list")
+        #expect(try await h.peer.request().method == "harness/list")
         h.store.loadOpenRouterKey()
-        let get = try h.peer.request()
+        let get = try await h.peer.request()
         #expect(get.method == "openrouter/get")
-        try h.peer.write(reply(get.id, ["key_set": true]))
+        try await h.peer.write(reply(get.id, ["key_set": true]))
         try await waitUntil { h.store.openRouterKey == .value(.present) }
         #expect(h.store.openRouterError == nil)
     }
@@ -1689,10 +1689,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // repository, and types text.
     private func openDraft(_ h: Harness, repository: Bool, text: String = "Go.") async throws {
         h.store.openNewSession(workspace: workspace)
-        let probe = try h.peer.request()
+        let probe = try await h.peer.request()
         #expect(probe.method == "workspace/get")
         #expect(probe.params["workspace_id"] as? String == workspace)
-        try h.peer.write(reply(probe.id, ["repository": repository]))
+        try await h.peer.write(reply(probe.id, ["repository": repository]))
         try await waitUntil { h.store.newSession?.repository == .known(repository) }
         h.store.setDraft(draftID(h), text)
     }
@@ -1716,7 +1716,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     private func creating(_ h: Harness, repository: Bool = false) async throws -> (id: Int, params: [String: Any]) {
         try await openDraft(h, repository: repository)
         h.store.create()
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/create")
         return (request.id, request.params)
     }
@@ -1740,12 +1740,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.openNewSession()
         #expect(h.store.shownNewSession != nil)
         #expect(h.store.shownNewSession == h.store.newSession)
-        let probe = try h.peer.request()
+        let probe = try await h.peer.request()
         let id = draftID(h)
         h.store.setDraft(id, "Go.")
         #expect(!h.store.canCreate, "the probe has not answered")
         #expect(!h.store.canSend(id))
-        try h.peer.write(reply(probe.id, ["repository": false]))
+        try await h.peer.write(reply(probe.id, ["repository": false]))
         try await waitUntil { h.store.newSession?.repository == .known(false) }
         #expect(!h.store.newSession!.offersWorktree)
         h.store.setDraft(id, " \n")
@@ -1755,7 +1755,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canCreate)
         #expect(h.store.canSend(id))
         h.store.send(id)
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/create")
         let params = try #require(request.params as? [String: String])
         #expect(params == [
@@ -1778,14 +1778,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
         h.store.openNewSession(workspace: workspace)
-        let first = try h.peer.request()
+        let first = try await h.peer.request()
         var form = h.store.newSession!.form
         form.workspaceID = "other"
         h.store.editNewSession(form)
-        let second = try h.peer.request()
+        let second = try await h.peer.request()
         #expect(second.method == "workspace/get")
         #expect(second.params["workspace_id"] as? String == "other")
-        try h.peer.write([reply(first.id, ["repository": true]), reply(second.id, ["repository": false])])
+        try await h.peer.write([reply(first.id, ["repository": true]), reply(second.id, ["repository": false])])
         try await waitUntil { if case .known = h.store.newSession!.repository { true } else { false } }
         #expect(h.store.newSession!.repository == .known(false), "the first workspace's answer is ignored")
     }
@@ -1794,17 +1794,17 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession(workspace: workspace)
-        let probe = try h.peer.request()
-        try h.peer.write(reply(probe.id, ["repository": true]))
+        let probe = try await h.peer.request()
+        try await h.peer.write(reply(probe.id, ["repository": true]))
         h.store.addWorkspace(path: "/tmp/new")
-        let create = try h.peer.request()
+        let create = try await h.peer.request()
         #expect(create.method == "workspace/create")
-        try h.peer.write([
+        try await h.peer.write([
             event("workspace/created", ["workspace_id": "new", "path": "/tmp/new"]),
             reply(create.id, ["workspace_id": "new"]),
         ])
         try await waitUntil { h.store.newSession?.form.workspaceID == "new" }
-        let next = try h.peer.request()
+        let next = try await h.peer.request()
         #expect(next.method == "workspace/get", "the draft asks about its new workspace")
     }
 
@@ -1812,13 +1812,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession(workspace: workspace)
-        let probe = try h.peer.request()
-        try h.peer.write(reply(probe.id, ["repository": true]))
+        let probe = try await h.peer.request()
+        try await h.peer.write(reply(probe.id, ["repository": true]))
         h.store.select(top)
-        _ = try h.peer.request()
+        _ = try await h.peer.request()
         h.store.addWorkspace(path: "/tmp/new")
-        let create = try h.peer.request()
-        try h.peer.write(reply(create.id, ["workspace_id": "new"]))
+        let create = try await h.peer.request()
+        try await h.peer.write(reply(create.id, ["workspace_id": "new"]))
         try await waitUntil { h.store.actions.isEmpty }
         #expect(h.store.newSession?.form.workspaceID == workspace)
     }
@@ -1830,7 +1830,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let initial = draftID(h)
         let finish = h.store.beginAttachment(initial)
         h.store.openNewSession(workspace: "other")
-        #expect(try h.peer.request().params["workspace_id"] as? String == "other")
+        #expect(try await h.peer.request().params["workspace_id"] as? String == "other")
         finish(.success([png]))
 
         #expect(h.store.chat(initial).images.map(\.data) == [png])
@@ -1842,10 +1842,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await openDraft(h, repository: false)
         let discarded = draftID(h)
         let finish = h.store.beginAttachment(discarded)
-        try h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
+        try await h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
         try await waitUntil { h.store.newSession == nil }
         h.store.openNewSession(workspace: "other")
-        #expect(try h.peer.request().params["workspace_id"] as? String == "other")
+        #expect(try await h.peer.request().params["workspace_id"] as? String == "other")
         let replacement = draftID(h)
         finish(.success([png]))
 
@@ -1899,7 +1899,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.openNewSession(workspace: "other")
         // The next request is the moved draft's; reopening the kept one asked
         // nothing.
-        let probe = try h.peer.request()
+        let probe = try await h.peer.request()
         #expect(probe.method == "workspace/get")
         #expect(probe.params["workspace_id"] as? String == "other")
         #expect(h.store.newSession?.form.workspaceID == "other")
@@ -1926,13 +1926,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canSend(id))
 
         h.store.send(id)
-        let creation = try h.peer.request()
+        let creation = try await h.peer.request()
         #expect(creation.method == "session/create")
         #expect(creation.params["images"] as? [String] == [png.base64EncodedString()])
         #expect(creation.params["session_id"] == nil)
-        try h.peer.write([reply(creation.id, ["session_id": "s1", "message_id": "p1"]), created("s1")])
+        try await h.peer.write([reply(creation.id, ["session_id": "s1", "message_id": "p1"]), created("s1")])
         try await waitUntil { h.store.newSession == nil }
-        #expect(try h.peer.request().method == "session/get", "no session/send")
+        #expect(try await h.peer.request().method == "session/get", "no session/send")
     }
 
     @Test func anImageStartedDuringCreationReachesTheNewSessionWithoutSendingAgain() async throws {
@@ -1940,15 +1940,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         let (request, _) = try await creating(h)
         let finish = h.store.beginAttachment(draftID(h))
-        try h.peer.write([reply(request, ["session_id": "s1", "message_id": "p1"]), created("s1")])
+        try await h.peer.write([reply(request, ["session_id": "s1", "message_id": "p1"]), created("s1")])
         try await waitUntil { h.store.newSession == nil }
-        #expect(try h.peer.request().method == "session/get", "no session/send")
+        #expect(try await h.peer.request().method == "session/get", "no session/send")
 
         finish(.success([png]))
         #expect(!h.store.chat("s1").isLoadingImages)
         #expect(h.store.chat("s1").images.map(\.data) == [png])
         h.store.openNewSession()
-        #expect(try h.peer.request().method == "workspace/get", "completion does not send another prompt")
+        #expect(try await h.peer.request().method == "workspace/get", "completion does not send another prompt")
     }
 
     @Test func creationCarriesThePromptAndOpensTheSession() async throws {
@@ -1964,7 +1964,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canCreate, "images with blank text")
         h.store.setDraft(id, "Go.")
         h.store.create()
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(h.store.creatingNewSession)
         #expect(h.store.chat(id).outgoing?.text == "Go.")
         #expect(h.store.chat(id).outgoing?.images == attached)
@@ -1976,19 +1976,19 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(request.params["text"] as? String == "Go.")
         #expect(request.params["images"] as? [String] == [png.base64EncodedString()])
         #expect(request.params["message_id"] == nil)
-        try h.peer.write([reply(request.id, ["session_id": "s1", "message_id": message]), created("s1")])
+        try await h.peer.write([reply(request.id, ["session_id": "s1", "message_id": message]), created("s1")])
         try await waitUntil { h.store.newSession == nil }
         #expect(h.store.chat("s1").sent?.messageID == message)
         #expect(h.store.chat("s1").acting == [localID])
         #expect(h.store.chat("s1").request == nil)
-        #expect(try h.peer.request().method == "session/get", "no session/send")
+        #expect(try await h.peer.request().method == "session/get", "no session/send")
         #expect(h.store.selection == "s1")
         if case .loading("s1", _, let previous?) = h.store.transcript {
             #expect(previous.rows.isEmpty)
         } else {
             Issue.record("the session is not loading with an empty transcript shown")
         }
-        try h.peer.write(update("s1", ["type": "prompt", "message_id": message, "text": "Go."]))
+        try await h.peer.write(update("s1", ["type": "prompt", "message_id": message, "text": "Go."]))
         try await waitUntil { h.store.chat("s1").outgoing == nil }
         #expect(h.store.draft("s1") == "")
     }
@@ -1999,19 +1999,19 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         let (id, _) = try await creating(h)
         h.store.select(top)
-        #expect(try h.peer.request().method == "session/get")
+        #expect(try await h.peer.request().method == "session/get")
         if lostReply {
             try await h.reconnect()
-            let list = try h.peer.request()
-            let catalog = try h.peer.request()
-            #expect(try h.peer.request().method == "session/get")
-            try h.peer.write([reply(list.id, listing(adding: "s1")), reply(catalog.id, catalogFixture)])
+            let list = try await h.peer.request()
+            let catalog = try await h.peer.request()
+            #expect(try await h.peer.request().method == "session/get")
+            try await h.peer.write([reply(list.id, listing(adding: "s1")), reply(catalog.id, catalogFixture)])
             try await waitUntil { h.session["s1"] != nil }
             #expect(h.store.newSession != nil)
             #expect(h.store.draft(draftID(h)) == "Go.")
             #expect(h.store.chat(draftID(h)).error == "lost connection to oxd")
         } else {
-            try h.peer.write([reply(id, ["session_id": "s1", "message_id": "p1"]), created("s1")])
+            try await h.peer.write([reply(id, ["session_id": "s1", "message_id": "p1"]), created("s1")])
             try await waitUntil { h.store.newSession == nil }
             #expect(h.store.chat("s1").outgoing?.text == "Go.")
         }
@@ -2028,8 +2028,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let attached = attachToDraft(h)
         #expect(h.store.chat(id).error == nil)
         h.store.create()
-        let request = try h.peer.request()
-        try h.peer.write(refuse(request.id, "change the model and effort in the session's settings"))
+        let request = try await h.peer.request()
+        try await h.peer.write(refuse(request.id, "change the model and effort in the session's settings"))
         try await waitUntil { h.store.chat(id).error != nil }
         #expect(h.store.chat(id).error == "change the model and effort in the session's settings")
         #expect(h.store.draft(id) == "Go.")
@@ -2037,7 +2037,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(id).outgoing == nil)
         #expect(h.store.shownNewSession != nil)
         h.store.create()
-        #expect(try h.peer.request().method == "session/create")
+        #expect(try await h.peer.request().method == "session/create")
         #expect(h.store.chat(id).error == nil)
     }
 
@@ -2051,14 +2051,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(id).error == "lost connection to oxd")
         #expect(h.store.draft(id) == "Go.")
         #expect(!h.store.creatingNewSession)
-        let list = try h.peer.request()
-        let catalog = try h.peer.request()
-        try h.peer.write([
+        let list = try await h.peer.request()
+        let catalog = try await h.peer.request()
+        try await h.peer.write([
             reply(list.id, outcome == "listed" ? listing(adding: "s1") : listingFixture),
             reply(catalog.id, catalogFixture),
         ])
-        if outcome == "created" { try h.peer.write(created("s1")) }
-        try h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
+        if outcome == "created" { try await h.peer.write(created("s1")) }
+        try await h.peer.write(event("session/labeled", ["session_id": top, "label": "Marked"]))
         try await waitUntil { h.session[top]?.label == "Marked" }
         #expect(h.store.shownNewSession != nil)
         #expect(h.store.draft(id) == "Go.")
@@ -2070,9 +2070,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession()
-        #expect(try h.peer.request().method == "workspace/get")
+        #expect(try await h.peer.request().method == "workspace/get")
         try await h.reconnect()
-        #expect([try h.peer.request().method, try h.peer.request().method, try h.peer.request().method]
+        #expect([try await h.peer.request().method, try await h.peer.request().method, try await h.peer.request().method]
             == ["workspace/list", "harness/list", "workspace/get"])
     }
 
@@ -2082,10 +2082,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await openDraft(h, repository: false)
         let attached = attachToDraft(h)
         h.store.create()
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         let message = "p1"
         #expect(request.params["message_id"] == nil)
-        try h.peer.write([
+        try await h.peer.write([
             reply(request.id, ["session_id": "s1", "message_id": message]), created("s1"),
             update("s1", ["type": "prompt_cancelled", "message_id": message, "text": "Go."]),
         ])
@@ -2101,7 +2101,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let id = draftID(h)
         _ = attachToDraft(h)
         #expect(h.store.chats[id] != nil)
-        try h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
+        try await h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
         try await waitUntil { h.store.newSession == nil }
         #expect(h.store.chats[id] == nil)
         #expect(h.store.draft(id) == "")
@@ -2113,11 +2113,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await openDraft(h, repository: false)
         let id = draftID(h)
         try await h.reconnect()
-        let list = try h.peer.request()
-        let catalog = try h.peer.request()
+        let list = try await h.peer.request()
+        let catalog = try await h.peer.request()
         var without = try listingFixture
         without["workspaces"] = [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]
-        try h.peer.write([reply(list.id, without), reply(catalog.id, catalogFixture)])
+        try await h.peer.write([reply(list.id, without), reply(catalog.id, catalogFixture)])
         try await waitUntil { h.store.listing?.order[workspace] == nil }
         #expect(h.store.newSession == nil)
         #expect(h.store.chats[id] == nil)
@@ -2128,9 +2128,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession()
-        let probe = try h.peer.request()
+        let probe = try await h.peer.request()
         h.store.setDraft(draftID(h), "Go.")
-        try h.peer.write(refuse(probe.id, "workspace not found"))
+        try await h.peer.write(refuse(probe.id, "workspace not found"))
         try await waitUntil { h.store.newSession?.repository == .known(false) }
         #expect(!h.store.newSession!.offersWorktree)
         #expect(h.store.canCreate)
@@ -2142,7 +2142,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         #expect(h.store.canArchive(top) && h.store.canArchive(pinned))
-        try h.peer.write(update("Y18hoPbASeo", ["type": "state", "state": "running"]))
+        try await h.peer.write(update("Y18hoPbASeo", ["type": "state", "state": "running"]))
         try await waitUntil { h.session["Y18hoPbASeo"]?.state == .running }
         #expect(!h.store.canArchive(top), "a grandchild runs")
         #expect(!h.store.canArchive("Pse3KU84w58"))
@@ -2155,7 +2155,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         #expect(h.store.canUnarchive("Tg1qhqfJq47"))
         #expect(!h.store.canUnarchive(top), "not archived")
-        try h.peer.write([
+        try await h.peer.write([
             event("session/archived", ["session_id": top]),
             event("session/archived", ["session_id": "Pse3KU84w58"]),
         ])
@@ -2210,10 +2210,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ]
         for (act, method, params, result) in actions {
             act()
-            let request = try h.peer.request()
+            let request = try await h.peer.request()
             #expect(request.method == method)
             #expect(request.params as? [String: String] == params)
-            try h.peer.write(reply(request.id, result))
+            try await h.peer.write(reply(request.id, result))
             try await waitUntil { h.store.actions.isEmpty }
         }
         #expect(h.store.failure == nil)
@@ -2223,10 +2223,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.archive(pinned)
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(h.store.busy(pinned))
         #expect(!h.store.canArchive(pinned) && !h.store.canPin(pinned) && !h.store.canDestroy(pinned))
-        try h.peer.write(refuse(request.id, "session is busy"))
+        try await h.peer.write(refuse(request.id, "session is busy"))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.failure == "session is busy")
         #expect(!h.store.busy(pinned) && h.store.canArchive(pinned))
@@ -2241,14 +2241,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.askToDestroy(grandchild)
         #expect(h.store.confirmation == .destroy(grandchild))
         h.store.confirm()
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "session/destroy")
         #expect(request.params as? [String: String] == ["session_id": grandchild])
         #expect(h.store.confirmation == nil)
         #expect(h.store.hidden == [grandchild])
         let shown = h.store.sessionGroups.workspaces.flatMap(\.sessions).flatMap { $0.flattened() }.map(\.session.id)
         #expect(!shown.contains(grandchild))
-        try h.peer.write(refuse(request.id, "worktree has uncommitted changes"))
+        try await h.peer.write(refuse(request.id, "worktree has uncommitted changes"))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.hidden.isEmpty)
     }
@@ -2257,21 +2257,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.archive(pinned)
-        var request = try h.peer.request()
-        try h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
+        var request = try await h.peer.request()
+        try await h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
         try await waitUntil { h.store.confirmation != nil }
         #expect(h.store.confirmation == .archive(pinned, reason: "worktree has uncommitted changes"))
         #expect(h.store.failure == nil)
         // Work written during an archive leaves the family archived with its
         // folder, and the confirmation still discards it.
-        try h.peer.write(event("session/archived", ["session_id": pinned]))
+        try await h.peer.write(event("session/archived", ["session_id": pinned]))
         try await waitUntil { h.session[pinned]?.archived == true }
         h.store.confirm()
-        request = try h.peer.request()
+        request = try await h.peer.request()
         #expect(request.method == "session/archive")
         #expect(request.params as? [String: AnyHashable] == ["session_id": pinned, "discard_changes": true])
         #expect(h.store.confirmation == nil)
-        try h.peer.write(refuse(request.id, "remove worktree: failed"))
+        try await h.peer.write(refuse(request.id, "remove worktree: failed"))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.failure == "remove worktree: failed")
         #expect(h.store.confirmation == nil)
@@ -2282,8 +2282,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         h.store.askToDestroy("Y18hoPbASeo")
         h.store.confirm()
-        let request = try h.peer.request()
-        try h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
+        let request = try await h.peer.request()
+        try await h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.failure == "worktree has uncommitted changes")
         #expect(h.store.confirmation == nil)
@@ -2294,11 +2294,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))
         h.store.askToRemoveWorkspace("empty")
         h.store.confirm()
-        let request = try h.peer.request()
+        let request = try await h.peer.request()
         #expect(request.method == "workspace/remove")
         #expect(request.params as? [String: String] == ["workspace_id": "empty"])
         #expect(!h.store.shownWorkspaces.contains { $0.id == "empty" })
-        try h.peer.write(refuse(request.id, "workspace has sessions"))
+        try await h.peer.write(refuse(request.id, "workspace has sessions"))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.shownWorkspaces.contains { $0.id == "empty" })
     }
@@ -2307,12 +2307,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.askToDestroy(pinned)
-        try h.peer.write(created("child").replacingOccurrences(of: "\"state\"", with: "\"child\":{\"parent_id\":\"\(pinned)\"},\"state\""))
+        try await h.peer.write(created("child").replacingOccurrences(of: "\"state\"", with: "\"child\":{\"parent_id\":\"\(pinned)\"},\"state\""))
         try await waitUntil { h.session["child"] != nil }
         h.store.confirm()
         #expect(h.store.confirmation == nil)
         h.store.archive(top)
-        #expect(try h.peer.request().method == "session/archive", "the destroy was not sent")
+        #expect(try await h.peer.request().method == "session/archive", "the destroy was not sent")
     }
 
     @Test func aLostConnectionEndsEveryActionWithTheAlert() async throws {
@@ -2321,8 +2321,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.archive(pinned)
         h.store.askToDestroy("Y18hoPbASeo")
         h.store.confirm()
-        _ = try h.peer.request()
-        _ = try h.peer.request()
+        _ = try await h.peer.request()
+        _ = try await h.peer.request()
         #expect(h.store.actions.count == 2)
         try await h.reconnect()
         #expect(h.store.actions.isEmpty)

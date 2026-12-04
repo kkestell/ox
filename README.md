@@ -130,11 +130,12 @@ make docs        # format docs/ with dprint
 make hooks       # install the git pre-commit hook
 make skills      # install the ox-dev-* workflow skills for your coding agents
 make mac         # build the macOS app into apple/build/Ox.app
-make mac-test    # run the macOS app's tests
+make kit-test    # run the tests of OxKit, the logic the Mac and iPhone apps share
 make mac-ui      # run the macOS app's UI tests, which take over the screen (ONLY=Class or Class/testName)
 make ios         # build the iPhone app for Simulator
 make iphone      # build the iPhone app in Release and install it on a paired iPhone
-make install     # build Ox.app with oxd inside, into /Applications
+make release     # build Ox.app with oxd inside, into apple/build/Ox.app
+make install     # build that Ox.app, check that it opens, and install it into /Applications
 ```
 
 `apple/iOS/test.py` runs the iPhone UI tests using Xcode and an installed iOS
