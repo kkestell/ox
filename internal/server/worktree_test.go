@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -423,6 +425,70 @@ func TestWorktreeSession(t *testing.T) {
 	}
 }
 
+// Opening Files before the first checkout waits for the directory, without
+// holding up file requests to another session.
+func TestWorktreeFilesDuringCheckout(t *testing.T) {
+	repo, st, worktrees := gitRepo(t), openStore(t), t.TempDir()
+	dir := filepath.Join(repo, "sub")
+	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddSession("w", &store.Session{ID: "parked", Harness: "fake", Model: "m", Directory: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		// Open here so the loaded parked session also runs in the bubble.
+		s := worktreeServer(t, st, worktrees)
+		gate := make(chan struct{})
+		released := false
+		defer func() {
+			if !released {
+				close(gate)
+			}
+		}()
+		var sess created
+		err := s.createTopLevel("w", &store.Session{Harness: "fake", Model: "m", PermissionMode: "manual"}, true, "", func(c created) {
+			sess = c
+		}, func(*session) agent.Input {
+			<-gate
+			return agent.Input{MessageID: "first", Text: "first", Content: "first"}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(sess.Directory); !os.IsNotExist(err) {
+			t.Fatalf("the published directory already exists or could not be checked: %v", err)
+		}
+		request := func(method, id, path string) *jsonrpc.Response {
+			return answer(s, `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{"session_id":"`+id+`","path":"`+path+`"}}`)
+		}
+		listing, reading := make(chan *jsonrpc.Response, 1), make(chan *jsonrpc.Response, 1)
+		go func() { listing <- request("session/list_folder", sess.SessionID, "") }()
+		go func() { reading <- request("session/read_file", sess.SessionID, "file.txt") }()
+		synctest.Wait()
+		for method, responses := range map[string]<-chan *jsonrpc.Response{"session/list_folder": listing, "session/read_file": reading} {
+			select {
+			case r := <-responses:
+				t.Fatalf("%s replied before checkout: %+v", method, r)
+			default:
+			}
+		}
+		check := func(r *jsonrpc.Response, want string) {
+			t.Helper()
+			got, err := json.Marshal(r.Result)
+			if r.Error != nil || err != nil || string(got) != want {
+				t.Fatalf("got %s, %v, %+v; want %s", got, err, r.Error, want)
+			}
+		}
+		const entries = `{"entries":[{"name":"file.txt","folder":false}]}`
+		check(request("session/list_folder", "parked", ""), entries)
+		close(gate)
+		released = true
+		check(<-listing, entries)
+		check(<-reading, `{"text":"committed\n"}`)
+	})
+}
+
 // A creation in a workspace that cannot have a worktree is refused and makes
 // nothing. A session whose first start cannot make its worktree leaves no
 // worktree or branch, stays listed and parked, drops its first prompt, and
@@ -532,6 +598,15 @@ func TestWorktreeCreationFails(t *testing.T) {
 				}
 				if state := listedState(t, c, id); state != agent.StateParked {
 					t.Fatalf("session %s is %s, not parked", id, state)
+				}
+				if files := c.request("session/list_folder", map[string]string{"session_id": id}); files.Error == nil || files.Error.Code != operationFailed {
+					t.Fatalf("listing the failed worktree returned %+v", files)
+				}
+				if state := listedState(t, c, id); state != agent.StateParked {
+					t.Fatalf("listing files left session %s %s, not parked", id, state)
+				}
+				if exists(listed(t, c, id).Worktree) {
+					t.Fatal("listing files made the worktree")
 				}
 				if again := c.request("session/send", map[string]string{"session_id": id, "text": "again"}); again.Error == nil || !strings.Contains(again.Error.Message, failure.want) {
 					t.Fatalf("a send to session %s returned %+v, not %q", id, again.Error, failure.want)

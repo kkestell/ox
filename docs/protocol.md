@@ -369,6 +369,10 @@ relative to the directory`. An unknown session returns `-32001` `session not
 found`. A folder that cannot be listed, including one reached through a symlink
 that leads outside the directory, returns `-32000` with the reason.
 
+Both file methods wait behind the session's first startup operation, including
+its worktree checkout. They do not themselves start a parked session or make its
+worktree. A session being deleted returns `-32000` `session is being deleted`.
+
 ```json
 {"jsonrpc":"2.0","id":7,"method":"session/list_folder","params":{"session_id":"session-id","path":"cmd"}}
 ```
@@ -380,7 +384,8 @@ that leads outside the directory, returns `-32000` with the reason.
 ### `session/read_file`
 
 Requires `session_id` and `path`, a slash-separated path to a file relative to
-the session's `directory`. Returns the file's `text`.
+the session's `directory`. Returns the file's `text`. The startup and deletion
+rules of [`session/list_folder`](#sessionlist_folder) also apply.
 
 A `path` that is empty, absolute, or leaves the directory returns `-32602` `path
 must be relative to the directory`. An unknown session returns `-32001` `session
