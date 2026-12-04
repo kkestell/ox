@@ -66,7 +66,9 @@ private struct LimitedScroll<Content: View>: View {
 // PermissionCardView shows the call, then Deny and Allow, with Allow
 // prominent. Return alone does not allow, since the card can arrive while the
 // user is typing a prompt. Text typed in the reply field denies with the reply
-// as Claude's message; Return in the field sends it.
+// as Claude's message; Return in the field sends it. On iPhone the buttons
+// lead the row, away from the composer's Stop button beneath its trailing
+// edge.
 struct PermissionCardView: View {
     let store: Store
     let session: String
@@ -82,29 +84,42 @@ struct PermissionCardView: View {
             }
         } buttons: {
             HStack(spacing: 8) {
-                TextField(
-                    "Tell Claude what to do instead",
-                    text: Binding(
-                        get: { draft.reply },
-                        set: { reply in
-                            var next = draft
-                            next.reply = reply
-                            store.setDraft(session, approval, next)
-                        })
-                )
-                .replyFieldStyle()
-                .onSubmit { if draft.replied { store.deny(session, approval) } }
-                Button("Deny") { store.deny(session, approval) }
-                    .controlSize(cardButtonSize)
-                Button("Allow") { store.allow(session, approval) }
-                    .controlSize(cardButtonSize)
-#if os(macOS)
-                    .buttonStyle(.borderedProminent)
+#if os(iOS)
+                buttons
+                replyField
+#else
+                replyField
+                buttons
 #endif
-                    .disabled(!store.canAllow(session, approval))
             }
             .disabled(!store.canAnswer(session, approval))
         }
+    }
+
+    private var replyField: some View {
+        TextField(
+            "Tell Claude what to do instead",
+            text: Binding(
+                get: { draft.reply },
+                set: { reply in
+                    var next = draft
+                    next.reply = reply
+                    store.setDraft(session, approval, next)
+                })
+        )
+        .replyFieldStyle()
+        .onSubmit { if draft.replied { store.deny(session, approval) } }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Deny") { store.deny(session, approval) }
+            .controlSize(cardButtonSize)
+        Button("Allow") { store.allow(session, approval) }
+            .controlSize(cardButtonSize)
+#if os(macOS)
+            .buttonStyle(.borderedProminent)
+#endif
+            .disabled(!store.canAllow(session, approval))
     }
 
     // call is the tool call's subject, with a shell call's whole command
@@ -133,7 +148,8 @@ struct PermissionCardView: View {
 // QuestionFormView answers an AskUserQuestion call one question at a time.
 // Options are rows that check when chosen, one at a time unless the question
 // takes several. Next waits for an answer to the shown question, and Submit,
-// on the last, allows with the answers; Decline denies.
+// on the last, allows with the answers; Decline denies. On iPhone the buttons
+// lead the row, as the permission card's do.
 struct QuestionFormView: View {
     let store: Store
     let session: String
@@ -210,24 +226,38 @@ struct QuestionFormView: View {
             }
         } buttons: {
             HStack(spacing: 8) {
-                if questions.count > 1 {
-                    Text("\(page + 1) of \(questions.count)").foregroundStyle(.secondary).monospacedDigit()
-                }
+#if os(iOS)
+                buttons
                 Spacer()
-                Button("Decline") { store.deny(session, approval) }
-                    .controlSize(cardButtonSize)
-                if questions.count > 1 {
-                    Button("Back") { change { $0.page = page - 1 } }
-                        .controlSize(cardButtonSize)
-                        .disabled(page == 0)
-                }
-                Button(last ? "Submit" : "Next", action: advance)
-                    .controlSize(cardButtonSize)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(last ? !draft.allAnswered(questions) : !draft.currentAnswered(questions))
+                pageCount
+#else
+                pageCount
+                Spacer()
+                buttons
+#endif
             }
             .disabled(!store.canAnswer(session, approval))
         }
+    }
+
+    @ViewBuilder private var pageCount: some View {
+        if questions.count > 1 {
+            Text("\(page + 1) of \(questions.count)").foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Decline") { store.deny(session, approval) }
+            .controlSize(cardButtonSize)
+        if questions.count > 1 {
+            Button("Back") { change { $0.page = page - 1 } }
+                .controlSize(cardButtonSize)
+                .disabled(page == 0)
+        }
+        Button(last ? "Submit" : "Next", action: advance)
+            .controlSize(cardButtonSize)
+            .keyboardShortcut(.defaultAction)
+            .disabled(last ? !draft.allAnswered(questions) : !draft.currentAnswered(questions))
     }
 }
 
