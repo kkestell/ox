@@ -136,10 +136,10 @@ make iphone      # build the iPhone app in Release and install it on a paired iP
 make install     # build Ox.app with oxd inside, into /Applications
 ```
 
-`apple/iOS/test.py <simulator-id>` uses Xcode and an installed iPhone simulator
-to check opening a session, adding a workspace, and writing a multiline
-draft. It starts a disposable daemon without model credentials. Use
-`xcrun simctl list devices` to find the simulator ID.
+`apple/iOS/test.py` uses Xcode and an installed iOS Simulator runtime to check
+opening a session, adding a workspace, and writing a multiline draft. It
+creates a disposable iPhone simulator and a disposable daemon without model
+credentials, and deletes the simulator when the run ends.
 
 `scripts/hero.py mac` and `scripts/hero.py ios <simulator-id>` take screenshots
 of Ox.app on the Mac and, in dark mode, on iPhone, into `apple/build/hero/`.

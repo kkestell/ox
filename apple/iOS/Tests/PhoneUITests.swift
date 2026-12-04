@@ -5,7 +5,7 @@ final class PhoneUITests: XCTestCase {
     func testOpenSessionsAndComposeWithReturn() throws {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
-        let endpoint = try XCTUnwrap(environment["OX_TEST_ENDPOINT"], "Run apple/iOS/test.py with an iPhone simulator ID")
+        let endpoint = try XCTUnwrap(environment["OX_TEST_ENDPOINT"], "Run apple/iOS/test.py")
         let path = try XCTUnwrap(environment["OX_TEST_WORKSPACE"])
         let existingLabel = try XCTUnwrap(environment["OX_TEST_SESSION_LABEL"])
         let app = XCUIApplication()
@@ -43,7 +43,9 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(folder.waitForExistence(timeout: 5))
         folder.tap()
         folder.typeText(path)
-        dialog.buttons["Add"].tap()
+        let confirm = dialog.buttons["Add"]
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        confirm.tap()
 
         let workspace = URL(fileURLWithPath: path).lastPathComponent
         let heading = app.descendants(matching: .any)

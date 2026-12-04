@@ -488,9 +488,9 @@ omits Fixes when the change resolves no issue.
 - A change is done once the checks that can observe it have run and passed:
   `make test` for Go and the dev runner; `make live` when it changes how Ox
   drives Claude Code; `make mac-test` for shared app logic, `make ios` and
-  `apple/iOS/test.py <simulator-id>` for iPhone behavior, the Mac UI tests that
-  reach the change for Mac behavior, and a look at Ox.app when it changes what
-  the app shows. A check that cannot observe the change is skipped.
+  `apple/iOS/test.py` for iPhone behavior, the Mac UI tests that reach the
+  change for Mac behavior, and a look at Ox.app when it changes what the app
+  shows. A check that cannot observe the change is skipped.
 - The Mac UI tests take over the user's keyboard and pointer for as long as
   they run. An agent runs only the test classes or tests that reach the change,
   named with `make mac-ui ONLY=<Class or Class/testName>`, and runs the whole
@@ -517,10 +517,12 @@ omits Fixes when the change resolves no issue.
   `screencapture -x -o -l<window-id> <file>.png`, and reads the image. A state
   that a session reaches only slowly or by chance, such as a waiting message,
   comes from a stand-in `oxd` serving it, as `scripts/hero.py` does. On iPhone,
-  `xcrun simctl io <simulator-id> screenshot <file>.png` captures the
-  Simulator. Clicks and keystrokes in Ox.app go through System Events, which
-  needs the user's grant in System Settings; a look that needs them and is
-  refused stops the change as the rule above says.
+  the agent creates its own simulator with `xcrun simctl create`, captures it
+  with `xcrun simctl io <simulator-id> screenshot <file>.png`, and deletes it
+  with `xcrun simctl delete` once it has read the image. Clicks and keystrokes
+  in Ox.app go through System Events, which needs the user's grant in System
+  Settings; a look that needs them and is refused stops the change as the rule
+  above says.
 
 ## Documentation
 
