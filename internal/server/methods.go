@@ -86,6 +86,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.interruptSession(reply, id, params)
 	case "session/configure":
 		s.configureSession(reply, id, params)
+	case "session/mark_read":
+		s.markReadSession(reply, id, params)
 	case "session/destroy":
 		s.destroySession(reply, id, params)
 	case "session/archive":
@@ -328,11 +330,14 @@ type sessionInfo struct {
 	Archived  bool         `json:"archived,omitempty"`
 	Pinned    bool         `json:"pinned,omitempty"`
 	State     string       `json:"state"`
+	// Unread is the history position of the latest turn the user has not
+	// read, absent when none is.
+	Unread int64 `json:"unread,omitempty"`
 }
 
 // infoLocked returns the session's wire form. The caller holds s.mu.
 func (sess *session) infoLocked() sessionInfo {
-	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.state}
+	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.state, sess.unreadLocked()}
 }
 
 func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
@@ -630,6 +635,23 @@ func (s *Server) configureSession(reply replyFunc, id, params json.RawMessage) {
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
 		sess.configure(input.SettingsPatch, replyEmpty(reply, id))
+	})
+}
+
+// markReadSession moves a session's read position forward through the
+// position the client holds, and replies after the broadcast that reflects it.
+func (s *Server) markReadSession(reply replyFunc, id, params json.RawMessage) {
+	var input struct {
+		SessionID string `json:"session_id"`
+		Through   int64  `json:"through"`
+	}
+	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.Through <= 0 {
+		reply(invalidParams(id, "session_id and a positive through are required"))
+		return
+	}
+	s.onSession(reply, id, input.SessionID, func(sess *session) {
+		sess.markRead(input.Through)
+		replyEmpty(reply, id)(nil)
 	})
 }
 

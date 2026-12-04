@@ -101,12 +101,36 @@ private enum FileTarget: Hashable {
     case file(String)
 }
 
-// Notice is a notification: a session waits on an approval.
+// NoticeKey is what a notification stands for: an approval a session waits
+// on, or a session's latest unread turn. A later turn's notice replaces the
+// session's earlier one.
+public enum NoticeKey: Sendable, Hashable {
+    case approval(String)
+    case turn(String)
+
+    // identifier is the notification's identifier.
+    public var identifier: String {
+        switch self {
+        case .approval(let id): "approval-\(id)"
+        case .turn(let id): "turn-\(id)"
+        }
+    }
+}
+
+// Notice is a notification: a session waits on an approval, or has an unread
+// turn.
 public struct Notice: Sendable, Equatable {
     public let sessionID: String
-    public let approvalID: String
+    public let key: NoticeKey
     public let title: String
     public let body: String
+}
+
+// MarkRead is a session/mark_read in flight: the session and the position the
+// user has seen through.
+public struct MarkRead: Sendable, Equatable {
+    public let session: String
+    public let through: Int64
 }
 
 // ListAction is a sidebar request in flight, by its target.
@@ -152,7 +176,7 @@ public enum Confirmation: Sendable, Equatable {
 @MainActor
 public protocol Notifier {
     func post(_ notice: Notice)
-    func withdraw(approvalID: String)
+    func withdraw(_ key: NoticeKey)
 }
 
 // Store owns everything the app shows, and applies oxd's lines in the order
@@ -198,14 +222,21 @@ public final class Store {
     // texts is each session's unsent text, apart from its chat, so a
     // keystroke redraws only the views that read the text.
     private var texts: [String: String] = [:]
-    // frontmost is whether the window showing the selection is the key
-    // window, which the app reports. An approval for the session the user is
-    // looking at in the key window posts no notice.
-    public var frontmost = false
+    // frontmost is whether the app shows the selection to the user, which the
+    // app reports: on Mac, whether the main window is the key window; on
+    // iPhone, whether the scene is active. An approval for the session the
+    // user is looking at posts no notice, and a turn's notice posts only while
+    // this is false. A session the user sees is marked read.
+    public var frontmost = false {
+        didSet { if frontmost != oldValue { markSeen() } }
+    }
     // newSession is the new-session draft, shown while nothing is selected.
     public private(set) var newSession: NewSession?
     // actions are the sidebar requests in flight.
     public private(set) var actions: [RequestID: ListAction] = [:]
+    // marking are the session/mark_read requests in flight. A session whose
+    // listed unread position one covers shows read meanwhile.
+    public private(set) var marking: [RequestID: MarkRead] = [:]
     // failure is the alert's message: why oxd refused an action.
     public private(set) var failure: String?
     // confirmation is the question waiting on the user.
@@ -246,9 +277,9 @@ public final class Store {
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let notifier: (any Notifier)?
-    // notified holds each approval with a notice posted and not yet
-    // withdrawn, and its session.
-    @ObservationIgnored private var notified: [String: String] = [:]
+    // notified holds each notice posted and not yet withdrawn, and its
+    // session.
+    @ObservationIgnored private var notified: [NoticeKey: String] = [:]
 
     public init(
         dial: @escaping @MainActor () async throws -> Connection, retryDelay: Duration,
@@ -1076,23 +1107,51 @@ public final class Store {
     // notify posts a notice for an approval that arrived live, unless the user
     // is looking at its session in the key window.
     private func notify(_ id: String, _ approval: Approval) {
-        guard let notifier, let session = session(id), !session.archived, notified[approval.id] == nil,
+        guard let notifier, let session = session(id), !session.archived, notified[.approval(approval.id)] == nil,
             !(selection == id && frontmost)
         else { return }
-        notified[approval.id] = id
+        notified[.approval(approval.id)] = id
         notifier.post(
             Notice(
-                sessionID: id, approvalID: approval.id, title: session.label,
+                sessionID: id, key: .approval(approval.id), title: session.label,
                 body: "Allow \(approval.label)? \(approval.subject)"))
     }
 
-    // withdrawNotices withdraws the notice of each approval whose session
-    // matches ended.
-    private func withdrawNotices(where ended: (_ session: String) -> Bool) {
-        for (approval, session) in notified where ended(session) {
-            notified.removeValue(forKey: approval)
-            notifier?.withdraw(approvalID: approval)
+    // notifyTurn posts a notice for a turn that arrived live, while the app
+    // is not in front. It replaces the session's earlier turn notice.
+    private func notifyTurn(_ id: String) {
+        guard let notifier, let session = session(id), !frontmost else { return }
+        notified[.turn(id)] = id
+        notifier.post(Notice(sessionID: id, key: .turn(id), title: session.label, body: "Turn ended"))
+    }
+
+    // withdrawNotices withdraws each notice that matches ended.
+    private func withdrawNotices(where ended: (_ key: NoticeKey, _ session: String) -> Bool) {
+        for (key, session) in notified where ended(key, session) {
+            notified.removeValue(forKey: key)
+            notifier?.withdraw(key)
         }
+    }
+
+    // isUnread is whether the session's list row shows it unread: its latest
+    // turn is unread and no request in flight marks that turn read.
+    public func isUnread(_ id: String) -> Bool {
+        guard let position = session(id)?.unread else { return false }
+        return !marking.values.contains(MarkRead(session: id, through: position))
+    }
+
+    // markSeen marks the selected session read, through its listed unread
+    // position, when the user sees it: its transcript is live and the app is
+    // in front. The transcript then shows the turn at that position, since the
+    // turn's updates precede its unread event and a session/get reply includes
+    // every update before it.
+    private func markSeen() {
+        guard frontmost, let connection, case .live(let id, _) = transcript, selection == id,
+            let position = session(id)?.unread
+        else { return }
+        let mark = MarkRead(session: id, through: position)
+        guard !marking.values.contains(mark) else { return }
+        marking[connection.send(.sessionMarkRead(id, through: position))] = mark
     }
 
     // applyToChat ends or returns the chat's sent prompt when oxd says the
@@ -1108,7 +1167,7 @@ public final class Store {
         case .approvalEnded(let approvalID):
             chats[id]?.drafts.removeValue(forKey: approvalID)
             chats[id]?.answering.removeValue(forKey: approvalID)
-            if notified.removeValue(forKey: approvalID) != nil { notifier?.withdraw(approvalID: approvalID) }
+            if notified.removeValue(forKey: .approval(approvalID)) != nil { notifier?.withdraw(.approval(approvalID)) }
         default:
             break
         }
@@ -1122,6 +1181,7 @@ public final class Store {
     private func failRequests() {
         skillsRequest = nil
         iphoneRequest = nil
+        marking.removeAll()
         if openRouterRequest != nil {
             openRouterRequest = nil
             if case .value(let key) = openRouterKey, key != key.reverted {
@@ -1191,6 +1251,15 @@ public final class Store {
             }
             return
         }
+        if let mark = marking.removeValue(forKey: id) {
+            // The unread position moved by its own event. A refusal leaves
+            // the session unread until the next listing or event decides
+            // again.
+            if case .failure(let message) = reply {
+                logger.error("session/mark_read \(mark.session, privacy: .public): \(message, privacy: .public)")
+            }
+            return
+        }
         if answers(&skillsRequest) {
             switch reply {
             case .skills(let new): skills = new
@@ -1235,10 +1304,17 @@ public final class Store {
                 listing = new
                 // An approval that ended while the link was down sent no
                 // update: its session is gone or no longer requires action.
-                withdrawNotices { new.sessions[$0]?.state != .requiresAction }
+                // A turn notice goes once its session is read on any device.
+                withdrawNotices { key, session in
+                    switch key {
+                    case .approval: new.sessions[session]?.state != .requiresAction
+                    case .turn: new.sessions[session]?.unread == nil
+                    }
+                }
                 if let draft = newSession, new.order[draft.form.workspaceID] == nil {
                     dropNewSession()
                 }
+                markSeen()
             case .failure(let message): logger.error("workspace/list: \(message, privacy: .public)")
             default: break
             }
@@ -1287,6 +1363,7 @@ public final class Store {
         switch reply {
         case .transcript(let loaded):
             transcript = .live(session, loaded)
+            defer { markSeen() }
             let held = Set(loaded.approvals.map(\.id))
             if var chat = chats[session] {
                 chat.drafts = chat.drafts.filter { held.contains($0.key) }
@@ -1357,7 +1434,7 @@ public final class Store {
             chats.removeValue(forKey: id)
             texts.removeValue(forKey: id)
             // A destroyed session's approvals end with no update.
-            withdrawNotices { $0 == id }
+            withdrawNotices { $1 == id }
             if let session = listing!.sessions.removeValue(forKey: id) {
                 listing!.order[session.workspaceID]?.removeAll { $0 == id }
             }
@@ -1366,6 +1443,14 @@ public final class Store {
             listing!.sessions[id]?.archived = archived
         case .sessionPinned(let id, let pinned):
             listing!.sessions[id]?.pinned = pinned
+        case .sessionUnread(let id, let position):
+            guard listing!.sessions[id] != nil else { return }
+            listing!.sessions[id]!.unread = position
+            notifyTurn(id)
+            markSeen()
+        case .sessionRead(let id):
+            listing!.sessions[id]?.unread = nil
+            withdrawNotices { key, _ in key == .turn(id) }
         }
     }
 }

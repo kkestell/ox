@@ -144,7 +144,7 @@ connection writes through its own queue.
 | Owner             | Owns                                                                                                                                                                                         | Access rule                                                                                                                                                                                                                                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), and shutdown flag.         | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
-| Session goroutine | Settings, resume token, history, active agent, park timer, and `exiting`.                                                                                                                    | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| Session goroutine | Settings, resume token, history, the read position and latest finished turn, active agent, park timer, and `exiting`.                                                                        | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
 | `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore. | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
 | Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                          | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
 | Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                            | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
@@ -176,7 +176,14 @@ lifecycle. Its owners:
   token, saves it on `OnResumable`, and passes it on later starts.
 - **Persistence order:** Workspace and session membership changes are stored
   before they are applied in memory. Each conversation event is stored as it
-  arrives.
+  arrives, and its row's ID is its history position.
+- **Read positions:** A session's read position is stored in `reads`, moves only
+  forward, and goes with the session. Its latest finished turn is the position
+  of its latest recorded `result` or `exited`, loaded at startup. A session is
+  unread when it reports to no other session and that turn is past its read
+  position. `session.unreadLocked` is the one place that decides it, and every
+  change to either position announces the change in the critical section that
+  made it. A database from before read positions starts each session read.
 - **Input acceptance:** The agent owns every untaken input (user prompts and
   messages) with its ID, text, and attribution until taken or dropped. The
   session hands inputs to the agent as they arrive, starting a parked session
@@ -552,17 +559,18 @@ them.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session draft, the sidebar actions in flight, the
-  alert, the confirmation waiting on the user, the selected session's image
-  loads, the image shown, and the selected session's file tree and file shown.
-  All of it is in memory and ends with the app; the image loads, the image
-  shown, the file tree, and the file shown also end when the selection changes.
-  One main-actor task per dial awaits the connection and passes each of its
-  batches to `Store.apply` in order. A batch from a connection that is no longer
-  the store's is ignored. A `workspace/list` reply replaces the listing, a
-  `harness/list` reply the catalog, and a `skill/list` reply the skills, asked
-  for each time a Claude draft becomes a slash token. While `session/get` is
-  pending, the selected session's updates are dropped; a reply whose ID is not
-  the pending request is ignored.
+  `session/mark_read` requests in flight, the alert, the confirmation waiting on
+  the user, the selected session's image loads, the image shown, and the
+  selected session's file tree and file shown. All of it is in memory and ends
+  with the app; the image loads, the image shown, the file tree, and the file
+  shown also end when the selection changes. One main-actor task per dial awaits
+  the connection and passes each of its batches to `Store.apply` in order. A
+  batch from a connection that is no longer the store's is ignored. A
+  `workspace/list` reply replaces the listing, a `harness/list` reply the
+  catalog, and a `skill/list` reply the skills, asked for each time a Claude
+  draft becomes a slash token. While `session/get` is pending, the selected
+  session's updates are dropped; a reply whose ID is not the pending request is
+  ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,
@@ -621,6 +629,20 @@ sidebar highlights. `Transcript` is built by one reducer from both the
 the unit the view lays out lazily: a prompt or reply is one row per Markdown
 chunk, split where a chunk parses on its own as it does within the whole text.
 Closed chunks are parsed once; the open reply's tail is parsed as it renders.
+
+### Unread
+
+A session is seen while it is the selection, its transcript is live, and
+`Store.frontmost` is true: on Mac, the main window is key; on iPhone, the scene
+is active. `Store.markSeen` then sends `session/mark_read` with the session's
+listed `unread` position, after a `session/unread` event, a `workspace/list`
+reply, a transcript reply, and a change to `frontmost`. A live transcript
+already shows the turn at that position, since its updates precede its
+`session/unread` event and a `session/get` reply includes every update before
+it. `Store.marking` holds each request in flight, and `Store.isUnread` is the
+listed `unread` except while a request for that position is in flight, so
+opening a session clears its mark at once. A reply or the lost connection ends
+the entry; the listing and events hold the position.
 
 ### Chat
 
@@ -725,8 +747,12 @@ the rule again before it sends.
 
 ### Notifications
 
-`Store` decides each notice and withdraws it when its approval ends. A
-`Notifier` shows it: `AppNotifier` posts the macOS notification, and a click
-selects the notice's session through `Store.select`. The
-[requirements](functional-requirements.md#notifications) state what the user
+`Store` decides each notice and withdraws it. A notice has a `NoticeKey`: an
+approval's `.approval(id)`, withdrawn when the approval ends, or a session's
+`.turn(id)`, posted by a live `session/unread` event while the app is not in
+front, replaced by the session's next turn notice, and withdrawn by
+`session/read`, a destroy, or a listing that shows the session read. A listing
+posts no notice. A `Notifier` shows it: `AppNotifier` posts the macOS
+notification, and a click selects the notice's session through `Store.select`.
+The [requirements](functional-requirements.md#notifications) state what the user
 sees.

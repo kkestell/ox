@@ -27,13 +27,14 @@ buffers a limited backlog and gives each socket write five seconds. A timed-out
 write that sent bytes resumes at those bytes' end. A write that makes no
 progress within five seconds closes the connection.
 
-| Identifier     | Meaning                                                                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`           | Client-chosen JSON-RPC request identifier, echoed in its response.                                                                                                                         |
-| `workspace_id` | Opaque identifier returned by `workspace/create`.                                                                                                                                          |
-| `session_id`   | Opaque identifier the daemon assigns, returned by `session/create`.                                                                                                                        |
-| `message_id`   | Identifier the daemon assigns each prompt and message, returned by `session/create` and `session/send` for a prompt, and included in [updates](#session-updates) for prompts and messages. |
-| `request_id`   | The harness's identifier for an approval, used to answer or withdraw it.                                                                                                                   |
+| Identifier       | Meaning                                                                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`             | Client-chosen JSON-RPC request identifier, echoed in its response.                                                                                                                         |
+| `workspace_id`   | Opaque identifier returned by `workspace/create`.                                                                                                                                          |
+| `session_id`     | Opaque identifier the daemon assigns, returned by `session/create`.                                                                                                                        |
+| `message_id`     | Identifier the daemon assigns each prompt and message, returned by `session/create` and `session/send` for a prompt, and included in [updates](#session-updates) for prompts and messages. |
+| `request_id`     | The harness's identifier for an approval, used to answer or withdraw it.                                                                                                                   |
+| history position | A session's position in its recorded history: a positive integer that grows with each recorded update. `unread` and `through` carry one.                                                   |
 
 ## Workspaces and sessions
 
@@ -206,9 +207,10 @@ its `label`, as [`list_sessions`](#tools) gives it, its `directory`, a worktree
 session its `worktree`, its `state`, as the
 [`state` and `parked` updates](#session-updates) last published it, a child
 session its `child` object, an archived session `"archived": true`, and a pinned
-session `"pinned": true`. The list follows every `state` and `parked` update it
-reflects and precedes every one it does not. A session's settings come from
-`session/get`.
+session `"pinned": true`, and a session whose latest turn the user has not read
+`unread`, the history position of that turn's end. The list follows every
+`state` and `parked` update it reflects and precedes every one it does not. A
+session's settings come from `session/get`.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"workspace/list","params":{}}
@@ -637,6 +639,27 @@ succeed.
 {"jsonrpc":"2.0","id":12,"result":{}}
 ```
 
+### `session/mark_read`
+
+Requires `session_id` and `through`, a positive history position, which a client
+takes from the `unread` it holds, never from the present. Marks the session read
+through `through`, or through its latest finished turn when `through` is beyond
+it, so a turn that ends after the position the client holds stays unread. The
+read position only moves forward and lasts through daemon restarts. Only a
+session the user drives has one: a session that reports to another session, as a
+child does, is never unread, and marking it succeeds and changes nothing.
+Marking works on archived sessions. When it clears the session's unread, the
+daemon announces `session/read` before the response. A missing or non-positive
+`through` returns `-32602`.
+
+```json
+{"jsonrpc":"2.0","id":13,"method":"session/mark_read","params":{"session_id":"session-id","through":412}}
+```
+
+```json
+{"jsonrpc":"2.0","id":13,"result":{}}
+```
+
 ## Session updates
 
 Updates go to every connection. Every notification uses method `session/update`
@@ -754,18 +777,20 @@ cancellation notifications precede the corresponding `idle` or `exited` update:
 
 Every connection is told when workspaces and sessions come and go:
 
-| Method               | `params`                                                                                                                                     | Meaning                                                                                                                                                             |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                         | A workspace was registered.                                                                                                                                         |
-| `workspace/removed`  | `workspace_id`                                                                                                                               | A workspace was removed.                                                                                                                                            |
-| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, and a child's `child` | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.   |
-| `session/labeled`    | `session_id`, `label`                                                                                                                        | A top-level session's label changed, to a line of its first prompt and again to its generated title; see [Session labels](functional-requirements.md#session-list). |
-| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`                                                                                           | A session's settings changed, by `session/configure` or by the harness acknowledging it; the fields are the settings the session now uses.                          |
-| `session/destroyed`  | `session_id`                                                                                                                                 | A session was destroyed, after its last update.                                                                                                                     |
-| `session/archived`   | `session_id`                                                                                                                                 | A session was archived, before the `parked` update that stops its process.                                                                                          |
-| `session/unarchived` | `session_id`                                                                                                                                 | A session was unarchived.                                                                                                                                           |
-| `session/pinned`     | `session_id`                                                                                                                                 | A top-level session was pinned.                                                                                                                                     |
-| `session/unpinned`   | `session_id`                                                                                                                                 | A top-level session was unpinned.                                                                                                                                   |
+| Method               | `params`                                                                                                                                               | Meaning                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                                   | A workspace was registered.                                                                                                                                         |
+| `workspace/removed`  | `workspace_id`                                                                                                                                         | A workspace was removed.                                                                                                                                            |
+| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, a child's `child`, and `unread` | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.   |
+| `session/labeled`    | `session_id`, `label`                                                                                                                                  | A top-level session's label changed, to a line of its first prompt and again to its generated title; see [Session labels](functional-requirements.md#session-list). |
+| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`                                                                                                     | A session's settings changed, by `session/configure` or by the harness acknowledging it; the fields are the settings the session now uses.                          |
+| `session/destroyed`  | `session_id`                                                                                                                                           | A session was destroyed, after its last update.                                                                                                                     |
+| `session/archived`   | `session_id`                                                                                                                                           | A session was archived, before the `parked` update that stops its process.                                                                                          |
+| `session/unarchived` | `session_id`                                                                                                                                           | A session was unarchived.                                                                                                                                           |
+| `session/pinned`     | `session_id`                                                                                                                                           | A top-level session was pinned.                                                                                                                                     |
+| `session/unpinned`   | `session_id`                                                                                                                                           | A top-level session was unpinned.                                                                                                                                   |
+| `session/unread`     | `session_id`, `unread`                                                                                                                                 | A turn ended in a session the user drives, after its `result` or `exited` update; `unread` is that turn's history position.                                         |
+| `session/read`       | `session_id`                                                                                                                                           | A session that was unread no longer is.                                                                                                                             |
 
 ```json
 {"jsonrpc":"2.0","method":"session/created","params":{"session_id":"session-id","workspace_id":"workspace-id","label":"session-","harness":"claude","created_at":"2026-11-18T19:53:48.416Z","directory":"/Users/kyle/src/ox","state":"parked"}}

@@ -9,10 +9,10 @@ import Testing
 @Observable
 private final class RecordingNotifier: Notifier {
     var posted: [Notice] = []
-    var withdrawn: [String] = []
+    var withdrawn: [NoticeKey] = []
 
     func post(_ notice: Notice) { posted.append(notice) }
-    func withdraw(approvalID: String) { withdrawn.append(approvalID) }
+    func withdraw(_ key: NoticeKey) { withdrawn.append(key) }
 }
 
 // Changes records whether anything that read observed while changes
@@ -1105,12 +1105,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try h.peer.write(asked(top, "a", "Bash", ["command": "rm -rf x"]))
         try await waitUntil { !h.notices.posted.isEmpty }
         let label = h.session[top]!.label
-        #expect(h.notices.posted == [Notice(sessionID: top, approvalID: "a", title: label, body: "Allow Bash? rm -rf x")])
+        #expect(h.notices.posted == [Notice(sessionID: top, key: .approval("a"), title: label, body: "Allow Bash? rm -rf x")])
         h.store.frontmost = false
         try await h.open(pinned, history: [])
         try h.peer.write(asked(pinned, "b"))
         try await waitUntil { h.notices.posted.count == 2 }
-        #expect(h.notices.posted[1].approvalID == "b", "not frontmost: the selected session notifies too")
+        #expect(h.notices.posted[1].key == .approval("b"), "not frontmost: the selected session notifies too")
     }
 
     @Test func approvalsDoNotNotifyForWhatTheUserSees() async throws {
@@ -1128,7 +1128,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             asked(top, "last"),
         ])
         try await waitUntil { h.notices.posted.count == 2 }
-        #expect(h.notices.posted.map(\.approvalID) == ["dup", "last"])
+        #expect(h.notices.posted.map(\.key) == [.approval("dup"), .approval("last")])
     }
 
     @Test func notificationsWithdrawWhenTheApprovalEnds() async throws {
@@ -1138,7 +1138,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.notices.posted.count == 2 }
         try h.peer.write([ended(top, "a"), ended(top, "b", "approval_cancelled"), ended(top, "never")])
         try await waitUntil { h.notices.withdrawn.count == 2 }
-        #expect(h.notices.withdrawn == ["a", "b"])
+        #expect(h.notices.withdrawn == [.approval("a"), .approval("b")])
 
         // Approvals that end while the link is down: the next listing shows
         // their session gone or no longer requiring action.
@@ -1163,7 +1163,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(catalog.method == "harness/list")
         try h.peer.write(reply(catalog.id, catalogFixture))
         try await waitUntil { h.notices.withdrawn.count == 4 }
-        #expect(Set(h.notices.withdrawn.dropFirst(2)) == ["d", "e"])
+        #expect(Set(h.notices.withdrawn.dropFirst(2)) == [.approval("d"), .approval("e")])
     }
 
     @Test func destroyingASessionWithdrawsItsNotifications() async throws {
@@ -1173,7 +1173,167 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.notices.posted.count == 2 }
         try h.peer.write(event("session/destroyed", ["session_id": top]))
         try await waitUntil { !h.notices.withdrawn.isEmpty }
-        #expect(h.notices.withdrawn == ["a"])
+        #expect(h.notices.withdrawn == [.approval("a")])
+    }
+
+    // unread is a session/unread line.
+    private func unread(_ session: String, _ position: Int) -> String {
+        event("session/unread", ["session_id": session, "unread": position])
+    }
+
+    // markRead waits until the store holds a session/mark_read of session
+    // through position in flight, then reads that request and returns its ID.
+    @discardableResult
+    private func markRead(_ h: Harness, _ session: String, through position: Int) async throws -> Int {
+        try await waitUntil { h.store.marking.values.contains(MarkRead(session: session, through: Int64(position))) }
+        let request = try h.peer.request()
+        #expect(request.method == "session/mark_read")
+        #expect(request.params["session_id"] as? String == session)
+        #expect(request.params["through"] as? Int == position)
+        return request.id
+    }
+
+    @Test func aTurnThatEndsMarksTheSessionUnreadUntilItIsSeen() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try h.peer.write(unread(top, 10))
+        try await waitUntil { h.session[top]?.unread == 10 }
+        #expect(h.store.isUnread(top))
+        #expect(!h.store.isUnread(pinned))
+
+        // Selected, live, and in front: oxd hears the position at once, and
+        // the mark is gone while the request is in flight.
+        h.store.frontmost = true
+        try await h.open(top, history: [])
+        let id = try await markRead(h, top, through: 10)
+        try await waitUntil { !h.store.isUnread(top) }
+        #expect(h.session[top]?.unread == 10, "the listing keeps oxd's position until oxd says otherwise")
+        try h.peer.write([event("session/read", ["session_id": top]), reply(id, [String: Any]())])
+        try await waitUntil { h.session[top]?.unread == nil && h.store.marking.isEmpty }
+        #expect(!h.store.isUnread(top))
+
+        // A later turn in the session on screen is marked as it arrives.
+        try h.peer.write(unread(top, 20))
+        try await markRead(h, top, through: 20)
+        try await waitUntil { !h.store.isUnread(top) }
+    }
+
+    @Test func aSessionOnScreenIsReadOnlyWhenTheAppIsInFrontAndItsTranscriptIsLive() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try h.peer.write(unread(top, 10))
+        try await waitUntil { h.session[top]?.unread == 10 }
+
+        // Selected but not in front: nothing is sent.
+        try await h.open(top, history: [])
+        #expect(h.store.isUnread(top))
+        h.store.frontmost = true
+        let id = try await markRead(h, top, through: 10)
+
+        // The same position is not sent twice; a refusal ends the request and
+        // leaves the mark until something decides again.
+        try h.peer.write(unread(top, 10))
+        try h.peer.write(refuse(id, "gone", code: -32001))
+        try await waitUntil { h.store.marking.isEmpty }
+        #expect(h.store.isUnread(top))
+
+        // Not selected: nothing is sent.
+        h.store.frontmost = false
+        h.store.select(nil)
+        h.store.frontmost = true
+        h.store.openNewSession()
+        #expect(try h.peer.request().method == "workspace/get", "no mark_read for a session that is not on screen")
+    }
+
+    @Test func aTurnNotifiesWhileTheAppIsNotInFrontAndReadingWithdrawsIt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let label = h.session[top]!.label
+        try await h.open(top, history: [])
+        try h.peer.write(unread(top, 10))
+        try await waitUntil { !h.notices.posted.isEmpty }
+        #expect(h.notices.posted == [Notice(sessionID: top, key: .turn(top), title: label, body: "Turn ended")])
+        #expect(h.store.marking.isEmpty, "not in front: the session is not marked read")
+
+        // A later turn replaces the notice under the same key.
+        try h.peer.write(unread(top, 20))
+        try await waitUntil { h.notices.posted.count == 2 }
+        #expect(h.notices.posted.map(\.key) == [.turn(top), .turn(top)])
+
+        // Coming to the front reads the session on screen.
+        h.store.frontmost = true
+        try await markRead(h, top, through: 20)
+        try h.peer.write(event("session/read", ["session_id": top]))
+        try await waitUntil { h.notices.withdrawn == [.turn(top)] }
+        #expect(h.session[top]?.unread == nil)
+
+        // In front, a session on screen or not posts nothing for its turn.
+        try h.peer.write(unread(pinned, 30))
+        try h.peer.write(unread(top, 40))
+        try await markRead(h, top, through: 40)
+        #expect(h.notices.posted.count == 2)
+        #expect(h.session[pinned]?.unread == 30)
+    }
+
+    @Test func aListingDecidesWhatIsUnreadAndWhatToWithdraw() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try h.peer.write([unread(top, 10), unread(pinned, 11)])
+        try await waitUntil { h.notices.posted.count == 2 }
+        try h.peer.write([asked(top, "a")])
+        try await waitUntil { h.notices.posted.count == 3 }
+
+        // Sessions that are unread when the link comes back post nothing, and
+        // a session read on another device withdraws its notice. An approval
+        // of a session that no longer requires action goes as before.
+        try await h.reconnect()
+        let listing = try editedListing {
+            $0.map { (fields: [String: Any]) -> [String: Any] in
+                var session = fields
+                switch session["session_id"] as! String {
+                case top: session["unread"] = nil
+                case pinned: session["unread"] = 11
+                case "Y18hoPbASeo": session["unread"] = 12
+                default: break
+                }
+                return session
+            }
+        }
+        let list = try h.peer.request()
+        #expect(list.method == "workspace/list")
+        try h.peer.write(reply(list.id, listing))
+        let catalog = try h.peer.request()
+        try h.peer.write(reply(catalog.id, catalogFixture))
+        try await waitUntil { h.notices.withdrawn.count == 2 }
+        #expect(Set(h.notices.withdrawn) == [.turn(top), .approval("a")])
+        #expect(h.notices.posted.count == 3, "unread sessions in a listing post nothing")
+        #expect(h.session["Y18hoPbASeo"]?.unread == 12)
+        #expect(h.session[pinned]?.unread == 11)
+    }
+
+    @Test func aLostConnectionDropsTheMarkAndTheNextListingSendsItAgain() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.frontmost = true
+        try h.peer.write(unread(top, 10))
+        try await waitUntil { h.session[top]?.unread == 10 }
+        try await h.open(top, history: [])
+        try await markRead(h, top, through: 10)
+        #expect(!h.store.isUnread(top))
+
+        try await h.reconnect()
+        #expect(h.store.marking.isEmpty)
+        #expect(h.store.isUnread(top), "the mark returns with the lost request")
+        let list = try h.peer.request()
+        let catalog = try h.peer.request()
+        let get = try h.peer.request()
+        #expect([list.method, catalog.method, get.method] == ["workspace/list", "harness/list", "session/get"])
+        try h.peer.write([
+            reply(list.id, try editedListing { $0.map { $0["session_id"] as? String == top ? $0.merging(["unread": 10]) { $1 } : $0 } }),
+            reply(catalog.id, catalogFixture), reply(get.id, snapshot()),
+        ])
+        try await markRead(h, top, through: 10)
+        try await waitUntil { !h.store.isUnread(top) }
     }
 
     // MARK: menu rules

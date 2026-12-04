@@ -103,6 +103,41 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(listing.sessions["iEc9box6muF"]?.directory != "/tmp/oxfixture")
     }
 
+    @Test func unreadDecodesInListingsAndEvents() throws {
+        var result = try #require(try json(fixture("list.jsonl")[0])["result"] as? [String: Any])
+        var workspaces = result["workspaces"] as! [[String: Any]]
+        var sessions = workspaces[0]["sessions"] as! [[String: Any]]
+        sessions[0]["unread"] = 42
+        workspaces[0]["sessions"] = sessions
+        result["workspaces"] = workspaces
+        guard case .reply(_, .listing(let listing))? = try decode(reply(1, result), kind: .workspaceList) else {
+            Issue.record("not a listing")
+            return
+        }
+        #expect(listing.sessions["iEc9box6muF"]?.unread == 42)
+        #expect(listing.sessions["Pse3KU84w58"]?.unread == nil)
+
+        let created = try decode(event("session/created", [
+            "workspace_id": "w", "session_id": "s", "label": "L", "harness": "claude", "directory": "/d",
+            "created_at": "2026-11-30T19:46:26.34283-06:00", "state": "idle", "unread": 7,
+        ]))
+        guard case .event(.sessionCreated(let session))? = created else {
+            Issue.record("session/created decoded as \(String(describing: created))")
+            return
+        }
+        #expect(session.unread == 7)
+
+        guard case .event(.sessionUnread("s", 9))? = try decode(event("session/unread", ["session_id": "s", "unread": 9]))
+        else {
+            Issue.record("session/unread did not decode")
+            return
+        }
+        guard case .event(.sessionRead("s"))? = try decode(event("session/read", ["session_id": "s"])) else {
+            Issue.record("session/read did not decode")
+            return
+        }
+    }
+
     @Test func snapshotReplyDecodes() throws {
         let inbound = try decode(fixture("get.jsonl")[0], kind: .sessionGet)
         guard case .reply(_, .transcript(let transcript))? = inbound else {
@@ -190,6 +225,9 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
         #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
         #expect(try encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
+        #expect(
+            try encoded(.sessionMarkRead("s", through: 4_000_000_001))
+                == ("session/mark_read", ["session_id": "s", "through": 4_000_000_001]))
         let creation = Creation(
             workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
             worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))

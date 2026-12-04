@@ -2483,7 +2483,7 @@ func TestStartPassesRecordedCronCreated(t *testing.T) {
 			if id == "other" && strings.Contains(data, "CronCreate") {
 				continue
 			}
-			if err := st.AddEvent(id, store.Event{CreatedAt: time.Now(), Data: []byte(data)}); err != nil {
+			if _, err := st.AddEvent(id, store.Event{CreatedAt: time.Now(), Data: []byte(data)}); err != nil {
 				t.Fatal(err)
 			}
 		}

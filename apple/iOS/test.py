@@ -129,7 +129,9 @@ def simulator():
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("only", nargs="*", help="tests to run, as testName")
+    args = parser.parse_args()
     # Stopping the run with SIGTERM still deletes the simulator and stops oxd.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     apple = Path(__file__).resolve().parents[1]
@@ -188,6 +190,7 @@ def main():
                     "-destination", f"platform=iOS Simulator,id={simulator_id}",
                     "-derivedDataPath", str(apple / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
                     "CODE_SIGNING_ALLOWED=NO", "test",
+                    *(f"-only-testing:PhoneUITests/PhoneUITests/{name}" for name in args.only),
                 ], env=env, check=True)
             finally:
                 if daemon.poll() is None:

@@ -19,6 +19,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -132,7 +133,7 @@ func TestReadSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := st.AddEvent(id, store.Event{CreatedAt: at, Data: data}); err != nil {
+			if _, err := st.AddEvent(id, store.Event{CreatedAt: at, Data: data}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -2212,4 +2213,203 @@ func mustEval(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return physical
+}
+
+// A session the user drives is unread from the end of a turn until the user
+// marks that turn read; a session that reports to another session never is.
+func TestUnread(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{
+		"fake": {Models: []config.Model{{ID: "m"}}},
+	}, MaxChildDepth: 1}
+	harnesses := map[string]agent.Harness{"fake": {Start: fake.Start}}
+	st := openStore(t)
+	s, err := newServer(st, cfg, 0, harnesses, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	workspace := addWorkspace(t, c, t.TempDir())
+	create := func(c *client, text string) string {
+		t.Helper()
+		var created struct {
+			SessionID string `json:"session_id"`
+		}
+		json.Unmarshal(c.call("session/create", map[string]string{
+			"workspace_id": workspace, "harness": "fake", "model": "m", "permission_mode": "manual", "text": text,
+		}), &created)
+		return created.SessionID
+	}
+	// unreadNotice waits for the session's next session/unread and returns its
+	// position.
+	unreadNotice := func(c *client, id string) int64 {
+		t.Helper()
+		var params struct {
+			Unread int64 `json:"unread"`
+		}
+		m := c.next(func(m message) bool { return m.Method == "session/unread" && m.sessionID() == id })
+		json.Unmarshal(m.Params, &params)
+		return params.Unread
+	}
+	readNotice := func(c *client, id string) {
+		t.Helper()
+		c.next(func(m message) bool { return m.Method == "session/read" && m.sessionID() == id })
+	}
+	// noNotice reports the session's notifications of method received so far.
+	noNotice := func(c *client, id, method string) {
+		t.Helper()
+		for _, m := range c.received(id) {
+			if m.Method == method {
+				t.Fatalf("a %s for %s arrived", method, id)
+			}
+		}
+	}
+	listed := func(c *client, id string) map[string]any {
+		t.Helper()
+		var list struct {
+			Workspaces []struct {
+				Sessions []map[string]any `json:"sessions"`
+			} `json:"workspaces"`
+		}
+		json.Unmarshal(c.call("workspace/list", map[string]any{}), &list)
+		for _, w := range list.Workspaces {
+			for _, sess := range w.Sessions {
+				if sess["session_id"] == id {
+					return sess
+				}
+			}
+		}
+		t.Fatalf("session %s is not listed", id)
+		return nil
+	}
+	unreadIn := func(c *client, id string) int64 {
+		t.Helper()
+		position, _ := listed(c, id)["unread"].(float64)
+		return int64(position)
+	}
+	markRead := func(c *client, id string, through int64) {
+		t.Helper()
+		c.call("session/mark_read", map[string]any{"session_id": id, "through": through})
+	}
+	sendTurn := func(c *client, id, text string) {
+		t.Helper()
+		c.call("session/send", map[string]string{"session_id": id, "text": text})
+	}
+
+	t.Log("a user session's turn is unread, in the notice and the listing")
+	u := create(c, "one")
+	first := unreadNotice(c, u)
+	if first <= 0 || unreadIn(c, u) != first {
+		t.Fatalf("after the first turn the notice said %d and the listing %d", first, unreadIn(c, u))
+	}
+
+	t.Log("a later turn moves the position, and an earlier position leaves it unread")
+	sendTurn(c, u, "two")
+	second := unreadNotice(c, u)
+	if second <= first {
+		t.Fatalf("the second turn's position %d does not follow the first's %d", second, first)
+	}
+	markRead(c, u, first)
+	noNotice(c, u, "session/read")
+	if got := unreadIn(c, u); got != second {
+		t.Fatalf("marking the first turn read left unread at %d, want %d", got, second)
+	}
+
+	t.Log("marking the latest turn read clears the mark")
+	markRead(c, u, second)
+	readNotice(c, u)
+	if got := unreadIn(c, u); got != 0 {
+		t.Fatalf("the listing still shows unread %d", got)
+	}
+	markRead(c, u, second)
+	noNotice(c, u, "session/read")
+
+	t.Log("a position beyond the latest turn does not read the next one")
+	sendTurn(c, u, "three")
+	third := unreadNotice(c, u)
+	markRead(c, u, third+1000)
+	readNotice(c, u)
+	sendTurn(c, u, "four")
+	fourth := unreadNotice(c, u)
+	if fourth <= third || unreadIn(c, u) != fourth {
+		t.Fatalf("the fourth turn's position %d, listed %d, after the third's %d", fourth, unreadIn(c, u), third)
+	}
+
+	t.Log("a missing or non-positive position is refused")
+	for _, params := range []map[string]any{{"session_id": u}, {"session_id": u, "through": 0}, {"session_id": u, "through": -1}, {"through": 1}} {
+		if response := c.request("session/mark_read", params); response.Error == nil || response.Error.Code != jsonrpc.InvalidParams {
+			t.Fatalf("session/mark_read %v returned %+v", params, response)
+		}
+	}
+	if response := c.request("session/mark_read", map[string]any{"session_id": "nobody", "through": 1}); response.Error == nil || response.Error.Code != notFound {
+		t.Fatalf("session/mark_read on an unknown session returned %+v", response)
+	}
+
+	t.Log("a failed turn counts, and an archived session keeps its mark")
+	w := create(c, "wait 60000")
+	c.update(w, agent.UpdatePrompt)
+	c.call("session/interrupt", map[string]string{"session_id": w})
+	unreadNotice(c, w)
+	c.call("session/archive", map[string]string{"session_id": w})
+	if sess := listed(c, w); sess["archived"] != true || unreadIn(c, w) == 0 {
+		t.Fatalf("the archived session lists as %v", sess)
+	}
+
+	t.Log("a child and a session another session started are never unread, until its creator is deleted")
+	p := create(c, "parent")
+	unreadNotice(c, p)
+	fromP := attach(t, s, p)
+	text, refused := fromP.tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "hi"})
+	var kid struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal([]byte(text), &kid) != nil || refused {
+		t.Fatalf("create_session returned %q, %v", text, refused)
+	}
+	text, refused = fromP.tool("create_top_level_session", map[string]any{"title": "Started", "message": "hi", "worktree": false})
+	var started struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal([]byte(text), &started) != nil || refused {
+		t.Fatalf("create_top_level_session returned %q, %v", text, refused)
+	}
+	reportsTaken(t, c, p, map[string]int{kid.SessionID: 1, started.SessionID: 1})
+	for _, id := range []string{kid.SessionID, started.SessionID} {
+		noNotice(c, id, "session/unread")
+		if _, has := listed(c, id)["unread"]; has {
+			t.Fatalf("%s lists as unread while it reports to %s", id, p)
+		}
+	}
+	c.call("session/destroy", map[string]string{"session_id": kid.SessionID})
+	c.call("session/destroy", map[string]string{"session_id": p})
+	if _, has := listed(c, started.SessionID)["unread"]; has {
+		t.Fatalf("%s lists its reported turns as unread after %s was deleted", started.SessionID, p)
+	}
+	sendTurn(c, started.SessionID, "again")
+	unreadNotice(c, started.SessionID)
+
+	t.Log("a new server on the same store lists each session as it was")
+	c.call("session/send", map[string]string{"session_id": u, "text": "five"})
+	last := unreadNotice(c, u)
+	markRead(c, started.SessionID, unreadIn(c, started.SessionID))
+	readNotice(c, started.SessionID)
+	// A turn that oxd's shutdown ends is recorded as an exit.
+	x := create(c, "wait 60000")
+	c.update(x, agent.UpdatePrompt)
+	s.Close()
+	again, err := newServer(st, cfg, 0, harnesses, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(again.Close)
+	c2 := connect(t, again)
+	if got := unreadIn(c2, u); got != last {
+		t.Fatalf("after a restart %s is unread at %d, want %d", u, got, last)
+	}
+	if got := unreadIn(c2, started.SessionID); got != 0 {
+		t.Fatalf("after a restart the read session is unread at %d", got)
+	}
+	if got := unreadIn(c2, x); got == 0 {
+		t.Fatalf("after a restart the session whose turn exited is not unread")
+	}
 }

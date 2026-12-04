@@ -48,6 +48,7 @@ private struct ConnectedView: View {
     var body: some View {
         ContentView(store: store, addingWorkspace: $addingWorkspace, editConnection: editConnection)
             .onChange(of: scenePhase, initial: true) {
+                store.frontmost = scenePhase == .active
                 switch scenePhase {
                 case .active: store.start()
                 case .background: store.suspend()
