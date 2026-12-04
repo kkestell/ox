@@ -190,9 +190,11 @@ class Script:
 
     - "reason <text>": reasoning, then a reply.
     - "shell <command>": a shell call; the next request, with its result, gets a reply.
-    - "slow": a reply streamed over 60 seconds, for Stop and prompts sent while working.
+    - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds, or that many,
+      for Stop and prompts sent while working.
     - "markdown": a reply with a heading, a list, code, and a link.
     - "long": a reply of 80 numbered lines.
+    - "wide": a reply of 30 paragraphs of about 60 words, whose height depends on the transcript's width.
     - "fail": a refusal, so the turn fails.
     - "child <title>": starts a child session with that title.
     - "message <session ID> <text>": sends that session a message.
@@ -224,13 +226,16 @@ class Script:
             return [("reasoning", f"Thinking about {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
             return [("call", "shell", {"command": rest})]
-        if command == "slow":
-            return [("slow", 60)]
+        if verb == "slow" and (not rest or rest.isdigit()):
+            return [("slow", int(rest or 60))]
         if command == "markdown":
             return [("text", "# Heading\n\n- first item\n- second item\n\n```\ncode block\n```\n\n"
                              "[a link](https://example.com)")]
         if command == "long":
             return [("text", "\n\n".join(f"Line {i}." for i in range(1, 81)))]
+        if command == "wide":
+            words = " ".join(f"word{j}" for j in range(1, 60))
+            return [("text", "\n\n".join(f"Paragraph {i}: {words}." for i in range(1, 31)))]
         if command == "fail":
             return [("refuse", "stand-in refused the request")]
         if verb == "child":
@@ -331,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                     finish = "tool_calls"
                 elif kind == "slow":
                     for i in range(step[1] * 2):
-                        event(dict(content=f"Working {i}. "))
+                        event(dict(content=f"Working {i}.\n\n"))
                         time.sleep(0.5)
             event({}, finish)
             self.wfile.write(b"data: [DONE]\n\n")
