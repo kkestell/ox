@@ -1430,6 +1430,16 @@ func TestStartAndStopHoldUpNoOtherSession(t *testing.T) {
 		response.Error.Message != "session is being deleted" {
 		t.Fatalf("a second destroy during the first returned %+v", response)
 	}
+	checkFiles := func(code int, reason string) {
+		t.Helper()
+		for method, path := range map[string]string{"session/list_folder": "", "session/read_file": "gate"} {
+			response := c.request(method, map[string]string{"session_id": "session-b", "path": path})
+			if response.Error == nil || response.Error.Code != code || response.Error.Message != reason {
+				t.Fatalf("%s returned %+v, want %d %q", method, response, code, reason)
+			}
+		}
+	}
+	checkFiles(operationFailed, "session is being deleted")
 	if err := syscall.Kill(pid(), 0); err != nil {
 		t.Fatalf("Claude exited before list_sessions answered: %v", err)
 	}
@@ -1442,6 +1452,7 @@ func TestStartAndStopHoldUpNoOtherSession(t *testing.T) {
 	if state := stateOfB(); state != "" {
 		t.Fatalf("the destroyed session is listed as %q", state)
 	}
+	checkFiles(notFound, "session not found")
 }
 
 // A session destroyed while Claude starts or takes a configuration ends with

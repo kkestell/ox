@@ -270,8 +270,11 @@ live via `server/worktree.go`.
 **Creation:** `Server.createTopLevel` checks the repository outside `Server.mu`.
 Under that lock it admits, stores, replies, publishes, starts the session's
 goroutine, and posts the first input. The session's start makes the worktree
-under `worktreeGit`. `Close` sets the shutdown flag under `Server.mu` and waits
-for sessions.
+under `worktreeGit`. Both file methods access the directory on the session's
+goroutine, so they cannot run ahead of the first operation, and refuse while the
+deletion goroutine may remove the directory (see the
+[file methods](protocol.md#sessionlist_folder)). `Close` sets the shutdown flag
+under `Server.mu` and waits for sessions.
 
 **Worktree branch:** Before an archive removes a top-level session's folder, it
 reads the branch the worktree is on and, when that differs from the one stored,

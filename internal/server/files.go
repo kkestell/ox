@@ -118,59 +118,54 @@ type fileParams struct {
 	Path      string `json:"path"`
 }
 
-// sessionDirectory reads a file request and returns the session's directory
-// and the path, or replies with why it cannot be served. folder allows the
-// empty path, which names the directory itself.
-func (s *Server) sessionDirectory(reply replyFunc, id, params json.RawMessage, folder bool) (dir, path string, ok bool) {
+// onSessionPath validates a file request and runs op on the session's goroutine
+// with its directory and the relative path. folder allows the empty path,
+// which names the directory itself.
+func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, folder bool, op func(dir, path string)) {
 	var input fileParams
 	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
 		reply(invalidParams(id, "session_id is required"))
-		return "", "", false
+		return
 	}
 	if (!folder || input.Path != "") && !filepath.IsLocal(input.Path) {
 		reply(invalidParams(id, "path must be relative to the directory"))
-		return "", "", false
+		return
 	}
-	s.mu.Lock()
-	sess := s.sessions[input.SessionID]
-	s.mu.Unlock()
-	if sess == nil {
-		reply(failure(id, errSessionNotFound))
-		return "", "", false
-	}
-	return sess.directory, input.Path, true
+	s.onSession(reply, id, input.SessionID, func(sess *session) {
+		if sess.deleting != nil {
+			reply(failure(id, errDeleting))
+			return
+		}
+		op(sess.directory, input.Path)
+	})
 }
 
-// listSessionFolder lists a folder in a session's directory. The directory
-// is read outside s.mu, so a slow disk holds up no other request.
+// listSessionFolder lists a folder in a session's directory, after its
+// startup operation and outside s.mu.
 func (s *Server) listSessionFolder(reply replyFunc, id, params json.RawMessage) {
-	dir, path, ok := s.sessionDirectory(reply, id, params, true)
-	if !ok {
-		return
-	}
-	entries, err := listFolder(dir, path)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, struct {
-		Entries []folderEntry `json:"entries"`
-	}{entries}))
+	s.onSessionPath(reply, id, params, true, func(dir, path string) {
+		entries, err := listFolder(dir, path)
+		if err != nil {
+			reply(failure(id, err))
+			return
+		}
+		reply(jsonrpc.Success(id, struct {
+			Entries []folderEntry `json:"entries"`
+		}{entries}))
+	})
 }
 
-// readSessionFile returns the text of a file in a session's directory. The
-// file is read outside s.mu, so a slow disk holds up no other request.
+// readSessionFile returns the text of a file in a session's directory, after
+// its startup operation and outside s.mu.
 func (s *Server) readSessionFile(reply replyFunc, id, params json.RawMessage) {
-	dir, path, ok := s.sessionDirectory(reply, id, params, false)
-	if !ok {
-		return
-	}
-	text, err := readFile(dir, path)
-	if err != nil {
-		reply(failure(id, err))
-		return
-	}
-	reply(jsonrpc.Success(id, struct {
-		Text string `json:"text"`
-	}{text}))
+	s.onSessionPath(reply, id, params, false, func(dir, path string) {
+		text, err := readFile(dir, path)
+		if err != nil {
+			reply(failure(id, err))
+			return
+		}
+		reply(jsonrpc.Success(id, struct {
+			Text string `json:"text"`
+		}{text}))
+	})
 }
