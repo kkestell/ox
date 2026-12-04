@@ -1,7 +1,7 @@
 # Shell rules
 
 In Auto, Ox checks each shell command against these rules before it runs (see
-[Permission modes](functional-requirements.md)). The rules live in
+[Permission modes](functional-requirements.md#approvals)). The rules live in
 `internal/autocheck/autocheck.go` and give each command one of three verdicts:
 
 | Verdict | What Auto does                                   |

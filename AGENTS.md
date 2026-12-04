@@ -1,7 +1,7 @@
 # Ox
 
-Ox runs coding agent sessions, in Claude Code and Ur, side by side in Ox.app,
-a native app for Mac and iPhone.
+Ox runs Claude Code, Ur, and Pi sessions side by side in Ox.app, a native app
+for Mac and iPhone.
 
 Optimize for learning and code that is cheap to change.
 
@@ -42,6 +42,7 @@ changes into it with `make restart`.
 ├── cmd
 │   ├── autoeval               # measures Auto's check against Claude Code history
 │   │   ├── main.go            # mining, scoring, and reports
+│   │   ├── main_test.go       # evaluation tests
 │   │   └── rules.go           # the user's Claude Bash allow rules
 │   ├── ox-mcp                 # MCP forwarder
 │   │   ├── main_test.go       # forwarder tests
@@ -137,7 +138,7 @@ changes into it with `make restart`.
 │   │   ├── id_test.go         # ID tests
 │   │   ├── id.go              # Ox's IDs
 │   │   ├── lifecycle_test.go  # session lifecycle cases
-│   │   ├── live_test.go       # live Claude and Ur tests
+│   │   ├── live_test.go       # live Claude, Ur, and Pi tests
 │   │   ├── mcp_test.go        # MCP tests
 │   │   ├── mcp.go             # MCP connections
 │   │   ├── methods_test.go    # method tests
@@ -175,13 +176,16 @@ changes into it with `make restart`.
 │       └── wire
 │           └── wire.go        # stdio protocol between oxd and ur
 ├── apple                      # native client for Mac and iPhone
-│   ├── Ox.xcodeproj           # iPhone app and UI test targets
+│   ├── Ox.xcodeproj           # iPhone app and Mac and iPhone UI test targets
 │   ├── iOS
 │   │   ├── Assets.xcassets    # iPhone app icon
 │   │   ├── install.py         # make iphone's Release build and install
 │   │   ├── Ox.xcconfig        # iPhone build settings and development team
 │   │   ├── test.py            # runs the iPhone UI tests on a simulator
 │   │   └── Tests              # iPhone UI tests
+│   ├── macOS
+│   │   ├── test.py            # runs Mac UI tests
+│   │   └── Tests              # Mac UI tests
 │   ├── build.sh               # builds build/Ox.app
 │   ├── bundle_test.py         # opens Ox.app while its bundled oxd runs
 │   ├── icon.svg               # Mac app icon source
@@ -367,11 +371,11 @@ not small takes each step below in its own child session, on Claude at high
 effort: planning and review on Opus 5.5, and work and fixes on Sonnet 5.5, the
 work model.
 
-The top-level agent orchestrates: it edits no code, runs no tests or checks,
-and investigates nothing a child can. It reads code only for the sanity checks
-in steps 2 and 7. It takes each check's result from the implementing session's
-final reply, and reads that session's transcript with `read_session` when it
-doubts one.
+For a code change, the top-level agent orchestrates: it edits no code, runs no
+tests or checks, and investigates nothing a child can. It reads code only for
+the sanity checks in steps 2 and 7, and takes each check's result from the
+implementing session's final reply, reading its transcript with `read_session`
+when it doubts one.
 
 When a decision the user approved turns out to need machinery the plan did not
 include, the top-level agent brings the user its cost and the simpler
@@ -513,7 +517,7 @@ omits Fixes when the change resolves no issue.
   the test, or stops `oxd` with the race's report.
 - A change is done once the checks that can observe it have run and passed:
   `make test` for Go and the dev runner; `make live` when it changes how Ox
-  drives Claude Code; `make mac-test` for shared app logic, `make ios` and
+  drives a real harness; `make mac-test` for shared app logic, `make ios` and
   `apple/iOS/test.py` for iPhone behavior, the Mac UI tests that reach the
   change for Mac behavior, `make mac-bundle-test` when it changes how Ox.app's
   bundle is built, and a look at Ox.app when it changes what the app shows. A

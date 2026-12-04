@@ -1,7 +1,7 @@
 # Ox architecture
 
-Ox is four programs. `make build` builds the first three into `bin/`, and `make
-mac` builds Ox.app into `apple/build/`:
+Ox is four programs (see [Development](../README.md#development) for build
+commands):
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
   processes, and serves the [protocol](protocol.md) to its clients.
@@ -22,6 +22,7 @@ flowchart LR
   claude["Claude Code (claude -p)"]
   oxmcp["ox-mcp (stdio forwarder)"]
   ur["ur (OpenRouter + local shell)"]
+  pi["Pi (pi --mode rpc)"]
   urfiles[("Ur JSONL files")]
 
   app -- "Unix socket (JSON-RPC 2.0)" --> oxd
@@ -33,15 +34,15 @@ flowchart LR
   oxd -- "JSON lines on stdio" --> ur
   ur -- "MCP stdio" --> oxmcp
   ur --> urfiles
+  oxd -- "JSON lines on stdio" --> pi
+  pi -- "MCP stdio" --> oxmcp
 ```
 
 ## Packages
 
-Each package of `oxd` depends only on the packages beneath it. The server and
-each harness meet only at `internal/agent`; `cmd/oxd` gives the server each
-harness by name, with its `Start` function and its prompt and configuration
-checks. `cmd/ur` is its own program: `oxd` links only Ur's harness and the wire
-protocol it shares with `ur`.
+The server and each harness meet at the `internal/agent` interface; `cmd/oxd`
+gives the server each harness by name. `cmd/ur` is a separate program: `oxd`
+links Ur's adapter and wire protocol, not its engine.
 
 ```mermaid
 flowchart TD
@@ -63,6 +64,8 @@ flowchart TD
   jsonrpc["internal/jsonrpc"]
   agent["internal/agent"]
   skills["internal/skills"]
+  autocheck["internal/autocheck"]
+  openrouter["internal/openrouter"]
 
   oxd --> paths
   oxd --> config
@@ -73,30 +76,38 @@ flowchart TD
   oxd --> pi
   oxd --> server
   oxd --> agent
+  oxd --> autocheck
+  oxd --> openrouter
   config --> agent
   store --> agent
   claude --> agent
   claude --> process
   claude --> children
+  claude --> autocheck
   fake --> agent
   ur --> agent
   ur --> process
   ur --> children
   ur --> wire
+  ur --> openrouter
   pi --> agent
   pi --> process
   pi --> children
+  pi --> autocheck
   process --> agent
   process --> children
   urcmd --> engine
   engine --> wire
   engine --> agent
+  engine --> autocheck
   wire --> agent
   server --> config
   server --> store
   server --> jsonrpc
   server --> agent
   server --> skills
+  server --> autocheck
+  server --> openrouter
 ```
 
 | Package      | Owns                                                                                                                                                                                                                                                                                                                                                                         |
@@ -202,8 +213,7 @@ lifecycle. Its owners:
 6. Two concurrent archives in the same family cannot deadlock because holds
    travel strictly from ancestor to descendant.
 
-The single path that starts a parked session on input refuses archived sessions,
-and `create_session` refuses an archived caller.
+`startForInput` owns the start checks shared by prompts and messages.
 
 ### Child sessions and reports
 
@@ -257,17 +267,11 @@ comes from that row, so changing the configured worktrees directory leaves
 existing worktrees owned. Branch, `HEAD`, cleanliness, and registration are read
 live via `server/worktree.go`.
 
-**Creation (git never runs under `Server.mu`):** `session/create` and
-`create_top_level_session` both go through `Server.createTopLevel`.
-
-With `worktree`, it reads the workspace under `Server.mu` and checks its
-repository without the lock. Then, in one critical section under `Server.mu`,
-admission is creation: it runs the normal creation checks, assigns the session
-ID and the worktree path, stores the session row, queues the reply, publishes
-the session, starts its goroutine, and posts the first input to it. The
-session's start makes the worktree, holding `worktreeGit`, and a start that
-fails drops the input and parks the session. `Close` sets the shutdown flag,
-which blocks new creations, and waits for sessions.
+**Creation:** `Server.createTopLevel` checks the repository outside `Server.mu`.
+Under that lock it admits, stores, replies, publishes, starts the session's
+goroutine, and posts the first input. The session's start makes the worktree
+under `worktreeGit`. `Close` sets the shutdown flag under `Server.mu` and waits
+for sessions.
 
 **Worktree branch:** Before an archive removes a top-level session's folder, it
 reads the branch the worktree is on and, when that differs from the one stored,
@@ -317,7 +321,8 @@ reaped. Every dropped agent passes through `session.parked`, which appends its
 
 An `Agent` runs one harness instance. `Start` returns immediately in a starting
 state and fails only if the harness cannot launch; later startup failures end
-the agent with a reason. `Stop` ends the agent at once.
+the agent with a reason. Claude and Pi have a one-minute initialization limit.
+`Stop` ends the agent at once.
 
 - **Event loop:** The session goroutine drives the agent by calling its methods
   and passing each event from `Events` to `Handle`. The agent publishes updates
@@ -377,7 +382,9 @@ stateDiagram-v2
   changed ID is known to be resumable (see
   [transcript timing](harnesses/claude-code.md#session-ids)). Every launch
   registers `ox-mcp` as `ox` and pre-approves its tools (see
-  [launch flags](harnesses/claude-code.md#persistent-session)).
+  [launch flags](harnesses/claude-code.md#persistent-session)). At daemon
+  startup `claude.WritePlugin` writes a plugin manifest and a symlink to the
+  user's [skills directory](configuration.md), which each Claude process loads.
 - **Output reader:** One stdout reader runs from spawn to exit, draining the
   pipe into an independent delivery queue. Each JSON line and each other
   nonblank line (as plain text) is delivered before the exit event (which
@@ -407,24 +414,26 @@ stateDiagram-v2
   `control_cancel_request`, `idle`, and the agent's end cancel a judgment, and
   its late answer is dropped. Claude reports `requires_action` before every
   request, so the agent ignores it and reports `requires_action` itself when it
-  publishes an approval. A permission mode change needs no control request.
+  publishes an approval. A permission mode change needs no control request. The
+  agent acknowledges hook callbacks and rejects other control request subtypes.
 - **Parking:** `Parkable` is derived from phase, state, pending approvals and
   judgments, and
-  [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules),
-  as the [parking rule](protocol.md#workspaces-and-sessions) states.
+  [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules).
+  `CronCreate` or `ScheduleWakeup` calls, or a resumed history with a
+  `CronCreate` call, set `mayHaveSchedules`; a Stop hook carrying a schedule
+  list settles it.
 
 ### The Ur agent
 
-`oxd` owns the OpenRouter API key, in one source it keeps no copy of: Ox.app's
-`oxd` keeps it in a Keychain item, service `com.kkestell.ox` and account
-`openrouter`, whose access list trusts the `oxd` that created it; with
-`-openrouter-key-env`, as `make dev` runs it, `oxd` keeps it in memory, taken
-from `OPENROUTER_API_KEY` at startup. `oxd` unsets that variable either way. At
-each `ur` start, and for each `ur -ask`, `oxd` reads the key from its source and
-writes it into a pipe whose read end is `ur`'s fd 3, which `ur` reads to its end
-before anything else, so the key is in no process's environment. The Claude
-agent's judging goroutine reads the key from the same source for each command it
-judges.
+`oxd` owns the OpenRouter API key, in one source: Ox.app's `oxd` keeps it in a
+Keychain item, service `com.kkestell.ox` and account `openrouter`, whose access
+list trusts the `oxd` that created it; with `-openrouter-key-env`, as `make dev`
+runs it, `oxd` keeps it in memory, taken from `OPENROUTER_API_KEY` at startup.
+`oxd` unsets that variable either way. At each `ur` start, and for each `ur
+-ask`, `oxd` reads the key from its source and writes it into a pipe whose read
+end is `ur`'s fd 3, which `ur` reads to its end before anything else, so the key
+is in no process's environment. Claude and Pi's judging goroutines read the key
+from the same source for each command they judge.
 
 `oxd` starts one `ur` process per running Ur session, in the session's
 directory, with the session's settings as flags, and drives it with one JSON
@@ -467,8 +476,7 @@ reports the conversation lost, or breaks the protocol.
 `oxd` starts one `pi --mode rpc` process per running Pi session, in the
 session's directory, with the model, thinking level, Ox's instructions, Ox's
 extension, and the session file to resume as flags, and drives it over
-[Pi's RPC protocol](harnesses/pi.md). Pi loads the user's own Pi setup beside
-Ox's extension.
+[Pi's RPC protocol](harnesses/pi.md).
 
 `oxd` writes Ox's extension, embedded from
 [`internal/pi/ox.js`](../internal/pi/ox.js), at startup when the configuration
@@ -499,26 +507,19 @@ The agent's phase is one value:
   agent waits for the outstanding `prompt`'s answer, cancels every open dialog,
   since Pi answers `abort` only once none is open, writes `clear_queue` and
   `abort`, and on `abort`'s answer drops the inputs Pi held.
-- **Resume:** The resume token is Pi's session file, reported at the
-  conversation's first message. A resumed file Pi reports empty ends the agent
-  with the lost-conversation notice.
-- **Startup check:** `pi.Harness` is optional. Its `CheckEfforts` runs `pi
-  --mode rpc --no-session` once to list the models Pi offers and their thinking
-  levels, and `cmd/oxd` withholds each configured Pi model it refuses, and Pi
-  when it refuses all, through `config.Withhold`, so the configuration `oxd`
-  serves is the one place that says what is offered.
+- **Resume:** The resume token is Pi's session file, reported at the first
+  completed non-system message after a new session or fork starts. `resumeFlag`
+  chooses `--fork` when the recorded directory differs from the run directory;
+  see [Pi's resume behavior](harnesses/pi.md#resume).
+- **Startup check:** `pi.Harness.CheckEfforts` reads Pi's catalog once, and
+  `cmd/oxd` applies the [configuration checks](configuration.md) through
+  `config.Withhold`.
 
 ### The Fake agent
 
-Runs no external process and echoes each prompt back (in at most four runs of
-words) with its image count. Recognizes these test prompts:
-
-| Prompt                        | Behavior                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `approve <tool> <input JSON>` | Requests approval for that tool call; returns the user's answer as the result. |
-| `background <milliseconds>`   | Runs a background task for that duration alongside the turn.                   |
-| `wait <milliseconds>`         | Keeps the turn running for that duration before replying.                      |
-| `read image`                  | Calls `Read` on `red.png`, whose result is an 8×8 red PNG, before the reply.   |
+`internal/fake` implements the same `Agent` interface in process for server and
+app tests; its [test prompts](../internal/fake/fake.go) drive approvals,
+background work, running turns, and image results.
 
 ## SwiftUI client
 
@@ -599,11 +600,9 @@ A successful dial moves it to `idle`, after which an exit only reaps, and the
 so a dial and the exit never interleave. An app that quits first leaves the
 reaping to launchd.
 
-The iPhone dials the endpoint the user saved. On the Mac, `oxd` owns the
-optional listeners for the [remote protocol](protocol.md), on loopback and on
-the Mac's Tailscale addresses; the [iPhone setup](../README.md#iphone) enables
-them. Ox.app's Settings ask `oxd` for those listeners with `iphone/addresses`
-and show the first IPv4 address, else the first address, as a QR code.
+The iPhone dials the endpoint the user saved. Ox.app's Settings ask `oxd` for
+its optional listeners with [`iphone/addresses`](protocol.md#iphoneaddresses)
+and choose the first IPv4 address, else the first address, for the QR code.
 
 ### Sidebar and transcript
 
@@ -693,13 +692,11 @@ belongs to one session:
   selecting another session and a refused answer. An `approval_answered` or
   `approval_cancelled` update ends the draft for any session, and a
   `session/get` reply drops the drafts of approvals it no longer holds.
-- **`answering`** maps an approval to its `session/approve` request in flight,
-  and `Store.waiting` is the live transcript's approvals without them. A refusal
-  removes the entry, so the approval returns with its draft and the error shows
-  in the chat. A success leaves it until the approval ends, so the approval
-  stays hidden whether `approval_answered` arrives before or after the reply.
-  `.closed` clears every entry, and the reload shows which approvals are still
-  pending. Several approvals are answered at once; each has its own request.
+- **`answering`** maps an approval to either its `session/approve` request in
+  flight or an accepted answer. `Store.waiting` derives the approvals without
+  entries. A refusal removes the entry; a successful answer remains until the
+  approval ends or the connection closes. A snapshot drops entries for approvals
+  it does not hold.
 
 ### Menu commands
 

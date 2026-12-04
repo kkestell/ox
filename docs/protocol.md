@@ -62,10 +62,9 @@ A top-level session may have been started by another session with
 is fixed at creation and receives its [reports](#session-reports) until the
 creator is deleted. Its label is the title it was started with.
 
-A session starts with its first prompt or message, and parks when its harness
-exits. `session/send` starts a parked session's harness and resumes its
-conversation when a resume token is available. When the harness no longer has
-the conversation, as after Claude
+A session starts with its first prompt or message. `session/send` starts a
+parked session's harness and resumes its conversation when a resume token is
+available. When the harness no longer has the conversation, as after Claude
 [deletes the transcript](harnesses/claude-code.md#10-transcripts-on-disk), the
 prompt is dropped, an `exited` update says so, and the next send starts a new
 conversation without the earlier context; the history keeps the earlier
@@ -73,12 +72,11 @@ transcript. The session parks when the harness exits, including at daemon
 shutdown.
 
 The daemon parks a session after [`auto_park_minutes`](configuration.md) of
-harness inactivity. For Claude, that means idle with no prompt, configuration,
-approval, background task, or pending schedule. A scheduling tool call, or a
-resumed conversation whose history has a `CronCreate` call, keeps the harness
-active until its next
-[Stop hook schedule report](harnesses/claude-code.md#8-background-work-and-schedules).
-For Ur and Pi, it means idle with no input or approval.
+harness inactivity. The
+[parking requirement](functional-requirements.md#persistence-and-parking) states
+what keeps a session active; see the
+[Claude agent](architecture.md#the-claude-agent) for how its harness tracks
+background work and schedules.
 
 ## Harness methods
 
@@ -92,11 +90,9 @@ session starts with.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
-It passes them to the harness as they are, so a configured value the harness
-does not accept surfaces as its error, after the request that starts the
-process. A session stored with a Claude model, or an effort level for its model,
-that Claude does not take fails to start; see
-[Claude's model list](harnesses/claude-code.md#initialize-first).
+The catalog reflects the [configuration checks](configuration.md) at startup. A
+stored session with settings its harness refuses fails to start, reporting the
+refusal in `exited`.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"harness/list","params":{}}
@@ -110,12 +106,10 @@ that Claude does not take fails to start; see
 
 ### `skill/list`
 
-Returns `skills`, the user's skills in the skills directory, which a Claude
-session runs as `/ox:<name>`, sorted by `name`. Each has `name`, and
-`description` and `argument_hint` when its `SKILL.md` frontmatter sets
-`description` and `argument-hint`. The daemon reads the directory on every
-request, so the list is the directory as it is now; a Claude session loads its
-skills when its process starts.
+Returns `skills`, the user's [skills](functional-requirements.md#claude-code)
+sorted by `name`. Each has `name`, and `description` and `argument_hint` when
+its `SKILL.md` frontmatter sets `description` and `argument-hint`. The daemon
+reads the directory on every request.
 
 Skills are named as Claude names them. A skill is a directory holding a
 `SKILL.md`; its name is the frontmatter's `name` when that is nonblank and has
@@ -268,15 +262,15 @@ starts the session with the prompt. A start that fails drops the prompt with
 `prompt_cancelled` and reports why with `exited`, and the session remains,
 parked.
 
-| Parameter         | Required | Meaning                                                                                                                                                      |
-| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `workspace_id`    | Yes      | The workspace whose directory the harness runs in.                                                                                                           |
-| `harness`         | Yes      | A harness in the configuration.                                                                                                                              |
-| `model`           | Yes      | One of the harness's models, passed to the harness as is.                                                                                                    |
-| `effort`          | Yes      | One of the model's effort levels, passed to the harness as is. A model without effort levels takes an empty or omitted value, which leaves the effort unset. |
-| `permission_mode` | Yes      | `manual` or `auto`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                            |
-| `worktree`        | No       | `true` runs the session in a git worktree of its own.                                                                                                        |
-| `text`, `images`  | Yes      | The first prompt, as in `session/send`.                                                                                                                      |
+| Parameter         | Required       | Meaning                                                                                                                                                      |
+| ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `workspace_id`    | Yes            | The workspace whose directory the harness runs in.                                                                                                           |
+| `harness`         | Yes            | A harness in the configuration.                                                                                                                              |
+| `model`           | Yes            | One of the harness's models, passed to the harness as is.                                                                                                    |
+| `effort`          | Yes            | One of the model's effort levels, passed to the harness as is. A model without effort levels takes an empty or omitted value, which leaves the effort unset. |
+| `permission_mode` | Yes            | `manual` or `auto`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                            |
+| `worktree`        | No             | `true` runs the session in a git worktree of its own.                                                                                                        |
+| `text`, `images`  | Either or both | The first prompt, as in `session/send`.                                                                                                                      |
 
 Each process starts with the session's stored settings.
 
@@ -321,12 +315,12 @@ with the reason. Any other session whose directory no longer exists returns
 `-32000` `session directory <directory> no longer exists`. Success means the
 prompt was written to the harness, or is held until it has started or a
 configuration has ended; its output and eventual result arrive through
-`session/update` notifications. A start that fails, within a one-minute
-initialization limit, drops the prompt with `prompt_cancelled` and reports why
-with `exited`. For Claude, a prompt whose first word is `/model` or `/effort` is
-refused with `-32602`, without starting a parked session. Use
-[`session/configure`](#sessionconfigure) to change those settings. An archived
-session refuses the prompt with `-32000` `session is archived`.
+`session/update` notifications. A failed start drops the prompt with
+`prompt_cancelled` and reports why with `exited`. For Claude, a prompt whose
+first word is `/model` or `/effort` is refused with `-32602`, without starting a
+parked session. Use [`session/configure`](#sessionconfigure) to change those
+settings. An archived session refuses the prompt with `-32000` `session is
+archived`.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"session/send","params":{"session_id":"session-id","text":"Explain this repository."}}
@@ -337,14 +331,13 @@ session refuses the prompt with `-32000` `session is archived`.
 ```
 
 A prompt sent while the harness works may join the running turn or start a new
-turn after the previous `result`, as
-[User messages](harnesses/claude-code.md#user-messages) describes for Claude; Ur
-and Pi take it into the running turn before the turn's next request. A
-successful send publishes `prompt_queued` until the harness takes the prompt
-(`prompt`) or it is dropped (`prompt_cancelled`). A send while any input is
-still queued, including a message from another session
-([`send_message`](#tools)), returns `-32002`. A send while a configuration runs
-waits for it to end, and is written even when the harness refused the change.
+turn after the previous `result`; see
+[One prompt at a time](functional-requirements.md#sending-prompts). A successful
+send publishes `prompt_queued` until the harness takes the prompt (`prompt`) or
+it is dropped (`prompt_cancelled`). A send while any input is still queued,
+including a message from another session ([`send_message`](#tools)), returns
+`-32002`. A send while a configuration runs waits for it to end, and is written
+even when the harness refused the change.
 
 ### `session/image`
 
@@ -785,11 +778,10 @@ session whose snapshot it needs, then follows the notifications.
 
 ## MCP
 
-`ox-mcp` connects a harness's MCP client, Claude Code's or `ur`'s, over stdio,
-to the socket on behalf of one session. It reads `OX_SOCKET` and `OX_SESSION_ID`
-from its environment, writes only `oxd`'s answers to stdout, and exits with a
-message on stderr when it cannot reach the socket or attach. It exits when stdin
-or the socket closes.
+`ox-mcp` connects a harness's MCP client over stdio to the socket on behalf of
+one session. It reads `OX_SOCKET` and `OX_SESSION_ID` from its environment,
+writes only `oxd`'s answers to stdout, and exits with a message on stderr when
+it cannot reach the socket or attach. It exits when stdin or the socket closes.
 
 ### `mcp/attach`
 
@@ -816,8 +808,8 @@ In a valid JSON-RPC envelope, `tools/call` returns `-32602` if `params` is
 omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
-reason as the text. Every tool is in the harness's pre-approved list, so it runs
-without an approval prompt in both permission modes.
+reason as the text. These tools require no approval as specified under
+[Sessions working together](functional-requirements.md#sessions-working-together).
 
 `list_models` takes no arguments and returns the JSON that
 [`harness/list`](#harnesslist) returns.
@@ -953,7 +945,7 @@ one entry, and entries are separated by a blank line. A time is the update's, in
   `tool_result` for it with `is_error`. Tool output is not shown.
 - `result`: `(turn finished)`, or `Error: <text>` when it is an error.
 - `exited`: `Exited: <error>`.
-- `reasoning_delta`, `tool_result`, and `parked` are not shown.
+- `reasoning_delta`, `tool_result`, `parked`, and `usage` are not shown.
 
 A page holds up to 40,000 characters of entries. It is filled from the newest
 entry back, or from the entry before `cursor`. A page that leaves earlier

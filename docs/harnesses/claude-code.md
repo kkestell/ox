@@ -1,6 +1,6 @@
 # Driving Claude Code with `claude -p` and stream-json
 
-Observed with Claude Code 2.1.312 through 2.1.334 (October–December 2026).
+Observed with Claude Code 2.1.312 through 2.1.336 (October–December 2026).
 
 ## 1. Launch
 
@@ -84,7 +84,6 @@ claude -p \
   from="uds:<socket>" from-name="<name>"
   from-mode="prompting">…</cross-session-message>`, with `origin.kind` `"peer"`
   (2.1.328).
-- `--allowedTools` runs an MCP tool it names without asking in `manual`.
 - `auto` runs an MCP tool `--allowedTools` names, read-only or not, without
   asking and without a classifier refusal (2.1.328).
 - `--permission-mode=manual` holds over a `permissions.defaultMode` in the
@@ -125,8 +124,7 @@ claude -p \
   trigger begins. With the default, a background subagent keeps the state at
   `running` until it finishes, and the follow-up turn gets no fresh `running`.
   Background Bash and Monitor report `idle` either way.
-- Claude reads inherited variables that override Ox's choices; the child
-  environment omits them:
+- Claude reads inherited variables that override flags and subscription login:
   - In `-p` mode an inherited `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is
     always used instead of the subscription.
     `CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR` and `ANTHROPIC_UNIX_SOCKET` are other
@@ -395,8 +393,8 @@ Stdout carries JSON lines and can carry plain text on
 
 ### `control_request` from Claude
 
-Answer `can_use_tool`. Ox answers every `hook_callback` with success, and every
-other subtype (MCP messages) with an error so Claude does not wait:
+Claude waits for a `control_response` to its requests. An error response has
+this shape:
 
 ```json
 {"type":"control_response","response":{"subtype":"error","request_id":"<id>","error":"Unsupported control request"}}
@@ -782,8 +780,6 @@ text, all questions in one response:
   `disable-model-invocation: true` disables only model invocation.
 - `system/init.slash_commands` and `.skills` carry names only; descriptions and
   argument hints come from `initialize.commands`.
-- Validate catalog entries: non-empty name without whitespace, description
-  present, deduplicate by name.
 
 ## 12. One-shot utility calls
 
@@ -797,10 +793,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 ```
 
 - Run it in a fresh empty temp directory and delete it afterwards.
-- `initialize` validates neither model nor effort: Claude accepts an unknown
-  model until the prompt, whose `result` reports the refusal, and runs an
-  unknown effort at its default (§2). Send the prompt, read `result`, and close
-  stdin.
+- Send the prompt, read `result`, and close stdin. See
+  [Initialize first](#initialize-first) for model and effort validation.
 - Decide success from `result.subtype` and `is_error`, not the exit code.
 - `--bare` rejects subscription login (bare accepts only `ANTHROPIC_API_KEY` or
   `apiKeyHelper`). `--safe-mode` keeps the normal login and skips CLAUDE.md,

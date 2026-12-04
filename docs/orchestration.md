@@ -20,27 +20,20 @@ brief is cheaper to write than the work is to keep.
   each child's brief, decides the order, and integrates the results. This
   document describes what a good orchestrator does, so you can ask for it and
   judge what comes back.
-- **Child sessions.** They are specialists with none of your context and none of
-  the parent's. A child's permission requests and questions appear in its own
-  chat and wait for you there; its parent cannot answer them.
+- **Child sessions.** They are specialists with only the context their parent
+  gives them. The user answers their
+  [approvals](functional-requirements.md#approvals) in their own sessions.
 
-A session that starts another is its parent, and the parent writes the brief.
-That is usually the top-level session; a child that starts a grandchild does the
-same.
+A session that starts another writes its brief, including when a child starts
+another child.
 
 ## What Ox gives you
 
-Sessions work together through Ox's [tools](protocol.md#tools): `create_session`
-starts a child, `create_top_level_session` starts a top-level session in a
-worktree of its own, `send_message` and `read_session` talk to and read another
-session, `archive_session` and `unarchive_session` archive and bring back a
-session it started, and `list_sessions` and `list_models` show what there is to
-work with. A session another session started sends its final reply back as a
-[report](protocol.md#session-reports) each time its turn ends, unless its last
-action was a message to the session that started it. A session archives each
-session it started once that one has sent its final reply and will be sent
-nothing more. What the user sees of all this is in
-[Sessions working together](functional-requirements.md#sessions-working-together).
+Ox's [tools](protocol.md#tools) let sessions delegate, message each other, and
+read results. See
+[Sessions working together](functional-requirements.md#sessions-working-together)
+for the behavior the user can rely on. Archive each session you started when its
+final reply arrives and you will send it nothing more.
 
 ## Choosing to delegate
 
@@ -131,9 +124,8 @@ sequence the work.
 
 ## What comes back
 
-- A child's final reply arrives on its own when its turn ends, unless its last
-  action was a message to the parent, so the parent **ends its turn instead of
-  polling**.
+- Ox delivers [turn reports](protocol.md#session-reports) automatically, so the
+  parent **ends its turn instead of polling**.
 - Reports are short, so the work product goes in a file, commit, or branch that
   the report names.
 - A follow-up goes to the child that did the work, not to a new child. It has
@@ -318,9 +310,9 @@ thread continues. Bring the result back as a decision, not as a new direction.
   auto mode for work you have already scoped.
 - **Reading everything.** A parent that reads every transcript to stay informed
   rebuilds the context it delegated away. Read reports, artifacts, and diffs.
-- **Leftovers.** Sessions started in their own worktrees leave worktrees and
-  branches behind. Deleting a session removes its worktree, and its branch stays
-  until you delete it.
+- **Leftovers.** After integration, archive or delete finished worktree sessions
+  as [Archiving and deleting](functional-requirements.md#archiving-and-deleting)
+  describes, and clean up branches you no longer need.
 
 ## A short checklist
 

@@ -1,14 +1,13 @@
 # Pi
 
-How Pi 1.5.2 behaves when Ox drives it with `pi --mode rpc`, as observed. Pi's
-own reference is its RPC documentation, installed with Pi in `docs/rpc.md`,
-`docs/rpc-commands.md`, `docs/json.md`, and `docs/rpc-extension-ui.md`.
-`TestLivePi` re-checks the behavior Ox depends on: the approval dialog, taking a
-steer, clearing and aborting, resuming, and a lost resume.
+Observed with Pi 1.5.2. Pi's own reference is its RPC documentation, installed
+with Pi in `docs/rpc.md`, `docs/rpc-commands.md`, `docs/json.md`, and
+`docs/rpc-extension-ui.md`. See [the Pi agent](../architecture.md#the-pi-agent)
+for how Ox uses this protocol.
 
 ## Launch
 
-Ox runs, in the session's directory:
+Launch a persistent RPC process in the session's directory:
 
 ```sh
 pi --mode rpc --provider P --model M --thinking L -e <Ox's extension> \
@@ -50,8 +49,8 @@ for. `set_model` selects one and picks its own thinking level, and
 `get_available_thinking_levels` lists the levels Pi offers for the selected
 model, `["off"]` for a model without reasoning. A `--thinking` level the model
 does not offer is lowered silently, and a partial `--model` name can select
-another model, so Ox reads `get_state` back after starting and after every
-change. RPC `set_model` does not change Pi's saved defaults.
+another model. `get_state` reports the actual choices. RPC `set_model` does not
+change Pi's saved defaults.
 
 ## Prompts and steers
 
@@ -113,14 +112,11 @@ session was created in, with symlinks resolved:
 the process's directory, and exits with status 1 when that directory no longer
 exists: `Stored session working directory does not exist: …`. A path that does
 not exist starts a new, empty session at that path, silently: `get_state`
-reports `messageCount: 0`. Ox uses the path rather than Pi's session ID, which
-Pi looks up per working directory.
+reports `messageCount: 0`. Pi looks up session IDs per working directory.
 
 `--fork <path>` copies the conversation into a new session file for the
 process's directory, whether or not the recorded directory exists, and writes it
-at once. `get_state` reports the new file and the copied `messageCount`. Ox
-resumes with `--fork` when the recorded directory is not the session's run
-directory.
+at once. `get_state` reports the new file and the copied `messageCount`.
 
 ## One-shot prompts
 

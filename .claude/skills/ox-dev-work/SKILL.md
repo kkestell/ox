@@ -34,13 +34,13 @@ Keep this work in this session:
 ## Establish the work
 
 1. Run `git status`. The change's worktree holds only this change: implementing a plan starts from one holding only that plan; fixing a review, from one holding only the reviewed change and its plan and review. If anything else is uncommitted, stop and report it to whoever started the work, as `AGENTS.md` ("Workflow") describes. Then read `<work> $ARGUMENTS </work>`. If it names neither a plan in `agents/plans/` nor a review in `agents/reviews/`, ask what to implement and stop. For a review, also read the plan it names.
-2. Read `AGENTS.md`, `docs/functional-requirements.md`, and the open `bug` issues (`gh issue list --label bug`). Read the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/claude-code.md` that cover the code the work touches.
+2. Read `AGENTS.md`, `docs/functional-requirements.md`, and the open `bug` issues (`gh issue list --label bug`). Read the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/` that cover the code the work touches.
 
 ## Implement a plan
 
 3. Carry out the plan's Implementation plan in order, keeping its Decisions and its settled Check your assumptions entries. Write each test its Test plan names, in the test it names.
 4. Apply its Requirement changes to `docs/functional-requirements.md` word for word, and change nothing else in that file. Make its Documentation updates in the document that owns each fact, replace any restatement of a changed fact in another document with a link to its owner, and correct any comment the change makes wrong.
-5. Settle what the plan leaves open, such as names, helpers, and where code goes, the way its Decisions would. When the code contradicts the plan, such as an owner, function, or Claude Code behavior that is not as it says, or a task that cannot be done as written, stop and report the contradiction instead of choosing another design.
+5. Settle what the plan leaves open, such as names, helpers, and where code goes, the way its Decisions would. When the code contradicts the plan, such as an owner, function, or harness behavior that is not as it says, or a task that cannot be done as written, stop and report the contradiction instead of choosing another design.
 
 ## Fix a review
 
@@ -48,7 +48,7 @@ Keep this work in this session:
 
 ## Run the checks
 
-7. Run the checks `AGENTS.md` ("Verification") requires for the change on the final tree, after your last edit, and fix each failure the change causes. Handle a failure at a line the change does not reach as `AGENTS.md` ("Verification") says. Run every one of them, including the look at Ox.app as `AGENTS.md` ("Verification") describes it. A check is blocked only when you ran its command and its own error shows that something you cannot change stops it; then stop, and give the command and its error under Blocked so the user can unblock it.
+7. Follow [Verification](../../../AGENTS.md#verification) for the checks on the final tree and the handling of failures. Report each blocked check's command and error under Blocked.
 
 ## Final response
 

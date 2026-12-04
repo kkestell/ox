@@ -1,6 +1,6 @@
 ---
 name: ox-dev-plan
-description: Plan a change to Ox, given a request, bug report, issue, or audit finding, and write the plan in `agents/plans/`. The plan settles every decision except product questions, which the user answers, and accounts for the functional requirements, state owners, Claude Code behavior, and tests the change depends on. Use before implementing a code or behavior change to Ox, not for standalone documentation edits. Never use it unless the user, or an agent acting on the user's request, invokes it.
+description: Plan a change to Ox, given a request, bug report, issue, or audit finding, and write the plan in `agents/plans/`. The plan settles every decision except product questions, which the user answers, and accounts for the functional requirements, state owners, harness behavior, and tests the change depends on. Use before implementing a code or behavior change to Ox, not for standalone documentation edits. Never use it unless the user, or an agent acting on the user's request, invokes it.
 argument-hint: "[request, bug report, issue, or audit finding]"
 ---
 
@@ -17,7 +17,7 @@ Start child sessions with Ox's `create_session` for research that is independent
 - Tracing a flow through code the plan touches but you will not otherwise read, such as how a request reaches the harness through every layer.
 - Surveying every caller of a function, or every place a pattern or rule occurs, when the plan must account for all of them.
 - Gathering the evidence behind an audit finding across past plans, reviews, and commits.
-- Settling an assumption about Claude Code that `docs/harnesses/claude-code.md` does not record, with a small live probe using Haiku.
+- Settling an assumption about Claude Code or Pi that `docs/harnesses/` does not record, with a small live probe using Haiku.
 
 Brief each child as follows:
 
@@ -37,12 +37,12 @@ Keep this work in this session:
 ## Establish the work
 
 1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the plan, as `AGENTS.md` ("Workflow") describes. Then read `<request> $ARGUMENTS </request>`. If it is empty, ask the user what to plan and stop. If it names a GitHub issue, read it with `gh issue view`. If it names a finding in an audit in `agents/audits/`, read the finding; the change replaces its structure at every place the finding names.
-2. Read `AGENTS.md`, `docs/functional-requirements.md`, and the open `bug` issues (`gh issue list --label bug`). Read the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/claude-code.md` that cover the code the change touches.
+2. Read `AGENTS.md`, `docs/functional-requirements.md`, and the open `bug` issues (`gh issue list --label bug`). Read the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/` that cover the code the change touches.
 
 ## Explore the code
 
 3. Read the code to change, its callers, nearby examples, and its tests. Look beyond the files to change: whether Ox already does this, whether an existing owner or abstraction has the wrong shape for the change, and whether the change extends the architecture or sits bolted on. Follow an existing pattern when it is sound.
-4. Trace the change across every boundary it crosses: Ox.app, `oxd` connection, session goroutine, harness agent, and Claude process. Name the owner of each piece of state it reads or writes. Treat the documented design as earlier choices, open to question: for each piece of state, list every component the docs or code say owns, holds, tracks, or decides it, find which component observes the events that change it, and ask which single owner would make the wrong states impossible to build. Plan for that owner, even when the docs name another.
+4. Trace the change across every boundary it crosses: Ox.app, `oxd` connection, session goroutine, harness agent, and harness process. Name the owner of each piece of state it reads or writes. Treat the documented design as earlier choices, open to question: for each piece of state, list every component the docs or code say owns, holds, tracks, or decides it, find which component observes the events that change it, and ask which single owner would make the wrong states impossible to build. Plan for that owner, even when the docs name another.
 
 ## Settle the request
 
@@ -54,18 +54,18 @@ Keep this work in this session:
 7. Choose the option that leaves Ox simplest overall, which may move ownership, rewrite an abstraction, or delete code rather than make the smallest change. Prefer a design in which wrong states cannot be represented over one that checks for them, as `AGENTS.md` ("Correct by construction") describes. When the change repairs a defect, plan the fix at its cause, as `AGENTS.md` ("Defects") describes.
 8. Account for each of these concerns the change touches, and record what it requires under Decisions:
    - **Requirements.** Each requirement in `docs/functional-requirements.md` the change touches, by its title, and how it holds through the whole lifecycle of a client's request: in flight, its reply lost, a reconnect, a second client acting on the same session, the process exiting or parking, and `oxd` running a client's independent requests in any order. Text the user typed is never lost or sent twice. Ox.app offers an action unless the state it has from `oxd` rules it out, and shows its result as soon as the user takes it, returning to `oxd`'s state with the error if `oxd` refuses it.
-   - **Settings.** Whatever reaches Claude's flags, environment, or control requests leaves the process running with exactly the model, effort, permission mode, and account Ox.app shows, including after a partial failure, a restart, or with an inherited environment. A setting Claude would silently ignore or default is refused.
-   - **Settling.** Each wait the change adds, on a reply, a pipe, a process, or a child of Claude, ends: by what it waits on or by a bound. Every path gives the request a result or an error, shown where the request was made.
-   - **Process I/O.** Claude's output is read to its last line, including one that ends at EOF; Claude's exit is seen even while a child holds its pipes; a failure reason on stdout or stderr reaches the request that failed.
+   - **Settings.** Launch flags, environment, and runtime changes leave the harness running with the model, effort, and permission mode Ox.app shows, and the intended account, including after a partial failure or restart. A setting the harness would silently ignore or default is refused.
+   - **Settling.** Each wait the change adds, on a reply, a pipe, or a process, ends: by what it waits on or by a bound. Every path gives the request a result or an error, shown where the request was made.
+   - **Process I/O.** The harness's output is read to its last line, including one that ends at EOF; its exit is seen even while a child holds its pipes; a failure reason on stdout or stderr reaches the request that failed.
    - **Construction.** Each invariant the change adds or relies on, and the type, owner, or single source that enforces it, so that no reader has to check it.
    - **Ownership.** For each state, timer, retry, lock, or stored field the change adds: its owner, the user-visible behavior that needs it, the races it brings, and its cleanup.
-   - **Claude Code.** Each assumption about Claude's output, ordering, timing, or flags, with the section of `docs/harnesses/claude-code.md` that records it. The plan handles every variant that section records. An assumption it does not record becomes a live check task whose result goes into `docs/harnesses/claude-code.md`. A fact inferred from Claude's tool calls or hooks names the event that clears it.
+   - **Harness behavior.** Each assumption about the harness's output, ordering, timing, or flags, with the section of `docs/harnesses/` that records it. The plan handles every variant that section records. A new assumption about Claude Code or Pi becomes a live check task whose result goes into its document. Facts inferred from the harness follow [Implementation](../../../AGENTS.md#implementation).
    - **Trust boundaries.** For a change to a listener, a file path, a process environment, or a file outside Ox's own directories: who can reach it and what it can touch.
 9. Choose the tests at the cheapest layer that observes each behavior:
-    - Claude harness logic: `internal/claude` tests that build state through `Send` and `Handle` with real Claude messages and assert through the agent's public methods, recorded updates, and bytes written. Process I/O uses a stand-in `claude` script.
+    - Harness logic: `internal/claude`, `internal/pi`, or `internal/ur` tests that build state through `Send` and `Handle` with harness messages and assert through public methods, recorded updates, and bytes written. Process I/O uses a stand-in process.
     - Daemon behavior: `internal/server` tests that speak the protocol with the fake harness. A server path the fake harness does not reach needs the fake to reach it, or a live case.
     - Ox.app logic: `apple/Tests/OxKitTests` through `make mac-test`.
-    - Claude Code behavior: a small `TestLive` case with Haiku.
+    - Real harness behavior: the live tests in `internal/server/live_test.go`.
 
     Put each case in an existing test whose setup already reaches it, and add a new test only when none does. A change that replaces behavior replaces the tests of the old behavior.
 

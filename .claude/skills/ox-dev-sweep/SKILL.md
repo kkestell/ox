@@ -1,6 +1,6 @@
 ---
 name: ox-dev-sweep
-description: Sweep the whole Ox codebase for defects in behavior, checking every functional requirement, every workflow from Ox.app to Claude Code and back through reconnects, parking, and concurrent requests, every input Ox reads from outside its code, and the tests, docs, and dead code that misstate or hide behavior. Fans out to child sessions by workflow, by input source, and over the tests and docs, confirms and groups their findings, and writes the sweep in `agents/audits/`, marking each finding to plan, to record, or rejected with its reason. Fixes nothing. Never use it unless the user, or an agent acting on the user's request, invokes it.
+description: Sweep the whole Ox codebase for defects in behavior, checking every functional requirement, every workflow from Ox.app to its harness and back through reconnects, parking, and concurrent requests, every input Ox reads from outside its code, and the tests, docs, and dead code that misstate or hide behavior. Fans out to child sessions by workflow, by input source, and over the tests and docs, confirms and groups their findings, and writes the sweep in `agents/audits/`, marking each finding to plan, to record, or rejected with its reason. Fixes nothing. Never use it unless the user, or an agent acting on the user's request, invokes it.
 argument-hint: "[scope: whole repository, or named workflows or inputs]"
 ---
 
@@ -19,22 +19,22 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 ## Gather the evidence
 
 1. Run `git status`. If the checkout has uncommitted changes, stop and report them to whoever asked for the sweep, as `AGENTS.md` ("Workflow") describes. Then read `<sweep_scope> $ARGUMENTS </sweep_scope>`. With no scope, sweep the whole repository. Record the revision and the state of the working tree you sweep.
-2. Read `AGENTS.md`, `docs/functional-requirements.md`, `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/claude-code.md`.
+2. Read `AGENTS.md`, `docs/functional-requirements.md`, `docs/architecture.md`, `docs/protocol.md`, and both documents in `docs/harnesses/`.
 3. Read the earlier sweeps and audits in `agents/audits/` and the `bug` issues, open and closed (`gh issue list --label bug --state all`). Do not raise a finding an earlier sweep, audit, or review rejected unless the evidence its reason rests on has changed. Skip a defect that an open `bug` issue records, unless what the issue waits on has changed.
 4. Collect the defects fixed since the last sweep, or in all history if there is none: the closed `bug` issues, the `Fix` and `Record` findings in `agents/reviews/`, and the commits that fix behavior. Each one is a lead for the child whose workflow or input it touched, since the same failure often recurs on a neighboring path.
 
 ## Carve up the code
 
-5. Split the sweep into workflow children, input children, and one tests and docs child, at most 13 together. A workflow child follows its workflows from their entry point in Ox.app to the outcome the user sees, through `oxd`, and Claude Code or Ur, and owns the requirements those workflows deliver. An input child checks one source of input everywhere Ox reads it. The tests and docs child reads every test, document, and comment, and looks for code nothing reaches. A whole-repository sweep usually splits like this:
-   1. Prompts and transcript: a prompt from the composer to Claude and back, stop, and attachments. **Sending prompts**, **Transcript**.
+5. Split the sweep into workflow children, input children, and one tests and docs child, at most 13 together. A workflow child follows its workflows from their entry point in Ox.app to the outcome the user sees, through `oxd` and the harness, and owns the requirements those workflows deliver. An input child checks one source of input everywhere Ox reads it. The tests and docs child reads every test, document, and comment, and looks for code nothing reaches. A whole-repository sweep usually splits like this:
+   1. Prompts and transcript: a prompt from the composer to the harness and back, stop, and attachments. **Sending prompts**, **Transcript**.
    2. Settings: a settings change on a running, idle, and parked session. **Settings**, **Configuration**.
-   3. Approvals: an approval and a question, answered, refused, and left open across a reconnect. **Approvals**.
+   3. Approvals: an approval and a question, answered, refused, and left open across a reconnect. **Approvals**, **Notifications**.
    4. Sessions working together: child sessions, messages, and child reports. **Sessions working together**.
    5. Session lifecycle: create, resume, park and wake, archive, and delete. **Creating sessions**, **Persistence and parking**, **Archiving and deleting**.
    6. Connection: reconnect, two clients on one session, and the session list. **Connection**, **Session list**.
    7. Workspaces: workspaces, worktrees, and a session's file tree. **Workspaces**, **Files**.
-   8. Daemon and Ur: `oxd` startup and shutdown, and an Ur turn with shell approval. **oxd**, **Ur**, **Claude Code**.
-   9. Claude Code output: its stream-json messages, control requests and responses, hooks, exit, and stderr, and the flags Ox passes, against `docs/harnesses/claude-code.md`.
+   8. Daemon and harnesses: `oxd` startup and shutdown, and Ur and Pi turns with tool approval. **oxd**, **Ur**, **Claude Code**, **Pi**.
+   9. Claude Code and Pi output: messages, requests and responses, hooks, exit, stderr, and launch flags, against `docs/harnesses/claude-code.md` and `docs/harnesses/pi.md`.
    10. Git and the filesystem: worktree and diff commands, file reads, paths, symlinks, sizes at stated limits, and the user's Git settings.
    11. Requests from outside: the socket, client requests, and the MCP forwarder, including malformed and out-of-order requests.
    12. Configuration, environment, store, and OpenRouter: configuration files, the inherited environment, the database across restarts, and OpenRouter's streams.
@@ -47,7 +47,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 8. Give each child its own detached worktree at the swept revision, made with `git worktree add --detach "${TMPDIR:-/tmp}/ox-dev-sweep/<child>" HEAD`, so the children's builds, tests, and probes cannot collide. Remove the worktrees, and archive the children with `archive_session`, once the children have answered.
 9. Start one child per workflow group and input source, and the tests and docs child, and run them concurrently: an Ox session started with `create_session` on this session's model and effort. Brief each one in full; a child does not inherit this skill or your conversation. Give it:
    - Its worktree's absolute path and revision, and two sentences on what Ox is.
-   - The files to read first: `AGENTS.md`, `docs/functional-requirements.md`, the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/claude-code.md` its scope touches.
+   - The files to read first: `AGENTS.md`, `docs/functional-requirements.md`, the sections of `docs/architecture.md`, `docs/protocol.md`, and `docs/harnesses/` its scope touches.
    - Its workflows and the requirements they deliver, by title, its input source and the code that reads it, or its tests and docs. Add the open `bug` issues and earlier rejections in its scope, and its leads from step 4. A lead is a suspicion, not a finding to prove.
    - The checks it can run. A child in a sandbox without network or sockets runs `go test -race ./<pkg>` and `node --test scripts/stack.test.mjs` directly, since `make test` downloads golangci-lint, and reports Ox.app, socket, and live checks as gaps.
    - Its concern from [Concerns](#concerns), the [child rules](#child-rules), and the [child report](#child-report), copied in full, and the path of `.claude/skills/ox-dev-plan/SKILL.md`, whose step 8 its concern names.

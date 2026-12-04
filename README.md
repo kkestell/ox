@@ -38,7 +38,7 @@ full behavior Ox guarantees.
 - dprint, for `make docs` and the pre-commit hook
 - Claude Code (`claude` on `PATH`) for Claude sessions
 - Pi (`pi` on `PATH`), logged in to the providers of its models, for Pi
-  sessions; without it, Ox offers no Pi models
+  sessions; see [configuration](docs/configuration.md) for which models Ox offers
 - An OpenRouter API key, saved in Ox.app's Settings, for Ur sessions and Auto's
   decision model
 - `git` for worktree sessions
@@ -52,11 +52,9 @@ make install
 open /Applications/Ox.app
 ```
 
-Opening Ox.app connects to the `oxd` serving the default socket, or starts the
-`oxd` inside the app through your login shell, so it gets your `PATH` and other
-environment. That `oxd` shows a menu bar item while it runs; its Quit stops it
-and its sessions. Quitting Ox.app leaves `oxd` running. `make install` refuses
-while the installed Ox.app or its `oxd` runs.
+Quit the installed Ox.app and its menu bar `oxd` before reinstalling.
+See [oxd](docs/functional-requirements.md#oxd) for how Ox.app starts and stops
+its daemon.
 
 To develop Ox, run `oxd` and Ox.app built from the checkout:
 
@@ -118,8 +116,8 @@ chooses another path:
 | Pi's extension    | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)           | `-pi`        |
 | `oxd` log         | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)            |              |
 
-Ox.app takes `--socket`. The `oxd` log is Ox.app's: the output of each `oxd`
-it starts, appended across runs.
+The `oxd` log is Ox.app's: the output of each `oxd` it starts, appended
+across runs.
 
 ## Development
 
@@ -133,16 +131,14 @@ make hooks       # install the git pre-commit hook
 make skills      # install the ox-dev-* workflow skills for your coding agents
 make mac         # build the macOS app into apple/build/Ox.app
 make mac-test    # run the macOS app's tests
-make mac-ui      # run the macOS app's UI tests, which take over the screen
+make mac-ui      # run the macOS app's UI tests, which take over the screen (ONLY=Class or Class/testName)
 make ios         # build the iPhone app for Simulator
 make iphone      # build the iPhone app in Release and install it on a paired iPhone
 make install     # build Ox.app with oxd inside, into /Applications
 ```
 
-`apple/iOS/test.py` uses Xcode and an installed iOS Simulator runtime to check
-opening a session, adding a workspace, and writing a multiline draft. It
-creates a disposable iPhone simulator and a disposable daemon without model
-credentials, and deletes the simulator when the run ends.
+`apple/iOS/test.py` runs the iPhone UI tests using Xcode and an installed iOS
+Simulator runtime, with a disposable simulator and daemon.
 
 `scripts/hero.py mac` and `scripts/hero.py ios <simulator-id>` take screenshots
 of Ox.app on the Mac and, in dark mode, on iPhone, into `apple/build/hero/`.

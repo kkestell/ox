@@ -29,8 +29,8 @@ title.
   followed, indented, by its child sessions, oldest first, and a child's own
   children follow it the same way. A child archived without its parent stays
   beneath its parent.
-- **Starting a session in a workspace.** Each workspace under Workspaces has a
-  button that starts a new session in it.
+- **Starting a session in a workspace.** The user can start a new session in any
+  workspace.
 - **Session labels.** A child session, or a session another session started, is
   labeled with the title it was created with. Any other session is labeled with
   a short title the configured titling model writes from the first prompt with
@@ -41,15 +41,13 @@ title.
 - **Session status.** Each session shows whether it is parked, idle, idle while
   background work Claude started still runs, running, waiting on the user, or
   archived, as soon as the session list shows it.
-- **Pinning sessions.** The user pins or unpins a top-level session from its
-  menu. A pinned session is marked as pinned, lists first among its workspace's
-  sessions that are not archived, and stays pinned through `oxd` restarts and
-  while archived.
+- **Pinning sessions.** The user can pin or unpin a top-level session. A pinned
+  session is marked as pinned and stays pinned through `oxd` restarts and while
+  archived.
 - **Menus.** Sessions and workspaces each have a menu of actions; an unavailable
   action cannot be chosen.
-- **Copying paths and IDs.** A workspace's menu copies its directory's path, and
-  a session's menu copies the path of the directory it works in and its session
-  ID.
+- **Copying paths and IDs.** The user can copy a workspace's directory path, a
+  session's working directory path, and its session ID.
 
 ## Creating sessions
 
@@ -173,13 +171,12 @@ title.
 
 ## Files
 
-- **File tree.** A session's Files button shows the folders and files in the
-  directory it works in, folders first, each by name; folders expand in place.
-  The tree lists the directory again each time it opens and each time a folder
-  expands.
-- **Viewing a file.** Choosing a file shows its text. Back returns to where the
-  user came from. A file that is not a regular file, is larger than 1 MiB, is
-  binary, or is not UTF-8 text shows why it cannot be shown.
+- **File tree.** The user can browse the folders and files in the session's
+  working directory, folders first, each by name. Ox reads the directory again
+  each time the tree opens and each time a folder expands.
+- **Viewing a file.** Choosing a file shows its text, and the user can return to
+  where they came from in one step. A file that is not a regular file, is larger
+  than 1 MiB, is binary, or is not UTF-8 text shows why it cannot be shown.
 
 ## Settings
 
@@ -458,7 +455,8 @@ title.
 - **Configuration checks.** `oxd` refuses to start with a configuration that is
   malformed or that it cannot honor, and says why. A configured Pi model that
   the user's Pi cannot run, at a level it offers, is left out instead, and so is
-  Pi when it is not installed; `oxd` starts and its log says what it left out.
+  Pi when it is not installed; Ox logs what it left out. If that leaves the
+  configured default or titling model unavailable, `oxd` refuses to start.
 - **File locations.** Ox reads its configuration and skills and keeps its
   database, socket, Ur's saved conversations, session worktrees, Claude's `ox`
   plugin, and Pi's `ox` extension in the user's XDG directories, and the user
