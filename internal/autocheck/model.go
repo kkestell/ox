@@ -205,6 +205,8 @@ func Score(ctx context.Context, url, apiKey, model string, s Situation) (Scores,
 var readOnlyTools = map[string]bool{
 	"Read": true, "Grep": true, "Glob": true, "LS": true, "TodoWrite": true,
 	"ToolSearch": true, "TaskGet": true, "TaskList": true, "view_image": true,
+	// Pi's
+	"read": true, "grep": true, "find": true, "ls": true,
 }
 
 // ActionText is a tool call as one of a situation's recent actions: the tool

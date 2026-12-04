@@ -17,6 +17,11 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
         #expect(approval("shell", ["command": .string("ls")]).command == nil)
         #expect(approval("Read", ["file_path": .string("/a"), "description": .string("x")]).command == nil)
         #expect(approval("shell", ["command": .string("ls")]).label == "Bash")
+        // Pi's tools.
+        #expect(approval("bash", ["command": .string("ls -la")]).label == "Bash")
+        #expect(approval("bash", ["command": .string("ls -la")]).subject == "ls -la")
+        #expect(approval("read", ["path": .string("/a")]).label == "Read")
+        #expect(approval("edit", ["path": .string("/a")]).label == "Edit")
         #expect(approval("mcp__ox__send_message", ["to": .string("x"), "text": .string("Hello")]).subject == "Hello")
         #expect(approval("mcp__ox__send_message", [:]).label == "SendMessage")
         #expect(approval("Odd", ["zeta": .string("z"), "alpha": .string("a")]).subject == "a")

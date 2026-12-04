@@ -1,0 +1,135 @@
+# Pi
+
+How Pi 1.5.2 behaves when Ox drives it with `pi --mode rpc`, as observed. Pi's
+own reference is its RPC documentation, installed with Pi in `docs/rpc.md`,
+`docs/rpc-commands.md`, `docs/json.md`, and `docs/rpc-extension-ui.md`.
+`TestLivePi` re-checks the behavior Ox depends on: the approval dialog, taking a
+steer, clearing and aborting, resuming, and a lost resume.
+
+## Launch
+
+Ox runs, in the session's directory:
+
+```sh
+pi --mode rpc --provider P --model M --thinking L -e <Ox's extension> \
+  --append-system-prompt <Ox's instructions> [--session | --fork <session file>]
+```
+
+The model ID `P/M` is split at its first `/`, so `openrouter/z-ai/glm-5.3-flash`
+selects provider `openrouter` and model `z-ai/glm-5.3-flash`. Pi loads the
+user's providers and logins, settings, extensions and packages, MCP servers,
+skills, and context files beside Ox's extension. A provider or model Pi does not
+know ends the process at once with exit status 1 and its reason on stderr, such
+as `Error: Unknown provider "nope". Use --list-models to see available
+providers/models.`
+
+Each line of stdout is one JSON record: a `response` to a command, a session
+event, or an `extension_ui_request`. Pi dispatches each line of stdin as it
+arrives, without waiting for the previous command. `clear_queue` and
+`extension_ui_response` complete when dispatched, so lines written in order take
+effect in order; a `prompt`'s checks run asynchronously, so a second `prompt`
+written before the first one's response can overtake it.
+
+## State
+
+`get_state` answers at once with the model (`provider` and `id`), the
+`thinkingLevel`, the `sessionFile`, and the `messageCount`. Pi writes the
+session file at the conversation's first `message_end`, the user message's.
+
+## Context files
+
+Pi loads one instruction file from the agent directory (`PI_CODING_AGENT_DIR`,
+or `~/.pi/agent`), then one from each directory from `/` down to the session's,
+in that order. In each directory it takes the first of `AGENTS.override.md`,
+`AGENTS.md`, and `CLAUDE.md` that exists.
+
+## Models and thinking levels
+
+`get_available_models` lists only the models of providers Pi has a login or key
+for. `set_model` selects one and picks its own thinking level, and
+`get_available_thinking_levels` lists the levels Pi offers for the selected
+model, `["off"]` for a model without reasoning. A `--thinking` level the model
+does not offer is lowered silently, and a partial `--model` name can select
+another model, so Ox reads `get_state` back after starting and after every
+change. RPC `set_model` does not change Pi's saved defaults.
+
+## Prompts and steers
+
+A `prompt` with `streamingBehavior: "steer"` starts a run when Pi is idle
+(`disposition: "started"`) and is queued during a run (`"queued"`). An extension
+command consumes it (`"handled"`) and starts no run. Pi refuses a prompt during
+compaction.
+
+A run emits `agent_start`, then per assistant turn a `message_start` and
+`message_end` for each message. Each run begins with a `role: "system"` message,
+which is not an input. Pi delivers each queued steer as a `role: "user"`
+message, one per assistant turn, oldest first. `message_update` carries
+`text_delta` and `thinking_delta` events. `tool_execution_start` precedes the
+call's approval, and `tool_execution_end` carries its `result.content` text and
+image blocks and `isError`. A nested call's events carry `parentToolCallId`, and
+its `toolCallId` is its parent's, a slash, and a number. The last assistant
+`message_end` carries `stopReason` (`stop`, `toolUse`, `error`, or `aborted`)
+and an `errorMessage` for an error. `agent_settled` ends the run, with `aborted`
+set when an abort ended it.
+
+## Approval dialogs
+
+An extension's `tool_call` handler that awaits `ctx.ui.input(title,
+placeholder)` reaches the RPC client, after the call's `tool_execution_start`,
+as:
+
+```json
+{"type":"extension_ui_request","id":"…","method":"input","title":"ox:tool_call","placeholder":"{\"tool_name\":\"bash\",\"tool_use_id\":\"toolu_…\",\"input\":{\"command\":\"echo hi\"}}"}
+```
+
+The client answers `{"type":"extension_ui_response","id":"…","value":"…"}`, or
+`{"type":"extension_ui_response","id":"…","cancelled":true}`, which the handler
+receives as `undefined`. Passed `{signal: ctx.signal}`, the dialog also resolves
+as `undefined` when the run is aborted, and none opens once it has been. A
+handler that returns `{block: true, reason}` makes the call's
+`tool_execution_end` an error whose text is the reason, and the run goes on.
+Fire-and-forget requests such as `setStatus` and `notify` expect no answer.
+
+## Interrupt
+
+`abort` alone takes the first queued steer into the aborted turn and leaves the
+rest in Pi's queue for the next run. `clear_queue` and then `abort` drops them
+all. `abort` answers after `agent_settled` with `aborted: true`. With an
+approval dialog unanswered, `abort` never answers, so the client answers its
+open dialogs first. When one assistant message makes several tool calls, Pi runs
+the next call's `tool_call` handler before it checks the abort, so a dialog can
+open after the client has written `abort`; the client cancels it.
+
+## Resume
+
+The session file's first line is a header that records the working directory the
+session was created in, with symlinks resolved:
+
+```json
+{"type":"session","version":3,"id":"…","timestamp":"…","cwd":"/private/tmp/project"}
+```
+
+`--session <path>` resumes that session file in its recorded directory, whatever
+the process's directory, and exits with status 1 when that directory no longer
+exists: `Stored session working directory does not exist: …`. A path that does
+not exist starts a new, empty session at that path, silently: `get_state`
+reports `messageCount: 0`. Ox uses the path rather than Pi's session ID, which
+Pi looks up per working directory.
+
+`--fork <path>` copies the conversation into a new session file for the
+process's directory, whether or not the recorded directory exists, and writes it
+at once. `get_state` reports the new file and the copied `messageCount`. Ox
+resumes with `--fork` when the recorded directory is not the session's run
+directory.
+
+## One-shot prompts
+
+`pi -p --mode json` with `--no-session`, `--no-tools`, `--no-extensions`, and
+the other `--no-*` flags reads the prompt from stdin and prints each session
+event as a JSON line. The last assistant `message_end` holds the reply, with
+`stopReason: "stop"`, or an `errorMessage`.
+
+## Shutdown
+
+`SIGTERM` starts an orderly shutdown in which Pi kills its tool processes; a
+second signal exits at once.

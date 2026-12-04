@@ -1,7 +1,8 @@
 import SwiftUI
 
 // HarnessIcon marks a session's harness, sized with the text: Claude's orange
-// mark for Claude Code and Ox's bold O for Ur. Another harness shows nothing.
+// mark for Claude Code, Ox's bold O for Ur, and Pi's mark for Pi. Another
+// harness shows nothing.
 struct HarnessIcon: View {
     let harness: String
     @ScaledMetric private var size = defaultSize
@@ -19,6 +20,11 @@ struct HarnessIcon: View {
                 .strokeBorder(.primary, lineWidth: size * 0.19)
                 .frame(width: size, height: size)
                 .accessibilityLabel("Ur")
+        case "pi":
+            PiMark()
+                .frame(width: size, height: size)
+                .accessibilityElement()
+                .accessibilityLabel("Pi")
         default:
             EmptyView()
         }
@@ -100,4 +106,42 @@ private struct ClaudeMark: Shape {
         178.705 L 100.44 160.155 L 109.551 149.507 L 109.462 147.967 L 108.959 147.924 L 46.6977 188.512 L \
         35.6182 189.93 L 30.7788 185.44 L 31.4156 178.115 L 33.7079 175.752 L 52.4285 162.873 Z
         """
+}
+
+// PiMark is Pi's mark, https://pi.dev/logo-auto.svg: three blocks, each in its
+// color, scaled to fit the frame.
+private struct PiMark: View {
+    var body: some View {
+        ZStack {
+            PiBlock(points: [(165.29, 165.29), (517.36, 165.29), (517.36, 400), (400, 400), (400, 282.65), (165.29, 282.65)])
+                .fill(Color(red: 0xF0 / 255, green: 0x90 / 255, blue: 0x82 / 255))
+            PiBlock(points: [
+                (165.29, 282.65), (282.65, 282.65), (282.65, 400), (400, 400), (400, 517.36), (282.65, 517.36),
+                (282.65, 634.72), (165.29, 634.72),
+            ])
+            .fill(Color(red: 0x4D / 255, green: 0x9A / 255, blue: 0xBF / 255))
+            PiBlock(points: [(517.36, 400), (634.72, 400), (634.72, 634.72), (517.36, 634.72)])
+                .fill(Color(red: 0xF1 / 255, green: 0xBE / 255, blue: 0x58 / 255))
+        }
+    }
+}
+
+// PiBlock is one block of Pi's mark, a polygon of points in the logo's
+// coordinates, scaled so the mark's square fills the rectangle.
+private struct PiBlock: Shape {
+    let points: [(CGFloat, CGFloat)]
+
+    // The mark's square in the logo's coordinates.
+    private static let origin: CGFloat = 165.29
+    private static let side: CGFloat = 634.72 - 165.29
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / Self.side
+        var path = Path()
+        path.addLines(points.map { x, y in
+            CGPoint(x: rect.minX + (x - Self.origin) * scale, y: rect.minY + (y - Self.origin) * scale)
+        })
+        path.closeSubpath()
+        return path
+    }
 }

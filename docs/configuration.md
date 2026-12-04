@@ -2,8 +2,8 @@
 
 `oxd` reads `ox/config.json` beneath `$XDG_CONFIG_HOME`, or beneath `~/.config`
 when that is unset; `-config /absolute/path/to/config.json` chooses a different
-file. A missing file is written with the built-in catalog of Claude Code and Ur,
-creating its directory, and then read.
+file. A missing file is written with the built-in catalog of Claude Code, Ur,
+and Pi, creating its directory, and then read.
 
 The user's skills live in `ox/skills` beneath `$XDG_CONFIG_HOME`, or beneath
 `~/.config` when that is unset, whatever `-config` chooses: one directory per
@@ -15,19 +15,29 @@ skills through a plugin named `ox` that it writes at each start, in the
 directory, which `oxd` neither creates nor changes; without it, sessions have no
 `ox:` skills.
 
-`harnesses` holds the harnesses by name: `claude` for Claude Code and `ur` for
-Ur. Each lists at least one model, each with the effort levels it takes. Every
-choice has a nonempty `id`, unique within its list and passed to the harness,
-and a nonempty `name` to show. Ur takes the effort levels `max`, `xhigh`,
-`high`, `medium`, `low`, `minimal`, and `none`, which it sends to OpenRouter as
-the reasoning effort. An Ur model may list `providers`, the OpenRouter providers
-that serve it, in order; its requests go to those alone. Claude's required
-`command` is the executable that runs Claude Code, a name looked up on `PATH` or
-an absolute path; the built-in configuration sets `claude`. Claude's optional
-`thinking_summaries`, `true` or `false`, sets whether Claude streams a summary
-of its thinking as [`reasoning_delta`](protocol.md#session-updates); it defaults
-to `false`, which the built-in configuration sets. A model with no effort levels
-omits `efforts` or lists none, and takes an empty `effort`.
+`harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
+and `pi` for Pi. Each lists at least one model, each with the effort levels it
+takes. Every choice has a nonempty `id`, unique within its list and passed to
+the harness, and a nonempty `name` to show. Ur takes the effort levels `max`,
+`xhigh`, `high`, `medium`, `low`, `minimal`, and `none`, which it sends to
+OpenRouter as the reasoning effort. An Ur model may list `providers`, the
+OpenRouter providers that serve it, in order; its requests go to those alone.
+Claude's required `command` is the executable that runs Claude Code, a name
+looked up on `PATH` or an absolute path; the built-in configuration sets
+`claude`. Claude's optional `thinking_summaries`, `true` or `false`, sets
+whether Claude streams a summary of its thinking as
+[`reasoning_delta`](protocol.md#session-updates); it defaults to `false`, which
+the built-in configuration sets. A model with no effort levels omits `efforts`
+or lists none, and takes an empty `effort`.
+
+Pi's required `command` is the executable that runs Pi, a name looked up on
+`PATH` or an absolute path; the built-in configuration sets `pi`. A Pi model's
+`id` is Pi's `provider/model`, such as `openrouter/z-ai/glm-5.3-flash`, and its
+effort levels are Pi's thinking levels `off`, `minimal`, `low`, `medium`,
+`high`, `xhigh`, and `max`; a Pi model with no effort levels runs at `off`. Pi
+runs each model through the user's own Pi login for its provider. The built-in
+configuration offers GPT-6.2 Sol through a ChatGPT login and Ur's three models
+through Pi's OpenRouter login.
 
 The required `defaults` name the harness, model, effort, and permission mode a
 new session starts with: the harness, model, and effort each one of the
@@ -50,13 +60,21 @@ connect.
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness
 lists no models, when a default or titling choice is not configured, when Claude
-lacks `command`, when Ur sets `command` or turns `thinking_summaries` on, or
-when a model lists `providers` on a harness that takes none. When the
-configuration offers Claude, `oxd` runs Claude at startup to read its model
-list, and refuses to start when it cannot run Claude, when a Claude model is one
-Claude does not list, or when an effort level is one Claude does not list for
-that model; see
+or Pi lacks `command`, when Ur sets `command`, when a harness other than Claude
+turns `thinking_summaries` on, or when a model lists `providers` on a harness
+that takes none. When the configuration offers Claude, `oxd` runs Claude at
+startup to read its model list, and refuses to start when it cannot run Claude,
+when a Claude model is one Claude does not list, or when an effort level is one
+Claude does not list for that model; see
 [Claude's model list](harnesses/claude-code.md#initialize-first).
+
+When the configuration offers Pi, `oxd` runs Pi at startup, with the user's Pi
+setup, to list the models Pi offers and the thinking levels of each configured
+one; see [Pi's startup check](harnesses/pi.md#models-and-thinking-levels). It
+leaves out each Pi model Pi does not list, or that lists an effort level Pi does
+not offer for it, and Pi entirely when it cannot run Pi or leaves out every Pi
+model, and logs each model it leaves out with the reason. It still refuses to
+start when a default or titling choice names a model it left out.
 
 ```json
 {

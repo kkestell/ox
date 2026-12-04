@@ -191,31 +191,37 @@ func TestTitling(t *testing.T) {
 // Claude's command is a name looked up on PATH or an absolute path, never a
 // path relative to the directory the harness happens to run in.
 func TestHarnessCommand(t *testing.T) {
-	for command, ok := range map[string]bool{
-		"claude":      true,
-		"/opt/claude": true,
-		"bin/claude":  false,
-	} {
-		harnesses := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"claude":{"models":[{"id":"m","name":"M"}],"command":"` + command + `"}}`
-		_, err := load(t, harnesses+strings.TrimPrefix(catalog, harnessH))
-		if (err == nil) != ok {
-			t.Errorf("command %q: want accepted %v, got %v", command, ok, err)
+	for _, harness := range []string{"claude", "pi"} {
+		for command, ok := range map[string]bool{
+			harness:           true,
+			"/opt/" + harness: true,
+			"bin/" + harness:  false,
+		} {
+			harnesses := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"` + harness + `":{"models":[{"id":"m","name":"M"}],"command":"` + command + `"}}`
+			_, err := load(t, harnesses+strings.TrimPrefix(catalog, harnessH))
+			if (err == nil) != ok {
+				t.Errorf("command %q: want accepted %v, got %v", command, ok, err)
+			}
 		}
 	}
 }
 
-// Only Claude sets command and thinking_summaries, and Claude needs command.
+// Only Claude and Pi set command, which they need, and only Claude sets
+// thinking_summaries.
 func TestClaudeOnlySettings(t *testing.T) {
 	for _, c := range []struct{ harness, settings, err string }{
 		{"claude", `,"command":"claude"`, ""},
 		{"claude", `,"command":"claude","thinking_summaries":true`, ""},
 		{"claude", `,"thinking_summaries":false`, `harness "claude": needs command`},
+		{"pi", `,"command":"pi"`, ""},
+		{"pi", ``, `harness "pi": needs command`},
+		{"pi", `,"command":"pi","thinking_summaries":true`, `harness "pi": takes no thinking_summaries`},
 		{"h", `,"command":"ur"`, `harness "h": takes no command`},
 		{"h", `,"thinking_summaries":true`, `harness "h": takes no thinking_summaries`},
 	} {
 		harnesses := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]` + c.settings + `}}`
-		if c.harness == "claude" {
-			harnesses = `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"claude":{"models":[{"id":"m","name":"M"}]` + c.settings + `}}`
+		if c.harness != "h" {
+			harnesses = `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"` + c.harness + `":{"models":[{"id":"m","name":"M"}]` + c.settings + `}}`
 		}
 		_, err := load(t, harnesses+strings.TrimPrefix(catalog, harnessH))
 		if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.HasSuffix(err.Error(), c.err)) {
@@ -335,6 +341,10 @@ func TestLoadWritesTheDefault(t *testing.T) {
 			t.Errorf("%s: mode %v, %v; want %v", file, info.Mode().Perm(), err, mode)
 		}
 	}
+	pi := first.Harnesses["pi"]
+	if pi.Command != "pi" || len(pi.Models) != 4 || pi.Models[0].ID != "openai-codex/gpt-6.2-sol" {
+		t.Errorf("the built-in configuration's Pi: %+v", pi)
+	}
 	second, err := Load(path)
 	if err != nil || !reflect.DeepEqual(first, second) {
 		t.Errorf("reload: %v; configurations equal: %v", err, reflect.DeepEqual(first, second))
@@ -382,5 +392,39 @@ func TestLoadWritesTheDefault(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(locked, 0o700) })
 	if _, err := Load(filepath.Join(locked, "ox", "config.json")); err == nil || !strings.HasPrefix(err.Error(), "write default configuration to") {
 		t.Errorf("directory that cannot be created: got %v", err)
+	}
+}
+
+// Withhold removes models, removes a harness left with none, and refuses
+// when defaults or titling name a removed model.
+func TestWithhold(t *testing.T) {
+	both := `"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},"o":{"models":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}}`
+	cfg, err := load(t, both+strings.TrimPrefix(catalog, harnessH))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Withhold("o", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	if models := cfg.Harnesses["o"].Models; len(models) != 1 || models[0].ID != "b" {
+		t.Errorf("after withholding a: %+v", models)
+	}
+	if err := cfg.Withhold("o", []string{"b"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Harnesses["o"]; ok {
+		t.Error("a harness without models is still offered")
+	}
+	for _, c := range []struct{ fields, err string }{
+		{`"defaults":{"harness":"o","model":"a","effort":"","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":""}`, `defaults: model "a" is not configured`},
+		{`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},"titling":{"harness":"o","model":"a","effort":""}`, `titling: model "a" is not configured`},
+	} {
+		cfg, err := load(t, both+","+c.fields+`,"max_child_depth":2,"auto_park_minutes":5`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.Withhold("o", []string{"a"}); err == nil || err.Error() != c.err {
+			t.Errorf("got %v, want %q", err, c.err)
+		}
 	}
 }

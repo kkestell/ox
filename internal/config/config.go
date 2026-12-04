@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,6 +119,22 @@ func Load(path string) (*Config, error) {
 	return &config, nil
 }
 
+// Withhold removes models from harness's offered models, and the harness when
+// none is left, and refuses when defaults or titling name what it removed.
+func (c *Config) Withhold(harness string, models []string) error {
+	h := c.Harnesses[harness]
+	h.Models = slices.DeleteFunc(h.Models, func(m Model) bool { return slices.Contains(models, m.ID) })
+	if len(h.Models) == 0 {
+		delete(c.Harnesses, harness)
+	} else {
+		c.Harnesses[harness] = h
+	}
+	if err := c.Defaults.check(c.Harnesses); err != nil {
+		return fmt.Errorf("defaults: %w", err)
+	}
+	return c.Titling.check(c.Harnesses)
+}
+
 // ParkAfter is how long a session's harness process stays unused before oxd
 // stops it, 0 for never.
 func (c *Config) ParkAfter() time.Duration {
@@ -152,18 +169,18 @@ func writeDefault(path string) error {
 
 // check requires models, and an ID and a name for every choice; the harness
 // receives the ID as a flag. It gives a model without effort levels an empty
-// list, which is how it is served. Only the harness named claude sets command
-// and thinking_summaries, and it needs command: a name on PATH or an absolute
-// path.
+// list, which is how it is served. Only the harnesses named claude and pi set
+// command, which they need: a name on PATH or an absolute path. Only claude
+// sets thinking_summaries.
 func (h *Harness) check(name string) error {
 	if len(h.Models) == 0 {
 		return errors.New("needs models")
 	}
-	claude := name == "claude"
+	claude, command := name == "claude", name == "claude" || name == "pi"
 	switch {
-	case claude && h.Command == "":
+	case command && h.Command == "":
 		return errors.New("needs command")
-	case !claude && h.Command != "":
+	case !command && h.Command != "":
 		return errors.New("takes no command")
 	case !claude && h.ThinkingSummaries:
 		return errors.New("takes no thinking_summaries")

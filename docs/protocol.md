@@ -38,8 +38,8 @@ progress within five seconds closes the connection.
 ## Workspaces and sessions
 
 A workspace is a directory. A session is a conversation with a harness in a
-workspace. Its harness is chosen at creation. The daemon recognizes `claude` and
-`ur`; see [architecture](architecture.md#ox-architecture) for their
+workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
+`ur`, and `pi`; see [architecture](architecture.md#ox-architecture) for their
 implementations. The daemon stores workspaces, sessions, and session history in
 its [database](../README.md#files), and they outlive the daemon. Each workspace
 and session records when it was created, as `created_at`, an RFC 3339 timestamp.
@@ -78,7 +78,7 @@ approval, background task, or pending schedule. A scheduling tool call, or a
 resumed conversation whose history has a `CronCreate` call, keeps the harness
 active until its next
 [Stop hook schedule report](harnesses/claude-code.md#8-background-work-and-schedules).
-For Ur, it means idle with no input.
+For Ur and Pi, it means idle with no input or approval.
 
 ## Harness methods
 
@@ -342,12 +342,12 @@ session refuses the prompt with `-32000` `session is archived`.
 A prompt sent while the harness works may join the running turn or start a new
 turn after the previous `result`, as
 [User messages](harnesses/claude-code.md#user-messages) describes for Claude; Ur
-takes it into the running turn before the turn's next request. A successful send
-publishes `prompt_queued` until the harness takes the prompt (`prompt`) or it is
-dropped (`prompt_cancelled`). A send while any input is still queued, including
-a message from another session ([`send_message`](#tools)), returns `-32002`. A
-send while a configuration runs waits for it to end, and is written even when
-the harness refused the change.
+and Pi take it into the running turn before the turn's next request. A
+successful send publishes `prompt_queued` until the harness takes the prompt
+(`prompt`) or it is dropped (`prompt_cancelled`). A send while any input is
+still queued, including a message from another session
+([`send_message`](#tools)), returns `-32002`. A send while a configuration runs
+waits for it to end, and is written even when the harness refused the change.
 
 ### `session/image`
 
@@ -468,13 +468,16 @@ configuration requests then return `-32002`, and inputs sent meanwhile wait for
 it.
 
 On a running Ur process, the changes take effect from the next request. On a
-running Claude process, a permission mode change applies at once, and Claude
-acknowledges changes to model and effort in that order. Each change the session
-adopts is stored and broadcast as `session/configured` when it happens. One
-request can produce several notifications before its response. If a change
-fails, earlier changes remain applied and later ones are skipped. The response
-is success or the harness's error; failed database writes are logged, not
-returned. Changes that could not be stored last until the daemon restarts.
+running Pi process, a permission mode change applies at once, and a model or
+effort change is read back from Pi, which fails the change when Pi selected
+another model or thinking level. On a running Claude process, a permission mode
+change applies at once, and Claude acknowledges changes to model and effort in
+that order. Each change the session adopts is stored and broadcast as
+`session/configured` when it happens. One request can produce several
+notifications before its response. If a change fails, earlier changes remain
+applied and later ones are skipped. The response is success or the harness's
+error; failed database writes are logged, not returned. Changes that could not
+be stored last until the daemon restarts.
 
 A control Claude has not acknowledged after one minute stops the process. If it
 exits first, including by that stop, the session applies just the request's
@@ -498,8 +501,8 @@ Requires `session_id`, `request_id`, and a `response` object whose `behavior` is
 For rejection, use `{"behavior":"deny","message":"Reason for rejection"}` as
 `response`.
 
-Ur reads `behavior` and `message`. Allow runs the shell command as the model
-wrote it; deny answers the call with the message, and the turn goes on.
+Ur and Pi read `behavior` and `message`. Allow runs the call as the model wrote
+it; deny answers the call with the message, and the turn goes on.
 
 The Claude harness checks the response shape and preserves its fields. When
 supplied, `updatedInput` must be an object and `updatedPermissions` must be an
@@ -515,16 +518,16 @@ Continue reading prompt updates for the outcome.
 
 Requires `session_id`. Asks a running session to stop its turn and the tools it
 runs, with Claude's [interrupt](harnesses/claude-code.md#interrupt) for a Claude
-session. Success arrives once the stopped turn has ended, after the update that
-ends it: the `idle` or `background` state, the next input taken, or the
-session's exit. A session that is idle or parked has nothing to stop and
-succeeds at once. The stopped turn ends with an error `result` whose text is
-`Interrupted`, and an `idle` or `background` state, which release a prompt as
-usual. Every prompt and message the harness has not taken is dropped with a
-`prompt_cancelled` update each, and each dropped message's sender receives a
-[drop notice](#drop-notices). When no turn is running, Claude's interrupt ends
-with the cancellations and `idle`, with no `result`; an idle Ur session sends
-nothing.
+session and Pi's [interrupt](harnesses/pi.md#interrupt) for a Pi session.
+Success arrives once the stopped turn has ended, after the update that ends it:
+the `idle` or `background` state, the next input taken, or the session's exit. A
+session that is idle or parked has nothing to stop and succeeds at once. The
+stopped turn ends with an error `result` whose text is `Interrupted`, and an
+`idle` or `background` state, which release a prompt as usual. Every prompt and
+message the harness has not taken is dropped with a `prompt_cancelled` update
+each, and each dropped message's sender receives a [drop notice](#drop-notices).
+When no turn is running, Claude's interrupt ends with the cancellations and
+`idle`, with no `result`; an idle Ur or Pi session sends nothing.
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"session/interrupt","params":{"session_id":"session-id"}}
@@ -541,11 +544,11 @@ receives SIGTERM so Claude can clean up its tool processes, and is killed if it
 has not exited after ten seconds; the destroy waits until every process the
 session started, including one an earlier park or archive stopped, has exited.
 Pending approvals are withdrawn, and an active prompt receives an `exited`
-update before the destroy response. Claude's transcript and Ur's conversation
-file stay on disk. A session with children returns `-32000` `session has child
-sessions`. While a destroy waits, the session answers other requests, and
-refuses a prompt, a message, a child, and another destroy with `-32000` `session
-is being deleted`.
+update before the destroy response. Claude's transcript and Ur's and Pi's
+conversation files stay on disk. A session with children returns `-32000`
+`session has child sessions`. While a destroy waits, the session answers other
+requests, and refuses a prompt, a message, a child, and another destroy with
+`-32000` `session is being deleted`.
 
 A worktree session's worktree is then removed with git, with its submodules; its
 branch is not deleted. Files git ignores are deleted with the worktree. These
@@ -664,7 +667,7 @@ and before the `idle` or `background` that releases it:
 | `prompt`             | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`: strings for a message; `reports` for session reports                              | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                   |
 | `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`: strings for a message; `reports` for session reports                              | This input was dropped before the harness took it, on interrupt, process exit, or a failed start.                                                                                                                                                                                |
 | `text_delta`         | `text`: string                                                                                                                                                        | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                              |
-| `reasoning_delta`    | `text`: string                                                                                                                                                        | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                               |
+| `reasoning_delta`    | `text`: string                                                                                                                                                        | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's or Pi's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                       |
 | `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                           | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                   |
 | `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`; `images`: image IDs for a result that returned images                                             | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                    |
 | `state`              | `state`: `running`, `requires_action`, `idle`, or `background`                                                                                                        | The session's execution state: the harness's report, `running` for a prompt the harness has not taken yet, or `background` while Claude is idle with background tasks running.                                                                                                   |
@@ -674,7 +677,7 @@ and before the `idle` or `background` that releases it:
 | `approval_cancelled` | `request_id`: string                                                                                                                                                  | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                       |
 | `exited`             | `error`: string                                                                                                                                                       | The process exited during an active prompt or without being stopped, it was stopped during an active prompt, or it could not start or resume. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out. |
 | `parked`             | —                                                                                                                                                                     | The session's harness has stopped, for any reason, though its process may still be exiting. The session's last update until its next process starts.                                                                                                                             |
-| `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp | The harness's subscription usage, reported after a turn. Claude reports it each turn; Ur never does.                                                                                                                                                                             |
+| `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp | The harness's subscription usage, reported after a turn. Claude reports it each turn; Ur and Pi never do.                                                                                                                                                                        |
 
 For a message, `from` is the sender's session ID and `from_label` is its label
 when the message was sent. The recorded `prompt` keeps this label even if the
@@ -728,6 +731,12 @@ Ur's approval asks about one shell command:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"ur-request-id","request":{"tool_name":"shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}
+```
+
+Pi's approval has the same shape, with Pi's tool name and input:
+
+```json
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"pi-request-id","request":{"tool_name":"edit","tool_use_id":"toolu_example","input":{"path":"notes.txt","edits":[]}},"time":"2026-11-18T19:53:51Z"}}
 ```
 
 The client chooses how to obtain the decision and replies using

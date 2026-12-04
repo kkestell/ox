@@ -147,17 +147,17 @@ title.
   images its result returns, such as a picture the agent read.
 - **Images in the transcript.** Clicking an image in the transcript, attached to
   a prompt or returned by a tool call, opens the image as the agent received it.
-- **Reasoning.** When Ur reasons, or Claude reasons with thinking summaries
-  turned on in the configuration, the transcript shows the reasoning, collapsed,
-  where it happened; expanding it shows the reasoning in full, streaming in as
-  Markdown under the same rules as replies.
+- **Reasoning.** When Ur or Pi reasons, or Claude reasons with thinking
+  summaries turned on in the configuration, the transcript shows the reasoning,
+  collapsed, where it happened; expanding it shows the reasoning in full,
+  streaming in as Markdown under the same rules as replies.
 - **Working.** While the agent works, its session shows that it is working,
   until the turn ends.
 - **Main conversation only.** The transcript shows the main conversation only,
   not the inner messages of Claude's subagents.
 - **Failed turns.** A failed turn shows its error in the transcript.
-- **Unexpected exits.** A Claude or Ur process that exits without Ox stopping it
-  leaves the reason in the transcript.
+- **Unexpected exits.** A Claude, Ur, or Pi process that exits without Ox
+  stopping it leaves the reason in the transcript.
 - **Following output.** The transcript follows new output while it is scrolled
   to its bottom. Scrolled up, it holds still while output arrives, so what the
   user is reading does not move. Sending a prompt, or answering an approval or a
@@ -310,9 +310,9 @@ title.
   user made it; any other failure to save goes to `oxd`'s log. A session whose
   conversation could not be saved still resumes it until `oxd` restarts.
 - **Lost conversation.** If the harness can no longer resume the conversation,
-  whether Claude's or Ur's saved one, the prompt is dropped with a notice in the
-  transcript and its text returns to the composer, and the next send starts a
-  new conversation without the earlier context.
+  whether Claude's, Ur's, or Pi's saved one, the prompt is dropped with a notice
+  in the transcript and its text returns to the composer, and the next send
+  starts a new conversation without the earlier context.
 - **Parking.** An idle session parks after the period the configuration sets,
   and parking can be turned off. It does not park while a prompt, setting
   change, approval, background task, or schedule is pending.
@@ -324,10 +324,10 @@ title.
 - **Deleting a session.** A session, archived or not, can be deleted only when
   it has no child sessions. Deleting it asks first, then stops its agent and
   waits for it to exit, deletes Ox's history of it, removes its worktree if it
-  has one, leaves Claude's transcript, Ur's saved conversation, the session's
-  branch, and the workspace on disk, and removes it from the session list. A
-  session whose worktree has uncommitted changes or untracked files, has a
-  submodule with commits that are not pushed, or is on no branch, is not
+  has one, leaves Claude's transcript, Ur's and Pi's saved conversations, the
+  session's branch, and the workspace on disk, and removes it from the session
+  list. A session whose worktree has uncommitted changes or untracked files, has
+  a submodule with commits that are not pushed, or is on no branch, is not
   deleted, and the error says why; files Git ignores are deleted with the
   worktree, and a worktree folder already removed does not stop the deletion.
 - **Archiving a session.** While a session and every session beneath it are
@@ -432,6 +432,23 @@ title.
   sessions, follows Ox's style, and follows the `AGENTS.md` in that directory as
   it stands when each request is sent.
 
+## Pi
+
+- **Pi sessions.** A Pi session runs the user's own Pi, with the providers,
+  logins, extensions, MCP servers, and settings the user set up for it, on the
+  model and thinking level Ox.app shows; Ox refuses a model or level Pi does not
+  offer rather than let Pi choose another. Pi works in the session's directory,
+  parks and resumes its conversation like a Claude session, and a failed start
+  shows why, in Pi's own words, and returns the prompt to the composer.
+- **Pi's tool approvals.** In Manual, Pi reads and searches files and uses Ox's
+  own tools without asking, and asks before every other tool call. In Auto, Pi's
+  shell commands follow the rules Permission modes gives, and its other calls
+  run without asking. A denied call tells Pi why and the turn goes on. Dialogs
+  the user's own Pi extensions open are declined.
+- **Pi's instructions.** Pi knows that it is an Ox session, which one, and how
+  to reach the other sessions, and follows Ox's style, along with the
+  instruction files Pi itself loads.
+
 ## Configuration
 
 - **Built-in catalog.** When Ox starts without a configuration file, it writes
@@ -439,26 +456,29 @@ title.
 - **Titling model.** The user chooses in the configuration the harness, model,
   and effort that title sessions, from those Ox offers.
 - **Configuration checks.** `oxd` refuses to start with a configuration that is
-  malformed or that it cannot honor, and says why.
+  malformed or that it cannot honor, and says why. A configured Pi model that
+  the user's Pi cannot run, at a level it offers, is left out instead, and so is
+  Pi when it is not installed; `oxd` starts and its log says what it left out.
 - **File locations.** Ox reads its configuration and skills and keeps its
-  database, socket, Ur's saved conversations, session worktrees, and Claude's
-  `ox` plugin in the user's XDG directories, and the user can choose other paths
-  for all but the skills.
+  database, socket, Ur's saved conversations, session worktrees, Claude's `ox`
+  plugin, and Pi's `ox` extension in the user's XDG directories, and the user
+  can choose other paths for all but the skills.
 
 ## oxd
 
 - **Independent sessions.** One session starting, changing settings, or running
   never holds up another session.
-- **Stopping oxd.** Stopping `oxd` stops every Claude process and Ur command it
-  runs, once any worktree a starting session is making is made; a second stop
-  request ends it at once, which can leave that worktree half made.
+- **Stopping oxd.** Stopping `oxd` stops every Claude and Pi process and Ur
+  command it runs, once any worktree a starting session is making is made; a
+  second stop request ends it at once, which can leave that worktree half made.
 - **Socket safety.** After `oxd` exits, even by crashing, it starts again.
   Starting a second `oxd` while one runs fails and leaves the running one alone,
   and `oxd` never overwrites another file at its socket's path.
 - **Ox's own files.** Ox's own bookkeeping writes only its database, its socket,
   the configuration it writes on first start, Ur's saved conversations, Claude's
-  `ox` plugin, and the log of an `oxd` that Ox.app started. In the user's
-  repositories, Ox writes only the worktrees and branches of worktree sessions.
+  `ox` plugin, Pi's `ox` extension, and the log of an `oxd` that Ox.app started.
+  In the user's repositories, Ox writes only the worktrees and branches of
+  worktree sessions.
 - **Starting oxd from Ox.app.** Opening Ox.app connects to the `oxd` already
   running, or starts one with the user's login shell environment when none is.
   Quitting Ox.app leaves that `oxd` running, and if it fails to start, Ox.app

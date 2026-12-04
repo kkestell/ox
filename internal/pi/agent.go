@@ -1,0 +1,659 @@
+package pi
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
+	"github.com/kkestell/ox/internal/process"
+)
+
+// killAfter is how long Pi has to exit once asked before it is killed.
+const killAfter = 10 * time.Second
+
+// startupLimit bounds how long Pi has to answer at startup.
+const startupLimit = time.Minute
+
+// lostConversation tells the user that the next prompt starts a new
+// conversation. The prompt that found the conversation gone is dropped, so
+// the user decides whether to send it without the earlier context.
+const lostConversation = "Pi could not resume the earlier conversation; the next prompt starts a new one without its context"
+
+// phase is what Ox is doing with the process. Each phase's fields exist only
+// while the agent is in it.
+//
+//sumtype:decl
+type phase interface{ isPhase() }
+
+// starting holds the agent from spawn until Pi answers get_state. timedOut is
+// set once Pi has had startupLimit and Ox has asked it to exit; its exit ends
+// the start.
+type starting struct{ timedOut bool }
+
+type ready struct{}
+
+// configuring holds the agent while a model or effort change runs, one
+// command at a time. err is the first failure.
+type configuring struct {
+	want agent.Settings
+	done func(error)
+	err  error
+}
+
+// interrupting holds the agent from an interrupt until Pi answers abort.
+type interrupting struct {
+	stops []func(error)
+}
+
+type exited struct{}
+
+func (*starting) isPhase()     {}
+func (ready) isPhase()         {}
+func (*configuring) isPhase()  {}
+func (*interrupting) isPhase() {}
+func (exited) isPhase()        {}
+
+// startupTimeout fires when Pi has had startupLimit to answer get_state.
+type startupTimeout struct{}
+
+// Agent drives one pi --mode rpc process. The session goroutine makes every
+// call and owns every field.
+type Agent struct {
+	stdin     *json.Encoder
+	events    chan agent.Event
+	done      chan struct{} // closed when the agent ends, so late timers and output deliver nothing
+	terminate func()        // asks the process to exit, and kills it if it does not
+	reaped    <-chan struct{}
+
+	phase phase
+	// tracker holds every input Pi has not taken, oldest first. The first sent
+	// of them are written to Pi.
+	tracker    *agent.Tracker
+	sent       int
+	prompt     string // the ID of the prompt command Pi has not answered, or empty
+	compacting bool   // Pi refuses a prompt while it compacts
+	running    bool   // Pi is in a run, from agent_start to agent_settled
+	turn       string // the ID of the input whose run is running
+	last       message
+	approvals  []agent.Approval // pending, in arrival order; each request ID is its dialog's ID
+	judging    []judgment       // dialogs the decision model is judging, none also in approvals
+	calls      map[string]func(record)
+	nextID     int
+	settings   agent.Settings
+	resumed    string // the session file Pi was started on, or empty for a new conversation
+	// unreported is the session file of a new or forked conversation, until
+	// it is passed to OnResumable at the conversation's next message.
+	unreported string
+
+	workspace    string
+	approved     map[string]bool // tools that run without asking
+	decider      autocheck.Decider
+	recent       func(toolUseID string) (messages, actions []string, err error)
+	onUpdate     func(agent.Update)
+	onResumable  func(string)
+	onConfigured func(agent.Settings)
+	onError      func(error)
+}
+
+// readOnlyTools are Pi's tools that change nothing, which run without asking.
+var readOnlyTools = []string{"read", "grep", "find", "ls"}
+
+// newAgent returns an agent starting, which writes to stdin and whose
+// process's output arrives on events until done is closed.
+func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, terminate func(), reaped <-chan struct{}, options agent.Options, decider autocheck.Decider) *Agent {
+	a := &Agent{
+		stdin: json.NewEncoder(stdin), events: events, done: done, terminate: terminate, reaped: reaped,
+		phase: &starting{}, calls: map[string]func(record){}, settings: options.Settings, resumed: options.Resume,
+		workspace: options.Workspace, approved: map[string]bool{}, decider: decider, recent: options.Recent,
+		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured, onError: options.OnError,
+	}
+	for _, tool := range readOnlyTools {
+		a.approved[tool] = true
+	}
+	for _, tool := range options.MCP.Approved {
+		a.approved["mcp__ox__"+tool] = true
+	}
+	a.tracker = agent.NewTracker(a.publish)
+	return a
+}
+
+// begin asks Pi for its state, which ends the start, and bounds the wait.
+func (a *Agent) begin() {
+	// A failed write means Pi has exited or is exiting; its exit ends the
+	// start.
+	a.call(map[string]any{"type": "get_state"}, a.started)
+	time.AfterFunc(startupLimit, func() {
+		select {
+		case a.events <- startupTimeout{}:
+		case <-a.done:
+		}
+	})
+}
+
+// systemPrompt is the instructions appended to Pi's system prompt: Ox's
+// style, then what Pi needs to know about running as Ox session oxSessionID
+// in workspace.
+func systemPrompt(oxSessionID, workspace string) string {
+	return agent.Style + "\n\n" +
+		"You are running inside Ox, which runs several agent sessions side by side. " +
+		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
+		"\"Another session\" or \"the other agent\" means another Ox session. " +
+		"Find them with `list_sessions` and message them with `send_message`, both from the `ox` MCP server. " +
+		"Use no other messaging tool. " +
+		"To hand work to another agent, start a child session with `create_session` from the same server.\n\n" +
+		agent.Sessions
+}
+
+func (a *Agent) Events() <-chan agent.Event {
+	return a.events
+}
+
+// call writes command under a new ID and routes its response to reply.
+func (a *Agent) call(command map[string]any, reply func(record)) (string, error) {
+	a.nextID++
+	id := strconv.Itoa(a.nextID)
+	command["id"] = id
+	if err := a.stdin.Encode(command); err != nil {
+		a.onError(fmt.Errorf("write %s to Pi: %w", command["type"], err))
+		return "", err
+	}
+	a.calls[id] = reply
+	return id, nil
+}
+
+func (a *Agent) publish(update agent.Update) {
+	update.Time = time.Now()
+	if update.MessageID == "" {
+		update.MessageID = a.turn
+	}
+	a.onUpdate(update)
+}
+
+func (a *Agent) Handle(event agent.Event) {
+	switch e := event.(type) {
+	case record:
+		a.record(e)
+	case plainText:
+		a.onError(fmt.Errorf("Pi wrote a line that is not JSON: %s", e))
+	case judged:
+		a.judged(e)
+	case startupTimeout:
+		if s, ok := a.phase.(*starting); ok && !s.timedOut {
+			s.timedOut = true
+			a.terminate()
+		}
+	case process.Exit:
+		a.exit(e)
+	}
+}
+
+func (a *Agent) record(r record) {
+	switch r.Type {
+	case "response":
+		reply, ok := a.calls[r.ID]
+		if !ok {
+			if !r.Success {
+				a.onError(fmt.Errorf("Pi refused %s: %s", r.Command, r.Error))
+			}
+			return
+		}
+		delete(a.calls, r.ID)
+		reply(r)
+	case "agent_start":
+		a.running = true
+		if len(a.approvals) == 0 {
+			a.tracker.Report(agent.StateRunning, "")
+		}
+	case "agent_settled":
+		a.settled(r.Aborted)
+	case "message_start":
+		if r.message().Role == "user" && a.sent > 0 {
+			a.take()
+		}
+	case "message_end":
+		a.messageEnd(r.message())
+	case "message_update":
+		if e := r.AssistantMessageEvent; e != nil && e.Delta != "" {
+			switch e.Type {
+			case "text_delta":
+				a.publish(agent.Update{Type: agent.UpdateTextDelta, Text: e.Delta})
+			case "thinking_delta":
+				a.publish(agent.Update{Type: agent.UpdateReasoningDelta, Text: e.Delta})
+			}
+		}
+	case "tool_execution_start":
+		if r.ParentToolCallID == "" {
+			a.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: r.ToolCallID, ToolName: r.ToolName, Input: r.Args})
+		}
+	case "tool_execution_end":
+		// A call an interrupt stopped has no result, and Ox.app shows it
+		// stopped.
+		if _, stopping := a.phase.(*interrupting); r.ParentToolCallID == "" && !stopping {
+			text, images := r.toolResult()
+			a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: r.ToolCallID, Result: &agent.Result{Text: text, IsError: r.IsError}, Images: images})
+		}
+	case "compaction_start":
+		a.compacting = true
+	case "compaction_end":
+		a.compacting = false
+		a.writeNext()
+	case "extension_ui_request":
+		a.dialog(r)
+	case "extension_error":
+		a.onError(fmt.Errorf("Pi extension %s failed in %s: %s", r.ExtensionPath, r.Event, r.Error))
+	}
+}
+
+// started ends the start with Pi's state: the model and thinking level must
+// be the ones asked for, and a resumed conversation must hold messages.
+func (a *Agent) started(r record) {
+	if s, ok := a.phase.(*starting); !ok || s.timedOut {
+		return
+	}
+	if !r.Success {
+		a.giveUp("Pi refused get_state: " + r.Error)
+		return
+	}
+	var st state
+	json.Unmarshal(r.Data, &st)
+	if err := check(st, a.settings); err != nil {
+		a.giveUp(err.Error())
+		return
+	}
+	if a.resumed != "" && st.MessageCount == 0 {
+		a.onError(fmt.Errorf("resume conversation: %s holds no messages", a.resumed))
+		a.onResumable("")
+		a.giveUp(lostConversation)
+		return
+	}
+	// A fork's conversation continues under its own file.
+	if st.SessionFile != a.resumed {
+		a.unreported = st.SessionFile
+	}
+	a.phase = ready{}
+	a.writeNext()
+}
+
+// check reports how Pi's state differs from the settings asked for.
+func check(st state, want agent.Settings) error {
+	if st.model() != want.Model {
+		return fmt.Errorf("Pi selected model %s instead of %s", cmp.Or(st.model(), "none"), want.Model)
+	}
+	if st.ThinkingLevel != level(want.Effort) {
+		return fmt.Errorf("Pi selected thinking level %s instead of %s", st.ThinkingLevel, level(want.Effort))
+	}
+	return nil
+}
+
+// giveUp asks Pi to exit and ends the agent with reason.
+func (a *Agent) giveUp(reason string) {
+	a.terminate()
+	a.end(reason)
+}
+
+// broke stops Pi, which has broken Ox's expectations of its protocol.
+func (a *Agent) broke(detail string) {
+	a.giveUp("Pi broke its protocol: " + detail)
+}
+
+func (a *Agent) Snapshot() agent.Snapshot {
+	return agent.Snapshot{State: a.tracker.State(), Approvals: append([]agent.Approval{}, a.approvals...), Queued: a.tracker.Queued()}
+}
+
+// Send queues an input behind every input Pi has not taken. The agent writes
+// inputs to Pi one at a time, each once Pi has answered the one before, as a
+// prompt that starts a run when Pi is idle and is taken into the running run
+// before its next request otherwise. Inputs wait while Pi starts, is
+// configured, is interrupted, or compacts.
+func (a *Agent) Send(input agent.Input) error {
+	if _, ok := a.phase.(exited); ok {
+		return agent.ErrExited
+	}
+	if a.canWrite() && a.sent == a.tracker.Len() {
+		if err := a.write(input); err != nil {
+			return fmt.Errorf("send prompt to Pi: %w", err)
+		}
+	}
+	a.tracker.Accept(input)
+	return nil
+}
+
+func (a *Agent) canWrite() bool {
+	_, ok := a.phase.(ready)
+	return ok && a.prompt == "" && !a.compacting
+}
+
+// writeNext writes the first unwritten input when Pi can take it. A failed
+// write means Pi is exiting, and its exit ends the agent.
+func (a *Agent) writeNext() {
+	if !a.canWrite() || a.sent >= a.tracker.Len() {
+		return
+	}
+	a.write(a.tracker.Queued()[a.sent])
+}
+
+type image struct {
+	Type     string `json:"type"`
+	Data     []byte `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+func (a *Agent) write(input agent.Input) error {
+	images := []image{}
+	for _, i := range input.Images {
+		images = append(images, image{Type: "image", Data: i.Data, MimeType: i.MimeType})
+	}
+	id, err := a.call(map[string]any{"type": "prompt", "message": input.Content, "images": images, "streamingBehavior": "steer"}, a.promptAnswered)
+	if err != nil {
+		return err
+	}
+	a.prompt = id
+	a.sent++
+	return nil
+}
+
+// take takes the oldest written input, which Pi has made a user message.
+func (a *Agent) take() {
+	first, _ := a.tracker.First()
+	a.turn = first.MessageID
+	a.sent--
+	a.tracker.Take()
+}
+
+// promptAnswered handles Pi's answer to the outstanding prompt. A prompt an
+// extension command handled, or one Pi refused, is taken and ends at once.
+func (a *Agent) promptAnswered(r record) {
+	a.prompt = ""
+	var data struct {
+		Disposition string `json:"disposition"`
+	}
+	json.Unmarshal(r.Data, &data)
+	if !r.Success || data.Disposition == "handled" {
+		// Only the last written input is answered here, and Ox takes inputs
+		// oldest first.
+		if a.sent != 1 {
+			a.broke(fmt.Sprintf("Pi ended a prompt with %d earlier prompts queued", a.sent-1))
+			return
+		}
+		if !a.running {
+			first, _ := a.tracker.First()
+			a.turn = first.MessageID
+		}
+		a.sent--
+		a.tracker.Take()
+		if !r.Success {
+			a.publish(agent.Update{Type: agent.UpdateResult, Result: &agent.Result{Text: r.Error, IsError: true}})
+		}
+		if !a.running {
+			a.tracker.Report(agent.StateIdle, "")
+			a.turn = ""
+		}
+	}
+	if _, ok := a.phase.(*interrupting); ok {
+		a.abort()
+		return
+	}
+	a.writeNext()
+}
+
+// messageEnd records a completed message. Pi saves a new conversation at its
+// first message, which makes it resumable.
+func (a *Agent) messageEnd(m message) {
+	if m.Role == "system" {
+		return
+	}
+	if a.unreported != "" {
+		a.onResumable(a.unreported)
+		a.unreported = ""
+	}
+	if m.Role == "assistant" {
+		a.last = m
+	}
+}
+
+// settled ends Pi's run with the result of its last assistant message.
+func (a *Agent) settled(aborted bool) {
+	result := agent.Result{Text: textOf(a.last.Content)}
+	switch {
+	case aborted || a.last.StopReason == "aborted":
+		result = agent.Result{Text: "Interrupted", IsError: true}
+	case a.last.StopReason == "error":
+		result = agent.Result{Text: cmp.Or(a.last.ErrorMessage, "Pi's request failed"), IsError: true}
+	}
+	if result.Text != "" {
+		a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
+	}
+	a.last = message{}
+	a.running = false
+	a.withdrawApprovals()
+	a.tracker.Report(agent.StateIdle, "")
+	a.turn = ""
+}
+
+// Interrupt drops every input not yet written to Pi. When Pi still runs or
+// holds inputs, it answers Pi's open dialogs, then asks Pi to drop its queued
+// inputs and abort the run, once Pi has answered the outstanding prompt. done
+// waits until Pi answers the abort, after the stopped run has settled.
+func (a *Agent) Interrupt(done func(error)) {
+	switch p := a.phase.(type) {
+	case exited:
+		done(nil)
+		return
+	case *interrupting:
+		a.tracker.DropFrom(a.sent)
+		p.stops = append(p.stops, done)
+		return
+	case *starting, ready, *configuring:
+		// Only ready can have inputs written, and a run.
+	}
+	a.tracker.DropFrom(a.sent)
+	if a.tracker.Idle() {
+		done(nil)
+		return
+	}
+	a.phase = &interrupting{stops: []func(error){done}}
+	if a.prompt == "" {
+		a.abort()
+	}
+}
+
+// abort cancels every open dialog, since Pi answers abort only once none is
+// open, then writes clear_queue and abort. Pi answers clear_queue at once, so
+// abort finds no queued input.
+func (a *Agent) abort() {
+	for _, j := range a.judging {
+		j.cancel()
+		a.cancelDialog(j.requestID)
+	}
+	a.judging = nil
+	approvals := a.approvals
+	a.approvals = nil
+	for _, approval := range approvals {
+		a.cancelDialog(approval.RequestID)
+		a.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: approval.RequestID})
+	}
+	a.call(map[string]any{"type": "clear_queue"}, func(record) {})
+	a.call(map[string]any{"type": "abort"}, a.aborted)
+}
+
+// aborted ends an interrupt: the inputs Pi held are dropped, and inputs sent
+// meanwhile are written.
+func (a *Agent) aborted(record) {
+	p, ok := a.phase.(*interrupting)
+	if !ok {
+		return
+	}
+	for ; a.sent > 0; a.sent-- {
+		a.tracker.DropFirst()
+	}
+	a.phase = ready{}
+	for _, stop := range p.stops {
+		stop(nil)
+	}
+	a.writeNext()
+}
+
+// Idle is true while Pi is ready with no run, input, approval, or judgment.
+func (a *Agent) Idle() bool {
+	_, ok := a.phase.(ready)
+	return ok && a.tracker.Idle() && len(a.approvals) == 0 && len(a.judging) == 0
+}
+
+// Configure applies a permission mode change at once, since Ox applies it.
+// A model or effort change is written to Pi, one command at a time, and read
+// back from Pi's state.
+func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
+	if _, ok := a.phase.(exited); ok {
+		done(agent.ErrExited)
+		return
+	}
+	if !a.Idle() {
+		done(agent.ErrBusy)
+		return
+	}
+	want := patch.Apply(a.settings)
+	if want.PermissionMode != a.settings.PermissionMode {
+		a.settings.PermissionMode = want.PermissionMode
+		a.onConfigured(a.settings)
+	}
+	if want.Model == a.settings.Model && want.Effort == a.settings.Effort {
+		done(nil)
+		return
+	}
+	provider, model, ok := strings.Cut(want.Model, "/")
+	if !ok {
+		done(fmt.Errorf("Pi model %q is not provider/model", want.Model))
+		return
+	}
+	p := &configuring{want: want, done: done}
+	a.phase = p
+	readBack := func() { a.call(map[string]any{"type": "get_state"}, func(r record) { a.configured(p, r) }) }
+	// set_model picks its own thinking level, so the level follows it.
+	thinking := func() {
+		a.call(map[string]any{"type": "set_thinking_level", "level": level(want.Effort)}, a.step(p, readBack))
+	}
+	if want.Model != a.settings.Model {
+		a.call(map[string]any{"type": "set_model", "provider": provider, "modelId": model}, a.step(p, thinking))
+	} else {
+		thinking()
+	}
+}
+
+// step runs next once a configuration command succeeds, or reads Pi's state
+// back after the first failure.
+func (a *Agent) step(p *configuring, next func()) func(record) {
+	return func(r record) {
+		if !r.Success {
+			p.err = fmt.Errorf("Pi refused %s: %s", r.Command, r.Error)
+			a.call(map[string]any{"type": "get_state"}, func(r record) { a.configured(p, r) })
+			return
+		}
+		next()
+	}
+}
+
+// configured ends a configuration with the settings Pi reports.
+func (a *Agent) configured(p *configuring, r record) {
+	if r.Success {
+		var st state
+		json.Unmarshal(r.Data, &st)
+		if p.err == nil {
+			p.err = check(st, p.want)
+		}
+		actual := agent.Settings{Model: st.model(), Effort: effort(st.ThinkingLevel, p.want.Effort), PermissionMode: a.settings.PermissionMode}
+		if actual != a.settings {
+			a.settings = actual
+			a.onConfigured(actual)
+		}
+	} else if p.err == nil {
+		p.err = fmt.Errorf("Pi refused get_state: %s", r.Error)
+	}
+	a.phase = ready{}
+	p.done(p.err)
+	a.writeNext()
+}
+
+// Parkable is true while idle: Pi's session file holds the whole
+// conversation, and no tool outlives its run.
+func (a *Agent) Parkable() bool {
+	return a.Idle()
+}
+
+// Stop asks Pi to exit, which kills its tool processes, and ends the agent at
+// once. Pi exits, or is killed, in the background.
+func (a *Agent) Stop() {
+	a.terminate()
+	reason := ""
+	if a.tracker.State() != agent.StateIdle {
+		reason = "Pi was stopped"
+	}
+	a.end(reason)
+}
+
+func (a *Agent) exit(e process.Exit) {
+	reason := "Pi exited"
+	if e.Err != nil {
+		reason += ": " + e.Err.Error()
+	}
+	if s, ok := a.phase.(*starting); ok {
+		switch {
+		case s.timedOut:
+			reason = "Pi did not answer within one minute"
+		case e.Stderr != "":
+			// A failed start shows why, in Pi's words.
+			a.end(e.Stderr)
+			return
+		}
+	}
+	if e.Stderr != "" {
+		reason += "\n" + e.Stderr
+	}
+	a.end(reason)
+}
+
+// end ends the agent, for Stop, Pi's exit, a failed start, a lost
+// conversation, or a broken protocol. It drops every input Pi has not taken,
+// withdraws approvals, and answers a configuration or interrupts waiting. A
+// nonempty reason is published as exited, naming the running turn's input, or
+// else the latest untaken input.
+func (a *Agent) end(reason string) {
+	final := agent.Update{Type: agent.UpdateExited, Error: reason, MessageID: a.turn}
+	if queued := a.tracker.Queued(); final.MessageID == "" && len(queued) > 0 {
+		final.MessageID = queued[len(queued)-1].MessageID
+	}
+	a.tracker.End()
+	a.withdrawApprovals()
+	if reason != "" {
+		a.publish(final)
+	}
+	switch p := a.phase.(type) {
+	case *configuring:
+		p.done(agent.ErrExited)
+	case *interrupting:
+		for _, stop := range p.stops {
+			stop(nil)
+		}
+	case *starting, ready, exited:
+		// Nothing waits.
+	}
+	a.phase = exited{}
+	a.turn = ""
+	a.calls = nil
+	close(a.done)
+}
+
+func (a *Agent) Exited() bool {
+	_, ok := a.phase.(exited)
+	return ok
+}
+
+// Reaped is closed once Pi has exited.
+func (a *Agent) Reaped() <-chan struct{} {
+	return a.reaped
+}
