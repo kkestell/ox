@@ -25,9 +25,26 @@ extension Approval {
         return line.isEmpty ? "Input" : line
     }
 
-    // command is a shell call's whole command when the subject is something
-    // else, such as the call's description, and nil otherwise.
-    public var command: String? {
+    // detail is what the call does beyond its subject, and nil when the
+    // subject says it all: a shell call's whole command when the subject is
+    // something else, such as the call's description, and a
+    // create_top_level_session call's whole request, with the choices it
+    // leaves to the calling session named as such.
+    public var detail: String? {
+        if oxTool(tool) == "create_top_level_session" {
+            let string = { (key: String) in input[key]?.string.flatMap { $0.isEmpty ? nil : $0 } }
+            var worktree = "new worktree"
+            if case .bool(false)? = input["worktree"] { worktree = "workspace directory" }
+            return [
+                "Workspace: " + (string("workspace") ?? "this session's"),
+                "Runs in: " + worktree,
+                "Harness: " + (string("harness") ?? "this session's"),
+                "Model: " + (string("model") ?? "this session's"),
+                "Effort: " + (string("effort") ?? "this session's"),
+                "",
+                string("message") ?? "",
+            ].joined(separator: "\n")
+        }
         guard let command = toolCommand(tool, { input[$0]?.string }), firstLine(of: command) != subject else {
             return nil
         }

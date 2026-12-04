@@ -51,7 +51,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
    - Its workflows and the requirements they deliver, by title, its input source and the code that reads it, or its tests and docs. Add the open `bug` issues and earlier rejections in its scope, and its leads from step 4. A lead is a suspicion, not a finding to prove.
    - The checks it can run. A child in a sandbox without network or sockets runs `go test -race ./<pkg>` and `node --test scripts/stack.test.mjs` directly, since `make test` downloads golangci-lint, and reports Ox.app, socket, and live checks as gaps.
    - Its concern from [Concerns](#concerns), the [child rules](#child-rules), and the [child report](#child-report), copied in full, and the path of `.claude/skills/ox-dev-plan/SKILL.md`, whose step 8 its concern names.
-10. End your turn until every child has answered.
+10. End your turn until every child has answered. A child's answer arrives as a report holding the first 400 characters of its final reply; read a longer one in full with `read_session`.
 
 ### Concerns
 
@@ -76,7 +76,7 @@ Change no code, tests, or documentation. Edit and commit only the sweep file, pu
 - Report a candidate only with the steps a user takes in normal use to reach it. A candidate reached only by injecting a fault, scripting an unusual sequence, or changing the environment is not a finding.
 - Follow your workflows across component boundaries, and send leads outside your scope to the parent in your report.
 - Make one pass, and answer after about 40 minutes or 60 tool calls, whichever comes first, with the coverage you reached.
-- Reply with `send_message`, or in your final message if you cannot. Start no sessions of your own, and propose no action for a finding.
+- Answer by ending your turn, with your conclusion first: your final reply reaches the parent. Start no sessions of your own, and propose no action for a finding.
 
 ### Child report
 

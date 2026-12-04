@@ -213,20 +213,20 @@ final class TranscriptTests: OxUITestCase {
     func testMessagesBetweenSessions() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [
-                SessionSpec(workspace: "alpha", prompt: "sender one here"),
-                SessionSpec(workspace: "alpha", prompt: "receiver one here"),
-            ]))
-        let sender = fixture.sessions[0], receiver = fixture.sessions[1]
-        app.session(sender.id).click()
-        send("message \(receiver.id) ping across")
+            sessions: [SessionSpec(workspace: "alpha", prompt: "child Receiver")]), selecting: 0)
+        let sender = fixture.sessions[0]
+        let receiver = app.session(labeled: "Receiver")
+        expectExists(receiver, "the sender's child shows", timeout: 20)
+        let receiverID = String(receiver.identifier.dropFirst("session-".count))
+        expectExists(app.text("From Receiver"), "the child's first turn ends", timeout: 20)
+        send("message \(receiverID) ping across")
         let sent = app.rows("sent-message").firstMatch
         expectExists(sent, "the sender shows the message it sent")
-        XCTAssertTrue(sent.text("To \(receiver.label)").exists)
+        XCTAssertTrue(sent.text("To Receiver").exists)
         XCTAssertTrue(sent.text("ping across").exists)
-        app.session(receiver.id).click()
+        receiver.click()
         expectExists(app.text("From \(sender.label)"), "the receiver shows who sent it")
-        XCTAssertTrue(app.text("ping across").exists)
+        expectExists(app.text("ping across"), "the receiver shows the message")
     }
 
     func testAChildReportsToItsParent() throws {

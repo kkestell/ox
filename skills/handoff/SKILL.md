@@ -31,8 +31,8 @@ working files; otherwise `mktemp -d "${TMPDIR:-/tmp}/ox-handoff.XXXXXX"`. Write
 
 State facts, with absolute paths, names, and commands; the fresh session cannot
 see this conversation. Check each path and command the file names. When a
-session you started is mid-turn, its reports come here, so name it under Where
-the work sits for the successor to reach by `send_message` or `read_session`.
+child session is mid-turn, its report comes here, not to the successor, so name
+it under Where the work sits for the successor to follow with `read_session`.
 
 If you cannot state what remains or where the work sits, tell the user what is
 missing and end your turn.
@@ -56,8 +56,12 @@ Keep this session's harness, model, and effort: leave them out of the call.
   so it works in this worktree: `name` `handoff`, or `handoff-2` and so on if
   taken; `title` the goal in at most 48 characters.
 - Otherwise, start it with `create_top_level_session` with `worktree: false` and
-  the same title. If that is refused because this session was not created by the
-  user, use `create_session`.
+  the same title, which the user approves first. If that is refused because this
+  session is a child session, use `create_session`.
+
+A successor started with `create_session` is this session's child, so its
+reports come here; one started with `create_top_level_session` reports to no
+session.
 
 ## 3. Hand over
 

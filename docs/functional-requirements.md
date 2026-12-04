@@ -93,9 +93,10 @@ title.
 ## Sending prompts
 
 - **Only the user sends.** A prompt is sent only when the user submits it, and a
-  message only when another session sends it or Ox reports a child's turn to its
-  parent: showing a view, reconnecting, or reopening Ox.app sends nothing, and a
-  failed send is never retried automatically.
+  message only when its parent sends it, or another session starts it with that
+  message, or Ox reports a child's turn to its parent: showing a view,
+  reconnecting, or reopening Ox.app sends nothing, and a failed send is never
+  retried automatically.
 - **Send cut off.** A send cut off by a lost connection shows an error even if
   the agent received the prompt; the transcript shows whether it did.
 - **Unsent text.** Unsent text in a session and an approval's unsent answers
@@ -144,7 +145,7 @@ title.
   rendered as Markdown under the same rules as replies, headed with the label of
   the session that sent it, pending at the end of the transcript until the agent
   takes it.
-- **Messages sent.** A message the agent sends to another session shows in the
+- **Messages sent.** A message the agent sends to a child session shows in the
   sender's transcript as a message, rendered as Markdown and headed with the
   recipient's label, rather than as a tool call. A send that fails or is stopped
   shows as a tool call that says which.
@@ -221,15 +222,16 @@ title.
   YOLO. In Manual the user approves each tool call the agent asks about; Claude
   reads files, runs read-only commands, and makes the calls the user's Claude
   settings allow without asking. In Auto, Ox approves each tool call itself,
-  except a question for the user and a shell command Ox judges risky, which wait
-  for the user as in Manual. Ox runs read-only commands and local work in the
-  session's directory at once, always asks about commands such as `sudo` or a
-  download piped into a shell, and sends the rest, with the session's
-  instructions and recent messages and actions, through OpenRouter to a decision
-  model that judges the risk. A command waits for the user when the model cannot
-  be reached or Ox has no OpenRouter API key. In YOLO, Ox approves every tool
-  call the agent asks about at once, without checking it, except a question for
-  the user, which waits for the user as in Manual.
+  except a question for the user, starting a top-level session, and a shell
+  command Ox judges risky, which wait for the user as in Manual. Ox runs
+  read-only commands and local work in the session's directory at once, always
+  asks about commands such as `sudo` or a download piped into a shell, and sends
+  the rest, with the session's instructions and recent messages and actions,
+  through OpenRouter to a decision model that judges the risk. A command waits
+  for the user when the model cannot be reached or Ox has no OpenRouter API key.
+  In YOLO, Ox approves every tool call the agent asks about at once, without
+  checking it, except a question for the user, which waits for the user as in
+  Manual.
 - **Allow and Deny.** Allow approves the tool's input exactly as shown; Deny, or
   a typed reply, denies with that message.
 - **Questions from Claude.** A question from Claude appears as a form with its
@@ -260,9 +262,10 @@ title.
 
 - **Sessions can list Ox's models.** A session can look up the harnesses,
   models, effort levels, and permission modes Ox offers.
-- **Sessions can message other sessions.** A session can list the other sessions
-  that are not archived, with what identifies each and its status, and send any
-  of them a message.
+- **Sessions message their children.** A session can list the other sessions
+  that are not archived, with what identifies each and its status, and send a
+  message to its own child sessions. Ox refuses a message to any other session,
+  and the agent gets the reason.
 - **Sessions can read other sessions.** A session can read any other session's
   transcript and current status.
 - **Sessions can start child sessions.** A session can start a child session
@@ -274,20 +277,22 @@ title.
   worktree unless their parent picks another directory. No other session is
   started there: Ox refuses a child of another session in it and refuses to add
   a folder inside it as a workspace, and says why.
-- **Sessions can start top-level sessions.** A session the user created can
-  start a top-level session in any Ox workspace, with a title and a first
-  message, which reaches it as a message from the session that started it. The
-  new session runs in its own new worktree, made as for a session the user
-  creates, unless the starting session chooses the workspace directory; it takes
-  the starting session's permission mode, and its harness, model, and effort
-  unless the starting session picks others Ox offers, and it can start child
-  sessions of its own. Deleting or archiving the session that started it leaves
-  it running.
+- **Sessions can start top-level sessions.** A top-level session can start a
+  top-level session in any Ox workspace, with a title and a first message, which
+  reaches it as a message from the session that started it. Ox asks the user
+  before starting one, in Manual and Auto. The new session runs in its own new
+  worktree, made as for a session the user creates, unless the starting session
+  chooses the workspace directory; it takes the starting session's permission
+  mode, and its harness, model, and effort unless the starting session picks
+  others Ox offers, and it can start child sessions of its own. The new session
+  does not report to the session that started it, and that session cannot
+  message or archive it. Deleting or archiving the session that started it
+  leaves it running.
 - **Sessions can archive the sessions they started.** A session can archive its
-  child sessions and the top-level sessions it started, with the sessions
-  beneath them, as the user can from a session's menu, and unarchive them,
-  without an approval prompt. Ox refuses any other session, and a session with
-  one beneath it that is still working, and the agent gets the reason.
+  child sessions, with the sessions beneath them, as the user can from a
+  session's menu, and unarchive them, without an approval prompt. Ox refuses any
+  other session, and a session with one beneath it that is still working, and
+  the agent gets the reason.
 - **Message delivery.** A message from another session reaches the agent as a
   prompt sent while it works does: the agent takes it into the running turn
   after its current step, or runs it next, and an idle session starts a turn
@@ -297,18 +302,17 @@ title.
   and the sending agent gets the reason. Messages the agent has not taken are
   dropped if it fails to start, when it exits, or when `oxd` stops; a failed
   start shows why in the transcript. Each sender of a message Stop, an exit, or
-  a failed start drops is told, with the start of its message, so it can send it
-  again.
-- **Session reports.** When the turn of a child session, or of a top-level
-  session another session started, ends, the session that started it receives
-  its final reply, or why the turn failed, as a report, without either session
+  a failed start drops is told, with the start of its message.
+- **Session reports.** When a child session's turn ends, its parent receives its
+  final reply, or why the turn failed, as a report, without either session
   sending a message. A report arrives as soon as the receiving session is idle
   or parked, even while other sessions it started are still working; reports
   waiting together arrive as one message, after any message already waiting. A
   report carries only the start of a long reply, and reports not yet delivered
   are dropped when `oxd` stops or that session is deleted.
 - **Working together without approval.** A session of any harness does each of
-  these without asking for approval, in any permission mode.
+  these without asking for approval, in any permission mode, except starting a
+  top-level session in Manual or Auto.
 - **Messages stay in Ox.** Sessions message only Ox's own sessions, and only
   through Ox. Other Claude Code sessions on this machine cannot message an Ox
   session.
@@ -454,11 +458,12 @@ title.
   parks and resumes its conversation like a Claude session, and a failed start
   shows why, in Pi's own words, and returns the prompt to the composer.
 - **Pi's tool approvals.** In Manual, Pi reads and searches files and uses Ox's
-  own tools without asking, and asks before every other tool call. In Auto, Pi's
-  shell commands follow the rules Permission modes gives, and its other calls
-  run without asking. In YOLO, every call runs without asking. A denied call
-  tells Pi why and the turn goes on. Dialogs the user's own Pi extensions open
-  are declined.
+  own tools without asking, except starting a top-level session, and asks before
+  every other tool call. In Auto, Pi's shell commands follow the rules
+  Permission modes gives, starting a top-level session asks the user, and its
+  other calls run without asking. In YOLO, every call runs without asking. A
+  denied call tells Pi why and the turn goes on. Dialogs the user's own Pi
+  extensions open are declined.
 - **Pi's instructions.** Pi knows that it is an Ox session, which one, and how
   to reach the other sessions, and follows Ox's style, along with the
   instruction files Pi itself loads.

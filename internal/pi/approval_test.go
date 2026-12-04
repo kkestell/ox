@@ -62,6 +62,13 @@ func TestApprovalRouting(t *testing.T) {
 		if mode == agent.Manual && !f.asked("cmd") {
 			t.Error("Manual did not ask about bash")
 		}
+		f.feed(toolCall("top", "mcp__ox__create_top_level_session", `{"title":"T","message":"m"}`))
+		if mode != agent.YOLO && !f.asked("top") {
+			t.Errorf("%s did not ask about an Ox tool missing from Approved", mode)
+		}
+		if mode == agent.YOLO && !f.allowed("top") {
+			t.Error("YOLO did not run an Ox tool missing from Approved")
+		}
 		for _, tool := range []string{"edit", "mcp__other__tool"} {
 			f.feed(toolCall(tool, tool, `{"path":"x"}`))
 			if mode != agent.Manual && !f.allowed(tool) {

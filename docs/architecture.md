@@ -119,7 +119,7 @@ flowchart TD
 | `skills`     | Reading the user's skills directory as Claude names its skills.                                                                                                                                                                                                                                                                                                              |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
-| `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `worktree_branches`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                            |
+| `store`      | SQLite database of workspaces, sessions, `children`, `worktrees`, `worktree_branches`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                                        |
 | `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                  |
 | `agent`      | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                                                                                                                                                                 |
 | `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                                                                                                                           |
@@ -188,11 +188,13 @@ lifecycle. Its owners:
   messages) with its ID, text, and attribution until taken or dropped. The
   session hands inputs to the agent as they arrive, starting a parked session
   first.
-- **Inter-session reads and messages:** `send_message` posts to the recipient's
-  goroutine, `list_sessions` captures each entry on its owning goroutine, and
-  `read_session` reads the target's snapshot and history on its goroutine. A
-  session whose agent drops a message posts the drop notice to the sender's
-  goroutine from a new goroutine, so it never waits on the sender.
+- **Inter-session reads and messages:** `send_message` checks under `Server.mu`
+  that the recipient is the caller's child, the rule `childOfLocked` also
+  decides for `archive_session` and `unarchive_session`, then posts to the
+  recipient's goroutine, `list_sessions` captures each entry on its owning
+  goroutine, and `read_session` reads the target's snapshot and history on its
+  goroutine. A session whose agent drops a message posts the drop notice to the
+  sender's goroutine from a new goroutine, so it never waits on the sender.
 - **Parking:** The session arms its park timer whenever the agent is `Parkable`
   and stops it when it ceases to be `Parkable`. Firing the timer stops the agent
   at once while its process exits in the background.
@@ -249,18 +251,18 @@ are created only on the parent's goroutine, none can appear during destroy.
 to the caller's goroutine to check the caller and resolve the settings, then
 creates the session through `createTopLevel`, which stores and publishes it at
 admission and posts its first message to it, as `session/create` posts the first
-prompt. The session's `creator`, stored in a `creators` row with its session
-row, is fixed at creation; the row cascades with either session.
+prompt. Nothing records the session that started it.
 
-**Turn reports:** A session reports to at most one recipient, which
-`session.reportsTo` derives from its `child` parent or its `creator`. Its
-untaken reports are guarded by `Server.mu` beside its published state. Every
-writer of a fact that decides delivery calls `familyChangedLocked` in the same
-critical section, which posts a delivery to the recipient when `readyLocked`
-holds. The delivery runs on the recipient's goroutine, checks `readyLocked`
-again and takes the reports in one critical section, and hands them to the agent
-after releasing the lock. The [protocol](protocol.md#session-reports) states
-what a report holds and when it is delivered.
+**Turn reports:** A child session reports to its parent, which
+`session.reportsTo` derives from its `child`; a top-level session reports to
+none. Its untaken reports are guarded by `Server.mu` beside its published state.
+Every writer of a fact that decides delivery calls `familyChangedLocked` in the
+same critical section, which posts a delivery to the recipient when
+`readyLocked` holds. The delivery runs on the recipient's goroutine, checks
+`readyLocked` again and takes the reports in one critical section, and hands
+them to the agent after releasing the lock. The
+[protocol](protocol.md#session-reports) states what a report holds and when it
+is delivered.
 
 ### Worktrees
 
@@ -348,7 +350,12 @@ the agent with a reason. Claude and Pi have a one-minute initialization limit.
   an ended agent's are not.
 - **MCP server:** Each harness receives Ox's MCP server for its session—the
   `ox-mcp` binary beside `oxd`, environment naming the socket and session, and
-  the tools allowed without an approval prompt.
+  `Approved`, the tools allowed without an approval prompt: every tool in the
+  server's table without `asks`. Every harness asks the user about an Ox tool
+  missing from `Approved`, in Manual and Auto: Claude passes `Approved` to
+  `--allowedTools` and asks about any other Ox tool that reaches `can_use_tool`,
+  Pi asks about any Ox tool missing from it, and Ur reads it from `-mcp` and
+  asks before calling any other.
 
 ### The Claude agent
 

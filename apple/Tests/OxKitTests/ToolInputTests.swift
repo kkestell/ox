@@ -11,11 +11,11 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
         let bash = approval("Bash", ["command": .string("echo hi"), "description": .string("Say hi")])
         #expect(bash.label == "Bash")
         #expect(bash.subject == "Say hi")
-        #expect(bash.command == "echo hi")
+        #expect(bash.detail == "echo hi")
         #expect(approval("Bash", ["command": .string("echo hi")]).subject == "echo hi")
-        #expect(approval("Bash", ["command": .string("echo hi")]).command == nil)
-        #expect(approval("shell", ["command": .string("ls")]).command == nil)
-        #expect(approval("Read", ["file_path": .string("/a"), "description": .string("x")]).command == nil)
+        #expect(approval("Bash", ["command": .string("echo hi")]).detail == nil)
+        #expect(approval("shell", ["command": .string("ls")]).detail == nil)
+        #expect(approval("Read", ["file_path": .string("/a"), "description": .string("x")]).detail == nil)
         #expect(approval("shell", ["command": .string("ls")]).label == "Bash")
         // Pi's tools.
         #expect(approval("bash", ["command": .string("ls -la")]).label == "Bash")
@@ -25,6 +25,38 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
         #expect(approval("mcp__ox__send_message", ["to": .string("x"), "text": .string("Hello")]).subject == "Hello")
         #expect(approval("mcp__ox__send_message", [:]).label == "SendMessage")
         #expect(approval("Odd", ["zeta": .string("z"), "alpha": .string("a")]).subject == "a")
+    }
+
+    // A top-level session approval shows the whole request beneath its title,
+    // naming each choice it leaves to the calling session.
+    @Test func topLevelSessionDetail() {
+        let chosen: [String: JSONValue] = [
+            "title": .string("Fix it"), "message": .string("First line\nSecond line"), "workspace": .string("/w"),
+            "worktree": .bool(false), "harness": .string("pi"), "model": .string("m"), "effort": .string("high"),
+        ]
+        let defaults: [String: JSONValue] = ["title": .string("Fix it"), "message": .string("Go")]
+        for tool in ["mcp__ox__create_top_level_session", "create_top_level_session"] {
+            #expect(approval(tool, chosen).subject == "Fix it")
+            #expect(approval(tool, chosen).detail == """
+                Workspace: /w
+                Runs in: workspace directory
+                Harness: pi
+                Model: m
+                Effort: high
+
+                First line
+                Second line
+                """)
+            #expect(approval(tool, defaults).detail == """
+                Workspace: this session's
+                Runs in: new worktree
+                Harness: this session's
+                Model: this session's
+                Effort: this session's
+
+                Go
+                """)
+        }
     }
 
     @Test func subjectIsTheFirstNonblankLineAndNeverEmpty() {

@@ -44,8 +44,9 @@ func TestLifecycle(t *testing.T) {
 			for _, action := range lifecycleActions {
 				for _, state := range []roleState{holding, running, idle} {
 					if action.dirty && !role.worktree || action.method == "session/unarchive" && state == running ||
+						state == holding && !role.reports ||
 						role.name == "parent" && action.method == "session/unarchive" && state == holding {
-						continue // a session without a worktree is never dirty, an archived one runs nothing, and an archived parent's only reporter is archived with it
+						continue // a session without a worktree is never dirty, an archived one runs nothing, only a child and its parent hold reports, and an archived parent's only reporter is archived with it
 					}
 					t.Run(role.name+"/"+action.name+"/"+state.String(), func(t *testing.T) {
 						t.Parallel()
@@ -100,7 +101,7 @@ func (o creationOutcome) String() string {
 
 // create creates a session on path, from a session the user created, with
 // the harness armed for outcome. A success is listed, stored, and broadcast,
-// with its first prompt the user's or its creator's message, and its worktree
+// with its first prompt the user's or its starter's message, and its worktree
 // and branch. A failure is refused and leaves no row, broadcast, worktree, or
 // branch.
 func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
@@ -182,22 +183,23 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 
 // lifecycleRole is one of the sessions in the family every act case builds:
 // two sessions the user created in worktrees, which report to no one. The
-// parent has a child, which reports to it. The recipient has no children, and
-// started a session and a session in a worktree, which report to it.
+// parent has a child, which reports to it. The starter has no children, and
+// started a session and a session in a worktree, which report to no one.
 type lifecycleRole struct {
 	name     string
 	worktree bool
+	reports  bool // it sends or receives reports
 	pick     func(f family) *lifecycleSession
 }
 
-type family struct{ parent, child, recipient, started, startedWorktree *lifecycleSession }
+type family struct{ parent, child, starter, started, startedWorktree *lifecycleSession }
 
 var lifecycleRoles = []lifecycleRole{
-	{name: "child", pick: func(f family) *lifecycleSession { return f.child }},
+	{name: "child", reports: true, pick: func(f family) *lifecycleSession { return f.child }},
 	{name: "started", pick: func(f family) *lifecycleSession { return f.started }},
 	{name: "started with worktree", worktree: true, pick: func(f family) *lifecycleSession { return f.startedWorktree }},
-	{name: "recipient", worktree: true, pick: func(f family) *lifecycleSession { return f.recipient }},
-	{name: "parent", worktree: true, pick: func(f family) *lifecycleSession { return f.parent }},
+	{name: "starter", worktree: true, pick: func(f family) *lifecycleSession { return f.starter }},
+	{name: "parent", worktree: true, reports: true, pick: func(f family) *lifecycleSession { return f.parent }},
 }
 
 type lifecycleAction struct {
@@ -298,8 +300,8 @@ func (l *lifecycle) reporterOf(target *lifecycleSession) *lifecycleSession {
 
 // family builds the act cases' sessions: a session the user created in a
 // worktree and its child, and a second one, with no children, and a session
-// it started with and without a worktree, each settled with its first report
-// delivered.
+// it started with and without a worktree, each settled, with the child's first
+// report delivered.
 func (l *lifecycle) family() family {
 	t := l.t
 	t.Helper()
@@ -311,13 +313,13 @@ func (l *lifecycle) family() family {
 	}
 	l.settle()
 	l.createTop(true)
-	recipient := l.sorted()[2]
+	starter := l.sorted()[2]
 	l.settle()
-	if text, refused := l.createStarted(recipient, false); refused {
+	if text, refused := l.createStarted(starter, false); refused {
 		t.Fatalf("create_top_level_session returned %q", text)
 	}
 	l.settle()
-	if text, refused := l.createStarted(recipient, true); refused {
+	if text, refused := l.createStarted(starter, true); refused {
 		t.Fatalf("create_top_level_session returned %q", text)
 	}
 	l.check(l.settle(), l.git())
@@ -340,17 +342,20 @@ type lifecycleSession struct {
 	directory string
 	worktree  string
 	parent    string // a child's parent, or ""
-	recipient string // the session it reports to, or ""
-	archived  bool
-	state     string
-	open      int  // inputs accepted whose turn has not ended
-	long      bool // a long turn the case left running
-	dirty     bool // an untracked file in its worktree
-	gone      bool // its worktree's folder was removed by an archive
-	deleting  bool // its delete request is in flight
-	awaiting  bool // a top-level session whose first input its agent has not taken or dropped
-	taken     int  // inputs taken into the running turn
-	dropped   []agent.Update
+	recipient string // the session it reports to: a child's parent, or ""
+	// starter is the session that started a top-level session, or "". It
+	// hears only that the session dropped its first message.
+	starter  string
+	archived bool
+	state    string
+	open     int  // inputs accepted whose turn has not ended
+	long     bool // a long turn the case left running
+	dirty    bool // an untracked file in its worktree
+	gone     bool // its worktree's folder was removed by an archive
+	deleting bool // its delete request is in flight
+	awaiting bool // a top-level session whose first input its agent has not taken or dropped
+	taken    int  // inputs taken into the running turn
+	dropped  []agent.Update
 }
 
 type lifecycle struct {
@@ -368,7 +373,7 @@ type lifecycle struct {
 	sessions map[string]*lifecycleSession
 	queued   map[string]bool // the message IDs of the inputs sessions took
 	pending  map[string]int  // reports made and not yet delivered, by sender
-	creator  string          // the caller of the create_top_level_session in flight
+	starter  string          // the caller of the create_top_level_session in flight
 	created  []string        // the sessions published since the case last cleared it
 	branches []string        // the branches of every worktree session published
 	order    int             // how many sessions the model has seen created
@@ -448,7 +453,7 @@ func (l *lifecycle) apply(m message) {
 		if params.Child != nil {
 			sess.parent, sess.recipient = params.Child.ParentID, params.Child.ParentID
 		} else {
-			sess.recipient = l.creator
+			sess.starter = l.starter
 		}
 		// A top-level session is published before it starts with its first
 		// input; a child, once its agent holds it.
@@ -471,7 +476,7 @@ func (l *lifecycle) apply(m message) {
 		delete(l.sessions, id)
 		delete(l.pending, id)
 		for sender := range l.pending {
-			if sess := l.sessions[sender]; sess == nil || sess.recipient == id {
+			if sess := l.sessions[sender]; sess == nil || l.notified(sess) == id {
 				delete(l.pending, sender)
 			}
 		}
@@ -498,7 +503,7 @@ func (l *lifecycle) apply(m message) {
 				if l.pending[r.From] == 0 {
 					t.Fatalf("session %s took a report from %s that was not pending: %+v", sess.id, r.From, u.Reports)
 				}
-				if sender := l.sessions[r.From]; sender == nil || sender.recipient != sess.id {
+				if sender := l.sessions[r.From]; sender == nil || l.notified(sender) != sess.id {
 					t.Fatalf("session %s took a report from %s, which does not report to it", sess.id, r.From)
 				}
 				l.pending[r.From]--
@@ -529,6 +534,16 @@ func (l *lifecycle) apply(m message) {
 			}
 		}
 	}
+}
+
+// notified is the session sess's reports and drop notices go to: its
+// recipient, or the session that started it, which hears only of a dropped
+// first message.
+func (l *lifecycle) notified(sess *lifecycleSession) string {
+	if sess.recipient != "" {
+		return sess.recipient
+	}
+	return sess.starter
 }
 
 // next reads the client's next message.
@@ -663,13 +678,13 @@ func (l *lifecycle) createChild(caller *lifecycleSession, name string) (string, 
 }
 
 // createStarted applies the notifications oxd sent before the tool's answer
-// while the caller is the creator the model gives a new top-level session.
+// while the caller is the starter the model gives a new top-level session.
 func (l *lifecycle) createStarted(caller *lifecycleSession, worktree bool) (string, bool) {
 	l.t.Helper()
-	l.creator = caller.id
+	l.starter = caller.id
 	text, refused := l.tool(caller.id, "create_top_level_session", map[string]any{"title": "Started", "message": "first", "worktree": worktree})
 	l.list()
-	l.creator = ""
+	l.starter = ""
 	return text, refused
 }
 
@@ -827,7 +842,7 @@ func (l *lifecycle) settledLocally() bool {
 		}
 	}
 	for sender, n := range l.pending {
-		recipient := l.sessions[l.sessions[sender].recipient]
+		recipient := l.sessions[l.notified(l.sessions[sender])]
 		if n > 0 && recipient != nil && !recipient.archived &&
 			slices.Contains([]string{agent.StateIdle, agent.StateBackground, agent.StateParked}, recipient.state) {
 			return false
@@ -876,8 +891,8 @@ func (l *lifecycle) list() listing {
 func (l *lifecycle) describe() string {
 	var s string
 	for _, sess := range l.sorted() {
-		s += fmt.Sprintf("\n  %s state=%s open=%d long=%v archived=%v recipient=%s pending=%d",
-			sess.id, sess.state, sess.open, sess.long, sess.archived, sess.recipient, l.pending[sess.id])
+		s += fmt.Sprintf("\n  %s state=%s open=%d long=%v archived=%v recipient=%s starter=%s pending=%d",
+			sess.id, sess.state, sess.open, sess.long, sess.archived, sess.recipient, sess.starter, l.pending[sess.id])
 	}
 	return s
 }

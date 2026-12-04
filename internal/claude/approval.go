@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck"
@@ -42,7 +43,9 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		a.allow(requestID, tool.Input)
 		return
 	}
-	if a.settings.PermissionMode != agent.Auto {
+	// --allowedTools pre-approves the Ox tools that run without asking, so an
+	// Ox tool that reaches here is one that asks.
+	if a.settings.PermissionMode != agent.Auto || strings.HasPrefix(tool.ToolName, "mcp__ox__") {
 		a.ask(requestID, request)
 		return
 	}
