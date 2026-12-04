@@ -23,6 +23,9 @@ Read more only when the task needs it:
 background and reload changes with `make restart`. The `Makefile` lists every
 other target.
 
+Run every command that waits, such as `gh pr checks --watch`, a test suite, or
+a build, as a background job, and act on its result when it finishes.
+
 ## Code
 
 - Write the simplest coherent design for the whole requested behavior, judged
