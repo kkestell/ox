@@ -3,8 +3,8 @@ import AppKit
 import OxKit
 import SwiftUI
 
-// launcher starts the oxd bundled beside Ox.app's executable, and every dial
-// goes through it, so a start that fails shows why.
+// launcher starts the oxd in Ox.app's helper app, Contents/Helpers/oxd.app,
+// and every dial goes through it, so a start that fails shows why.
 @MainActor private let launcher = DaemonLauncher()
 
 @main
@@ -22,7 +22,7 @@ struct OxApp: App {
         Task {
             if (try? await dial(path: Options.socketPath)) != nil { return }
             launcher.start(
-                oxd: Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "oxd").path,
+                oxd: Bundle.main.bundleURL.appending(path: "Contents/Helpers/oxd.app/Contents/MacOS/oxd").path,
                 socket: Options.socketPath, log: defaultLogPath(environment: ProcessInfo.processInfo.environment))
         }
     }

@@ -1,4 +1,4 @@
-.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test mac-ui ios iphone install
+.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test mac-ui mac-app mac-bundle-test ios iphone install
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -77,14 +77,21 @@ ios:
 iphone:
 	apple/iOS/install.py $(IPHONE)
 
-# install builds Ox.app with oxd, ox-mcp, and ur inside, without the race
-# detector, and replaces /Applications/Ox.app with it. It refuses while the
-# installed Ox.app or its oxd runs, since that oxd would start the new ur and
-# ox-mcp.
-install:
+# mac-app builds apple/build/Ox.app with oxd, ox-mcp, and ur in its helper
+# app, without the race detector, and mac-bundle-test opens a copy of it while
+# its oxd runs.
+mac-app:
 	go build -buildvcs=false -o apple/build/bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd apple/build/bin/ur
-	@if pgrep -f '^/Applications/Ox.app/Contents/MacOS/' >/dev/null; then \
+
+mac-bundle-test: mac-app
+	apple/bundle_test.py
+
+# install replaces /Applications/Ox.app with the app mac-app builds. It refuses
+# while the installed Ox.app or its oxd runs, since that oxd would start the
+# new ur and ox-mcp.
+install: mac-app
+	@if pgrep -f '^/Applications/Ox.app/Contents/' >/dev/null; then \
 		echo "quit Ox and its menu bar oxd first" >&2; exit 1; \
 	fi
 	rm -rf /Applications/Ox.app
