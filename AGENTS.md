@@ -322,15 +322,16 @@ The main checkout stays on `main` and only pulls. Each change runs in an Ox
 worktree session started from the main checkout, and every step below runs in
 its worktree. A worktree session holds one change: everything the user asks for
 in it, related or not, is made in that worktree, on its one branch, and lands
-in its one pull request, except workflow and meta work. Before its first commit, the top-level agent renames
-the worktree's branch for the change with `git branch -m <slug>`. A child session
-that finds uncommitted work outside its brief, other than its sibling
+in its one pull request. Before its first commit, the top-level agent renames
+the worktree's branch for the change with `git branch -m <slug>`. A child
+session that finds uncommitted work outside its brief, other than its sibling
 children's, stops and reports it to the session that started it. Features and
 bug fixes reach `main` only by pull request, which the top-level agent merges
-once its checks pass. Workflow and meta work goes straight to `main`:
-`AGENTS.md`, the skills in `.claude/skills`, and audits and sweeps in
-`agents/audits`. Its agent commits it alone, runs `git fetch` and
-`git rebase origin/main`, and pushes with `git push origin HEAD:main`.
+once its checks pass. Workflow and meta work, meaning `AGENTS.md`, the skills
+in `.claude/skills`, and audits and sweeps in `agents/audits`, goes straight to
+`main` when it is the worktree's only change. Its agent commits it, runs
+`git fetch` and `git rebase origin/main`, and pushes with
+`git push origin HEAD:main`.
 
 The steps scale with what the change can break. A small change is one whose
 whole effect a single check observes, that leaves no design decision open, and
@@ -578,5 +579,5 @@ hook refuses a commit whose documents are unformatted.
 
 A periodic `/ox-dev-docs` sweeps every document against these rules and fixes
 them, leaving each requirement change for the user to approve. Its top-level
-agent brings the user those changes, lands its edits to `AGENTS.md` and the
-skills on `main`, and its other edits by pull request.
+agent brings the user those changes and lands the edits as
+[Workflow](#workflow) says.

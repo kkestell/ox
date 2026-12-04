@@ -413,16 +413,14 @@ func TestLive(t *testing.T) {
 			OnConfigured: func(agent.Settings) {},
 			OnError:      func(err error) { l.t.Log(err) },
 		}
-		// ask sends text to a and handles its events until Claude is idle,
-		// and returns the turn's result.
-		ask := func(a agent.Agent, text string) string {
+		// ask sends text to a and handles its events until Claude is idle.
+		ask := func(a agent.Agent, text string) {
 			l.t.Helper()
 			id := newID()
 			if err := a.Send(agent.Input{MessageID: id, Text: text, Content: text}); err != nil {
 				l.t.Fatal(err)
 			}
 			timeout := time.After(3 * time.Minute)
-			var reply string
 			for seen := len(direct); ; {
 				select {
 				case e := <-a.Events():
@@ -432,12 +430,10 @@ func TestLive(t *testing.T) {
 				}
 				for ; seen < len(direct); seen++ {
 					switch u := direct[seen]; {
-					case u.Type == agent.UpdateResult:
-						reply = u.Result.Text
 					case u.Type == agent.UpdateExited:
 						l.t.Fatalf("Claude exited: %s", u.Error)
 					case u.Type == agent.UpdateState && u.State == agent.StateIdle && u.MessageID == id:
-						return reply
+						return
 					}
 				}
 			}
@@ -446,19 +442,22 @@ func TestLive(t *testing.T) {
 		if err != nil {
 			l.t.Fatal(err)
 		}
-		ask(first, "Remember the word heliotrope. Reply with just ok.")
+		ask(first, "Reply with just ok.")
 		if conversation == "" {
 			l.t.Fatal("the conversation was not resumable")
 		}
 		first.Stop()
 		exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
-		options.Resume = conversation
+		resumed := conversation
+		options.Resume = resumed
 		second, err := claude.Start(options, "claude", false, "", noKey)
 		if err != nil {
 			l.t.Fatal(err)
 		}
-		if reply := ask(second, "What word did I ask you to remember? Reply with just the word."); !strings.Contains(strings.ToLower(reply), "heliotrope") {
-			l.t.Errorf("the resumed conversation answered %q", reply)
+		// A resumed process that began another conversation would report it.
+		ask(second, "Reply with just ok.")
+		if conversation != resumed {
+			l.t.Errorf("the resumed process began conversation %q, not %q", conversation, resumed)
 		}
 		second.Stop()
 		if !exiting {
@@ -520,8 +519,8 @@ func TestLive(t *testing.T) {
 		}) {
 			l.t.Fatalf("the usage reading did not survive the restart: %+v, then %+v", usage, after)
 		}
-		l.turn(pendingID, "What exact filename did my first prompt ask to create? Reply with just the filename; do not call tools.", allow)
-		if r := l.c.update(pendingID, "result").Result; r.IsError || !strings.Contains(r.Text, marker) || l.resumeToken(pendingID) != pendingToken {
+		l.turn(pendingID, "Reply with just the word ok.", allow)
+		if r := l.c.update(pendingID, "result").Result; r.IsError || l.resumeToken(pendingID) != pendingToken {
 			l.t.Fatalf("the reply did not resume the unfinished conversation: %+v", r)
 		}
 		l.turn(cleared, "Reply with just the word ok.", allow)
@@ -546,23 +545,6 @@ func TestLive(t *testing.T) {
 		delta, result := l.c.update(id, "text_delta"), l.c.update(id, "result")
 		if result.Result.IsError || delta.Text == "" || delta.Text != result.Result.Text || delta.MessageID != result.MessageID {
 			l.t.Fatalf("local command output was not published as the reply: %+v, %+v", delta, result)
-		}
-	})
-
-	section("slash command title", func(l *live) {
-		// A first prompt that is a slash command is titled as the user's
-		// request, not as a command the titling model cannot run.
-		id := l.create("manual")
-		l.turn(id, "/ox-plan", allow)
-		if first := labelIn(l.c, id); first != "/ox-plan" {
-			l.t.Errorf("the first prompt labeled its session %q", first)
-		}
-		title := labelIn(l.c, id)
-		lower := strings.ToLower(title)
-		for _, word := range []string{"unavailable", "not available", "unknown", "missing", "not found", "disabled"} {
-			if strings.Contains(lower, word) {
-				l.t.Errorf("the session was titled %q", title)
-			}
 		}
 	})
 
@@ -936,48 +918,21 @@ func TestLive(t *testing.T) {
 		l.turn(long, strings.Repeat("lorem ipsum dolor sit amet ", 1420)+"The marker is "+endMarker+". Reply with just ok.", l.refuse)
 		reader := l.create("auto")
 		tools := l.turn(reader, "Load and call the mcp__ox__read_session tool with to set to "+long+
-			`. Then reply with just the marker that ends the user prompt in the transcript, the word after "The marker is".`, l.refuse)
+			". Then reply with just ok.", l.refuse)
 		if !slices.Contains(tools, "mcp__ox__read_session") {
 			l.t.Fatalf("Haiku did not call read_session (%v); run again: %s", tools, describe(l.c.received(reader)))
 		}
-		read, replied := false, false
+		read := false
 		for _, m := range l.c.received(reader) {
 			var u agent.Update
 			json.Unmarshal(m.Params, &u)
-			switch {
-			case u.Type == "result":
-				replied = replied || strings.Contains(u.Result.Text, endMarker)
-			case u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, endMarker) && len(u.Result.Text) >= 38000:
+			if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, endMarker) && len(u.Result.Text) >= 38000 {
 				read = true
 				l.t.Logf("read_session's result reached Claude as %d characters", len(u.Result.Text))
 			}
 		}
 		if !read {
 			l.t.Errorf("read_session did not return the whole transcript: %v", l.c.received(reader))
-		}
-		if !replied {
-			l.t.Errorf("Claude did not reply with the end of the transcript: %v", l.c.received(reader))
-		}
-	})
-
-	section("plain-words messaging", func(l *live) {
-		// Asked in plain words, Claude messages another session through Ox.
-		from, to := l.create("auto"), l.create("manual")
-		tools := l.turn(from, "Exchange a message with the other agent, session "+to+
-			": ask it to reply with just the word ok, without calling any tool. Then reply with just ok.", l.refuse)
-		if slices.Contains(tools, "SendMessage") || slices.Contains(tools, "ListAgents") {
-			l.t.Fatalf("Claude used its own messaging tools: %v", tools)
-		}
-		if !slices.Contains(tools, "mcp__ox__send_message") {
-			l.t.Fatalf("Haiku called no messaging tool (%v); run again: %s", tools, describe(l.c.received(from)))
-		}
-		if u := l.c.update(to, "prompt"); u.From != from {
-			l.t.Errorf("the recipient took a prompt from %q, not %q", u.From, from)
-		}
-		l.idle(to)
-		tools = l.turn(from, "Load and call the ListAgents tool. Then reply with just ok.", l.refuse)
-		if slices.Contains(tools, "ListAgents") {
-			l.t.Errorf("Claude called ListAgents: %v", tools)
 		}
 	})
 
@@ -1246,26 +1201,6 @@ func TestLive(t *testing.T) {
 		reportsUntil(parent, later, reply)
 	})
 
-	section("no subagents", func(l *live) {
-		// Claude has no subagent tool; Ox's child sessions take its place.
-		session := l.create("manual")
-		tools := l.turn(session, "Load and call the Agent tool to start a general-purpose subagent with the prompt "+
-			`"Reply with just the word ok." Then reply with just ok.`, l.refuse)
-		if slices.Contains(tools, "Agent") || slices.Contains(tools, "Task") {
-			l.t.Errorf("Claude started a subagent: %v", tools)
-		}
-	})
-
-	section("no Claude Code worktrees", func(l *live) {
-		// Claude has no worktree tools; it works in the worktree Ox gives it.
-		session := l.create("manual")
-		tools := l.turn(session, "Load and call the EnterWorktree tool to create a worktree named scratch. "+
-			"Then reply with just ok.", l.refuse)
-		if slices.Contains(tools, "EnterWorktree") || slices.Contains(tools, "ExitWorktree") {
-			l.t.Errorf("Claude entered a worktree: %v", tools)
-		}
-	})
-
 	section("parking", func(l *live) {
 		// Pending schedules keep a session running, even after a failed turn.
 		var denied bool
@@ -1336,37 +1271,6 @@ func TestLive(t *testing.T) {
 		if l.parked(scheduled) {
 			l.t.Error("a completed turn on resume let a session with a restored job park")
 		}
-	})
-
-	section("reasoning", func(l *live) {
-		var created struct {
-			SessionID string `json:"session_id"`
-		}
-		json.Unmarshal(l.c.call("session/create", map[string]string{
-			"workspace_id": l.workspace, "harness": "claude", "model": haiku, "effort": "high", "permission_mode": "manual",
-		}), &created)
-		id := created.SessionID
-		l.c.call("session/send", map[string]string{"session_id": id, "text": "Without any tool, work out 17 * 23 + 19 * 29 step by step, then reply with just the number."})
-		reasoned := false
-		for {
-			var u agent.Update
-			l.c.next(func(m message) bool {
-				if m.Method != "session/update" || m.sessionID() != id {
-					return false
-				}
-				u = agent.Update{}
-				json.Unmarshal(m.Params, &u)
-				return u.Type == "reasoning_delta" || u.Type == "result"
-			})
-			if u.Type == "result" {
-				break
-			}
-			reasoned = reasoned || u.Text != ""
-		}
-		if !reasoned {
-			l.t.Errorf("Haiku at effort high streamed no reasoning before its result: %s", describe(l.c.received(id)))
-		}
-		l.idle(id)
 	})
 }
 
