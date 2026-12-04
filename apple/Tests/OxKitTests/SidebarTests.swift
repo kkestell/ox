@@ -79,6 +79,18 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(tree(shownSessions(groups.workspaces[1].sessions, closed: true)) == ["g(g1(g2))", "p(p1)"])
     }
 
+    @Test func aClosedWorkspaceLeavesOutParkedAndArchivedChildren() {
+        let groups = sessionGroups(listing([
+            session("top", .running), session("idle", parent: "top"), session("parked", .parked, parent: "top"),
+            session("archived", .parked, parent: "top", archived: true),
+            session("quiet"), session("quiet1", .parked, parent: "quiet"),
+            session("done"), session("done1", parent: "done"),
+        ]), hidden: [])
+        let sessions = groups.workspaces[1].sessions
+        #expect(tree(shownSessions(sessions, closed: true)) == ["done(done1)", "quiet", "top(idle)"])
+        #expect(sessions.map(\.hidesWhenClosed) == [false, true, true])
+    }
+
     @Test func followsOxdOrderNotCreationTime() {
         // A session appended after the others is the newest, whatever its
         // created_at, as session/created appends it.

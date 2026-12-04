@@ -179,14 +179,14 @@ HERO = "Wq7vN2kLx4a"
 
 WORKSPACES = [
     ("atlas", 9000, [
-        dict(id="Rt5mB8cJy2e", label="Release checklist for v2.4", state="idle", ago=1440, pinned=True),
-        dict(id="Hc3pX9fTq6u", label="Fix flaky TestWebhookRetry", state="parked", ago=300),
+        dict(id="Rt5mB8cJy2e", label="Release checklist for v2.4", state="idle", ago=1440, pinned=True, unread=12),
+        dict(id="Hc3pX9fTq6u", label="Fix flaky TestWebhookRetry", state="parked", ago=300, unread=5),
         dict(id="Ly8dK2wNs5r", label="Investigate p99 latency regression", state="background", ago=120),
         dict(id=HERO, label="Add per-tenant rate limiting to the public API", state="running", ago=48,
              model="claude-opus-5-5", effort="high", permission_mode="auto", children=[
                  dict(id="Sv3kD7mQa2x", label="Survey existing middleware", state="idle", ago=44),
                  dict(id="Bk8nT4wLe6c", label="Implement token bucket store", state="running", ago=43, children=[
-                     dict(id="Pq4sZ7vEa1m", label="Write Redis integration tests", state="idle", ago=38),
+                     dict(id="Pq4sZ7vEa1m", label="Write Redis integration tests for the token bucket store, covering refill timing, burst limits, and failover to a replica", state="idle", ago=38),
                      dict(id="Ux6gR3hWb9n", label="Benchmark Lua refill script", state="running", ago=31),
                  ]),
                  dict(id="Fj2tY5cMk8p", label="Review rate limiter diff", state="requires_action", ago=6),
@@ -208,7 +208,7 @@ WORKSPACES = [
              ]),
     ]),
     ("field-guide", 3000, [
-        dict(id="Oi6bJ5eRn9h", label="Rewrite the quickstart", state="idle", ago=90),
+        dict(id="Oi6bJ5eRn9h", label="Rewrite the quickstart", state="idle", ago=90, unread=8),
     ]),
 ]
 
@@ -237,6 +237,8 @@ def build_fixture():
                          created_at=stamp(spec["ago"]), directory=path, state=spec["state"])
             if parent:
                 entry["child"] = dict(parent_id=parent, name=spec["id"].lower(), title=spec["label"])
+            if spec.get("unread"):
+                entry["unread"] = spec["unread"]
             if spec.get("pinned"):
                 entry["pinned"] = True
             listed.append(entry)

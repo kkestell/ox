@@ -25,9 +25,16 @@ public struct SessionNode: Sendable, Equatable, Identifiable {
         [(session, depth)] + children.flatMap { $0.flattened(depth: depth + 1) }
     }
 
-    // active is whether the session or any session beneath it is not parked.
+    // active is whether the session or any session beneath it is neither
+    // parked nor archived.
     public var active: Bool {
-        session.state != .parked || children.contains(where: \.active)
+        (session.state != .parked && !session.archived) || children.contains(where: \.active)
+    }
+
+    // hidesWhenClosed is whether a closed workspace leaves out the session or
+    // any session beneath it.
+    public var hidesWhenClosed: Bool {
+        !active || children.contains(where: \.hidesWhenClosed)
     }
 }
 
@@ -145,14 +152,18 @@ public func sidebarEntries(
     return nodes.flatMap { entries($0, depth: 0) }
 }
 
-// shownSessions is the top-level sessions a workspace lists: all of them
-// while it is open, and while it is closed those whose family is active.
+// shownSessions is the sessions a workspace lists: all of them while it is
+// open, and while it is closed only the active ones, each under the sessions
+// above it.
 public func shownSessions(_ nodes: [SessionNode], closed: Bool) -> [SessionNode] {
-    closed ? nodes.filter(\.active) : nodes
+    guard closed else { return nodes }
+    return nodes.filter(\.active).map {
+        SessionNode(session: $0.session, children: shownSessions($0.children, closed: true))
+    }
 }
 
 // sidebarOrder is the session rows the sidebar shows in section, from top to
-// bottom, keeping only active families in closed workspaces and skipping
+// bottom, keeping only active sessions in closed workspaces and skipping
 // closed families.
 public func sidebarOrder(
     _ groups: SessionGroups, section: SidebarSection, collapsed: Set<SidebarGroup>, toggled: Set<SidebarRow> = []
