@@ -11,7 +11,6 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
@@ -482,7 +481,7 @@ func (l *lifecycle) apply(m message) {
 	}
 }
 
-// next reads the client's next message within its timeout.
+// next reads the client's next message.
 func (l *lifecycle) next(waiting string) message {
 	l.t.Helper()
 	select {
@@ -491,8 +490,8 @@ func (l *lifecycle) next(waiting string) message {
 			l.t.Fatal("connection closed")
 		}
 		return m
-	case <-time.After(l.c.timeout):
-		l.t.Fatalf("waited %v for %s", l.c.timeout, waiting)
+	case <-expiry(l.t):
+		l.t.Fatalf("reached the test's deadline waiting for %s", waiting)
 		return message{}
 	}
 }
@@ -524,7 +523,7 @@ func (l *lifecycle) tool(caller, name string, arguments any) (string, bool) {
 		text, refused, err := callTool(l.s, caller, name, arguments)
 		done <- answer{text, refused, err}
 	}()
-	timeout := time.After(l.c.timeout)
+	expired := expiry(l.t)
 	for {
 		select {
 		case a := <-done:
@@ -537,8 +536,8 @@ func (l *lifecycle) tool(caller, name string, arguments any) (string, bool) {
 				l.t.Fatal("connection closed")
 			}
 			l.apply(m)
-		case <-timeout:
-			l.t.Fatalf("waited %v for %s", l.c.timeout, name)
+		case <-expired:
+			l.t.Fatalf("reached the test's deadline waiting for %s", name)
 		}
 	}
 }
@@ -768,12 +767,8 @@ type listing map[string]sessionInfo
 // that listing.
 func (l *lifecycle) settle() listing {
 	l.t.Helper()
-	deadline := time.Now().Add(l.c.timeout)
 	for {
 		for !l.settledLocally() {
-			if time.Now().After(deadline) {
-				l.t.Fatalf("not settled within %v: %s", l.c.timeout, l.describe())
-			}
 			l.apply(l.next("the sessions to settle: " + l.describe()))
 		}
 		listed := l.list()

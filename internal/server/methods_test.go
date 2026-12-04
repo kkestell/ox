@@ -2208,7 +2208,7 @@ func TestSendMessage(t *testing.T) {
 		id := c.send("session/configure", map[string]string{"session_id": b, "model": "m"})
 		select {
 		case <-configuring:
-		case <-time.After(c.timeout):
+		case <-expiry(t):
 			t.Fatal("the configuration did not start")
 		}
 		return id

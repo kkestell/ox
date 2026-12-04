@@ -69,7 +69,7 @@ func TestListSessionsReadsEachSessionFromItsOwner(t *testing.T) {
 	listing := mcp.send("tools/call", map[string]any{"name": "list_sessions"})
 	select {
 	case <-read:
-	case <-time.After(c.timeout):
+	case <-expiry(t):
 		t.Fatal("list_sessions did not read the first session")
 	}
 	// The owner must finish its list read before it handles destroy. The
