@@ -47,7 +47,7 @@ func (a *Agent) dialog(r record) {
 // toolCall routes the call Ox's extension asks about in the dialog id. Ox's
 // own tools and Pi's read-only tools run. In Manual every other call asks the
 // user. In Auto, a shell command runs, asks, or goes to the decision model as
-// autocheck.Check decides, and every other call runs.
+// autocheck.Check decides, and every other call runs. In YOLO every call runs.
 func (a *Agent) toolCall(id, request string) {
 	var call struct {
 		ToolName  string          `json:"tool_name"`
@@ -60,6 +60,9 @@ func (a *Agent) toolCall(id, request string) {
 	}
 	switch {
 	case a.approved[call.ToolName]:
+		a.allow(id)
+		return
+	case a.settings.PermissionMode == agent.YOLO:
 		a.allow(id)
 		return
 	case a.settings.PermissionMode != agent.Auto:

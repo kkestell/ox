@@ -34,7 +34,15 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		}
 		return
 	}
-	if a.settings.PermissionMode != agent.Auto || tool.RequiresUserInteraction {
+	if tool.RequiresUserInteraction {
+		a.ask(requestID, request)
+		return
+	}
+	if a.settings.PermissionMode == agent.YOLO {
+		a.allow(requestID, tool.Input)
+		return
+	}
+	if a.settings.PermissionMode != agent.Auto {
 		a.ask(requestID, request)
 		return
 	}

@@ -37,14 +37,14 @@ catalog lives in
 
 The required `defaults` name the harness, model, effort, and permission mode a
 new session starts with: the harness, model, and effort each one of the
-configured choices, and the permission mode `manual` or `auto`. The required
-`titling` names the harness, model, and effort that write session titles, each a
-configured choice, on a harness that can title sessions. The required
-`max_child_depth`, at least 1, is how many levels of child sessions a top-level
-session can have beneath it; the built-in configuration sets 2. The required
-`auto_park_minutes`, 0 or more, is how many minutes a session's harness stays
-unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0 turns
-parking off, and the built-in configuration sets 5.
+configured choices, and the permission mode `manual`, `auto`, or `yolo`. The
+required `titling` names the harness, model, and effort that write session
+titles, each a configured choice, on a harness that can title sessions. The
+required `max_child_depth`, at least 1, is how many levels of child sessions a
+top-level session can have beneath it; the built-in configuration sets 2. The
+required `auto_park_minutes`, 0 or more, is how many minutes a session's harness
+stays unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0
+turns parking off, and the built-in configuration sets 5.
 
 The optional `iphone_port` is a TCP port from 1024 through 65535 for the iPhone
 connection. `oxd` listens on it at `127.0.0.1` and at each Tailscale address the

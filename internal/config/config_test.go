@@ -25,6 +25,7 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	for defaults, valid := range map[string]bool{
 		`{"harness":"h","model":"m","effort":"low","permission_mode":"auto"}`:  true,
 		`{"harness":"h","model":"plain","effort":"","permission_mode":"auto"}`: true,
+		`{"harness":"h","model":"m","effort":"low","permission_mode":"yolo"}`:  true,
 		``: false,
 		`{"harness":"x","model":"m","effort":"low","permission_mode":"auto"}`:        false,
 		`{"harness":"h","model":"x","effort":"low","permission_mode":"auto"}`:        false,

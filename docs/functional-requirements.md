@@ -217,17 +217,19 @@ title.
 - **Permission requests.** A tool permission request appears in its session,
   including after reconnecting or reopening Ox.app, until it is answered or
   withdrawn. When several wait, they appear one at a time, oldest first.
-- **Permission modes.** Every session, of any harness, runs in Manual or Auto.
-  In Manual the user approves each tool call the agent asks about; Claude reads
-  files, runs read-only commands, and makes the calls the user's Claude settings
-  allow without asking. In Auto, Ox approves each tool call itself, except a
-  question for the user and a shell command Ox judges risky, which wait for the
-  user as in Manual. Ox runs read-only commands and local work in the session's
-  directory at once, always asks about commands such as `sudo` or a download
-  piped into a shell, and sends the rest, with the session's instructions and
-  recent messages and actions, through OpenRouter to a decision model that
-  judges the risk. A command waits for the user when the model cannot be reached
-  or Ox has no OpenRouter API key.
+- **Permission modes.** Every session, of any harness, runs in Manual, Auto, or
+  YOLO. In Manual the user approves each tool call the agent asks about; Claude
+  reads files, runs read-only commands, and makes the calls the user's Claude
+  settings allow without asking. In Auto, Ox approves each tool call itself,
+  except a question for the user and a shell command Ox judges risky, which wait
+  for the user as in Manual. Ox runs read-only commands and local work in the
+  session's directory at once, always asks about commands such as `sudo` or a
+  download piped into a shell, and sends the rest, with the session's
+  instructions and recent messages and actions, through OpenRouter to a decision
+  model that judges the risk. A command waits for the user when the model cannot
+  be reached or Ox has no OpenRouter API key. In YOLO, Ox approves every tool
+  call the agent asks about at once, without checking it, except a question for
+  the user, which waits for the user as in Manual.
 - **Allow and Deny.** Allow approves the tool's input exactly as shown; Deny, or
   a typed reply, denies with that message.
 - **Questions from Claude.** A question from Claude appears as a form with its
@@ -306,7 +308,7 @@ title.
   report carries only the start of a long reply, and reports not yet delivered
   are dropped when `oxd` stops or that session is deleted.
 - **Working together without approval.** A session of any harness does each of
-  these without asking for approval, in either permission mode.
+  these without asking for approval, in any permission mode.
 - **Messages stay in Ox.** Sessions message only Ox's own sessions, and only
   through Ox. Other Claude Code sessions on this machine cannot message an Ox
   session.
@@ -435,7 +437,7 @@ title.
   or when the turn is stopped, which also ends the processes it started; Ur gets
   its exit status and its output, trimmed when too long.
 - **Ur's image viewing.** Ur can look at a PNG, JPEG, GIF, or WebP image file up
-  to 10 MiB anywhere the user can read, without asking for approval in either
+  to 10 MiB anywhere the user can read, without asking for approval in any
   permission mode, and keeps seeing it after the session parks and resumes. Any
   other file, or one too large or unreadable, tells Ur why and the turn goes on.
 - **Ur's instructions.** Ur knows the session's directory, its OS, and today's
@@ -454,8 +456,9 @@ title.
 - **Pi's tool approvals.** In Manual, Pi reads and searches files and uses Ox's
   own tools without asking, and asks before every other tool call. In Auto, Pi's
   shell commands follow the rules Permission modes gives, and its other calls
-  run without asking. A denied call tells Pi why and the turn goes on. Dialogs
-  the user's own Pi extensions open are declined.
+  run without asking. In YOLO, every call runs without asking. A denied call
+  tells Pi why and the turn goes on. Dialogs the user's own Pi extensions open
+  are declined.
 - **Pi's instructions.** Pi knows that it is an Ox session, which one, and how
   to reach the other sessions, and follows Ox's style, along with the
   instruction files Pi itself loads.
