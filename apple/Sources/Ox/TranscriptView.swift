@@ -2,7 +2,7 @@ import OxKit
 import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label,
-// with the composer beneath it, or for an archived session an Unarchive button.
+// with the composer beneath it.
 // Images dropped on it attach to the composer's prompt, and a stored image
 // the user opens shows in a sheet. With nothing selected, it shows the
 // new-session draft if there is one. The Files button shows the
@@ -101,21 +101,12 @@ struct DetailView: View {
             content
                 .safeAreaBar(edge: .bottom) {
                     if let session, composing {
-                        if session.archived {
-                            Button("Unarchive") { store.unarchive(session.id) }
-                                .accessibilityIdentifier("unarchive")
-                                .disabled(!store.canUnarchive(session.id))
-                                .frame(maxWidth: .infinity)
-                                .padding(12)
-                                .background(.bar)
-                        } else {
-                            ComposerView(store: store, session: session.id) {
-                                SettingsMenus(store: store, session: session.id, harness: session.harness)
-                            }
-                            // Each session gets its own editor, which takes focus
-                            // as soon as the session is selected.
-                            .id(session.id)
+                        ComposerView(store: store, session: session.id) {
+                            SettingsMenus(store: store, session: session.id, harness: session.harness)
                         }
+                        // Each session gets its own editor, which takes focus
+                        // as soon as the session is selected.
+                        .id(session.id)
                     }
                 }
             if let session, composing {
