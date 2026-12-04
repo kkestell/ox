@@ -86,13 +86,26 @@ struct ComposerView<Settings: View>: View {
     // box is the glass box: the prompt, or a waiting approval's card, fills
     // its top, over a row of the attach button, the settings, and the action
     // button. The attach button shows while images can attach.
+    // An archived session's box is dimmed and read-only, with Unarchive
+    // over its prompt.
     private var box: some View {
         let approval = store.front(session)
+        let archived = store.listing?.sessions[session]?.archived == true
         return VStack(alignment: .leading, spacing: 8) {
             if let approval {
                 PendingView(store: store, session: session, approval: approval)
             } else {
                 prompt
+                    .disabled(archived)
+                    .opacity(archived ? 0.5 : 1)
+                    .overlay {
+                        if archived {
+                            Button("Unarchive") { store.unarchive(session) }
+                                .buttonStyle(.glassProminent)
+                                .accessibilityIdentifier("unarchive")
+                                .disabled(!store.canUnarchive(session))
+                        }
+                    }
             }
             HStack(spacing: 12) {
                 if store.canAttach(session) {
@@ -106,6 +119,8 @@ struct ComposerView<Settings: View>: View {
                 actionButton
                     .frame(width: actionSize, height: actionSize)
             }
+            .disabled(archived)
+            .opacity(archived ? 0.5 : 1)
         }
         .padding(boxPadding)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
