@@ -1,4 +1,4 @@
-.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test ios iphone install
+.PHONY: dev restart build test live lint format metrics docs hooks skills mac mac-test mac-ui ios iphone install
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -59,6 +59,12 @@ mac:
 
 mac-test:
 	cd apple && swift test
+
+# mac-ui runs the Mac UI tests, or the ones named in ONLY, such as
+# ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin. They drive the
+# screen and pointer while they run.
+mac-ui:
+	apple/macOS/test.py $(ONLY)
 
 # ios builds the shared app for iPhone Simulator without signing.
 ios:

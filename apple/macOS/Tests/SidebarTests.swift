@@ -1,0 +1,186 @@
+import XCTest
+
+// The sidebar: workspaces, sessions and their states, and each session's
+// actions.
+final class SidebarTests: OxUITestCase {
+    func testListsWorkspacesAndSessions() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "beta")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
+        let alpha = try XCTUnwrap(fixture.workspaces["alpha"])
+        let beta = try XCTUnwrap(fixture.workspaces["beta"])
+        XCTAssertEqual(app.workspace(alpha.id).label, "alpha")
+        XCTAssertEqual(app.workspace(beta.id).label, "beta")
+        let session = app.session(fixture.sessions[0].id)
+        expectExists(session)
+        XCTAssertEqual(session.label, "Titled hello there friend")
+        let alphaFrame = app.workspace(alpha.id).frame, betaFrame = app.workspace(beta.id).frame
+        XCTAssertTrue(
+            session.frame.minY > alphaFrame.minY && session.frame.minY < betaFrame.minY,
+            "the session is listed under its workspace")
+    }
+
+    func testPinnedSessionsComeFirst() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [
+                SessionSpec(workspace: "alpha", prompt: "first one here"),
+                SessionSpec(workspace: "alpha", prompt: "second one here", pinned: true),
+                SessionSpec(workspace: "alpha", prompt: "third one here"),
+            ]))
+        let pinned = app.session(fixture.sessions[1].id)
+        expectExists(pinned)
+        for other in [fixture.sessions[0], fixture.sessions[2]] {
+            XCTAssertLessThan(pinned.frame.minY, app.session(other.id).frame.minY, "the pinned session leads")
+        }
+    }
+
+    func testPinAndUnpin() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [
+                SessionSpec(workspace: "alpha", prompt: "first one here"),
+                SessionSpec(workspace: "alpha", prompt: "second one here"),
+            ]))
+        let a = app.session(fixture.sessions[0].id), b = app.session(fixture.sessions[1].id)
+        expectExists(a)
+        let (top, bottom) = a.frame.minY < b.frame.minY ? (a, b) : (b, a)
+        contextMenu(bottom, "Pin")
+        eventually("the pinned session moves first") { bottom.frame.minY < top.frame.minY }
+        // The context menu offers the other action once the first is done.
+        let unpin = openContextMenu(bottom, "Unpin")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(unpin.waitForNonExistence(timeout: 5))
+        bottom.click()
+        menu("Session", "Unpin")
+        eventually("the unpinned session moves back") { bottom.frame.minY > top.frame.minY }
+    }
+
+    func testArchiveAndUnarchive() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "archive me now")]))
+        let id = fixture.sessions[0].id
+        let row = app.session(id)
+        expectExists(row)
+        row.click()
+        expectExists(app.prompt)
+        app.typeKey("a", modifierFlags: [.command, .control])
+        let unarchive = app.buttons["unarchive"]
+        expectExists(unarchive, "an archived session offers Unarchive")
+        XCTAssertFalse(app.prompt.exists, "an archived session has no composer")
+        XCTAssertTrue(row.exists, "an archived session stays listed")
+        unarchive.click()
+        expectExists(app.prompt, "the composer returns")
+        expectGone(unarchive)
+    }
+
+    func testDeleteAsksFirst() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "delete me now")]))
+        let row = app.session(fixture.sessions[0].id)
+        expectExists(row)
+        contextMenu(row, "Delete…")
+        let cancel = app.buttons["Cancel"]
+        expectExists(cancel, "deleting asks first")
+        XCTAssertTrue(app.text("Delete “Titled delete me now”?").exists)
+        cancel.click()
+        expectGone(cancel)
+        XCTAssertTrue(row.exists, "Cancel keeps the session")
+        contextMenu(row, "Delete…")
+        let delete = app.buttons["Delete"]
+        expectExists(delete)
+        delete.click()
+        expectGone(row, "Delete removes the session")
+    }
+
+    func testOlderSessionsCollapseIntoAGroup() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [
+                SessionSpec(workspace: "alpha", prompt: "recent one here"),
+                SessionSpec(workspace: "alpha", prompt: "old one here", older: true),
+            ]))
+        let workspace = try XCTUnwrap(fixture.workspaces["alpha"]).id
+        let recent = app.session(fixture.sessions[0].id)
+        let old = app.session(fixture.sessions[1].id)
+        expectExists(recent)
+        let group = app.element("older-\(workspace)")
+        expectExists(group)
+        XCTAssertEqual(group.label, "Older (1)")
+        XCTAssertFalse(old.exists, "older sessions start hidden")
+        group.click()
+        expectExists(old, "opening the group shows them")
+        group.click()
+        expectGone(old, "closing it hides them")
+    }
+
+    func testChildrenFollowTheirParentAndCollapse() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "child Helper")]))
+        let parent = fixture.sessions[0].id
+        let child = app.session(labeled: "Helper")
+        expectExists(child, "the child shows", timeout: 20)
+        XCTAssertGreaterThan(child.frame.minY, app.session(parent).frame.minY, "the child follows its parent")
+        XCTAssertGreaterThan(child.frame.minX, app.session(parent).frame.minX, "the child is indented")
+        let chevron = app.element("children-\(parent)")
+        chevron.click()
+        expectGone(child, "collapsing hides the child")
+        chevron.click()
+        expectExists(child, "expanding shows it again")
+    }
+
+    func testPreviousAndNextSession() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [
+                SessionSpec(workspace: "alpha", prompt: "first one here"),
+                SessionSpec(workspace: "alpha", prompt: "second one here"),
+            ]))
+        let first = fixture.sessions[0], second = fixture.sessions[1]
+        let top = app.session(first.id).frame.minY < app.session(second.id).frame.minY ? first : second
+        let bottom = top.id == first.id ? second : first
+        app.session(top.id).click()
+        expect(app.window, "title == %@", top.label)
+        app.typeKey("]", modifierFlags: [.command, .shift])
+        expect(app.window, "title == %@", bottom.label)
+        app.typeKey("[", modifierFlags: [.command, .shift])
+        expect(app.window, "title == %@", top.label)
+    }
+
+    func testRemoveWorkspaceOnlyWithoutSessions() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "busy"), WorkspaceSpec(name: "empty")],
+            sessions: [SessionSpec(workspace: "busy", prompt: "keep me here")]))
+        let busy = app.workspace(try XCTUnwrap(fixture.workspaces["busy"]).id)
+        let empty = app.workspace(try XCTUnwrap(fixture.workspaces["empty"]).id)
+        expectExists(empty)
+        busy.rightClick()
+        let remove = app.menuItems["Remove Workspace…"]
+        expectExists(remove)
+        XCTAssertFalse(remove.isEnabled, "a workspace with sessions can't be removed")
+        app.typeKey(.escape, modifierFlags: [])
+        contextMenu(empty, "Remove Workspace…")
+        XCTAssertTrue(app.text("Remove “empty”?").waitForExistence(timeout: 5), "removing asks first")
+        app.buttons["Remove"].click()
+        expectGone(empty, "Remove removes the workspace")
+        XCTAssertTrue(busy.exists)
+    }
+
+    func testAddWorkspace() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "added", unregistered: true)]))
+        let path = try XCTUnwrap(fixture.workspaces["added"]).path
+        menu("File", "Add Workspace…")
+        let open = app.buttons["Open"]
+        expectExists(open, "the folder panel opens")
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(path + "\r")
+        XCTAssertTrue(open.isEnabled)
+        open.click()
+        expectGone(open)
+        expectExists(app.staticTexts["added"], "the sidebar lists the new workspace")
+    }
+}

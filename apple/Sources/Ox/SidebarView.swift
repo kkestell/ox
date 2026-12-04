@@ -74,6 +74,7 @@ struct SidebarView: View {
                 .buttonStyle(.borderless)
                 .help("Add Workspace")
                 .accessibilityLabel("Add Workspace")
+                .accessibilityIdentifier("add-workspace")
                 .disabled(!store.canAddWorkspace)
                 ReconnectingLabel(store: store)
                 Spacer()
@@ -99,6 +100,7 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .selectionDisabled()
+        .accessibilityIdentifier("older-\(section.id)")
     }
 #else
     // olderLabel is the label of a workspace's older group, which never
@@ -124,6 +126,7 @@ struct SidebarView: View {
             name: name, canNewSession: store.canNewSession,
             newSession: { openNewSession(workspace.id) }
         )
+        .accessibilityIdentifier("workspace-\(workspace.id)")
         .contextMenu {
             WorkspaceMenu(store: store, workspace: workspace.id, openNewSession: openNewSession)
         }
@@ -277,6 +280,7 @@ struct SessionRows: View {
                 SessionRow(session: node.session).equatable()
                 if node.children != nil {
                     DisclosureChevron(open: open) { store.toggleCollapsed(node.id) }
+                        .accessibilityIdentifier("children-\(node.id)")
                 }
             }
             .padding(.leading, CGFloat(depth) * childIndent)
@@ -390,6 +394,7 @@ struct SessionRow: View, Equatable {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.label)
         .accessibilityValue(status)
+        .accessibilityIdentifier("session-\(session.id)")
     }
 
     // titleStyle dims a parked session's title, and an archived one's more.

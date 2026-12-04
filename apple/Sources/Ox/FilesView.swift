@@ -65,6 +65,7 @@ private struct FolderRows: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture { expanded(child).wrappedValue.toggle() }
+                            .accessibilityIdentifier("folder-\(child)")
 #else
                         EntryLabel(name: entry.name, systemImage: "folder")
 #endif
@@ -72,6 +73,7 @@ private struct FolderRows: View {
                 } else {
 #if os(macOS)
                     EntryLabel(name: entry.name, systemImage: "doc")
+                        .accessibilityIdentifier("file-\(child)")
                         .tag(child)
 #else
                     NavigationLink(value: FileRoute.file(child)) {

@@ -326,7 +326,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	plugin := t.TempDir()
-	a, err := newHarnesses(cfg, "ur", t.TempDir(), plugin, openrouter.NewMemory(""))["claude"].Start(agent.Options{
+	a, err := newHarnesses(cfg, "ur", "", t.TempDir(), plugin, openrouter.NewMemory(""))["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {

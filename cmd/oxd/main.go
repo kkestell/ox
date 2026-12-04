@@ -35,6 +35,7 @@ func main() {
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make dev passes it")
+	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
 	flag.Parse()
 	key := openRouterKey(*keyFromEnv)
 	defaultPath(socketPath, paths.Socket)
@@ -80,7 +81,7 @@ func main() {
 	if err := claude.WritePlugin(plugin, skills); err != nil {
 		log.Fatalf("write Claude's ox plugin: %v", err)
 	}
-	harnesses := newHarnesses(cfg, urPath, *urDir, plugin, key)
+	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, key)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
@@ -239,17 +240,17 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 }
 
 // newHarnesses is every harness oxd has, set up as cfg configures them, with
-// Claude loading the plugin directory plugin and Ur run from urPath keeping its
-// conversations in urDir, and both reading the OpenRouter API key from key:
+// Claude loading the plugin directory plugin and Ur run from urPath posting to
+// urEndpoint, OpenRouter's when empty, and keeping its conversations in urDir, and both reading the OpenRouter API key from key:
 // Ur for its requests, Claude for Auto's decision model. A Claude
 // cfg offers has its command, by config.Load, and a Claude it does not offer
 // is never started.
-func newHarnesses(cfg *config.Config, urPath, urDir, plugin string, key openrouter.Key) map[string]agent.Harness {
+func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin string, key openrouter.Key) map[string]agent.Harness {
 	c := cfg.Harnesses["claude"]
 	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
-		"ur":     ur.Harness(urPath, "", "", urDir, cfg.Harnesses["ur"].Providers(), key.Get),
+		"ur":     ur.Harness(urPath, urEndpoint, "", urDir, cfg.Harnesses["ur"].Providers(), key.Get),
 	}
 }
 

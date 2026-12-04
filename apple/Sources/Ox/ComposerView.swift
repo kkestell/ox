@@ -46,6 +46,7 @@ struct ComposerView<Settings: View>: View {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .foregroundStyle(.red)
+                    .accessibilityIdentifier("composer-error")
             }
             if chat.isLoadingImages {
                 ProgressView("Loading images…")
@@ -61,6 +62,7 @@ struct ComposerView<Settings: View>: View {
                         SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
                             store.chooseSkill(session, $0)
                         }
+                        .accessibilityIdentifier("skill-menu")
                         .glassEffectID("menu", in: glass)
                         .glassEffectUnion(id: "composer", namespace: glass)
                     }
@@ -95,6 +97,7 @@ struct ComposerView<Settings: View>: View {
             HStack(spacing: 12) {
                 if store.canAttach(session) {
                     AttachButton(beginAttachment: { store.beginAttachment(session) })
+                        .accessibilityIdentifier("attach")
                         .font(.title3)
                         .foregroundStyle(.primary)
                 }
@@ -182,6 +185,7 @@ struct ComposerView<Settings: View>: View {
         .buttonStyle(.plain)
         .disabled(stopping ? !store.canStop(session) : !store.canSend(session))
         .accessibilityLabel(stopping ? "Stop" : "Send")
+        .accessibilityIdentifier("composer-action")
         .contextMenu {
             if store.canStop(session) {
                 Button("Stop", systemImage: "stop.circle") { store.interrupt(session) }
@@ -270,6 +274,7 @@ struct SettingsMenus: View {
                 pending: menus.contains(where: \.pending))
         }
         .settingsMenuStyle()
+        .accessibilityIdentifier("composer-settings")
     }
 
     // name is the name of field's current choice.
@@ -337,6 +342,7 @@ struct NewSessionMenus: View {
                 effort: form.efforts(in: catalog).first { $0.id == form.effort }?.name)
         }
         .settingsMenuStyle()
+        .accessibilityIdentifier("composer-settings")
         .disabled(store.creatingNewSession)
     }
 
