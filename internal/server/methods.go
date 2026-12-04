@@ -37,7 +37,7 @@ type catalog struct {
 }
 
 // permissionModes are the permission modes Ox offers for every harness.
-var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}}
+var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}, {ID: string(agent.YOLO), Name: "YOLO"}}
 
 func (s *Server) catalog() catalog {
 	return catalog{Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults}

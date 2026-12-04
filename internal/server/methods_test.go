@@ -373,7 +373,7 @@ func TestHarnessListServesCatalog(t *testing.T) {
 	if !slices.Equal(keys, []string{"defaults", "harnesses", "permission_modes"}) {
 		t.Errorf("harness/list result has %v, want defaults, harnesses, and permission_modes", keys)
 	}
-	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}]` {
+	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)
 	}
 	if strings.Contains(string(result["harnesses"]), "permission_modes") {
@@ -414,7 +414,7 @@ func TestSettingsValidation(t *testing.T) {
 		}
 	}
 	// A permission mode Ox does not offer is refused, named.
-	const retired = `permission mode "acceptEdits" is not manual or auto`
+	const retired = `permission mode "acceptEdits" is not manual, auto, or yolo`
 	for method, params := range map[string]string{
 		"session/create":    `{"workspace_id":"missing","harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`,
 		"session/configure": `{"session_id":"missing","permission_mode":"acceptEdits"}`,

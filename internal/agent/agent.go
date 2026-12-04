@@ -166,23 +166,25 @@ type SettingsPatch struct {
 
 // PermissionMode is how a session's tool calls are approved, the same for
 // every harness: in Manual the user answers each call the harness asks
-// about, and in Auto Ox answers each call except a question for the user and
-// a shell command internal/autocheck does not clear.
+// about, in Auto Ox answers each call except a question for the user and a
+// shell command internal/autocheck does not clear, and in YOLO Ox answers
+// every call except a question for the user.
 type PermissionMode string
 
 const (
 	Manual PermissionMode = "manual"
 	Auto   PermissionMode = "auto"
+	YOLO   PermissionMode = "yolo"
 )
 
 // ParsePermissionMode returns s as a PermissionMode, or an error unless it is
-// manual or auto.
+// manual, auto, or yolo.
 func ParsePermissionMode(s string) (PermissionMode, error) {
 	switch m := PermissionMode(s); m {
-	case Manual, Auto:
+	case Manual, Auto, YOLO:
 		return m, nil
 	}
-	return "", fmt.Errorf("permission mode %q is not manual or auto", s)
+	return "", fmt.Errorf("permission mode %q is not manual, auto, or yolo", s)
 }
 
 func (m *PermissionMode) UnmarshalJSON(data []byte) error {

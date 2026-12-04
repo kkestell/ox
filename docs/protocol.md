@@ -85,9 +85,9 @@ background work and schedules.
 
 Returns `harnesses`, the configured harnesses with their models and effort
 levels as the [configuration file](configuration.md) lists them;
-`permission_modes`, the permission modes every harness takes, `manual` and
-`auto`; and `defaults`, the harness, model, effort, and permission mode a new
-session starts with.
+`permission_modes`, the permission modes every harness takes, `manual`, `auto`,
+and `yolo`; and `defaults`, the harness, model, effort, and permission mode a
+new session starts with.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
@@ -100,7 +100,7 @@ refusal in `exited`.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}}
 ```
 
 ## Skill methods
@@ -270,7 +270,7 @@ parked.
 | `harness`         | Yes            | A harness in the configuration.                                                                                                                              |
 | `model`           | Yes            | One of the harness's models, passed to the harness as is.                                                                                                    |
 | `effort`          | Yes            | One of the model's effort levels, passed to the harness as is. A model without effort levels takes an empty or omitted value, which leaves the effort unset. |
-| `permission_mode` | Yes            | `manual` or `auto`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                            |
+| `permission_mode` | Yes            | `manual`, `auto`, or `yolo`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                   |
 | `worktree`        | No             | `true` runs the session in a git worktree of its own.                                                                                                        |
 | `text`, `images`  | Either or both | The first prompt, as in `session/send`.                                                                                                                      |
 
@@ -446,9 +446,9 @@ the conversation, and stores them for the session's later processes. A model
 given without an effort keeps the session's effort when the new model offers it,
 and otherwise takes the model's first effort level, or none for a model without
 effort levels. A changed model or effort must be configured choices, as at
-creation, checked as a pair, and a changed permission mode must be `manual` or
-`auto`. A stored model the configuration no longer offers stays until it is
-changed.
+creation, checked as a pair, and a changed permission mode must be `manual`,
+`auto`, or `yolo`. A stored model the configuration no longer offers stays until
+it is changed.
 
 ```json
 {"jsonrpc":"2.0","id":6,"method":"session/configure","params":{"session_id":"session-id","effort":"high"}}
@@ -730,12 +730,13 @@ In `manual`, every request the harness makes reaches clients as an approval. In
 `auto`, Ox answers each request itself, allowing it, except a question for the
 user and the shell commands the Permission modes requirement under
 [Approvals](functional-requirements.md#approvals) sends to the user, which reach
-clients as in `manual`. A request Ox answers publishes no approval and no
-`requires_action` state. A shell command waiting on the decision model is
-neither an approval nor a state: the session stays `running` until Ox runs the
-command or publishes its approval. Claude always runs in its own manual mode,
-which asks only about the calls its rules do not already allow; see
-[`can_use_tool`](harnesses/claude-code.md#can_use_tool).
+clients as in `manual`. In `yolo`, Ox answers each request itself, allowing it,
+except a question for the user, which reaches clients as in `manual`. A request
+Ox answers publishes no approval and no `requires_action` state. A shell command
+waiting on the decision model is neither an approval nor a state: the session
+stays `running` until Ox runs the command or publishes its approval. Claude
+always runs in its own manual mode, which asks only about the calls its rules do
+not already allow; see [`can_use_tool`](harnesses/claude-code.md#can_use_tool).
 
 Ox forwards the complete [`can_use_tool`](harnesses/claude-code.md#can_use_tool)
 request, including any display metadata, tool input, permission suggestions, or

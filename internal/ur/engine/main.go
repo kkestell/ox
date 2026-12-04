@@ -60,7 +60,7 @@ func run(args []string, key string, stdin io.Reader, stdout, stderr io.Writer) i
 	resume := flags.String("resume", "", "the token of the conversation to resume")
 	model := flags.String("model", "", "the model's ID")
 	effort := flags.String("effort", "", "the reasoning effort")
-	mode := flags.String("permission-mode", "manual", "manual or auto")
+	mode := flags.String("permission-mode", "manual", "manual, auto, or yolo")
 	system := flags.String("instructions", "", "ask mode's system message")
 	providersJSON := flags.String("providers", "", "a JSON object from model ID to provider order")
 	endpoint := flags.String("endpoint", Endpoint, "the chat completions endpoint")

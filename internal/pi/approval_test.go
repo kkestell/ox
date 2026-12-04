@@ -45,7 +45,7 @@ func (f *fixture) asked(id string) bool {
 // Manual asks about every other call. Auto lets every call but a shell
 // command run, and routes a shell command by autocheck.
 func TestApprovalRouting(t *testing.T) {
-	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto} {
+	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto, agent.YOLO} {
 		f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = mode })
 		f.running()
 		for i, tool := range []string{"read", "grep", "find", "ls", "mcp__ox__list_sessions"} {
@@ -56,16 +56,16 @@ func TestApprovalRouting(t *testing.T) {
 			}
 		}
 		f.feed(toolCall("cmd", "bash", `{"command":"ls -la"}`))
-		if mode == agent.Auto && !f.allowed("cmd") {
-			t.Error("Auto did not run ls")
+		if mode != agent.Manual && !f.allowed("cmd") {
+			t.Errorf("%s did not run ls", mode)
 		}
 		if mode == agent.Manual && !f.asked("cmd") {
 			t.Error("Manual did not ask about bash")
 		}
 		for _, tool := range []string{"edit", "mcp__other__tool"} {
 			f.feed(toolCall(tool, tool, `{"path":"x"}`))
-			if mode == agent.Auto && !f.allowed(tool) {
-				t.Errorf("Auto did not run %s", tool)
+			if mode != agent.Manual && !f.allowed(tool) {
+				t.Errorf("%s did not run %s", mode, tool)
 			}
 			if mode == agent.Manual && !f.asked(tool) {
 				t.Errorf("Manual did not ask about %s", tool)
@@ -73,7 +73,14 @@ func TestApprovalRouting(t *testing.T) {
 		}
 	}
 
-	f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto })
+	f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.YOLO })
+	f.running()
+	f.feed(toolCall("sudo", "bash", `{"command":"sudo rm -rf /"}`))
+	if !f.allowed("sudo") || f.asked("sudo") {
+		t.Error("YOLO did not run sudo rm -rf /")
+	}
+
+	f = newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto })
 	f.running()
 	f.feed(toolCall("sudo", "bash", `{"command":"sudo rm -rf /"}`))
 	if !f.asked("sudo") {

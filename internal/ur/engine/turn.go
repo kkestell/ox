@@ -246,6 +246,8 @@ func (e *engine) next(calls []toolCall) error {
 		return e.answer(p, outcome{text: err.Error(), isError: true})
 	case name == "view_image":
 		return e.answer(p, readImage(e.workspace, path))
+	case e.settings.PermissionMode == agent.YOLO:
+		return e.execute(p, command)
 	case e.settings.PermissionMode == agent.Auto:
 		switch autocheck.Check(command.Command, e.workspace).Verdict {
 		case autocheck.Run:

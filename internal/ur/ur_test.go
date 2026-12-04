@@ -1540,6 +1540,33 @@ func TestShellDenied(t *testing.T) {
 	}
 }
 
+// In yolo, a command the rules would ask about runs without an approval.
+func TestShellYOLO(t *testing.T) {
+	r := start(t, agent.Settings{Model: model, PermissionMode: agent.YOLO}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+		if n == 0 {
+			sseCalls(w, "", call{"call_1", "shell", `{"command":"sudo true"}`})
+			return
+		}
+		sse(w, "ok")
+	})
+	r.send("p1", "go")
+	var results []string
+	for _, u := range r.turn() {
+		if u.Type == agent.UpdateApproval || u.Type == agent.UpdateState && u.State == agent.StateRequiresAction {
+			t.Errorf("yolo mode published %s", u.Type)
+		}
+		if u.Type == agent.UpdateToolResult {
+			results = append(results, u.ToolUseID)
+		}
+	}
+	if !slices.Equal(results, []string{"call_1"}) {
+		t.Errorf("tool results for %q, not call_1", results)
+	}
+	if len(r.judged) != 0 {
+		t.Errorf("yolo asked the decision model %d times", len(r.judged))
+	}
+}
+
 func TestShellAuto(t *testing.T) {
 	r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
