@@ -80,13 +80,15 @@ Record one that predates the change as a GitHub issue labeled `bug`.
   [`/ox-dev-work`](.claude/skills/ox-dev-work/SKILL.md#run-the-checks) says
   how to run them.
 - A change to Ox.app's UI adds or updates the Mac and iPhone UI tests that
-  cover it. Run only those new and modified tests, with
-  `make mac-ui ONLY=<Class/testName>` and `apple/iOS/test.py <testName>`, never
-  the whole UI suite, and never while another session's UI tests run. When
-  they fail, revise the change or the tests and run them again, at most twice.
-  A test that still fails after the second revision is skipped with `XCTSkip`,
-  naming the `bug` issue that records the failure, and the change goes on. The
-  Mac UI tests take over the keyboard and pointer.
+  cover it. The Mac UI tests run only in CI, through the Mac UI tests
+  workflow; agents never run `make mac-ui`. Run only the new and modified
+  iPhone UI tests, with `apple/iOS/test.py <testName>`, never the whole suite,
+  and never while another session's UI tests run. When they fail, revise the
+  change or the tests and run them again, at most twice. A test that still
+  fails after the second revision is skipped with `XCTSkip`, naming the `bug`
+  issue that records the failure, and the change goes on. Before finishing,
+  delete every simulator you created and confirm with `xcrun simctl list
+  devices` that none is left.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 
