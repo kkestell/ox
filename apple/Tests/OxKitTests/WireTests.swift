@@ -195,7 +195,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
         #expect(try encoded(.sessionCreate(creation)) == ("session/create", [
             "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
-            "message_id": "m1", "text": "Hello.",
+            "text": "Hello.",
         ]))
         let attached = image()
         let worktree = Creation(
@@ -203,13 +203,14 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             worktree: true, prompt: Outgoing(id: "m2", text: "", images: [attached]))
         #expect(try encoded(.sessionCreate(worktree)) == ("session/create", [
             "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
-            "permission_mode": "auto", "worktree": true, "message_id": "m2", "text": "",
+            "permission_mode": "auto", "worktree": true, "text": "",
             "images": [attached.data.base64EncodedString()] as [AnyHashable],
         ]))
     }
 
-    @Test func createdAndRepositoryRepliesDecode() throws {
-        guard case .reply(_, .created(sessionID: "s"))? = try decode(reply(3, ["session_id": "s"]), kind: .created),
+    @Test func sentCreatedAndRepositoryRepliesDecode() throws {
+        guard case .reply(_, .sent(messageID: "m"))? = try decode(reply(3, ["message_id": "m"]), kind: .sent),
+            case .reply(_, .created(sessionID: "s", messageID: "m"))? = try decode(reply(3, ["session_id": "s", "message_id": "m"]), kind: .created),
             case .reply(_, .repository(true))? = try decode(reply(3, ["repository": true]), kind: .repository),
             case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository),
             case .reply(_, .image(Data([1, 2, 3])))? = try decode(
@@ -233,14 +234,14 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
 
     @Test func requestsEncodeToTheirProtocolLines() throws {
         #expect(try encoded(.harnessList) == ("harness/list", [:]))
-        let send = try encoded(.sessionSend("s", messageID: "m", text: "Hi.", images: []))
+        let send = try encoded(.sessionSend("s", text: "Hi.", images: []))
         #expect(send.method == "session/send")
-        #expect(send.params == ["session_id": "s", "message_id": "m", "text": "Hi."], "no images, no images field")
+        #expect(send.params == ["session_id": "s", "text": "Hi."], "no images, no images field")
         let withImages = try json(String(
-            decoding: Request.sessionSend("s", messageID: "m", text: "", images: [Data([1, 2, 3]), Data([4])])
+            decoding: Request.sessionSend("s", text: "", images: [Data([1, 2, 3]), Data([4])])
                 .line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(withImages["params"] as? [String: AnyHashable] == [
-            "session_id": "s", "message_id": "m", "text": "", "images": ["AQID", "BA=="],
+            "session_id": "s", "text": "", "images": ["AQID", "BA=="],
         ])
         #expect(try encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
         #expect(try encoded(.sessionListFolder("s", path: "")) == ("session/list_folder", ["session_id": "s", "path": ""]))

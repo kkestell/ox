@@ -143,8 +143,6 @@ struct DetailView: View {
         }
     }
 
-    private var pending: Outgoing? { session.flatMap { store.chat($0.id).outgoing } }
-
     private var awaiting: Set<String> { session.map { store.awaiting($0.id) } ?? [] }
 
     @ViewBuilder private var content: some View {
@@ -154,7 +152,7 @@ struct DetailView: View {
             // One view shows the session across a reload, so its scroll
             // position and opened rows stay.
             TranscriptView(
-                transcript: shown.transcript, pending: pending, awaiting: awaiting,
+                transcript: shown.transcript, pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
                 acting: store.chat(shown.id).acting)
                 .id(shown.id)
         } else {
@@ -186,7 +184,7 @@ private struct DraftView: View {
     var body: some View {
         VStack(spacing: 0) {
             TranscriptView(
-                transcript: Transcript(), pending: store.chat(NewSession.chatKey).outgoing, awaiting: [],
+                transcript: Transcript(), pending: store.chat(NewSession.chatKey).pendingPrompt(queued: []), awaiting: [],
                 acting: store.chat(NewSession.chatKey).acting)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
@@ -278,8 +276,7 @@ private extension View {
 // Sending a prompt or answering an approval returns it to the bottom.
 struct TranscriptView: View {
     let transcript: Transcript
-    // pending is the prompt sent and not yet taken, unless the transcript's
-    // queue already shows it.
+    // pending is the prompt on its way that oxd's queue does not show.
     let pending: Outgoing?
     // awaiting holds the tool calls whose approvals wait on the user.
     let awaiting: Set<String>
@@ -308,9 +305,9 @@ struct TranscriptView: View {
                 ForEach(QueuedInput.list(transcript.queued)) { queued in
                     QueuedView(input: queued.input, gap: transcript.rows.isEmpty && queued.place == 0 ? 0 : 20)
                 }
-                if let pending, !transcript.queued.contains(where: { $0.messageID == pending.id }) {
+                if let pending {
                     QueuedView(
-                        input: Input(messageID: pending.id, text: pending.text), attachments: pending.images,
+                        input: Input(messageID: nil, text: pending.text), attachments: pending.images,
                         gap: transcript.rows.isEmpty && transcript.queued.isEmpty ? 0 : 20)
                 }
             }

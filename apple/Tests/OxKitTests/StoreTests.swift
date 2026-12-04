@@ -438,9 +438,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     // MARK: Chat
 
-    // sentPrompt sends text with images attached, and returns the prompt's
-    // message ID and the request's ID.
-    private func sentPrompt(_ h: Harness, _ text: String = "Go.", images: [Data] = []) async throws -> (id: String, request: Int) {
+    // sentPrompt sends text with images attached and returns the request's ID.
+    private func sentPrompt(_ h: Harness, _ text: String = "Go.", images: [Data] = []) async throws -> Int {
         h.store.setDraft(pinned, text)
         if !images.isEmpty { h.store.attach(pinned, .success(images)) }
         let attached = h.store.chat(pinned).images.map { $0.data.base64EncodedString() }
@@ -450,9 +449,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(request.params["session_id"] as? String == pinned)
         #expect(request.params["text"] as? String == text)
         #expect(request.params["images"] as? [String] == (attached.isEmpty ? nil : attached))
-        let id = request.params["message_id"] as! String
-        #expect(id == h.store.chat(pinned).outgoing?.id)
-        return (id, request.id)
+        #expect(request.params["message_id"] == nil)
+        return request.id
     }
 
     @Test func sendClearsTheDraftAndTheUpdateSettlesIt() async throws {
@@ -468,8 +466,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.attach(pinned, .success([gif, png]))
         h.store.detach(pinned, h.store.chat(pinned).images[0].id)
         #expect(h.store.chat(pinned).acting.isEmpty)
-        let (id, request) = try await sentPrompt(h)
-        #expect(h.store.chat(pinned).acting == [id])
+        let request = try await sentPrompt(h)
+        let id = "p1"
+        let localID = h.store.chat(pinned).outgoing!.id
+        #expect(h.store.chat(pinned).acting == [localID])
         #expect(h.store.draft(pinned) == "")
         #expect(h.store.chat(pinned).images.isEmpty)
         #expect(h.store.chat(pinned).error == nil)
@@ -480,10 +480,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canSend(pinned), "one request at a time")
         try h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]),
-            reply(request, [String: Any]()),
+            reply(request, ["message_id": id]),
         ])
         try await waitUntil { h.store.chat(pinned).request == nil }
-        #expect(h.store.chat(pinned).outgoing?.id == id, "pending until the harness takes it")
+        #expect(h.store.chat(pinned).sent?.messageID == id, "pending until the harness takes it")
+        #expect(h.store.chat(pinned).acting == [localID], "the reply does not change the local identity")
         #expect(h.live?.queued.map(\.messageID) == [id])
         try h.peer.write([
             update(pinned, ["type": "prompt", "message_id": id, "text": "Go."]),
@@ -494,11 +495,28 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.draft(pinned) == "More.")
     }
 
+    @Test func pendingGivesWayToOxdsQueueWhileTheSendIsInFlight() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        let request = try await sentPrompt(h)
+        let prompt = try #require(h.store.chat(pinned).outgoing)
+        #expect(h.store.chat(pinned).pendingPrompt(queued: h.live!.queued) == prompt)
+        try h.peer.write(update(pinned, ["type": "prompt_queued", "message_id": "p1", "text": "Go."]))
+        try await waitUntil { h.live?.queued.map(\.messageID) == ["p1"] }
+        #expect(h.store.chat(pinned).request != nil)
+        #expect(h.store.chat(pinned).pendingPrompt(queued: h.live!.queued) == nil)
+        try h.peer.write(reply(request, ["message_id": "p1"]))
+        try await waitUntil { h.store.chat(pinned).request == nil }
+        #expect(h.store.chat(pinned).sent?.messageID == "p1")
+        #expect(h.store.chat(pinned).pendingPrompt(queued: h.live!.queued) == nil)
+    }
+
     @Test func refusedSendReturnsTheTextWithTheError() async throws {
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        let (_, request) = try await sentPrompt(h, "/model x", images: [png])
+        let request = try await sentPrompt(h, "/model x", images: [png])
         let sent = h.store.chat(pinned).outgoing!.images
         h.store.setDraft(pinned, "Typed since.")
         h.store.attach(pinned, .success([png]))
@@ -516,12 +534,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        let (id, request) = try await sentPrompt(h, images: [png])
+        let request = try await sentPrompt(h, images: [png])
+        let id = "p1"
         let sent = h.store.chat(pinned).outgoing!.images
         h.store.attach(pinned, .success([png]))
         let since = h.store.chat(pinned).images
+        try h.peer.write(update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]))
         let cancelled = update(pinned, ["type": "prompt_cancelled", "message_id": id])
-        try h.peer.write(updateFirst ? [cancelled, reply(request, [String: Any]())] : [reply(request, [String: Any]()), cancelled])
+        try h.peer.write(updateFirst ? [cancelled, reply(request, ["message_id": id])] : [reply(request, ["message_id": id]), cancelled])
         try await waitUntil { h.store.chat(pinned).request == nil && h.store.chat(pinned).outgoing == nil }
         #expect(h.store.draft(pinned) == "Go.")
         #expect(h.store.chat(pinned).images == sent + since)
@@ -609,13 +629,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        let (id, request) = try await sentPrompt(h)
+        let request = try await sentPrompt(h)
+        let id = "p1"
         try h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Go."]),
-            reply(request, [String: Any]()),
+            reply(request, ["message_id": id]),
         ])
         try await waitUntil { h.store.chat(pinned).request == nil }
-        #expect(h.store.chat(pinned).outgoing?.id == id)
+        #expect(h.store.chat(pinned).sent?.messageID == id)
         // oxd accepted the prompt and the harness has not taken it; a reconnect
         // asks again.
         try await h.reconnect()
@@ -630,7 +651,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         }
         try await waitUntil { h.live != nil }
         switch outcome {
-        case "queued": #expect(h.store.chat(pinned).outgoing?.id == id)
+        case "queued": #expect(h.store.chat(pinned).sent?.messageID == id)
         case "taken": #expect(h.store.chat(pinned).outgoing == nil && h.store.draft(pinned) == "")
         default: #expect(h.store.chat(pinned).outgoing == nil && h.store.draft(pinned) == "Go.")
         }
@@ -647,10 +668,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canConfigure(pinned))
         h.store.setDraft(pinned, "Queued.")
         #expect(h.store.canStop(pinned) && h.store.canSend(pinned), "a draft leaves the turn stoppable")
-        let (id, send) = try await sentPrompt(h, "Queued.")
+        let send = try await sentPrompt(h, "Queued.")
+        let id = "p1"
         try h.peer.write([
             update(pinned, ["type": "prompt_queued", "message_id": id, "text": "Queued."]),
-            reply(send, [String: Any]()),
+            reply(send, ["message_id": id]),
         ])
         try await waitUntil { h.store.chat(pinned).request == nil }
         h.store.interrupt(pinned)
@@ -1590,9 +1612,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.send(id)
         let request = try h.peer.request()
         #expect(request.method == "session/create")
-        var params = try #require(request.params as? [String: String])
-        let messageID = params.removeValue(forKey: "message_id")
-        #expect(messageID == h.store.chat(id).outgoing?.id)
+        let params = try #require(request.params as? [String: String])
         #expect(params == [
             "workspace_id": workspace, "harness": "claude", "model": "claude-haiku-5-5",
             "effort": "low", "permission_mode": "manual", "text": "Go.",
@@ -1732,7 +1752,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(creation.method == "session/create")
         #expect(creation.params["images"] as? [String] == [png.base64EncodedString()])
         #expect(creation.params["session_id"] == nil)
-        try h.peer.write([reply(creation.id, ["session_id": "s1"]), created("s1")])
+        try h.peer.write([reply(creation.id, ["session_id": "s1", "message_id": "p1"]), created("s1")])
         try await waitUntil { h.store.newSession == nil }
         #expect(try h.peer.request().method == "session/get", "no session/send")
     }
@@ -1742,7 +1762,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         let (request, _) = try await creating(h)
         let finish = h.store.beginAttachment(draftID(h))
-        try h.peer.write([reply(request, ["session_id": "s1"]), created("s1")])
+        try h.peer.write([reply(request, ["session_id": "s1", "message_id": "p1"]), created("s1")])
         try await waitUntil { h.store.newSession == nil }
         #expect(try h.peer.request().method == "session/get", "no session/send")
 
@@ -1772,14 +1792,16 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat(id).outgoing?.images == attached)
         #expect(h.store.draft(id) == "")
         #expect(h.store.chat(id).images.isEmpty)
-        let message = h.store.chat(id).outgoing!.id
+        let localID = h.store.chat(id).outgoing!.id
+        let message = "p1"
         #expect(request.params["session_id"] == nil)
         #expect(request.params["text"] as? String == "Go.")
         #expect(request.params["images"] as? [String] == [png.base64EncodedString()])
-        #expect(request.params["message_id"] as? String == message)
-        try h.peer.write([reply(request.id, ["session_id": "s1"]), created("s1")])
+        #expect(request.params["message_id"] == nil)
+        try h.peer.write([reply(request.id, ["session_id": "s1", "message_id": message]), created("s1")])
         try await waitUntil { h.store.newSession == nil }
-        #expect(h.store.chat("s1").outgoing?.id == message)
+        #expect(h.store.chat("s1").sent?.messageID == message)
+        #expect(h.store.chat("s1").acting == [localID])
         #expect(h.store.chat("s1").request == nil)
         #expect(try h.peer.request().method == "session/get", "no session/send")
         #expect(h.store.selection == "s1")
@@ -1811,7 +1833,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             #expect(h.store.draft(draftID(h)) == "Go.")
             #expect(h.store.chat(draftID(h)).error == "lost connection to oxd")
         } else {
-            try h.peer.write([reply(id, ["session_id": "s1"]), created("s1")])
+            try h.peer.write([reply(id, ["session_id": "s1", "message_id": "p1"]), created("s1")])
             try await waitUntil { h.store.newSession == nil }
             #expect(h.store.chat("s1").outgoing?.text == "Go.")
         }
@@ -1883,9 +1905,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let attached = attachToDraft(h)
         h.store.create()
         let request = try h.peer.request()
-        let message = try #require(request.params["message_id"] as? String)
+        let message = "p1"
+        #expect(request.params["message_id"] == nil)
         try h.peer.write([
-            reply(request.id, ["session_id": "s1"]), created("s1"),
+            reply(request.id, ["session_id": "s1", "message_id": message]), created("s1"),
             update("s1", ["type": "prompt_cancelled", "message_id": message, "text": "Go."]),
         ])
         try await waitUntil { h.store.newSession == nil && h.store.chat("s1").outgoing == nil }

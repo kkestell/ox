@@ -616,8 +616,7 @@ public final class Store {
         if id == NewSession.chatKey { return create() }
         guard canSend(id), let connection else { return }
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
-        let request = connection.send(prompt.request(id))
-        chats[id]!.request = .send(request)
+        chats[id]!.request = .send(connection.send(prompt.request(id)), prompt)
         chats[id]!.error = nil
     }
 
@@ -861,28 +860,28 @@ public final class Store {
                 Creation(
                     workspaceID: form.workspaceID, harness: form.harness, model: form.model, effort: form.effort,
                     permissionMode: form.permissionMode, worktree: form.worktree && draft.offersWorktree, prompt: prompt)))
-        chats[key]!.request = .create(request)
+        chats[key]!.request = .create(request, prompt)
         chats[key]!.error = nil
     }
 
     // applyCreationReply settles the draft's creation. A new session takes the
-    // draft's chat and text, with the outgoing prompt, which then settles as a
-    // sent prompt does; the draft ends, and the session is selected only if
-    // the draft is shown. A refusal returns the prompt to the draft with the
-    // error.
-    private func applyCreationReply(_ reply: Reply) {
+    // draft's chat and text, holding the sent prompt under the ID oxd gave it.
+    // The draft ends, and the session is selected only if the draft is shown.
+    // A refusal returns the request's prompt to the draft with the error.
+    private func applyCreationReply(_ reply: Reply, prompt: Outgoing) {
         let key = NewSession.chatKey
         switch reply {
-        case .created(let sessionID):
+        case .created(let sessionID, let messageID):
             chats[sessionID] = chats.removeValue(forKey: key)
             texts[sessionID] = texts.removeValue(forKey: key)
+            chats[sessionID]!.sent = Sent(messageID: messageID, prompt: prompt)
             let shown = shownNewSession != nil
             newSession = nil
             // The empty transcript keeps the pending prompt and the composer
             // in view until session/get answers.
             if shown { select(sessionID, previous: Transcript()) }
         case .failure(let message):
-            chats[key]!.restore(&texts[key, default: ""])
+            chats[key]!.restore(prompt, to: &texts[key, default: ""])
             chats[key]!.error = message
         default:
             break
@@ -1084,14 +1083,14 @@ public final class Store {
         }
     }
 
-    // applyToChat ends or returns the chat's outgoing prompt when oxd says the
+    // applyToChat ends or returns the chat's sent prompt when oxd says the
     // harness took it or dropped it.
     private func applyToChat(_ id: String, _ update: Update) {
         switch update {
         case .prompt(let input):
-            if chats[id]?.outgoing?.id == input.messageID { chats[id]!.outgoing = nil }
+            chats[id]?.taken(input.messageID)
         case .promptCancelled(let messageID):
-            if chats[id]?.outgoing?.id == messageID { chats[id]!.restore(&texts[id, default: ""]) }
+            chats[id]?.dropped(messageID, draft: &texts[id, default: ""])
         case .approval(let approval):
             notify(id, approval)
         case .approvalEnded(let approvalID):
@@ -1104,9 +1103,10 @@ public final class Store {
     }
 
     // failRequests fails every request in flight, as the connection that would
-    // answer them is gone. A send's or a creation's prompt returns to the
-    // draft, an OpenRouter key change returns to the state before it, and each
-    // image load waits for the next connection.
+    // answer them is gone. The prompt in a send or creation request returns
+    // to the draft; a sent prompt remains for reconciliation. An OpenRouter
+    // key change returns to the state before it, and each image load waits
+    // for the next connection.
     private func failRequests() {
         skillsRequest = nil
         iphoneRequest = nil
@@ -1130,7 +1130,7 @@ public final class Store {
                 chat.error = "lost connection to oxd"
             }
             switch chat.request {
-            case .send, .create: chat.restore(&texts[id, default: ""])
+            case .send(_, let prompt), .create(_, let prompt): chat.restore(prompt, to: &texts[id, default: ""])
             default: break
             }
             chat.request = nil
@@ -1287,22 +1287,25 @@ public final class Store {
     }
 
     // applyChatReply settles the session's request. A refused send returns its
-    // prompt to the draft; an accepted one stays pending until the harness
-    // takes it, and is reconciled now with what the live transcript shows, as
-    // a prompt_cancelled may have come first. A creation settles as
-    // applyCreationReply says.
+    // prompt to the draft; an accepted one is held under oxd's message ID
+    // until the harness takes or drops it, and is reconciled now with what the
+    // live transcript shows, as a prompt_cancelled may have come first. A
+    // creation settles as applyCreationReply says.
     private func applyChatReply(_ id: String, _ reply: Reply) {
         let request = chats[id]!.request
         chats[id]!.request = nil
-        if case .create = request { return applyCreationReply(reply) }
+        if case .create(_, let prompt) = request { return applyCreationReply(reply, prompt: prompt) }
         switch reply {
         case .failure(let message):
             chats[id]!.error = message
-            if case .send = request { chats[id]!.restore(&texts[id, default: ""]) }
-        case .done:
-            if case .send = request, case .live(id, let live) = transcript {
-                chats[id]!.reconcile(
-                    queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken, draft: &texts[id, default: ""])
+            if case .send(_, let prompt) = request { chats[id]!.restore(prompt, to: &texts[id, default: ""]) }
+        case .sent(let messageID):
+            if case .send(_, let prompt) = request {
+                chats[id]!.sent = Sent(messageID: messageID, prompt: prompt)
+                if case .live(id, let live) = transcript {
+                    chats[id]!.reconcile(
+                        queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken, draft: &texts[id, default: ""])
+                }
             }
         default:
             break

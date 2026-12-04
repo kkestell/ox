@@ -27,13 +27,13 @@ buffers a limited backlog and gives each socket write five seconds. A timed-out
 write that sent bytes resumes at those bytes' end. A write that makes no
 progress within five seconds closes the connection.
 
-| Identifier     | Meaning                                                                                                                                                                                               |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | Client-chosen JSON-RPC request identifier, echoed in its response.                                                                                                                                    |
-| `workspace_id` | Opaque identifier returned by `workspace/create`.                                                                                                                                                     |
-| `session_id`   | Opaque identifier the daemon assigns, returned by `session/create`.                                                                                                                                   |
-| `message_id`   | Input identifier chosen by the client in `session/create` or `session/send`, or else assigned by the daemon, for a user prompt, and included in [updates](#session-updates) for prompts and messages. |
-| `request_id`   | The harness's identifier for an approval, used to answer or withdraw it.                                                                                                                              |
+| Identifier     | Meaning                                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`           | Client-chosen JSON-RPC request identifier, echoed in its response.                                                                                                                         |
+| `workspace_id` | Opaque identifier returned by `workspace/create`.                                                                                                                                          |
+| `session_id`   | Opaque identifier the daemon assigns, returned by `session/create`.                                                                                                                        |
+| `message_id`   | Identifier the daemon assigns each prompt and message, returned by `session/create` and `session/send` for a prompt, and included in [updates](#session-updates) for prompts and messages. |
+| `request_id`   | The harness's identifier for an approval, used to answer or withdraw it.                                                                                                                   |
 
 ## Workspaces and sessions
 
@@ -259,8 +259,8 @@ The daemon asks git each time; any git failure is `false`.
 ### `session/create`
 
 Creates a session in the workspace with its first prompt, and returns its
-`session_id`. It takes the prompt's `message_id`, `text`, and `images` with
-[`session/send`](#sessionsend)'s checks, and a setting
+`session_id` and the first prompt's `message_id`. It takes the prompt's `text`
+and `images` with [`session/send`](#sessionsend)'s checks, and a setting
 [`harness/list`](#harnesslist) does not offer returns `-32602`; a refused
 request records nothing. The reply is sent when the session is recorded, before
 its `session/created` [event](#workspace-and-session-events). The daemon then
@@ -276,7 +276,6 @@ parked.
 | `effort`          | Yes      | One of the model's effort levels, passed to the harness as is. A model without effort levels takes an empty or omitted value, which leaves the effort unset. |
 | `permission_mode` | Yes      | `manual` or `auto`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                            |
 | `worktree`        | No       | `true` runs the session in a git worktree of its own.                                                                                                        |
-| `message_id`      | No       | The first prompt's ID, as in `session/send`.                                                                                                                 |
 | `text`, `images`  | Yes      | The first prompt, as in `session/send`.                                                                                                                      |
 
 Each process starts with the session's stored settings.
@@ -298,20 +297,18 @@ is not in the worktree`, and the daemon removes the worktree and branch.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":3,"result":{"session_id":"session-id"}}
+{"jsonrpc":"2.0","id":3,"result":{"session_id":"session-id","message_id":"prompt-id"}}
 ```
 
 ### `session/send`
 
 Requires `session_id` and nonblank `text`, `images`, or both. Sends a prompt to
-an idle or working session and returns the prompt's `message_id`: the optional
-`message_id` the client chose, 64 random bits in Bitcoin's base58, or else one
-the daemon assigns. A malformed `message_id` returns `-32602`. Text over
-1,048,576 bytes after JSON decoding returns `-32602`. `images` is an array of
-base64 strings, each a PNG, JPEG, GIF, or WebP image, whose type the daemon
-takes from its bytes; any other data, or more than 10,485,760 bytes of images in
-total after decoding, returns `-32602`. The daemon stores each image with the
-session under an image ID, which the prompt's updates carry and
+an idle or working session and returns the `message_id` the daemon assigns the
+prompt. Text over 1,048,576 bytes after JSON decoding returns `-32602`. `images`
+is an array of base64 strings, each a PNG, JPEG, GIF, or WebP image, whose type
+the daemon takes from its bytes; any other data, or more than 10,485,760 bytes
+of images in total after decoding, returns `-32602`. The daemon stores each
+image with the session under an image ID, which the prompt's updates carry and
 [`session/image`](#sessionimage) serves, as it stores each image a tool result
 returns; the harness receives the images before the text. A parked session first
 starts a process; a process that cannot be launched returns an operation error.

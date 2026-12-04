@@ -12,7 +12,7 @@ public struct Attachment: Sendable, Equatable, Identifiable {
     // them from the bytes with Go's http.DetectContentType.
     public init?(data: Data) {
         guard imageSignatures.contains(where: { $0.matches(data) }) else { return nil }
-        id = newID()
+        id = UUID().uuidString
         self.data = data
     }
 

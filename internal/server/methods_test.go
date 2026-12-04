@@ -759,6 +759,7 @@ func TestSessionLifecycle(t *testing.T) {
 	json.Unmarshal(c.call("workspace/create", map[string]string{"path": t.TempDir()}), &workspace)
 	var created struct {
 		SessionID string `json:"session_id"`
+		MessageID string `json:"message_id"`
 	}
 	// The reply outlasts the park period, which starts only once the agent
 	// is parkable.
@@ -768,6 +769,9 @@ func TestSessionLifecycle(t *testing.T) {
 		"workspace_id": workspace.WorkspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
 		"message_id": messageID, "text": prompt,
 	}), &created)
+	if created.MessageID == "" || created.MessageID == messageID {
+		t.Fatalf("session/create returned message ID %q instead of assigning one", created.MessageID)
+	}
 	id := created.SessionID
 	listedState := func() string {
 		var list struct {
@@ -797,13 +801,9 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("a new session was published %q, not parked", announced.State)
 	}
 
-	if invalid := c.request("session/send", map[string]string{"session_id": id, "message_id": "00112233445566778899aabbccddeeff", "text": "hi"}); invalid.Error == nil || invalid.Error.Code != jsonrpc.InvalidParams || invalid.Error.Message != "message_id must be a base58 ID" {
-		t.Fatalf("a malformed message_id was taken: %+v", invalid.Error)
-	}
-
 	for _, kind := range []string{"prompt_queued", "prompt"} {
-		if u := c.update(id, kind); u.MessageID != messageID {
-			t.Fatalf("%s carried message %s, not %s", kind, u.MessageID, messageID)
+		if u := c.update(id, kind); u.MessageID != created.MessageID {
+			t.Fatalf("%s carried message %s, not %s", kind, u.MessageID, created.MessageID)
 		}
 	}
 	for {

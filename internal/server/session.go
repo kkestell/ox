@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,7 +143,6 @@ func (sess *session) snapshot() agent.Snapshot {
 // take it; a message waits its turn instead. It stores the prompt's images
 // before sending, so a client can load them as soon as it sees the prompt, and
 // deletes them when the send fails.
-// A prompt without a message ID gets a generated one.
 func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 	if len(sess.snapshot().Queued) != 0 {
 		return "", agent.ErrBusy
@@ -157,7 +155,7 @@ func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 		log.Printf("session %s: store images: %v", sess.id, err)
 		return "", err
 	}
-	input := agent.Input{MessageID: cmp.Or(prompt.messageID, newID()), Text: prompt.text, Images: images, Content: prompt.text}
+	input := agent.Input{MessageID: newID(), Text: prompt.text, Images: images, Content: prompt.text}
 	if err := sess.agent.Send(input); err != nil {
 		sess.deleteImages(input.Images)
 		return "", err

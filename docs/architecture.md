@@ -632,19 +632,20 @@ Stop, or settings change.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, a Stop,
   or the draft's creation, so they exclude one another and oxd takes them in the
-  order the user made them. A configuration's patch lives in its request, and
-  the shown settings are the transcript's, from `session/get` and
-  `session/configured`, with that patch laid over them. A reply settles the
-  request whose ID it carries; `.closed` fails every request in flight with
-  `lost connection to oxd`.
-- **Outgoing prompt.** Send moves the draft into `outgoing` under a message ID
-  the app chooses, and the transcript shows it as pending. A `prompt` update
-  with that ID ends it, and a `prompt_cancelled` update, a refusal, or a lost
-  connection returns its text and images ahead of the draft's. The store applies
-  these updates to the chat of every session, selected or not. A send's success
-  reply, and a `session/get` reply while no request is in flight, reconcile the
-  outgoing prompt with the transcript: queued keeps it, taken ends it, and
-  absent returns it.
+  order the user made them. A send's and a creation's prompt lives in its
+  request. A configuration's patch lives in its request, and the shown settings
+  are the transcript's, from `session/get` and `session/configured`, with that
+  patch laid over them. A reply settles the request whose ID it carries;
+  `.closed` fails every request in flight with `lost connection to oxd`.
+- **Outgoing prompt.** Send moves the draft into its request until the reply
+  names its `message_id`, then holds it as `sent` under that ID. The transcript
+  shows it as pending until oxd's queue shows an input while the request is in
+  flight, or its ID once sent. A `prompt` update with the sent ID ends it, and a
+  matching `prompt_cancelled` update, a refusal, or a lost reply returns its
+  text and images ahead of the draft's. The store applies these updates to the
+  chat of every session, selected or not. A send's success reply, and a
+  `session/get` reply while no request is in flight, reconcile the sent prompt
+  with the transcript: queued keeps it, taken ends it, and absent returns it.
 - **Availability.** `canSend`, `canStop`, and `canConfigure` read the link, the
   live transcript, the session's archived flag and state, the chat's request,
   and its image attachments. The requirements for
@@ -670,12 +671,12 @@ one no longer matches and is ignored. `create` sends a worktree only when the
 user chose one and oxd reported a repository.
 
 The creation is the draft chat's request, `session/create` carrying the prompt.
-Send takes the prompt into the chat's outgoing prompt, so the draft shows it at
-once, and it settles as a send's does. The reply moves the chat and its unsent
-text to the session ID it carries, ends the draft, and selects the session if
-the draft is shown. A refusal or a lost connection returns the prompt to the
-draft with the error. `workspace/removed` for the draft's workspace, or a
-listing without it, ends the draft and its chat.
+Send takes the prompt into the request, so the draft shows it at once, and it
+settles as a send's does. The reply carries the session ID and the first
+prompt's message ID, moves the chat and its unsent text to that session, ends
+the draft, and selects the session if the draft is shown. A refusal or a lost
+connection returns the prompt to the draft with the error. `workspace/removed`
+for the draft's workspace, or a listing without it, ends the draft and its chat.
 
 ### Approvals
 

@@ -164,7 +164,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     // while the peer reads nothing, and the next request follows it.
     @Test(.timeLimit(.minutes(1))) func aLargeRequestDoesNotBlockTheSender() async throws {
         let reader = try await Reader.unix()
-        reader.connection.send(.sessionSend("s", messageID: "m", text: "", images: [Data(count: 4 << 20)]))
+        reader.connection.send(.sessionSend("s", text: "", images: [Data(count: 4 << 20)]))
         reader.connection.send(.workspaceList)
         #expect(try reader.peer.request().method == "session/send")
         #expect(try reader.peer.request().method == "workspace/list")

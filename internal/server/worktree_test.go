@@ -503,8 +503,6 @@ func TestWorktreeCreationFails(t *testing.T) {
 			}
 			c := connect(t, worktreeServer(t, openStore(t), failure.worktrees))
 			params := createParams(addWorkspace(t, c, failure.workspace))
-			messageID := newID()
-			params["message_id"] = messageID
 			response := c.request("session/create", params)
 			refused := slices.Contains([]string{"not a repository", "empty repository", "inside the repository"}, failure.name)
 			if refused {
@@ -517,13 +515,14 @@ func TestWorktreeCreationFails(t *testing.T) {
 			} else {
 				var created struct {
 					SessionID string `json:"session_id"`
+					MessageID string `json:"message_id"`
 				}
-				if response.Error != nil || json.Unmarshal(response.Result, &created) != nil {
+				if response.Error != nil || json.Unmarshal(response.Result, &created) != nil || created.MessageID == "" {
 					t.Fatalf("session/create returned %+v", response)
 				}
 				id := created.SessionID
-				if dropped := c.update(id, agent.UpdatePromptCancelled); dropped.MessageID != messageID {
-					t.Fatalf("session %s dropped %+v, not its first prompt %s", id, dropped, messageID)
+				if dropped := c.update(id, agent.UpdatePromptCancelled); dropped.MessageID != created.MessageID {
+					t.Fatalf("session %s dropped %+v, not its first prompt %s", id, dropped, created.MessageID)
 				}
 				if exited := c.update(id, agent.UpdateExited); !strings.Contains(exited.Error, failure.want) {
 					t.Fatalf("session %s exited with %q, not %q", id, exited.Error, failure.want)

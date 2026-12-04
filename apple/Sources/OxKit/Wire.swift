@@ -18,7 +18,7 @@ public enum Request: Sendable {
     case openRouterClear
     case sessionGet(String)
     // sessionSend's images are each image's bytes, sent as base64.
-    case sessionSend(String, messageID: String, text: String, images: [Data])
+    case sessionSend(String, text: String, images: [Data])
     case sessionConfigure(String, SettingsPatch)
     case sessionInterrupt(String)
     case sessionApprove(String, requestID: String, ApprovalResponse)
@@ -52,7 +52,8 @@ public enum Request: Sendable {
         case .sessionImage: .image
         case .sessionListFolder: .folder
         case .sessionReadFile: .file
-        case .sessionSend, .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
+        case .sessionSend: .sent
+        case .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceCreate, .workspaceRemove,
             .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionDestroy, .openRouterSet, .openRouterClear:
             .done
         }
@@ -78,8 +79,8 @@ public enum Request: Sendable {
             (method, params) = ("openrouter/clear", [:])
         case .sessionGet(let sessionID):
             (method, params) = ("session/get", ["session_id": .string(sessionID)])
-        case .sessionSend(let sessionID, let messageID, let text, let images):
-            var send = promptParams(messageID: messageID, text: text, images: images)
+        case .sessionSend(let sessionID, let text, let images):
+            var send = promptParams(text: text, images: images)
             send["session_id"] = .string(sessionID)
             (method, params) = ("session/send", send)
         case .sessionConfigure(let sessionID, let patch):
@@ -133,8 +134,8 @@ public enum Request: Sendable {
 
 // promptParams are a prompt's fields as session/send and session/create take
 // them. Images are sent as base64, and only when there are any.
-func promptParams(messageID: String, text: String, images: [Data]) -> [String: JSONValue] {
-    var params: [String: JSONValue] = ["message_id": .string(messageID), "text": .string(text)]
+func promptParams(text: String, images: [Data]) -> [String: JSONValue] {
+    var params: [String: JSONValue] = ["text": .string(text)]
     if !images.isEmpty { params["images"] = .array(images.map { .string($0.base64EncodedString()) }) }
     return params
 }
@@ -151,7 +152,7 @@ public struct Creation: Sendable, Equatable {
     public let prompt: Outgoing
 
     var params: [String: JSONValue] {
-        var params = promptParams(messageID: prompt.id, text: prompt.text, images: prompt.images.map(\.data))
+        var params = promptParams(text: prompt.text, images: prompt.images.map(\.data))
         params["workspace_id"] = .string(workspaceID)
         params["harness"] = .string(harness)
         params["model"] = .string(model)
@@ -225,6 +226,7 @@ public enum ReplyKind: Sendable {
     case iphoneAddresses
     case openRouter
     case sessionGet
+    case sent
     case created
     case repository
     case image
@@ -243,8 +245,10 @@ public enum Reply: Sendable {
     case iphone(IPhoneListener)
     // openRouter is openrouter/get's answer: whether oxd has a key stored.
     case openRouter(Bool)
-    // created is session/create's success: the new session's ID.
-    case created(sessionID: String)
+    // sent is session/send's success: the prompt's ID.
+    case sent(messageID: String)
+    // created is session/create's success: the new session's and prompt's IDs.
+    case created(sessionID: String, messageID: String)
     // repository is workspace/get's answer: whether the workspace is in a git
     // repository.
     case repository(Bool)
@@ -746,8 +750,11 @@ private struct Line: Decodable {
                 inbound = .reply(id, .done)
             case .sessionGet:
                 inbound = .reply(id, .transcript(Transcript(snapshot: try c.decode(Snapshot.self, forKey: .result))))
+            case .sent:
+                inbound = .reply(id, .sent(messageID: try c.decode(SentResult.self, forKey: .result).messageID))
             case .created:
-                inbound = .reply(id, .created(sessionID: try c.decode(CreatedResult.self, forKey: .result).sessionID))
+                let result = try c.decode(CreatedResult.self, forKey: .result)
+                inbound = .reply(id, .created(sessionID: result.sessionID, messageID: result.messageID))
             case .repository:
                 inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
             case .image:
@@ -798,10 +805,19 @@ private struct SkillsResult: Decodable {
     let skills: [Skill]
 }
 
+private struct SentResult: Decodable {
+    let messageID: String
+    enum CodingKeys: String, CodingKey {
+        case messageID = "message_id"
+    }
+}
+
 private struct CreatedResult: Decodable {
     let sessionID: String
+    let messageID: String
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
+        case messageID = "message_id"
     }
 }
 

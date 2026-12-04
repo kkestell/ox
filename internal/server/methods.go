@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -423,7 +422,7 @@ func (s *Server) removeWorkspaceLocked(workspaceID string) error {
 
 // createSession creates a top-level session from a client's request and hands
 // it the request's prompt. Every check runs before the session is stored, so
-// a refusal makes nothing. The answer, the session's ID, precedes
+// a refusal makes nothing. The answer, the session's and prompt's IDs, precedes
 // session/created.
 func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
@@ -447,13 +446,15 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		return
 	}
 	record := &store.Session{Harness: input.Harness, Model: input.Model, Effort: input.Effort, PermissionMode: input.PermissionMode}
+	messageID := newID()
 	answer := func(c created) {
 		reply(jsonrpc.Success(id, struct {
 			SessionID string `json:"session_id"`
-		}{c.SessionID}))
+			MessageID string `json:"message_id"`
+		}{c.SessionID, messageID}))
 	}
 	first := func(*session) agent.Input {
-		return agent.Input{MessageID: cmp.Or(prompt.messageID, newID()), Text: prompt.text, Images: prompt.images, Content: prompt.text}
+		return agent.Input{MessageID: messageID, Text: prompt.text, Images: prompt.images, Content: prompt.text}
 	}
 	if err := s.createTopLevel(input.WorkspaceID, record, input.Worktree, prompt.text, answer, first); err != nil {
 		reply(failure(id, err))
@@ -506,16 +507,14 @@ func decodeImages(encoded []string) ([]agent.Image, error) {
 
 // promptParams is a user's prompt as session/send and session/create take it.
 type promptParams struct {
-	MessageID string   `json:"message_id"`
-	Text      string   `json:"text"`
-	Images    []string `json:"images"`
+	Text   string   `json:"text"`
+	Images []string `json:"images"`
 }
 
 // userPrompt is a user's prompt that passed checkPrompt.
 type userPrompt struct {
-	messageID string // "" for one oxd assigns
-	text      string
-	images    []agent.Image
+	text   string
+	images []agent.Image
 }
 
 // checkPrompt checks a user's prompt for a session on harness and decodes its
@@ -527,8 +526,6 @@ func (s *Server) checkPrompt(harness string, p promptParams) (userPrompt, error)
 	switch {
 	case strings.TrimSpace(p.Text) == "" && len(p.Images) == 0:
 		return refuse("text or images are required")
-	case p.MessageID != "" && !isID(p.MessageID):
-		return refuse("message_id must be a base58 ID")
 	case len(p.Text) > 1<<20:
 		return refuse("prompt is larger than 1 MiB")
 	}
@@ -541,7 +538,7 @@ func (s *Server) checkPrompt(harness string, p promptParams) (userPrompt, error)
 			return refuse(err.Error())
 		}
 	}
-	return userPrompt{messageID: p.MessageID, text: p.Text, images: images}, nil
+	return userPrompt{text: p.Text, images: images}, nil
 }
 
 func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage) {
