@@ -21,11 +21,11 @@ title.
   sessions, each with its top-level sessions that are not archived. Archived
   lists, by name, each workspace that has archived top-level sessions, with
   those sessions. The user opens or closes each workspace. A closed workspace
-  under Workspaces still lists each top-level session that is not parked or has
-  a session beneath it that is not parked, and a workspace can be closed only
-  when closing it would hide a session. Every workspace shows open again the
-  next time Ox.app opens. Switching sections or closing a workspace never closes
-  the open session.
+  under Workspaces lists only its sessions that are neither parked nor archived,
+  each under the sessions above it, and a workspace can be closed only when
+  closing it would hide a session. Every workspace shows open again the next
+  time Ox.app opens. Switching sections or closing a workspace never closes the
+  open session.
 - **Child sessions.** The user opens or closes the child sessions beneath any
   session that has them. They show open under Workspaces and closed under
   Archived until the user changes them.

@@ -121,13 +121,14 @@ struct SidebarView: View {
 
     // workspaceGroup lists a workspace as a group of its sessions, under
     // Workspaces or under Archived, which the user opens and closes apart from
-    // the same workspace in the other group. Closed, it lists only its active
-    // families, so its heading has a chevron only when some are not active.
+    // the same workspace in the other group. Closed, it lists only its
+    // sessions that are neither parked nor archived, and the sessions above
+    // them, so its heading has a chevron only when closing it hides one.
     // Under Workspaces, its heading has its menu.
     @ViewBuilder private func workspaceGroup(_ entry: WorkspaceSessions, key: SidebarGroup) -> some View {
         let archived = key == .archivedWorkspace(entry.id)
         let open = !store.collapsed.contains(key)
-        let closes = entry.sessions.contains { !$0.active }
+        let closes = entry.sessions.contains(where: \.hidesWhenClosed)
         GroupHeading(
             open: closes ? open : nil, identifier: archived ? "archived-workspace-\(entry.id)" : "workspace-\(entry.id)",
             toggle: { toggle(key) }
@@ -295,7 +296,7 @@ private struct GroupHeading<Label: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             label
-            if let open { Chevron(open: open) }
+            if let open { Chevron(open: open).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -394,8 +395,8 @@ struct SidebarSessionRow: View {
 // chevron.
 private let trailingColumn: CGFloat = 16
 
-// StatusDot is the small circle that shows a session's or a tool call's
-// state: filled or outlined, in the state's color.
+// StatusDot is the small circle that shows a tool call's state, filled or
+// outlined in the state's color, and marks an unread session.
 struct StatusDot: View {
     let filled: Bool
     let color: Color
@@ -420,42 +421,41 @@ struct SessionRow: View, Equatable {
         a.session == b.session && a.unread == b.unread && a.family == b.family
     }
 
+    // A pin leads a pinned session's title, and a blue dot follows an unread
+    // session's. The title, its dot, and its chevron take the row's width up
+    // to the state icon, which takes space only when shown.
     var body: some View {
         HStack(spacing: 6) {
-            label
-            if let family {
-                Chevron(open: family)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: toggle)
-                    .accessibilityElement()
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
-                    .accessibilityAction(.default, toggle)
-                    .accessibilityIdentifier("family-\(session.id)")
+            HStack(spacing: 6) {
+                if session.pinned {
+                    Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                label
+                if unread {
+                    UnreadDot().accessibilityHidden(true)
+                }
+                if let family {
+                    Chevron(open: family)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: toggle)
+                        .accessibilityElement()
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
+                        .accessibilityAction(.default, toggle)
+                        .accessibilityIdentifier("family-\(session.id)")
+                }
             }
-            Spacer(minLength: 0)
-            if unread {
-                StatusDot(filled: true, color: .accentColor).frame(width: trailingColumn)
-                    .accessibilityHidden(true)
-            }
-            if session.pinned {
-                Image(systemName: "pin.fill").foregroundStyle(.secondary).frame(width: trailingColumn)
-                    .accessibilityHidden(true)
-            }
-            // Every row keeps the dot's column, so the dots line up.
-            Group {
-                if let statusDot { statusDot } else { Color.clear }
-            }
-            .frame(width: trailingColumn)
-            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Group sizes the icon only when there is one.
+            Group { stateIcon }
+                .frame(width: trailingColumn)
+                .accessibilityHidden(true)
         }
     }
 
-    // label dims a parked session's title a little. Archived sessions are
-    // all parked, and their section already sets them apart.
     private var label: some View {
-        Text(session.label).lineLimit(1)
-            .foregroundStyle(.primary.opacity(session.state == .parked && !session.archived ? 0.7 : 1))
+        FadingText(text: session.label)
         // VoiceOver reads the label, then the status the icons show.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.label)
@@ -463,18 +463,26 @@ struct SessionRow: View, Equatable {
         .accessibilityIdentifier("session-\(session.id)")
     }
 
-    // statusDot shows a running session, one waiting on the user, and one with
-    // background work as a colored circle, outlined for background work. An
-    // idle, parked, or archived session has none.
-    private var statusDot: StatusDot? {
-        if session.archived { return nil }
-        return switch session.state {
-        case .running: StatusDot(filled: true, color: .green)
-        case .requiresAction: StatusDot(filled: true, color: .orange)
-        case .background: StatusDot(filled: false, color: Color(red: 0.1, green: 0.5, blue: 0.2))
-        case .idle, .parked: nil
+    // stateIcon shows a running session as a spinner, one waiting on the user
+    // as an exclamation mark, one with background work as a clock, and a
+    // parked one as the sleep symbol. An idle or archived session has none.
+    @ViewBuilder private var stateIcon: some View {
+        if !session.archived {
+            switch session.state {
+            case .running: ProgressView().controlSize(spinnerSize)
+            case .requiresAction: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+            case .background: Image(systemName: "clock").foregroundStyle(.green)
+            case .parked: Image(systemName: "sleep").foregroundStyle(.secondary)
+            case .idle: EmptyView()
+            }
         }
     }
+
+#if os(macOS)
+    private let spinnerSize = ControlSize.small
+#else
+    private let spinnerSize = ControlSize.regular
+#endif
 
     private var status: String {
         let state =
@@ -490,6 +498,47 @@ struct SessionRow: View, Equatable {
                 }
             }
         return state + (unread ? ", Unread" : "") + (session.pinned ? ", Pinned" : "")
+    }
+}
+
+// FadingText sets text on one line, and fades its end out when the width it
+// is offered cuts it short.
+private struct FadingText: View {
+    let text: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1).fixedSize()
+            Text(text).lineLimit(1).fixedSize()
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .clipped()
+                .mask {
+                    HStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: fadeWidth)
+                    }
+                }
+        }
+    }
+
+    private let fadeWidth: CGFloat = 24
+}
+
+// UnreadDot marks an unread session with a blue dot that slowly fades and
+// returns, and holds still with Reduce Motion on.
+private struct UnreadDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        StatusDot(filled: true, color: .accentColor)
+            .opacity(dim ? 0.35 : 1)
+            .scaleEffect(dim ? 0.85 : 1)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.6).repeatForever()) { dim = true }
+            }
     }
 }
 

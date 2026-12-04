@@ -20,13 +20,14 @@ final class SidebarTests: OxUITestCase {
             "the session is listed under its workspace")
     }
 
-    // A closed workspace keeps its sessions that are not parked, and one
-    // with no parked session has nothing to close.
+    // A closed workspace keeps its sessions that are not parked, and hides
+    // parked children under a session it keeps. One with no parked session
+    // has nothing to close.
     func testWorkspacesOpenAndClose() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [
-                SessionSpec(workspace: "alpha", prompt: "wake me up"),
+                SessionSpec(workspace: "alpha", prompt: "child Helper"),
                 SessionSpec(workspace: "alpha", prompt: "let me sleep"),
             ]))
         let workspace = app.workspace(try XCTUnwrap(fixture.workspaces["alpha"]).id)
@@ -42,10 +43,12 @@ final class SidebarTests: OxUITestCase {
         waitForTurn()
         workspace.click()
         expectGone(asleep, "closing the workspace hides its parked session")
+        expectGone(app.session(labeled: "Helper"), "and the parked child of a session it keeps")
         XCTAssertTrue(awake.exists, "a closed workspace keeps its sessions that are not parked")
         XCTAssertEqual(workspace.value as? String, "Collapsed")
         workspace.click()
         expectExists(asleep, "opening it shows the parked session again")
+        expectExists(app.session(labeled: "Helper"), "and the parked child")
     }
 
     func testChildSessionsOpenAndClose() throws {
