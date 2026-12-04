@@ -87,8 +87,8 @@ Record one that predates the change as a GitHub issue labeled `bug`.
   change or the tests and run them again, at most twice. A test that still
   fails after the second revision is skipped with `XCTSkip`, naming the `bug`
   issue that records the failure, and the change goes on. Before finishing,
-  delete every simulator you created and confirm with `xcrun simctl list
-  devices` that none is left.
+  delete each simulator you created, by the UDID `xcrun simctl create`
+  returned, and leave every other simulator alone.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 
