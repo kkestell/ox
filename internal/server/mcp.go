@@ -67,9 +67,6 @@ func (s *Server) handleMCP(reply replyFunc, sessionID string, request jsonrpc.Re
 		var input struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
-			Meta      struct {
-				ToolUseID string `json:"claudecode/toolUseId"`
-			} `json:"_meta"`
 		}
 		if err := json.Unmarshal(request.Params, &input); err != nil {
 			reply(invalidParams(id, "invalid params"))
@@ -93,7 +90,7 @@ func (s *Server) handleMCP(reply replyFunc, sessionID string, request jsonrpc.Re
 			reply(failure(id, errSessionNotFound))
 			return
 		}
-		tools[i].call(s, sess, input.Arguments, input.Meta.ToolUseID, func(text string, err error) {
+		tools[i].call(s, sess, input.Arguments, func(text string, err error) {
 			isError := err != nil
 			if isError {
 				text = err.Error()
@@ -114,9 +111,7 @@ type tool struct {
 	name        string
 	description string
 	inputSchema map[string]any
-	// call runs the tool. toolUseID is the ID of the call's tool_use, which
-	// Claude Code sends in the request's _meta, or "".
-	call func(s *Server, caller *session, arguments json.RawMessage, toolUseID string, respond func(text string, err error))
+	call        func(s *Server, caller *session, arguments json.RawMessage, respond func(text string, err error))
 }
 
 // tools is set in init: send_message can start a session, which gives
@@ -262,14 +257,14 @@ func approvedTools() []string {
 	return names
 }
 
-func listModels(s *Server, _ *session, _ json.RawMessage, _ string, respond func(string, error)) {
+func listModels(s *Server, _ *session, _ json.RawMessage, respond func(string, error)) {
 	text, err := json.Marshal(s.catalog())
 	respond(string(text), err)
 }
 
 // listSessions lists every session except the caller and archived ones, in workspace order and
 // oldest first. Each session fills its own entry from its goroutine.
-func listSessions(s *Server, caller *session, _ json.RawMessage, _ string, respond func(string, error)) {
+func listSessions(s *Server, caller *session, _ json.RawMessage, respond func(string, error)) {
 	type entry struct {
 		SessionID string `json:"session_id"`
 		Label     string `json:"label"`
@@ -308,7 +303,7 @@ func listSessions(s *Server, caller *session, _ json.RawMessage, _ string, respo
 	respond(string(text), err)
 }
 
-func sendMessage(s *Server, caller *session, arguments json.RawMessage, toolUseID string, respond func(string, error)) {
+func sendMessage(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
 		To   string `json:"to"`
 		Text string `json:"text"`
@@ -339,20 +334,7 @@ func sendMessage(s *Server, caller *session, arguments json.RawMessage, toolUseI
 		respond("", err)
 		return
 	}
-	queued := fmt.Sprintf("Message queued for %s.", recipient.id)
-	// A session that tells its recipient sends no report for the step holding
-	// the call's tool_use. The answer waits for the mark, so the call's
-	// tool_result follows it.
-	if toolUseID == "" || caller.reportsTo() != recipient.id {
-		respond(queued, nil)
-		return
-	}
-	if !caller.post(func() {
-		caller.told(toolUseID)
-		respond(queued, nil)
-	}) {
-		respond(queued, nil)
-	}
+	respond(fmt.Sprintf("Message queued for %s.", recipient.id), nil)
 }
 
 var childName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -364,7 +346,7 @@ var childName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // Server.mu unless the daemon is shutting down, then hands its agent the first
 // message and starts the child's goroutine, so no request reaches the child
 // before it holds the message.
-func createSession(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+func createSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
 		Name    string `json:"name"`
 		Title   string `json:"title"`
@@ -444,7 +426,7 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, _ stri
 // session's settings. The call goroutine then creates the session as
 // session/create does, worktree and all, handing it the first message before
 // it is published.
-func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
 		Title     string `json:"title"`
 		Message   string `json:"message"`
@@ -541,7 +523,7 @@ var errNotWorkspace = errors.New("workspace must be the path of an Ox workspace"
 // readSession renders a page of another session's history, newest last, on
 // the target's goroutine, so the page and its closing state agree. It starts
 // nothing: a parked target stays parked.
-func readSession(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+func readSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
 		To     string `json:"to"`
 		Cursor *int   `json:"cursor"`
@@ -622,7 +604,7 @@ func (s *Server) reporterOfLocked(caller *session, id string) (*session, error) 
 // archiveSessionTool archives a session that reports to the caller, with
 // every session beneath it, on the target's goroutine, as session/archive
 // does. The archive holds only the target's family, never the caller.
-func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	id, err := sessionIDArgument(arguments)
 	if err != nil {
 		respond("", err)
@@ -652,7 +634,7 @@ func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _
 // unarchiveSessionTool unarchives a session that reports to the caller, with
 // every session beneath it, on the target's goroutine under s.mu, as
 // session/unarchive does.
-func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
+func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	id, err := sessionIDArgument(arguments)
 	if err != nil {
 		respond("", err)

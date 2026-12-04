@@ -67,9 +67,11 @@ type session struct {
 	// only by run, under the lock, so run reads it without the lock.
 	deleting func(error)
 
-	// reporting is what a session that reports to another keeps for its
-	// recipient, nil for a session that reports to none. Fixed at creation.
-	reporting *reporting
+	// reports are the reports of this session's turns and exit that its
+	// recipient has not taken, oldest first. Guarded by Server.mu, beside the
+	// session's published state, so its recipient reads both in one critical
+	// section.
+	reports []agent.Report
 
 	// Owned by run.
 	settings    agent.Settings
@@ -96,9 +98,6 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 		history:     history{store: s.store, sessionID: record.ID},
 	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
-	if sess.reportsTo() != "" {
-		sess.reporting = &reporting{told: map[string]bool{}}
-	}
 	return sess
 }
 
@@ -513,9 +512,7 @@ func (sess *session) update(update agent.Update) {
 	case update.Type == agent.UpdatePromptQueued && update.From == "" && update.Reports == nil && sess.child == nil:
 		sess.labelFrom(update.Text)
 	}
-	if sess.reporting != nil {
-		sess.report(update)
-	}
+	sess.report(update)
 }
 
 // tellDropped sends the sender of a dropped message a notice that it was

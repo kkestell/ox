@@ -660,7 +660,7 @@ func TestCreateSessionByDeletedCaller(t *testing.T) {
 
 	arguments, _ := json.Marshal(map[string]string{"name": "late", "title": "Late", "message": "hi"})
 	var got error
-	createSession(s, caller, arguments, "", func(_ string, err error) { got = err })
+	createSession(s, caller, arguments, func(_ string, err error) { got = err })
 	if got == nil || got.Error() != "session not found" {
 		t.Fatalf("create_session by a deleted caller returned %v", got)
 	}
@@ -1458,8 +1458,8 @@ func TestPinning(t *testing.T) {
 
 // When a child's turn ends, its parent takes the child's reply as a report,
 // once the parent is free, whatever its other children are doing, after any
-// message already waiting, in one input with every other report waiting; a
-// child that told its parent itself sends none for that step.
+// message already waiting, in one input with every other report waiting, also
+// when the child's last action was a message to its parent.
 func TestChildReports(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
 		"fake": {Models: []config.Model{{ID: "m"}}},
@@ -1546,12 +1546,12 @@ func TestChildReports(t *testing.T) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}
 
-	t.Log("a child waiting on approval holds back nothing, and one that told its parent sends no report for that step")
+	t.Log("a child waiting on approval holds back nothing, and one whose last action was a message to its parent still reports the turn")
 	c.forget(one)
 	c.call("session/send", map[string]string{"session_id": one, "text": "approve Bash {}"})
-	called := c.update(one, agent.UpdateToolUse)
+	c.update(one, agent.UpdateToolUse)
 	asked := c.update(one, agent.UpdateApproval)
-	if text, refused := fromOne.toolUse(called.ToolUseID, "send_message", map[string]string{"to": p, "text": "status"}); refused || text != "Message queued for "+p+"." {
+	if text, refused := fromOne.tool("send_message", map[string]string{"to": p, "text": "status"}); refused || text != "Message queued for "+p+"." {
 		t.Fatalf("the child's send_message returned %q, %v", text, refused)
 	}
 	c.forget(two)
@@ -1568,31 +1568,9 @@ func TestChildReports(t *testing.T) {
 	}
 	c.forget(two)
 	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
-	reportsTaken(t, c, p, map[string]int{two: 1})
-
-	t.Log("a message whose tool_use belongs to an ended turn leaves the current turn's report")
-	c.forget(one)
-	c.call("session/send", map[string]string{"session_id": one, "text": "approve Bash {}"})
-	ended := c.update(one, agent.UpdateToolUse).ToolUseID
-	c.update(one, agent.UpdateApproval)
-	c.call("session/interrupt", map[string]string{"session_id": one})
-	c.call("session/send", map[string]string{"session_id": one, "text": "approve Bash {}"})
-	asked = c.update(one, agent.UpdateApproval)
-	if text, refused := fromOne.toolUse(ended, "send_message", map[string]string{"to": p, "text": "late"}); refused || text != "Message queued for "+p+"." {
-		t.Fatalf("the late send_message returned %q, %v", text, refused)
-	}
-	c.call("session/approve", map[string]any{"session_id": one, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
-	got = reportsTaken(t, c, p, map[string]int{one: 2})
-	if reports := slices.Concat(reportPrompts(got)...); !slices.Equal(reports, []agent.Report{
-		{From: one, FromLabel: "One", Text: "Turn failed: Interrupted"},
-		{From: one, FromLabel: "One", Text: "You said: approve Bash {}"},
-	}) {
-		t.Fatalf("the parent took reports %+v", reports)
-	}
-	if !slices.ContainsFunc(got, func(u agent.Update) bool {
-		return u.Type == agent.UpdatePrompt && u.From == one && u.Text == "late"
-	}) {
-		t.Fatalf("the parent did not take the late message: %+v", got)
+	got = reportsTaken(t, c, p, map[string]int{one: 1, two: 1})
+	if reports := slices.Concat(reportPrompts(got)...); !slices.Contains(reports, agent.Report{From: one, FromLabel: "One", Text: "You said: approve Bash {}"}) {
+		t.Fatalf("the parent took no report of the child's turn that ended with its message: %+v", reports)
 	}
 
 	t.Log("reports stay in the history and never label the parent, also after a restart")
@@ -1600,7 +1578,7 @@ func TestChildReports(t *testing.T) {
 		History []agent.Update `json:"history"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": p}), &history)
-	if reports := slices.Concat(reportPrompts(history.History)...); len(reports) != 9 {
+	if reports := slices.Concat(reportPrompts(history.History)...); len(reports) != 8 {
 		t.Fatalf("the parent's history kept reports %+v", reports)
 	}
 	labelOf := func(c *client) string {

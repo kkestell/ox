@@ -160,13 +160,9 @@ func (f *forwarder) offers(name string) bool {
 	return f != nil && slices.Contains(f.names, name)
 }
 
-// call writes a tools/call request for the model's call toolUseID and
-// returns its ID. oxd takes the tool_use ID where Claude Code sends it, so a
-// child's send_message to its parent stands in for its report.
-func (f *forwarder) call(name string, arguments json.RawMessage, toolUseID string) (int, error) {
-	return f.write("tools/call", map[string]any{
-		"name": name, "arguments": arguments, "_meta": map[string]string{"claudecode/toolUseId": toolUseID},
-	})
+// call writes a tools/call request for the model's call and returns its ID.
+func (f *forwarder) call(name string, arguments json.RawMessage) (int, error) {
+	return f.write("tools/call", map[string]any{"name": name, "arguments": arguments})
 }
 
 // read delivers each answer until the forwarder's output ends, then reaps it,

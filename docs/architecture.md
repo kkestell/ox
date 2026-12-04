@@ -144,7 +144,7 @@ connection writes through its own queue.
 | Owner             | Owns                                                                                                                                                                                         | Access rule                                                                                                                                                                                                                                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), and shutdown flag.         | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
-| Session goroutine | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                        | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| Session goroutine | Settings, resume token, history, active agent, park timer, and `exiting`.                                                                                                                    | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
 | `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore. | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
 | Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                          | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
 | Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                            | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
@@ -247,17 +247,13 @@ row, is fixed at creation; the row cascades with either session.
 
 **Turn reports:** A session reports to at most one recipient, which
 `session.reportsTo` derives from its `child` parent or its `creator`. Its
-untaken reports are guarded by `Server.mu` beside its published state. The
-session's goroutine owns the `tool_use` IDs of the turn's latest step and of the
-`send_message` calls to the recipient that the recipient accepted; an accepted
-call posts its ID to the session and answers from there, so the mark precedes
-the call's `tool_result`. Every writer of a fact that decides delivery calls
-`familyChangedLocked` in the same critical section, which posts a delivery to
-the recipient when `readyLocked` holds. The delivery runs on the recipient's
-goroutine, checks `readyLocked` again and takes the reports in one critical
-section, and hands them to the agent after releasing the lock. The
-[protocol](protocol.md#session-reports) states what a report holds and when it
-is delivered.
+untaken reports are guarded by `Server.mu` beside its published state. Every
+writer of a fact that decides delivery calls `familyChangedLocked` in the same
+critical section, which posts a delivery to the recipient when `readyLocked`
+holds. The delivery runs on the recipient's goroutine, checks `readyLocked`
+again and takes the reports in one critical section, and hands them to the agent
+after releasing the lock. The [protocol](protocol.md#session-reports) states
+what a report holds and when it is delivered.
 
 ### Worktrees
 
