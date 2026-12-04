@@ -8,11 +8,15 @@ import Testing
         var draft = "Hello."
         let attached = image()
         chat.images = [attached]
-        let prompt = chat.take(&draft, id: "m")
-        #expect(prompt == Outgoing(id: "m", text: "Hello.", images: [attached]))
-        #expect(chat.outgoing == prompt)
+        chat.sent = Sent(messageID: "previous", prompt: Outgoing(id: "old", text: "Old.", images: []))
+        let prompt = chat.take(&draft, id: "local")
+        #expect(prompt == Outgoing(id: "local", text: "Hello.", images: [attached]))
+        #expect(chat.sent == nil)
+        #expect(chat.outgoing == nil)
         #expect(draft == "")
         #expect(chat.images.isEmpty)
+        chat.request = .send(RequestID(value: 1), prompt)
+        #expect(chat.outgoing == prompt)
     }
 
     @Test func restorePutsTheTextAheadOfWhatWasTypedSince() {
@@ -20,24 +24,21 @@ import Testing
         var draft = "First."
         let first = image()
         chat.images = [first]
-        _ = chat.take(&draft, id: "m")
+        let prompt = chat.take(&draft, id: "m")
         draft = "Second."
         let second = image()
         chat.images = [second]
-        chat.restore(&draft)
+        chat.restore(prompt, to: &draft)
         #expect(draft == "First.\nSecond.")
         #expect(chat.images == [first, second])
         #expect(chat.outgoing == nil)
-        chat.restore(&draft)
-        #expect(draft == "First.\nSecond.")
-        #expect(chat.images == [first, second])
     }
 
     @Test func restoreWithoutNewTextIsTheOriginal() {
         var chat = Chat()
         var draft = "Only."
-        _ = chat.take(&draft, id: "m")
-        chat.restore(&draft)
+        let prompt = chat.take(&draft, id: "m")
+        chat.restore(prompt, to: &draft)
         #expect(draft == "Only.")
     }
 
@@ -78,13 +79,14 @@ import Testing
         func pending() -> Chat {
             var chat = Chat()
             var draft = "Go."
-            _ = chat.take(&draft, id: "m")
+            let prompt = chat.take(&draft, id: "local")
+            chat.sent = Sent(messageID: "m", prompt: prompt)
             return chat
         }
         var draft = ""
         var queued = pending()
         queued.reconcile(queued: ["m"], taken: [], draft: &draft)
-        #expect(queued.outgoing?.id == "m")
+        #expect(queued.sent?.messageID == "m")
         var taken = pending()
         taken.reconcile(queued: [], taken: ["m"], draft: &draft)
         #expect(taken.outgoing == nil)
@@ -108,17 +110,20 @@ import Testing
             == .images(["public.jpeg", nil, "com.compuserve.gif"]), "each item's first type in order")
     }
 
-    @Test func idsAreBase58OfEightBytes() {
-        // Each leading zero byte is a "1", as internal/server/id.go writes it.
-        #expect(encodeID(0) == "11111111")
-        #expect(encodeID(57) == "1111111z")
-        #expect(encodeID(58) == "111111121")
-        #expect(encodeID(1 << 48).hasPrefix("1"))
-        #expect(!encodeID(1 << 56).hasPrefix("1"))
-        let alphabet = Set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
-        for _ in 0..<100 {
-            let id = newID()
-            #expect(id.count <= 11 && id.allSatisfy(alphabet.contains))
-        }
+    @Test func pendingFollowsTheRequestThenTheMessageID() {
+        var chat = Chat()
+        var draft = "Go."
+        let prompt = chat.take(&draft, id: "local")
+        let other = Input(messageID: "x", text: "Other.")
+        let accepted = Input(messageID: "m", text: "Go.")
+        chat.request = .send(RequestID(value: 1), prompt)
+        #expect(chat.pendingPrompt(queued: []) == prompt)
+        #expect(chat.pendingPrompt(queued: [other]) == nil)
+        #expect(chat.pendingPrompt(queued: [accepted]) == nil)
+        chat.request = nil
+        chat.sent = Sent(messageID: "m", prompt: prompt)
+        #expect(chat.pendingPrompt(queued: []) == prompt)
+        #expect(chat.pendingPrompt(queued: [other]) == prompt)
+        #expect(chat.pendingPrompt(queued: [accepted]) == nil)
     }
 }

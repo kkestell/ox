@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/binary"
 	"encoding/hex"
-	"strings"
 	"testing"
 )
 
@@ -20,20 +19,6 @@ func TestIDEncoding(t *testing.T) {
 		b, _ := hex.DecodeString(in)
 		if got := encodeID(binary.BigEndian.Uint64(b)); got != want {
 			t.Errorf("%s encoded as %s, not %s", in, got, want)
-		}
-		if !isID(want) {
-			t.Errorf("%s was refused", want)
-		}
-	}
-	if id := newID(); !isID(id) {
-		t.Errorf("a new ID %q was refused", id)
-	}
-	for _, id := range []string{
-		"", "12", "0jpXCZedGf", "ljpXCZedGf", "jpXCZedGfVR", "111111111",
-		strings.Repeat("a", 32), "00112233445566778899aabbccddeeff",
-	} {
-		if isID(id) {
-			t.Errorf("%q was accepted", id)
 		}
 	}
 }

@@ -70,10 +70,10 @@ type creationPath struct {
 
 var creationPaths = []creationPath{
 	{name: "session/create", create: func(l *lifecycle, _ *lifecycleSession) (string, bool) {
-		return l.createTop(false, userMessageID)
+		return l.createTop(false)
 	}},
 	{name: "session/create with worktree", worktree: true, create: func(l *lifecycle, _ *lifecycleSession) (string, bool) {
-		return l.createTop(true, userMessageID)
+		return l.createTop(true)
 	}},
 	{name: "create_session", tool: true, create: func(l *lifecycle, caller *lifecycleSession) (string, bool) {
 		return l.createChild(caller, "kid")
@@ -98,10 +98,6 @@ func (o creationOutcome) String() string {
 	return [...]string{"succeeds", "launch fails", "first message refused"}[o]
 }
 
-// userMessageID is the message ID of the prompt a creation path's
-// session/create carries.
-var userMessageID = newID()
-
 // create creates a session on path, from a session the user created, with
 // the harness armed for outcome. A success is listed, stored, and broadcast,
 // with its first prompt the user's or its creator's message, and its worktree
@@ -110,7 +106,7 @@ var userMessageID = newID()
 func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	t := l.t
 	t.Helper()
-	l.createTop(false, newID())
+	l.createTop(false)
 	caller := l.sorted()[0]
 	l.check(l.settle(), l.git())
 	before := l.snapshot()
@@ -178,8 +174,8 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 		t.Fatalf("session %s has no prompt: %+v", id, got.History)
 	case path.tool && got.History[i].From != caller.id:
 		t.Fatalf("session %s's first prompt is not from %s: %+v", id, caller.id, got.History[i])
-	case !path.tool && (got.History[i].From != "" || got.History[i].MessageID != userMessageID):
-		t.Fatalf("session %s's first prompt is not the user's %s: %+v", id, userMessageID, got.History[i])
+	case !path.tool && (got.History[i].From != "" || got.History[i].MessageID != l.firstMessageID):
+		t.Fatalf("session %s's first prompt is not the user's %s: %+v", id, l.firstMessageID, got.History[i])
 	}
 	l.finish()
 }
@@ -307,14 +303,14 @@ func (l *lifecycle) reporterOf(target *lifecycleSession) *lifecycleSession {
 func (l *lifecycle) family() family {
 	t := l.t
 	t.Helper()
-	l.createTop(true, newID())
+	l.createTop(true)
 	parent := l.sorted()[0]
 	l.settle()
 	if text, refused := l.createChild(parent, "kid"); refused {
 		t.Fatalf("create_session returned %q", text)
 	}
 	l.settle()
-	l.createTop(true, newID())
+	l.createTop(true)
 	recipient := l.sorted()[2]
 	l.settle()
 	if text, refused := l.createStarted(recipient, false); refused {
@@ -364,9 +360,10 @@ type lifecycle struct {
 	st        *store.Store
 	armed     atomic.Pointer[armedFailure]
 
-	s         *Server
-	c         *client
-	workspace string
+	s              *Server
+	c              *client
+	workspace      string
+	firstMessageID string
 
 	sessions map[string]*lifecycleSession
 	queued   map[string]bool // the message IDs of the inputs sessions took
@@ -637,21 +634,22 @@ func callTool(s *Server, sessionID, name string, arguments any) (string, bool, e
 	return result.Result.Content[0].Text, result.Result.IsError, nil
 }
 
-// createTop creates a session as the user, with a first prompt whose message
-// ID is messageID, and returns session/create's result and whether it failed.
-func (l *lifecycle) createTop(worktree bool, messageID string) (string, bool) {
+// createTop creates a session as the user and returns session/create's result
+// and whether it failed.
+func (l *lifecycle) createTop(worktree bool) (string, bool) {
 	l.t.Helper()
 	params := createParams(l.workspace)
 	params["worktree"] = worktree
-	params["message_id"] = messageID
 	response := l.request("session/create", params)
 	if response.Error != nil {
 		return response.Error.Message, true
 	}
 	var result struct {
 		SessionID string `json:"session_id"`
+		MessageID string `json:"message_id"`
 	}
 	json.Unmarshal(response.Result, &result)
+	l.firstMessageID = result.MessageID
 	// The answer precedes session/created.
 	for l.sessions[result.SessionID] == nil {
 		l.apply(l.next("session/created for " + result.SessionID))

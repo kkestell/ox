@@ -1,8 +1,7 @@
 import Foundation
 
-// Outgoing is the prompt the app has taken from the composer for a session/send,
-// its text and images, from the moment it is taken until the harness takes it,
-// it drops, or oxd refuses it.
+// Outgoing is the prompt the app has taken from the composer, with its local
+// identity for the view, text, and images.
 public struct Outgoing: Sendable, Equatable {
     public let id: String
     public let text: String
@@ -10,30 +9,35 @@ public struct Outgoing: Sendable, Equatable {
 
     // request is the session/send that sends this prompt to the session.
     func request(_ sessionID: String) -> Request {
-        .sessionSend(sessionID, messageID: id, text: text, images: images.map(\.data))
+        .sessionSend(sessionID, text: text, images: images.map(\.data))
     }
+}
+
+// Sent is a prompt oxd accepted, until the harness takes or drops it.
+public struct Sent: Sendable, Equatable {
+    public let messageID: String
+    public let prompt: Outgoing
 }
 
 // ChatRequest is the one request the app has in flight for a session. A send,
 // a configuration, and a Stop exclude one another, so oxd receives them in the
-// order the user made them, and the pending change exists only while its
-// request does. A creation is the new-session draft's session/create, which
-// carries the outgoing prompt.
+// order the user made them. A send and the draft's creation hold their prompt;
+// a configuration holds its patch.
 public enum ChatRequest: Sendable, Equatable {
-    case send(RequestID)
+    case send(RequestID, Outgoing)
     case configure(RequestID, SettingsPatch)
     case interrupt(RequestID)
-    case create(RequestID)
+    case create(RequestID, Outgoing)
 
     var id: RequestID {
         switch self {
-        case .send(let id), .configure(let id, _), .interrupt(let id), .create(let id): id
+        case .send(let id, _), .configure(let id, _), .interrupt(let id), .create(let id, _): id
         }
     }
 }
 
-// Chat is the app's side of one session: its unsent images, its prompt on
-// the way, its request in flight, the error the composer shows, and the
+// Chat is the app's side of one session: its unsent images, its accepted
+// prompt, its request in flight, the error the composer shows, and the
 // unsent answers to its approvals and the answers on the way. The unsent text
 // is the store's, kept apart so typing redraws only what reads the text, and
 // each method that moves the prompt takes it. A chat lasts for the app's
@@ -48,7 +52,13 @@ public struct Chat: Sendable, Equatable {
     var imageLoads: Set<UUID> = []
     public var isLoadingImages: Bool { !imageLoads.isEmpty }
     public internal(set) var request: ChatRequest?
-    public internal(set) var outgoing: Outgoing?
+    public internal(set) var sent: Sent?
+    public var outgoing: Outgoing? {
+        switch request {
+        case .send(_, let prompt), .create(_, let prompt): prompt
+        default: sent?.prompt
+        }
+    }
     // error is the last request's error, or why images were not attached.
     public internal(set) var error: String?
     // drafts are the unsent answers to approvals, by approval ID.
@@ -63,7 +73,7 @@ public struct Chat: Sendable, Equatable {
     public internal(set) var answering: [String: ApprovalAnswer] = [:]
 
     // acting is the IDs of what the user sent and answered: the outgoing
-    // prompt's message ID and the approvals answered. Each send or answer
+    // prompt's local ID and the approvals answered. Each send or answer
     // adds an ID to it; everything else only removes.
     public var acting: Set<String> {
         var ids = Set(answering.keys)
@@ -85,48 +95,49 @@ public struct Chat: Sendable, Equatable {
     }
 
     // take moves draft and the images into a new outgoing prompt.
-    mutating func take(_ draft: inout String, id: String = newID()) -> Outgoing {
+    mutating func take(_ draft: inout String, id: String = UUID().uuidString) -> Outgoing {
         let prompt = Outgoing(id: id, text: draft, images: images)
-        outgoing = prompt
+        sent = nil
         draft = ""
         images = []
         return prompt
     }
 
-    // restore returns the outgoing prompt to draft and the images, its text
-    // and images ahead of anything typed or attached since.
-    mutating func restore(_ draft: inout String) {
-        guard let prompt = outgoing else { return }
-        outgoing = nil
+    // restore returns the prompt to draft and the images, its text and images
+    // ahead of anything typed or attached since.
+    mutating func restore(_ prompt: Outgoing, to draft: inout String) {
         draft = draft.isEmpty ? prompt.text : prompt.text + "\n" + draft
         images = prompt.images + images
     }
 
-    // reconcile settles the outgoing prompt by what a snapshot shows: queued
+    mutating func taken(_ messageID: String?) {
+        if let sent, sent.messageID == messageID { self.sent = nil }
+    }
+
+    mutating func dropped(_ messageID: String?, draft: inout String) {
+        guard let sent, sent.messageID == messageID else { return }
+        self.sent = nil
+        restore(sent.prompt, to: &draft)
+    }
+
+    // reconcile settles the sent prompt by what a snapshot shows: queued
     // keeps it, taken ends it, and absent means oxd dropped it, which
     // restores it to draft.
     mutating func reconcile(queued: Set<String>, taken: Set<String>, draft: inout String) {
-        guard let prompt = outgoing else { return }
-        if queued.contains(prompt.id) { return }
-        if taken.contains(prompt.id) { outgoing = nil } else { restore(&draft) }
+        guard let sent else { return }
+        if queued.contains(sent.messageID) { return }
+        if taken.contains(sent.messageID) { self.sent = nil } else { dropped(sent.messageID, draft: &draft) }
     }
-}
 
-private let base58 = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
-
-// newID is 8 random bytes in Bitcoin's base58, the form oxd takes for a
-// client's message_id: each leading zero byte is a "1", and the rest is the
-// number in base 58.
-func newID() -> String {
-    encodeID(.random(in: .min ... .max))
-}
-
-func encodeID(_ number: UInt64) -> String {
-    var value = number
-    var digits: [Character] = []
-    while value > 0 {
-        digits.append(base58[Int(value % 58)])
-        value /= 58
+    // While a send is in flight, a queued input is either our prompt or an
+    // input that got there first, in which case oxd refuses our send.
+    public func pendingPrompt(queued: [Input]) -> Outgoing? {
+        switch request {
+        case .send(_, let prompt), .create(_, let prompt):
+            return queued.isEmpty ? prompt : nil
+        default:
+            guard let sent, !queued.contains(where: { $0.messageID == sent.messageID }) else { return nil }
+            return sent.prompt
+        }
     }
-    return String(repeating: "1", count: number.leadingZeroBitCount / 8) + String(digits.reversed())
 }
