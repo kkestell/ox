@@ -18,9 +18,10 @@ type held struct {
 	// free is whether the session was free when held.
 	free    bool
 	release chan<- bool
-	// done is closed once the session has handled its release, including any
-	// stop.
-	done <-chan struct{}
+	// exiting receives, once the session has handled its release, including
+	// any stop, the Reaped channels of its agents whose processes may still be
+	// running.
+	exiting <-chan []<-chan struct{}
 }
 
 // hold holds the session's goroutine until it is released through the result.
@@ -29,29 +30,36 @@ type held struct {
 func (sess *session) hold() (held, bool) {
 	free := make(chan bool)
 	release := make(chan bool, 1)
-	done := make(chan struct{})
+	exiting := make(chan []<-chan struct{}, 1)
 	if !sess.post(func() {
-		defer close(done)
 		free <- sess.free()
 		if <-release && sess.agent != nil {
 			sess.stop()
 		}
+		exiting <- slices.Clone(sess.exiting)
 	}) {
 		return held{}, false
 	}
-	return held{<-free, release, done}, true
+	return held{<-free, release, exiting}, true
 }
 
 // archive archives sess and every session beneath it, once each is free, and
-// stops their agents, returning once every one has stopped. It runs on sess's
-// goroutine. It walks the family breadth-first, holding each descendant's
-// goroutine before it reads that descendant's children, and holds them all
-// while it checks them and sets their flags, so none starts in between. A
-// child is created only on its parent's goroutine, so the children read while
-// their parent is running this or held are all of them. An archive posts only
-// from an ancestor to its descendants, so two in one family cannot wait on
-// each other.
-func (sess *session) archive() error {
+// stops their agents. A top-level session's worktree is then removed, once
+// every member's processes have exited; without discardChanges, a worktree
+// holding work its removal would lose is refused before anything changes, and
+// work written after that check leaves the family archived and the worktree
+// in place, with the reason as the error. It runs on sess's goroutine, which
+// stays busy until the removal ends, so an unarchive, which runs there too,
+// cannot start a member in the folder meanwhile.
+//
+// It walks the family breadth-first, holding each descendant's goroutine
+// before it reads that descendant's children, and holds them all while it
+// checks them and sets their flags, so none starts in between. A child is
+// created only on its parent's goroutine, so the children read while their
+// parent is running this or held are all of them. An archive posts only from
+// an ancestor to its descendants, so two in one family cannot wait on each
+// other.
+func (sess *session) archive(discardChanges bool) error {
 	s := sess.server
 	members, holds := []*session{sess}, []held{}
 	for i := 0; i < len(members); i++ {
@@ -68,6 +76,14 @@ func (sess *session) archive() error {
 		if !sess.free() || slices.ContainsFunc(holds, func(h held) bool { return !h.free }) {
 			return agent.ErrBusy
 		}
+		// Only a top-level session has a worktree. Any other failure of the
+		// check, such as a repository that was moved, comes back from the
+		// removal, after the family is archived.
+		if sess.worktree != "" && !discardChanges {
+			if coded, ok := errors.AsType[*codedError](unsavedWork(sess.worktree)); ok && coded.code == worktreeUnsaved {
+				return coded
+			}
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return s.setArchivedLocked(members, true)
@@ -78,10 +94,40 @@ func (sess *session) archive() error {
 	for _, h := range holds {
 		h.release <- err == nil
 	}
+	exiting := slices.Clone(sess.exiting)
 	for _, h := range holds {
-		<-h.done
+		exiting = append(exiting, <-h.exiting...)
 	}
-	return err
+	if err != nil || sess.worktree == "" {
+		return err
+	}
+	for _, reaped := range exiting {
+		<-reaped
+	}
+	if err := sess.recordWorktreeBranch(); err != nil {
+		return err
+	}
+	return removeWorktree(sess.id, sess.workspace, sess.worktree, discardChanges)
+}
+
+// recordWorktreeBranch stores the branch the session's worktree is on, so a
+// start after its folder is removed makes it again from that branch, even
+// one renamed since its creation. A worktree on no branch, or one git cannot
+// read, keeps the branch stored before.
+func (sess *session) recordWorktreeBranch() error {
+	branch := worktreeHead(sess.worktree)
+	s := sess.server
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if branch == "" || branch == sess.worktreeBranch {
+		return nil
+	}
+	if err := s.store.SetWorktreeBranch(sess.id, branch); err != nil {
+		log.Printf("session %s: store worktree branch: %v", sess.id, err)
+		return err
+	}
+	sess.worktreeBranch = branch
+	return nil
 }
 
 // familyLocked is sess followed by every session beneath it, breadth-first.

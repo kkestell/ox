@@ -26,7 +26,9 @@ public enum Request: Sendable {
     case workspaceRemove(String)
     case workspaceGet(String)
     case sessionCreate(Creation)
-    case sessionArchive(String)
+    // sessionArchive's discardChanges removes a worktree's folder without
+    // Delete's checks; it is sent only when true.
+    case sessionArchive(String, discardChanges: Bool)
     case sessionUnarchive(String)
     case sessionPin(String)
     case sessionUnpin(String)
@@ -99,8 +101,10 @@ public enum Request: Sendable {
             (method, params) = ("workspace/get", ["workspace_id": .string(workspaceID)])
         case .sessionCreate(let creation):
             (method, params) = ("session/create", creation.params)
-        case .sessionArchive(let sessionID):
-            (method, params) = ("session/archive", ["session_id": .string(sessionID)])
+        case .sessionArchive(let sessionID, let discardChanges):
+            var archive: [String: JSONValue] = ["session_id": .string(sessionID)]
+            if discardChanges { archive["discard_changes"] = .bool(true) }
+            (method, params) = ("session/archive", archive)
         case .sessionUnarchive(let sessionID):
             (method, params) = ("session/unarchive", ["session_id": .string(sessionID)])
         case .sessionPin(let sessionID):
@@ -247,10 +251,17 @@ public enum Reply: Sendable {
     case file(String)
     case done
     case failure(String)
+    // unsavedWork is oxd's refusal to remove a worktree holding work the
+    // removal would lose, with the reason.
+    case unsavedWork(String)
 }
 
 struct RPCError: Decodable {
+    let code: Int
     let message: String
+
+    // worktreeUnsaved is the code of the unsavedWork refusal.
+    static let worktreeUnsaved = -32004
 }
 
 // Inbound is one line from oxd, or the end of the connection.
@@ -740,7 +751,7 @@ private struct Line: Decodable {
             return
         }
         if let error = try c.decodeIfPresent(RPCError.self, forKey: .error) {
-            inbound = .reply(id, .failure(error.message))
+            inbound = .reply(id, error.code == RPCError.worktreeUnsaved ? .unsavedWork(error.message) : .failure(error.message))
             return
         }
         do {

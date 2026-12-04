@@ -75,6 +75,43 @@ final class SidebarTests: OxUITestCase {
         expectGone(unarchive)
     }
 
+    func testArchivingADirtyWorktreeAsksToDiscardTheWork() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha", git: "commit")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "keep my work", worktree: true, dirty: true)]))
+        let session = fixture.sessions[0]
+        let row = app.session(session.id)
+        expectExists(row)
+        contextMenu(row, "Archive")
+        expectExists(app.text("Archive “\(session.label)” anyway?"), "a dirty worktree asks first")
+        XCTAssertTrue(app.text("The worktree has uncommitted changes.").exists, "the question gives the reason")
+        let archive = app.buttons["Archive"]
+        XCTAssertTrue(archive.exists)
+        archive.click()
+        expectGone(archive)
+        eventually("confirming archives the session") {
+            (try? fixture.listing()[session.id]?["archived"] as? Bool) == true
+        }
+    }
+
+    func testCancelingTheDirtyWorktreeQuestionKeepsTheSession() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha", git: "commit")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "keep my work", worktree: true, dirty: true)]))
+        let session = fixture.sessions[0]
+        let row = app.session(session.id)
+        expectExists(row)
+        contextMenu(row, "Archive")
+        let cancel = app.buttons["Cancel"]
+        expectExists(cancel, "a dirty worktree asks first")
+        cancel.click()
+        expectGone(cancel)
+        XCTAssertNil(try fixture.listing()[session.id]?["archived"], "Cancel leaves the session unarchived")
+        let archive = openContextMenu(row, "Archive")
+        XCTAssertTrue(archive.isEnabled, "the session can still be archived")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
     func testDeleteAsksFirst() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

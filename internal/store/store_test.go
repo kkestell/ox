@@ -179,8 +179,8 @@ func TestImagesDeletedWithSession(t *testing.T) {
 	}
 }
 
-// A session's worktree is read with it and goes with it; a child cannot have
-// one.
+// A session's worktree and the branch it was last on are read with it and go
+// with it; a child cannot have one.
 func TestWorktrees(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "ox.db"))
 	if err != nil {
@@ -201,19 +201,27 @@ func TestWorktrees(t *testing.T) {
 	if err := st.AddSession("w", child); err == nil {
 		t.Fatal("a child with a worktree was stored")
 	}
+	for _, branch := range []string{"ox/x", "renamed"} {
+		if err := st.SetWorktreeBranch("owner", branch); err != nil {
+			t.Fatal(err)
+		}
+	}
 	workspaces, err := st.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sessions := workspaces[0].Sessions; len(sessions) != 2 || sessions[0].Worktree != "/t/x" || sessions[1].Worktree != "" {
+	if sessions := workspaces[0].Sessions; len(sessions) != 2 || sessions[0].Worktree != "/t/x" || sessions[0].WorktreeBranch != "renamed" ||
+		sessions[1].Worktree != "" || sessions[1].WorktreeBranch != "" {
 		t.Fatalf("Workspaces read %+v, %+v", sessions[0], sessions[len(sessions)-1])
 	}
 	if err := st.DeleteSession("owner"); err != nil {
 		t.Fatal(err)
 	}
-	var left int
-	if err := st.db.QueryRow(`SELECT count(*) FROM worktrees`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d worktrees outlived their session: %v", left, err)
+	for _, table := range []string{"worktrees", "worktree_branches"} {
+		var left int
+		if err := st.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&left); err != nil || left != 0 {
+			t.Fatalf("%d %s outlived their session: %v", left, table, err)
+		}
 	}
 }
 

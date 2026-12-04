@@ -1327,6 +1327,36 @@ func TestArchive(t *testing.T) {
 		t.Fatalf("unarchive_session left the started session archived: %v", got)
 	}
 
+	t.Log("a session's archive of a worktree with uncommitted work is refused with the reason")
+	repo := gitRepo(t)
+	ws := worktreeServer(t, openStore(t), t.TempDir())
+	wc := connect(t, ws)
+	orchestratorParams := createParams(addWorkspace(t, wc, repo), "")
+	delete(orchestratorParams, "worktree")
+	var orchestrator struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(wc.call("session/create", orchestratorParams), &orchestrator)
+	wc.call("session/send", map[string]string{"session_id": orchestrator.SessionID, "text": "orchestrator"})
+	untilIdle(t, wc, orchestrator.SessionID)
+	fromOrchestrator := attach(t, ws, orchestrator.SessionID)
+	text, isError = fromOrchestrator.tool("create_top_level_session", map[string]any{"title": "Dirty", "message": "hi", "worktree": true})
+	if json.Unmarshal([]byte(text), &startedResult) != nil || isError {
+		t.Fatalf("create_top_level_session returned %q, %v", text, isError)
+	}
+	dirty := startedResult.SessionID
+	untilIdle(t, wc, dirty)
+	untracked := filepath.Join(listed(t, wc, dirty).Directory, "untracked.txt")
+	if err := os.WriteFile(untracked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, isError := fromOrchestrator.tool("archive_session", map[string]string{"session_id": dirty}); !isError || text != "worktree has uncommitted changes" {
+		t.Fatalf("archive_session on a dirty worktree returned %q, %v", text, isError)
+	}
+	if archivedIn(wc)[dirty] || !exists(untracked) {
+		t.Fatal("a refused archive_session changed the session or its worktree")
+	}
+
 	t.Log("an archived session can be deleted, and keeps its workspace")
 	c.call("session/archive", map[string]string{"session_id": k})
 	c.call("session/destroy", map[string]string{"session_id": g})
@@ -1678,7 +1708,7 @@ func TestChildReports(t *testing.T) {
 	go pSession.post(func() {
 		close(entered)
 		<-childIdle
-		archived <- pSession.archive()
+		archived <- pSession.archive(false)
 	})
 	<-entered
 	c.forget(two)

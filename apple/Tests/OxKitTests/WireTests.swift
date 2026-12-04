@@ -204,7 +204,10 @@ private struct Failure: Error {}
         #expect(try encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
         #expect(try encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
         #expect(try encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
-        #expect(try encoded(.sessionArchive("s")) == ("session/archive", ["session_id": "s"]))
+        #expect(try encoded(.sessionArchive("s", discardChanges: false)) == ("session/archive", ["session_id": "s"]))
+        #expect(
+            try encoded(.sessionArchive("s", discardChanges: true))
+                == ("session/archive", ["session_id": "s", "discard_changes": true]))
         #expect(try encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
         #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
         #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
@@ -386,6 +389,17 @@ private struct Failure: Error {}
             return
         }
         #expect(message == "unknown session")
+    }
+
+    @Test func unsavedWorkErrorDecodesAsUnsavedWork() throws {
+        let inbound = try decode(
+            line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32004, "message": "worktree has uncommitted changes"]]),
+            kind: .done)
+        guard case .reply(_, .unsavedWork(let reason))? = inbound else {
+            Issue.record("decoded as \(String(describing: inbound))")
+            return
+        }
+        #expect(reason == "worktree has uncommitted changes")
     }
 
     @Test func unknownMethodIsSkipped() throws {

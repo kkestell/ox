@@ -133,6 +133,9 @@ public enum ListAction: Sendable, Equatable {
 public enum Confirmation: Sendable, Equatable {
     case destroy(String)
     case removeWorkspace(String)
+    // archive asks to archive the session anyway, discarding the work in its
+    // worktree that oxd gave as the reason it refused.
+    case archive(String, reason: String)
 }
 
 // Notifier shows a Notice outside the app, and takes it back.
@@ -922,10 +925,16 @@ public final class Store {
         listing?.sessions.values.filter { $0.parentID == id } ?? []
     }
 
-    // canArchive is whether the session and every session beneath it are
-    // idle, background, or parked.
+    // canArchive is whether the session is not archived, and it and every
+    // session beneath it are idle, background, or parked.
     public func canArchive(_ id: String) -> Bool {
-        guard connection != nil, !busy(id), let session = session(id), !session.archived else { return false }
+        session(id)?.archived == false && familyFree(id)
+    }
+
+    // familyFree is whether the session and every session beneath it are
+    // idle, background, or parked.
+    private func familyFree(_ id: String) -> Bool {
+        guard connection != nil, !busy(id), let session = session(id) else { return false }
         return family(session).allSatisfy { [.idle, .background, .parked].contains($0.state) }
     }
 
@@ -962,7 +971,7 @@ public final class Store {
     }
 
     public func archive(_ id: String) {
-        if canArchive(id) { act(.sessionArchive(id), .archive(id)) }
+        if canArchive(id) { act(.sessionArchive(id, discardChanges: false), .archive(id)) }
     }
 
     public func unarchive(_ id: String) {
@@ -1001,6 +1010,10 @@ public final class Store {
             if canDestroy(id) { act(.sessionDestroy(id), .destroy(id)) }
         case .removeWorkspace(let id):
             if canRemoveWorkspace(id) { act(.workspaceRemove(id), .removeWorkspace(id)) }
+        case .archive(let id, _):
+            // The family is archived already when work written during its
+            // archive kept the worktree's folder.
+            if familyFree(id) { act(.sessionArchive(id, discardChanges: true), .archive(id)) }
         }
     }
 
@@ -1241,8 +1254,15 @@ public final class Store {
             }
             return
         }
-        if actions.removeValue(forKey: id) != nil {
-            if case .failure(let message) = reply { failure = message }
+        if let action = actions.removeValue(forKey: id) {
+            switch (action, reply) {
+            case (.archive(let session), .unsavedWork(let reason)):
+                confirmation = .archive(session, reason: reason)
+            case (_, .failure(let message)), (_, .unsavedWork(let message)):
+                failure = message
+            default:
+                break
+            }
             return
         }
         if let target = fileRequests.removeValue(forKey: id) {

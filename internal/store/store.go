@@ -51,6 +51,9 @@ type Session struct {
 	// Worktree is the root of the git worktree a top-level session was
 	// created in, empty for a session without one. Fixed at creation.
 	Worktree string
+	// WorktreeBranch is the branch the worktree was on when an archive last
+	// removed its folder, empty before one has.
+	WorktreeBranch string
 }
 
 // Child is what makes a session a child: its parent, its name among the
@@ -121,6 +124,10 @@ CREATE TABLE IF NOT EXISTS titles (
 CREATE TABLE IF NOT EXISTS worktrees (
 	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
 	worktree   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS worktree_branches (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	branch     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS images (
 	id         TEXT PRIMARY KEY,
@@ -215,9 +222,10 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 
 	rows, err := s.db.Query(`SELECT s.id, s.workspace_id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
 			c.parent_id, c.name, c.title, coalesce(cr.creator_id, ''), a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
-			p.session_id IS NOT NULL
+			p.session_id IS NOT NULL, coalesce(wb.branch, '')
 		FROM sessions s LEFT JOIN children c ON c.session_id = s.id LEFT JOIN creators cr ON cr.session_id = s.id
 			LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
+			LEFT JOIN worktree_branches wb ON wb.session_id = s.id
 		ORDER BY s.created_at, s.rowid`)
 	if err != nil {
 		return nil, err
@@ -229,7 +237,7 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 		var parentID, name, title sql.NullString
 		if err := rows.Scan(&r.ID, &workspaceID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
 			&parentID, &name, &title, &r.Creator, &r.Archived, &r.Title, &r.Worktree,
-			&r.Pinned); err != nil {
+			&r.Pinned, &r.WorktreeBranch); err != nil {
 			return nil, err
 		}
 		if parentID.Valid {
@@ -326,6 +334,14 @@ func (s *Store) SaveSession(r *Session) error {
 // SetTitle stores a top-level session's generated title.
 func (s *Store) SetTitle(sessionID, title string) error {
 	_, err := s.db.Exec(`INSERT INTO titles (session_id, title) VALUES (?, ?)`, sessionID, title)
+	return err
+}
+
+// SetWorktreeBranch stores the branch a session's worktree was on when its
+// folder was removed.
+func (s *Store) SetWorktreeBranch(sessionID, branch string) error {
+	_, err := s.db.Exec(`INSERT INTO worktree_branches (session_id, branch) VALUES (?, ?)
+		ON CONFLICT (session_id) DO UPDATE SET branch = excluded.branch`, sessionID, branch)
 	return err
 }
 

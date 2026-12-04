@@ -2054,6 +2054,46 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.hidden.isEmpty)
     }
 
+    @Test func anArchiveRefusedForUnsavedWorkAsksToDiscardIt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.archive(pinned)
+        var request = try h.peer.request()
+        try h.peer.write(line([
+            "jsonrpc": "2.0", "id": request.id, "error": ["code": -32004, "message": "worktree has uncommitted changes"],
+        ]))
+        try await waitUntil { h.store.confirmation != nil }
+        #expect(h.store.confirmation == .archive(pinned, reason: "worktree has uncommitted changes"))
+        #expect(h.store.failure == nil)
+        // Work written during an archive leaves the family archived with its
+        // folder, and the confirmation still discards it.
+        try h.peer.write(event("session/archived", ["session_id": pinned]))
+        try await waitUntil { h.session[pinned]?.archived == true }
+        h.store.confirm()
+        request = try h.peer.request()
+        #expect(request.method == "session/archive")
+        #expect(request.params as? [String: AnyHashable] == ["session_id": pinned, "discard_changes": true])
+        #expect(h.store.confirmation == nil)
+        try h.peer.write(refuse(request.id, "remove worktree: failed"))
+        try await waitUntil { h.store.failure != nil }
+        #expect(h.store.failure == "remove worktree: failed")
+        #expect(h.store.confirmation == nil)
+    }
+
+    @Test func aDeleteRefusedForUnsavedWorkRaisesTheAlert() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.askToDestroy("Y18hoPbASeo")
+        h.store.confirm()
+        let request = try h.peer.request()
+        try h.peer.write(line([
+            "jsonrpc": "2.0", "id": request.id, "error": ["code": -32004, "message": "worktree has uncommitted changes"],
+        ]))
+        try await waitUntil { h.store.failure != nil }
+        #expect(h.store.failure == "worktree has uncommitted changes")
+        #expect(h.store.confirmation == nil)
+    }
+
     @Test func removingAWorkspaceHidesItUntilOxdAnswers() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))

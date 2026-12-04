@@ -25,6 +25,7 @@ const (
 	notFound           = -32001
 	sessionBusy        = -32002
 	approvalNotPending = -32003
+	worktreeUnsaved    = -32004
 )
 
 type replyFunc func(*jsonrpc.Response)
@@ -613,24 +614,30 @@ func (s *Server) destroySession(reply replyFunc, id, params json.RawMessage) {
 }
 
 // archiveSession archives a session on its goroutine, which replies once
-// every member has stopped.
+// every member has stopped and a top-level session's worktree is removed.
 func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
-	s.onSessionID(reply, id, params, func(sess *session) {
-		replyEmpty(reply, id)(sess.archive())
-	})
-}
-
-// unarchiveSession unarchives a session and replies under s.mu, so the reply
-// follows the broadcasts it reflects and precedes any later one.
-func (s *Server) unarchiveSession(reply replyFunc, id, params json.RawMessage) {
-	sessionID, ok := sessionIDParam(params)
-	if !ok {
+	var input struct {
+		SessionID      string `json:"session_id"`
+		DiscardChanges bool   `json:"discard_changes"`
+	}
+	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
 		reply(invalidParams(id, "session_id is required"))
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	replyEmpty(reply, id)(s.unarchiveLocked(sessionID))
+	s.onSession(reply, id, input.SessionID, func(sess *session) {
+		replyEmpty(reply, id)(sess.archive(input.DiscardChanges))
+	})
+}
+
+// unarchiveSession unarchives a session on its goroutine, so it waits for
+// an archive of the session in progress, and replies under s.mu, so the reply
+// follows the broadcasts it reflects and precedes any later one.
+func (s *Server) unarchiveSession(reply replyFunc, id, params json.RawMessage) {
+	s.onSessionID(reply, id, params, func(sess *session) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		replyEmpty(reply, id)(s.unarchiveLocked(sess.id))
+	})
 }
 
 // pinSession pins or unpins a top-level session and replies under s.mu, so the

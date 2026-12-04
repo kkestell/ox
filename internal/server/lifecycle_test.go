@@ -191,6 +191,7 @@ var lifecycleActions = []lifecycleAction{
 	{name: "delete clean", method: "session/destroy"},
 	{name: "delete dirty", method: "session/destroy", dirty: true},
 	{name: "archive", method: "session/archive"},
+	{name: "archive dirty", method: "session/archive", dirty: true},
 	{name: "unarchive", method: "session/unarchive"},
 }
 
@@ -326,6 +327,7 @@ type lifecycleSession struct {
 	open      int  // inputs accepted whose turn has not ended
 	long      bool // a long turn the case left running
 	dirty     bool // an untracked file in its worktree
+	gone      bool // its worktree's folder was removed by an archive
 	deleting  bool // its delete request is in flight
 }
 
@@ -459,6 +461,9 @@ func (l *lifecycle) apply(m message) {
 		case agent.UpdateParked:
 			sess.state = agent.StateParked
 		case agent.UpdatePromptQueued:
+			// Only a started agent takes an input, and a start makes its
+			// worktree again.
+			l.top(sess).gone = false
 			sess.open++
 			for _, r := range u.Reports {
 				if l.pending[r.From] == 0 {
@@ -634,6 +639,9 @@ func (l *lifecycle) refusal(method string, target *lifecycleSession) string {
 		if l.busy(target) {
 			return "session is busy"
 		}
+		if target.dirty {
+			return "worktree has uncommitted changes"
+		}
 	case "session/unarchive":
 		if parent := l.sessions[target.parent]; parent != nil && parent.archived {
 			return "parent session is archived"
@@ -667,6 +675,17 @@ func (l *lifecycle) predicted(method string, target *lifecycleSession) {
 	if got != "" {
 		before.unchanged(t, "a refused "+method, l.snapshot())
 	}
+	if got == "" && method == "session/archive" && target.worktree != "" {
+		target.gone = true
+	}
+}
+
+// top is sess's top-level ancestor, or sess when it is top-level.
+func (l *lifecycle) top(sess *lifecycleSession) *lifecycleSession {
+	for sess.parent != "" {
+		sess = l.sessions[sess.parent]
+	}
+	return sess
 }
 
 // lifecycleSnapshot is what a refused request or a failed creation leaves as
@@ -829,8 +848,9 @@ func resolved(path string) string {
 
 // check checks the invariants every settled step keeps: the list holds the
 // model's sessions, a child of an archived session is archived, an archived
-// session is parked, git registers the sessions' worktrees, and every worktree
-// session published keeps its branch.
+// session is parked, git registers the sessions' worktrees whose folders an
+// archive has not removed, and every worktree session published keeps its
+// branch.
 func (l *lifecycle) check(listed listing, g registrations) {
 	t := l.t
 	t.Helper()
@@ -849,7 +869,7 @@ func (l *lifecycle) check(listed listing, g registrations) {
 		if sess.archived && sess.state != agent.StateParked {
 			t.Fatalf("archived session %s is %s, not parked", id, sess.state)
 		}
-		if sess.worktree != "" {
+		if sess.worktree != "" && !sess.gone {
 			worktrees = append(worktrees, resolved(sess.worktree))
 		}
 	}

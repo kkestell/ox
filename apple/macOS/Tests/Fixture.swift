@@ -27,6 +27,10 @@ struct SessionSpec: Encodable {
     var archived = false
     // older moves the session's creation two days back.
     var older = false
+    // worktree creates the session in a worktree of its git workspace, and
+    // dirty leaves an untracked file in that worktree.
+    var worktree = false
+    var dirty = false
 }
 
 struct SkillSpec: Encodable {
