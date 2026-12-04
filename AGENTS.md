@@ -75,7 +75,9 @@ Record one that predates the change as a GitHub issue labeled `bug`.
 - Run every check that can observe the change, after the last edit: `make test`
   for Go and the dev runner; `make live` when it changes how Ox drives a real
   harness; `make mac-test` for shared app logic; `make ios` for iPhone
-  behavior; and a screenshot of Ox.app when it changes what the app shows.
+  behavior; and a screenshot of Ox.app when it edits Ox.app's views or
+  styles. A change only to data Ox.app renders as is, such as a catalog entry,
+  takes no screenshot.
   [`/ox-dev-work`](.claude/skills/ox-dev-work/SKILL.md#run-the-checks) says
   how to run them.
 - Ox.app's UI tests cover flows: navigation, approvals, the composer, and the
