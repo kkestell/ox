@@ -22,7 +22,7 @@ Before you start the children:
 
 Then end your turn until every child has answered.
 
-Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 7 describes. Children do not run `make test`, `make mac-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree. Once the integrated tree passes them, archive the children with `archive_session`.
+Afterwards, read the children's changes as one change, apply the Requirement changes, and run the checks yourself on the final tree, as step 8 describes. Children do not run `make test`, `make mac-test`, or `make live`. A run in a shared checkout sees the other children's unfinished edits, and the checks count only on the integrated tree. Once the integrated tree passes them, archive the children with `archive_session`.
 
 Keep this work in this session:
 
@@ -38,17 +38,18 @@ Keep this work in this session:
 
 ## Implement a plan
 
-3. Carry out the plan's Implementation plan in order, keeping its Decisions and its settled Check your assumptions entries. Write each test its Test plan names, in the test it names.
-4. Apply its Requirement changes to `docs/functional-requirements.md` word for word, and change nothing else in that file. Make its Documentation updates in the document that owns each fact, replace any restatement of a changed fact in another document with a link to its owner, and correct any comment the change makes wrong.
-5. Settle what the plan leaves open, such as names, helpers, and where code goes, the way its Decisions would. When the code contradicts the plan, such as an owner, function, or harness behavior that is not as it says, or a task that cannot be done as written, stop and report the contradiction instead of choosing another design.
+3. Before editing anything, check the plan against `docs/functional-requirements.md`. If the change would make a requirement false that its Requirement changes leave as is, stop and report the requirement's title and the sentence the change contradicts, so the user approves new text before the code is written.
+4. Carry out the plan's Implementation plan in order, keeping its Decisions and its settled Check your assumptions entries. Write each test its Test plan names, in the test it names.
+5. Apply its Requirement changes to `docs/functional-requirements.md` word for word, and change nothing else in that file. Make its Documentation updates in the document that owns each fact, replace any restatement of a changed fact in another document with a link to its owner, and correct any comment the change makes wrong.
+6. Settle what the plan leaves open, such as names, helpers, and where code goes, the way its Decisions would. When the code contradicts the plan, such as an owner, function, or harness behavior that is not as it says, or a task that cannot be done as written, stop and report the contradiction instead of choosing another design.
 
 ## Fix a review
 
-6. For each `Fix` finding not yet `Resolved`, make the change it states at its cause, and keep the test it names. For each `Record` finding, open the issue it states with `gh issue create --label bug`. Leave `Rejected` findings alone. When a finding's defect does not exist or its fix would contradict the plan, report that with the evidence instead of changing the code.
+7. For each `Fix` finding not yet `Resolved`, make the change it states at its cause, and keep the test it names. For each `Record` finding, open the issue it states with `gh issue create --label bug`. Leave `Rejected` findings alone. When a finding's defect does not exist or its fix would contradict the plan, report that with the evidence instead of changing the code.
 
 ## Run the checks
 
-7. Run each check [`AGENTS.md`](../../../AGENTS.md#tests) requires for the change once, on the final tree, after the last edit. You run them all; no other session runs them again.
+8. Run each check [`AGENTS.md`](../../../AGENTS.md#tests) requires for the change once, on the final tree, after the last edit. You run them all; no other session runs them again.
    - Start long checks, such as `make live` and the iPhone UI tests, together in the background. The Mac UI tests run only in CI.
    - Conclude a check cannot run only from the command's own error, and report it under Blocked.
    - A failure at a line the change does not reach predates it: rerun that check once, open a `bug` issue unless one is open, and report the check with the issue's number.
@@ -77,4 +78,4 @@ One or two sentences: what the change does, and whether it is ready for review.
 **Blocked:** `make live`: the command's error. Not ready for review until it runs.
 ```
 
-List every file created or modified. Under Checks, list each check from step 7 with its result on the final tree, the look at Ox.app with the screenshot's path. Write `None.` for Requirement changes when the plan has none. Include Findings only when fixing a review. Omit Decisions made when there are none, and Blocked when every check ran.
+List every file created or modified. Under Checks, list each check from step 8 with its result on the final tree, the look at Ox.app with the screenshot's path. Write `None.` for Requirement changes when the plan has none. Include Findings only when fixing a review. Omit Decisions made when there are none, and Blocked when every check ran.
