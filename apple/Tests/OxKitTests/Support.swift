@@ -79,6 +79,11 @@ func reply(_ id: Int, _ result: Any) -> String {
     line(["jsonrpc": "2.0", "id": id, "result": result])
 }
 
+// refuse is an error line for request id.
+func refuse(_ id: Int, _ message: String, code: Int = -32000) -> String {
+    line(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
+}
+
 // update is a session/update line.
 func update(_ session: String, _ fields: [String: Any]) -> String {
     var params = fields
@@ -158,7 +163,7 @@ final class Peer {
 // UnixPeerListener listens on a Unix socket in a short temporary directory,
 // standing in for oxd, and accepts each connection as a Peer.
 final class UnixPeerListener {
-    private let fd: Int32
+    private var fd: Int32
     private let directory: String
     let path: String
 
@@ -188,6 +193,12 @@ final class UnixPeerListener {
     }
 
     func accept() throws -> Peer { try acceptPeer(fd) }
+
+    // close stops listening and leaves the socket file behind.
+    func close() {
+        Darwin.close(fd)
+        fd = -1
+    }
 }
 
 // TCPPeerListener accepts the same Peer used for Unix tests on a real

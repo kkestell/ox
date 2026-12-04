@@ -16,19 +16,18 @@ func main() {
 	socket, sessionID := os.Getenv("OX_SOCKET"), os.Getenv("OX_SESSION_ID")
 	log.SetPrefix("ox-mcp: session " + sessionID + ": ")
 
-	conn, err := net.Dial("unix", socket)
-	if err != nil {
-		log.Fatalf("connect to oxd at %q: %v", socket, err)
-	}
-	defer conn.Close()
-
 	attach, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": "attach", "method": "mcp/attach",
 		"params": map[string]string{"session_id": sessionID},
 	})
-	if _, err := conn.Write(append(attach, '\n')); err != nil {
+	conn, err := net.Dial("unix", socket)
+	if err == nil {
+		_, err = conn.Write(append(attach, '\n'))
+	}
+	if err != nil {
 		log.Fatalf("connect to oxd at %q: %v", socket, err)
 	}
+	defer conn.Close()
 
 	// Everything before the attach result is a notification meant for clients.
 	reader := bufio.NewReader(conn)

@@ -50,7 +50,6 @@ func TestMain(m *testing.M) {
 
 type reply struct {
 	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
 		Code    int    `json:"code"`
@@ -128,13 +127,11 @@ func (p *client) call(method string, params any) reply {
 	id := p.send(method, params)
 	for {
 		m := p.lines.next()
-		if string(m.ID) == itoa(id) {
+		if string(m.ID) == fmt.Sprint(id) {
 			return m
 		}
 	}
 }
-
-func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 // startOxd serves a real socket in-process and returns its path and a client
 // connected to it, with a parked session.

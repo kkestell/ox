@@ -7,7 +7,7 @@ private func decode(_ line: String, kind: ReplyKind? = nil) throws -> Inbound? {
 }
 
 private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
-    guard case .update(_, let update, _)? = try decode(
+    guard case .update(_, let update)? = try decode(
         OxKitTests.update("s", ["type": "tool_use", "tool_use_id": "t", "tool_name": name, "input": input]))
     else { throw Failure() }
     return update
@@ -15,23 +15,13 @@ private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
 
 private struct Failure: Error {}
 
-@Suite struct WireTests {
-    @Test func updatesCarryTheirTime() throws {
-        guard case .update(_, _, let time)? = try decode(
-            line(["jsonrpc": "2.0", "method": "session/update", "params": [
-                "session_id": "s", "type": "parked", "time": "2026-12-01T03:35:30.5Z"]]))
-        else { throw Failure() }
-        guard case .update(_, _, let whole)? = try decode(
-            line(["jsonrpc": "2.0", "method": "session/update", "params": [
-                "session_id": "s", "type": "parked", "time": "2026-12-01T03:35:31Z"]]))
-        else { throw Failure() }
-        #expect(whole.timeIntervalSince(time) == 0.5)
-        #expect(throws: Error.self) {
-            try decode(line(["jsonrpc": "2.0", "method": "session/update", "params": [
-                "session_id": "s", "type": "parked"]]))
-        }
-    }
+private func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
+    let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+    #expect(object["id"] as? Int == 7)
+    return (object["method"] as! String, object["params"] as! [String: AnyHashable])
+}
 
+@Suite struct WireTests {
     @Test func streamLinesDecode() throws {
         for text in try fixture("stream.jsonl") {
             let object = try json(text)
@@ -39,7 +29,7 @@ private struct Failure: Error {}
             let params = object["params"] as! [String: Any]
             let inbound = try #require(try decode(text), "\(method)")
             switch (method, inbound) {
-            case ("session/update", .update(let session, let update, _)):
+            case ("session/update", .update(let session, let update)):
                 #expect(session == params["session_id"] as? String)
                 let type = params["type"] as! String
                 switch (type, update) {
@@ -80,7 +70,7 @@ private struct Failure: Error {}
         for type in ["prompt", "prompt_queued"] {
             let inbound = try decode(update("s", ["type": type, "message_id": "m", "text": "", "images": ["i1", "i2"]]))
             switch inbound {
-            case .update(_, .prompt(let input), _)?, .update(_, .promptQueued(let input), _)?:
+            case .update(_, .prompt(let input))?, .update(_, .promptQueued(let input))?:
                 #expect(input.images == ["i1", "i2"])
             default:
                 Issue.record("\(type) decoded as \(String(describing: inbound))")
@@ -89,7 +79,7 @@ private struct Failure: Error {}
         let result = try decode(update("s", [
             "type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false], "images": ["i3"],
         ]))
-        guard case .update(_, .toolResult("t", false, "", ["i3"]), _)? = result else {
+        guard case .update(_, .toolResult("t", false, "", ["i3"]))? = result else {
             Issue.record("tool_result decoded as \(String(describing: result))")
             return
         }
@@ -176,10 +166,6 @@ private struct Failure: Error {}
     }
 
     @Test func encodesOpenRouterRequestsAndDecodesKeySet() throws {
-        func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
-            let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
-            return (object["method"] as! String, object["params"] as! [String: AnyHashable])
-        }
         #expect(try encoded(.openRouterGet) == ("openrouter/get", [:]))
         #expect(try encoded(.openRouterSet("k")) == ("openrouter/set", ["key": "k"]))
         #expect(try encoded(.openRouterClear) == ("openrouter/clear", [:]))
@@ -190,17 +176,9 @@ private struct Failure: Error {}
             }
             #expect(decoded == keySet)
         }
-        guard case .reply(_, .done)? = try decode(reply(1, [String: Any]()), kind: .done) else {
-            Issue.record("openrouter/set's reply is not done")
-            return
-        }
     }
 
     @Test func listRequestsEncodeToTheirProtocolLines() throws {
-        func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
-            let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
-            return (object["method"] as! String, object["params"] as! [String: AnyHashable])
-        }
         #expect(try encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
         #expect(try encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
         #expect(try encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
@@ -254,11 +232,6 @@ private struct Failure: Error {}
     }
 
     @Test func requestsEncodeToTheirProtocolLines() throws {
-        func encoded(_ request: Request) throws -> (method: String, params: [String: String]) {
-            let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
-            #expect(object["id"] as? Int == 7)
-            return (object["method"] as! String, object["params"] as! [String: String])
-        }
         #expect(try encoded(.harnessList) == ("harness/list", [:]))
         let send = try encoded(.sessionSend("s", messageID: "m", text: "Hi.", images: []))
         #expect(send.method == "session/send")
@@ -281,7 +254,7 @@ private struct Failure: Error {}
 
     @Test func approvalsDecode() throws {
         let lines = try fixture("approvals.jsonl")
-        guard case .update(let session, .approval(let approval), _)? = try decode(lines[0]) else {
+        guard case .update(let session, .approval(let approval))? = try decode(lines[0]) else {
             Issue.record("not an approval")
             return
         }
@@ -295,18 +268,18 @@ private struct Failure: Error {}
             "type": "approval", "request_id": "r",
             "request": ["subtype": "can_use_tool", "tool_name": "Bash", "input": [String: Any]()],
         ])
-        guard case .update(_, .approval(let untied), _)? = try decode(bare) else {
+        guard case .update(_, .approval(let untied))? = try decode(bare) else {
             Issue.record("not an approval without a tool_use_id")
             return
         }
         #expect(untied.toolUseID == nil)
-        guard case .update(_, .approvalEnded(let ended), _)? = try decode(lines[1]) else {
+        guard case .update(_, .approvalEnded(let ended))? = try decode(lines[1]) else {
             Issue.record("not an answered approval")
             return
         }
         #expect(ended == approval.id)
         let cancelled = update("s", ["type": "approval_cancelled", "request_id": "r"])
-        guard case .update(_, .approvalEnded("r"), _)? = try decode(cancelled) else {
+        guard case .update(_, .approvalEnded("r"))? = try decode(cancelled) else {
             Issue.record("not a cancelled approval")
             return
         }

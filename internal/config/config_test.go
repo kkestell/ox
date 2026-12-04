@@ -78,15 +78,21 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		}
 	}
 
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2,"auto_park_minutes":5,"web_address":"localhost:8080"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `unknown field "web_address"`) {
-		t.Errorf("with web_address: got %v", err)
+	validConfig := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}`
+	for field, data := range map[string]string{
+		"web_address":      strings.TrimSuffix(validConfig, "}") + `,"web_address":"localhost:8080"}`,
+		"permission_modes": strings.Replace(validConfig, `"models":`, `"permission_modes":[{"id":"auto","name":"Auto"}],"models":`, 1),
+	} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `unknown field "`+field+`"`) {
+			t.Errorf("with %s: got %v", field, err)
+		}
 	}
 
-	path = filepath.Join(t.TempDir(), "config.json")
+	path := filepath.Join(t.TempDir(), "config.json")
 	data := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}}`
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
@@ -139,21 +145,6 @@ func TestIPhonePort(t *testing.T) {
 				t.Fatalf("iphone_port %s did not select port %d", test.value, test.port)
 			}
 		})
-	}
-}
-
-// Permission modes are Ox's own, so a configuration that lists a harness's
-// permission modes is refused.
-func TestPermissionModesAreNotConfigured(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	data := `{"harnesses":{"h":{"models":[{"id":"m","name":"M"}],"permission_modes":[{"id":"auto","name":"Auto"}]}},` +
-		`"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-		`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_park_minutes":5}`
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `unknown field "permission_modes"`) {
-		t.Errorf("a configuration listing permission modes: got %v", err)
 	}
 }
 

@@ -41,11 +41,8 @@ func Harness(command string, thinkingSummaries bool, plugin string, decider auto
 }
 
 func checkPrompt(text string) error {
-	for first := range strings.FieldsSeq(text) {
-		if first == "/model" || first == "/effort" {
-			return errors.New("change the model and effort in the session's settings")
-		}
-		break
+	if fields := strings.Fields(text); len(fields) != 0 && (fields[0] == "/model" || fields[0] == "/effort") {
+		return errors.New("change the model and effort in the session's settings")
 	}
 	return nil
 }
@@ -171,7 +168,7 @@ func (a *Agent) settleStops(taken string) {
 // waiting returns the prompting phase whose written input is id, or nil.
 func (a *Agent) waiting(id string) *prompting {
 	p, ok := a.phase.(*prompting)
-	if first, _ := a.tracker.First(); ok && id != "" && id == first.MessageID {
+	if first, has := a.tracker.First(); has && ok && id == first.MessageID {
 		return p
 	}
 	return nil

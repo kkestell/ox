@@ -47,11 +47,8 @@ func Main(args []string) int {
 	// each command starts with their defaults.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGPIPE)
 	keyFile := os.NewFile(3, "key")
-	var key []byte
-	if keyFile != nil {
-		key, _ = io.ReadAll(keyFile)
-		keyFile.Close()
-	}
+	key, _ := io.ReadAll(keyFile)
+	keyFile.Close()
 	return run(args, string(key), os.Stdin, os.Stdout, os.Stderr)
 }
 

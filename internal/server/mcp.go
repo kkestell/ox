@@ -666,13 +666,13 @@ func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage,
 		return
 	}
 	if !target.post(func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if err := s.unarchiveLocked(id); err != nil {
-			respond("", err)
-			return
-		}
-		respond(fmt.Sprintf("Unarchived %s.", id), nil)
+		target.unarchive(func(err error) {
+			if err != nil {
+				respond("", err)
+				return
+			}
+			respond(fmt.Sprintf("Unarchived %s.", id), nil)
+		})
 	}) {
 		respond("", errSessionNotFound)
 	}

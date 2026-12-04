@@ -105,9 +105,8 @@ test("a changed binary restarts alone", async () => {
   input.write("\n");
   await until(() => lines.includes("restarted ox") && pid(paths.ox) !== before.ox);
   const after = snapshot(paths);
-  assert.notEqual(after.ox, before.ox);
   assert.equal(after.oxd, before.oxd);
-  assert.equal(process.kill(Number(after.oxd), 0), true);
+  assert.ok(alive(Number(after.oxd)));
 });
 
 test("a changed executable a service starts restarts it", async () => {
@@ -116,7 +115,6 @@ test("a changed executable a service starts restarts it", async () => {
   input.write("\n");
   await until(() => lines.includes("restarted oxd") && pid(paths.oxd) !== before.oxd);
   const after = snapshot(paths);
-  assert.notEqual(after.oxd, before.oxd);
   assert.equal(after.ox, before.ox);
   assert.equal(lines.includes("restarted ox"), false);
 });
@@ -204,15 +202,21 @@ function exitOn(signal, code) {
   return `process.on("${signal}", () => process.exit(${code}));`;
 }
 
+// startRecording starts the stack with services that record the signals they
+// receive.
+async function startRecording() {
+  const names = ["oxd", "ox"];
+  const signals = new EventEmitter();
+  const paths = await start({ handlers: Object.fromEntries(names.map((name) => [name, record])), signals });
+  return { names, signals, paths, pids: names.map((name) => Number(pid(paths[name]))) };
+}
+
 // signalStack sends signal to the stack and expects each service to have
 // received only the signals in received. A service takes a first SIGINT as a
 // graceful stop, which ends when the test finishes it, and a second as a
 // forced stop that exits 1, as oxd does.
 async function signalStack(signal, received) {
-  const names = ["oxd", "ox"];
-  const signals = new EventEmitter();
-  const paths = await start({ handlers: Object.fromEntries(names.map((name) => [name, record])), signals });
-  const pids = names.map((name) => Number(pid(paths[name])));
+  const { names, signals, paths, pids } = await startRecording();
   signals.emit(signal);
   if (signal === "SIGINT") {
     await until(() => names.every((name) => existsSync(`${paths[name]}.int`)));
@@ -255,10 +259,7 @@ test("a terminal Ctrl-C reaches only the stack", async () => {
 });
 
 test("a second Ctrl-C forwards SIGINT", async () => {
-  const names = ["oxd", "ox"];
-  const signals = new EventEmitter();
-  const paths = await start({ handlers: Object.fromEntries(names.map((name) => [name, record])), signals });
-  const pids = names.map((name) => Number(pid(paths[name])));
+  const { names, signals, paths, pids } = await startRecording();
   signals.emit("SIGINT");
   await until(() => names.every((name) => existsSync(`${paths[name]}.int`)));
   signals.emit("SIGINT");

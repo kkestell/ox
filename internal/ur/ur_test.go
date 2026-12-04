@@ -332,11 +332,8 @@ func contents(body map[string]any) []string {
 // has it; the system message is not part of the conversation.
 func field(body map[string]any, name string) []string {
 	var values []string
-	for _, m := range body["messages"].([]any) {
-		if m.(map[string]any)["role"] == "system" {
-			continue
-		}
-		if value, ok := m.(map[string]any)[name].(string); ok {
+	for _, m := range messages(body) {
+		if value, ok := m[name].(string); ok {
 			values = append(values, value)
 		}
 	}
@@ -1127,10 +1124,8 @@ func TestImages(t *testing.T) {
 // systemMessages is the content of each system message in a request.
 func systemMessages(body map[string]any) []string {
 	var values []string
-	for _, m := range body["messages"].([]any) {
-		if m := m.(map[string]any); m["role"] == "system" {
-			values = append(values, m["content"].(string))
-		}
+	for _, m := range messagesOf(body, true) {
+		values = append(values, m["content"].(string))
 	}
 	return values
 }
@@ -1395,10 +1390,14 @@ func kinds(updates []agent.Update) []string {
 
 // messages is a request's conversation messages, without the system message.
 func messages(body map[string]any) []map[string]any {
+	return messagesOf(body, false)
+}
+
+func messagesOf(body map[string]any, system bool) []map[string]any {
 	var ms []map[string]any
 	for _, m := range body["messages"].([]any) {
-		if m.(map[string]any)["role"] != "system" {
-			ms = append(ms, m.(map[string]any))
+		if m := m.(map[string]any); (m["role"] == "system") == system {
+			ms = append(ms, m)
 		}
 	}
 	return ms

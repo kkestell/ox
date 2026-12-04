@@ -61,14 +61,7 @@ struct SidebarView: View {
         }
 #else
         .overlay {
-            if store.listing == nil {
-                if case .down(let error?) = store.link {
-                    ContentUnavailableView(
-                        "Can’t Connect to Mac", systemImage: "bolt.horizontal.circle", description: Text(error))
-                } else {
-                    ProgressView()
-                }
-            }
+            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Mac") }
         }
         .toolbar {
             ToolbarItem(placement: .bottomBar) {
@@ -165,16 +158,32 @@ struct ReconnectingLabel: View {
     let store: Store
 
     var body: some View {
-        if store.listing != nil, isReconnecting {
+        if store.listing != nil, !store.link.isUp {
             Label("Reconnecting to oxd…", systemImage: "bolt.horizontal.circle")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
     }
+}
 
-    private var isReconnecting: Bool {
-        if case .up = store.link { return false }
-        return true
+// NoListing stands in for the listing oxd has not sent: why the link is
+// down, or a spinner while it connects.
+struct NoListing: View {
+    let store: Store
+    let title: LocalizedStringKey
+
+    var body: some View {
+        if case .down(let error?) = store.link {
+            ContentUnavailableView(title, systemImage: "bolt.horizontal.circle", description: Text(error))
+        } else {
+            ProgressView()
+        }
+    }
+}
+
+extension OxKit.Link {
+    var isUp: Bool {
+        if case .up = self { true } else { false }
     }
 }
 

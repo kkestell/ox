@@ -1166,11 +1166,11 @@ func TestSessionLabel(t *testing.T) {
 	}
 	// The image-only prompt and A's later prompts asked nothing, so this is
 	// the next request.
-	if titling := nextAsk(); titling.text != strings.Repeat("é", titleInputRunes) {
+	titling = nextAsk()
+	if titling.text != strings.Repeat("é", titleInputRunes) {
 		t.Fatalf("titling asked %d runes, not the long prompt's first %d", utf8.RuneCountInString(titling.text), titleInputRunes)
-	} else {
-		titling.reply <- reply{err: errors.New("titling failed")}
 	}
+	titling.reply <- reply{err: errors.New("titling failed")}
 
 	t.Log("a session destroyed while it is titled is labeled no more")
 	doomed, _ := create("Doomed")
@@ -2452,30 +2452,34 @@ func TestModelChangeKeepsCurrentEffort(t *testing.T) {
 	}
 }
 
-// A start passes the harness the name of every tool call the session's
-// history records, each once.
-func TestStartPassesRecordedToolNames(t *testing.T) {
+// A start tells the harness whether the session's history records any CronCreate calls.
+func TestStartPassesRecordedCronCreated(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
 	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Harness: "fake", Directory: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	for _, data := range []string{
-		`{"type":"prompt","message_id":"p","text":"schedule"}`,
-		`{"type":"tool_use","tool_use_id":"t1","tool_name":"CronCreate"}`,
-		`{"type":"tool_use","tool_use_id":"t2","tool_name":"Bash"}`,
-		`{"type":"tool_use","tool_use_id":"t3","tool_name":"CronCreate"}`,
-	} {
-		if err := st.AddEvent("s", store.Event{CreatedAt: time.Now(), Data: []byte(data)}); err != nil {
+	for _, id := range []string{"s", "other"} {
+		if err := st.AddSession("w", &store.Session{ID: id, Harness: "fake", Directory: dir, CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
+		for _, data := range []string{
+			`{"type":"prompt","message_id":"p","text":"schedule"}`,
+			`{"type":"tool_use","tool_use_id":"t1","tool_name":"CronCreate"}`,
+			`{"type":"tool_use","tool_use_id":"t2","tool_name":"Bash"}`,
+			`{"type":"tool_use","tool_use_id":"t3","tool_name":"CronCreate"}`,
+		} {
+			if id == "other" && strings.Contains(data, "CronCreate") {
+				continue
+			}
+			if err := st.AddEvent(id, store.Event{CreatedAt: time.Now(), Data: []byte(data)}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	started := make(chan []string, 1)
+	started := make(chan bool, 1)
 	start := func(o agent.Options) (agent.Agent, error) {
-		started <- o.ToolNames
+		started <- o.CronCreated
 		return fake.Start(o)
 	}
 	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
@@ -2483,8 +2487,11 @@ func TestStartPassesRecordedToolNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	connect(t, s).call("session/send", map[string]string{"session_id": "s", "text": "hello"})
-	if names := <-started; !slices.Equal(slices.Sorted(slices.Values(names)), []string{"Bash", "CronCreate"}) {
-		t.Fatalf("the start received tool names %q", names)
+	c := connect(t, s)
+	for id, want := range map[string]bool{"s": true, "other": false} {
+		c.call("session/send", map[string]string{"session_id": id, "text": "hello"})
+		if got := <-started; got != want {
+			t.Fatalf("session %s started with CronCreated %t, want %t", id, got, want)
+		}
 	}
 }

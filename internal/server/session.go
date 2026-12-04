@@ -313,17 +313,17 @@ func (sess *session) start() error {
 	if err != nil {
 		return err
 	}
-	toolNames, err := sess.server.store.ToolNames(sess.id)
+	cronCreated, err := sess.server.store.CronCreated(sess.id)
 	if err != nil {
 		log.Printf("session %s: read history: %v", sess.id, err)
 	}
 	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
-		SessionID: sess.id,
-		Workspace: directory,
-		Resume:    sess.resumeToken,
-		ToolNames: toolNames,
-		Recent:    sess.history.recent,
-		Settings:  sess.settings,
+		SessionID:   sess.id,
+		Workspace:   directory,
+		Resume:      sess.resumeToken,
+		CronCreated: cronCreated,
+		Recent:      sess.history.recent,
+		Settings:    sess.settings,
 		MCP: agent.MCPServer{
 			Command:  sess.server.mcp.Forwarder,
 			Env:      map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id},
@@ -349,7 +349,7 @@ func (sess *session) start() error {
 func (sess *session) runDirectory() (string, error) {
 	s := sess.server
 	s.mu.Lock()
-	top := s.topLocked(sess)
+	top, _ := s.topLocked(sess)
 	root, branch, directory := top.worktree, top.worktreeBranch, top.directory
 	s.mu.Unlock()
 	if root != "" && within(sess.directory, root) {
@@ -365,8 +365,10 @@ func (sess *session) runDirectory() (string, error) {
 
 // stop ends the agent at once; its process exits in the background.
 func (sess *session) stop() {
-	sess.agent.Stop()
-	sess.parked()
+	if sess.agent != nil {
+		sess.agent.Stop()
+		sess.parked()
+	}
 }
 
 // parked drops the agent that has ended, keeping what tells when its
@@ -411,9 +413,7 @@ func (sess *session) destroy(reply func(error)) {
 	sess.deleting = reply
 	s.mu.Unlock()
 	// The process stops first, so it records nothing after the events are gone.
-	if sess.agent != nil {
-		sess.stop()
-	}
+	sess.stop()
 	exiting := sess.exiting
 	sess.exiting = nil
 	id, workspace, worktree := sess.id, sess.workspace, sess.worktree
@@ -467,9 +467,7 @@ func (sess *session) finishDelete(err error) {
 }
 
 func (sess *session) end() {
-	if sess.agent != nil {
-		sess.stop()
-	}
+	sess.stop()
 	sess.ended = true
 }
 

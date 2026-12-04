@@ -266,26 +266,16 @@ func (s *Server) children(parent *session) []*session {
 	return children
 }
 
-// depthLocked is the number of sess's ancestors. Every ancestor is a member
-// while its descendant is, since a session with children cannot be deleted,
-// so sess must be a member, as it is on its own goroutine. The caller holds
-// s.mu.
-func (s *Server) depthLocked(sess *session) int {
+// topLocked is sess's top-level ancestor (or sess itself) and the number
+// of its ancestors. A session with children cannot be deleted, so every
+// ancestor of a member is a member. The caller holds s.mu.
+func (s *Server) topLocked(sess *session) (*session, int) {
 	depth := 0
 	for sess.child != nil {
 		sess = s.sessions[sess.child.ParentID]
 		depth++
 	}
-	return depth
-}
-
-// topLocked is sess's top-level ancestor, or sess itself when it is
-// top-level. sess must be a member, as for depthLocked. The caller holds s.mu.
-func (s *Server) topLocked(sess *session) *session {
-	for sess.child != nil {
-		sess = s.sessions[sess.child.ParentID]
-	}
-	return sess
+	return sess, depth
 }
 
 func (s *Server) broadcast(method string, params any) {

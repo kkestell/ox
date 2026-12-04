@@ -398,8 +398,7 @@ public final class Store {
 
     // shownWorkspaces are the workspaces not being removed, by name.
     public var shownWorkspaces: [Workspace] {
-        let hidden = hidden
-        return byName(listing?.workspaces.filter { !hidden.contains($0.id) } ?? [])
+        sessionGroups.workspaces.map(\.workspace)
     }
 
     // sessionGroups is what the sidebar lists.
@@ -538,13 +537,13 @@ public final class Store {
         if case .up(let connection) = link { connection } else { nil }
     }
 
-    // free is whether the link is up, the session's transcript is live, the
+    // free is the session and its live transcript when the link is up, the
     // session is not archived, and no request of the session's is in flight.
-    private func free(_ id: String) -> Bool {
-        guard connection != nil, case .live(id, _) = transcript, let session = session(id), !session.archived else {
-            return false
-        }
-        return chat(id).request == nil
+    private func free(_ id: String) -> (live: Transcript, session: Session)? {
+        guard connection != nil, case .live(id, let live) = transcript, let session = session(id), !session.archived,
+            chat(id).request == nil
+        else { return nil }
+        return (live, session)
     }
 
     // canSend is whether a prompt can go: nothing is in flight, the harness
@@ -552,14 +551,14 @@ public final class Store {
     // place. The new-session draft sends by creating its session.
     public func canSend(_ id: String) -> Bool {
         if id == NewSession.chatKey { return canCreate }
-        guard free(id), front(id) == nil, case .live(_, let live) = transcript else { return false }
+        guard let (live, _) = free(id), front(id) == nil else { return false }
         let chat = chat(id)
         return live.queued.isEmpty && chat.sendable(draft(id)) && !chat.isLoadingImages
     }
 
     // canStop is whether the session works and nothing is in flight.
     public func canStop(_ id: String) -> Bool {
-        free(id) && isWorking(id)
+        free(id) != nil && isWorking(id)
     }
 
     // isWorking is whether the session runs a turn or waits on an approval.
@@ -570,7 +569,7 @@ public final class Store {
     // canConfigure is whether a setting can change: oxd refuses one while a
     // turn runs.
     public func canConfigure(_ id: String) -> Bool {
-        guard free(id), let state = session(id)?.state else { return false }
+        guard let state = free(id)?.session.state else { return false }
         return state == .idle || state == .background || state == .parked
     }
 
@@ -920,35 +919,38 @@ public final class Store {
         session(id)?.archived == false && familyFree(id)
     }
 
+    // available is whether the link is up and nothing on target is in flight.
+    private func available(_ target: String) -> Bool { connection != nil && !busy(target) }
+
     // familyFree is whether the session and every session beneath it are
     // idle, background, or parked.
     private func familyFree(_ id: String) -> Bool {
-        guard connection != nil, !busy(id), let session = session(id) else { return false }
+        guard available(id), let session = session(id) else { return false }
         return family(session).allSatisfy { [.idle, .background, .parked].contains($0.state) }
     }
 
     // canUnarchive is whether the session is archived and its parent is not.
     public func canUnarchive(_ id: String) -> Bool {
-        guard connection != nil, !busy(id), let session = session(id), session.archived else { return false }
+        guard available(id), let session = session(id), session.archived else { return false }
         return session.parentID.flatMap { self.session($0)?.archived } != true
     }
 
     // canPin is whether the session is top-level, which pins and unpins.
     public func canPin(_ id: String) -> Bool {
-        guard connection != nil, !busy(id), let session = session(id) else { return false }
+        guard available(id), let session = session(id) else { return false }
         return session.parentID == nil
     }
 
     // canDestroy is whether the session has no child sessions.
     public func canDestroy(_ id: String) -> Bool {
-        guard connection != nil, !busy(id), session(id) != nil else { return false }
+        guard available(id), session(id) != nil else { return false }
         return children(id).isEmpty
     }
 
     // canRemoveWorkspace is whether the workspace has no sessions, archived
     // ones included.
     public func canRemoveWorkspace(_ id: String) -> Bool {
-        guard connection != nil, !busy(id), let order = listing?.order[id] else { return false }
+        guard available(id), let order = listing?.order[id] else { return false }
         return order.isEmpty
     }
 
@@ -1029,7 +1031,7 @@ public final class Store {
         }
         for inbound in batch {
             switch inbound {
-            case .update(let id, let update, let time):
+            case .update(let id, let update):
                 applyToListing(id, update)
                 applyToChat(id, update)
                 guard id == selection else { continue }
@@ -1037,7 +1039,7 @@ public final class Store {
                     transcript = .none
                     held = (liveID, live)
                 }
-                held?.transcript.apply(update, at: time)
+                held?.transcript.apply(update)
             case .reply(let id, let reply):
                 putBack()
                 applyReply(id, reply)
@@ -1163,8 +1165,13 @@ public final class Store {
     }
 
     private func applyReply(_ id: RequestID, _ reply: Reply) {
-        if id == catalogRequest {
-            catalogRequest = nil
+        // answers clears request when the reply is to it.
+        func answers(_ request: inout RequestID?) -> Bool {
+            guard request == id else { return false }
+            request = nil
+            return true
+        }
+        if answers(&catalogRequest) {
             switch reply {
             case .catalog(let new): catalog = new
             case .failure(let message): logger.error("harness/list: \(message, privacy: .public)")
@@ -1172,8 +1179,7 @@ public final class Store {
             }
             return
         }
-        if id == skillsRequest {
-            skillsRequest = nil
+        if answers(&skillsRequest) {
             switch reply {
             case .skills(let new): skills = new
             case .failure(let message): logger.error("skill/list: \(message, privacy: .public)")
@@ -1181,8 +1187,7 @@ public final class Store {
             }
             return
         }
-        if id == iphoneRequest {
-            iphoneRequest = nil
+        if answers(&iphoneRequest) {
             switch reply {
             case .iphone(let new): iphone = .value(new)
             case .failure(let message): iphone = .failed(message)
@@ -1190,8 +1195,7 @@ public final class Store {
             }
             return
         }
-        if id == openRouterRequest {
-            openRouterRequest = nil
+        if answers(&openRouterRequest) {
             applyOpenRouterReply(reply)
             return
         }
@@ -1213,8 +1217,7 @@ public final class Store {
             }
             return
         }
-        if id == listRequest {
-            listRequest = nil
+        if answers(&listRequest) {
             switch reply {
             case .listing(let new):
                 listing = new

@@ -47,7 +47,6 @@ struct Fixture: Decodable {
     struct Session: Decodable {
         let id: String
         let label: String
-        let workspace: String
     }
 
     let id: String
@@ -98,8 +97,6 @@ struct Fixture: Decodable {
     func settings(_ id: String) throws -> [String: Any] {
         try call("session/get", ["session_id": id]) as? [String: Any] ?? [:]
     }
-
-    func session(_ label: String) -> Session? { sessions.first { $0.label == label } }
 
     private static func request(_ method: String, _ path: String, body: Data? = nil) throws -> Data {
         guard let server else { throw FixtureError("run the Mac UI tests with apple/macOS/test.py") }

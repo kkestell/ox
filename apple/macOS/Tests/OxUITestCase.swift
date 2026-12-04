@@ -216,7 +216,6 @@ extension XCUIApplication {
     func group(_ name: String) -> XCUIElement { element("group-\(name)") }
     var prompt: XCUIElement { textViews["prompt"] }
     var action: XCUIElement { buttons["composer-action"] }
-    var settingsMenu: XCUIElement { element("composer-settings") }
 
     // menuButton is the part of the menu button identifier names that shows
     // title. A SwiftUI menu's label exposes each of its parts as a menu button.

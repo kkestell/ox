@@ -1483,18 +1483,6 @@ func TestLiveUr(t *testing.T) {
 	}
 	for c.update(id, "state").State != "idle" {
 	}
-	reasoned := false
-	for _, m := range c.received(id) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
-		if u.Type == "tool_use" {
-			break
-		}
-		reasoned = reasoned || (u.Type == "reasoning_delta" && u.Text != "")
-	}
-	if !reasoned {
-		t.Log("the model did not reason before its call, so its follow-up request returned no reasoning")
-	}
 
 	// In auto mode the command runs at once, and an interrupt ends it.
 	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "auto"})

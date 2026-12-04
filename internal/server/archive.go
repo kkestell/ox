@@ -33,7 +33,7 @@ func (sess *session) hold() (held, bool) {
 	exiting := make(chan []<-chan struct{}, 1)
 	if !sess.post(func() {
 		free <- sess.free()
-		if <-release && sess.agent != nil {
+		if <-release {
 			sess.stop()
 		}
 		exiting <- slices.Clone(sess.exiting)
@@ -88,7 +88,7 @@ func (sess *session) archive(discardChanges bool) error {
 		defer s.mu.Unlock()
 		return s.setArchivedLocked(members, true)
 	}()
-	if err == nil && sess.agent != nil {
+	if err == nil {
 		sess.stop()
 	}
 	for _, h := range holds {
@@ -146,20 +146,23 @@ func (sess *session) isArchived() bool {
 	return sess.archived
 }
 
-// unarchiveLocked unarchives the session with sessionID and every session
-// beneath it. A child of an archived session stays archived, so an unarchived
-// session's ancestors are all unarchived. The caller holds s.mu.
-func (s *Server) unarchiveLocked(sessionID string) error {
-	sess := s.sessions[sessionID]
-	if sess == nil {
-		return errSessionNotFound
+// unarchive unarchives sess and every session beneath it. A child of an
+// archived session stays archived. The reply follows the broadcasts under s.mu.
+func (sess *session) unarchive(reply func(error)) {
+	s := sess.server
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sessions[sess.id] == nil {
+		reply(errSessionNotFound)
+		return
 	}
 	if sess.child != nil {
 		if parent := s.sessions[sess.child.ParentID]; parent != nil && parent.archived {
-			return errors.New("parent session is archived")
+			reply(errors.New("parent session is archived"))
+			return
 		}
 	}
-	return s.setArchivedLocked(s.familyLocked(sess), false)
+	reply(s.setArchivedLocked(s.familyLocked(sess), false))
 }
 
 // setArchivedLocked stores and sets the members' archived flags and tells

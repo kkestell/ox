@@ -29,7 +29,7 @@ public struct MacEndpoint: Hashable, Sendable {
         guard let split = code.lastIndex(of: ":") else { return nil }
         let host = String(code[..<split])
         let port = String(code[code.index(after: split)...])
-        guard IPv4Address(host) != nil || IPv6Address(host) != nil, port.allSatisfy(\.isASCII), port.allSatisfy(\.isNumber)
+        guard IPv4Address(host) != nil || IPv6Address(host) != nil, port.allSatisfy(\.isNumber)
         else { return nil }
         self.init(host: host, port: port)
     }

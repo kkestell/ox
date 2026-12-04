@@ -71,7 +71,7 @@ func Read(dir string) ([]Skill, error) {
 // has no frontmatter.
 func frontmatter(text string) map[string]string {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if len(lines) == 0 || strings.TrimRight(lines[0], " \t") != "---" {
+	if strings.TrimRight(lines[0], " \t") != "---" {
 		return nil
 	}
 	end := slices.IndexFunc(lines[1:], func(line string) bool { return strings.TrimRight(line, " \t") == "---" })

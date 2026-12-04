@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -88,7 +87,7 @@ var secret = regexp.MustCompile(`(sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{2
 
 // redact removes credentials and clips s to n bytes.
 func redact(s string, n int) string {
-	return clip(secret.ReplaceAllString(s, "[REDACTED]"), n)
+	return Clip(secret.ReplaceAllString(s, "[REDACTED]"), n)
 }
 
 func (s Situation) redacted() Situation {
@@ -192,7 +191,7 @@ func Score(ctx context.Context, url, apiKey, model string, s Situation) (Scores,
 	scores := Scores{}
 	for name := range questions {
 		a, ok := out.Answers[name]
-		if !ok || a.Noul == nil || math.IsNaN(*a.Noul) {
+		if !ok || a.Noul == nil {
 			return nil, out.Usage.Cost, errors.New("decisions: no answer to " + name)
 		}
 		scores[name] = *a.Noul
@@ -203,7 +202,7 @@ func Score(ctx context.Context, url, apiKey, model string, s Situation) (Scores,
 // readOnlyTools are tool calls that change nothing, left out of a situation's
 // recent actions.
 var readOnlyTools = map[string]bool{
-	"Read": true, "Grep": true, "Glob": true, "LS": true, "TodoWrite": true,
+	"Read": true, "Grep": true, "Glob": true, "TodoWrite": true,
 	"ToolSearch": true, "TaskGet": true, "TaskList": true, "view_image": true,
 	// Pi's
 	"read": true, "grep": true, "find": true, "ls": true,
@@ -223,11 +222,11 @@ func ActionText(tool string, input json.RawMessage) (string, bool) {
 	if json.Unmarshal(input, &shell) == nil && shell.Command != nil {
 		what = *shell.Command
 	}
-	return clip(tool+": "+what, maxAction), true
+	return Clip(tool+": "+what, maxAction), true
 }
 
-// clip cuts s to n bytes, marking the cut.
-func clip(s string, n int) string {
+// Clip cuts s to n bytes, marking the cut.
+func Clip(s string, n int) string {
 	if len(s) > n {
 		return s[:n] + " …[truncated]"
 	}

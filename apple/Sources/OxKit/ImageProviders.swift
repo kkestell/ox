@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 // provider's load error is the attachment's error.
 @MainActor
 public func loadImageProviders(
-    _ providers: [NSItemProvider], completion: @escaping @MainActor (Result<[Data], AttachError>) -> Void
+    _ providers: [NSItemProvider], completion: @escaping AttachmentCompletion
 ) {
     let sources = providers.compactMap { provider in
         provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }

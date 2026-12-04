@@ -230,11 +230,12 @@ func (s *Server) checkChildLocked(parent *session, name, physical string) error 
 	if err := s.checkStarterLocked(parent); err != nil {
 		return err
 	}
-	if s.depthLocked(parent) >= s.config.MaxChildDepth {
+	top, depth := s.topLocked(parent)
+	if depth >= s.config.MaxChildDepth {
 		return fmt.Errorf("child sessions nest at most %d deep", s.config.MaxChildDepth)
 	}
 	if physical != "" {
-		if owner := s.worktreeOwnerLocked(physical); owner != nil && owner != s.topLocked(parent) {
+		if owner := s.worktreeOwnerLocked(physical); owner != nil && owner != top {
 			return errors.New("dir is in another session's worktree")
 		}
 	}

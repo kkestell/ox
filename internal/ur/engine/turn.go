@@ -234,8 +234,10 @@ func (e *engine) next(calls []toolCall) error {
 	default:
 		err = fmt.Errorf("Ur has no tool %q", name)
 	}
-	shownInput, _ := shown(arguments)
-	if err == nil {
+	var shownInput json.RawMessage
+	if err != nil {
+		shownInput, _ = shown(arguments)
+	} else {
 		shownInput, _ = json.Marshal(parsed) // strings and integers always marshal
 	}
 	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: name, Input: shownInput})

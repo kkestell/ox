@@ -374,9 +374,7 @@ struct NewSessionMenus: View {
         Binding(
             get: { ModelChoice(harness: draft.form.harness, model: draft.form.model) },
             set: { choice in
-                guard var form = store.newSession?.form else { return }
-                form.choose(harness: choice.harness, model: choice.model, in: catalog)
-                store.editNewSession(form)
+                editNewSessionForm(store) { $0.choose(harness: choice.harness, model: choice.model, in: catalog) }
             })
     }
 }
@@ -406,11 +404,14 @@ func newSessionBinding<Value>(
 ) -> Binding<Value> {
     Binding(
         get: { draft.form[keyPath: field] },
-        set: { value in
-            guard var form = store.newSession?.form else { return }
-            form[keyPath: field] = value
-            store.editNewSession(form)
-        })
+        set: { value in editNewSessionForm(store) { $0[keyPath: field] = value } })
+}
+
+@MainActor
+private func editNewSessionForm(_ store: Store, _ edit: (inout NewSessionForm) -> Void) {
+    guard var form = store.newSession?.form else { return }
+    edit(&form)
+    store.editNewSession(form)
 }
 
 private struct ModelChoice: Hashable {

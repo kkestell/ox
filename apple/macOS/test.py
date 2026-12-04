@@ -91,8 +91,6 @@ class Daemon:
             folder = skills / skill["name"]
             folder.mkdir(parents=True)
             front = [f"name: {skill['name']}", f"description: {skill['description']}"]
-            if "argument_hint" in skill:
-                front.append(f"argument-hint: {skill['argument_hint']}")
             (folder / "SKILL.md").write_text("---\n" + "\n".join(front) + "\n---\n\nDo it.\n")
         self.start()
         self.workspaces = {}

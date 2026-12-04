@@ -149,12 +149,7 @@ struct DetailView: View {
 
     @ViewBuilder private var content: some View {
         if store.listing == nil {
-            if case .down(let error?) = store.link {
-                ContentUnavailableView(
-                    "Can’t Connect to oxd", systemImage: "bolt.horizontal.circle", description: Text(error))
-            } else {
-                ProgressView()
-            }
+            NoListing(store: store, title: "Can’t Connect to oxd")
         } else if let shown = store.transcript.shown {
             // One view shows the session across a reload, so its scroll
             // position and opened rows stay.
@@ -458,7 +453,7 @@ struct RowView: View, Equatable {
         case .input(let header, let chunk, _):
             VStack(alignment: .leading, spacing: 6) {
                 if let header {
-                    Text("From \(header)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("From \(header)").messageHeader()
                 }
                 MarkdownView(blocks: chunk)
             }
@@ -514,16 +509,16 @@ struct RowView: View, Equatable {
 }
 
 // ToolView is a tool call's row, its status icon followed by its name and
-// input summary. A shell call's row, given setExpanded, opens on a click to
-// its command and output.
+// input summary. A shell call's row opens on a click to its command and
+// output.
 struct ToolView: View {
     let tool: Tool
     let awaiting: Set<String>
-    var expanded = false
-    var setExpanded: ((Bool) -> Void)? = nil
+    let expanded: Bool
+    let setExpanded: (Bool) -> Void
 
     var body: some View {
-        if let shell = tool.shell, let setExpanded {
+        if let shell = tool.shell {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
                     setExpanded(!expanded)
@@ -621,12 +616,12 @@ struct QueuedView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let reports = input.reports {
                 ForEach(Array(reports.enumerated()), id: \.offset) { _, report in
-                    Text("From \(report.fromLabel)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("From \(report.fromLabel)").messageHeader()
                     MarkdownView(blocks: parseMarkdown(report.text))
                 }
             } else {
                 if let from = input.fromLabel {
-                    Text("From \(from)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("From \(from)").messageHeader()
                 }
                 if !input.text.allSatisfy(\.isWhitespace) { MarkdownView(blocks: parseMarkdown(input.text)) }
             }
@@ -684,8 +679,7 @@ struct SentMessageView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if status != .done { ToolStatusIcon(status: status) }
-                Text("To \(store.listing?.sessions[message.to]?.label ?? message.to)")
-                    .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                Text("To \(store.listing?.sessions[message.to]?.label ?? message.to)").messageHeader()
             }
             MarkdownView(blocks: parseMarkdown(message.text))
         }
@@ -694,6 +688,9 @@ struct SentMessageView: View {
 }
 
 extension View {
+    // messageHeader sets the line that names a message's sender or recipient.
+    func messageHeader() -> some View { font(.callout.weight(.semibold)).foregroundStyle(.secondary) }
+
     // inputBubble draws the session's input as a filled bubble at the
     // trailing edge: the user's prompt, or a message or report from a session.
     func inputBubble(fromSession: Bool) -> some View {
@@ -737,14 +734,14 @@ struct BubbleLayout: Layout {
     let edge: HorizontalEdge
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let subview = subviews.first else { return .zero }
+        let subview = subviews[0]
         let width = proposal.width ?? subview.sizeThatFits(.unspecified).width / fraction
         let size = subview.sizeThatFits(ProposedViewSize(width: width * fraction, height: nil))
         return CGSize(width: width, height: size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let subview = subviews.first else { return }
+        let subview = subviews[0]
         let offer = ProposedViewSize(width: bounds.width * fraction, height: nil)
         let size = subview.sizeThatFits(offer)
         let x = edge == .leading ? bounds.minX : bounds.maxX - size.width
