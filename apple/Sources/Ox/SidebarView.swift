@@ -478,7 +478,8 @@ struct SessionRow: View, Equatable {
                 case .running: "Running"
                 case .requiresAction: "Waiting on you"
                 case .background: "Idle, background work running"
-                case .idle, .parked: "Idle"
+                case .idle: "Idle"
+                case .parked: "Parked"
                 }
             }
         return session.pinned ? state + ", Pinned" : state
