@@ -342,8 +342,9 @@ that touches no state owner, protocol, persistence, or harness driving: a style
 rule, copy, a contained bug fix with an obvious cause, or a contained change in
 how Ox.app shows something. A small change may alter a requirement; the
 top-level agent brings the user the new text and commits it once the user
-approves. A child session makes a small change in the worktree, with a test of
-it, and runs the checks that observe it; the top-level agent opens and merges
+approves. A child session on the work model below makes a small change in the
+worktree, with a test of it, and runs the checks that observe it; the top-level
+agent opens and merges
 the pull request as steps 7 and 8 say, with no plan or review session. Coral
 reviews every pull request.
 Every other change takes the steps below. When in doubt, a change is not
@@ -351,13 +352,15 @@ small.
 
 Plans and reviews are proportional to the change. A plan or review covers only
 the concerns the change touches, at the length they need. Every change that is
-not small takes each step below in its own child session, on Claude with Opus
-5.5 at high effort.
+not small takes each step below in its own child session, on Claude at high
+effort: planning and review on Opus 5.5, and work and fixes on Sonnet 5.5, the
+work model.
 
-The top-level agent orchestrates: it edits no code and runs no tests or
-checks. It takes each check's result from the implementing session's final
-reply, and reads that session's transcript with `read_session` when it doubts
-one.
+The top-level agent orchestrates: it edits no code, runs no tests or checks,
+and investigates nothing a child can. It reads code only for the sanity checks
+in steps 2 and 7. It takes each check's result from the implementing session's
+final reply, and reads that session's transcript with `read_session` when it
+doubts one.
 
 When a decision the user approved turns out to need machinery the plan did not
 include, the top-level agent brings the user its cost and the simpler
@@ -369,15 +372,16 @@ alternative before any session builds it.
    names, without redoing the planning.
 3. A child session runs `/ox-dev-work` on the plan.
 4. A child session runs `/ox-dev-review` on the uncommitted changes for the plan.
-5. The implementing session runs `/ox-dev-work fix` on the review.
+5. A new child session runs `/ox-dev-work fix` on the review, starting from the
+   review file rather than an earlier session's context.
 6. The reviewing session runs `/ox-dev-review verify` on its review. Open
-   findings or new regressions go back to the implementing session, until
-   the verdict is Ready to commit.
+   findings or new regressions go to another new fix session, as step 5 says,
+   until the verdict is Ready to commit.
 7. The top-level agent sanity-checks the result, including the requirements
    diff, and commits the change with its plan and review in `agents/`. It runs
    `git fetch` and `git rebase origin/main`. When the commits the rebase
-   brought in change the files the change edits or the code it calls, the
-   implementing session re-runs the checks that observe the change. When they
+   brought in change the files the change edits or the code it calls, a new
+   child session on the work model re-runs the checks that observe the change. When they
    change only other code in the same build, it runs the fastest check that
    builds and tests it. When the rebase resolved a conflict in code, the reviewing session runs `/ox-dev-review verify`
    on the rebased commit before the push. The top-level agent pushes with
