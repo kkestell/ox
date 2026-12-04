@@ -24,6 +24,11 @@ public struct SessionNode: Sendable, Equatable, Identifiable {
     public func flattened(depth: Int = 0) -> [(session: Session, depth: Int)] {
         [(session, depth)] + children.flatMap { $0.flattened(depth: depth + 1) }
     }
+
+    // active is whether the session or any session beneath it is not parked.
+    public var active: Bool {
+        session.state != .parked || children.contains(where: \.active)
+    }
 }
 
 // WorkspaceSessions is a workspace and the top-level sessions listed under it.
@@ -34,9 +39,10 @@ public struct WorkspaceSessions: Sendable, Equatable, Identifiable {
 }
 
 // SessionGroups is what the sidebar lists, each top-level session with its
-// children beneath it: the active ones, which are those not parked, across
-// every workspace; each workspace's sessions that are not archived; and the
-// archived ones of each workspace that has any.
+// children beneath it: the active ones, those not archived where the session
+// or any session beneath it is not parked, across every workspace; each
+// workspace's sessions that are not archived; and the archived ones of each
+// workspace that has any.
 public struct SessionGroups: Sendable, Equatable {
     public let active: [SessionNode]
     public let workspaces: [WorkspaceSessions]
@@ -79,14 +85,14 @@ public func sessionGroups(_ listing: Listing, hidden: Set<String>) -> SessionGro
         WorkspaceSessions(workspace: $0.workspace, sessions: $0.top.filter(\.session.archived))
     }
     return SessionGroups(
-        active: current.flatMap(\.sessions).filter { $0.session.state != .parked },
+        active: current.flatMap(\.sessions).filter(\.active),
         workspaces: current,
         archived: archived.filter { !$0.sessions.isEmpty })
 }
 
 // SidebarRow is a session's row in the sidebar: the group it shows in, and
-// the session. A session not parked has a row under Active and one under its
-// workspace.
+// the session. A session in an active family has a row under Active and one
+// under its workspace.
 public struct SidebarRow: Hashable, Sendable {
     public let group: SidebarGroup
     public let session: String
