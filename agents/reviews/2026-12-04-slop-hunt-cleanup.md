@@ -86,6 +86,18 @@ Rejected. The check parsed a production constant and asserted that the constant 
 
 - None. The brief reports `make test`, `make mac-test`, `make ios`, and MacUITests build-for-testing as passing on HEAD `382b1cc`, and asked for no reruns and no UI tests.
 
+## Verification 1
+
+Checked commit `f4b51ca`, which changes only the two test files. No check was run here. The fix session reports `make mac-test` passing on `f4b51ca`. The user waived F1.
+
+| ID | Status   | Evidence                                                                                                                                             |
+| -- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1 | —        | Waived by the user                                                                                                                                   |
+| F2 | Resolved | `DaemonLauncherTests.swift:134-140` unlinks the socket and expects `notListening` again, with the case named; `make mac-test` passed on `f4b51ca` |
+| F3 | Resolved | `StoreTests.swift:157` puts the comment back above `catalogFixture`; `editedListing` keeps its own                                                 |
+
+No new findings.
+
 ## Verdict
 
-`Fixes needed`: F1, F2, F3.
+`Ready to commit`: F2 and F3 are resolved, and the user waived F1.
