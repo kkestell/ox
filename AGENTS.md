@@ -75,20 +75,14 @@ Record one that predates the change as a GitHub issue labeled `bug`.
 - Run every check that can observe the change, after the last edit: `make test`
   for Go and the dev runner; `make live` when it changes how Ox drives a real
   harness; `make mac-test` for shared app logic; `make ios` for iPhone
-  behavior; the change's new and modified UI tests; and a screenshot of Ox.app
-  when it changes what the app shows.
+  behavior; and a screenshot of Ox.app when it changes what the app shows.
   [`/ox-dev-work`](.claude/skills/ox-dev-work/SKILL.md#run-the-checks) says
   how to run them.
-- A change to Ox.app's UI adds or updates the Mac and iPhone UI tests that
-  cover it. The Mac UI tests run only in CI, through the Mac UI tests
-  workflow; agents never run `make mac-ui`. Run only the new and modified
-  iPhone UI tests, with `apple/iOS/test.py <testName>`, never the whole suite,
-  and never while another session's UI tests run. When they fail, revise the
-  change or the tests and run them again, at most twice. A test that still
-  fails after the second revision is skipped with `XCTSkip`, naming the `bug`
-  issue that records the failure, and the change goes on. Before finishing,
-  delete each simulator you created, by the UDID `xcrun simctl create`
-  returned, and leave every other simulator alone.
+- Ox.app's UI tests cover flows: navigation, approvals, the composer, and the
+  session lifecycle. A change to how Ox.app looks is checked with a screenshot
+  and adds no UI test. A change that alters a covered flow updates that flow's
+  test. The Mac and iPhone UI tests run only in the UI tests workflow on
+  GitHub, which the user starts; agents never run them.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 

@@ -50,10 +50,11 @@ Keep this work in this session:
 ## Run the checks
 
 8. Run each check [`AGENTS.md`](../../../AGENTS.md#tests) requires for the change once, on the final tree, after the last edit. You run them all; no other session runs them again.
-   - Start long checks, such as `make live` and the iPhone UI tests, together in the background. The Mac UI tests run only in CI.
+   - Start long checks, such as `make live`, in the background.
    - Conclude a check cannot run only from the command's own error, and report it under Blocked.
-   - A failure at a line the change does not reach predates it: rerun that check once, open a `bug` issue unless one is open, and report the check with the issue's number.
-   - To look at Ox.app, start `make dev` in the background, put the app in the state the change affects, find the window's ID as `scripts/hero.py`'s `window_id` does, capture it with `screencapture -x -o -l<window-id> <file>.png`, and read the image. A state reached only slowly or by chance comes from a stand-in `oxd`, as `scripts/hero.py` serves one. On iPhone, create a simulator with `xcrun simctl create`, capture it with `xcrun simctl io <id> screenshot <file>.png`, and delete it afterwards. Clicks and keystrokes go through System Events; a refused grant blocks the check.
+   - A failure at a line the change reaches gets one fix at its cause and one more run. If it still fails, stop and report it with its output.
+   - A failure at a line the change does not reach predates it: open a `bug` issue unless one is open, and report the check with the issue's number.
+   - To look at Ox.app, serve the state the change affects from a stand-in `oxd`, as `scripts/hero.py serve` does, find the window's ID as `scripts/hero.py`'s `window_id` does, capture it with `screencapture -x -o -l<window-id> <file>.png`, and read the image. On iPhone, create a simulator with `xcrun simctl create`, capture it with `xcrun simctl io <id> screenshot <file>.png`, and delete it by its UDID afterwards.
 
 ## Final response
 

@@ -62,7 +62,7 @@ mac-test:
 
 # mac-ui runs the Mac UI tests, or the ones named in ONLY, such as
 # ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin. They drive the
-# screen and pointer while they run. The Mac UI tests workflow runs them on
+# screen and pointer while they run. The UI tests workflow runs them on
 # GitHub when started by hand.
 mac-ui:
 	apple/macOS/test.py $(ONLY)
