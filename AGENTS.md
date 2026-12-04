@@ -372,10 +372,11 @@ alternative before any session builds it.
    the verdict is Ready to commit.
 7. The top-level agent sanity-checks the result, including the requirements
    diff, and commits the change with its plan and review in `agents/`. It runs
-   `git fetch` and `git rebase origin/main`. When the rebase brought in new
-   commits, the implementing session re-runs the checks that observe the
-   change. When the rebase
-   resolved a conflict in code, the reviewing session runs `/ox-dev-review verify`
+   `git fetch` and `git rebase origin/main`. When the commits the rebase
+   brought in change the files the change edits or the code it calls, the
+   implementing session re-runs the checks that observe the change. When they
+   change only other code in the same build, it runs the fastest check that
+   builds and tests it. When the rebase resolved a conflict in code, the reviewing session runs `/ox-dev-review verify`
    on the rebased commit before the push. The top-level agent pushes with
    `git push -u origin <slug>` and opens the pull request with
    `gh pr create`, written as [Pull requests](#pull-requests) says.
