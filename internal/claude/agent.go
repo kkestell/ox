@@ -3,7 +3,6 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -144,7 +143,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		onResumable: options.OnResumable, resumable: options.Resume,
 		workspace: options.Workspace, recent: options.Recent,
 		// --resume restores only the jobs of main-thread CronCreate calls.
-		mayHaveSchedules: options.Resume != "" && slices.Contains(options.ToolNames, "CronCreate"),
+		mayHaveSchedules: options.Resume != "" && options.CronCreated,
 	}
 	a.tracker = agent.NewTracker(a.publish)
 	return a

@@ -663,9 +663,7 @@ func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
 // follows the broadcasts it reflects and precedes any later one.
 func (s *Server) unarchiveSession(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionID(reply, id, params, func(sess *session) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		replyEmpty(reply, id)(s.unarchiveLocked(sess.id))
+		sess.unarchive(replyEmpty(reply, id))
 	})
 }
 

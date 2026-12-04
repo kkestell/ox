@@ -116,9 +116,8 @@ type Options struct {
 	// Resume is the harness's token for the conversation to continue; empty
 	// starts a new one.
 	Resume string
-	// ToolNames are the names of the tool calls the session's history
-	// records, each once.
-	ToolNames []string
+	// CronCreated reports whether the session's history records a CronCreate call.
+	CronCreated bool
 	// Recent returns, oldest first, the latest messages the session took and
 	// its latest actions before the tool call toolUseID, for Auto's decision
 	// model. The harness calls it during a Handle.

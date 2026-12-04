@@ -425,21 +425,17 @@ func TestCreateSession(t *testing.T) {
 	}
 
 	t.Log("the call overrides the model and directory")
-	var other, low, abs string
-	if child := createChild(map[string]string{"name": "other", "title": "Other", "message": "hi", "model": "n"}); child.Model != "n" || child.Effort != "medium" {
-		t.Fatalf("a child on model n got %+v", child)
-	} else {
-		other = child.SessionID
+	other := createChild(map[string]string{"name": "other", "title": "Other", "message": "hi", "model": "n"})
+	if other.Model != "n" || other.Effort != "medium" {
+		t.Fatalf("a child on model n got %+v", other)
 	}
-	if child := createChild(map[string]string{"name": "low", "title": "Low", "message": "hi", "effort": "low"}); child.Model != "m" || child.Effort != "low" {
-		t.Fatalf("a child at effort low got %+v", child)
-	} else {
-		low = child.SessionID
+	low := createChild(map[string]string{"name": "low", "title": "Low", "message": "hi", "effort": "low"})
+	if low.Model != "m" || low.Effort != "low" {
+		t.Fatalf("a child at effort low got %+v", low)
 	}
-	if child := createChild(map[string]string{"name": "abs", "title": "Abs", "message": "hi", "dir": filepath.Join(dir, "sub")}); child.Directory != filepath.Join(dir, "sub") {
-		t.Fatalf("a child in an absolute dir has directory %q", child.Directory)
-	} else {
-		abs = child.SessionID
+	abs := createChild(map[string]string{"name": "abs", "title": "Abs", "message": "hi", "dir": filepath.Join(dir, "sub")})
+	if abs.Directory != filepath.Join(dir, "sub") {
+		t.Fatalf("a child in an absolute dir has directory %q", abs.Directory)
 	}
 	sub := createChild(map[string]string{"name": "sub", "title": "Sub", "message": "hi", "dir": "sub"})
 	if sub.Directory != dir+"/sub" {
@@ -457,7 +453,7 @@ func TestCreateSession(t *testing.T) {
 	if names := dirNames(t, sub.Directory); !slices.Equal(names, []string{"only-in-sub.txt"}) {
 		t.Fatalf("the child in sub's folder holds %v", names)
 	}
-	reportsTaken(t, c, a, map[string]int{worker.SessionID: 2, other: 1, low: 1, abs: 1, sub.SessionID: 1})
+	reportsTaken(t, c, a, map[string]int{worker.SessionID: 2, other.SessionID: 1, low.SessionID: 1, abs.SessionID: 1, sub.SessionID: 1})
 	// A child on any harness takes its parent's permission mode.
 	c.call("session/configure", map[string]string{"session_id": a, "permission_mode": "auto"})
 	if auto := createChild(map[string]string{"name": "auto", "title": "Auto", "message": "hi", "harness": "other", "model": "m"}); auto.Harness != "other" || auto.PermissionMode != agent.Auto {
@@ -1796,7 +1792,7 @@ func TestRefusedDeleteKeepsReports(t *testing.T) {
 		if err != nil || !gated.Load() {
 			return a, err
 		}
-		return reapGateAgent{a, gate}, nil
+		return gatedReap{a, gate}, nil
 	}
 	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: startAgent, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
@@ -1936,14 +1932,6 @@ func TestRefusedDeleteKeepsReports(t *testing.T) {
 		t.Fatalf("the creator took reports %+v", prompts)
 	}
 }
-
-// reapGateAgent reports its processes reaped when gate closes.
-type reapGateAgent struct {
-	agent.Agent
-	gate <-chan struct{}
-}
-
-func (a reapGateAgent) Reaped() <-chan struct{} { return a.gate }
 
 // reportsTaken consumes parent's updates in arrival order until it has taken
 // the number of reports want gives for each child, across one message or

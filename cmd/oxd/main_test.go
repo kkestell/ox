@@ -399,105 +399,52 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// Without ox-mcp beside it, every Claude would run with its ox server
-// failed, so oxd refuses to start.
-func TestRefusesToStartWithoutForwarder(t *testing.T) {
-	// t.TempDir is too long for a socket path on macOS.
-	dir, err := os.MkdirTemp("", "oxd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "oxd.sock")
-	// The refusal comes before the database opens; an oxd still running at
-	// the deadline started without ox-mcp, and is killed.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	// Go's build directory holds the test binary and no ox-mcp.
-	oxd := exec.CommandContext(ctx, os.Args[0], "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"))
-	oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1")
-	out, err := oxd.CombinedOutput()
-	if ctx.Err() != nil {
-		t.Fatalf("oxd started without ox-mcp:\n%s", out)
-	}
-	if err == nil || !strings.Contains(string(out), "ox-mcp") {
-		t.Fatalf("oxd without ox-mcp: %v\n%s", err, out)
-	}
-	if _, err := os.Stat(socket); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("oxd without ox-mcp left its socket: %v", err)
-	}
-}
-
-// Without ur beside it, no Ur session could start, so oxd refuses to start.
-func TestRefusesToStartWithoutUr(t *testing.T) {
-	// t.TempDir is too long for a socket path on macOS.
-	dir, err := os.MkdirTemp("", "oxd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+// oxd refuses to start without its forwarder and Ur, or without Claude
+// when the configuration offers Claude.
+func TestRefusesToStartWithoutBinaries(t *testing.T) {
 	self, err := os.ReadFile(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"oxd", "ox-mcp"} {
-		if err := os.WriteFile(filepath.Join(dir, name), self, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	socket := filepath.Join(dir, "oxd.sock")
-	// The refusal comes before the database opens; an oxd still running at
-	// the deadline started without ur, and is killed.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"))
-	oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1")
-	out, err := oxd.CombinedOutput()
-	if ctx.Err() != nil {
-		t.Fatalf("oxd started without ur:\n%s", out)
-	}
-	if err == nil || !strings.Contains(string(out), "ur not found beside oxd") {
-		t.Fatalf("oxd without ur: %v\n%s", err, out)
-	}
-	if _, err := os.Stat(socket); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("oxd without ur left its socket: %v", err)
-	}
-}
-
-// Without Claude, oxd cannot read which models and effort levels Claude takes,
-// so it refuses to start when the configuration offers Claude.
-func TestRefusesToStartWithoutClaude(t *testing.T) {
-	// t.TempDir is too long for a socket path on macOS.
-	dir, err := os.MkdirTemp("", "oxd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	self, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string][]byte{"oxd": self, "ox-mcp": self, "ur": nil} {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	socket := filepath.Join(dir, "oxd.sock")
-	// The refusal comes before the database opens; an oxd still running at
-	// the deadline started without Claude, and is killed.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"))
-	oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+t.TempDir())
-	out, err := oxd.CombinedOutput()
-	if ctx.Err() != nil {
-		t.Fatalf("oxd started without Claude:\n%s", out)
-	}
-	if err == nil || !strings.Contains(string(out), "read Claude's models") {
-		t.Fatalf("oxd without Claude: %v\n%s", err, out)
-	}
-	if _, err := os.Stat(socket); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("oxd without Claude left its socket: %v", err)
+	for _, c := range []struct {
+		missing  string
+		binaries map[string][]byte
+		want     string
+	}{
+		{"ox-mcp", map[string][]byte{"oxd": self}, "ox-mcp"},
+		{"ur", map[string][]byte{"oxd": self, "ox-mcp": self}, "ur not found beside oxd"},
+		{"Claude", map[string][]byte{"oxd": self, "ox-mcp": self, "ur": nil}, "read Claude's models"},
+	} {
+		t.Run(c.missing, func(t *testing.T) {
+			// t.TempDir is too long for a socket path on macOS.
+			dir, err := os.MkdirTemp("", "oxd")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(dir) })
+			for name, data := range c.binaries {
+				if err := os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			socket := filepath.Join(dir, "oxd.sock")
+			// The refusal comes before the database opens; an oxd still running at
+			// the deadline started without the binary, and is killed.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"))
+			oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+t.TempDir())
+			out, err := oxd.CombinedOutput()
+			if ctx.Err() != nil {
+				t.Fatalf("oxd started without %s:\n%s", c.missing, out)
+			}
+			if err == nil || !strings.Contains(string(out), c.want) {
+				t.Fatalf("oxd without %s: %v\n%s", c.missing, err, out)
+			}
+			if _, err := os.Stat(socket); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("oxd without %s left its socket: %v", c.missing, err)
+			}
+		})
 	}
 }
 

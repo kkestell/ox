@@ -345,29 +345,22 @@ func (s *Store) SetWorktreeBranch(sessionID, branch string) error {
 	return err
 }
 
+// flagQuery changes a flag represented by a row in the named table.
+func flagQuery(table string, set bool) string {
+	if set {
+		return `INSERT OR IGNORE INTO ` + table + ` (session_id) VALUES (?)`
+	}
+	return `DELETE FROM ` + table + ` WHERE session_id = ?`
+}
+
 // SetArchived archives or unarchives the sessions together.
 func (s *Store) SetArchived(ids []string, archived bool) error {
-	query := `DELETE FROM archived WHERE session_id = ?`
-	if archived {
-		query = `INSERT OR IGNORE INTO archived (session_id) VALUES (?)`
-	}
-	return withTx(s.db, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			if _, err := tx.Exec(query, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return execEach(s.db, flagQuery("archived", archived), ids, func(id string) []any { return []any{id} })
 }
 
 // SetPinned pins or unpins the session.
 func (s *Store) SetPinned(id string, pinned bool) error {
-	query := `DELETE FROM pinned WHERE session_id = ?`
-	if pinned {
-		query = `INSERT OR IGNORE INTO pinned (session_id) VALUES (?)`
-	}
-	_, err := s.db.Exec(query, id)
+	_, err := s.db.Exec(flagQuery("pinned", pinned), id)
 	return err
 }
 
@@ -408,24 +401,12 @@ func (s *Store) Events(sessionID string) ([]Event, error) {
 	return events, rows.Err()
 }
 
-// ToolNames returns the distinct names of the tool calls the session's events
-// record.
-func (s *Store) ToolNames(sessionID string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT json_extract(data, '$.tool_name') FROM events WHERE session_id = ?
-		AND json_extract(data, '$.type') = 'tool_use'`, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		names = append(names, name)
-	}
-	return names, rows.Err()
+// CronCreated reports whether the session's history records a CronCreate call.
+func (s *Store) CronCreated(sessionID string) (bool, error) {
+	var created bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE session_id = ?
+		AND json_extract(data, '$.type') = 'tool_use' AND json_extract(data, '$.tool_name') = 'CronCreate')`, sessionID).Scan(&created)
+	return created, err
 }
 
 // LastEvent returns the data of the session's latest event, or nil when it
@@ -443,68 +424,47 @@ func (s *Store) LastEvent(sessionID string) ([]byte, error) {
 // which has no sender or reports, oldest first; a prompt of images alone has text "".
 // The caller makes no other store call until it stops.
 func (s *Store) UserPrompts(sessionID string) iter.Seq2[string, error] {
-	return func(yield func(string, error) bool) {
-		rows, err := s.db.Query(`SELECT coalesce(json_extract(data, '$.text'), '') FROM events WHERE session_id = ?
-			AND json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
-			AND json_extract(data, '$.reports') IS NULL ORDER BY id`, sessionID)
-		if err != nil {
-			yield("", err)
-			return
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var text string
-			if err := rows.Scan(&text); err != nil {
-				yield("", err)
-				return
-			}
-			if !yield(text, nil) {
-				return
-			}
-		}
-		if err := rows.Err(); err != nil {
-			yield("", err)
-		}
-	}
+	return queryEach[string](s.db, `SELECT coalesce(json_extract(data, '$.text'), '') FROM events WHERE session_id = ?
+		AND json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
+		AND json_extract(data, '$.reports') IS NULL ORDER BY id`, sessionID)
 }
 
 // LatestEvents yields the data of the session's events of eventType, newest
 // first. The caller makes no other store call until it stops.
 func (s *Store) LatestEvents(sessionID, eventType string) iter.Seq2[[]byte, error] {
-	return func(yield func([]byte, error) bool) {
-		rows, err := s.db.Query(`SELECT data FROM events WHERE session_id = ?
-			AND json_extract(data, '$.type') = ? ORDER BY id DESC`, sessionID, eventType)
+	return queryEach[[]byte](s.db, `SELECT data FROM events WHERE session_id = ?
+		AND json_extract(data, '$.type') = ? ORDER BY id DESC`, sessionID, eventType)
+}
+
+func queryEach[T string | []byte](db *sql.DB, query string, args ...any) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		var zero T
+		rows, err := db.Query(query, args...)
 		if err != nil {
-			yield(nil, err)
+			yield(zero, err)
 			return
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var data string
-			if err := rows.Scan(&data); err != nil {
-				yield(nil, err)
+			var value T
+			if err := rows.Scan(&value); err != nil {
+				yield(zero, err)
 				return
 			}
-			if !yield([]byte(data), nil) {
+			if !yield(value, nil) {
 				return
 			}
 		}
 		if err := rows.Err(); err != nil {
-			yield(nil, err)
+			yield(zero, err)
 		}
 	}
 }
 
 // AddImages stores a session's images together.
 func (s *Store) AddImages(sessionID string, images []Image) error {
-	return withTx(s.db, func(tx *sql.Tx) error {
-		for _, image := range images {
-			if _, err := tx.Exec(`INSERT INTO images (id, session_id, mime_type, data) VALUES (?, ?, ?, ?)`,
-				image.ID, sessionID, image.MimeType, image.Data); err != nil {
-				return err
-			}
-		}
-		return nil
+	return execEach(s.db, `INSERT INTO images (id, session_id, mime_type, data) VALUES (?, ?, ?, ?)`, images, func(image Image) []any {
+		return []any{image.ID, sessionID, image.MimeType, image.Data}
 	})
 }
 
@@ -521,9 +481,13 @@ func (s *Store) Image(sessionID, id string) (*Image, error) {
 
 // DeleteImages deletes the images with the IDs.
 func (s *Store) DeleteImages(ids []string) error {
-	return withTx(s.db, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			if _, err := tx.Exec(`DELETE FROM images WHERE id = ?`, id); err != nil {
+	return execEach(s.db, `DELETE FROM images WHERE id = ?`, ids, func(id string) []any { return []any{id} })
+}
+
+func execEach[T any](db *sql.DB, query string, items []T, args func(T) []any) error {
+	return withTx(db, func(tx *sql.Tx) error {
+		for _, item := range items {
+			if _, err := tx.Exec(query, args(item)...); err != nil {
 				return err
 			}
 		}
