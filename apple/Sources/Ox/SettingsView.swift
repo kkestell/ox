@@ -24,29 +24,42 @@ struct SettingsView: View {
         }
     }
 
-    private var isUp: Bool {
-        if case .up = store.link { true } else { false }
-    }
+    private var isUp: Bool { store.link.isUp }
 
-    @ViewBuilder private var iPhone: some View {
+    private var iPhone: some View {
+        Reply(isUp: isUp, loaded: store.iphone) { listener in
+            if listener.port == nil {
+                Note("iPhone connections are off.", "Set `iphone_port` in Ox's configuration, then restart oxd.")
+            } else if let endpoint = listener.endpoint {
+                Pairing(endpoint: endpoint)
+            } else {
+                Note(
+                    "No Tailscale address.",
+                    "oxd found no Tailscale address on this Mac when it started. Connect Tailscale, then restart oxd.")
+            }
+        }
+    }
+}
+
+// Reply is what a tab shows of oxd's reply: a note while oxd is not
+// connected or has refused, a spinner until the reply arrives, and then its
+// value.
+private struct Reply<Value: Sendable & Equatable, Content: View>: View {
+    let isUp: Bool
+    let loaded: Loaded<Value>?
+    @ViewBuilder let content: (Value) -> Content
+
+    var body: some View {
         if !isUp {
             Note("Not connected to oxd.")
         } else {
-            switch store.iphone {
+            switch loaded {
             case nil:
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             case .failed(let message):
                 Note(verbatim: message)
-            case .value(let listener):
-                if listener.port == nil {
-                    Note("iPhone connections are off.", "Set `iphone_port` in Ox's configuration, then restart oxd.")
-                } else if let endpoint = listener.endpoint {
-                    Pairing(endpoint: endpoint)
-                } else {
-                    Note(
-                        "No Tailscale address.",
-                        "oxd found no Tailscale address on this Mac when it started. Connect Tailscale, then restart oxd.")
-                }
+            case .value(let value):
+                content(value)
             }
         }
     }
@@ -72,19 +85,10 @@ private struct OpenRouterTab: View {
 
     var body: some View {
         Form {
-            if !isUp {
-                Note("Not connected to oxd.")
-            } else {
-                switch store.openRouterKey {
-                case nil:
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                case .failed(let message):
-                    Note(verbatim: message)
-                case .value(let state):
-                    row(state)
-                    if let error = store.openRouterError {
-                        Text(verbatim: error).font(.callout).foregroundStyle(.secondary)
-                    }
+            Reply(isUp: isUp, loaded: store.openRouterKey) { state in
+                row(state)
+                if let error = store.openRouterError {
+                    Text(verbatim: error).font(.callout).foregroundStyle(.secondary)
                 }
             }
         }

@@ -103,13 +103,18 @@ struct PermissionCardView: View {
             replyPrompt,
             text: Binding(
                 get: { draft.reply },
-                set: { reply in
-                    var next = draft
-                    next.reply = reply
-                    store.setDraft(session, approval, next)
-                })
+                set: { reply in store.editDraft(session, approval) { $0.reply = reply } })
         )
-        .replyFieldStyle()
+        // The field is drawn as the platform draws a text field: bordered on
+        // the Mac, a filled capsule on iPhone.
+#if os(macOS)
+        .textFieldStyle(.roundedBorder)
+#else
+        .textFieldStyle(.plain)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 36)
+        .background(.fill.tertiary, in: Capsule())
+#endif
         .accessibilityIdentifier("permission-reply")
         .onSubmit { if draft.replied { store.deny(session, approval) } }
     }
@@ -168,9 +173,7 @@ struct QuestionFormView: View {
     private var draft: FormDraft { store.draft(session, approval).form }
 
     private func change(_ edit: (inout FormDraft) -> Void) {
-        var next = store.draft(session, approval)
-        edit(&next.form)
-        store.setDraft(session, approval, next)
+        store.editDraft(session, approval) { edit(&$0.form) }
     }
 
     private var page: Int { draft.page }
@@ -320,18 +323,12 @@ extension View {
     }
 }
 
-private extension View {
-    // replyFieldStyle draws a one-line reply field as the platform draws a
-    // text field: bordered on the Mac, a filled capsule on iPhone.
-    @ViewBuilder func replyFieldStyle() -> some View {
-#if os(macOS)
-        textFieldStyle(.roundedBorder)
-#else
-        textFieldStyle(.plain)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(.fill.tertiary, in: Capsule())
-#endif
+private extension Store {
+    // editDraft changes an approval's draft and writes it back.
+    func editDraft(_ session: String, _ approval: Approval, _ edit: (inout ApprovalDraft) -> Void) {
+        var next = draft(session, approval)
+        edit(&next)
+        setDraft(session, approval, next)
     }
 }
 

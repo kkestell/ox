@@ -108,8 +108,7 @@ private struct EndpointEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Connect") {
-                        guard let endpoint else { return }
-                        save(endpoint)
+                        save(endpoint!)
                         dismiss()
                     }
                     .disabled(endpoint == nil)
