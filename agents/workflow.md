@@ -61,10 +61,8 @@ at high effort: plan and review on Opus 5.5, work and fixes on Sonnet 5.5.
    request.
 7. Wait on `gh pr checks <N> --watch` and fix any failure's cause. Bring the
    user any decision since the plan that changes what they see. Merge with
-   `gh pr merge <N> --squash`, pull in the main checkout, and, if
-   `git status --porcelain` and `git diff origin/main HEAD` are empty,
-   `git reset --hard origin/main` in the worktree. Archive the change's
-   sessions and give the handoff.
+   `gh pr merge <N> --squash` and pull in the main checkout. Archive the
+   change's sessions and give the handoff.
 
 When an approved decision turns out to need machinery the plan did not include,
 bring the user its cost and the simpler alternative before building it.
