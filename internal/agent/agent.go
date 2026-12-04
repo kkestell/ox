@@ -22,6 +22,12 @@ const Style = "Lead with the big idea up front. " +
 	"Use crisp, deadpan, military-efficient delivery. " +
 	"Use dry wit with complete emotional neutrality."
 
+// SessionTools names Ox's session tools, with harness-specific routing instructions.
+func SessionTools(messagingSuffix, childSuffix string) string {
+	return "\"Another session\" or \"the other agent\" means another Ox session. Find them with `list_sessions` and message them with `send_message`" + messagingSuffix +
+		"To hand work to another agent, start a child session with `create_session`" + childSuffix
+}
+
 // Sessions is Ox's instruction to every harness's model on working with the
 // other sessions, which follows what tells the model which session it is and
 // which tools reach the others.

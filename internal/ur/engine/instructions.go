@@ -24,9 +24,7 @@ func instructions(workspace, oxSession string, now time.Time) (string, error) {
 		"Look at an image file, such as a screenshot, with the `view_image` tool.\n\n")
 	if oxSession != "" {
 		b.WriteString("You are Ox session `" + oxSession + "`. " +
-			"\"Another session\" or \"the other agent\" means another Ox session. " +
-			"Find them with `list_sessions` and message them with `send_message`. " +
-			"To hand work to another agent, start a child session with `create_session`.\n\n" +
+			agent.SessionTools(". ", ".\n\n") +
 			agent.Sessions + "\n\n")
 	}
 	b.WriteString(agent.Style + "\n\n")

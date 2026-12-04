@@ -1,8 +1,10 @@
 package claude
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -387,38 +389,21 @@ func (a *Agent) startFailed(s *starting, reason string) {
 func (a *Agent) exit(exit process.Exit) {
 	switch p := a.phase.(type) {
 	case *starting:
-		reason := p.reason
-		if reason == "" {
-			reason = exit.Stderr
-		}
-		if reason == "" {
-			reason = exitReason(exit)
-		}
-		a.startFailed(p, reason)
+		a.startFailed(p, cmp.Or(p.reason, exit.Stderr, exitReason(exit)))
 	case startTimedOut:
-		reason := "no startup response within one minute"
-		if p.start.reason != "" {
-			reason += "\n" + p.start.reason
-		}
-		if exit.Stderr != "" {
-			reason += "\n" + exit.Stderr
-		}
-		a.startFailed(p.start, reason)
+		a.startFailed(p.start, joinReasons("no startup response within one minute", p.start.reason, exit.Stderr))
 	case timedOut:
 		// Ox asked the process to exit.
 		a.end("")
 	default:
 		// Claude exits on its own only when something has gone wrong, which
 		// can cut short a turn it started itself.
-		reason := exitReason(exit)
-		if a.plainText != "" {
-			reason += "\n" + a.plainText
-		}
-		if exit.Stderr != "" {
-			reason += "\n" + exit.Stderr
-		}
-		a.end(reason)
+		a.end(joinReasons(exitReason(exit), a.plainText, exit.Stderr))
 	}
+}
+
+func joinReasons(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n")
 }
 
 func exitReason(exit process.Exit) string {
@@ -446,6 +431,8 @@ func (a *Agent) Stop() {
 // start.
 func (a *Agent) end(reason string) {
 	final := agent.Update{Type: agent.UpdateExited, Error: reason}
+	var done func(error)
+	var err error
 	switch p := a.phase.(type) {
 	case *starting, startTimedOut:
 		if queued := a.tracker.Queued(); len(queued) > 0 {
@@ -453,19 +440,17 @@ func (a *Agent) end(reason string) {
 		}
 	case *prompting:
 		final.MessageID = p.messageID
-	case available, *configuring, timedOut, exited:
-		// No input names the end.
+	case *configuring:
+		done, err = p.done, p.fail(agent.ErrExited)
+	case timedOut:
+		done, err = p.done, p.err
+	case available, exited:
 	}
 	a.tracker.End()
 	// Ending writes nothing, so a configuration ends here rather than
 	// through endConfiguration.
-	switch p := a.phase.(type) {
-	case *configuring:
-		p.done(p.fail(agent.ErrExited))
-	case timedOut:
-		p.done(p.err)
-	case available, *starting, startTimedOut, *prompting, exited:
-		// No configuration waits.
+	if done != nil {
+		done(err)
 	}
 	a.withdrawApprovals()
 	if reason != "" {

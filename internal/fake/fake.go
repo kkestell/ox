@@ -25,7 +25,7 @@ type Agent struct {
 
 	tracker  *agent.Tracker // inputs not taken, the reported state, and background tasks
 	settings agent.Settings
-	prompt   string          // the ID of the input whose turn is running
+	turn     string          // the ID of the input whose turn is running
 	steps    []agent.Update  // the turn's updates still to publish, one per tick
 	reply    string          // the turn's reply, sent once its steps are published; empty keeps it running
 	tool     string          // the tool call the prompt asked to approve
@@ -41,8 +41,8 @@ const step = 50 * time.Millisecond
 // length does not grow with its input.
 const maxPieces = 4
 
-// tick publishes the next step of prompt's turn.
-type tick struct{ prompt string }
+// tick publishes the next step of a turn.
+type tick struct{ turn string }
 
 // taskEnded ends a background task.
 type taskEnded struct{}
@@ -78,7 +78,7 @@ func (a *Agent) Events() <-chan agent.Event {
 func (a *Agent) publish(update agent.Update) {
 	update.Time = time.Now()
 	if update.MessageID == "" {
-		update.MessageID = a.prompt
+		update.MessageID = a.turn
 	}
 	a.onUpdate(update)
 }
@@ -108,8 +108,8 @@ func (a *Agent) Handle(event agent.Event) {
 	case taskEnded:
 		a.tracker.SetTasks(a.tracker.Tasks() - 1)
 	case tick:
-		if e.prompt != a.prompt {
-			return // its prompt was interrupted
+		if e.turn != a.turn {
+			return // its turn was interrupted
 		}
 		if a.tracker.Len() > 0 {
 			a.begin()
@@ -118,7 +118,7 @@ func (a *Agent) Handle(event agent.Event) {
 		if len(a.steps) > 0 {
 			a.publish(a.steps[0])
 			a.steps = a.steps[1:]
-			a.after(step, tick{a.prompt})
+			a.after(step, tick{a.turn})
 			return
 		}
 		if a.reply != "" {
@@ -135,7 +135,7 @@ func (a *Agent) finish(result agent.Result) {
 		a.onResumable = nil
 	}
 	a.tracker.Report(agent.StateIdle, "")
-	a.prompt = ""
+	a.turn = ""
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
@@ -169,7 +169,7 @@ func (a *Agent) Send(input agent.Input) error {
 // begin starts a turn with the first queued input.
 func (a *Agent) begin() {
 	input := a.tracker.Take()
-	a.prompt = input.MessageID
+	a.turn = input.MessageID
 	a.reply = "You said: " + input.Content
 	if len(input.Images) > 0 {
 		a.reply += fmt.Sprintf(" [images: %d]", len(input.Images))
@@ -194,7 +194,7 @@ func (a *Agent) begin() {
 	if d, ok := durationRequest("wait", input.Content); ok {
 		delay = d
 	}
-	a.after(delay, tick{a.prompt})
+	a.after(delay, tick{a.turn})
 }
 
 // RedPNG is the 8×8 red PNG the "read image" tool call returns.
@@ -281,7 +281,7 @@ func (a *Agent) Approve(requestID string, response json.RawMessage) error {
 	a.publish(agent.Update{Type: agent.UpdateApprovalAnswered, RequestID: requestID})
 	a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: a.tool, Result: &agent.Result{Text: string(response)}})
 	a.tracker.Report(agent.StateRunning, "")
-	a.after(step, tick{a.prompt})
+	a.after(step, tick{a.turn})
 	return nil
 }
 
@@ -320,9 +320,9 @@ func (a *Agent) Stop() {
 	a.withdraw()
 	a.tracker.End()
 	a.steps, a.reply = nil, ""
-	if a.prompt != "" {
+	if a.turn != "" {
 		a.publish(agent.Update{Type: agent.UpdateExited, Error: "stopped"})
-		a.prompt = ""
+		a.turn = ""
 	}
 	if a.config != nil {
 		a.config.done(agent.ErrExited)

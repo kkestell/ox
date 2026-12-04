@@ -25,10 +25,7 @@ func systemPrompt(oxSessionID, workspace string) string {
 	return agent.Style + "\n\n" +
 		"You are running inside Ox, which runs several Claude Code sessions side by side. " +
 		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		"\"Another session\" or \"the other agent\" means another Ox session. " +
-		"Find them with `list_sessions` and message them with `send_message`, both from the `ox` MCP server. " +
-		"Use no other messaging tool. " +
-		"To hand work to another agent, start a child session with `create_session` from the same server.\n\n" +
+		agent.SessionTools(", both from the `ox` MCP server. Use no other messaging tool. ", " from the same server.\n\n") +
 		agent.Sessions
 }
 

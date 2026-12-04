@@ -12,29 +12,28 @@ import (
 )
 
 func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
-	var control struct {
-		Subtype string `json:"subtype"`
-		Input   struct {
-			SessionCrons *[]json.RawMessage `json:"session_crons"`
-		} `json:"input"`
-	}
-	if json.Unmarshal(request, &control) == nil && control.Subtype == "hook_callback" {
-		a.stopHook(requestID, control.Input.SessionCrons)
-		return
-	}
-	if control.Subtype != "can_use_tool" {
-		if err := a.input.Reject(requestID, "Unsupported control request"); err != nil {
-			a.onError(fmt.Errorf("reject Claude control request: %w", err))
-		}
-		return
-	}
 	var tool struct {
+		Subtype                 string          `json:"subtype"`
 		ToolName                string          `json:"tool_name"`
 		Input                   json.RawMessage `json:"input"`
 		RequiresUserInteraction bool            `json:"requires_user_interaction"`
 		ToolUseID               string          `json:"tool_use_id"`
 	}
-	json.Unmarshal(request, &tool)
+	if json.Unmarshal(request, &tool) == nil && tool.Subtype == "hook_callback" {
+		var hook struct {
+			SessionCrons *[]json.RawMessage `json:"session_crons"`
+		}
+		if json.Unmarshal(tool.Input, &hook) == nil || len(tool.Input) == 0 {
+			a.stopHook(requestID, hook.SessionCrons)
+			return
+		}
+	}
+	if tool.Subtype != "can_use_tool" {
+		if err := a.input.Reject(requestID, "Unsupported control request"); err != nil {
+			a.onError(fmt.Errorf("reject Claude control request: %w", err))
+		}
+		return
+	}
 	if a.settings.PermissionMode != agent.Auto || tool.RequiresUserInteraction {
 		a.ask(requestID, request)
 		return
@@ -56,7 +55,7 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 	case autocheck.Ask:
 		a.ask(requestID, request)
 	case autocheck.Judge:
-		a.judge(requestID, request, tool.ToolUseID, autocheck.Action{Tool: tool.ToolName, Command: shell.Command, Description: shell.Description})
+		a.judge(requestID, request, tool.Input, tool.ToolUseID, autocheck.Action{Tool: tool.ToolName, Command: shell.Command, Description: shell.Description})
 	}
 }
 
@@ -87,6 +86,7 @@ func (a *Agent) ask(requestID string, request json.RawMessage) {
 type judgment struct {
 	requestID string
 	request   json.RawMessage
+	input     json.RawMessage
 	cancel    context.CancelFunc
 }
 
@@ -102,7 +102,7 @@ type judged struct {
 // which delivers judged. The situation is the session's instruction files,
 // read there, and its latest messages and actions before the call
 // toolUseID. A history that cannot be read sends the command to the user.
-func (a *Agent) judge(requestID string, request json.RawMessage, toolUseID string, action autocheck.Action) {
+func (a *Agent) judge(requestID string, request, input json.RawMessage, toolUseID string, action autocheck.Action) {
 	messages, actions, err := a.recent(toolUseID)
 	if err != nil {
 		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
@@ -110,7 +110,7 @@ func (a *Agent) judge(requestID string, request json.RawMessage, toolUseID strin
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.judging = append(a.judging, judgment{requestID, request, cancel})
+	a.judging = append(a.judging, judgment{requestID, request, input, cancel})
 	decider, workspace := a.decider, a.workspace
 	go func() {
 		runs, err := decider.Runs(ctx, autocheck.Situation{
@@ -135,11 +135,7 @@ func (a *Agent) judged(j judged) {
 	p.cancel()
 	a.judging = slices.Delete(a.judging, i, i+1)
 	if j.runs {
-		var tool struct {
-			Input json.RawMessage `json:"input"`
-		}
-		json.Unmarshal(p.request, &tool)
-		a.allow(p.requestID, tool.Input)
+		a.allow(p.requestID, p.input)
 		return
 	}
 	if j.err != nil {

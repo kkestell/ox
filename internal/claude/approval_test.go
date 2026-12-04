@@ -157,21 +157,21 @@ func TestAutoApproval(t *testing.T) {
 	a, input, updates, _ := promptingAgent(t)
 	model := &decisions{p: 0.01}
 	errs := inAuto(t, a, model)
-	for _, request := range []string{
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`,
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test ./..."}}`,
-		`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"tail -f log"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Example","input":"not an object"}`,
+	for _, c := range []struct{ request, want string }{
+		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`, `{"command":"ls -la","number":9007199254740993}`},
+		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test ./..."}}`, `{"command":"go test ./..."}`},
+		{`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}`, `{"file_path":"x"}`},
+		{`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"tail -f log"}}`, `{"command":"tail -f log"}`},
+		{`{"subtype":"can_use_tool","tool_name":"Example","input":"not an object"}`, `{}`},
 	} {
+		request := c.request
 		state(t, a, "requires_action")
 		output(t, a, `{"type":"control_request","request_id":"auto","request":`+request+`}`)
 		state(t, a, "running")
 		if len(*updates) != 0 || len(a.Snapshot().Approvals) != 0 {
 			t.Fatalf("an auto-approved request was published: %s: %+v", request, *updates)
 		}
-		var call, wire struct {
-			Input    json.RawMessage `json:"input"`
+		var wire struct {
 			Response struct {
 				RequestID string `json:"request_id"`
 				Response  struct {
@@ -180,14 +180,10 @@ func TestAutoApproval(t *testing.T) {
 				} `json:"response"`
 			} `json:"response"`
 		}
-		json.Unmarshal([]byte(request), &call)
-		if call.Input[0] != '{' {
-			call.Input = json.RawMessage("{}")
-		}
 		if err := json.Unmarshal(input.Bytes(), &wire); err != nil {
 			t.Fatalf("%s: %s: %v", request, input, err)
 		}
-		if wire.Response.RequestID != "auto" || wire.Response.Response.Behavior != "allow" || !bytes.Equal(wire.Response.Response.UpdatedInput, call.Input) {
+		if wire.Response.RequestID != "auto" || wire.Response.Response.Behavior != "allow" || string(wire.Response.Response.UpdatedInput) != c.want {
 			t.Fatalf("%s was answered %s", request, input)
 		}
 		input.Reset()
