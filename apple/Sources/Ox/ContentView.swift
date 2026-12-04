@@ -45,12 +45,16 @@ struct ContentView: View {
                     Button("Delete", role: .destructive) { store.confirm() }
                 case .removeWorkspace:
                     Button("Remove") { store.confirm() }
+                case .archive:
+                    Button("Archive", role: .destructive) { store.confirm() }
                 }
                 Button("Cancel", role: .cancel) { store.dismissConfirmation() }
             } message: { question in
                 switch question {
                 case .destroy: Text("You can’t undo this action.")
                 case .removeWorkspace: Text("The folder stays on disk.")
+                case .archive(_, let reason):
+                    Text("The \(reason). Archiving deletes the worktree and this work. You can’t undo this action.")
                 }
             }
             .alert(
@@ -138,6 +142,8 @@ struct ContentView: View {
             "Delete “\(store.listing?.sessions[id]?.label ?? id)”?"
         case .removeWorkspace(let id):
             "Remove “\(store.listing?.workspaces.first { $0.id == id }.map(\.name) ?? id)”?"
+        case .archive(let id, _):
+            "Archive “\(store.listing?.sessions[id]?.label ?? id)” anyway?"
         case nil:
             ""
         }

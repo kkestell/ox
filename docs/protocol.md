@@ -318,17 +318,22 @@ total after decoding, returns `-32602`. The daemon stores each image with the
 session under an image ID, which the prompt's updates carry and
 [`session/image`](#sessionimage) serves, as it stores each image a tool result
 returns; the harness receives the images before the text. A parked session first
-starts a process; a process that cannot be launched returns an operation error,
-and a session whose directory no longer exists returns `-32000` `session
-directory <directory> no longer exists`. Success means the prompt was written to
-the harness, or is held until it has started or a configuration has ended; its
-output and eventual result arrive through `session/update` notifications. A
-start that fails, within a one-minute initialization limit, drops the prompt
-with `prompt_cancelled` and reports why with `exited`. For Claude, a prompt
-whose first word is `/model` or `/effort` is refused with `-32602`, without
-starting a parked session. Use [`session/configure`](#sessionconfigure) to
-change those settings. An archived session refuses the prompt with `-32000`
-`session is archived`.
+starts a process; a process that cannot be launched returns an operation error.
+A session whose directory is in its top-level session's worktree, when the
+worktree's folder is gone, first has the worktree made again at the same path
+from its branch, the one it was on when an archive removed it or when it was
+removed by hand, with the files `.worktreeinclude` lists, or, when the branch is
+gone too, starts in the workspace directory; a failure to make it returns
+`-32000` with the reason. Any other session whose directory no longer exists
+returns `-32000` `session directory <directory> no longer exists`. Success means
+the prompt was written to the harness, or is held until it has started or a
+configuration has ended; its output and eventual result arrive through
+`session/update` notifications. A start that fails, within a one-minute
+initialization limit, drops the prompt with `prompt_cancelled` and reports why
+with `exited`. For Claude, a prompt whose first word is `/model` or `/effort` is
+refused with `-32602`, without starting a parked session. Use
+[`session/configure`](#sessionconfigure) to change those settings. An archived
+session refuses the prompt with `-32000` `session is archived`.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"session/send","params":{"session_id":"session-id","text":"Explain this repository."}}
@@ -548,13 +553,15 @@ is being deleted`.
 
 A worktree session's worktree is then removed with git, with its submodules; its
 branch is not deleted. Files git ignores are deleted with the worktree. These
-return `-32000` and leave the session parked and listed:
+leave the session parked and listed:
 
-- untracked files or uncommitted changes: `worktree has uncommitted changes`;
-- a submodule with commits on none of its remotes: `worktree has submodule
-  commits that are not pushed`;
-- a `HEAD` on no branch: `worktree HEAD is not on a branch`;
-- any refusal of git's own, such as a locked worktree, with git's reason.
+- untracked files or uncommitted changes: `-32004` `worktree has uncommitted
+  changes`;
+- a submodule with commits on none of its remotes: `-32004` `worktree has
+  submodule commits that are not pushed`;
+- a `HEAD` on no branch: `-32004` `worktree HEAD is not on a branch`;
+- any refusal of git's own, such as a locked worktree: `-32000` with git's
+  reason.
 
 A worktree whose folder is gone has its registration cleared. A worktree whose
 workspace folder is gone is still removed; when both are gone, its registration
@@ -576,15 +583,28 @@ stops each one's process as parking does, with a `parked` update. Each archived
 session is announced with `session/archived`, and its process stopped with
 `parked`, before the response. A session in the family that is not `idle`,
 `background`, or `parked`, or whose configuration is in progress, returns
-`-32002` and archives none. Archiving an archived family succeeds. An archived
-session keeps its history; it refuses `session/send`, `session/configure`, and
-[`send_message`](#tools), and [`list_sessions`](#tools) leaves it out.
-`session/get`, `session/interrupt`, `session/destroy`, and
+`-32002` and archives none. Archiving an archived family succeeds.
+
+Archiving a top-level worktree session also removes its worktree, as
+[`session/destroy`](#sessiondestroy) does, keeping its branch; archiving a child
+leaves the folder. Before anything is archived, a worktree that
+`session/destroy` would refuse with `-32004` returns that error and archives
+none, unless the request carries `discard_changes: true`, which removes the
+folder without those checks. The response then waits for every process in the
+family to exit and for the removal. Work written to the worktree after the first
+check leaves the family archived and the folder in place, and returns the
+`-32004` refusal; a removal that fails otherwise returns `-32000` with the
+reason, and the family stays archived. An archive with `discard_changes` of the
+archived family removes the folder.
+
+An archived session keeps its history; it refuses `session/send`,
+`session/configure`, and [`send_message`](#tools), and [`list_sessions`](#tools)
+leaves it out. `session/get`, `session/interrupt`, `session/destroy`, and
 [`read_session`](#tools) work on it as on any parked session. Archived sessions
 stay archived when the daemon restarts.
 
 ```json
-{"jsonrpc":"2.0","id":10,"method":"session/archive","params":{"session_id":"session-id"}}
+{"jsonrpc":"2.0","id":10,"method":"session/archive","params":{"session_id":"session-id","discard_changes":true}}
 ```
 
 ```json
@@ -596,7 +616,8 @@ stay archived when the daemon restarts.
 Requires `session_id`. Unarchives the session and every session beneath it,
 announcing each with `session/unarchived` before the response. A child whose
 parent is archived returns `-32000` `parent session is archived`. Unarchiving a
-session that is not archived succeeds.
+session that is not archived succeeds. An unarchive waits for an archive of the
+same session in progress to finish.
 
 ```json
 {"jsonrpc":"2.0","id":11,"method":"session/unarchive","params":{"session_id":"session-id"}}
@@ -953,10 +974,11 @@ session`, `session not found`, or `cursor out of range`.
 `archive_session` takes `session_id`, a child of the caller or a top-level
 session the caller started, and archives it and every session beneath it as
 [`session/archive`](#sessionarchive) does, returning `Archived <session_id>.`
-once each has stopped. `unarchive_session` takes the same `session_id` and
-unarchives the family as [`session/unarchive`](#sessionunarchive) does,
-returning `Unarchived <session_id>.`. Archiving an archived family and
-unarchiving an unarchived one succeed. Refusals, in the order they are checked:
+once each has stopped and a top-level session's worktree is removed.
+`unarchive_session` takes the same `session_id` and unarchives the family as
+[`session/unarchive`](#sessionunarchive) does, returning `Unarchived
+<session_id>.`. Archiving an archived family and unarchiving an unarchived one
+succeed. Refusals, in the order they are checked:
 
 - arguments that do not decode, or a blank `session_id`: `session_id is
   required`;
@@ -966,6 +988,9 @@ unarchiving an unarchived one succeed. Refusals, in the order they are checked:
   top-level session you started`;
 - for `archive_session`, a family with a member `session/archive` finds busy:
   `the session or one beneath it is busy; archive it after its turn ends`;
+- for `archive_session`, a worktree `session/archive` refuses with `-32004`,
+  with its reason, such as `worktree has uncommitted changes`; the tool takes no
+  `discard_changes`;
 - the daemon shutting down: `daemon is shutting down`; a store failure: its
   error.
 
@@ -1058,3 +1083,4 @@ underlying process or I/O errors.
 | `-32001` | Workspace, session, or image not found.                                                                                                                          |
 | `-32002` | Session is busy; a prompt or message is already queued, or a configuration cannot start yet.                                                                     |
 | `-32003` | Approval request is no longer pending, including duplicate or cancelled answers.                                                                                 |
+| `-32004` | A worktree holds work its removal would lose.                                                                                                                    |

@@ -48,6 +48,11 @@ type session struct {
 	// pinned is set for a top-level session the user pinned, and never for a
 	// child. Guarded by Server.mu.
 	pinned bool
+	// worktreeBranch is the branch a top-level session's worktree was on when
+	// an archive last removed its folder, or "". Written by archive on the
+	// session's goroutine and read by any family member's start, under
+	// Server.mu.
+	worktreeBranch string
 	// The first nonblank first line of the prompts the user sent a top-level
 	// session, shortened, empty before it has one. Written only by run.
 	firstLine string
@@ -84,7 +89,7 @@ type session struct {
 func (s *Server) newSession(record *store.Session, workspace, firstLine string) *session {
 	sess := &session{
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, creator: record.Creator, createdAt: record.CreatedAt,
-		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, firstLine: firstLine, title: record.Title,
+		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
 		state:       agent.StateParked,
 		settings:    agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode},
 		resumeToken: record.ResumeToken,
@@ -306,8 +311,9 @@ func (sess *session) start() error {
 	if sess.deleting != nil {
 		return errDeleting
 	}
-	if info, err := os.Stat(sess.directory); err != nil || !info.IsDir() {
-		return fmt.Errorf("session directory %s no longer exists", sess.directory)
+	directory, err := sess.runDirectory()
+	if err != nil {
+		return err
 	}
 	toolNames, err := sess.server.store.ToolNames(sess.id)
 	if err != nil {
@@ -315,7 +321,7 @@ func (sess *session) start() error {
 	}
 	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
 		SessionID: sess.id,
-		Workspace: sess.directory,
+		Workspace: directory,
 		Resume:    sess.resumeToken,
 		ToolNames: toolNames,
 		Recent:    sess.history.recent,
@@ -335,6 +341,32 @@ func (sess *session) start() error {
 	}
 	sess.agent = a
 	return nil
+}
+
+// runDirectory is where the harness runs. A session in its top-level
+// session's worktree whose folder is gone has the worktree made again from
+// its branch, or, when the branch is gone too, runs in the workspace. Any
+// other session runs in its directory, which must exist. The fallback is
+// decided on each start, so a branch that reappears is used again.
+func (sess *session) runDirectory() (string, error) {
+	s := sess.server
+	s.mu.Lock()
+	top := s.topLocked(sess)
+	root, branch := top.worktree, top.worktreeBranch
+	s.mu.Unlock()
+	if root != "" && within(sess.directory, root) {
+		present, err := restoreWorktree(sess.id, sess.workspace, root, branch)
+		if err != nil {
+			return "", err
+		}
+		if !present {
+			return sess.workspace, nil
+		}
+	}
+	if info, err := os.Stat(sess.directory); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("session directory %s no longer exists", sess.directory)
+	}
+	return sess.directory, nil
 }
 
 // stop ends the agent at once; its process exits in the background.
@@ -397,7 +429,7 @@ func (sess *session) destroy(reply func(error)) {
 		}
 		var err error
 		if worktree != "" {
-			err = removeWorktree(id, workspace, worktree)
+			err = removeWorktree(id, workspace, worktree, false)
 		}
 		if !sess.post(func() { sess.finishDelete(err) }) {
 			reply(errShuttingDown)

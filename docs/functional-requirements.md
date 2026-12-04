@@ -326,10 +326,14 @@ title.
   worktree, and a worktree folder already removed does not stop the deletion.
 - **Archiving a session.** While a session and every session beneath it are
   idle, idle with background work running, or parked, the user can archive it
-  from its menu without confirmation, which archives the sessions beneath it too
-  and stops their agents' processes, schedules, and background tasks.
-  Unarchiving a session unarchives the sessions beneath it; a child can be
-  archived without its parent, but not unarchived while its parent is archived.
+  from its menu, which archives the sessions beneath it too and stops their
+  agents' processes, schedules, and background tasks. Archiving a top-level
+  worktree session removes its worktree folder and keeps its branch; a child
+  archived on its own leaves the folder. A worktree that Deleting a session
+  would refuse is not archived, and the error says why; the user can then
+  archive it anyway, after confirming that the work will be lost. Unarchiving a
+  session unarchives the sessions beneath it; a child can be archived without
+  its parent, but not unarchived while its parent is archived.
 - **Archived sessions.** An archived session keeps its transcript and shows it,
   can be unarchived from it, refuses prompts, messages, and setting changes, and
   stays archived through `oxd` restarts. Its unsent text returns when it is
@@ -371,8 +375,12 @@ title.
   dropped, and its text returns to the composer it was sent from.
 - **Working directory.** Claude works in the session's directory: the workspace
   directory, its copy in the session's worktree, or for a child session, the
-  directory it was created in. A session whose directory no longer exists
-  refuses to start, and says so.
+  directory it was created in. When a session that works in a worktree starts
+  and the worktree's folder is gone, Ox makes the worktree again from its
+  branch, with the files `.worktreeinclude` lists, or, when the branch is gone
+  too, runs the session in the workspace directory; the conversation continues
+  either way. Any other session whose directory no longer exists refuses to
+  start, and says so.
 - **Subscription billing.** Claude's work is billed to the user's Claude
   subscription, never to an API key or token in Ox's environment.
 - **Subscription usage.** A Claude session shows each subscription usage limit

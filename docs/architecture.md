@@ -103,7 +103,7 @@ flowchart TD
 | `skills`     | Reading the user's skills directory as Claude names its skills.                                                                                                                                                                                                                                                                                                              |
 | `config`     | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
 | `server`     | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
-| `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                                                 |
+| `store`      | SQLite database of workspaces, sessions, `children`, `creators`, `worktrees`, `worktree_branches`, `archived`, `pinned`, `titles`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                            |
 | `jsonrpc`    | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                  |
 | `agent`      | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and prompt and config checks, options, and shared updates, snapshots, settings, and errors.                                                                                                                                                                                                                 |
 | `children`   | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                                                                                                                           |
@@ -124,12 +124,13 @@ Session state is split strictly between `Server.mu` and per-session goroutines.
 Each connection handles incoming requests on separate goroutines, and each
 connection writes through its own queue.
 
-| Owner                     | Owns                                                                                                                                                                                                                  | Access rule                                                                                                                                                                                                                                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Server.mu`               | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), shutdown flag, and admission to `Server.creations`. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
-| Session goroutine         | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                                                 | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
-| `worktreeGit`             | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, and each removal.                                                    | Held for the git commands and file copies of one creation, discard, or removal, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                                     |
-| Unarchive, Pin, and Unpin | Archived and pinned flags (under `Server.mu`).                                                                                                                                                                        | Look up the session, refuse what they refuse (a child with an archived parent for unarchive; a child for pin and unpin), set the flags across the sessions they change, and queue the response in one critical section without posting to a goroutine.                                                              |
+| Owner             | Owns                                                                                                                                                                                                                  | Access rule                                                                                                                                                                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), shutdown flag, and admission to `Server.creations`. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
+| Session goroutine | Settings, resume token, history, active agent, park timer, a reporting session's step and accepted `send_message` IDs, and `exiting`.                                                                                 | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore.                          | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
+| Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                                                   | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
+| Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                                                     | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
 
 Synchronous waits between session goroutines flow in one direction only, so
 cycles cannot happen:
@@ -180,11 +181,19 @@ lifecycle. Its owners:
    new children can be created on a held parent). Each member reports whether it
    is parked or its agent is idle, which the harness answers from its own state,
    counting a configuration in progress as busy, then waits.
-3. If every member is free, archive stores and sets the archived flags under
-   `Server.mu`, stops its own agent, releases the descendants to stop theirs,
-   and replies once every member has stopped. Otherwise it releases them
-   unchanged.
-4. Two concurrent archives in the same family cannot deadlock because holds
+3. If every member is free and, without `discard_changes`, a top-level session's
+   worktree holds no work its removal would lose, archive stores and sets the
+   archived flags under `Server.mu`, stops its own agent, and releases the
+   descendants to stop theirs. Each released descendant hands back a copy of its
+   `exiting`. Otherwise it releases them unchanged.
+4. For a top-level worktree session, archive waits on every `Reaped` channel in
+   the family's `exiting`, then removes the worktree with the same checks, which
+   `discard_changes` skips. The goroutine stays busy until the removal ends, and
+   every unarchive in the family goes through it, since a descendant's is
+   refused while its parent is archived, so no member starts in the folder while
+   it is removed.
+5. Archive replies once every member has stopped and any removal has ended.
+6. Two concurrent archives in the same family cannot deadlock because holds
    travel strictly from ancestor to descendant.
 
 The single path that starts a parked session on input refuses archived sessions,
@@ -261,8 +270,27 @@ other outcome stops a launched agent, deletes its row, and removes the worktree
 and branch before replying. `Close` sets the shutdown flag (blocking new
 creations), waits for sessions, and then waits for `Server.creations`.
 
+**Worktree branch:** Before an archive removes a top-level session's folder, it
+reads the branch the worktree is on and, when that differs from the one stored,
+stores it in a `worktree_branches` row, which cascades with the session row, and
+sets `session.worktreeBranch` under `Server.mu`. A failure to store it leaves
+the folder in place and is the archive's reply. Any family member's start reads
+the field under `Server.mu`; the archive holds the top-level goroutine and every
+member is archived meanwhile, so no start reads it while it changes.
+
 **Ownership:** `Server.worktreeOwnerLocked` maps a physical path to its owning
 worktree session, which `workspace/create` and `create_session` consult.
+
+**Restore on start:** A session whose directory is within its top-level
+session's worktree, read under `Server.mu` with `topLocked`, calls
+`restoreWorktree` on every start. Under `worktreeGit`, a present folder is used
+as is; a missing one is made again at the same path, clearing a stale
+registration first and copying the `.worktreeinclude` files. Its branch is the
+one the stale registration records, or else the session's `worktreeBranch`, or
+else the `ox/` branch Ox made with it. A missing branch runs the harness in the
+workspace. The fallback is derived on each start and never stored, so
+`directory` and `worktree` stay fixed. A parent and child starting together are
+serialized by `worktreeGit`, and the second finds the folder present.
 
 **Deletion and process reaping:**
 
@@ -645,8 +673,10 @@ Unarchive button read the sidebar predicates in `Store`: `canArchive`,
 [archiving and deleting](functional-requirements.md#archiving-and-deleting)
 state the conditions. `Store.actions` maps each sidebar request in flight to its
 target; only its reply or `.closed` removes it. A refusal or `.closed` raises
-the alert. Delete and Remove Workspace set `Store.confirmation`, and `confirm`
-checks the rule again before it sends.
+the alert, except an archive's unsaved-work refusal (`Reply.unsavedWork`), which
+sets `Store.confirmation` to ask to archive anyway with `discard_changes`.
+Delete and Remove Workspace set `Store.confirmation` too, and `confirm` checks
+the rule again before it sends.
 
 ### Notifications
 

@@ -55,20 +55,53 @@ func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 // has registered but not yet written. It is never held with Server.mu.
 var worktreeGit sync.Mutex
 
-// worktreePaths lists the worktrees of workspace's repository, as git
-// records them: physical paths.
-func worktreePaths(step, workspace string) ([]string, error) {
-	out, err := git(step, "-C", workspace, "worktree", "list", "--porcelain", "-z")
+// registration is a worktree as git records it: its physical path, and the
+// branch it is on, or "" for none.
+type registration struct {
+	path, branch string
+}
+
+// worktreeList lists the worktrees of dir's repository, as git records them.
+func worktreeList(step, dir string) ([]registration, error) {
+	out, err := git(step, "-C", dir, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, err
 	}
-	var paths []string
+	var listed []registration
 	for field := range nulSeparated(out) {
 		if path, ok := strings.CutPrefix(field, "worktree "); ok {
-			paths = append(paths, path)
+			listed = append(listed, registration{path: path})
+		} else if branch, ok := strings.CutPrefix(field, "branch refs/heads/"); ok && len(listed) > 0 {
+			listed[len(listed)-1].branch = branch
 		}
 	}
-	return paths, nil
+	return listed, nil
+}
+
+// worktreePaths lists the worktrees of dir's repository, as git records
+// them: physical paths.
+func worktreePaths(step, dir string) ([]string, error) {
+	listed, err := worktreeList(step, dir)
+	paths := make([]string, len(listed))
+	for i, r := range listed {
+		paths[i] = r.path
+	}
+	return paths, err
+}
+
+// worktreeHead is the branch the worktree at root is on, or "" when its
+// folder is gone, it is on no branch, or git cannot read it.
+func worktreeHead(root string) string {
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
+	if !exists(root) {
+		return ""
+	}
+	head, err := git("read worktree branch", "-C", root, "symbolic-ref", "-q", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(head, "\n")
 }
 
 // within reports whether path is dir or lies beneath it.
@@ -241,14 +274,84 @@ func discardWorktree(workspace, root string) error {
 	return errors.Join(removeErr, deleteErr)
 }
 
+// Delete's and archive's refusals of a worktree that holds work its removal
+// would lose.
+var (
+	errWorktreeChanges   = &codedError{worktreeUnsaved, "worktree has uncommitted changes"}
+	errWorktreeSubmodule = &codedError{worktreeUnsaved, "worktree has submodule commits that are not pushed"}
+	errWorktreeDetached  = &codedError{worktreeUnsaved, "worktree HEAD is not on a branch"}
+)
+
+// unsavedWork reports why removing the worktree at root would lose work, or
+// nil when its folder is gone or git does not register it.
+func unsavedWork(root string) error {
+	const step = "check worktree"
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
+	if !exists(root) {
+		return nil
+	}
+	listed, err := worktreePaths(step, root)
+	if err != nil || !slices.Contains(listed, root) {
+		return err
+	}
+	return unsavedWorkLocked(step, root)
+}
+
+// unsavedWorkLocked reports why removing the worktree at root would lose
+// work: it has uncommitted changes or untracked files, has a submodule with
+// commits no remote holds, or is on no branch. The worktree is present and
+// registered, and the caller holds worktreeGit.
+func unsavedWorkLocked(step, root string) error {
+	_, err := git(step, "-C", root, "symbolic-ref", "-q", "HEAD")
+	if failed, ok := errors.AsType[*gitError](err); ok && failed.code == 1 {
+		return errWorktreeDetached
+	} else if err != nil {
+		return err
+	}
+	status, err := git(step, "-C", root, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		return errWorktreeChanges
+	}
+	// A worktree's submodules keep their repositories in its admin folder,
+	// which removal deletes, so a commit made in one would be lost unless Git
+	// fetched it: a remote branch or tag reaches it, or, in a shallow clone,
+	// it is one of the commits fetched without their history, which the
+	// shallow file lists.
+	unpushed, err := git(step, "-C", root, "submodule", "foreach", "--quiet", "--recursive",
+		`git rev-list -n1 HEAD --not --remotes --tags $(cat "$(git rev-parse --git-path shallow)" 2>/dev/null)`)
+	if err != nil {
+		return err
+	}
+	if unpushed != "" {
+		return errWorktreeSubmodule
+	}
+	return nil
+}
+
+// clearMissingWorktree clears the registration of the worktree at root,
+// whose folder is gone, running git in workspace. The caller holds
+// worktreeGit.
+func clearMissingWorktree(step, workspace, root string) error {
+	// Git cannot resolve a path whose parent is gone.
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		return err
+	}
+	_, err := git(step, "-C", workspace, "worktree", "remove", "--force", root)
+	return err
+}
+
 // removeWorktree removes the worktree at root of the session sessionID,
-// unless it has uncommitted changes or untracked files, has a submodule with
-// commits no remote holds, or is on no branch. It keeps the branch. It reads
-// the worktree's registration and folder live, so it finishes what an earlier
-// removal left: a registered worktree whose folder is gone has its
-// registration cleared. Git runs in the worktree while it is present, so a
-// removal needs no workspace folder, and otherwise in the workspace.
-func removeWorktree(sessionID, workspace, root string) error {
+// unless, without discard, unsavedWorkLocked finds work its removal would
+// lose. It keeps the branch. It reads the worktree's registration and folder
+// live, so it finishes what an earlier removal left: a registered worktree
+// whose folder is gone has its registration cleared. Git runs in the
+// worktree while it is present, so a removal needs no workspace folder, and
+// otherwise in the workspace.
+func removeWorktree(sessionID, workspace, root string, discard bool) error {
 	const step = "remove worktree"
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
@@ -268,45 +371,72 @@ func removeWorktree(sessionID, workspace, root string) error {
 	}
 	switch registered := slices.Contains(listed, root); {
 	case registered && present:
-		_, err = git(step, "-C", root, "symbolic-ref", "-q", "HEAD")
-		if failed, ok := errors.AsType[*gitError](err); ok && failed.code == 1 {
-			return errors.New("worktree HEAD is not on a branch")
-		} else if err != nil {
-			return err
+		if !discard {
+			if err := unsavedWorkLocked(step, root); err != nil {
+				return err
+			}
 		}
-		status, err := git(step, "-C", root, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
-		if err != nil {
-			return err
-		}
-		if status != "" {
-			return errors.New("worktree has uncommitted changes")
-		}
-		// A worktree's submodules keep their repositories in its admin
-		// folder, which removal deletes, so a commit made in one would be
-		// lost unless Git fetched it: a remote branch or tag reaches it, or,
-		// in a shallow clone, it is one of the commits fetched without
-		// their history, which the shallow file lists.
-		unpushed, err := git(step, "-C", root, "submodule", "foreach", "--quiet", "--recursive",
-			`git rev-list -n1 HEAD --not --remotes --tags $(cat "$(git rev-parse --git-path shallow)" 2>/dev/null)`)
-		if err != nil {
-			return err
-		}
-		if unpushed != "" {
-			return errors.New("worktree has submodule commits that are not pushed")
-		}
+		// Forced, since git refuses any worktree with submodules otherwise.
+		// Ox's checks above have passed, or the user chose to discard the
+		// work, and the session's processes have exited, so nothing changes
+		// the worktree between them and the removal.
+		_, err = git(step, "-C", root, "worktree", "remove", "--force", root)
+		return err
 	case registered:
-		// Git cannot resolve a path whose parent is gone.
-		if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
-			return err
-		}
-	default:
-		return nil
+		return clearMissingWorktree(step, workspace, root)
 	}
-	// Forced, since git refuses any worktree with submodules otherwise. Ox's
-	// checks above have passed, and the session's process has exited, so
-	// nothing changes the worktree between them and the removal.
-	_, err = git(step, "-C", dir, "worktree", "remove", "--force", root)
-	return err
+	return nil
+}
+
+// restoreWorktree makes the worktree at root of the session sessionID again,
+// with the files .worktreeinclude lists, when its folder is gone. It uses the
+// branch a stale registration of root still records, or else branch, the one
+// stored when an archive removed the folder, or else the branch Ox made with
+// the worktree. It reports whether the worktree is present afterwards: false,
+// with no error, when that branch is gone. A copy that fails leaves the
+// branch and no worktree.
+func restoreWorktree(sessionID, workspace, root, branch string) (bool, error) {
+	const step = "restore worktree"
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
+	if exists(root) {
+		return true, nil
+	}
+	listed, err := worktreeList(step, workspace)
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(listed, func(r registration) bool { return r.path == root })
+	switch {
+	case i >= 0 && listed[i].branch != "":
+		branch = listed[i].branch
+	case branch == "":
+		branch = worktreeBranch(root)
+	}
+	_, err = git(step, "-C", workspace, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+	if failed, ok := errors.AsType[*gitError](err); ok && failed.code == 1 {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if i >= 0 {
+		if err := clearMissingWorktree(step, workspace, root); err != nil {
+			return false, err
+		}
+	}
+	top, err := git(step, "-C", workspace, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, err
+	}
+	if _, err := git(step, "-c", "core.hooksPath=/dev/null", "-C", workspace, "worktree", "add", root, branch); err != nil {
+		return false, err
+	}
+	if err := copyWorktreeInclude(strings.TrimSuffix(top, "\n"), root); err != nil {
+		_, removeErr := git(step, "-C", workspace, "worktree", "remove", "--force", root)
+		return false, errors.Join(err, removeErr)
+	}
+	log.Printf("session %s: restored worktree %s from branch %s", sessionID, root, branch)
+	return true, nil
 }
 
 // nulSeparated yields each path in git's NUL-terminated output.

@@ -174,7 +174,9 @@ func init() {
 			name: "archive_session",
 			description: "Archive a session you started, a child or a top-level session, with every session beneath it, once you will send it nothing more. " +
 				"Archiving stops its process, keeps its transcript, refuses messages to it, and leaves it out of list_sessions. " +
-				"A session that is not idle, or has one beneath it that is not, is refused; archive it after its turn ends.",
+				"Archiving a top-level session that works in a worktree removes the worktree's folder and keeps its branch. " +
+				"A session that is not idle, or has one beneath it that is not, is refused; archive it after its turn ends. " +
+				"A worktree with uncommitted work is refused with the reason, and nothing is archived.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -633,7 +635,7 @@ func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _
 		return
 	}
 	if !target.post(func() {
-		switch err := target.archive(); {
+		switch err := target.archive(false); {
 		case errors.Is(err, agent.ErrBusy):
 			respond("", errFamilyBusy)
 		case err != nil:
@@ -647,7 +649,8 @@ func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _
 }
 
 // unarchiveSessionTool unarchives a session that reports to the caller, with
-// every session beneath it, under s.mu, as session/unarchive does.
+// every session beneath it, on the target's goroutine under s.mu, as
+// session/unarchive does.
 func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, _ string, respond func(string, error)) {
 	id, err := sessionIDArgument(arguments)
 	if err != nil {
@@ -655,14 +658,21 @@ func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage,
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.reporterOfLocked(caller, id); err != nil {
+	target, err := s.reporterOfLocked(caller, id)
+	s.mu.Unlock()
+	if err != nil {
 		respond("", err)
 		return
 	}
-	if err := s.unarchiveLocked(id); err != nil {
-		respond("", err)
-		return
+	if !target.post(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err := s.unarchiveLocked(id); err != nil {
+			respond("", err)
+			return
+		}
+		respond(fmt.Sprintf("Unarchived %s.", id), nil)
+	}) {
+		respond("", errSessionNotFound)
 	}
-	respond(fmt.Sprintf("Unarchived %s.", id), nil)
 }

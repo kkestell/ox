@@ -180,6 +180,56 @@ func worktreeServer(t *testing.T, st *store.Store, worktrees string) *Server {
 	return s
 }
 
+// recordingServer is worktreeServer, allowing children, whose harness tells,
+// for each agent it starts, the session's ID and the directory it runs in.
+func recordingServer(t *testing.T, st *store.Store, worktrees string) (*Server, <-chan [2]string) {
+	t.Helper()
+	starts := make(chan [2]string, 64)
+	start := func(options agent.Options) (agent.Agent, error) {
+		starts <- [2]string{options.SessionID, options.Workspace}
+		return fake.Start(options)
+	}
+	s, err := open(st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, worktrees, "", openrouter.NewMemory(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s, starts
+}
+
+// startedIn is the directory the next agent recordingServer starts for
+// sessionID runs in.
+func startedIn(t *testing.T, starts <-chan [2]string, sessionID string) string {
+	t.Helper()
+	expired := expiry(t)
+	for {
+		select {
+		case started := <-starts:
+			if started[0] == sessionID {
+				return started[1]
+			}
+		case <-expired:
+			t.Fatalf("no agent started for session %s before the test's deadline", sessionID)
+		}
+	}
+}
+
+// untilIdle waits for the session to report itself idle.
+func untilIdle(t *testing.T, c *client, sessionID string) {
+	t.Helper()
+	for c.update(sessionID, agent.UpdateState).State != agent.StateIdle {
+	}
+}
+
+// unsaved checks that response is the refusal of a worktree with unsaved
+// work, for reason.
+func unsaved(t *testing.T, response message, reason string) {
+	t.Helper()
+	if response.Error == nil || response.Error.Code != worktreeUnsaved || response.Error.Message != reason {
+		t.Fatalf("got %+v, not the refusal %d %q", response.Error, worktreeUnsaved, reason)
+	}
+}
+
 // addWorkspace adds path as a workspace and returns its ID.
 func addWorkspace(t *testing.T, c *client, path string) string {
 	t.Helper()
@@ -218,6 +268,7 @@ type listedWorktree struct {
 	SessionID string `json:"session_id"`
 	Directory string `json:"directory"`
 	Worktree  string `json:"worktree"`
+	Archived  bool   `json:"archived"`
 }
 
 // allListed lists every session workspace/list returns.
@@ -575,21 +626,16 @@ func TestWorktreeDelete(t *testing.T) {
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
 	workspaceID := addWorkspace(t, c, filepath.Join(repo, "sub"))
 	sess := worktreeSession(t, c, workspaceID)
-	destroy := func() *string {
+	destroy := func() message {
 		t.Helper()
-		if response := c.request("session/destroy", map[string]string{"session_id": sess.SessionID}); response.Error != nil {
-			return &response.Error.Message
-		}
-		return nil
+		return c.request("session/destroy", map[string]string{"session_id": sess.SessionID})
 	}
 
 	untracked := filepath.Join(sess.Directory, "untracked.txt")
 	if err := os.WriteFile(untracked, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := destroy(); err == nil || *err != "worktree has uncommitted changes" {
-		t.Fatalf("deleting a worktree with an untracked file returned %v", err)
-	}
+	unsaved(t, destroy(), "worktree has uncommitted changes")
 	listed(t, c, sess.SessionID)
 	if _, err := os.Stat(untracked); err != nil {
 		t.Fatal(err)
@@ -598,9 +644,7 @@ func TestWorktreeDelete(t *testing.T) {
 
 	branch := "ox/" + filepath.Base(sess.Worktree)
 	runGit(t, "-C", sess.Worktree, "checkout", "-q", "--detach")
-	if err := destroy(); err == nil || *err != "worktree HEAD is not on a branch" {
-		t.Fatalf("deleting a detached worktree returned %v", err)
-	}
+	unsaved(t, destroy(), "worktree HEAD is not on a branch")
 	runGit(t, "-C", sess.Worktree, "checkout", "-q", branch)
 
 	if err := os.WriteFile(filepath.Join(sess.Directory, "work.txt"), []byte("work\n"), 0o600); err != nil {
@@ -619,23 +663,19 @@ func TestWorktreeDelete(t *testing.T) {
 	if err := os.WriteFile(inside, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := destroy(); err == nil || *err != "worktree has uncommitted changes" {
-		t.Fatalf("deleting a worktree with an untracked file in a submodule returned %v", err)
-	}
+	unsaved(t, destroy(), "worktree has uncommitted changes")
 	os.Remove(inside)
 	runGit(t, "-C", checkout, "commit", "-q", "--allow-empty", "-m", "local")
 	runGit(t, "-C", sess.Worktree, "commit", "-q", "-am", "lib moves on")
-	if err := destroy(); err == nil || *err != "worktree has submodule commits that are not pushed" {
-		t.Fatalf("deleting a worktree with an unpushed submodule commit returned %v", err)
-	}
+	unsaved(t, destroy(), "worktree has submodule commits that are not pushed")
 	runGit(t, "-C", checkout, "push", "-q", "origin", "HEAD:refs/heads/pushed")
 
 	commit := runGit(t, "-C", sess.Worktree, "rev-parse", "HEAD")
 	if err := os.WriteFile(filepath.Join(sess.Directory, "build.log"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := destroy(); err != nil {
-		t.Fatalf("deleting a clean worktree returned %s", *err)
+	if response := destroy(); response.Error != nil {
+		t.Fatalf("deleting a clean worktree returned %+v", response.Error)
 	}
 	if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
 		t.Fatalf("the worktree folder remains: %v", err)
@@ -669,8 +709,8 @@ func TestWorktreeDelete(t *testing.T) {
 			runGit(t, append([]string{"-C", filepath.Join(sess.Worktree, "lib"), "-c", "protocol.file.allow=always"}, args...)...)
 		}
 		runGit(t, "-C", sess.Worktree, "commit", "-q", "-am", "pin lib")
-		if err := destroy(); err != nil {
-			t.Fatalf("deleting a worktree with a submodule pinned by %s returned %s", pin.name, *err)
+		if response := destroy(); response.Error != nil {
+			t.Fatalf("deleting a worktree with a submodule pinned by %s returned %+v", pin.name, response.Error)
 		}
 		if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
 			t.Fatalf("the worktree with a submodule pinned by %s remains: %v", pin.name, err)
@@ -678,22 +718,62 @@ func TestWorktreeDelete(t *testing.T) {
 	}
 }
 
+// A session whose worktree folder was removed by hand starts in the worktree
+// made again from the branch git's registration records, or, with the branch
+// gone too, in the workspace.
 // Delete clears the registration of a worktree whose folder, or whose whole
-// worktree directory, was removed by hand, and a session whose folder is gone
-// refuses to start.
+// worktree directory, was removed by hand.
 func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	repo := gitRepo(t)
 	worktrees := t.TempDir()
-	c := connect(t, worktreeServer(t, openStore(t), worktrees))
+	st := openStore(t)
+	s, starts := recordingServer(t, st, worktrees)
+	c := connect(t, s)
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
 
 	sess := worktreeSession(t, c, sub)
+	// The registration git keeps for the removed folder names the branch,
+	// renamed since the worktree was made.
+	branch := "by-hand"
+	runGit(t, "-C", sess.Worktree, "branch", "-m", branch)
 	if err := os.RemoveAll(sess.Worktree); err != nil {
 		t.Fatal(err)
 	}
-	if response := c.request("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"}); response.Error == nil ||
-		!strings.HasSuffix(response.Error.Message, "no longer exists") {
-		t.Fatalf("sending to a session whose folder is gone returned %+v", response)
+	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
+	if got := startedIn(t, starts, sess.SessionID); got != sess.Directory {
+		t.Fatalf("the session started in %s, not its worktree's %s", got, sess.Directory)
+	}
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != branch {
+		t.Fatalf("the worktree made again is on %s, not %s", got, branch)
+	}
+	if paths := registered(t, repo); len(paths) != 2 {
+		t.Fatalf("git registers %v", paths)
+	}
+	untilIdle(t, c, sess.SessionID)
+
+	t.Log("with its branch gone too, it starts in the workspace")
+	s.Close()
+	if err := os.RemoveAll(sess.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, "-C", repo, "worktree", "prune")
+	runGit(t, "-C", repo, "branch", "-D", branch)
+	s, starts = recordingServer(t, st, worktrees)
+	c = connect(t, s)
+	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
+	if got := startedIn(t, starts, sess.SessionID); got != filepath.Join(repo, "sub") {
+		t.Fatalf("the session started in %s, not the workspace", got)
+	}
+	if exists(sess.Worktree) {
+		t.Fatal("a worktree was made without its branch")
+	}
+	untilIdle(t, c, sess.SessionID)
+	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
+
+	t.Log("delete clears a registration whose folder was removed by hand")
+	sess = worktreeSession(t, c, sub)
+	if err := os.RemoveAll(sess.Worktree); err != nil {
+		t.Fatal(err)
 	}
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
 	if paths := registered(t, repo); len(paths) != 1 {
@@ -707,6 +787,174 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
 	if paths := registered(t, repo); len(paths) != 1 {
 		t.Fatalf("git registers %v", paths)
+	}
+}
+
+// Archiving a top-level worktree session removes its folder, keeps its
+// branch, and archives its child; a child archived alone leaves the folder. A
+// worktree with unsaved work is refused, unless the archive discards it. A
+// start makes the worktree again from its branch, once, with the files
+// .worktreeinclude lists.
+func TestWorktreeArchive(t *testing.T) {
+	repo := gitRepo(t)
+	for name, text := range map[string]string{".env": "secret\n", ".worktreeinclude": ".env\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, starts := recordingServer(t, openStore(t), t.TempDir())
+	c := connect(t, s)
+	parent := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	branch := worktreeBranch(parent.Worktree)
+	c.call("session/send", map[string]string{"session_id": parent.SessionID, "text": "parent"})
+	untilIdle(t, c, parent.SessionID)
+	text, refused := attach(t, s, parent.SessionID).tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "hello"})
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal([]byte(text), &created) != nil || refused {
+		t.Fatalf("create_session returned %q", text)
+	}
+	kid := created.SessionID
+	untilIdle(t, c, kid)
+	reportsTaken(t, c, parent.SessionID, map[string]int{kid: 1})
+	archive := func(id string, discard bool) message {
+		t.Helper()
+		params := map[string]any{"session_id": id}
+		if discard {
+			params["discard_changes"] = true
+		}
+		return c.request("session/archive", params)
+	}
+	removed := func() {
+		t.Helper()
+		if exists(parent.Worktree) {
+			t.Fatal("the worktree folder remains")
+		}
+		if paths := registered(t, repo); len(paths) != 1 {
+			t.Fatalf("git registers %v", paths)
+		}
+		if branches := oxBranches(t, repo); !slices.Equal(branches, []string{branch}) {
+			t.Fatalf("branches %v, not the worktree's %s", branches, branch)
+		}
+		if !listed(t, c, parent.SessionID).Archived || !listed(t, c, kid).Archived {
+			t.Fatal("the family is not archived")
+		}
+	}
+
+	t.Log("a child archived alone leaves the folder")
+	if response := archive(kid, false); response.Error != nil {
+		t.Fatalf("archiving the child returned %+v", response.Error)
+	}
+	if !exists(parent.Worktree) {
+		t.Fatal("archiving the child removed the worktree folder")
+	}
+	c.call("session/unarchive", map[string]string{"session_id": kid})
+
+	t.Log("a worktree with uncommitted changes is not archived")
+	untracked := filepath.Join(parent.Directory, "untracked.txt")
+	if err := os.WriteFile(untracked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unsaved(t, archive(parent.SessionID, false), "worktree has uncommitted changes")
+	if !exists(untracked) || listed(t, c, parent.SessionID).Archived || listed(t, c, kid).Archived {
+		t.Fatal("a refused archive changed the session or its worktree")
+	}
+
+	t.Log("an archive that discards the changes removes the folder")
+	if response := archive(parent.SessionID, true); response.Error != nil {
+		t.Fatalf("archiving with discard_changes returned %+v", response.Error)
+	}
+	removed()
+
+	t.Log("a start makes the worktree again on its branch, with .worktreeinclude's files")
+	c.call("session/unarchive", map[string]string{"session_id": parent.SessionID})
+	c.call("session/send", map[string]string{"session_id": parent.SessionID, "text": "back"})
+	if got := startedIn(t, starts, parent.SessionID); got != parent.Directory {
+		t.Fatalf("the session started in %s, not its worktree's %s", got, parent.Directory)
+	}
+	if got := runGit(t, "-C", parent.Worktree, "symbolic-ref", "--short", "HEAD"); got != branch {
+		t.Fatalf("the worktree made again is on %s, not %s", got, branch)
+	}
+	if got, err := os.ReadFile(filepath.Join(parent.Worktree, ".env")); err != nil || string(got) != "secret\n" {
+		t.Fatalf("the worktree made again has .env %q, %v", got, err)
+	}
+	untilIdle(t, c, parent.SessionID)
+
+	t.Log("a clean worktree is archived without discarding")
+	if response := archive(parent.SessionID, false); response.Error != nil {
+		t.Fatalf("archiving a clean worktree returned %+v", response.Error)
+	}
+	removed()
+
+	t.Log("a parent and child started at once make the worktree once")
+	c.call("session/unarchive", map[string]string{"session_id": parent.SessionID})
+	sends := []string{
+		c.send("session/send", map[string]string{"session_id": parent.SessionID, "text": "both"}),
+		c.send("session/send", map[string]string{"session_id": kid, "text": "both"}),
+	}
+	for _, id := range sends {
+		if response := c.response(id); response.Error != nil {
+			t.Fatalf("session/send returned %+v", response.Error)
+		}
+	}
+	for _, id := range []string{parent.SessionID, kid} {
+		if got := startedIn(t, starts, id); got != parent.Directory {
+			t.Fatalf("session %s started in %s, not the worktree's %s", id, got, parent.Directory)
+		}
+	}
+	if paths := registered(t, repo); len(paths) != 2 {
+		t.Fatalf("git registers %v", paths)
+	}
+}
+
+// A worktree whose branch was renamed is made again from the renamed branch,
+// which its archive stores through a restart.
+func TestWorktreeArchiveRenamedBranch(t *testing.T) {
+	repo := gitRepo(t)
+	st, worktrees := openStore(t), t.TempDir()
+	s, _ := recordingServer(t, st, worktrees)
+	c := connect(t, s)
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
+	untilIdle(t, c, sess.SessionID)
+	runGit(t, "-C", sess.Worktree, "branch", "-m", "renamed")
+	c.call("session/archive", map[string]string{"session_id": sess.SessionID})
+	if exists(sess.Worktree) {
+		t.Fatal("the worktree folder remains")
+	}
+	s.Close()
+
+	s, starts := recordingServer(t, st, worktrees)
+	c = connect(t, s)
+	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
+	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "back"})
+	if got := startedIn(t, starts, sess.SessionID); got != sess.Directory {
+		t.Fatalf("the session started in %s, not its worktree's %s", got, sess.Directory)
+	}
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
+		t.Fatalf("the worktree made again is on %s, not the renamed branch", got)
+	}
+}
+
+// Archiving a session whose repository was moved archives it, keeps its
+// worktree folder, and replies with the reason the removal failed.
+func TestWorktreeArchiveMovedRepository(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	if err := os.Rename(repo, filepath.Join(filepath.Dir(repo), "moved")); err != nil {
+		t.Fatal(err)
+	}
+	response := c.request("session/archive", map[string]string{"session_id": sess.SessionID})
+	if response.Error == nil || response.Error.Code != operationFailed {
+		t.Fatalf("archiving a session of a moved repository returned %+v", response.Error)
+	}
+	if !listed(t, c, sess.SessionID).Archived {
+		t.Fatal("the session is not archived")
+	}
+	if !exists(sess.Worktree) {
+		t.Fatal("the worktree folder was removed")
 	}
 }
 

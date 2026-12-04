@@ -296,6 +296,10 @@ A new process can `--resume` a conversation at once after the process running it
 receives SIGTERM, while that process is still exiting; the resumed conversation
 keeps the earlier turns (2.1.329).
 
+`--resume` finds a conversation by its ID from a working directory other than
+the one it started in, even after that directory is deleted, and the resumed
+conversation keeps the earlier turns (2.1.336, Haiku).
+
 ## 3. The stdout protocol
 
 Stdout carries JSON lines and can carry plain text on
