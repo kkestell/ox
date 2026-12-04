@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Run the iPhone UI test against a disposable oxd with no harness credentials."""
+"""Run the iPhone UI test on a disposable simulator against a disposable oxd with no harness credentials."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import secrets
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
+
+DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 
 
 def call(address, method, **params):
@@ -36,15 +42,29 @@ def wait_for_daemon(daemon, address):
     raise RuntimeError("disposable oxd did not answer")
 
 
+@contextmanager
+def simulator():
+    """Creates an iPhone simulator on the newest iOS runtime and deletes it afterward."""
+    name = f"Ox Test {secrets.token_hex(3)}"
+    created = subprocess.run(["xcrun", "simctl", "create", name, DEVICE_TYPE],
+                             capture_output=True, text=True, check=True)
+    udid = created.stdout.strip()
+    try:
+        yield udid
+    finally:
+        subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
+        subprocess.run(["xcrun", "simctl", "delete", udid], check=True)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("simulator_id", help="an iPhone ID from xcrun simctl list devices")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    # Stopping the run with SIGTERM still deletes the simulator and stops oxd.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     apple = Path(__file__).resolve().parents[1]
     os.chdir(apple.parent)
     subprocess.run(["make", "build"], check=True)
 
-    with tempfile.TemporaryDirectory(prefix="ox-ios.", dir="/tmp") as tmp:
+    with simulator() as simulator_id, tempfile.TemporaryDirectory(prefix="ox-ios.", dir="/tmp") as tmp:
         state = Path(tmp)
         existing = state / "Existing Project"
         new = state / "New Project"
@@ -85,7 +105,7 @@ def main():
                 )
                 subprocess.run([
                     "xcodebuild", "-project", str(apple / "Ox.xcodeproj"), "-scheme", "Ox",
-                    "-destination", f"platform=iOS Simulator,id={args.simulator_id}",
+                    "-destination", f"platform=iOS Simulator,id={simulator_id}",
                     "-derivedDataPath", str(apple / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
                     "CODE_SIGNING_ALLOWED=NO", "test",
                 ], env=env, check=True)
