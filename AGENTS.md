@@ -472,10 +472,15 @@ omits Fixes when the change resolves no issue.
   that test. Tests check behavior through public interfaces, not the
   implementation.
 - Prefer small live tests against real Claude Code processes, using Haiku only.
-  Check observable protocol behavior rather than exact model wording. They live
-  in `TestLive`, and run with `make live`. Ur's live test, `TestLiveUr`, uses
-  the built-in DeepSeek model through OpenRouter with `OPENROUTER_API_KEY` from
-  `.env`.
+  They live in `TestLive`, and run with `make live`. Ur's live test,
+  `TestLiveUr`, uses the built-in DeepSeek model through OpenRouter with
+  `OPENROUTER_API_KEY` from `.env`.
+- A test checks Ox's behavior. In a live test the model only drives Ox: it is
+  asked for the tool calls that reach the behavior, and the test asserts on
+  what Ox did, such as its updates, state, files, and processes. A test
+  asserts nothing about what the model writes, remembers, or chooses, and
+  nothing a dependency documents for itself, such as the tools a Claude Code
+  flag removes.
 - Keep test setup simple; avoid elaborate mocks and fake runtimes.
 - A test passes or fails on the behavior it checks alone; a test that can
   fail without a defect in the code is itself a defect. Each step waits for
