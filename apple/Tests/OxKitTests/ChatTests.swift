@@ -15,7 +15,7 @@ import Testing
         #expect(chat.outgoing == nil)
         #expect(draft == "")
         #expect(chat.images.isEmpty)
-        chat.request = .send(RequestID(value: 1), prompt)
+        chat.request = .send(prompt)
         #expect(chat.outgoing == prompt)
     }
 
@@ -116,7 +116,7 @@ import Testing
         let prompt = chat.take(&draft, id: "local")
         let other = Input(messageID: "x", text: "Other.")
         let accepted = Input(messageID: "m", text: "Go.")
-        chat.request = .send(RequestID(value: 1), prompt)
+        chat.request = .send(prompt)
         #expect(chat.pendingPrompt(queued: []) == prompt)
         #expect(chat.pendingPrompt(queued: [other]) == nil)
         #expect(chat.pendingPrompt(queued: [accepted]) == nil)

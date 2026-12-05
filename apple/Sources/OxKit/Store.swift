@@ -12,11 +12,10 @@ public enum Link {
 }
 
 // TranscriptLoad is the selected session's transcript. While loading, the
-// previous transcript, from before a reconnect, stays shown; request is nil
-// until a connection sends session/get.
+// previous transcript, from before a reconnect, stays shown.
 public enum TranscriptLoad: Sendable {
     case none
-    case loading(String, request: RequestID?, previous: Transcript?)
+    case loading(String, previous: Transcript?)
     case failed(String, String)
     case live(String, Transcript)
 
@@ -25,7 +24,7 @@ public enum TranscriptLoad: Sendable {
     // reload.
     public var shown: (id: String, transcript: Transcript)? {
         switch self {
-        case .live(let id, let transcript), .loading(let id, _, let transcript?): (id, transcript)
+        case .live(let id, let transcript), .loading(let id, let transcript?): (id, transcript)
         default: nil
         }
     }
@@ -52,10 +51,10 @@ public final class StoredImage {
     public internal(set) var load: ImageLoad?
 }
 
-// ImageLoad is a stored image the transcript shows: loading, with its
-// session/image request or nil while the link is down, loaded, or refused.
+// ImageLoad is a stored image the transcript shows: loading, loaded, or
+// refused.
 public enum ImageLoad: Sendable, Equatable {
-    case loading(RequestID?)
+    case loading
     case loaded(Data)
     case failed(String)
 }
@@ -101,6 +100,38 @@ private enum FileTarget: Hashable {
     case file(String)
 }
 
+// Pending is what a request in flight settles. Its reply, or the lost
+// connection, goes to the settle method of the workflow named here.
+private enum Pending: Equatable {
+    case listing
+    case catalog
+    case skills
+    case iphone
+    case openRouter
+    // transcript is the selected session's session/get.
+    case transcript
+    // chat is the session's send, configuration, or Stop.
+    case chat(String)
+    case answer(String, approval: String)
+    case markRead(MarkRead)
+    // repository and creation are the new-session draft's workspace/get and
+    // session/create.
+    case repository
+    case creation
+    case action(ListAction)
+    case file(FileTarget)
+    case image(String)
+}
+
+// Outcome is how a request ended: by oxd's reply, or unanswered when the
+// connection was lost.
+private enum Outcome {
+    case reply(Reply)
+    case lost
+}
+
+private let lostConnection = "lost connection to oxd"
+
 // NoticeKey is what a notification stands for: an approval a session waits
 // on, or a session's latest unread turn. A later turn's notice replaces the
 // session's earlier one.
@@ -128,13 +159,13 @@ public struct Notice: Sendable, Equatable {
 
 // MarkRead is a session/mark_read in flight: the session and the position the
 // user has seen through.
-public struct MarkRead: Sendable, Equatable {
+public struct MarkRead: Sendable, Hashable {
     public let session: String
     public let through: Int64
 }
 
 // ListAction is a sidebar request in flight, by its target.
-public enum ListAction: Sendable, Equatable {
+public enum ListAction: Sendable, Hashable {
     case archive(String)
     case unarchive(String)
     case pin(String)
@@ -186,8 +217,12 @@ public protocol Notifier {
 // replaces the listing whole, and a harness/list reply the catalog. Each
 // session has one chat holding its unsent text and its one request in flight;
 // the store sends only on the user's say. The new-session draft and each
-// sidebar action in flight live here too, and every request ends by its reply
-// or by the lost connection.
+// sidebar action in flight live here too.
+//
+// requests records what each request in flight settles. Its reply, or the
+// lost connection, goes to that workflow's settle method, which applies
+// either to the workflow's state. A request whose state the store discards
+// and may ask for again is forgotten, so its late reply changes nothing.
 @MainActor
 @Observable
 public final class Store {
@@ -208,8 +243,9 @@ public final class Store {
     // why oxd refused the last change, until the key's state is read again.
     public private(set) var openRouterKey: Loaded<OpenRouterKey>?
     public private(set) var openRouterError: String?
-    // openRouterRequest is the pending openrouter/get, set, or clear.
-    private var openRouterRequest: RequestID?
+    // openRouterBusy is whether an openrouter/get, set, or clear is in
+    // flight, during which the key can be neither saved nor removed.
+    public private(set) var openRouterBusy = false
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
     // collapsed are the workspaces the user closed in the sidebar.
@@ -232,11 +268,13 @@ public final class Store {
     }
     // newSession is the new-session draft, shown while nothing is selected.
     public private(set) var newSession: NewSession?
-    // actions are the sidebar requests in flight.
-    public private(set) var actions: [RequestID: ListAction] = [:]
+    // actions are the sidebar requests in flight. Like marking and
+    // openRouterBusy, it is observed apart from requests, so a request
+    // coming and going redraws only the views that show it.
+    public private(set) var actions: Set<ListAction> = []
     // marking are the session/mark_read requests in flight. A session whose
     // listed unread position one covers shows read meanwhile.
-    public private(set) var marking: [RequestID: MarkRead] = [:]
+    public private(set) var marking: Set<MarkRead> = []
     // failure is the alert's message: why oxd refused an action.
     public private(set) var failure: String?
     // confirmation is the question waiting on the user.
@@ -257,19 +295,12 @@ public final class Store {
     public private(set) var openFile: String?
     public private(set) var fileText: Loaded<String>?
 
-    // listRequest is the pending workspace/list, whose reply replaces the
-    // listing.
-    @ObservationIgnored private var listRequest: RequestID?
-    @ObservationIgnored private var catalogRequest: RequestID?
-    // skillsRequest is the pending skill/list, whose reply replaces skills.
-    @ObservationIgnored private var skillsRequest: RequestID?
-    // iphoneRequest is the pending iphone/addresses, whose reply replaces
-    // iphone.
-    @ObservationIgnored private var iphoneRequest: RequestID?
+    // requests are the requests in flight on the connection, by what each
+    // settles.
+    @ObservationIgnored private var requests: [RequestID: Pending] = [:]
     @ObservationIgnored private var retry: Task<Void, Never>?
-    // fileRequests are the file browser's requests in flight, and
-    // unsentFiles those that wait for the next connection.
-    @ObservationIgnored private var fileRequests: [RequestID: FileTarget] = [:]
+    // unsentFiles are the file browser's requests that wait for the next
+    // connection.
     @ObservationIgnored private var unsentFiles: Set<FileTarget> = []
     @ObservationIgnored private let dial: @MainActor () async throws -> Connection
     // reader dials and then applies the connection's batches; nil while no
@@ -361,32 +392,82 @@ public final class Store {
         scheduleRetry()
     }
 
+    // connected asks the new connection for the lists, and again for what
+    // waited on the lost one.
     private func connected(_ connection: Connection) {
         link = .up(connection)
-        listRequest = connection.send(.workspaceList)
-        catalogRequest = connection.send(.harnessList)
-        if let creation = newSession, case .unknown = creation.repository {
-            newSession!.repository = .unknown(connection.send(.workspaceGet(creation.form.workspaceID)))
-        }
-        for (id, image) in images where image.load == .loading(nil) {
-            image.load = .loading(connection.send(.sessionImage(selection!, imageID: id)))
+        ask(.workspaceList, for: .listing)
+        ask(.harnessList, for: .catalog)
+        if let draft = newSession, draft.repository == .unknown { askRepository(draft.form.workspaceID) }
+        for (id, image) in images where image.load == .loading {
+            ask(.sessionImage(selection!, imageID: id), for: .image(id))
         }
         for target in unsentFiles { fetch(target) }
-        switch transcript {
-        case .none:
-            break
-        case .loading(let id, _, let previous):
-            transcript = .loading(id, request: connection.send(.sessionGet(id)), previous: previous)
-        case .failed(let id, _):
-            transcript = .loading(id, request: connection.send(.sessionGet(id)), previous: nil)
-        case .live(let id, let current):
-            transcript = .loading(id, request: connection.send(.sessionGet(id)), previous: current)
+        if let selection {
+            transcript = .loading(selection, previous: transcript.shown?.transcript)
+            ask(.sessionGet(selection), for: .transcript)
+        }
+    }
+
+    // ask sends request on the live connection, recording what its reply
+    // settles. While the link is down it sends nothing and returns false.
+    @discardableResult
+    private func ask(_ request: Request, for pending: Pending) -> Bool {
+        guard let connection else { return false }
+        requests[connection.send(request)] = pending
+        return true
+    }
+
+    private func asking(_ pending: Pending) -> Bool {
+        requests.values.contains(pending)
+    }
+
+    // forget drops the requests in flight for what the store discarded, so
+    // their replies settle nothing.
+    private func forget(_ discarded: (Pending) -> Bool) {
+        requests = requests.filter { !discarded($0.value) }
+    }
+
+    // settle hands a reply to the workflow its request settles.
+    private func settle(_ id: RequestID, _ reply: Reply) {
+        guard let pending = requests.removeValue(forKey: id) else { return }
+        settle(pending, .reply(reply))
+    }
+
+    private func settle(_ pending: Pending, _ outcome: Outcome) {
+        switch pending {
+        case .listing: settleListing(outcome)
+        case .catalog: settleCatalog(outcome)
+        case .skills: settleSkills(outcome)
+        case .iphone: settleIPhone(outcome)
+        case .openRouter: settleOpenRouter(outcome)
+        case .transcript: settleTranscript(outcome)
+        case .chat(let id): settleChat(id, outcome)
+        case .answer(let id, let approval): settleAnswer(id, approval, outcome)
+        case .markRead(let mark): settleMarkRead(mark, outcome)
+        case .repository: settleRepository(outcome)
+        case .creation: settleCreation(outcome)
+        case .action(let action): settleAction(action, outcome)
+        case .file(let target): settleFile(target, outcome)
+        case .image(let id): settleImage(id, outcome)
+        }
+    }
+
+    // failRequests settles every request in flight as lost, since the
+    // connection that would answer them is gone. Accepted answers end too:
+    // the next connection's session/get shows the approvals still waiting.
+    private func failRequests() {
+        let lost = requests.values
+        requests = [:]
+        for pending in lost { settle(pending, .lost) }
+        for (id, chat) in chats where !chat.answering.isEmpty {
+            chats[id]!.answering.removeAll()
         }
     }
 
     // select selects a session, or none, and loads its transcript, showing
-    // previous until it loads. The previous session's images and files are
-    // dropped.
+    // previous until it loads. The previous session's transcript, images,
+    // and files are dropped, with their requests.
     public func select(_ id: String?, previous: Transcript? = nil) {
         guard id != selection else { return }
         selection = id
@@ -397,13 +478,45 @@ public final class Store {
         expanded = []
         openFile = nil
         fileText = nil
-        fileRequests = [:]
         unsentFiles = []
+        forget {
+            switch $0 {
+            case .transcript, .image, .file: true
+            default: false
+            }
+        }
         guard let id else {
             transcript = .none
             return
         }
-        transcript = .loading(id, request: connection?.send(.sessionGet(id)), previous: previous)
+        transcript = .loading(id, previous: previous)
+        ask(.sessionGet(id), for: .transcript)
+    }
+
+    // settleTranscript shows the selected session's loaded transcript, and
+    // settles its chat by it: answers and drafts for approvals no longer
+    // held end, and an accepted prompt is reconciled with the snapshot. A
+    // load the lost connection cut off is asked for again on the next.
+    private func settleTranscript(_ outcome: Outcome) {
+        guard case .loading(let session, _) = transcript, case .reply(let reply) = outcome else { return }
+        switch reply {
+        case .transcript(let loaded):
+            transcript = .live(session, loaded)
+            defer { markSeen() }
+            let held = Set(loaded.approvals.map(\.id))
+            if var chat = chats[session] {
+                chat.drafts = chat.drafts.filter { held.contains($0.key) }
+                chat.answering = chat.answering.filter { held.contains($0.key) }
+                chats[session] = chat
+            }
+            if chats[session]?.request == nil {
+                chats[session]?.reconcile(
+                    queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken,
+                    draft: &texts[session, default: ""])
+            }
+        case .failure(let message): transcript = .failed(session, message)
+        default: break
+        }
     }
 
     // select(row) selects the session of a sidebar row, and that row.
@@ -436,7 +549,7 @@ public final class Store {
     // hidden are the workspaces and sessions the sidebar leaves out while
     // their removal is in flight.
     public var hidden: Set<String> {
-        Set(actions.values.filter(\.hides).compactMap(\.target))
+        Set(actions.filter(\.hides).compactMap(\.target))
     }
 
     // shownWorkspaces are the workspaces not being removed, by name.
@@ -478,43 +591,76 @@ public final class Store {
     public func setDraft(_ id: String, _ text: String) {
         let opening = slashToken(draft(id)) == nil && slashToken(text) != nil
         texts[id] = text
-        if opening, skillsRequest == nil, let connection, offersSkills(id) {
-            skillsRequest = connection.send(.skillList)
+        if opening, !asking(.skills), offersSkills(id) { ask(.skillList, for: .skills) }
+    }
+
+    private func settleSkills(_ outcome: Outcome) {
+        switch outcome {
+        case .reply(.skills(let new)): skills = new
+        case .reply(.failure(let message)): logger.error("skill/list: \(message, privacy: .public)")
+        default: break
         }
     }
 
     // loadIPhone asks oxd for the iPhone listener when the link is up and no
     // request is pending.
     public func loadIPhone() {
-        guard iphoneRequest == nil, let connection else { return }
-        iphoneRequest = connection.send(.iphoneAddresses)
+        if !asking(.iphone) { ask(.iphoneAddresses, for: .iphone) }
     }
 
-    // openRouterBusy is whether an openrouter request is in flight, during
-    // which the key can be neither saved nor removed.
-    public var openRouterBusy: Bool { openRouterRequest != nil }
+    private func settleIPhone(_ outcome: Outcome) {
+        switch outcome {
+        case .reply(.iphone(let new)): iphone = .value(new)
+        case .reply(.failure(let message)): iphone = .failed(message)
+        default: break
+        }
+    }
 
     // loadOpenRouterKey asks oxd whether it has an OpenRouter API key when
     // the link is up and no request is pending.
     public func loadOpenRouterKey() {
-        guard openRouterRequest == nil, let connection else { return }
-        openRouterRequest = connection.send(.openRouterGet)
+        guard !openRouterBusy else { return }
+        openRouterBusy = ask(.openRouterGet, for: .openRouter)
     }
 
     // saveOpenRouterKey stores key in oxd, showing it stored at once.
     public func saveOpenRouterKey(_ key: String) {
-        guard openRouterRequest == nil, openRouterKey == .value(.absent), let connection else { return }
+        guard !openRouterBusy, openRouterKey == .value(.absent), connection != nil else { return }
         openRouterError = nil
         openRouterKey = .value(.saving)
-        openRouterRequest = connection.send(.openRouterSet(key))
+        openRouterBusy = ask(.openRouterSet(key), for: .openRouter)
     }
 
     // removeOpenRouterKey removes oxd's key, showing it gone at once.
     public func removeOpenRouterKey() {
-        guard openRouterRequest == nil, openRouterKey == .value(.present), let connection else { return }
+        guard !openRouterBusy, openRouterKey == .value(.present), connection != nil else { return }
         openRouterError = nil
         openRouterKey = .value(.removing)
-        openRouterRequest = connection.send(.openRouterClear)
+        openRouterBusy = ask(.openRouterClear, for: .openRouter)
+    }
+
+    // settleOpenRouter applies the reply to openrouter/get, or settles the
+    // change in flight: done keeps it, and a refusal or the lost connection
+    // returns the key to the state before it.
+    private func settleOpenRouter(_ outcome: Outcome) {
+        openRouterBusy = false
+        switch (outcome, openRouterKey) {
+        case (.reply(.openRouter(let set)), _):
+            openRouterKey = .value(set ? .present : .absent)
+            openRouterError = nil
+        case (.reply(.done), .value(let key)?):
+            openRouterKey = .value(key.settled)
+        case (.reply(.failure(let message)), .value(let key)?) where key != key.reverted:
+            openRouterKey = .value(key.reverted)
+            openRouterError = message
+        case (.reply(.failure(let message)), _):
+            openRouterKey = .failed(message)
+        case (.lost, .value(let key)?) where key != key.reverted:
+            openRouterKey = .value(key.reverted)
+            openRouterError = lostConnection
+        default:
+            break
+        }
     }
 
     // offeredSkills are the skills the session's draft completes to. Only a
@@ -657,24 +803,52 @@ public final class Store {
     // send takes the draft out of the composer and sends it as a prompt.
     public func send(_ id: String) {
         if id == NewSession.chatKey { return create() }
-        guard canSend(id), let connection else { return }
+        guard canSend(id) else { return }
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
-        chats[id]!.request = .send(connection.send(prompt.request(id)), prompt)
-        chats[id]!.error = nil
+        dispatch(id, .send(prompt), prompt.request(id))
     }
 
     // configure changes one setting of the session.
     public func configure(_ id: String, _ patch: SettingsPatch) {
-        guard canConfigure(id), let connection else { return }
-        chats[id, default: Chat()].request = .configure(connection.send(.sessionConfigure(id, patch)), patch)
-        chats[id]!.error = nil
+        if canConfigure(id) { dispatch(id, .configure(patch), .sessionConfigure(id, patch)) }
     }
 
     // interrupt asks the session to stop its turn.
     public func interrupt(_ id: String) {
-        guard canStop(id), let connection else { return }
-        chats[id, default: Chat()].request = .interrupt(connection.send(.sessionInterrupt(id)))
+        if canStop(id) { dispatch(id, .interrupt, .sessionInterrupt(id)) }
+    }
+
+    // dispatch sends the session's one request in flight.
+    private func dispatch(_ id: String, _ chatRequest: ChatRequest, _ request: Request) {
+        ask(request, for: .chat(id))
+        chats[id, default: Chat()].request = chatRequest
         chats[id]!.error = nil
+    }
+
+    // settleChat settles the session's request. A refused or lost send
+    // returns its prompt to the draft; an accepted one is held under oxd's
+    // message ID until the harness takes or drops it, and is reconciled now
+    // with what the live transcript shows, as a prompt_cancelled may have
+    // come first.
+    private func settleChat(_ id: String, _ outcome: Outcome) {
+        guard let request = chats[id]?.request else { return }
+        chats[id]!.request = nil
+        func fail(_ message: String) {
+            chats[id]!.error = message
+            if case .send(let prompt) = request { chats[id]!.restore(prompt, to: &texts[id, default: ""]) }
+        }
+        switch outcome {
+        case .reply(.sent(let messageID)):
+            guard case .send(let prompt) = request else { return }
+            chats[id]!.sent = Sent(messageID: messageID, prompt: prompt)
+            if case .live(id, let live) = transcript {
+                chats[id]!.reconcile(
+                    queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken, draft: &texts[id, default: ""])
+            }
+        case .reply(.failure(let message)): fail(message)
+        case .lost: fail(lostConnection)
+        default: break
+        }
     }
 
     // waiting are the live transcript's approvals not yet answered: those with
@@ -707,10 +881,29 @@ public final class Store {
     // answer sends the user's answer to an approval. The approval leaves the
     // list until oxd replies, and returns with its draft if oxd refuses.
     public func answer(_ id: String, _ approval: Approval, _ response: ApprovalResponse) {
-        guard canAnswer(id, approval), let connection else { return }
-        let request = connection.send(.sessionApprove(id, requestID: approval.id, response))
-        chats[id, default: Chat()].answering[approval.id] = .sending(request)
+        guard canAnswer(id, approval) else { return }
+        ask(.sessionApprove(id, requestID: approval.id, response), for: .answer(id, approval: approval.id))
+        chats[id, default: Chat()].answering[approval.id] = .sending
         chats[id]!.error = nil
+    }
+
+    // settleAnswer settles an answer oxd accepted or refused, or the lost
+    // connection cut off. An answer whose approval ended meanwhile is gone
+    // already.
+    private func settleAnswer(_ id: String, _ approval: String, _ outcome: Outcome) {
+        guard chats[id]?.answering[approval] == .sending else { return }
+        switch outcome {
+        case .reply(.done):
+            chats[id]!.answering[approval] = .accepted
+        case .reply(.failure(let message)):
+            chats[id]!.answering.removeValue(forKey: approval)
+            chats[id]!.error = message
+        case .lost:
+            chats[id]!.answering.removeValue(forKey: approval)
+            chats[id]!.error = lostConnection
+        default:
+            break
+        }
     }
 
     // front is the session's top approval card.
@@ -742,7 +935,18 @@ public final class Store {
     public func loadImage(_ id: String) {
         let image = image(id)
         guard let selection, image.load == nil else { return }
-        image.load = .loading(connection?.send(.sessionImage(selection, imageID: id)))
+        image.load = .loading
+        ask(.sessionImage(selection, imageID: id), for: .image(id))
+    }
+
+    // settleImage shows a loaded or refused image. A load the lost connection
+    // cut off stays loading, to be asked for on the next.
+    private func settleImage(_ id: String, _ outcome: Outcome) {
+        switch outcome {
+        case .reply(.image(let data)): images[id]?.load = .loaded(data)
+        case .reply(.failure(let message)): images[id]?.load = .failed(message)
+        default: break
+        }
     }
 
     // image is the stored image's entry. It is made, not yet loading, the
@@ -796,35 +1000,36 @@ public final class Store {
     public func closeFile() {
         openFile = nil
         fileText = nil
-        fileRequests = fileRequests.filter { if case .file = $0.value { false } else { true } }
+        forget { if case .file(.file) = $0 { true } else { false } }
         unsentFiles = unsentFiles.filter { if case .file = $0 { false } else { true } }
     }
 
     // fetch sends the request for target unless one is in flight. While the
     // link is down, it is sent on the next connection.
     private func fetch(_ target: FileTarget) {
-        guard let selection, !fileRequests.values.contains(target) else { return }
-        guard let connection else {
-            unsentFiles.insert(target)
-            return
-        }
-        unsentFiles.remove(target)
+        guard let selection, !asking(.file(target)) else { return }
         let request: Request = switch target {
         case .folder(let path): .sessionListFolder(selection, path: path)
         case .file(let path): .sessionReadFile(selection, path: path)
         }
-        fileRequests[connection.send(request)] = target
+        if ask(request, for: .file(target)) { unsentFiles.remove(target) } else { unsentFiles.insert(target) }
     }
 
-    private func applyFileReply(_ target: FileTarget, _ reply: Reply) {
+    // settleFile shows a listing or a file's text, or why oxd refused it. A
+    // request the lost connection cut off waits for the next.
+    private func settleFile(_ target: FileTarget, _ outcome: Outcome) {
+        guard case .reply(let reply) = outcome else {
+            unsentFiles.insert(target)
+            return
+        }
         switch (target, reply) {
         case (.folder(let path), .folder(let entries)):
             folders[path] = .value(fileOrder(entries))
         case (.folder(let path), .failure(let message)):
             folders[path] = .failed(message)
-        case (.file(let path), .file(let text)) where path == openFile:
+        case (.file, .file(let text)):
             fileText = .value(text)
-        case (.file(let path), .failure(let message)) where path == openFile:
+        case (.file, .failure(let message)):
             fileText = .failed(message)
         default:
             break
@@ -832,6 +1037,13 @@ public final class Store {
     }
 
     // MARK: New session
+
+    // The new-session draft is newSession, its form and whether its
+    // workspace is in a repository, and the chat under NewSession.chatKey,
+    // its text, images, error, and creation. It asks oxd two things:
+    // workspace/get, settled by settleRepository, and session/create, settled
+    // by settleCreation. It ends when its session is created or its workspace
+    // is gone.
 
     // shownNewSession is the new-session draft while it is shown: nothing is
     // selected.
@@ -864,27 +1076,47 @@ public final class Store {
         } else {
             let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
             let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
-            newSession = NewSession(
-                form: NewSessionForm(workspaceID: id, defaults: catalog.defaults),
-                repository: .unknown(connection?.send(.workspaceGet(id))))
+            newSession = NewSession(form: NewSessionForm(workspaceID: id, defaults: catalog.defaults), repository: .unknown)
+            askRepository(id)
         }
         select(nil)
     }
 
     // editNewSession replaces the draft's form while no creation is in
-    // flight. A new workspace takes a new question about its repository; the
-    // answer about the old one no longer matches and is ignored.
+    // flight. A new workspace takes a new question about its repository.
     public func editNewSession(_ form: NewSessionForm) {
         guard var draft = newSession, !creatingNewSession else { return }
         if form.workspaceID != draft.form.workspaceID {
-            draft.repository = .unknown(connection?.send(.workspaceGet(form.workspaceID)))
+            draft.repository = .unknown
+            askRepository(form.workspaceID)
         }
         draft.form = form
         newSession = draft
     }
 
-    // The link and repository probe must be ready, the draft must contain
-    // text or images, and the composer must have no work in flight.
+    // askRepository asks whether the draft's workspace is in a repository,
+    // forgetting the question about the workspace it left. While the link is
+    // down, connected asks.
+    private func askRepository(_ workspaceID: String) {
+        forget { $0 == .repository }
+        ask(.workspaceGet(workspaceID), for: .repository)
+    }
+
+    // settleRepository records whether the draft's workspace is in a
+    // repository. When oxd cannot say, as for a workspace removed meanwhile,
+    // the session runs in the workspace directory. A question the lost
+    // connection cut off stays unknown, to be asked on the next.
+    private func settleRepository(_ outcome: Outcome) {
+        switch outcome {
+        case .reply(.repository(let repository)): newSession?.repository = .known(repository)
+        case .reply: newSession?.repository = .known(false)
+        case .lost: break
+        }
+    }
+
+    // canCreate is whether the draft can create its session: the link is up,
+    // the repository is known, the draft holds text or images, and nothing is
+    // in flight in its chat.
     public var canCreate: Bool {
         guard connection != nil, let draft = newSession, case .known = draft.repository else { return false }
         let chat = chat(NewSession.chatKey)
@@ -894,27 +1126,35 @@ public final class Store {
     // create takes the draft's prompt and sends it in session/create with its
     // settings, and a worktree only when the user chose one in a repository.
     public func create() {
-        guard canCreate, let connection, let draft = newSession else { return }
+        guard canCreate, let draft = newSession else { return }
         let key = NewSession.chatKey
         let form = draft.form
         let prompt = chats[key, default: Chat()].take(&texts[key, default: ""])
-        let request = connection.send(
+        ask(
             .sessionCreate(
                 Creation(
                     workspaceID: form.workspaceID, harness: form.harness, model: form.model, effort: form.effort,
-                    permissionMode: form.permissionMode, worktree: form.worktree && draft.offersWorktree, prompt: prompt)))
-        chats[key]!.request = .create(request, prompt)
+                    permissionMode: form.permissionMode, worktree: form.worktree && draft.offersWorktree, prompt: prompt)),
+            for: .creation)
+        chats[key]!.request = .create(prompt)
         chats[key]!.error = nil
     }
 
-    // applyCreationReply settles the draft's creation. A new session takes the
+    // settleCreation settles the draft's creation. A new session takes the
     // draft's chat and text, holding the sent prompt under the ID oxd gave it.
     // The draft ends, and the session is selected only if the draft is shown.
-    // A refusal returns the request's prompt to the draft with the error.
-    private func applyCreationReply(_ reply: Reply, prompt: Outgoing) {
+    // A refusal, or the lost connection, returns the prompt to the draft with
+    // the error.
+    private func settleCreation(_ outcome: Outcome) {
         let key = NewSession.chatKey
-        switch reply {
-        case .created(let sessionID, let messageID):
+        guard case .create(let prompt) = chats[key]?.request else { return }
+        chats[key]!.request = nil
+        func fail(_ message: String) {
+            chats[key]!.restore(prompt, to: &texts[key, default: ""])
+            chats[key]!.error = message
+        }
+        switch outcome {
+        case .reply(.created(let sessionID, let messageID)):
             chats[sessionID] = chats.removeValue(forKey: key)
             texts[sessionID] = texts.removeValue(forKey: key)
             chats[sessionID]!.sent = Sent(messageID: messageID, prompt: prompt)
@@ -923,17 +1163,17 @@ public final class Store {
             // The empty transcript keeps the pending prompt and the composer
             // in view until session/get answers.
             if shown { select(sessionID, previous: Transcript()) }
-        case .failure(let message):
-            chats[key]!.restore(prompt, to: &texts[key, default: ""])
-            chats[key]!.error = message
-        default:
-            break
+        case .reply(.failure(let message)): fail(message)
+        case .lost: fail(lostConnection)
+        default: break
         }
     }
 
-    // dropNewSession ends the draft and its chat, as its workspace is gone.
+    // dropNewSession ends the draft, its chat, and its requests, as its
+    // workspace is gone.
     private func dropNewSession() {
         guard newSession != nil else { return }
+        forget { $0 == .repository || $0 == .creation }
         chats.removeValue(forKey: NewSession.chatKey)
         texts.removeValue(forKey: NewSession.chatKey)
         newSession = nil
@@ -943,7 +1183,7 @@ public final class Store {
 
     // busy is whether an action on target is in flight.
     public func busy(_ target: String) -> Bool {
-        actions.values.contains { $0.target == target }
+        actions.contains { $0.target == target }
     }
 
     // family is the session and every session beneath it.
@@ -996,11 +1236,33 @@ public final class Store {
         return order.isEmpty
     }
 
-    public var canAddWorkspace: Bool { connection != nil && !actions.values.contains(.addWorkspace) }
+    public var canAddWorkspace: Bool { connection != nil && !actions.contains(.addWorkspace) }
 
     private func act(_ request: Request, _ action: ListAction) {
-        guard let connection else { return }
-        actions[connection.send(request)] = action
+        if ask(request, for: .action(action)) { actions.insert(action) }
+    }
+
+    // settleAction ends the action. An archive refused for unsaved work asks
+    // to discard it, and a workspace added while the draft shows becomes the
+    // draft's workspace. Any other refusal, or the lost connection, raises
+    // the alert.
+    private func settleAction(_ action: ListAction, _ outcome: Outcome) {
+        actions.remove(action)
+        switch (action, outcome) {
+        case (.archive(let session), .reply(.unsavedWork(let reason))):
+            confirmation = .archive(session, reason: reason)
+        case (.addWorkspace, .reply(.workspace(let workspaceID))):
+            if var form = shownNewSession?.form {
+                form.workspaceID = workspaceID
+                editNewSession(form)
+            }
+        case (_, .reply(.failure(let message))), (_, .reply(.unsavedWork(let message))):
+            failure = message
+        case (_, .lost):
+            failure = lostConnection
+        default:
+            break
+        }
     }
 
     public func archive(_ id: String) {
@@ -1086,7 +1348,7 @@ public final class Store {
                 held?.transcript.apply(update)
             case .reply(let id, let reply):
                 putBack()
-                applyReply(id, reply)
+                settle(id, reply)
             case .event(let event):
                 putBack()
                 applyEvent(event)
@@ -1139,7 +1401,7 @@ public final class Store {
     // turn is unread and no request in flight marks that turn read.
     public func isUnread(_ id: String) -> Bool {
         guard let position = session(id)?.unread else { return false }
-        return !marking.values.contains(MarkRead(session: id, through: position))
+        return !marking.contains(MarkRead(session: id, through: position))
     }
 
     // markSeen marks the selected session read, through its listed unread
@@ -1148,12 +1410,21 @@ public final class Store {
     // turn's updates precede its unread event and a session/get reply includes
     // every update before it.
     private func markSeen() {
-        guard frontmost, let connection, case .live(let id, _) = transcript, selection == id,
-            let position = session(id)?.unread
+        guard frontmost, case .live(let id, _) = transcript, selection == id, let position = session(id)?.unread
         else { return }
         let mark = MarkRead(session: id, through: position)
-        guard !marking.values.contains(mark) else { return }
-        marking[connection.send(.sessionMarkRead(id, through: position))] = mark
+        guard !marking.contains(mark) else { return }
+        if ask(.sessionMarkRead(id, through: position), for: .markRead(mark)) { marking.insert(mark) }
+    }
+
+    // settleMarkRead ends the mark. The unread position moves by its own
+    // event. A refusal or the lost connection leaves the session unread until
+    // the next listing or event decides again.
+    private func settleMarkRead(_ mark: MarkRead, _ outcome: Outcome) {
+        marking.remove(mark)
+        if case .reply(.failure(let message)) = outcome {
+            logger.error("session/mark_read \(mark.session, privacy: .public): \(message, privacy: .public)")
+        }
     }
 
     // applyToChat ends or returns the chat's sent prompt when oxd says the
@@ -1175,236 +1446,34 @@ public final class Store {
         }
     }
 
-    // failRequests fails every request in flight, as the connection that would
-    // answer them is gone. The prompt in a send or creation request returns
-    // to the draft; a sent prompt remains for reconciliation. An OpenRouter
-    // key change returns to the state before it, and each image load waits
-    // for the next connection.
-    private func failRequests() {
-        skillsRequest = nil
-        iphoneRequest = nil
-        marking.removeAll()
-        if openRouterRequest != nil {
-            openRouterRequest = nil
-            if case .value(let key) = openRouterKey, key != key.reverted {
-                openRouterKey = .value(key.reverted)
-                openRouterError = "lost connection to oxd"
-            }
-        }
-        for image in images.values {
-            if case .loading? = image.load { image.load = .loading(nil) }
-        }
-        unsentFiles.formUnion(fileRequests.values)
-        fileRequests = [:]
-        for (id, var chat) in chats where chat.request != nil || !chat.answering.isEmpty {
-            if chat.request != nil || chat.answering.values.contains(where: {
-                if case .sending = $0 { return true }
-                return false
-            }) {
-                chat.error = "lost connection to oxd"
-            }
-            switch chat.request {
-            case .send(_, let prompt), .create(_, let prompt): chat.restore(prompt, to: &texts[id, default: ""])
-            default: break
-            }
-            chat.request = nil
-            chat.answering.removeAll()
-            chats[id] = chat
-        }
-        if !actions.isEmpty {
-            actions.removeAll()
-            failure = "lost connection to oxd"
-        }
-        if case .unknown = newSession?.repository { newSession!.repository = .unknown(nil) }
-    }
-
-    // applyOpenRouterReply applies the reply to openrouter/get, or to the
-    // change in flight: done settles it, and a refusal returns to the state
-    // before it.
-    private func applyOpenRouterReply(_ reply: Reply) {
-        switch (reply, openRouterKey) {
-        case (.openRouter(let set), _):
-            openRouterKey = .value(set ? .present : .absent)
-            openRouterError = nil
-        case (.done, .value(let key)?):
-            openRouterKey = .value(key.settled)
-        case (.failure(let message), .value(let key)?) where key != key.reverted:
-            openRouterKey = .value(key.reverted)
-            openRouterError = message
-        case (.failure(let message), _):
-            openRouterKey = .failed(message)
-        default:
-            break
-        }
-    }
-
-    private func applyReply(_ id: RequestID, _ reply: Reply) {
-        // answers clears request when the reply is to it.
-        func answers(_ request: inout RequestID?) -> Bool {
-            guard request == id else { return false }
-            request = nil
-            return true
-        }
-        if answers(&catalogRequest) {
-            switch reply {
-            case .catalog(let new): catalog = new
-            case .failure(let message): logger.error("harness/list: \(message, privacy: .public)")
-            default: break
-            }
-            return
-        }
-        if let mark = marking.removeValue(forKey: id) {
-            // The unread position moved by its own event. A refusal leaves
-            // the session unread until the next listing or event decides
-            // again.
-            if case .failure(let message) = reply {
-                logger.error("session/mark_read \(mark.session, privacy: .public): \(message, privacy: .public)")
-            }
-            return
-        }
-        if answers(&skillsRequest) {
-            switch reply {
-            case .skills(let new): skills = new
-            case .failure(let message): logger.error("skill/list: \(message, privacy: .public)")
-            default: break
-            }
-            return
-        }
-        if answers(&iphoneRequest) {
-            switch reply {
-            case .iphone(let new): iphone = .value(new)
-            case .failure(let message): iphone = .failed(message)
-            default: break
-            }
-            return
-        }
-        if answers(&openRouterRequest) {
-            applyOpenRouterReply(reply)
-            return
-        }
-        if let session = chats.first(where: { $0.value.request?.id == id })?.key {
-            applyChatReply(session, reply)
-            return
-        }
-        if let (session, approval) = chats.lazy.compactMap({ chat in
-            chat.value.answering.first { $0.value == .sending(id) }.map { (chat.key, $0.key) }
-        }).first {
-            switch reply {
-            case .done:
-                chats[session]!.answering[approval] = .accepted
-            case .failure(let message):
-                chats[session]!.answering.removeValue(forKey: approval)
-                chats[session]!.error = message
-            default:
-                break
-            }
-            return
-        }
-        if answers(&listRequest) {
-            switch reply {
-            case .listing(let new):
-                listing = new
-                // An approval that ended while the link was down sent no
-                // update: its session is gone or no longer requires action.
-                // A turn notice goes once its session is read on any device.
-                withdrawNotices { key, session in
-                    switch key {
-                    case .approval: new.sessions[session]?.state != .requiresAction
-                    case .turn: new.sessions[session]?.unread == nil
-                    }
+    // settleListing replaces the listing whole. An approval that ended while
+    // the link was down sent no update: its session is gone or no longer
+    // requires action. A turn notice goes once its session is read on any
+    // device. A draft whose workspace is gone ends.
+    private func settleListing(_ outcome: Outcome) {
+        switch outcome {
+        case .reply(.listing(let new)):
+            listing = new
+            withdrawNotices { key, session in
+                switch key {
+                case .approval: new.sessions[session]?.state != .requiresAction
+                case .turn: new.sessions[session]?.unread == nil
                 }
-                if let draft = newSession, new.order[draft.form.workspaceID] == nil {
-                    dropNewSession()
-                }
-                markSeen()
-            case .failure(let message): logger.error("workspace/list: \(message, privacy: .public)")
-            default: break
             }
-            return
-        }
-        if newSession?.repository == .unknown(id) {
-            if case .repository(let repository) = reply {
-                newSession!.repository = .known(repository)
-            } else {
-                // oxd could not say, as for a workspace removed meanwhile:
-                // the session runs in the workspace directory.
-                newSession!.repository = .known(false)
+            if let draft = newSession, new.order[draft.form.workspaceID] == nil {
+                dropNewSession()
             }
-            return
-        }
-        if let action = actions.removeValue(forKey: id) {
-            switch (action, reply) {
-            case (.archive(let session), .unsavedWork(let reason)):
-                confirmation = .archive(session, reason: reason)
-            case (.addWorkspace, .workspace(let workspaceID)):
-                if var form = shownNewSession?.form {
-                    form.workspaceID = workspaceID
-                    editNewSession(form)
-                }
-            case (_, .failure(let message)), (_, .unsavedWork(let message)):
-                failure = message
-            default:
-                break
-            }
-            return
-        }
-        if let target = fileRequests.removeValue(forKey: id) {
-            applyFileReply(target, reply)
-            return
-        }
-        // A reply for a load the selection change cleared matches no entry.
-        if let image = images.values.first(where: { $0.load == .loading(id) }) {
-            switch reply {
-            case .image(let data): image.load = .loaded(data)
-            case .failure(let message): image.load = .failed(message)
-            default: break
-            }
-            return
-        }
-        guard case .loading(let session, id, _) = transcript else { return }
-        switch reply {
-        case .transcript(let loaded):
-            transcript = .live(session, loaded)
-            defer { markSeen() }
-            let held = Set(loaded.approvals.map(\.id))
-            if var chat = chats[session] {
-                chat.drafts = chat.drafts.filter { held.contains($0.key) }
-                chat.answering = chat.answering.filter { held.contains($0.key) }
-                chats[session] = chat
-            }
-            if chats[session]?.request == nil {
-                chats[session]?.reconcile(
-                    queued: Set(loaded.queued.compactMap(\.messageID)), taken: loaded.taken,
-                    draft: &texts[session, default: ""])
-            }
-        case .failure(let message): transcript = .failed(session, message)
+            markSeen()
+        case .reply(.failure(let message)): logger.error("workspace/list: \(message, privacy: .public)")
         default: break
         }
     }
 
-    // applyChatReply settles the session's request. A refused send returns its
-    // prompt to the draft; an accepted one is held under oxd's message ID
-    // until the harness takes or drops it, and is reconciled now with what the
-    // live transcript shows, as a prompt_cancelled may have come first. A
-    // creation settles as applyCreationReply says.
-    private func applyChatReply(_ id: String, _ reply: Reply) {
-        let request = chats[id]!.request
-        chats[id]!.request = nil
-        if case .create(_, let prompt) = request { return applyCreationReply(reply, prompt: prompt) }
-        switch reply {
-        case .failure(let message):
-            chats[id]!.error = message
-            if case .send(_, let prompt) = request { chats[id]!.restore(prompt, to: &texts[id, default: ""]) }
-        case .sent(let messageID):
-            if case .send(_, let prompt) = request {
-                chats[id]!.sent = Sent(messageID: messageID, prompt: prompt)
-                if case .live(id, let live) = transcript {
-                    chats[id]!.reconcile(
-                        queued: Set(live.queued.compactMap(\.messageID)), taken: live.taken, draft: &texts[id, default: ""])
-                }
-            }
-        default:
-            break
+    private func settleCatalog(_ outcome: Outcome) {
+        switch outcome {
+        case .reply(.catalog(let new)): catalog = new
+        case .reply(.failure(let message)): logger.error("harness/list: \(message, privacy: .public)")
+        default: break
         }
     }
 

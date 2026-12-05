@@ -24,16 +24,10 @@ public struct Sent: Sendable, Equatable {
 // order the user made them. A send and the draft's creation hold their prompt;
 // a configuration holds its patch.
 public enum ChatRequest: Sendable, Equatable {
-    case send(RequestID, Outgoing)
-    case configure(RequestID, SettingsPatch)
-    case interrupt(RequestID)
-    case create(RequestID, Outgoing)
-
-    var id: RequestID {
-        switch self {
-        case .send(let id, _), .configure(let id, _), .interrupt(let id), .create(let id, _): id
-        }
-    }
+    case send(Outgoing)
+    case configure(SettingsPatch)
+    case interrupt
+    case create(Outgoing)
 }
 
 // Chat is the app's side of one session: its unsent images, its accepted
@@ -55,7 +49,7 @@ public struct Chat: Sendable, Equatable {
     public internal(set) var sent: Sent?
     public var outgoing: Outgoing? {
         switch request {
-        case .send(_, let prompt), .create(_, let prompt): prompt
+        case .send(let prompt), .create(let prompt): prompt
         default: sent?.prompt
         }
     }
@@ -64,7 +58,7 @@ public struct Chat: Sendable, Equatable {
     // drafts are the unsent answers to approvals, by approval ID.
     public internal(set) var drafts: [String: ApprovalDraft] = [:]
     public enum ApprovalAnswer: Sendable, Equatable {
-        case sending(RequestID)
+        case sending
         case accepted
     }
 
@@ -91,7 +85,7 @@ public struct Chat: Sendable, Equatable {
 
     // pending is the change in flight, if the request is a configuration.
     public var pending: SettingsPatch? {
-        if case .configure(_, let patch) = request { patch } else { nil }
+        if case .configure(let patch) = request { patch } else { nil }
     }
 
     // take moves draft and the images into a new outgoing prompt.
@@ -133,7 +127,7 @@ public struct Chat: Sendable, Equatable {
     // input that got there first, in which case oxd refuses our send.
     public func pendingPrompt(queued: [Input]) -> Outgoing? {
         switch request {
-        case .send(_, let prompt), .create(_, let prompt):
+        case .send(let prompt), .create(let prompt):
             return queued.isEmpty ? prompt : nil
         default:
             guard let sent, !queued.contains(where: { $0.messageID == sent.messageID }) else { return nil }

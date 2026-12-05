@@ -9,10 +9,9 @@ public struct NewSession: Sendable, Equatable {
     public static let chatKey = "new-session"
 
     // Repository is whether the workspace is in a git repository: unknown
-    // while workspace/get is pending, with its request, or nil while the link
-    // is down, and then known.
+    // until workspace/get answers.
     public enum Repository: Sendable, Equatable {
-        case unknown(RequestID?)
+        case unknown
         case known(Bool)
     }
 
