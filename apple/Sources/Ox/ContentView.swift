@@ -18,7 +18,7 @@ struct ContentView: View {
     var body: some View {
         navigation
             .environment(store)
-            .environment(\.addWorkspace, addWorkspace)
+            .environment(\.addWorkspace, AddWorkspaceAction(action: addWorkspace))
             .task { openLaunchSelection() }
 #if os(macOS)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
@@ -161,7 +161,16 @@ extension EnvironmentValues {
 }
 #endif
 
+// AddWorkspaceAction starts adding a workspace. Every instance sets the same
+// window state, so all are equal and a new one leaves dependents valid.
+struct AddWorkspaceAction: Equatable {
+    let action: () -> Void
+
+    func callAsFunction() { action() }
+
+    static func == (_: Self, _: Self) -> Bool { true }
+}
+
 extension EnvironmentValues {
-    // addWorkspace starts adding a workspace.
-    @Entry var addWorkspace: () -> Void = {}
+    @Entry var addWorkspace = AddWorkspaceAction {}
 }
