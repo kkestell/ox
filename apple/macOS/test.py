@@ -39,6 +39,7 @@ APPLE = Path(__file__).resolve().parents[1]
 REPO = APPLE.parent
 TEST_APP = APPLE / "build" / "OxUITest.app"
 BUNDLE_ID = "com.kkestell.ox.uitest"
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 MODELS = [
     dict(id="test-model", name="Test Model"),
     dict(id="other-model", name="Other Model"),
@@ -388,6 +389,9 @@ def build_test_app():
                     str(TEST_APP / "Contents" / "Info.plist")], check=True)
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(TEST_APP)], check=True,
                    stderr=subprocess.DEVNULL)
+    # LaunchServices can register the copy before its bundle ID changes, and
+    # XCTest finds the app it launches by the ID LaunchServices holds.
+    subprocess.run([LSREGISTER, "-f", str(TEST_APP)], check=True)
 
 
 # FAILED matches the line XCTest prints when a test fails.
