@@ -978,6 +978,7 @@ public final class Store {
             try data.write(to: file)
             shownImage = file
         } catch {
+            try? FileManager.default.removeItem(at: folder)
             failure = "can't show this image: \(error.localizedDescription)"
         }
     }

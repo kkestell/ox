@@ -155,10 +155,10 @@ final class ComposerTests: OxUITestCase {
         let stored = images.buttons["Image 1 of 1"]
         expectExists(stored)
         stored.click()
-        let done = app.buttons["Done"]
-        expectExists(done, "clicking a sent image opens it")
-        done.click()
-        expectGone(done)
+        let preview = app.windows.matching(NSPredicate(format: "title BEGINSWITH 'Image'")).firstMatch
+        expectExists(preview, "clicking a sent image opens it in Quick Look")
+        preview.buttons[XCUIIdentifierCloseWindow].click()
+        expectGone(preview)
     }
 
     func testImagesOverTheLimitAreRefused() throws {

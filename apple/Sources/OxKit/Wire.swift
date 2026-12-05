@@ -860,7 +860,7 @@ private struct OpenRouterResult: Decodable {
 }
 
 // ImageResult is session/image's result; JSONDecoder reads its base64 data.
-// Its mime_type must name a type the system knows.
+// Its mime_type must name an image type the system declares.
 private struct ImageResult: Decodable {
     let data: Data
     let type: UTType
@@ -871,8 +871,8 @@ private struct ImageResult: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         data = try c.decode(Data.self, forKey: .data)
         let mimeType = try c.decode(String.self, forKey: .mimeType)
-        guard let type = UTType(mimeType: mimeType) else {
-            throw DecodingError.dataCorruptedError(forKey: .mimeType, in: c, debugDescription: "unknown type \(mimeType)")
+        guard let type = UTType(mimeType: mimeType), type.isDeclared, type.conforms(to: .image) else {
+            throw DecodingError.dataCorruptedError(forKey: .mimeType, in: c, debugDescription: "not an image type: \(mimeType)")
         }
         self.type = type
     }

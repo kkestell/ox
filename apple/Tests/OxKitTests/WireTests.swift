@@ -245,9 +245,10 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
     }
 
-    @Test func anImageOfAnUnknownTypeFails() throws {
-        guard case .reply(_, .failure)? = try decode(reply(3, ["mime_type": "nonsense", "data": "AQID"]), kind: .image) else {
-            Issue.record("an image of an unknown type decoded")
+    @Test(arguments: ["nonsense", "image/x-undeclared", "text/plain"])
+    func anImageOfAnotherTypeFails(mimeType: String) throws {
+        guard case .reply(_, .failure)? = try decode(reply(3, ["mime_type": mimeType, "data": "AQID"]), kind: .image) else {
+            Issue.record("an image of type \(mimeType) decoded")
             return
         }
     }
