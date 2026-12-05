@@ -578,8 +578,11 @@ them.
   `workspace/list` reply replaces the listing, a `harness/list` reply the
   catalog, and a `skill/list` reply the skills, asked for each time a Claude
   draft becomes a slash token. While `session/get` is pending, the selected
-  session's updates are dropped; a reply whose ID is not the pending request is
-  ignored.
+  session's updates are dropped. The store records what each request in flight
+  settles, and its reply, or the lost connection, goes to that one workflow. A
+  request for state the store discards, such as the previous selection's
+  `session/get` or the draft's `workspace/get` for a workspace it left, is
+  forgotten, and its reply ignored.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,

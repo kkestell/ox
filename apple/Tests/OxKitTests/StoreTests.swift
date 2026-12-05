@@ -305,7 +305,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             event("session/labeled", ["session_id": pinned, "label": "Marked"]),
         ])
         try await waitUntil { h.session[pinned]?.label == "Marked" }
-        guard case .loading(pinned, _, nil) = h.store.transcript else {
+        guard case .loading(pinned, nil) = h.store.transcript else {
             Issue.record("transcript is \(h.store.transcript)")
             return
         }
@@ -376,7 +376,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(catalog.method == "harness/list")
         #expect(get.method == "session/get")
         #expect(get.params["session_id"] as? String == pinned)
-        guard case .loading(pinned, _, let previous?) = h.store.transcript else {
+        guard case .loading(pinned, let previous?) = h.store.transcript else {
             Issue.record("transcript is \(h.store.transcript)")
             return
         }
@@ -728,7 +728,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             reply(a.id, ["mime_type": "image/png", "data": png.base64EncodedString()]),
             refuse(b.id, "image not found", code: -32001),
         ])
-        try await waitUntil { h.store.image("b").load != nil && h.store.image("b").load != .loading(RequestID(value: b.id)) }
+        try await waitUntil { h.store.image("b").load != nil && h.store.image("b").load != .loading }
         #expect(h.store.image("a").load == .loaded(png))
         #expect(h.store.image("b").load == .failed("image not found"))
         h.store.showImage("a")
@@ -801,7 +801,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let stale = try await h.peer.request()
         h.store.showFile("a10.txt")
         let current = try await h.peer.request()
-        try await h.peer.write([reply(stale.id, ["text": "nine"]), reply(current.id, ["text": "ten"])])
+        try await h.peer.write([
+            reply(stale.id, ["text": "nine"]), event("session/labeled", ["session_id": top, "label": "Marked"]),
+        ])
+        try await waitUntil { h.session[top]?.label == "Marked" }
+        #expect(h.store.fileText == nil)
+        try await h.peer.write(reply(current.id, ["text": "ten"]))
         try await waitUntil { h.store.fileText != nil }
         #expect(h.store.openFile == "a10.txt" && h.store.fileText == .value("ten"))
         h.store.closeFile()
@@ -1185,7 +1190,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     // through position in flight, then reads that request and returns its ID.
     @discardableResult
     private func markRead(_ h: Harness, _ session: String, through position: Int) async throws -> Int {
-        try await waitUntil { h.store.marking.values.contains(MarkRead(session: session, through: Int64(position))) }
+        try await waitUntil { h.store.marking.contains(MarkRead(session: session, through: Int64(position))) }
         let request = try await h.peer.request()
         #expect(request.method == "session/mark_read")
         #expect(request.params["session_id"] as? String == session)
@@ -1799,9 +1804,39 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let second = try await h.peer.request()
         #expect(second.method == "workspace/get")
         #expect(second.params["workspace_id"] as? String == "other")
-        try await h.peer.write([reply(first.id, ["repository": true]), reply(second.id, ["repository": false])])
-        try await waitUntil { if case .known = h.store.newSession!.repository { true } else { false } }
-        #expect(h.store.newSession!.repository == .known(false), "the first workspace's answer is ignored")
+        try await h.peer.write([
+            reply(first.id, ["repository": true]), event("session/labeled", ["session_id": top, "label": "Marked"]),
+        ])
+        try await waitUntil { h.session[top]?.label == "Marked" }
+        #expect(h.store.newSession!.repository == .unknown, "the first workspace's answer is ignored")
+        try await h.peer.write(reply(second.id, ["repository": false]))
+        try await waitUntil { h.store.newSession!.repository == .known(false) }
+    }
+
+    // A creation whose draft ended with its workspace settles nothing in the
+    // draft that replaced it.
+    @Test func aDroppedDraftsCreationReplyLeavesTheNextDraft() async throws {
+        let h = try Harness()
+        try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        let (dropped, _) = try await creating(h)
+        try await h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
+        try await waitUntil { h.store.newSession == nil }
+        h.store.openNewSession(workspace: "other")
+        let probe = try await h.peer.request()
+        try await h.peer.write(reply(probe.id, ["repository": false]))
+        try await waitUntil { h.store.newSession?.repository == .known(false) }
+        h.store.setDraft(draftID(h), "Again.")
+        h.store.create()
+        let next = try await h.peer.request()
+        #expect(next.method == "session/create")
+        try await h.peer.write([
+            refuse(dropped, "workspace not found"), event("workspace/created", ["workspace_id": "marker", "path": "/tmp/m"]),
+        ])
+        try await waitUntil { h.store.listing?.order["marker"] != nil }
+        #expect(h.store.creatingNewSession)
+        #expect(h.store.draft(draftID(h)) == "")
+        #expect(h.store.chat(draftID(h)).error == nil)
+        #expect(h.store.chat(draftID(h)).outgoing?.text == "Again.")
     }
 
     @Test func aWorkspaceAddedWhileTheDraftShowsBecomesItsWorkspace() async throws {
@@ -1997,7 +2032,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.chat("s1").request == nil)
         #expect(try await h.peer.request().method == "session/get", "no session/send")
         #expect(h.store.selection == "s1")
-        if case .loading("s1", _, let previous?) = h.store.transcript {
+        if case .loading("s1", let previous?) = h.store.transcript {
             #expect(previous.rows.isEmpty)
         } else {
             Issue.record("the session is not loading with an empty transcript shown")
