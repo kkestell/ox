@@ -206,12 +206,10 @@ func (e *engine) onAnswered(ev answered) error {
 
 // next takes up calls, the response's calls not yet answered, oldest first,
 // and posts the next request once every call is answered. A call whose
-// arguments are invalid is answered at once. A call of one of Ox's tools runs
-// without asking unless the tool is not approved, when it asks in Manual
-// and Auto. A view_image call is answered at once with the image it
-// names, read on the loop goroutine, so no interrupt or stop lands between the
-// call and its answer. In Auto, a shell call takes autocheck.Check's verdict:
-// it runs, goes to the decision model, or asks for approval. In Manual it asks.
+// arguments are invalid is answered at once. A view_image call is answered at
+// once with the image it names, read on the loop goroutine, so no interrupt or
+// stop lands between the call and its answer. A shell call, and a call of one
+// of Ox's tools, takes autocheck.Route's verdict.
 func (e *engine) next(calls []toolCall) error {
 	if len(calls) == 0 {
 		return e.request()
@@ -247,18 +245,15 @@ func (e *engine) next(calls []toolCall) error {
 		return e.answer(p, outcome{text: err.Error(), isError: true})
 	case name == "view_image":
 		return e.answer(p, readImage(e.workspace, path))
-	case e.settings.PermissionMode == agent.YOLO:
-		return e.execute(p, command)
-	case e.settings.PermissionMode == agent.Auto:
-		switch autocheck.Check(command.Command, e.workspace).Verdict {
-		case autocheck.Run:
-			return e.execute(p, command)
-		case autocheck.Judge:
-			return e.judge(p, command)
-		case autocheck.Ask:
-		}
 	}
-	e.askShell(p, command)
+	switch autocheck.Route(e.settings.PermissionMode, autocheck.Shell(command.Command), e.workspace) {
+	case autocheck.Run:
+		return e.execute(p, command)
+	case autocheck.Judge:
+		return e.judge(p, command)
+	case autocheck.Ask:
+		e.askShell(p, command)
+	}
 	return nil
 }
 
@@ -346,15 +341,19 @@ func decodeArguments(arguments string, v any) error {
 }
 
 // callOx takes up p's call, a call of one of Ox's tools: it asks the user
-// first when the tool asks, and otherwise calls it. Arguments that are not one
+// first when autocheck.Route says to, and otherwise calls it. Arguments that are not one
 // JSON object are answered at once.
 func (e *engine) callOx(p pending) error {
 	arguments, ok := shown(p.call.Function.Arguments)
 	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: p.call.Function.Name, Input: arguments})
-	switch {
-	case !ok:
+	if !ok {
 		return e.answer(p, outcome{text: "arguments: must be one JSON object", isError: true})
-	case e.ox.asks(p.call.Function.Name) && e.settings.PermissionMode != agent.YOLO:
+	}
+	call := autocheck.Approved
+	if e.ox.asks(p.call.Function.Name) {
+		call = autocheck.OxTool
+	}
+	if autocheck.Route(e.settings.PermissionMode, call, e.workspace) == autocheck.Ask {
 		e.ask(p, arguments, func() error { return e.forward(p, arguments) })
 		return nil
 	}

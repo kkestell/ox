@@ -44,11 +44,8 @@ func (a *Agent) dialog(r record) {
 	}
 }
 
-// toolCall routes the call Ox's extension asks about in the dialog id. Ox's
-// approved tools and Pi's read-only tools run. In Manual every other call asks
-// the user. In Auto, any other Ox tool asks, a shell command runs, asks, or
-// goes to the decision model as autocheck.Check decides, and every other call
-// runs. In YOLO every call runs.
+// toolCall routes the call Ox's extension asks about in the dialog id with
+// autocheck.Route. Ox's approved tools and Pi's read-only tools are approved.
 func (a *Agent) toolCall(id, request string) {
 	var call struct {
 		ToolName  string          `json:"tool_name"`
@@ -59,25 +56,20 @@ func (a *Agent) toolCall(id, request string) {
 		a.broke(fmt.Sprintf("a tool call request %q: %v", request, err))
 		return
 	}
-	switch {
-	case a.approved[call.ToolName]:
-		a.allow(id)
-		return
-	case a.settings.PermissionMode == agent.YOLO:
-		a.allow(id)
-		return
-	case a.settings.PermissionMode != agent.Auto, strings.HasPrefix(call.ToolName, "mcp__ox__"):
-		a.ask(id, json.RawMessage(request))
-		return
-	case call.ToolName != "bash":
-		a.allow(id)
-		return
-	}
 	var shell struct {
 		Command string `json:"command"`
 	}
-	json.Unmarshal(call.Input, &shell)
-	switch autocheck.Check(shell.Command, a.workspace).Verdict {
+	route := autocheck.Other
+	switch {
+	case a.approved[call.ToolName]:
+		route = autocheck.Approved
+	case strings.HasPrefix(call.ToolName, "mcp__ox__"):
+		route = autocheck.OxTool
+	case call.ToolName == "bash":
+		json.Unmarshal(call.Input, &shell)
+		route = autocheck.Shell(shell.Command)
+	}
+	switch autocheck.Route(a.settings.PermissionMode, route, a.workspace) {
 	case autocheck.Run:
 		a.allow(id)
 	case autocheck.Ask:

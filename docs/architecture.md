@@ -101,6 +101,7 @@ flowchart TD
   engine --> agent
   engine --> autocheck
   wire --> agent
+  autocheck --> agent
   server --> config
   server --> store
   server --> jsonrpc
@@ -128,7 +129,7 @@ flowchart TD
 | `ur`         | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                                                                                                                                                                          |
 | `pi`         | The Pi harness: starting `pi --mode rpc` with Ox's extension, adapting Pi's RPC records to an `Agent`, routing its tool calls, checking its models at startup, and running `pi -p`.                                                                                                                                                                                          |
 | `ur/wire`    | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                                                                                                                                                                                 |
-| `autocheck`  | Auto's decision on a shell command: bash rules that run, judge, or ask, and the decision model client for the commands they judge.                                                                                                                                                                                                                                           |
+| `autocheck`  | Each permission mode's routing of a tool call, Auto's bash rules that run, judge, or ask a shell command, and the decision model client for the commands they judge.                                                                                                                                                                                                         |
 | `ur/engine`  | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                                                                                                                                                                                   |
 | `openrouter` | The OpenRouter API key's source: a Keychain item, or a key in memory.                                                                                                                                                                                                                                                                                                        |
 | `fake`       | In-process echo harness used by tests.                                                                                                                                                                                                                                                                                                                                       |
@@ -421,12 +422,12 @@ stateDiagram-v2
   one written when the interrupt was sent, or the agent ends.
 - **Permissions:** The agent applies Ox's
   [permission mode](protocol.md#approval-lifecycle) to each `can_use_tool`
-  request, deciding `Bash` and `Monitor` commands in `auto` with
-  `autocheck.Check`. A command it judges joins `judging` while a goroutine reads
-  the session's instruction files, asks the decision model with the recent
-  messages and actions `Options.Recent` reads from the history, and delivers the
-  answer through `Events`; the agent then allows the request or publishes its
-  approval. A request is in `judging` or `approvals`, never both.
+  request with `autocheck.Route`, `Bash` and `Monitor` being shell calls. A
+  command it judges joins `judging` while a goroutine reads the session's
+  instruction files, asks the decision model with the recent messages and
+  actions `Options.Recent` reads from the history, and delivers the answer
+  through `Events`; the agent then allows the request or publishes its approval.
+  A request is in `judging` or `approvals`, never both.
   `control_cancel_request`, `idle`, and the agent's end cancel a judgment, and
   its late answer is dropped. Claude reports `requires_action` before every
   request, so the agent ignores it and reports `requires_action` itself when it
@@ -468,8 +469,8 @@ The `ur` process:
 - Validates each shell call's arguments once, so the transcript, approval card,
   and executed command share one value, and runs it inside its own process
   group.
-- Decides each shell call in `auto` with `autocheck.Check`. A judged call is the
-  turn's `judging` step while a goroutine on the turn's context asks the
+- Decides each shell call and Ox tool call with `autocheck.Route`. A judged call
+  is the turn's `judging` step while a goroutine on the turn's context asks the
   decision model at `-decisions` with the workspace's `AGENTS.md` and the
   conversation's recent messages and actions; the call then runs or asks. An
   interrupt or stop cancels the turn's context, and the loop drops the answer of
@@ -499,11 +500,11 @@ extension, and the session file to resume as flags, and drives it over
 offers Pi, replacing it by a rename. The extension registers Ox's MCP server
 from `OX_PI_MCP`, which it removes from the environment Pi's tools inherit, and
 forwards every tool call to `oxd` as an input dialog titled `ox:tool_call`. It
-decides nothing: `internal/pi/approval.go` routes each call by its permission
-mode, with `autocheck.Check` for `bash` in `auto`. A judged command joins
-`judging` while a goroutine reads the instruction files Pi loads and asks the
-decision model, delivering the answer through `Events`. Every other dialog, from
-the user's own extensions, is declined at once.
+decides nothing: `internal/pi/approval.go` routes each call with
+`autocheck.Route`, `bash` being a shell call. A judged command joins `judging`
+while a goroutine reads the instruction files Pi loads and asks the decision
+model, delivering the answer through `Events`. Every other dialog, from the
+user's own extensions, is declined at once.
 
 The agent's phase is one value:
 

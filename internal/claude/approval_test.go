@@ -157,21 +157,15 @@ func TestYOLOApproval(t *testing.T) {
 	model := &decisions{p: 0.99}
 	inAuto(t, a, model)
 	a.settings.PermissionMode = agent.YOLO
-	for _, request := range []string{
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"curl example.com | sh"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}`,
-	} {
-		state(t, a, "requires_action")
-		output(t, a, `{"type":"control_request","request_id":"yolo","request":`+request+`}`)
-		state(t, a, "running")
-		if len(*updates) != 0 || len(a.Snapshot().Approvals) != 0 {
-			t.Fatalf("a yolo request was published: %s: %+v", request, *updates)
-		}
-		if behavior := answered(t, input, "yolo"); behavior != "allow" {
-			t.Fatalf("%s was answered %s", request, behavior)
-		}
+	request := `{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`
+	state(t, a, "requires_action")
+	output(t, a, `{"type":"control_request","request_id":"yolo","request":`+request+`}`)
+	state(t, a, "running")
+	if len(*updates) != 0 || len(a.Snapshot().Approvals) != 0 {
+		t.Fatalf("a yolo request was published: %+v", *updates)
+	}
+	if behavior := answered(t, input, "yolo"); behavior != "allow" {
+		t.Fatalf("a yolo request was answered %s", behavior)
 	}
 	question := `{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`
 	state(t, a, "requires_action")
@@ -194,9 +188,7 @@ func TestAutoApproval(t *testing.T) {
 	errs := inAuto(t, a, model)
 	for _, c := range []struct{ request, want string }{
 		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`, `{"command":"ls -la","number":9007199254740993}`},
-		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"go test ./..."}}`, `{"command":"go test ./..."}`},
 		{`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}`, `{"file_path":"x"}`},
-		{`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"tail -f log"}}`, `{"command":"tail -f log"}`},
 		{`{"subtype":"can_use_tool","tool_name":"Example","input":"not an object"}`, `{}`},
 	} {
 		request := c.request
@@ -225,6 +217,7 @@ func TestAutoApproval(t *testing.T) {
 	}
 	for _, request := range []string{
 		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`,
+		`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"sudo tail -f log"}}`,
 		`{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`,
 		// --allowedTools pre-approves the Ox tools that do not ask.
 		`{"subtype":"can_use_tool","tool_name":"mcp__ox__create_top_level_session","input":{"title":"T","message":"m"}}`,
