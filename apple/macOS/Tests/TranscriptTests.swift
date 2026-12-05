@@ -113,6 +113,22 @@ final class TranscriptTests: OxUITestCase {
         expectAtNewest()
     }
 
+    func testScrolledUpTheComposerIsOneRowUntilThePromptIsClicked() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        expectExists(app.staticTexts["Line 80."])
+        let settings = app.menuButton("composer-settings", "Test Model")
+        expectExists(settings)
+        scrollUp()
+        expectGone(settings, "scrolled up, the composer leaves out its settings")
+        expectGone(app.buttons["attach"], "scrolled up, the composer leaves out the attach button")
+        app.prompt.click()
+        expectGone(app.buttons["Scroll to Bottom"], "clicking the prompt returns to the bottom")
+        expectExists(settings, "at the bottom, the composer shows its settings again")
+        expectExists(app.buttons["attach"])
+    }
+
     func testStaysAtTheNewestRowAsRowsMeasureShorter() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha", files: ["notes.txt": "notes\n"])],
@@ -187,15 +203,17 @@ final class TranscriptTests: OxUITestCase {
         waitForTurn()
         reasoning.click()
         expect(reasoning, "value == 'Expanded'")
+        // With a draft, Send is enabled only while the transcript is live, and
+        // it stays in the composer scrolled up.
+        type("draft")
         scrollUp()
         try fixture.stopDaemon()
         let banner = app.staticTexts["Reconnecting to oxd…"]
         expectExists(banner)
+        expect(app.action, "enabled == false")
         try fixture.startDaemon()
         expectGone(banner, timeout: 20)
-        // The composer shows the model only once the reloaded transcript is
-        // live.
-        expectExists(app.menuButton("composer-settings", "Test Model"), "the transcript reloads")
+        expect(app.action, "enabled == true")
         let jump = app.buttons["Scroll to Bottom"]
         XCTAssertTrue(jump.exists, "the view stays scrolled up")
         XCTAssertFalse(app.staticTexts["Line 80."].isHittable)

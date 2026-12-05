@@ -7,9 +7,15 @@ import SwiftUI
 // selected, it shows the new-session draft if there is one. The Files button
 // shows the session's file tree: on the Mac in the inspector, with the file
 // opened from it in place of the transcript, and on iPhone pushed over the
-// session, with the file opened from it pushed over the tree.
+// session, with the file opened from it pushed over the tree. While the
+// transcript rests above its bottom, the composer shrinks to one row, and a tap
+// in its prompt returns the transcript to the bottom.
 struct DetailView: View {
     let store: Store
+    // away is whether the shown transcript rests above its bottom, and
+    // returns counts the composer's requests to return it there.
+    @State private var away = false
+    @State private var returns = 0
 #if os(macOS)
     @State private var showingFiles = false
 #else
@@ -100,7 +106,7 @@ struct DetailView: View {
             content
                 .safeAreaBar(edge: .bottom) {
                     if let session, composing {
-                        ComposerView(store: store, session: session.id) {
+                        ComposerView(store: store, session: session.id, compact: away, expand: { returns += 1 }) {
                             SettingsMenus(store: store, session: session.id, harness: session.harness)
                         }
                         // Each session gets its own editor, which takes focus
@@ -114,6 +120,9 @@ struct DetailView: View {
                 }
             }
         }
+        // One animation moves the composer, the bar it sits in, and the
+        // transcript's inset together.
+        .onPreferenceChange(TranscriptAway.self) { new in withAnimation(.smooth) { away = new } }
         .droppingImages(beginAttachment: dropAttachment)
         .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
             ImageSheet(store: store)
@@ -146,7 +155,7 @@ struct DetailView: View {
             TranscriptView(
                 transcript: shown.transcript, reloading: store.transcript.reloading,
                 pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
-                acting: store.chat(shown.id).acting)
+                acting: store.chat(shown.id).acting, returns: returns)
                 .id(shown.id)
         } else {
             switch store.transcript {
@@ -272,11 +281,12 @@ private extension View {
 // edge, which SwiftUI resolves from its own layout. Scrolling up or opening a
 // disclosure or jumping to the top holds the view still, and it offers a
 // button back to the bottom.
-// Sending a prompt or answering an approval returns it to the bottom. A
-// reload that lands while following replaces the scroll view, which opens at
-// the new bottom: the lazy stack estimates the height of rows it has not laid
-// out, and rows that arrive at once can leave a kept scroll view resting
-// above the new bottom or past the end until the user scrolls.
+// Sending a prompt, answering an approval, or a new return request returns it
+// to the bottom. A reload that lands while following replaces the scroll view,
+// which opens at the new bottom: the lazy stack estimates the height of rows it
+// has not laid out, and rows that arrive at once can leave a kept scroll view
+// resting above the new bottom or past the end until the user scrolls. It
+// reports whether it rests above its bottom as TranscriptAway.
 struct TranscriptView: View {
     let transcript: Transcript
     // reloading is whether a reload's transcript is on its way to replace
@@ -289,6 +299,8 @@ struct TranscriptView: View {
     // acting holds the IDs of the user's prompt on the way and answers on
     // the way. A new ID means the user acted.
     let acting: Set<String>
+    // returns counts requests to return to the bottom; each new count is one.
+    var returns = 0
     @State private var position = ScrollPosition()
     @State private var follow = Follow()
     // expanded holds the ids of the reasoning rows and shell call rows the
@@ -350,6 +362,8 @@ struct TranscriptView: View {
                 returnToBottom()
             }
         }
+        .onChange(of: returns) { returnToBottom() }
+        .preference(key: TranscriptAway.self, value: follow.state == .away)
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
             follow.moved(from: old, to: new)
         }
@@ -402,6 +416,13 @@ struct TranscriptView: View {
             expanded.remove(id)
         }
     }
+}
+
+// TranscriptAway is whether the shown transcript rests above its bottom, and
+// false while none shows.
+struct TranscriptAway: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 private extension Row.Kind {

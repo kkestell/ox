@@ -112,6 +112,21 @@ final class TranscriptTests: OxUITestCase {
         expectAtNewest()
     }
 
+    func testScrolledUpTheComposerIsOneRowUntilThePromptIsTapped() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        expectExists(app.staticTexts["Line 80."])
+        settingsShow("Test Model")
+        scrollUp()
+        expectGone(app.buttons["composer-settings"], "scrolled up, the composer leaves out its settings")
+        expectGone(app.buttons["attach"], "scrolled up, the composer leaves out the attach button")
+        app.prompt.tap()
+        expectGone(app.buttons["Scroll to Bottom"], "tapping the prompt returns to the bottom")
+        settingsShow("Test Model", "at the bottom, the composer shows its settings again")
+        expectExists(app.buttons["attach"])
+    }
+
     // The running session streams for the whole test, over a connection
     // that delays each chunk 150 ms each way.
     func testOpensARunningSessionAtItsNewestOutput() throws {
@@ -200,15 +215,17 @@ final class TranscriptTests: OxUITestCase {
         waitForTurn()
         reasoning.tap()
         expect(reasoning, "value == 'Expanded'")
+        // With a draft, Send is enabled only while the transcript is live, and
+        // it stays in the composer scrolled up.
+        type("draft")
         scrollUp()
         try fixture.stopDaemon()
         let banner = app.staticTexts["Reconnecting to oxd…"]
         expectExists(banner)
+        expect(app.action, "enabled == false")
         try fixture.startDaemon()
         expectGone(banner, timeout: 20)
-        // The composer shows the model only once the reloaded transcript is
-        // live.
-        settingsShow("Test Model", "the transcript reloads")
+        expect(app.action, "enabled == true")
         let jump = app.buttons["Scroll to Bottom"]
         XCTAssertTrue(jump.exists, "the view stays scrolled up")
         XCTAssertFalse(app.staticTexts["Line 80."].isHittable)
