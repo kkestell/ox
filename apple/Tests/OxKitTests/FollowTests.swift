@@ -9,6 +9,12 @@ private func away() -> Follow {
     return follow
 }
 
+// resting is a place gap points above the bottom, away from the top.
+private func resting(_ gap: Double) -> Follow.Place { Follow.Place(gap: gap, atTop: false) }
+
+// top is the top edge, gap points above the bottom.
+private func top(_ gap: Double) -> Follow.Place { Follow.Place(gap: gap, atTop: true) }
+
 @Suite struct FollowTests {
     @Test func aScrollEndingNearTheBottomFollows() {
         var follow = Follow()
@@ -68,27 +74,50 @@ private func away() -> Follow {
     @Test func anOpeningThatLeavesTheBottomInViewFollows() {
         var follow = Follow()
         follow.opened()
-        follow.moved(gap: -300)
+        follow.moved(from: resting(150), to: resting(-300))
         #expect(follow.state == .following)
     }
 
     @Test func anOpeningThatPushesTheBottomOutOfViewStaysAway() {
         var follow = Follow()
         follow.opened()
-        follow.moved(gap: 150)
+        follow.moved(from: resting(-300), to: resting(150))
         #expect(follow.state == .away)
     }
 
     @Test func aFrameOffTheBottomWhileFollowingKeepsFollowing() {
         var follow = Follow()
-        follow.moved(gap: 2000)
+        follow.moved(from: resting(0), to: resting(2000))
+        #expect(follow.state == .following)
+    }
+
+    // The iPhone status-bar tap scrolls to the top with no scroll phase.
+    @Test func aJumpToTheTopWhileFollowingGoesAway() {
+        var follow = Follow()
+        follow.moved(from: resting(0), to: top(2000))
+        #expect(follow.state == .away)
+        #expect(!follow.holdsBottom)
+    }
+
+    // Ox's own scroll back to the bottom starts from the top.
+    @Test func leavingTheTopWhileFollowingKeepsFollowing() {
+        var follow = away()
+        follow.returned()
+        follow.moved(from: top(2000), to: top(2000))
+        follow.moved(from: top(2000), to: resting(1000))
+        #expect(follow.state == .following)
+    }
+
+    @Test func reachingTheTopOfContentThatFitsKeepsFollowing() {
+        var follow = Follow()
+        follow.moved(from: resting(0), to: top(-300))
         #expect(follow.state == .following)
     }
 
     @Test func movingDuringTheUsersScrollIsLeftToItsEnd() {
         var follow = Follow()
         follow.began()
-        follow.moved(gap: 2000)
+        follow.moved(from: resting(1000), to: top(2000))
         #expect(follow.state == .scrolling)
     }
 

@@ -543,22 +543,27 @@ conversation files stay on disk. A session with children returns `-32000`
 requests, and refuses a prompt, a message, a child, and another destroy with
 `-32000` `session is being deleted`.
 
-A worktree session's worktree is then removed with git, with its submodules; its
-branch is not deleted. Files git ignores are deleted with the worktree. These
-leave the session parked and listed:
+A worktree session's worktree is checked before anything stops. A worktree
+holding work its removal would lose returns `-32004` and leaves the session as
+it was, its turn running:
 
 - untracked files or uncommitted changes: `-32004` `worktree has uncommitted
   changes`;
 - a submodule with commits on none of its remotes: `-32004` `worktree has
   submodule commits that are not pushed`;
-- a `HEAD` on no branch: `-32004` `worktree HEAD is not on a branch`;
-- any refusal of git's own, such as a locked worktree: `-32000` with git's
-  reason.
+- a `HEAD` on no branch: `-32004` `worktree HEAD is not on a branch`.
+
+Once every process has exited, the worktree is removed with git, with its
+submodules; its branch is not deleted. Files git ignores are deleted with the
+worktree. Work written to the worktree after the check returns the same `-32004`
+refusal, and any refusal of git's own, such as a locked worktree, returns
+`-32000` with git's reason; either leaves the session parked and listed.
 
 A worktree whose folder is gone has its registration cleared. A worktree whose
 workspace folder is gone is still removed; when both are gone, its registration
-is left for git to prune. A destroy that fails after the removal leaves the
-session listed, and a repeated destroy finishes it.
+is left for git to prune. A worktree whose repository git can no longer reach,
+such as one that was moved, has its folder deleted. A destroy that fails after
+the removal leaves the session listed, and a repeated destroy finishes it.
 
 ```json
 {"jsonrpc":"2.0","id":9,"method":"session/destroy","params":{"session_id":"session-id"}}
@@ -585,9 +590,10 @@ none, unless the request carries `discard_changes: true`, which removes the
 folder without those checks. The response then waits for every process in the
 family to exit and for the removal. Work written to the worktree after the first
 check leaves the family archived and the folder in place, and returns the
-`-32004` refusal; a removal that fails otherwise returns `-32000` with the
-reason, and the family stays archived. An archive with `discard_changes` of the
-archived family removes the folder.
+`-32004` refusal; a removal that fails otherwise, such as for a repository that
+was moved, returns `-32000` with the reason, and the family stays archived with
+the folder in place. An archive with `discard_changes` of the archived family
+removes the folder.
 
 An archived session keeps its history; it refuses `session/send`,
 `session/configure`, and [`send_message`](#tools), and [`list_sessions`](#tools)
