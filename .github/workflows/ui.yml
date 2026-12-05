@@ -21,6 +21,12 @@ jobs:
           - platform: ios
             build: apple/build/ios-tests
             result: apple/build/ios-tests/Logs/Test/*.xcresult
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
       # setup-go caches Go's modules and build cache, keyed on go.sum.
@@ -28,9 +34,10 @@ jobs:
         with:
           go-version-file: go.mod
       # SwiftPM's packages and builds, and the UI test bundle's build. Each
-      # run saves its own and starts from the newest, so builds are
-      # incremental.
-      - uses: actions/cache@v6
+      # run starts from the newest and saves its own, passing or failing, so
+      # builds are incremental; the older one is then deleted.
+      - id: cache
+        uses: actions/cache/restore@v6
         with:
           path: |
             apple/.build
@@ -43,3 +50,12 @@ jobs:
         with:
           name: ${{ matrix.platform }}-ui-tests.xcresult
           path: ${{ matrix.result }}
+      - if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            apple/.build
+            ${{ matrix.build }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - if: always()
+        run: .github/prune-caches.sh ${{ matrix.platform }}-ui- ${{ steps.cache.outputs.cache-primary-key }}
