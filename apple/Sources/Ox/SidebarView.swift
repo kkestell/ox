@@ -433,14 +433,14 @@ struct SessionRow: View, Equatable {
                 }
                 label
                 if let family {
-                    Chevron(open: family)
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: toggle)
-                        .accessibilityElement()
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
-                        .accessibilityAction(.default, toggle)
-                        .accessibilityIdentifier("family-\(session.id)")
+                    // A plain button takes its own click or tap, so the row
+                    // neither selects nor opens the session.
+                    Button(action: toggle) {
+                        Chevron(open: family).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
+                    .accessibilityIdentifier("family-\(session.id)")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

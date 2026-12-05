@@ -61,6 +61,7 @@ final class SidebarTests: OxUITestCase {
         expect(chevron, "label == 'Hide Child Sessions'")
         chevron.click()
         expectGone(child, "closing the parent hides its child")
+        XCTAssertFalse(app.prompt.exists, "the chevron does not open the parent")
         chevron.click()
         expectExists(child, "opening the parent shows its child again")
     }
