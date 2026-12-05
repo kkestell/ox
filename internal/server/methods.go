@@ -80,6 +80,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listSessionFolder(reply, id, params)
 	case "session/read_file":
 		s.readSessionFile(reply, id, params)
+	case "session/list_changes":
+		s.listSessionChanges(reply, id, params)
 	case "session/approve":
 		s.approveSession(reply, id, params)
 	case "session/interrupt":

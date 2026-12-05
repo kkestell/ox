@@ -276,11 +276,14 @@ live via `server/worktree.go`.
 **Creation:** `Server.createTopLevel` checks the repository outside `Server.mu`.
 Under that lock it admits, stores, replies, publishes, starts the session's
 goroutine, and posts the first input. The session's start makes the worktree
-under `worktreeGit`. Both file methods access the directory on the session's
-goroutine, so they cannot run ahead of the first operation, and refuse while the
-deletion goroutine may remove the directory (see the
-[file methods](protocol.md#sessionlist_folder)). `Close` sets the shutdown flag
-under `Server.mu` and waits for sessions.
+under `worktreeGit`. The file methods start on the session's goroutine, so they
+cannot run ahead of the first operation, and refuse while the deletion goroutine
+may remove the directory (see the
+[file methods](protocol.md#sessionlist_folder)). `session/list_folder` and
+`session/read_file` read the directory there; `session/list_changes` reads the
+session's directory and workspace there and runs git on a goroutine of its own,
+which replies, since the reply reports files and no session state. `Close` sets
+the shutdown flag under `Server.mu` and waits for sessions.
 
 **Worktree branch:** Before an archive removes a top-level session's folder, it
 reads the branch the worktree is on and, when that differs from the one stored,
@@ -593,12 +596,20 @@ them.
   settles, and its reply, or the lost connection, goes to that one workflow. A
   request for state the store discards, such as the previous selection's
   `session/get` or the draft's `workspace/get` for a workspace it left, is
-  forgotten, and its reply ignored.
+  forgotten, and its reply ignored. While the file tree is on screen, each of
+  the selected session's tool results and the end of its running turn list its
+  folders and `session/list_changes` again. A file request asked for while one
+  for the same target is in flight is sent once more when that one settles, so a
+  burst of refreshes sends at most two; a listing's follow-up is sent only while
+  the tree is on screen. One `session/list_changes` is in flight at a time,
+  across sessions: a selection change leaves it running and ignores its reply,
+  and the new selection's listing follows it.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selection `session/get`, with the draft still waiting on it `workspace/get`,
-  `session/image` for each image load in flight, and `session/list_folder` or
-  `session/read_file` for each file request in flight; the previous transcript
+  `session/image` for each image load in flight, `session/read_file` for a file
+  read in flight, and, while the file tree is on screen, `session/list_folder`
+  or `session/list_changes` for each listing in flight; the previous transcript
   stays shown until the reply replaces it. On iPhone the scene suspends the
   store's connection and retry in the background and starts it in the
   foreground. Suspending cancels the dial or connection task, and the link stays

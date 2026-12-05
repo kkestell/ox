@@ -105,6 +105,13 @@ public enum OpenRouterKey: Sendable, Equatable {
 private enum FileTarget: Hashable {
     case folder(String)
     case file(String)
+    case changes
+
+    // isRead is whether the target is a file's text, which the file shown
+    // needs whether or not the tree is.
+    var isRead: Bool {
+        if case .file = self { true } else { false }
+    }
 }
 
 // Pending is what a request in flight settles. Its reply, or the lost
@@ -127,6 +134,9 @@ private enum Pending: Equatable {
     case creation
     case action(ListAction)
     case file(FileTarget)
+    // changes is a session/list_changes for the session named, kept across a
+    // selection change so at most one runs at a time.
+    case changes(String)
     case image(String)
 }
 
@@ -302,6 +312,12 @@ public final class Store {
     // fileText its text, nil until it is read.
     public private(set) var openFile: String?
     public private(set) var fileText: Loaded<String>?
+    // changes are the selected session's changes the file tree colors its
+    // rows with, nil until they are listed.
+    public private(set) var changes: Loaded<GitChanges>?
+    // showingFileTree is whether the file tree is on screen. While it is,
+    // the selected session's tool results and turn ends refresh it.
+    @ObservationIgnored public var showingFileTree = false
 
     // requests are the requests in flight on the connection, by what each
     // settles.
@@ -310,6 +326,9 @@ public final class Store {
     // unsentFiles are the file browser's requests that wait for the next
     // connection.
     @ObservationIgnored private var unsentFiles: Set<FileTarget> = []
+    // refetch are the file browser's requests asked for again while in
+    // flight, each sent once more when its reply arrives.
+    @ObservationIgnored private var refetch: Set<FileTarget> = []
     @ObservationIgnored private let dial: @MainActor () async throws -> Connection
     // reader dials and then applies the connection's batches; nil while no
     // dial or connection is in progress.
@@ -410,6 +429,7 @@ public final class Store {
         for (id, image) in images where image.load == .loading {
             ask(.sessionImage(selection!, imageID: id), for: .image(id))
         }
+        unsentFiles = unsentFiles.filter { showingFileTree || $0.isRead }
         for target in unsentFiles { fetch(target) }
         if let selection {
             transcript = .loading(selection, previous: transcript.shown?.transcript)
@@ -457,6 +477,7 @@ public final class Store {
         case .creation: settleCreation(outcome)
         case .action(let action): settleAction(action, outcome)
         case .file(let target): settleFile(target, outcome)
+        case .changes(let session): settleFile(.changes, outcome, current: session == selection)
         case .image(let id): settleImage(id, outcome)
         }
     }
@@ -475,7 +496,8 @@ public final class Store {
 
     // select selects a session, or none, and loads its transcript, showing
     // previous until it loads. The previous session's transcript, images,
-    // and files are dropped, with their requests.
+    // and files are dropped, with their requests, except a changes listing in
+    // flight, which runs to its end and whose reply is ignored.
     public func select(_ id: String?, previous: Transcript? = nil) {
         guard id != selection else { return }
         selection = id
@@ -486,7 +508,9 @@ public final class Store {
         expanded = []
         openFile = nil
         fileText = nil
+        changes = nil
         unsentFiles = []
+        refetch = []
         forget {
             switch $0 {
             case .transcript, .image, .file: true
@@ -992,12 +1016,13 @@ public final class Store {
 
     // MARK: Files
 
-    // refreshFiles lists the selected session's directory and each expanded
-    // folder again, keeping what the tree shows until the new listings
-    // arrive.
+    // refreshFiles lists the selected session's directory, each expanded
+    // folder, and its changes again, keeping what the tree shows until the
+    // new listings arrive.
     public func refreshFiles() {
         fetch(.folder(""))
         for path in expanded { fetch(.folder(path)) }
+        fetch(.changes)
     }
 
     // setExpanded opens or closes a folder in the file tree. An opened folder
@@ -1026,31 +1051,56 @@ public final class Store {
         fileText = nil
         forget { if case .file(.file) = $0 { true } else { false } }
         unsentFiles = unsentFiles.filter { if case .file = $0 { false } else { true } }
+        refetch = refetch.filter { if case .file = $0 { false } else { true } }
     }
 
-    // fetch sends the request for target unless one is in flight. While the
-    // link is down, it is sent on the next connection.
+    // fetch sends the request for target. One already in flight is sent
+    // once more when its reply arrives, so a burst of fetches sends at most
+    // two. One session/list_changes runs at a time, whichever session it
+    // lists. While the link is down, it is sent on the next connection.
     private func fetch(_ target: FileTarget) {
-        guard let selection, !asking(.file(target)) else { return }
-        let request: Request = switch target {
-        case .folder(let path): .sessionListFolder(selection, path: path)
-        case .file(let path): .sessionReadFile(selection, path: path)
+        guard let selection else { return }
+        let inFlight = switch target {
+        case .changes: requests.values.contains { if case .changes = $0 { true } else { false } }
+        default: asking(.file(target))
         }
-        if ask(request, for: .file(target)) { unsentFiles.remove(target) } else { unsentFiles.insert(target) }
-    }
-
-    // settleFile shows a listing or a file's text, or why oxd refused it. A
-    // request the lost connection cut off waits for the next.
-    private func settleFile(_ target: FileTarget, _ outcome: Outcome) {
-        guard case .reply(let reply) = outcome else {
-            unsentFiles.insert(target)
+        if inFlight {
+            refetch.insert(target)
             return
         }
+        let sent = switch target {
+        case .folder(let path): ask(.sessionListFolder(selection, path: path), for: .file(target))
+        case .file(let path): ask(.sessionReadFile(selection, path: path), for: .file(target))
+        case .changes: ask(.sessionListChanges(selection), for: .changes(selection))
+        }
+        if sent { unsentFiles.remove(target) } else { unsentFiles.insert(target) }
+    }
+
+    // settleFile shows a listing, a file's text, or the changes, or why oxd
+    // refused it, unless it is for a session no longer selected, and sends a
+    // fetch asked for meanwhile; a listing's only while the tree is shown.
+    // Listings and changes equal to those shown are not assigned, so they
+    // redraw nothing. A request the lost connection cut off waits for the
+    // next.
+    private func settleFile(_ target: FileTarget, _ outcome: Outcome, current: Bool = true) {
+        let wanted = refetch.remove(target) != nil
+        guard case .reply(let reply) = outcome else {
+            if current || wanted { unsentFiles.insert(target) }
+            return
+        }
+        if wanted, showingFileTree || target.isRead { fetch(target) }
+        guard current else { return }
         switch (target, reply) {
+        case (.changes, .changes(let new)):
+            let loaded = Loaded.value(GitChanges(new))
+            if changes != loaded { changes = loaded }
+        case (.changes, .failure(let message)):
+            if changes != .failed(message) { changes = .failed(message) }
         case (.folder(let path), .folder(let entries)):
-            folders[path] = .value(fileOrder(entries))
+            let loaded = Loaded.value(fileOrder(entries))
+            if folders[path] != loaded { folders[path] = loaded }
         case (.folder(let path), .failure(let message)):
-            folders[path] = .failed(message)
+            if folders[path] != .failed(message) { folders[path] = .failed(message) }
         case (.file, .file(let text)):
             fileText = .value(text)
         case (.file, .failure(let message)):
@@ -1362,6 +1412,7 @@ public final class Store {
         for inbound in batch {
             switch inbound {
             case .update(let id, let update):
+                if showingFileTree, id == selection, changesFiles(update, from: session(id)?.state) { refreshFiles() }
                 applyToListing(id, update)
                 applyToChat(id, update)
                 guard id == selection else { continue }
@@ -1382,6 +1433,16 @@ public final class Store {
             }
         }
         putBack()
+    }
+
+    // changesFiles is whether update may follow a change to the session's
+    // files: a tool's result, or the end of a turn that was running.
+    private func changesFiles(_ update: Update, from state: SessionState?) -> Bool {
+        switch update {
+        case .toolResult: true
+        case .state(let new): state == .running && new != .running
+        default: false
+        }
     }
 
     private func applyToListing(_ id: String, _ update: Update) {

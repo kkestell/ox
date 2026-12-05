@@ -367,9 +367,10 @@ relative to the directory`. An unknown session returns `-32001` `session not
 found`. A folder that cannot be listed, including one reached through a symlink
 that leads outside the directory, returns `-32000` with the reason.
 
-Both file methods wait behind the session's first startup operation, including
-its worktree checkout. They do not themselves start a parked session or make its
-worktree. A session being deleted returns `-32000` `session is being deleted`.
+The file methods, this one, `session/read_file`, and `session/list_changes`,
+wait behind the session's first startup operation, including its worktree
+checkout. They do not themselves start a parked session or make its worktree. A
+session being deleted returns `-32000` `session is being deleted`.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"session/list_folder","params":{"session_id":"session-id","path":"cmd"}}
@@ -399,6 +400,39 @@ read, including one reached through a symlink that leads outside the directory.
 
 ```json
 {"jsonrpc":"2.0","id":8,"result":{"text":"module github.com/kkestell/ox\n"}}
+```
+
+### `session/list_changes`
+
+Requires `session_id`. Returns the files in the session's `directory` that
+differ from where its branch left the workspace's branch, the merge base of the
+directory's `HEAD` and the workspace's `HEAD`: for a worktree session, its
+commits since then and its uncommitted and untracked files; for a session in the
+workspace itself, its uncommitted and untracked files. Untracked files Git
+ignores are left out. When the workspace has no commit yet, every file is added.
+
+The result holds the directory's `branch`, omitted when `HEAD` is detached, and
+its changed `files` in no order. Each file has its `path`, slash-separated and
+relative to the session's `directory`, its `status`, `added`, `modified`, or
+`deleted`, and the lines its change `added` and `removed`. A binary file counts
+0 and 0. A renamed file is a deletion and an addition. A file whose type
+changed, and a file removed from the index but kept on disk, is `modified`. An
+untracked symlink counts 1 added line. Listing writes nothing in the repository.
+
+An unknown session returns `-32001` `session not found`; a missing `session_id`
+returns `-32602` `session_id is required`. Each of these returns `-32000`: a
+directory outside a Git repository (`not a git repository`), one with no commit
+in common with the workspace's branch (`no commit in common with the workspace's
+branch`), more than 10,000 changed files (`more than 10000 changed files`), and
+any other Git failure, with its reason. The startup and deletion rules of
+[`session/list_folder`](#sessionlist_folder) also apply.
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"session/list_changes","params":{"session_id":"session-id"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":9,"result":{"branch":"ox/abc","files":[{"path":"internal/x.go","status":"modified","added":12,"removed":3}]}}
 ```
 
 ### `session/get`
