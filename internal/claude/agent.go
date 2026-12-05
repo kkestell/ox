@@ -77,10 +77,9 @@ type Agent struct {
 	// Claude's reported state. Only the first input is ever written, and only
 	// in prompting.
 	tracker          *agent.Tracker
-	approvals        []agent.Approval // pending, in arrival order
-	judging          []judgment       // requests the decision model is judging, none also in approvals
-	stops            []stop           // interrupts written whose turn has not ended
-	settings         agent.Settings   // the settings the process is using
+	approvals        *agent.Approvals
+	stops            []stop         // interrupts written whose turn has not ended
+	settings         agent.Settings // the settings the process is using
 	onUpdate         func(agent.Update)
 	onResumable      func(string)
 	onConfigured     func(agent.Settings)
@@ -148,6 +147,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		mayHaveSchedules: options.Resume != "" && options.CronCreated,
 	}
 	a.tracker = agent.NewTracker(a.publish)
+	a.approvals = agent.NewApprovals(a.tracker, events, done)
 	return a
 }
 
@@ -169,8 +169,10 @@ func (a *Agent) Handle(event agent.Event) {
 		a.exit(e)
 	case controlTimeout:
 		a.controlTimedOut(e.requestID)
-	case judged:
-		a.judged(e)
+	case agent.Judged:
+		if err := a.approvals.Judged(e); err != nil {
+			a.onError(fmt.Errorf("judge a shell command: %w", err))
+		}
 	case startupTimeout:
 		// The exit ends the start, with Claude's stderr tail in its reason.
 		if s, ok := a.phase.(*starting); ok {
@@ -200,7 +202,7 @@ func (a *Agent) handleOutput(m message) {
 	case "control_request":
 		a.controlRequest(m.RequestID, m.Request)
 	case "control_cancel_request":
-		a.cancelApproval(m.RequestID)
+		a.approvals.Cancel(m.RequestID)
 	case "command_lifecycle":
 		a.commandLifecycle(m)
 	case "system":
@@ -338,7 +340,7 @@ func (a *Agent) Idle() bool {
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
-	return agent.Snapshot{State: a.tracker.State(), Approvals: append([]agent.Approval{}, a.approvals...), Queued: a.tracker.Queued()}
+	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
 
 // startupOutput handles the output that ends or explains a start, and
@@ -427,32 +429,27 @@ func (a *Agent) Stop() {
 // end ends the agent, for its process's exit, Stop, or a start Ox gave up
 // on. It drops every input Claude has not taken, ends a configuration, and
 // withdraws approvals. A nonempty reason is published as exited, naming the
-// latest input written of an active prompt, or the latest input of a failed
-// start.
+// latest input written of an active prompt, or else the latest untaken input.
 func (a *Agent) end(reason string) {
-	final := agent.Update{Type: agent.UpdateExited, Error: reason}
+	turn := ""
 	var done func(error)
 	var err error
 	switch p := a.phase.(type) {
-	case *starting, startTimedOut:
-		if queued := a.tracker.Queued(); len(queued) > 0 {
-			final.MessageID = queued[len(queued)-1].MessageID
-		}
 	case *prompting:
-		final.MessageID = p.messageID
+		turn = p.messageID
 	case *configuring:
 		done, err = p.done, p.fail(agent.ErrExited)
 	case timedOut:
 		done, err = p.done, p.err
-	case available, exited:
+	case *starting, startTimedOut, available, exited:
 	}
-	a.tracker.End()
+	final := a.tracker.End(reason, turn)
 	// Ending writes nothing, so a configuration ends here rather than
 	// through endConfiguration.
 	if done != nil {
 		done(err)
 	}
-	a.withdrawApprovals()
+	a.approvals.Withdraw()
 	if reason != "" {
 		a.publish(final)
 	}

@@ -318,10 +318,10 @@ func (a *Agent) Parkable() bool {
 
 func (a *Agent) Stop() {
 	a.withdraw()
-	a.tracker.End()
+	final := a.tracker.End("stopped", a.turn)
 	a.steps, a.reply = nil, ""
 	if a.turn != "" {
-		a.publish(agent.Update{Type: agent.UpdateExited, Error: "stopped"})
+		a.publish(final)
 		a.turn = ""
 	}
 	if a.config != nil {
