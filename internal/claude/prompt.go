@@ -202,7 +202,7 @@ func (a *Agent) sessionState(state string) {
 		a.tracker.Report(state, "")
 		return
 	}
-	a.withdrawApprovals()
+	a.approvals.Withdraw()
 	if p, ok := a.phase.(*prompting); ok && a.tracker.Len() == 0 {
 		a.tracker.Report(state, p.messageID)
 		a.ready()

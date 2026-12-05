@@ -169,6 +169,9 @@ func TestConfigureFailure(t *testing.T) {
 				if len(*updates) != 2 || !cancelled((*updates)[:1], []string{id}) || (*updates)[1].Type != "exited" || input.Len() != 0 {
 					t.Fatalf("the exit did not drop the held prompt and end alone: %+v, %q", *updates, input)
 				}
+				if (*updates)[1].MessageID != id {
+					t.Fatalf("the exit names %q, not the held prompt", (*updates)[1].MessageID)
+				}
 			}
 			err = <-result
 			if ending == "rejected" && (err == nil || !strings.Contains(err.Error(), "Unsupported model")) {

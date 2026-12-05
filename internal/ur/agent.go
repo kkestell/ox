@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"syscall"
 	"time"
 
@@ -34,10 +33,10 @@ type Agent struct {
 	events chan agent.Event
 	done   chan struct{} // closed when the agent ends, so ur's later output is discarded
 
-	tracker      *agent.Tracker   // inputs written and not yet reported taken or dropped
-	approvals    []agent.Approval // pending, in arrival order
-	turn         string           // the ID of the latest input ur took into its running turn
-	stops        []func(error)    // interrupts written and not yet carried out, oldest first
+	tracker      *agent.Tracker // inputs written and not yet reported taken or dropped
+	approvals    *agent.Approvals
+	turn         string        // the ID of the latest input ur took into its running turn
+	stops        []func(error) // interrupts written and not yet carried out, oldest first
 	settings     agent.Settings
 	exited       bool
 	onUpdate     func(agent.Update)
@@ -83,6 +82,8 @@ func startAgent(command, endpoint, decisions, dir string, providers map[string][
 	}
 	a.proc, a.stdin = proc, json.NewEncoder(stdin)
 	a.tracker = agent.NewTracker(a.publish)
+	// ur judges its own calls, so its approvals hold no judgments.
+	a.approvals = agent.NewApprovals(a.tracker, a.events, a.done)
 	return a, nil
 }
 
@@ -204,24 +205,15 @@ func (a *Agent) update(u agent.Update, images []wire.Image) error {
 	}
 	switch u.Type {
 	case agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult:
+		a.publish(u)
 	case agent.UpdateApproval:
-		a.approvals = append(a.approvals, agent.Approval{RequestID: u.RequestID, Request: u.Request})
+		a.approvals.Ask(u.RequestID, u.Request)
 	case agent.UpdateApprovalCancelled:
-		i := a.approval(u.RequestID)
-		if i < 0 {
-			return nil
-		}
-		a.approvals = slices.Delete(a.approvals, i, i+1)
+		a.approvals.Cancel(u.RequestID)
 	default:
 		return fmt.Errorf("update type %q", u.Type)
 	}
-	a.publish(u)
 	return nil
-}
-
-// approval is the index of the pending approval requestID, or -1.
-func (a *Agent) approval(requestID string) int {
-	return slices.IndexFunc(a.approvals, func(p agent.Approval) bool { return p.RequestID == requestID })
 }
 
 // broke stops ur, which has broken the protocol.
@@ -231,7 +223,7 @@ func (a *Agent) broke(detail string) {
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
-	return agent.Snapshot{State: a.tracker.State(), Approvals: append([]agent.Approval{}, a.approvals...), Queued: a.tracker.Queued()}
+	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
 
 // Send writes the input to ur at once. Ur takes it into its running turn before
@@ -261,16 +253,9 @@ func (a *Agent) Approve(requestID string, raw json.RawMessage) error {
 	if json.Unmarshal(raw, &response) != nil || (response.Behavior != "allow" && response.Behavior != "deny") {
 		return errors.New("response must be an allow or deny permission response")
 	}
-	i := a.approval(requestID)
-	if i < 0 {
-		return agent.ErrApprovalNotFound
-	}
-	if err := a.stdin.Encode(wire.Command{Type: wire.CommandApprove, RequestID: requestID, Behavior: response.Behavior, Message: response.Message}); err != nil {
-		return err
-	}
-	a.approvals = slices.Delete(a.approvals, i, i+1)
-	a.publish(agent.Update{Type: agent.UpdateApprovalAnswered, RequestID: requestID})
-	return nil
+	return a.approvals.Answer(requestID, func() error {
+		return a.stdin.Encode(wire.Command{Type: wire.CommandApprove, RequestID: requestID, Behavior: response.Behavior, Message: response.Message})
+	})
 }
 
 // Interrupt asks ur to drop its untaken inputs and end its turn, and calls
@@ -338,15 +323,8 @@ func (a *Agent) Stop() {
 // nonempty reason is published as exited, naming the running turn's input, or
 // else the latest untaken input.
 func (a *Agent) end(reason string) {
-	final := agent.Update{Type: agent.UpdateExited, Error: reason, MessageID: a.turn}
-	if queued := a.tracker.Queued(); final.MessageID == "" && len(queued) > 0 {
-		final.MessageID = queued[len(queued)-1].MessageID
-	}
-	a.tracker.End()
-	for _, approval := range a.approvals {
-		a.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: approval.RequestID})
-	}
-	a.approvals = nil
+	final := a.tracker.End(reason, a.turn)
+	a.approvals.Withdraw()
 	if reason != "" {
 		a.publish(final)
 	}

@@ -113,12 +113,19 @@ func (t *Tracker) DropFrom(i int) {
 
 // End drops every untaken input with prompt_cancelled, unmarked, for a harness
 // that has ended, and publishes no state: the session's parked update follows,
-// so the session never shows a state between its last one and parked.
-func (t *Tracker) End() {
+// so the session never shows a state between its last one and parked. It
+// returns the exited update that reports reason, naming turn, the input of
+// the turn the end cut short, or else the latest untaken input.
+func (t *Tracker) End(reason, turn string) Update {
+	final := Update{Type: UpdateExited, Error: reason, MessageID: turn}
+	if final.MessageID == "" && len(t.queued) > 0 {
+		final.MessageID = t.queued[len(t.queued)-1].MessageID
+	}
 	for _, in := range t.queued {
 		t.publish(in.Update(UpdatePromptCancelled))
 	}
 	t.queued = nil
+	return final
 }
 
 // interrupted is the prompt_cancelled update of an input an interrupt dropped.

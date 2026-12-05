@@ -81,8 +81,7 @@ type Agent struct {
 	running    bool   // Pi is in a run, from agent_start to agent_settled
 	turn       string // the ID of the input whose run is running
 	last       message
-	approvals  []agent.Approval // pending, in arrival order; each request ID is its dialog's ID
-	judging    []judgment       // dialogs the decision model is judging, none also in approvals
+	approvals  *agent.Approvals // each request ID is its dialog's ID
 	calls      map[string]func(record)
 	nextID     int
 	settings   agent.Settings
@@ -120,6 +119,7 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 		a.approved["mcp__ox__"+tool] = true
 	}
 	a.tracker = agent.NewTracker(a.publish)
+	a.approvals = agent.NewApprovals(a.tracker, events, done)
 	return a
 }
 
@@ -178,8 +178,10 @@ func (a *Agent) Handle(event agent.Event) {
 		a.record(e)
 	case plainText:
 		a.onError(fmt.Errorf("Pi wrote a line that is not JSON: %s", e))
-	case judged:
-		a.judged(e)
+	case agent.Judged:
+		if err := a.approvals.Judged(e); err != nil {
+			a.onError(fmt.Errorf("judge a shell command: %w", err))
+		}
 	case startupTimeout:
 		if s, ok := a.phase.(*starting); ok && !s.timedOut {
 			s.timedOut = true
@@ -204,7 +206,7 @@ func (a *Agent) record(r record) {
 		reply(r)
 	case "agent_start":
 		a.running = true
-		if len(a.approvals) == 0 {
+		if a.approvals.Len() == 0 {
 			a.tracker.Report(agent.StateRunning, "")
 		}
 	case "agent_settled":
@@ -300,7 +302,7 @@ func (a *Agent) broke(detail string) {
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
-	return agent.Snapshot{State: a.tracker.State(), Approvals: append([]agent.Approval{}, a.approvals...), Queued: a.tracker.Queued()}
+	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
 
 // Send queues an input behind every input Pi has not taken. The agent writes
@@ -428,7 +430,7 @@ func (a *Agent) settled(aborted bool) {
 	}
 	a.last = message{}
 	a.running = false
-	a.withdrawApprovals()
+	a.approvals.Withdraw()
 	a.tracker.Report(agent.StateIdle, "")
 	a.turn = ""
 }
@@ -464,16 +466,8 @@ func (a *Agent) Interrupt(done func(error)) {
 // open, then writes clear_queue and abort. Pi answers clear_queue at once, so
 // abort finds no queued input.
 func (a *Agent) abort() {
-	for _, j := range a.judging {
-		j.cancel()
-		a.cancelDialog(j.requestID)
-	}
-	a.judging = nil
-	approvals := a.approvals
-	a.approvals = nil
-	for _, approval := range approvals {
-		a.cancelDialog(approval.RequestID)
-		a.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: approval.RequestID})
+	for _, id := range a.approvals.Withdraw() {
+		a.cancelDialog(id)
 	}
 	a.call(map[string]any{"type": "clear_queue"}, func(record) {})
 	a.call(map[string]any{"type": "abort"}, a.aborted)
@@ -499,7 +493,7 @@ func (a *Agent) aborted(record) {
 // Idle is true while Pi is ready with no run, input, approval, or judgment.
 func (a *Agent) Idle() bool {
 	_, ok := a.phase.(ready)
-	return ok && a.tracker.Idle() && len(a.approvals) == 0 && len(a.judging) == 0
+	return ok && a.tracker.Idle() && a.approvals.Empty()
 }
 
 // Configure applies a permission mode change at once, since Ox applies it.
@@ -620,12 +614,8 @@ func (a *Agent) exit(e process.Exit) {
 // nonempty reason is published as exited, naming the running turn's input, or
 // else the latest untaken input.
 func (a *Agent) end(reason string) {
-	final := agent.Update{Type: agent.UpdateExited, Error: reason, MessageID: a.turn}
-	if queued := a.tracker.Queued(); final.MessageID == "" && len(queued) > 0 {
-		final.MessageID = queued[len(queued)-1].MessageID
-	}
-	a.tracker.End()
-	a.withdrawApprovals()
+	final := a.tracker.End(reason, a.turn)
+	a.approvals.Withdraw()
 	if reason != "" {
 		a.publish(final)
 	}

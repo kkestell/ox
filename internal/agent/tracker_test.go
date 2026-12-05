@@ -92,10 +92,17 @@ func TestTrackerEnd(t *testing.T) {
 		tr.Accept(Input{MessageID: id})
 	}
 	*updates = nil
-	tr.End()
+	if final := tr.End("gone", ""); final.Type != UpdateExited || final.Error != "gone" || final.MessageID != "p2" {
+		t.Fatalf("the final update of an end with no turn = %+v, want exited naming p2", final)
+	}
 	expect(t, updates, "prompt_cancelled p1 ", "prompt_cancelled p2 ")
 	if tr.Len() != 0 {
 		t.Fatalf("ending left %+v", tr.Queued())
+	}
+
+	tr.Accept(Input{MessageID: "p3"})
+	if final := tr.End("gone", "p0"); final.MessageID != "p0" {
+		t.Fatalf("the final update of an end that cut p0 short names %q", final.MessageID)
 	}
 }
 

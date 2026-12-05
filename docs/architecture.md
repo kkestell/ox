@@ -351,7 +351,18 @@ the agent with a reason. Claude and Pi have a one-minute initialization limit.
   background tasks run, and its own reported state otherwise. `Snapshot` reads
   both from the tracker. The `prompt_cancelled` updates of an interrupt's drops
   are marked `Interrupted`, which only the server reads to word the drop notice;
-  an ended agent's are not.
+  an ended agent's are not. `Tracker.End` returns the ended agent's `exited`
+  update, naming the turn the end cut short, or else the latest untaken input.
+- **Approvals (`agent.Approvals`):** Each harness keeps its calls waiting on the
+  user, and those waiting on a decision model, in `agent.Approvals`, which
+  publishes their updates through the tracker. A call is judging or pending,
+  never both. `Ask` reports `requires_action` and publishes the approval.
+  `Judge` runs the model on its own goroutine, which delivers `agent.Judged`
+  through `Events`; the harness passes it back, and the call is allowed through
+  the harness's callback or asked about. `Answer` writes the user's answer
+  through the harness and publishes `approval_answered`. `Cancel` and `Withdraw`
+  cancel judgments, whose late answers are dropped, and publish
+  `approval_cancelled` for pending approvals.
 - **MCP server:** Each harness receives Ox's MCP server for its session—the
   `ox-mcp` binary beside `oxd`, environment naming the socket and session, and
   `Approved`, the tools allowed without an approval prompt: every tool in the
@@ -423,16 +434,14 @@ stateDiagram-v2
 - **Permissions:** The agent applies Ox's
   [permission mode](protocol.md#approval-lifecycle) to each `can_use_tool`
   request with `autocheck.Route`, `Bash` and `Monitor` being shell calls. A
-  command it judges joins `judging` while a goroutine reads the session's
-  instruction files, asks the decision model with the recent messages and
-  actions `Options.Recent` reads from the history, and delivers the answer
-  through `Events`; the agent then allows the request or publishes its approval.
-  A request is in `judging` or `approvals`, never both.
-  `control_cancel_request`, `idle`, and the agent's end cancel a judgment, and
-  its late answer is dropped. Claude reports `requires_action` before every
-  request, so the agent ignores it and reports `requires_action` itself when it
-  publishes an approval. A permission mode change needs no control request. The
-  agent acknowledges hook callbacks and rejects other control request subtypes.
+  command it judges goes to `agent.Approvals`, whose goroutine reads the
+  session's instruction files and asks the decision model with the recent
+  messages and actions `Options.Recent` reads from the history.
+  `control_cancel_request`, `idle`, and the agent's end withdraw a judgment or
+  approval. Claude reports `requires_action` before every request, so the agent
+  ignores it and reports `requires_action` itself when it publishes an approval.
+  A permission mode change needs no control request. The agent acknowledges hook
+  callbacks and rejects other control request subtypes.
 - **Parking:** `Parkable` is derived from phase, state, pending approvals and
   judgments, and
   [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules).
@@ -501,10 +510,10 @@ offers Pi, replacing it by a rename. The extension registers Ox's MCP server
 from `OX_PI_MCP`, which it removes from the environment Pi's tools inherit, and
 forwards every tool call to `oxd` as an input dialog titled `ox:tool_call`. It
 decides nothing: `internal/pi/approval.go` routes each call with
-`autocheck.Route`, `bash` being a shell call. A judged command joins `judging`
-while a goroutine reads the instruction files Pi loads and asks the decision
-model, delivering the answer through `Events`. Every other dialog, from the
-user's own extensions, is declined at once.
+`autocheck.Route`, `bash` being a shell call. A judged command goes to
+`agent.Approvals`, whose goroutine reads the instruction files Pi loads and asks
+the decision model. Every other dialog, from the user's own extensions, is
+declined at once.
 
 The agent's phase is one value:
 

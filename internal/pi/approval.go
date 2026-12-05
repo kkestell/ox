@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -73,7 +72,7 @@ func (a *Agent) toolCall(id, request string) {
 	case autocheck.Run:
 		a.allow(id)
 	case autocheck.Ask:
-		a.ask(id, json.RawMessage(request))
+		a.approvals.Ask(id, json.RawMessage(request))
 	case autocheck.Judge:
 		a.judge(id, json.RawMessage(request), call.ToolUseID, autocheck.Action{Tool: call.ToolName, Command: shell.Command})
 	}
@@ -97,75 +96,24 @@ func (a *Agent) cancelDialog(id string) {
 	a.answer(id, map[string]any{"cancelled": true})
 }
 
-// ask publishes a call as an approval for the user.
-func (a *Agent) ask(id string, request json.RawMessage) {
-	a.tracker.Report(agent.StateRequiresAction, "")
-	a.approvals = append(a.approvals, agent.Approval{RequestID: id, Request: request})
-	a.publish(agent.Update{Type: agent.UpdateApproval, RequestID: id, Request: request})
-}
-
-// judgment is a call the decision model is judging. Canceling it ends the
-// model request.
-type judgment struct {
-	requestID string
-	request   json.RawMessage
-	cancel    context.CancelFunc
-}
-
-// judged is the decision model's answer about the call in the dialog
-// requestID: whether its command runs, or the error that kept the model from
-// answering.
-type judged struct {
-	requestID string
-	runs      bool
-	err       error
-}
-
-// judge asks the decision model about a shell command on its own goroutine,
-// which delivers judged. The situation is the instruction files Pi loads for
-// the session, read there, and its latest messages and actions before the
-// call toolUseID. A history that cannot be read sends the command to the
-// user.
+// judge asks the decision model about a shell command. The situation is the
+// instruction files Pi loads for the session, read on the model's goroutine,
+// and its latest messages and actions before the call toolUseID. A history
+// that cannot be read sends the command to the user.
 func (a *Agent) judge(id string, request json.RawMessage, toolUseID string, action autocheck.Action) {
 	messages, actions, err := a.recent(toolUseID)
 	if err != nil {
 		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
-		a.ask(id, request)
+		a.approvals.Ask(id, request)
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	a.judging = append(a.judging, judgment{id, request, cancel})
 	decider, workspace := a.decider, a.workspace
-	go func() {
-		runs, err := decider.Runs(ctx, autocheck.Situation{
+	a.approvals.Judge(id, request, func() { a.allow(id) }, func(ctx context.Context) (bool, error) {
+		return decider.Runs(ctx, autocheck.Situation{
 			Instructions: instructions(workspace), Dir: workspace,
 			UserMessages: messages, RecentActions: actions, Action: action,
 		})
-		select {
-		case a.events <- judged{id, runs, err}:
-		case <-a.done:
-		}
-	}()
-}
-
-// judged allows the call the model cleared and sends any other to the user. A
-// call no longer judging was withdrawn, and its answer is dropped.
-func (a *Agent) judged(j judged) {
-	i := slices.IndexFunc(a.judging, func(p judgment) bool { return p.requestID == j.requestID })
-	if i < 0 {
-		return
-	}
-	p := a.judging[i]
-	p.cancel()
-	a.judging = slices.Delete(a.judging, i, i+1)
-	if j.runs {
-		a.allow(p.requestID)
-		return
-	}
-	if j.err != nil {
-		a.onError(fmt.Errorf("judge a shell command: %w", j.err))
-	}
-	a.ask(p.requestID, p.request)
+	})
 }
 
 // Approve answers a pending call. Allow runs it as the model wrote it; deny
@@ -178,35 +126,17 @@ func (a *Agent) Approve(requestID string, raw json.RawMessage) error {
 	if json.Unmarshal(raw, &response) != nil || (response.Behavior != "allow" && response.Behavior != "deny") {
 		return errors.New("response must be an allow or deny permission response")
 	}
-	i := slices.IndexFunc(a.approvals, func(p agent.Approval) bool { return p.RequestID == requestID })
-	if i < 0 {
-		return agent.ErrApprovalNotFound
-	}
 	value, _ := json.Marshal(response) // strings always marshal
-	if err := a.stdin.Encode(map[string]any{"type": "extension_ui_response", "id": requestID, "value": string(value)}); err != nil {
-		return fmt.Errorf("answer Pi: %w", err)
-	}
-	a.approvals = slices.Delete(a.approvals, i, i+1)
-	a.publish(agent.Update{Type: agent.UpdateApprovalAnswered, RequestID: requestID})
-	if len(a.approvals) == 0 {
+	err := a.approvals.Answer(requestID, func() error {
+		if err := a.stdin.Encode(map[string]any{"type": "extension_ui_response", "id": requestID, "value": string(value)}); err != nil {
+			return fmt.Errorf("answer Pi: %w", err)
+		}
+		return nil
+	})
+	if err == nil && a.approvals.Len() == 0 {
 		a.tracker.Report(agent.StateRunning, "")
 	}
-	return nil
-}
-
-// withdrawApprovals withdraws every call waiting on the user or the decision
-// model, once Pi's run has settled or the agent has ended, when Pi holds no
-// dialog open.
-func (a *Agent) withdrawApprovals() {
-	for _, j := range a.judging {
-		j.cancel()
-	}
-	a.judging = nil
-	approvals := a.approvals
-	a.approvals = nil
-	for _, p := range approvals {
-		a.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: p.RequestID})
-	}
+	return err
 }
 
 // contextFiles are the names of a directory's instruction file, in the order
