@@ -132,10 +132,7 @@ func gitGate(t *testing.T, command string) (open func(), waiting func(n int)) {
 		"status=$?\n" +
 		"rm \"$dir/running.$$\"\n" +
 		"exit $status\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	standIn(t, dir, "git", script)
 	open = func() {
 		if err := os.WriteFile(filepath.Join(dir, "open"), nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -218,13 +215,6 @@ func startedIn(t *testing.T, starts <-chan [2]string, sessionID string) string {
 	}
 }
 
-// untilIdle waits for the session to report itself idle.
-func untilIdle(t *testing.T, c *client, sessionID string) {
-	t.Helper()
-	for c.update(sessionID, agent.UpdateState).State != agent.StateIdle {
-	}
-}
-
 // unsaved checks that response is the refusal of a worktree with unsaved
 // work, for reason.
 func unsaved(t *testing.T, response message, reason string) {
@@ -232,16 +222,6 @@ func unsaved(t *testing.T, response message, reason string) {
 	if response.Error == nil || response.Error.Code != worktreeUnsaved || response.Error.Message != reason {
 		t.Fatalf("got %+v, not the refusal %d %q", response.Error, worktreeUnsaved, reason)
 	}
-}
-
-// addWorkspace adds path as a workspace and returns its ID.
-func addWorkspace(t *testing.T, c *client, path string) string {
-	t.Helper()
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": path}), &workspace)
-	return workspace.WorkspaceID
 }
 
 // offersWorktree is workspace/get's report of whether the workspace can have
@@ -331,7 +311,7 @@ func worktreeSession(t *testing.T, c *client, workspaceID string) listedWorktree
 	}
 	json.Unmarshal(c.call("session/create", createParams(workspaceID)), &created)
 	// The session's first start makes its worktree.
-	untilIdle(t, c, created.SessionID)
+	c.idle(created.SessionID)
 	c.forget(created.SessionID)
 	sess := listed(t, c, created.SessionID)
 	if sess.Worktree == "" {
@@ -428,8 +408,7 @@ func TestWorktreeSession(t *testing.T) {
 	if json.Unmarshal([]byte(text), &kid) != nil || refused {
 		t.Fatalf("create_session returned %q, %v", text, refused)
 	}
-	for c.update(kid.SessionID, "state").State != "idle" {
-	}
+	c.idle(kid.SessionID)
 	c.forget(kid.SessionID)
 	if text, refused := fromSess.tool("send_message", map[string]string{"to": kid.SessionID, "text": "hello"}); refused {
 		t.Fatalf("send_message returned %q", text)
@@ -444,12 +423,7 @@ func TestWorktreeSession(t *testing.T) {
 func TestWorktreeFilesDuringCheckout(t *testing.T) {
 	repo, st, worktrees := gitRepo(t), openStore(t), t.TempDir()
 	dir := filepath.Join(repo, "sub")
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{ID: "parked", Harness: "fake", Model: "m", Directory: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	workspaceID := storeParked(t, st, dir, &store.Session{ID: "parked", Harness: "fake", Model: "m"})
 	synctest.Test(t, func(t *testing.T) {
 		// Open here so the loaded parked session also runs in the bubble.
 		s := worktreeServer(t, st, worktrees)
@@ -461,7 +435,7 @@ func TestWorktreeFilesDuringCheckout(t *testing.T) {
 			}
 		}()
 		var sess created
-		err := s.createTopLevel("w", &store.Session{Harness: "fake", Model: "m", PermissionMode: "manual"}, true, "", func(c created) {
+		err := s.createTopLevel(workspaceID, &store.Session{Harness: "fake", Model: "m", PermissionMode: "manual"}, true, "", func(c created) {
 			sess = c
 		}, func(*session) agent.Input {
 			<-gate
@@ -833,7 +807,7 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	if paths := registered(t, repo); len(paths) != 2 {
 		t.Fatalf("git registers %v", paths)
 	}
-	untilIdle(t, c, sess.SessionID)
+	c.idle(sess.SessionID)
 
 	t.Log("with its branch gone too, it starts in the workspace")
 	s.Close()
@@ -851,7 +825,7 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != worktreeBranch(sess.Worktree) {
 		t.Fatalf("the worktree made without its branch is on %s, not a new %s", got, worktreeBranch(sess.Worktree))
 	}
-	untilIdle(t, c, sess.SessionID)
+	c.idle(sess.SessionID)
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
 
 	t.Log("delete clears a registration whose folder was removed by hand")
@@ -891,7 +865,7 @@ func TestWorktreeArchive(t *testing.T) {
 	parent := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
 	branch := worktreeBranch(parent.Worktree)
 	c.call("session/send", map[string]string{"session_id": parent.SessionID, "text": "parent"})
-	untilIdle(t, c, parent.SessionID)
+	c.idle(parent.SessionID)
 	text, refused := attach(t, s, parent.SessionID).tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "hello"})
 	var created struct {
 		SessionID string `json:"session_id"`
@@ -900,7 +874,7 @@ func TestWorktreeArchive(t *testing.T) {
 		t.Fatalf("create_session returned %q", text)
 	}
 	kid := created.SessionID
-	untilIdle(t, c, kid)
+	c.idle(kid)
 	reportsTaken(t, c, parent.SessionID, map[string]int{kid: 1})
 	archive := func(id string, discard bool) message {
 		t.Helper()
@@ -963,7 +937,7 @@ func TestWorktreeArchive(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(parent.Worktree, ".env")); err != nil || string(got) != "secret\n" {
 		t.Fatalf("the worktree made again has .env %q, %v", got, err)
 	}
-	untilIdle(t, c, parent.SessionID)
+	c.idle(parent.SessionID)
 
 	t.Log("a clean worktree is archived without discarding")
 	if response := archive(parent.SessionID, false); response.Error != nil {
@@ -1001,7 +975,7 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	c := connect(t, s)
 	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
-	untilIdle(t, c, sess.SessionID)
+	c.idle(sess.SessionID)
 	runGit(t, "-C", sess.Worktree, "branch", "-m", "renamed")
 	c.call("session/archive", map[string]string{"session_id": sess.SessionID})
 	if exists(sess.Worktree) {
@@ -1150,7 +1124,7 @@ func TestWorktreeAfterRestart(t *testing.T) {
 	local["worktree"] = false
 	c.call("session/create", local)
 	open()
-	untilIdle(t, c, created.SessionID)
+	c.idle(created.SessionID)
 	sess := listed(t, c, created.SessionID)
 	if sess.Worktree == "" {
 		t.Fatalf("session %s was created without a worktree", sess.SessionID)
