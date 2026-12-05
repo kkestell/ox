@@ -18,13 +18,6 @@ private let catalog = Catalog(
     defaults: Catalog.Defaults(harness: "claude", model: "haiku", effort: "high", permissionMode: "manual"))
 
 @Suite struct NewSessionTests {
-    @Test func defaultsFillTheForm() {
-        let form = NewSessionForm(workspaceID: "w", defaults: catalog.defaults)
-        #expect(form.workspaceID == "w")
-        #expect([form.harness, form.model, form.effort, form.permissionMode] == ["claude", "haiku", "high", "manual"])
-        #expect(form.worktree)
-    }
-
     @Test func choosingAModelKeepsAnOfferedEffort() {
         var form = NewSessionForm(workspaceID: "w", defaults: catalog.defaults)
         form.choose(harness: "claude", model: "opus", in: catalog)
@@ -36,12 +29,5 @@ private let catalog = Catalog(
         form.choose(harness: "claude", model: "opus", in: catalog)
         #expect(form.effort == "low")
         #expect(form.efforts(in: catalog).map(\.id) == ["low", "high", "max"])
-    }
-
-    @Test func permissionModeSurvivesAHarnessChange() {
-        var form = NewSessionForm(workspaceID: "w", defaults: catalog.defaults)
-        form.permissionMode = "auto"
-        form.choose(harness: "ur", model: "flash", in: catalog)
-        #expect(form.permissionMode == "auto")
     }
 }

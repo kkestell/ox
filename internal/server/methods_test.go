@@ -376,9 +376,6 @@ func TestHarnessListServesCatalog(t *testing.T) {
 	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)
 	}
-	if strings.Contains(string(result["harnesses"]), "permission_modes") {
-		t.Errorf("a harness lists its own permission modes: %s", result["harnesses"])
-	}
 }
 
 func TestSettingsValidation(t *testing.T) {

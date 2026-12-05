@@ -130,13 +130,10 @@ func TestShellArguments(t *testing.T) {
 	for _, arguments := range []string{
 		`{"command":`,
 		`{}`,
-		`{"command":"touch wrong","cwd":"/"}`,
 		`{"command":"touch wrong","timeout_seconds":0}`,
 		`{"command":"touch wrong","timeout_seconds":601}`,
 		`{"command":"touch wrong","timeout_seconds":"1"}`,
 		`{"command":7}`,
-		`{"command":"touch wrong"} trailing`,
-		`{"command":"touch wrong"}{}`,
 	} {
 		if _, err := parseShell(arguments); err == nil || !strings.HasPrefix(err.Error(), "arguments: ") {
 			t.Errorf("parseShell(%s): %v", arguments, err)

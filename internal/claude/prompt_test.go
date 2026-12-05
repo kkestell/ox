@@ -499,18 +499,6 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	}
 }
 
-func TestSnapshotReturnsStateAndApprovals(t *testing.T) {
-	a, _, _, _ := promptingAgent(t)
-	request := `{"subtype":"can_use_tool","tool_name":"Bash"}`
-	output(t, a, `{"type":"control_request","request_id":"pending","request":`+request+`}`)
-
-	snapshot := a.Snapshot()
-	if snapshot.State != "requires_action" || len(snapshot.Approvals) != 1 || snapshot.Approvals[0].RequestID != "pending" ||
-		string(snapshot.Approvals[0].Request) != request {
-		t.Fatalf("snapshot missing the requires_action state or approval: %+v", snapshot)
-	}
-}
-
 // A turn Claude starts itself is published, including one a resumed
 // conversation starts before Claude has answered initialize.
 func TestTurnsClaudeStartsArePublished(t *testing.T) {

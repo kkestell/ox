@@ -1428,10 +1428,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func allowSendsTheCallsInput() async throws {
         let h = try Harness()
         try await h.connect()
-        try await h.open(pinned, history: [], approvals: [approvalFields("a")])
+        try await h.open(pinned, history: [], approvals: [approvalFields("a", "Bash", ["command": "ls -la"])])
         h.store.allow(pinned, h.store.front(pinned)!)
         let response = try await h.peer.request().params["response"] as! [String: Any]
         #expect(response["behavior"] as? String == "allow")
+        #expect(response["updatedInput"] as? [String: String] == ["command": "ls -la"])
     }
 
     @Test func denyDeclinesAFormAndAllowIsUnavailable() async throws {

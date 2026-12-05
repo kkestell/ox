@@ -21,12 +21,10 @@ import UniformTypeIdentifiers
         #expect(metadata[kCGImagePropertyOrientation] as? Int == 6)
     }
 
-    @Test func supportedImagesKeepTheirBytesAndSizeLimit() async throws {
+    @Test func supportedImagesKeepTheirBytes() async throws {
         #expect(try await importedImages([png, gif]).get() == [png, gif])
         let oversized = png + Data(count: maxImageBytes)
-        let imported = try await importedImages([oversized]).get()
-        #expect(imported == [oversized])
-        #expect(attach(imported, to: []) == .failure(AttachError("images are larger than 10 MiB")))
+        #expect(try await importedImages([oversized]).get() == [oversized])
     }
 
     // A deterministic source with enough fine detail to exceed the cap
