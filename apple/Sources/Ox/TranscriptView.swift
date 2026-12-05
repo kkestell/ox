@@ -1,9 +1,10 @@
 import OxKit
+import QuickLook
 import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
-// prompt, and a stored image the user opens shows in a sheet. With nothing
+// prompt, and a stored image the user opens shows in Quick Look. With nothing
 // selected, it shows the new-session draft if there is one. The Files button
 // shows the session's file tree: on the Mac in the inspector, with the file
 // opened from it in place of the transcript, and on iPhone pushed over the
@@ -124,9 +125,7 @@ struct DetailView: View {
         // transcript's inset together.
         .onPreferenceChange(TranscriptAway.self) { new in withAnimation(.smooth) { away = new } }
         .droppingImages(beginAttachment: dropAttachment)
-        .sheet(isPresented: Binding(get: { store.shownImage != nil }, set: { if !$0 { store.dismissImage() } })) {
-            ImageSheet(store: store)
-        }
+        .quickLookPreview(Binding(get: { store.shownImage }, set: { if $0 == nil { store.dismissImage() } }))
         .sessionTitle(session?.label ?? "Ox")
     }
 
