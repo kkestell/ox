@@ -137,6 +137,17 @@ final class TranscriptTests: OxUITestCase {
         jump.tap()
         expectGone(jump)
         expectAtNewest()
+        // A tap on the status bar scrolls to the top.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 10)).tap()
+        expectExists(jump, "the status-bar tap offers the way back")
+        attach("Status bar tapped")
+        let (topText, topY) = try midScreenText()
+        RunLoop.current.run(until: .now.addingTimeInterval(3))
+        let held = try XCTUnwrap(texts(try app.snapshot()).first { $0.label == topText }, "\(topText) stays laid out")
+        XCTAssertEqual(held.frame.minY, topY, accuracy: 1, "the view holds still at the top as output streams below")
+        jump.tap()
+        expectGone(jump)
+        expectAtNewest()
     }
 
     func testKeepsItsPlaceAcrossFiles() throws {

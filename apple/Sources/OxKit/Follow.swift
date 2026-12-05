@@ -1,9 +1,22 @@
 // Follow decides whether the transcript keeps to its bottom. While following,
 // the view holds its bottom through size changes. A scroll that ends at the
-// bottom follows. A scroll that ends above it, or an opened disclosure that
-// pushes the bottom out of view, holds the view still until the bottom is in
-// view again.
+// bottom follows. A scroll that ends above it, a jump to the top, or an opened
+// disclosure that pushes the bottom out of view, holds the view still until
+// the bottom is in view again.
 public struct Follow: Sendable, Equatable {
+    // Place is where the view rests: gap points above its bottom, negative
+    // past the bottom or for content that fits the view, and whether it is at
+    // its top edge.
+    public struct Place: Sendable, Equatable {
+        public var gap: Double
+        public var atTop: Bool
+
+        public init(gap: Double, atTop: Bool) {
+            self.gap = gap
+            self.atTop = atTop
+        }
+    }
+
     public enum State: Sendable, Equatable {
         // following holds the bottom through size changes.
         case following
@@ -38,12 +51,22 @@ public struct Follow: Sendable, Equatable {
         return false
     }
 
-    // moved records the view resting gap points above the bottom after its
-    // content, its size, or its offset changed. While away, the bottom coming
-    // into view follows again. Following, the size-change anchor keeps the
-    // bottom in view, and a frame taken mid-change is no reason to stop.
-    public mutating func moved(gap: Double) {
-        if state == .away && Self.atBottom(gap) { state = .following }
+    // moved records the view moving from old to new as its content, its
+    // size, or its offset changed. While away, the bottom coming into view
+    // follows again. Following, the size-change anchor keeps the bottom in
+    // view, and a frame taken mid-change is no reason to stop. Arriving at the
+    // top with the bottom out of view is a jump there, such as the iPhone
+    // status-bar tap, which reaches no scroll phase; none of Ox's own scrolls
+    // goes to the top.
+    public mutating func moved(from old: Place, to new: Place) {
+        switch state {
+        case .away where Self.atBottom(new.gap):
+            state = .following
+        case .following where new.atTop && !old.atTop && !Self.atBottom(new.gap):
+            state = .away
+        default:
+            break
+        }
     }
 
     // opened holds the view still for a disclosure's growth. Growth that

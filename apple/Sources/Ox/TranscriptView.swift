@@ -269,7 +269,8 @@ private extension View {
 // While following, SwiftUI's size-change anchor holds the bottom in place as
 // output arrives, and every return to the bottom is a scroll to the bottom
 // edge, which SwiftUI resolves from its own layout. Scrolling up or opening a
-// disclosure holds the view still, and it offers a button back to the bottom.
+// disclosure or jumping to the top holds the view still, and it offers a
+// button back to the bottom.
 // Sending a prompt or answering an approval returns it to the bottom.
 struct TranscriptView: View {
     let transcript: Transcript
@@ -331,8 +332,8 @@ struct TranscriptView: View {
         .onChange(of: acting) { old, new in
             if !new.isSubset(of: old) { returnToBottom() }
         }
-        .onScrollGeometryChange(for: Double.self, of: bottomGap) { _, gap in
-            follow.moved(gap: gap)
+        .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
+            follow.moved(from: old, to: new)
         }
         .onScrollPhaseChange { old, new, context in
             if new.byUser && !old.byUser {
@@ -359,6 +360,11 @@ struct TranscriptView: View {
     // bottomGap is how far the content's bottom lies below the visible area.
     private func bottomGap(_ geometry: ScrollGeometry) -> Double {
         Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY)
+    }
+
+    // place is where the view rests, for Follow.
+    private func place(_ geometry: ScrollGeometry) -> Follow.Place {
+        Follow.Place(gap: bottomGap(geometry), atTop: geometry.contentOffset.y + geometry.contentInsets.top <= 1)
     }
 
     // returnToBottom follows again and scrolls to the bottom edge.
