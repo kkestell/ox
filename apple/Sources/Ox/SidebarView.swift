@@ -39,8 +39,10 @@ struct SidebarView: View {
         }
         .contentMargins(.top, 8, for: .scrollContent)
 #if os(iOS)
-        // Rows sit closer than iOS's default, as in a Mac sidebar.
-        .environment(\.defaultMinListRowHeight, 28)
+        // Every row, parent or child, is the 44-point height of a standard
+        // iOS list row, and sections sit as close as iOS sets them.
+        .environment(\.defaultMinListRowHeight, 44)
+        .listSectionSpacing(.compact)
 #endif
         // The list draws no background of its own, so the sidebar is one
         // color from the window's top edge down, under the toolbar too.
@@ -333,13 +335,12 @@ private struct Chevron: View {
 }
 
 extension View {
-    // sidebarRow draws a sidebar row with no background or separator, and on
-    // iPhone with no indent.
+    // sidebarRow draws a sidebar row with no background or separator.
     func sidebarRow() -> some View {
 #if os(macOS)
         listRowBackground(Color.clear).background(RefusesFirstResponder())
 #else
-        listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.leading, 0)
+        listRowBackground(Color.clear).listRowSeparator(.hidden)
 #endif
     }
 }
@@ -372,24 +373,18 @@ struct SidebarSessionRow: View {
 #endif
     }
 
-    // label sets a child's title a size smaller than its parent's, in a
-    // shorter row.
+    // label sets a child's title a size smaller than its parent's.
     private var label: some View {
         SessionRow(session: session, unread: store.isUnread(session.id), family: family, toggle: toggle).equatable()
             .font(depth > 0 ? .callout : nil)
-            .padding(.vertical, depth > 0 ? childPadding : rowPadding)
             .padding(.leading, CGFloat(depth) * childIndent)
     }
 
     // childIndent steps each child in from its parent.
 #if os(macOS)
     private let childIndent: CGFloat = 20
-    private let rowPadding: CGFloat = 0
-    private let childPadding: CGFloat = 0
 #else
     private let childIndent: CGFloat = 24
-    private let rowPadding: CGFloat = 8
-    private let childPadding: CGFloat = 4
 #endif
 }
 
@@ -423,20 +418,20 @@ struct SessionRow: View, Equatable {
         a.session == b.session && a.unread == b.unread && a.family == b.family
     }
 
-    // A pin leads a pinned session's title, and a blue dot follows an unread
-    // session's. The title, its dot, and its chevron take the row's width up
-    // to the state icon, which takes space only when shown.
+    // A pin, then a blue dot for an unread session, lead the title. The
+    // title, its marks, and its chevron take the row's width up to the state
+    // icon, which takes space only when shown.
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 12) {
             HStack(spacing: 6) {
                 if session.pinned {
                     Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                label
                 if unread {
                     UnreadDot().accessibilityHidden(true)
                 }
+                label
                 if let family {
                     Chevron(open: family)
                         .contentShape(Rectangle())
