@@ -32,6 +32,9 @@ struct SessionSpec: Encodable {
     // dirty leaves an untracked file in that worktree.
     var worktree = false
     var dirty = false
+    // harness is the harness the session runs: "ur", against the stand-in
+    // model, or "fake", internal/fake, whose prompts fake.go documents.
+    var harness = "ur"
 }
 
 struct SkillSpec: Encodable {
@@ -101,6 +104,14 @@ struct Fixture: Decodable {
     // settings is the session's session/get result.
     func settings(_ id: String) throws -> [String: Any] {
         try call("session/get", ["session_id": id]) as? [String: Any] ?? [:]
+    }
+
+    // toolResults are the texts of the session's tool results, oldest first.
+    func toolResults(_ id: String) throws -> [String] {
+        let history = try settings(id)["history"] as? [[String: Any]] ?? []
+        return history.filter { $0["type"] as? String == "tool_result" }.compactMap {
+            ($0["result"] as? [String: Any])?["text"] as? String
+        }
     }
 
     private static func request(_ method: String, _ path: String, body: Data? = nil) throws -> Data {

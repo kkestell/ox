@@ -19,6 +19,7 @@ import (
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
+	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/paths"
 	"github.com/kkestell/ox/internal/pi"
@@ -38,6 +39,7 @@ func main() {
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
 	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
+	fakeHarness := flag.Bool("fake", false, "add the in-process fake harness as fake; the UI tests pass it")
 	flag.Parse()
 	key := openRouterKey(*keyFromEnv)
 	defaultPath(socketPath, paths.Socket)
@@ -96,6 +98,9 @@ func main() {
 		}
 	}
 	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, extension, key)
+	if *fakeHarness {
+		harnesses["fake"] = agent.Harness{Start: fake.Start, Ask: fake.Ask}
+	}
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}

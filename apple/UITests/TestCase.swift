@@ -23,6 +23,31 @@ extension OxUITestCase {
         return fixture
     }
 
+    // launchAsking starts a fake harness session that asks questions, the
+    // questions of an AskUserQuestion call, and opens Ox.app on it.
+    @discardableResult
+    func launchAsking(_ questions: [[String: Any]]) throws -> Fixture {
+        let input = try JSONSerialization.data(withJSONObject: ["questions": questions])
+        let prompt = "approve AskUserQuestion " + String(decoding: input, as: UTF8.self)
+        return try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: prompt, harness: "fake")]), selecting: 0)
+    }
+
+    // approvalResponse waits for the response the fixture's first session
+    // gave its approval, which the fake harness returns as the tool call's
+    // result.
+    func approvalResponse(file: StaticString = #filePath, line: UInt = #line) throws -> [String: Any] {
+        let id = fixture.sessions[0].id
+        var text: String?
+        eventually("the tool call returns", file: file, line: line) {
+            text = (try? fixture.toolResults(id))?.last
+            return text != nil
+        }
+        let response = try JSONSerialization.jsonObject(with: Data(XCTUnwrap(text, file: file, line: line).utf8))
+        return try XCTUnwrap(response as? [String: Any], file: file, line: line)
+    }
+
     // onScreen waits for the first element query matches that is on screen.
     // A control can match more than once, such as a menu item that the menu
     // bar also holds, unshown.
@@ -105,6 +130,20 @@ extension OxUITestCase {
     }
 }
 
+// colorQuestion takes one color, and sizesQuestion any of two sizes.
+var colorQuestion: [String: Any] {
+    [
+        "question": "Which color?", "header": "Color",
+        "options": [["label": "Red"], ["label": "Blue", "description": "The color of the sky"]],
+    ]
+}
+var sizesQuestion: [String: Any] {
+    [
+        "question": "Which sizes?", "header": "Sizes", "multiSelect": true,
+        "options": [["label": "Small"], ["label": "Large"]],
+    ]
+}
+
 // named matches an element whose identifier, title, or label is name, as
 // subscripting a query does.
 func named(_ name: String) -> NSPredicate {
@@ -140,6 +179,9 @@ extension XCUIApplication {
     }
     var prompt: XCUIElement { textViews["prompt"] }
     var action: XCUIElement { buttons["composer-action"] }
+
+    // option is the shown question's option with label, a toggle.
+    func option(_ label: String) -> XCUIElement { element("option-\(label)") }
 
     func rows(_ kind: String) -> XCUIElementQuery {
         descendants(matching: .any).matching(identifier: "row-\(kind)")

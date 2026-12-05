@@ -532,9 +532,10 @@ The agent's phase is one value:
 
 ### The Fake agent
 
-`internal/fake` implements the same `Agent` interface in process for server and
-app tests; its [test prompts](../internal/fake/fake.go) drive approvals,
-background work, running turns, and image results.
+`internal/fake` implements the same `Agent` interface in process for server
+tests, and for Ox.app's UI tests through `oxd -fake`; its
+[test prompts](../internal/fake/fake.go) drive approvals, background work,
+running turns, and image results.
 
 ## SwiftUI client
 

@@ -217,6 +217,7 @@ struct QuestionFormView: View {
                                     }
                                 }
                             }
+                            .accessibilityIdentifier("option-\(option.label)")
                         }
                         HStack(spacing: 8) {
                             TextField(
@@ -226,6 +227,7 @@ struct QuestionFormView: View {
                                     set: { text in change { $0.setText(text, question: question, at: page) } })
                             )
                             .textFieldStyle(.plain)
+                            .accessibilityIdentifier("question-other")
                             .onSubmit(advance)
                             Check(on: answer.other) {
                                 change { $0.setOther(!answer.other, question: question, at: page) }
@@ -250,6 +252,8 @@ struct QuestionFormView: View {
             }
             .disabled(!store.canAnswer(session, approval))
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("question-form")
     }
 
     @ViewBuilder private var pageCount: some View {
