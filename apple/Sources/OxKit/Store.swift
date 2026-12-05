@@ -28,6 +28,12 @@ public enum TranscriptLoad: Sendable {
         default: nil
         }
     }
+
+    // reloading is whether a reload's transcript is on its way to replace
+    // the one shown.
+    public var reloading: Bool {
+        if case .loading(_, _?) = self { true } else { false }
+    }
 }
 
 // SettingMenu is one of a session's settings as a menu: its choices, the
