@@ -12,6 +12,12 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -19,10 +25,11 @@ jobs:
           go-version-file: go.mod
           cache: false
       # Go's modules, build and test results, golangci-lint's results, and
-      # golangci-lint itself. Each run saves its own and starts from the
-      # newest, so a package whose code and tests are unchanged reuses its
-      # last test result.
-      - uses: actions/cache@v6
+      # golangci-lint itself. Each run starts from main's newest, so a
+      # package whose code and tests are unchanged reuses its last test
+      # result. Only main saves, and its older entry is then deleted.
+      - id: cache
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -33,19 +40,45 @@ jobs:
           restore-keys: go-${{ hashFiles('go.sum') }}-
       - uses: dprint/check@v2.6
       - run: make test-go
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            bin
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - if: github.ref == 'refs/heads/main'
+        run: .github/prune-caches.sh go- ${{ steps.cache.outputs.cache-primary-key }}
 
   kit-test:
     runs-on: xcode-27
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
-      # SwiftPM's packages and build. Each run saves its own and starts from
-      # the newest, so builds are incremental.
-      - uses: actions/cache@v6
+      # SwiftPM's packages and build. Each run starts from main's newest, so
+      # builds are incremental. Only main saves, and its older entry is then
+      # deleted.
+      - id: cache
+        uses: actions/cache/restore@v6
         with:
           path: apple/.build
           key: kit-test-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
           restore-keys: kit-test-${{ hashFiles('apple/Package.resolved') }}-
       - run: make test-kit
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: apple/.build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - if: github.ref == 'refs/heads/main'
+        run: .github/prune-caches.sh kit-test- ${{ steps.cache.outputs.cache-primary-key }}
 
   # check is the status branch protection requires. It runs whatever the jobs
   # it needs did, because GitHub counts a skipped required check as passing.
