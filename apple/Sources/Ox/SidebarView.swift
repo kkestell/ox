@@ -550,7 +550,13 @@ private struct UnreadDot: View {
 // when clicked. The sidebar is used with the pointer, and a table without
 // focus draws its selection gray rather than in the accent color.
 private struct RefusesFirstResponder: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Finder() }
+    // Hidden, the view stays out of hit testing, which would otherwise find
+    // it in place of the row's title.
+    func makeNSView(context: Context) -> NSView {
+        let view = Finder()
+        view.isHidden = true
+        return view
+    }
     func updateNSView(_ view: NSView, context: Context) {}
 
     private final class Finder: NSView {
