@@ -73,6 +73,14 @@ class OxUITestCase: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
     }
 
+    // clickInScroll clicks the center of an element inside a scroll view.
+    // XCUITest finds no hit point inside a SwiftUI scroll view, so a plain
+    // click tries to scroll the element into view and fails.
+    func clickInScroll(_ element: XCUIElement) {
+        expectExists(element)
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    }
+
     // paste presses Command-V in the focused prompt.
     func paste() {
         app.typeKey("v", modifierFlags: .command)

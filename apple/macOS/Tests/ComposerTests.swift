@@ -143,9 +143,7 @@ final class ComposerTests: OxUITestCase {
         paste()
         let thumbnail = app.images["Image 1 of 1"]
         expectExists(thumbnail, "the pasted image attaches")
-        // XCUITest finds no hit point inside the strip's scroll view, so the
-        // click goes to the button's center.
-        app.buttons["Remove Image 1"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        clickInScroll(app.buttons["Remove Image 1"])
         expectGone(thumbnail, "removing it detaches it")
         copy(png())
         paste()
