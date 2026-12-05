@@ -38,7 +38,7 @@ make test-go            # run linters and Go tests (with -race)
 make test-kit           # run the tests of OxKit, the logic the Mac and iPhone apps share
 make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make test-mac-ui        # run the macOS app's UI tests, which take over the screen (ONLY=Class or Class/testName)
-make test-ios-ui        # run the iPhone UI tests on a disposable simulator and daemon (ONLY=testName)
+make test-ios-ui        # run the iPhone UI tests on a disposable simulator, each against its own daemon (ONLY=Class or Class/testName)
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
 make format-go          # gofmt
 make format-docs        # format docs/ with dprint

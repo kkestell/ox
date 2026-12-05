@@ -265,11 +265,6 @@ final class TranscriptTests: OxUITestCase {
         }
     }
 
-    // elements is snapshot and every element beneath it.
-    private func elements(_ snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
-        [snapshot] + snapshot.children.flatMap(elements)
-    }
-
     // midScreenLine is the numbered line or streamed paragraph whose top
     // lies nearest the middle of the transcript.
     private func midScreenLine() -> XCUIElement? {

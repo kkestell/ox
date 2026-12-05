@@ -180,6 +180,7 @@ struct PromptEditor: UIViewRepresentable {
         let view = PromptTextView()
         view.backgroundColor = .clear
         view.accessibilityLabel = "Prompt"
+        view.accessibilityIdentifier = "prompt"
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = .zero

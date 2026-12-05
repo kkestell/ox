@@ -46,6 +46,7 @@
 				A10000000000000000000016 /* Ox.xcconfig */,
 				B10000000000000000000006 /* iOS/Tests */,
 				C10000000000000000000006 /* macOS/Tests */,
+				D10000000000000000000001 /* UITests */,
 				A10000000000000000000008 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -160,7 +161,7 @@
 			buildPhases = (B10000000000000000000004);
 			buildRules = ();
 			dependencies = (B10000000000000000000008);
-			fileSystemSynchronizedGroups = (B10000000000000000000006);
+			fileSystemSynchronizedGroups = (B10000000000000000000006, D10000000000000000000001);
 			name = PhoneUITests;
 			productName = PhoneUITests;
 			productReference = B10000000000000000000007;
@@ -213,7 +214,7 @@
 			buildPhases = (C10000000000000000000004);
 			buildRules = ();
 			dependencies = ();
-			fileSystemSynchronizedGroups = (C10000000000000000000006);
+			fileSystemSynchronizedGroups = (C10000000000000000000006, D10000000000000000000001);
 			name = MacUITests;
 			productName = MacUITests;
 			productReference = C10000000000000000000007;
@@ -247,6 +248,11 @@
 		C10000000000000000000006 = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = macOS/Tests;
+			sourceTree = SOURCE_ROOT;
+		};
+		D10000000000000000000001 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
 			sourceTree = SOURCE_ROOT;
 		};
 		C10000000000000000000007 = {

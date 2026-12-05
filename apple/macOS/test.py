@@ -250,6 +250,9 @@ class Handler(BaseHTTPRequestHandler):
     lock = threading.Lock()
     next_id = 0
     endpoint = ""
+    # daemon_type is the Daemon class each fixture starts, which the iPhone
+    # tests' runner replaces.
+    daemon_type = Daemon
 
     def log_message(self, format, *args):
         pass
@@ -276,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
                 with Handler.lock:
                     Handler.next_id += 1
                     id = str(Handler.next_id)
-                daemon = Daemon(Handler.endpoint)
+                daemon = Handler.daemon_type(Handler.endpoint)
                 try:
                     daemon.setup(spec)
                 except Exception:

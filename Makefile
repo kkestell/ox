@@ -73,8 +73,9 @@ test-mac-ui:
 	apple/macOS/test.py $(ONLY)
 
 # test-ios-ui runs the iPhone UI tests, or the ones named in ONLY, such as
-# ONLY=testName, on a disposable simulator against a disposable oxd. The UI
-# tests workflow runs them on GitHub when started by hand.
+# ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin, on a disposable
+# simulator, each against a disposable oxd. The UI tests workflow runs them on
+# GitHub when started by hand.
 test-ios-ui:
 	apple/iOS/test.py $(ONLY)
 
