@@ -1,14 +1,26 @@
 name: UI tests
 
 # The UI tests take over a Mac's screen and take about half an hour, so they
-# run when started from the Actions tab or with `gh workflow run ui.yml`.
+# run when started from the Actions tab or with `gh workflow run ui.yml`. Each
+# platform's run stops at its first failing test, and the matrix's fail-fast
+# then cancels the other platform's.
 on:
   workflow_dispatch:
 
 jobs:
-  mac-ui:
+  ui:
+    name: ${{ matrix.platform }}-ui
     runs-on: xcode-27
     timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - platform: mac
+            build: apple/build/mac-ui-tests
+            result: apple/build/mac-ui-tests.xcresult
+          - platform: ios
+            build: apple/build/ios-tests
+            result: apple/build/ios-tests/Logs/Test/*.xcresult
     steps:
       - uses: actions/checkout@v7
       # setup-go caches Go's modules and build cache, keyed on go.sum.
@@ -22,34 +34,12 @@ jobs:
         with:
           path: |
             apple/.build
-            apple/build/mac-ui-tests
-          key: mac-ui-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
-          restore-keys: mac-ui-${{ hashFiles('apple/Package.resolved') }}-
-      - run: make test-mac-ui
+            ${{ matrix.build }}
+          key: ${{ matrix.platform }}-ui-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.platform }}-ui-${{ hashFiles('apple/Package.resolved') }}-
+      - run: make test-${{ matrix.platform }}-ui
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: mac-ui-tests.xcresult
-          path: apple/build/mac-ui-tests.xcresult
-
-  ios-ui:
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/cache@v6
-        with:
-          path: |
-            apple/.build
-            apple/build/ios-tests
-          key: ios-ui-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
-          restore-keys: ios-ui-${{ hashFiles('apple/Package.resolved') }}-
-      - run: make test-ios-ui
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-ui-tests.xcresult
-          path: apple/build/ios-tests/Logs/Test/*.xcresult
+          name: ${{ matrix.platform }}-ui-tests.xcresult
+          path: ${{ matrix.result }}

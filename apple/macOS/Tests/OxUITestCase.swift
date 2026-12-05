@@ -62,13 +62,15 @@ class OxUITestCase: XCTestCase {
     }
 
     // choose opens the composer's settings menu and picks item from its
-    // submenu.
+    // submenu. Return picks the item the pointer highlights; a click just
+    // after the submenu opens can leave the menu open with nothing picked.
     func choose(_ submenu: String, _ item: String) {
         let parts = app.menuButtons.matching(identifier: "composer-settings")
         expectExists(parts.firstMatch)
         parts.element(boundBy: parts.count - 1).click()
         onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", submenu))).hover()
-        onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", item))).click()
+        onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", item))).hover()
+        app.typeKey(.return, modifierFlags: [])
     }
 
     // paste presses Command-V in the focused prompt.
