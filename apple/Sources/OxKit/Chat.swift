@@ -36,8 +36,8 @@ public enum ChatRequest: Sendable, Equatable {
 // is the store's, kept apart so typing redraws only what reads the text, and
 // each method that moves the prompt takes it. A chat lasts for the app's
 // life, so switching sessions and reconnecting keep the text and the answers.
-// The new-session draft's chat is keyed by NewSession.chatKey, and moves to
-// the session's ID once oxd answers its creation.
+// A new-session draft's chat is keyed by the draft's ID, and moves to the
+// session's ID once oxd answers its creation.
 public struct Chat: Sendable, Equatable {
     // images are the images attached to the draft.
     public internal(set) var images: [Attachment] = []

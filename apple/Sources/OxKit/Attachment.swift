@@ -11,8 +11,13 @@ public struct Attachment: Sendable, Equatable, Identifiable {
     // init fails unless data is one of the four image types, as oxd tells
     // them from the bytes with Go's http.DetectContentType.
     public init?(data: Data) {
+        self.init(id: UUID().uuidString, data: data)
+    }
+
+    // init?(id:data:) keeps a saved attachment's identity.
+    init?(id: String, data: Data) {
         guard imageSignatures.contains(where: { $0.matches(data) }) else { return nil }
-        id = UUID().uuidString
+        self.id = id
         self.data = data
     }
 

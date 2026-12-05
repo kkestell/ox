@@ -355,7 +355,7 @@ struct SettingsLabel: View {
     }
 }
 
-// NewSessionMenus are the new-session draft's settings menu: the model grouped
+// NewSessionMenus are a new-session draft's settings menu: the model grouped
 // by harness, the effort, and the permission mode. Nothing changes while the
 // creation is in flight.
 struct NewSessionMenus: View {
@@ -375,7 +375,7 @@ struct NewSessionMenus: View {
         }
         .settingsMenuStyle()
         .accessibilityIdentifier("composer-settings")
-        .disabled(store.creatingNewSession)
+        .disabled(store.creating(draft.id))
     }
 
     @ViewBuilder private var pickers: some View {
@@ -406,7 +406,7 @@ struct NewSessionMenus: View {
         Binding(
             get: { ModelChoice(harness: draft.form.harness, model: draft.form.model) },
             set: { choice in
-                editNewSessionForm(store) { $0.choose(harness: choice.harness, model: choice.model, in: catalog) }
+                editNewSessionForm(store, draft) { $0.choose(harness: choice.harness, model: choice.model, in: catalog) }
             })
     }
 }
@@ -436,14 +436,14 @@ func newSessionBinding<Value>(
 ) -> Binding<Value> {
     Binding(
         get: { draft.form[keyPath: field] },
-        set: { value in editNewSessionForm(store) { $0[keyPath: field] = value } })
+        set: { value in editNewSessionForm(store, draft) { $0[keyPath: field] = value } })
 }
 
 @MainActor
-private func editNewSessionForm(_ store: Store, _ edit: (inout NewSessionForm) -> Void) {
-    guard var form = store.newSession?.form else { return }
+private func editNewSessionForm(_ store: Store, _ draft: NewSession, _ edit: (inout NewSessionForm) -> Void) {
+    guard var form = store.newSession(draft.id)?.form else { return }
     edit(&form)
-    store.editNewSession(form)
+    store.editNewSession(draft.id, form)
 }
 
 private struct ModelChoice: Hashable {

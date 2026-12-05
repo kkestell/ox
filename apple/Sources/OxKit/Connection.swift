@@ -264,6 +264,12 @@ public func defaultLogPath(environment: [String: String]) -> String {
     stateDirectory(environment: environment).appending(path: "oxd.log").path(percentEncoded: false)
 }
 
+// defaultDraftsPath is the folder of Ox.app's new-session drafts for the oxd
+// at the default socket, beneath $XDG_STATE_HOME or ~/.local/state.
+public func defaultDraftsPath(environment: [String: String]) -> String {
+    stateDirectory(environment: environment).appending(path: "drafts").path(percentEncoded: false)
+}
+
 // stateDirectory is Ox's directory beneath $XDG_STATE_HOME or ~/.local/state.
 private func stateDirectory(environment: [String: String]) -> URL {
     let state = environment["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : URL(filePath: $0) }

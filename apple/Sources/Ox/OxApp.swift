@@ -11,7 +11,7 @@ import SwiftUI
 struct OxApp: App {
     @State private var store = Store(
         dial: { try await launcher.dial(path: Options.socketPath) }, retryDelay: .seconds(1),
-        notifier: AppNotifier.shared)
+        notifier: AppNotifier.shared, drafts: DraftFolder(url: Options.draftsURL))
     // addingWorkspace is whether the folder panel for Add Workspace is open.
     @State private var addingWorkspace = false
 
@@ -64,6 +64,13 @@ enum Options {
     // socketPath is the socket Ox.app dials: --socket's, or the default.
     static var socketPath: String {
         socket ?? defaultSocketPath(environment: ProcessInfo.processInfo.environment)
+    }
+
+    // draftsURL is the folder of the drafts for the oxd Ox.app dials: drafts
+    // beside --socket's socket, or the default, so each oxd keeps its own.
+    static var draftsURL: URL {
+        if let socket { return URL(filePath: socket).deletingLastPathComponent().appending(path: "drafts") }
+        return URL(filePath: defaultDraftsPath(environment: ProcessInfo.processInfo.environment))
     }
 
     private static func value(of flag: String) -> String? {

@@ -12,7 +12,7 @@ struct FileTreeView: View {
 
     var body: some View {
         list
-            .task(id: store.selection) { store.refreshFiles() }
+            .task(id: store.selectedSession) { store.refreshFiles() }
             .onAppear { store.showingFileTree = true }
             .onDisappear { store.showingFileTree = false }
     }
@@ -29,7 +29,7 @@ struct FileTreeView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if store.selection != nil {
+        if store.selectedSession != nil {
             ChangesSummary(changes: store.changes)
             FolderRows(store: store, path: "")
         }
@@ -216,7 +216,7 @@ struct FileView: View {
 #if os(macOS)
     // folder is the absolute path of the folder that holds the file.
     private var folder: String {
-        guard let directory = store.selection.flatMap({ store.listing?.sessions[$0]?.directory }) else { return "" }
+        guard let directory = store.selectedSession.flatMap({ store.listing?.sessions[$0]?.directory }) else { return "" }
         return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
     }
 #endif
