@@ -107,7 +107,7 @@ func createLive(c *client, workspace, harness string, settings agent.Settings, w
 func (l *live) create(mode string) string {
 	l.t.Helper()
 	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: agent.PermissionMode(mode)}, false)
-	l.idle(id)
+	l.c.idle(id)
 	l.c.forget(id)
 	return id
 }
@@ -120,13 +120,7 @@ func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 	l.c.call("session/send", map[string]string{"session_id": id, "text": text})
 	var tools []string
 	for {
-		var u agent.Update
-		l.c.next(func(m message) bool {
-			if m.Method != "session/update" || m.sessionID() != id {
-				return false
-			}
-			u = agent.Update{}
-			json.Unmarshal(m.Params, &u)
+		u := l.c.updateWhere(id, func(u agent.Update) bool {
 			return u.Type == "tool_use" || u.Type == "approval" || (u.Type == "state" && u.State == "idle")
 		})
 		switch u.Type {
@@ -151,12 +145,6 @@ func labelIn(c *client, id string) string {
 	}
 	json.Unmarshal(m.Params, &params)
 	return params.Label
-}
-
-func (l *live) idle(id string) {
-	l.t.Helper()
-	for l.c.update(id, "state").State != "idle" {
-	}
 }
 
 // stop interrupts session id and fails unless the reply follows the state
@@ -185,10 +173,8 @@ func (l *live) stop(id string) {
 // parked reports whether session id has parked since the client last
 // forgot it.
 func (l *live) parked(id string) bool {
-	for _, m := range l.c.received(id) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
-		if m.Method == "session/update" && u.Type == "parked" {
+	for _, u := range l.c.updates(id) {
+		if u.Type == "parked" {
 			return true
 		}
 	}
@@ -236,9 +222,7 @@ func (l *live) listModels(id string) {
 	if !slices.Contains(tools, "mcp__ox__list_models") {
 		l.t.Fatalf("Haiku did not call mcp__ox__list_models (%v); run again", tools)
 	}
-	for _, m := range l.c.received(id) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
+	for _, u := range l.c.updates(id) {
 		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, haiku) {
 			return
 		}
@@ -259,15 +243,7 @@ func (l *live) steer(id string) (agent.Update, string) {
 		MessageID string `json:"message_id"`
 	}
 	json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": id, "text": steerText}), &queued)
-	var u agent.Update
-	l.c.next(func(m message) bool {
-		if m.Method != "session/update" || m.sessionID() != id {
-			return false
-		}
-		u = agent.Update{}
-		json.Unmarshal(m.Params, &u)
-		return u.Type == "prompt_queued" && u.MessageID == queued.MessageID
-	})
+	u := l.c.updateWhere(id, func(u agent.Update) bool { return u.Type == "prompt_queued" && u.MessageID == queued.MessageID })
 	if u.Text != steerText {
 		l.t.Errorf("prompt_queued carried %q", u.Text)
 	}
@@ -290,9 +266,7 @@ func (l *live) message(mode string) {
 		l.t.Fatalf("Haiku did not call list_sessions and send_message (%v); run again: %s", tools, describe(l.c.received(from)))
 	}
 	listedRecipient, refused := false, false
-	for _, m := range l.c.received(from) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
+	for _, u := range l.c.updates(from) {
 		switch {
 		case u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id":"`+to+`"`):
 			listedRecipient = true
@@ -306,11 +280,9 @@ func (l *live) message(mode string) {
 	if !refused {
 		l.t.Errorf("the message to another top-level session was not refused: %v", l.c.received(from))
 	}
-	for _, m := range l.c.received(to) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
+	for _, u := range l.c.updates(to) {
 		if u.Type == "prompt_queued" || u.Type == "prompt" {
-			l.t.Errorf("the refused message reached the other session: %s", m.Params)
+			l.t.Errorf("the refused message reached the other session: %+v", u)
 		}
 	}
 }
@@ -391,21 +363,12 @@ func TestLive(t *testing.T) {
 			}
 			t.Cleanup(func() { os.RemoveAll(socket) })
 			l := &live{t: t, st: openStore(t), dir: t.TempDir(), mcp: MCP{Forwarder: forwarder, Socket: filepath.Join(socket, "oxd.sock")}}
-			if err := l.st.AddWorkspace(&store.Workspace{ID: "w", Path: l.dir, CreatedAt: time.Now()}); err != nil {
-				t.Fatal(err)
-			}
-			if err := l.st.AddSession("w", &store.Session{
+			storeParked(t, l.st, l.dir, &store.Session{
 				ID: lost, Harness: "claude", Model: haiku, Effort: "low", PermissionMode: "manual",
-				ResumeToken: "00000000-0000-4000-8000-000000000000", Directory: l.dir, CreatedAt: time.Now(),
-			}); err != nil {
-				t.Fatal(err)
-			}
+				ResumeToken: "00000000-0000-4000-8000-000000000000",
+			})
 			serve(l, parkAfter)
-			var workspace struct {
-				WorkspaceID string `json:"workspace_id"`
-			}
-			json.Unmarshal(l.c.call("workspace/create", map[string]string{"path": l.dir}), &workspace)
-			l.workspace = workspace.WorkspaceID
+			l.workspace = addWorkspace(t, l.c, l.dir)
 			run(l)
 		})
 	}
@@ -580,7 +543,7 @@ func TestLive(t *testing.T) {
 		if title := labelIn(l.c, id); strings.TrimSpace(title) == "" || strings.ContainsAny(title, "\r\n") || utf8.RuneCountInString(title) > titleRunes {
 			l.t.Errorf("the session was titled %q", title)
 		}
-		l.idle(id)
+		l.c.idle(id)
 		l.turn(id, "/cost", allow)
 		delta, result := l.c.update(id, "text_delta"), l.c.update(id, "result")
 		if result.Result.IsError || delta.Text == "" || delta.Text != result.Result.Text || delta.MessageID != result.MessageID {
@@ -692,9 +655,7 @@ func TestLive(t *testing.T) {
 		json.Unmarshal(approval.Request, &r)
 		l.c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": allow(r)})
 		time.Sleep(2 * time.Second)
-		for _, m := range l.c.received(b) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(b) {
 			if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
 				l.t.Fatalf("the Bash call ended before Stop: %+v", u.Result)
 			}
@@ -704,9 +665,7 @@ func TestLive(t *testing.T) {
 		if r := l.c.update(b, "result").Result; !r.IsError || r.Text != "Interrupted" {
 			l.t.Errorf("a turn stopped in Bash ended with %+v", r)
 		}
-		for _, m := range l.c.received(b) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(b) {
 			if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
 				l.t.Errorf("the stopped Bash call got a tool_result: %+v", u.Result)
 			}
@@ -723,12 +682,7 @@ func TestLive(t *testing.T) {
 				json.Unmarshal(u.Request, &r)
 				l.c.call("session/approve", map[string]any{"session_id": steered, "request_id": u.RequestID, "response": allow(r)})
 			}
-			l.c.next(func(m message) bool {
-				if m.Method != "session/update" || m.sessionID() != steered {
-					return false
-				}
-				u = agent.Update{}
-				json.Unmarshal(m.Params, &u)
+			u = l.c.updateWhere(steered, func(u agent.Update) bool {
 				return u.Type == "prompt" || u.Type == "approval" || (u.Type == "state" && u.State == "idle")
 			})
 			if u.Type == "prompt" {
@@ -750,10 +704,8 @@ func TestLive(t *testing.T) {
 		if u := l.c.update(stopped, "prompt_cancelled"); u.MessageID != dropped || u.Text != steerText {
 			l.t.Errorf("prompt_cancelled named %+v, not %s", u, dropped)
 		}
-		l.idle(stopped)
-		for _, m := range l.c.received(stopped) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		l.c.idle(stopped)
+		for _, u := range l.c.updates(stopped) {
 			if u.Type == "prompt" && u.MessageID == dropped {
 				l.t.Error("Claude took the prompt Stop dropped")
 			}
@@ -780,9 +732,7 @@ func TestLive(t *testing.T) {
 			l.t.Errorf("auto asked about %q, want only the rm", asked)
 		}
 		requiresAction := 0
-		for _, m := range l.c.received(a) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(a) {
 			if u.Type == "state" && u.State == "requires_action" {
 				requiresAction++
 			}
@@ -871,25 +821,19 @@ func TestLive(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(project, ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
 			l.t.Fatal(err)
 		}
-		var created struct {
-			WorkspaceID string `json:"workspace_id"`
-		}
-		json.Unmarshal(l.c.call("workspace/create", map[string]string{"path": project}), &created)
-		in := &live{t: l.t, c: l.c, workspace: created.WorkspaceID, st: l.st}
+		in := &live{t: l.t, c: l.c, workspace: addWorkspace(l.t, l.c, project), st: l.st}
 		id := in.create("manual")
 		tools := in.turn(id, "Run the Bash command `echo $CLAUDE_EFFORT`, then reply with just the word done.", allow)
 		if !slices.Contains(tools, "Bash") {
 			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(id)))
 		}
 		var effort string
-		for _, m := range l.c.received(id) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(id) {
 			switch {
 			case u.Type == agent.UpdateToolResult:
 				effort = strings.TrimSpace(u.Result.Text)
 			case u.Type == agent.UpdateResult && u.Result.IsError, u.Type == agent.UpdateExited:
-				l.t.Errorf("the session failed under the project's settings: %s", m.Params)
+				l.t.Errorf("the session failed under the project's settings: %+v", u)
 			}
 		}
 		if effort != "low" {
@@ -917,15 +861,7 @@ func TestLive(t *testing.T) {
 		// the first background on.
 		var states []string
 		for !slices.Equal(states, []string{"background", "idle", "running", "idle"}) {
-			var u agent.Update
-			l.c.next(func(m message) bool {
-				if m.Method != "session/update" || m.sessionID() != worker {
-					return false
-				}
-				u = agent.Update{}
-				json.Unmarshal(m.Params, &u)
-				return u.Type == "approval" || u.Type == "state"
-			})
+			u := l.c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "state" })
 			switch {
 			case u.Type == "approval":
 				var r liveRequest
@@ -963,9 +899,7 @@ func TestLive(t *testing.T) {
 			l.t.Fatalf("Haiku did not call read_session (%v); run again: %s", tools, describe(l.c.received(reader)))
 		}
 		read := false
-		for _, m := range l.c.received(reader) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(reader) {
 			if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, endMarker) && len(u.Result.Text) >= 38000 {
 				read = true
 				l.t.Logf("read_session's result reached Claude as %d characters", len(u.Result.Text))
@@ -984,9 +918,7 @@ func TestLive(t *testing.T) {
 			l.t.Fatalf("Haiku did not call send_message (%v); run again", tools)
 		}
 		refused := false
-		for _, m := range l.c.received(unknown) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(unknown) {
 			if u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "session not found") {
 				refused = true
 			}
@@ -1008,9 +940,7 @@ func TestLive(t *testing.T) {
 		var started struct {
 			SessionID string `json:"session_id"`
 		}
-		for _, m := range l.c.received(parent) {
-			var u agent.Update
-			json.Unmarshal(m.Params, &u)
+		for _, u := range l.c.updates(parent) {
 			if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id"`) {
 				json.Unmarshal([]byte(u.Result.Text), &started)
 			}
@@ -1050,8 +980,8 @@ func TestLive(t *testing.T) {
 		if leaf == "" {
 			l.t.Fatalf("the child started no child: %s", describe(l.c.received(started.SessionID)))
 		}
-		l.idle(started.SessionID)
-		l.idle(leaf)
+		l.c.idle(started.SessionID)
+		l.c.idle(leaf)
 
 		// Claude messages its child without asking, and the child takes it.
 		tools = l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+started.SessionID+
@@ -1059,19 +989,11 @@ func TestLive(t *testing.T) {
 		if !slices.Contains(tools, "mcp__ox__send_message") {
 			l.t.Fatalf("Haiku did not call send_message (%v); run again: %s", tools, describe(l.c.received(parent)))
 		}
-		var u agent.Update
-		l.c.next(func(m message) bool {
-			if m.Method != "session/update" || m.sessionID() != started.SessionID {
-				return false
-			}
-			u = agent.Update{}
-			json.Unmarshal(m.Params, &u)
-			return u.Type == "prompt" && strings.Contains(u.Text, "pong")
-		})
+		u := l.c.updateWhere(started.SessionID, func(u agent.Update) bool { return u.Type == "prompt" && strings.Contains(u.Text, "pong") })
 		if u.From != parent {
 			l.t.Errorf("the child took the message from %q, not %q", u.From, parent)
 		}
-		l.idle(started.SessionID)
+		l.c.idle(started.SessionID)
 		l.c.call("session/destroy", map[string]string{"session_id": leaf})
 		l.c.call("session/destroy", map[string]string{"session_id": started.SessionID})
 	})
@@ -1135,12 +1057,9 @@ func TestLive(t *testing.T) {
 		}
 		runGit(l.t, "-C", repo, "add", ".")
 		runGit(l.t, "-C", repo, "commit", "-q", "-m", "settings")
-		var workspace struct {
-			WorkspaceID string `json:"workspace_id"`
-		}
-		json.Unmarshal(l.c.call("workspace/create", map[string]string{"path": repo}), &workspace)
-		id := createLive(l.c, workspace.WorkspaceID, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, true)
-		l.idle(id)
+		workspaceID := addWorkspace(l.t, l.c, repo)
+		id := createLive(l.c, workspaceID, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, true)
+		l.c.idle(id)
 		l.c.forget(id)
 		sess := listed(l.t, l.c, id)
 		if sess.Worktree == "" || sess.Directory != sess.Worktree {
@@ -1161,13 +1080,7 @@ func TestLive(t *testing.T) {
 			"Then reply with just ok."})
 		var results []string
 		for done := false; !done; {
-			var u agent.Update
-			l.c.next(func(m message) bool {
-				if m.Method != "session/update" || m.sessionID() != id {
-					return false
-				}
-				u = agent.Update{}
-				json.Unmarshal(m.Params, &u)
+			u := l.c.updateWhere(id, func(u agent.Update) bool {
 				return u.Type == "tool_result" || u.Type == "approval" || u.Type == "result"
 			})
 			switch u.Type {
@@ -1380,12 +1293,8 @@ func TestLiveUr(t *testing.T) {
 	t.Cleanup(func() { listener.Close() })
 	go s.Serve(listener)
 	c := connect(t, s)
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
 	dir := t.TempDir()
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
-	id := createLive(c, workspace.WorkspaceID, "ur", agent.Settings{Model: deepseek, Effort: "low", PermissionMode: "manual"}, false)
+	id := createLive(c, addWorkspace(t, c, dir), "ur", agent.Settings{Model: deepseek, Effort: "low", PermissionMode: "manual"}, false)
 	// The generated title arrives once, before the first turn's helper forgets
 	// the messages about the session.
 	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
@@ -1404,14 +1313,7 @@ func TestLiveUr(t *testing.T) {
 		c.call("session/send", map[string]string{"session_id": id, "text": text})
 		var u agent.Update
 		for {
-			c.next(func(m message) bool {
-				if m.Method != "session/update" || m.sessionID() != id {
-					return false
-				}
-				u = agent.Update{}
-				json.Unmarshal(m.Params, &u)
-				return u.Type == "approval" || u.Type == "result"
-			})
+			u = c.updateWhere(id, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "result" })
 			if u.Type == "result" {
 				break
 			}
@@ -1426,8 +1328,7 @@ func TestLiveUr(t *testing.T) {
 			t.Fatalf("%q failed: %s", text, u.Result.Text)
 		}
 		c.update(id, "text_delta")
-		for c.update(id, "state").State != "idle" {
-		}
+		c.idle(id)
 		return u.Result.Text
 	}
 	turn("Remember the number 7341. Reply with just the word ok.")
@@ -1445,9 +1346,7 @@ func TestLiveUr(t *testing.T) {
 		}
 	}
 	listed := false
-	for _, m := range c.received(id) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
+	for _, u := range c.updates(id) {
 		switch {
 		case u.Type == "tool_use" && u.ToolName == "list_sessions":
 			listed = true
@@ -1475,9 +1374,7 @@ func TestLiveUr(t *testing.T) {
 		t.Error("view_image asked for approval")
 	}
 	viewed := "" // view_image's tool use ID
-	for _, m := range c.received(id) {
-		var u agent.Update
-		json.Unmarshal(m.Params, &u)
+	for _, u := range c.updates(id) {
 		switch {
 		case u.Type == "tool_use" && u.ToolName == "view_image":
 			viewed = u.ToolUseID
@@ -1510,8 +1407,7 @@ func TestLiveUr(t *testing.T) {
 	if result := c.update(id, "result").Result; result.IsError {
 		t.Fatalf("the shell turn failed: %s", result.Text)
 	}
-	for c.update(id, "state").State != "idle" {
-	}
+	c.idle(id)
 
 	// In auto mode the command runs at once, and an interrupt ends it.
 	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "auto"})
@@ -1533,8 +1429,7 @@ func TestLiveUr(t *testing.T) {
 	if result := c.update(id, "result").Result; !result.IsError || result.Text != "Interrupted" {
 		t.Errorf("the interrupted turn's result %+v", result)
 	}
-	for c.update(id, "state").State != "idle" {
-	}
+	c.idle(id)
 	if elapsed := time.Since(interrupted); elapsed > 10*time.Second {
 		t.Errorf("the interrupt took %s", elapsed)
 	}
@@ -1597,19 +1492,14 @@ func TestLivePi(t *testing.T) {
 	t.Cleanup(func() { listener.Close() })
 	go s.Serve(listener)
 	c := connect(t, s)
-	var workspace struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
 	dir := t.TempDir()
-	json.Unmarshal(c.call("workspace/create", map[string]string{"path": dir}), &workspace)
-	id := createLive(c, workspace.WorkspaceID, "pi", agent.Settings{Model: model, Effort: "low", PermissionMode: "manual"}, false)
+	id := createLive(c, addWorkspace(t, c, dir), "pi", agent.Settings{Model: model, Effort: "low", PermissionMode: "manual"}, false)
 	// The generated title arrives once, before the first turn's helper forgets
 	// the messages about the session. Then the first prompt's turn ends.
 	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
 		t.Errorf("Pi titled the session %q", title)
 	}
-	for c.update(id, "state").State != "idle" {
-	}
+	c.idle(id)
 	// turn sends text, answers each approval with response, and returns the
 	// approvals' tools and the turn's updates once the session is idle.
 	turn := func(text, response string) ([]string, []agent.Update) {
@@ -1619,14 +1509,7 @@ func TestLivePi(t *testing.T) {
 		var asked []string
 		var updates []agent.Update
 		for {
-			var u agent.Update
-			c.next(func(m message) bool {
-				if m.Method != "session/update" || m.sessionID() != id {
-					return false
-				}
-				json.Unmarshal(m.Params, &u)
-				return true
-			})
+			u := c.updateWhere(id, func(agent.Update) bool { return true })
 			updates = append(updates, u)
 			switch {
 			case u.Type == "approval":
@@ -1708,8 +1591,7 @@ func TestLivePi(t *testing.T) {
 	if result := c.update(id, "result").Result; !result.IsError || result.Text != "Interrupted" {
 		t.Errorf("the interrupted turn's result %+v", result)
 	}
-	for c.update(id, "state").State != "idle" {
-	}
+	c.idle(id)
 	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
 	tokenOf := func() string {
 		t.Helper()

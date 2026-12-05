@@ -14,12 +14,7 @@ import (
 
 func TestHistoryMergesTextAndKeepsConversation(t *testing.T) {
 	st := openStore(t)
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Directory: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	storeParked(t, st, "/w", &store.Session{ID: "s"})
 	h := &history{store: st, sessionID: "s"}
 	replyStarted := time.Date(2026, 11, 18, 12, 0, 1, 0, time.UTC)
 	for _, u := range []agent.Update{
@@ -73,12 +68,7 @@ func TestHistoryMergesTextAndKeepsConversation(t *testing.T) {
 func TestUnrecordedEndIsRecordedAtLoad(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Directory: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	storeParked(t, st, dir, &store.Session{ID: "s"})
 	h := &history{store: st, sessionID: "s"}
 	h.record(agent.Update{MessageID: "p", Type: "prompt", Text: "hi"})
 	h.record(agent.Update{MessageID: "p", Type: "tool_use", ToolUseID: "t", ToolName: "Bash"})
@@ -107,12 +97,7 @@ func TestUnrecordedEndIsRecordedAtLoad(t *testing.T) {
 // judged call, leaving out read-only tools.
 func TestHistoryRecent(t *testing.T) {
 	st := openStore(t)
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Directory: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	storeParked(t, st, "/w", &store.Session{ID: "s"})
 	h := &history{store: st, sessionID: "s"}
 	bash := func(id, command string) agent.Update {
 		return agent.Update{Type: "tool_use", ToolUseID: id, ToolName: "Bash", Input: json.RawMessage(`{"command":"` + command + `"}`)}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/store"
@@ -47,12 +46,7 @@ func TestSessionFiles(t *testing.T) {
 		}
 	}
 	st := openStore(t)
-	if err := st.AddWorkspace(&store.Workspace{ID: "w", Path: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddSession("w", &store.Session{ID: "s", Harness: "fake", Directory: dir, CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	storeParked(t, st, dir, &store.Session{ID: "s", Harness: "fake"})
 	s, err := newServer(st, &config.Config{}, 0, nil, MCP{})
 	if err != nil {
 		t.Fatal(err)

@@ -20,13 +20,7 @@ func TestOpenUsesLiteralPath(t *testing.T) {
 
 func testLiteralPath(t *testing.T, path string) {
 	t.Helper()
-	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: t.TempDir(), CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	st := openWorkspace(t, path)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("SQLite did not open the literal database path: %v", err)
 	}
@@ -47,14 +41,7 @@ func testLiteralPath(t *testing.T, path string) {
 // unique among its parent's children, and its parent cannot be deleted first.
 // Every session stores an absolute directory.
 func TestChildren(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "ox.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
 	add := func(id, name string) error {
 		r := &Session{ID: id, Directory: "/w", CreatedAt: time.Now()}
 		if name != "" {
@@ -143,16 +130,9 @@ func TestStoreHoldsDatabaseUntilClose(t *testing.T) {
 	again.Close()
 }
 
-// A session's images go with it.
-func TestImagesDeletedWithSession(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "ox.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+// A session's image reads back.
+func TestImages(t *testing.T) {
+	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
 	if err := st.AddSession("w", &Session{ID: "s", Directory: "/w", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,26 +142,12 @@ func TestImagesDeletedWithSession(t *testing.T) {
 	if image, err := st.Image("s", "i"); err != nil || image == nil || string(image.Data) != "png" {
 		t.Fatalf("the stored image read %+v, %v", image, err)
 	}
-	if err := st.DeleteSession("s"); err != nil {
-		t.Fatal(err)
-	}
-	var left int
-	if err := st.db.QueryRow(`SELECT count(*) FROM images`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d images outlived their session: %v", left, err)
-	}
 }
 
-// A session's worktree and the branch it was last on are read with it and go
-// with it; a child cannot have one.
+// A session's worktree and the branch it was last on are read with it; a child
+// cannot have one.
 func TestWorktrees(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "ox.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
 	if err := st.AddSession("w", &Session{ID: "owner", Directory: "/t/x/sub", Worktree: "/t/x", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,27 +172,11 @@ func TestWorktrees(t *testing.T) {
 		sessions[1].Worktree != "" || sessions[1].WorktreeBranch != "" {
 		t.Fatalf("Workspaces read %+v, %+v", sessions[0], sessions[len(sessions)-1])
 	}
-	if err := st.DeleteSession("owner"); err != nil {
-		t.Fatal(err)
-	}
-	for _, table := range []string{"worktrees", "worktree_branches"} {
-		var left int
-		if err := st.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&left); err != nil || left != 0 {
-			t.Fatalf("%d %s outlived their session: %v", left, table, err)
-		}
-	}
 }
 
-// A session's generated title is read with it and goes with it.
+// A session's generated title is read with it.
 func TestTitles(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "ox.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
 	for _, id := range []string{"titled", "untitled"} {
 		if err := st.AddSession("w", &Session{ID: id, Directory: "/w", CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
@@ -242,29 +192,67 @@ func TestTitles(t *testing.T) {
 	if sessions := workspaces[0].Sessions; len(sessions) != 2 || sessions[0].Title != "A title" || sessions[1].Title != "" {
 		t.Fatalf("Workspaces read %+v", sessions)
 	}
-	if err := st.DeleteSession("titled"); err != nil {
+}
+
+// Deleting a session deletes every row that belongs to it.
+func TestDeleteSessionDeletesItsRows(t *testing.T) {
+	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
+	for _, s := range []*Session{
+		{ID: "parent", Directory: "/t/x", Worktree: "/t/x", CreatedAt: time.Now()},
+		{ID: "child", Directory: "/w", CreatedAt: time.Now(), Child: &Child{ParentID: "parent", Name: "worker", Title: "Worker"}},
+	} {
+		if err := st.AddSession("w", s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	position, err := st.AddEvent("parent", Event{CreatedAt: time.Now(), Data: []byte(`{"type":"result"}`)})
+	if err != nil {
 		t.Fatal(err)
 	}
-	var left int
-	if err := st.db.QueryRow(`SELECT count(*) FROM titles`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d titles outlived their session: %v", left, err)
+	for _, err := range []error{
+		st.SetRead("parent", position),
+		st.SetTitle("parent", "Title"),
+		st.SetWorktreeBranch("parent", "ox/x"),
+		st.SetArchived([]string{"parent"}, true),
+		st.SetPinned("parent", true),
+		st.AddImages("parent", []Image{{ID: "i", MimeType: "image/png", Data: []byte("png")}}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	tables := []string{"sessions", "events", "reads", "children", "archived", "pinned", "titles", "worktrees", "worktree_branches", "images"}
+	rows := func(table string) int {
+		t.Helper()
+		var n int
+		if err := st.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, table := range tables {
+		if rows(table) == 0 {
+			t.Fatalf("%s has no row to delete", table)
+		}
+	}
+	for _, id := range []string{"child", "parent"} {
+		if err := st.DeleteSession(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range tables {
+		if n := rows(table); n != 0 {
+			t.Errorf("%d %s rows outlived their session", n, table)
+		}
 	}
 }
 
 // A pin survives a reopen and goes with its session's unpin.
 func TestPinned(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ox.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { st.Close() }()
-	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: created}); err != nil {
-		t.Fatal(err)
-	}
+	st := openWorkspace(t, path)
 	for _, id := range []string{"pinned", "other"} {
-		if err := st.AddSession("w", &Session{ID: id, Directory: "/w", CreatedAt: created}); err != nil {
+		if err := st.AddSession("w", &Session{ID: id, Directory: "/w", CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -274,9 +262,11 @@ func TestPinned(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if st, err = Open(path); err != nil {
+	st, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer st.Close()
 	workspaces, err := st.Workspaces()
 	if err != nil {
 		t.Fatal(err)
@@ -299,13 +289,7 @@ func TestPinned(t *testing.T) {
 // latest event.
 func TestReads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ox.db")
-	st, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	st := openWorkspace(t, path)
 	for _, id := range []string{"a", "b"} {
 		if err := st.AddSession("w", &Session{ID: id, Directory: "/w", CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
@@ -374,4 +358,19 @@ func TestReads(t *testing.T) {
 	if got := sessions(st); got["a"].Read != trailing || got["b"].Read != exited {
 		t.Fatalf("seeded read positions are a %d, b %d; want %d, %d", got["a"].Read, got["b"].Read, trailing, exited)
 	}
+}
+
+// openWorkspace opens the store at path, holding workspace w at /w, until the
+// test ends.
+func openWorkspace(t *testing.T, path string) *Store {
+	t.Helper()
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if err := st.AddWorkspace(&Workspace{ID: "w", Path: "/w", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	return st
 }

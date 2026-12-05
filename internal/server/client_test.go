@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -205,7 +206,9 @@ func (c *client) call(method string, params any) json.RawMessage {
 	return response.Result
 }
 
-func (c *client) update(sessionID, kind string) agent.Update {
+// updateWhere returns the session's next update that matches, keeping the
+// other messages for later calls.
+func (c *client) updateWhere(sessionID string, matches func(agent.Update) bool) agent.Update {
 	c.t.Helper()
 	var u agent.Update
 	c.next(func(m message) bool {
@@ -214,9 +217,97 @@ func (c *client) update(sessionID, kind string) agent.Update {
 		}
 		u = agent.Update{}
 		json.Unmarshal(m.Params, &u)
-		return u.Type == kind
+		return matches(u)
 	})
 	return u
+}
+
+// update returns the session's next update of kind.
+func (c *client) update(sessionID, kind string) agent.Update {
+	c.t.Helper()
+	return c.updateWhere(sessionID, func(u agent.Update) bool { return u.Type == kind })
+}
+
+// updates drains pending reads and returns the session's unmatched updates,
+// oldest first.
+func (c *client) updates(sessionID string) []agent.Update {
+	c.t.Helper()
+	var updates []agent.Update
+	for _, m := range c.received(sessionID) {
+		if m.Method == "session/update" {
+			var u agent.Update
+			json.Unmarshal(m.Params, &u)
+			updates = append(updates, u)
+		}
+	}
+	return updates
+}
+
+// idle waits for the session to report itself idle.
+func (c *client) idle(sessionID string) {
+	c.t.Helper()
+	c.updateWhere(sessionID, func(u agent.Update) bool { return u.Type == agent.UpdateState && u.State == agent.StateIdle })
+}
+
+// addWorkspace adds path as a workspace and returns its ID.
+func addWorkspace(t *testing.T, c *client, path string) string {
+	t.Helper()
+	var workspace struct {
+		WorkspaceID string `json:"workspace_id"`
+	}
+	json.Unmarshal(c.call("workspace/create", map[string]string{"path": path}), &workspace)
+	return workspace.WorkspaceID
+}
+
+// createFake creates a session in workspaceID with the fake harness's model m
+// in Manual and the first message text, with fields added or replacing those,
+// and returns its ID.
+func createFake(t *testing.T, c *client, workspaceID, text string, fields map[string]any) string {
+	t.Helper()
+	params := map[string]any{"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": text}
+	maps.Copy(params, fields)
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(c.call("session/create", params), &created)
+	return created.SessionID
+}
+
+// fakeSession is a stored session with the fake harness's model m in Manual.
+func fakeSession(id string) *store.Session {
+	return &store.Session{ID: id, Harness: "fake", Model: "m", PermissionMode: "manual"}
+}
+
+// storeParked stores a workspace at dir holding sessions, parked and never
+// started, for a server that opens st later, and returns the workspace's ID.
+// A session without a directory or creation time gets dir and now.
+func storeParked(t *testing.T, st *store.Store, dir string, sessions ...*store.Session) string {
+	t.Helper()
+	workspaceID := newID()
+	if err := st.AddWorkspace(&store.Workspace{ID: workspaceID, Path: dir, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sess := range sessions {
+		if sess.Directory == "" {
+			sess.Directory = dir
+		}
+		if sess.CreatedAt.IsZero() {
+			sess.CreatedAt = time.Now()
+		}
+		if err := st.AddSession(workspaceID, sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return workspaceID
+}
+
+// standIn puts an executable script named name in dir and dir first on PATH.
+func standIn(t *testing.T, dir, name, script string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // attach connects as the MCP forwarder of a session.
