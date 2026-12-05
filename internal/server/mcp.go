@@ -78,7 +78,7 @@ func (s *Server) handleMCP(reply replyFunc, sessionID string, request jsonrpc.Re
 			return
 		}
 		// A child's first turn, and so its first tool call, starts after it
-		// is published; the handshake before needs no session.
+		// is published.
 		s.mu.Lock()
 		closed, sess := s.closed, s.sessions[sessionID]
 		s.mu.Unlock()
@@ -249,8 +249,7 @@ func init() {
 	}
 }
 
-// approvedTools are the tools that do not ask, which run without an approval
-// prompt.
+// approvedTools run without an approval prompt.
 func approvedTools() []string {
 	var names []string
 	for _, t := range tools {
@@ -266,8 +265,9 @@ func listModels(s *Server, _ *session, _ json.RawMessage, respond func(string, e
 	respond(string(text), err)
 }
 
-// listSessions lists every session except the caller and archived ones, in workspace order and
-// oldest first. Each session fills its own entry from its goroutine.
+// listSessions lists every session except the caller and archived ones, in
+// workspace order and oldest first. Each session fills its own entry from its
+// goroutine.
 func listSessions(s *Server, caller *session, _ json.RawMessage, respond func(string, error)) {
 	type entry struct {
 		SessionID string `json:"session_id"`
@@ -344,12 +344,6 @@ func sendMessage(s *Server, caller *session, arguments json.RawMessage, respond 
 var childName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // createSession starts a child of the caller and hands it its first message.
-// The call goroutine checks the arguments. The parent's goroutine, which owns
-// its settings, resolves the child's and checks the child under Server.mu,
-// stores and launches the child without it, publishes the child under
-// Server.mu unless the daemon is shutting down, then hands its agent the first
-// message and starts the child's goroutine, so no request reaches the child
-// before it holds the message.
 func createSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
 		Name    string `json:"name"`

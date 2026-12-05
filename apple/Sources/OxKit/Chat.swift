@@ -68,8 +68,8 @@ public struct Chat: Sendable, Equatable {
         case accepted
     }
 
-    // Keep each answer hidden until oxd ends the approval. Only an answer
-    // still waiting on its reply can be cut off.
+    // Keep each answer hidden until oxd ends the approval or refuses the
+    // answer, or the connection drops.
     public internal(set) var answering: [String: ApprovalAnswer] = [:]
 
     // acting is the IDs of what the user sent and answered: the outgoing

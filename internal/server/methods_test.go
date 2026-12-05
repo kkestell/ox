@@ -575,7 +575,6 @@ func pngBase64(n int) string {
 	return base64.StdEncoding.EncodeToString(data)
 }
 
-// imageIDs is the IDs of images.
 func imageIDs(images []agent.Image) []string {
 	var ids []string
 	for _, image := range images {

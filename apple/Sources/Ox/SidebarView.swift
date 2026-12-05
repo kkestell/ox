@@ -212,7 +212,6 @@ extension OxKit.Link {
     }
 }
 
-// WorkspaceMenu is a workspace's menu.
 private struct WorkspaceMenu: View {
     let store: Store
     let workspace: String

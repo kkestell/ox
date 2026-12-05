@@ -146,8 +146,8 @@ func launchEnv(cmd *exec.Cmd) []string {
 
 // discoverModels runs command, Claude, once to read its model list, and
 // returns the effort levels Claude takes with each model, under both the
-// model's alias and the model it resolves to. A model without effort maps to no levels.
-// Claude answers initialize and exits at the end of its input.
+// model's alias and the model it resolves to. A model without effort maps to
+// no levels. Claude answers initialize and exits at the end of its input.
 func discoverModels(command string) (map[string][]string, error) {
 	ctx, cancel := context.WithTimeoutCause(context.Background(), startupLimit, fmt.Errorf("timed out after %v", startupLimit))
 	defer cancel()

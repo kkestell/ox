@@ -1,7 +1,6 @@
 import OxKit
 import SwiftUI
 
-// MarkdownView renders a chunk's blocks.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
 

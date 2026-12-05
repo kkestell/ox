@@ -135,8 +135,8 @@ func Start(options agent.Options, command string, thinkingSummaries bool, plugin
 	return a, nil
 }
 
-// newAgent runs the process proc, starting, whose output arrives on events
-// until done is closed and whose input is input.
+// newAgent is the agent of the running process proc, starting, whose output
+// arrives on events until done is closed and whose input is input.
 func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options) *Agent {
 	a := &Agent{
 		proc: proc, input: input, events: events, done: done,
