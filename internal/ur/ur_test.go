@@ -2032,7 +2032,7 @@ func TestShellInputBetweenSteps(t *testing.T) {
 	}
 }
 
-// gone reports whether the process whose PID the file holds has ended.
+// gone fails the test unless the process whose PID the file holds ends.
 func gone(t *testing.T, file string) {
 	t.Helper()
 	data, err := os.ReadFile(file)

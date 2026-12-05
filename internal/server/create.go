@@ -205,9 +205,8 @@ func (s *Server) launch(w *workspace, record *store.Session, first func(*session
 
 // discardUnpublished stops the agent of a session that was never published
 // and waits for its processes to exit, so its directory can be removed, then
-// deletes its stored row. sess.stop would publish parked for a session no
-// client knows. The session then ends as run would end it, so work it started,
-// such as titling, stops, and a post to it reports false.
+// deletes its stored row. The session then ends as run would end it, so work
+// it started, such as titling, stops, and a post to it reports false.
 func (s *Server) discardUnpublished(sess *session) {
 	if sess.agent != nil {
 		sess.agent.Stop()

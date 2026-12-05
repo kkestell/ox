@@ -6,8 +6,8 @@ import UIKit
 
 // ComposerView is the box under the transcript: the prompt and its attached
 // images over a row of the attach button, the settings menu, and one button
-// that is Send while the draft is sendable and Stop while the session works.
-// While the session works, the button's long-press menu also stops it, as
+// that is Stop while the session works and the draft is blank, and Send
+// otherwise. While the session works, the button's long-press menu also stops it, as
 // Escape does while the prompt shows. A draft that is a slash token opens the
 // skill menu above the box. While an approval waits, its card takes the
 // prompt's place, the draft kept unseen, and the button is Stop.
@@ -292,7 +292,6 @@ struct SettingsMenus: View {
         .accessibilityIdentifier("composer-settings")
     }
 
-    // name is the name of field's current choice.
     private func name(_ menus: [SettingMenu], _ field: SettingsPatch.Field) -> String? {
         guard let menu = menus.first(where: { $0.field == field }) else { return nil }
         return menu.choices.first { $0.id == menu.current }?.name ?? menu.current
