@@ -42,6 +42,7 @@ final class TranscriptTests: OxUITestCase {
         expectExists(app.text("Thinking about deeply."))
         XCTAssertEqual(reasoning.frame.minY, top, accuracy: 1, "the header stays in place as the row opens")
         reasoning.tap()
+        expect(reasoning, "value == 'Collapsed'")
         expectGone(app.text("Thinking about deeply."))
     }
 

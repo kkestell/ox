@@ -484,6 +484,8 @@ struct RowView: View, Equatable {
                 if expanded {
                     MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // Keep selectable text's hit region out of the disclosure header.
+                        .contentShape(Rectangle())
                 }
             }
         case .tool(let tool):
