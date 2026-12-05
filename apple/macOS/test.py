@@ -12,6 +12,9 @@ never touch the installed Ox or its settings, and serves the tests over HTTP on
 - POST /v1/chat/completions stands in for OpenRouter. Each Ur turn posts there,
   and the reply follows the turn's last prompt (see Script).
 
+A session runs Ur unless its spec names the fake harness, internal/fake, whose
+prompts are documented in internal/fake/fake.go.
+
 The UI test runner is sandboxed and cannot reach a Unix socket or start
 processes, so everything outside the app goes through this server.
 """
@@ -86,6 +89,8 @@ class Daemon:
             titling=dict(harness="ur", model="test-model"),
             max_child_depth=2, auto_park_minutes=0,
         )
+        if any(s.get("harness") == "fake" for s in spec.get("sessions", [])):
+            config["harnesses"]["fake"] = {"models": MODELS[:1]}
         if spec.get("claude"):
             config["harnesses"]["claude"] = {"command": "claude", "models": [dict(id="haiku", name="Haiku")]}
         if spec.get("iphone"):
@@ -130,7 +135,7 @@ class Daemon:
         self.process = subprocess.Popen([
             str(REPO / "bin" / "oxd"), f"-config={self.root / 'config.json'}", f"-socket={self.socket}",
             f"-db={self.root / 'ox.db'}", f"-ur={self.root / 'ur'}", f"-worktrees={self.root / 'worktrees'}",
-            f"-plugin={self.root / 'plugin'}", "-openrouter-key-env", f"-ur-endpoint={self.endpoint}",
+            f"-plugin={self.root / 'plugin'}", "-openrouter-key-env", f"-ur-endpoint={self.endpoint}", "-fake",
         ], env=env, stdout=log, stderr=log, start_new_session=True)
 
         def answers():
@@ -145,8 +150,8 @@ class Daemon:
 
     def add_session(self, want):
         workspace = self.workspaces[want["workspace"]]
-        created = rpc(self.socket, "session/create", workspace_id=workspace["id"], harness="ur",
-                      model=want.get("model", "test-model"), effort="",
+        created = rpc(self.socket, "session/create", workspace_id=workspace["id"],
+                      harness=want.get("harness", "ur"), model=want.get("model", "test-model"), effort="",
                       permission_mode=want.get("permission_mode", "manual"), worktree=want.get("worktree", False),
                       text=want["prompt"])
         id = created["session_id"]

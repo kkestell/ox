@@ -12,19 +12,20 @@ Claude sessions run each as `/ox:<name>`, and
 [`skill/list`](protocol.md#skilllist) lists their names.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
-and `pi` for Pi. Each lists at least one model, each with the effort levels it
-takes. Every choice has a nonempty `id`, unique within its list and passed to
-the harness, and a nonempty `name` to show. Ur takes the effort levels `max`,
-`xhigh`, `high`, `medium`, `low`, `minimal`, and `none`, which it sends to
-OpenRouter as the reasoning effort. An Ur model may list `providers`, the
-OpenRouter providers that serve it, in order; its requests go to those alone.
-Claude's required `command` is the executable that runs Claude Code, a name
-looked up on `PATH` or an absolute path; the built-in configuration sets
-`claude`. Claude's optional `thinking_summaries`, `true` or `false`, sets
-whether Claude streams a summary of its thinking as
-[`reasoning_delta`](protocol.md#session-updates); it defaults to `false`, which
-the built-in configuration sets. A model with no effort levels omits `efforts`
-or lists none, and takes an empty `effort`.
+and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process
+[fake harness](architecture.md#the-fake-agent) the UI tests run. Each lists at
+least one model, each with the effort levels it takes. Every choice has a
+nonempty `id`, unique within its list and passed to the harness, and a nonempty
+`name` to show. Ur takes the effort levels `max`, `xhigh`, `high`, `medium`,
+`low`, `minimal`, and `none`, which it sends to OpenRouter as the reasoning
+effort. An Ur model may list `providers`, the OpenRouter providers that serve
+it, in order; its requests go to those alone. Claude's required `command` is the
+executable that runs Claude Code, a name looked up on `PATH` or an absolute
+path; the built-in configuration sets `claude`. Claude's optional
+`thinking_summaries`, `true` or `false`, sets whether Claude streams a summary
+of its thinking as [`reasoning_delta`](protocol.md#session-updates); it defaults
+to `false`, which the built-in configuration sets. A model with no effort levels
+omits `efforts` or lists none, and takes an empty `effort`.
 
 Pi's required `command` is the executable that runs Pi, a name looked up on
 `PATH` or an absolute path; the built-in configuration sets `pi`. A Pi model's
