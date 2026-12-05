@@ -102,7 +102,7 @@ class OxUITestCase: XCTestCase {
 
     // back taps the navigation bar's back button.
     func back() {
-        let button = app.navigationBars.buttons.firstMatch
+        let button = app.navigationBars.buttons["BackButton"]
         expectExists(button)
         button.tap()
     }

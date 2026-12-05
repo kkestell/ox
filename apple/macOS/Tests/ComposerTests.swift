@@ -182,7 +182,8 @@ final class ComposerTests: OxUITestCase {
     func testAPromptOverTheSizeLimitIsRefused() throws {
         let fixture = try launch(
             Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
-        app.session(fixture.sessions[0].id).click()
+        let id = fixture.sessions[0].id
+        app.session(id).click()
         expectExists(app.prompt)
         let text = String(repeating: "a", count: (1 << 20) + 10)
         NSPasteboard.general.clearContents()
@@ -192,7 +193,8 @@ final class ComposerTests: OxUITestCase {
         app.typeKey(.return, modifierFlags: [])
         let error = app.element("composer-error")
         expectExists(error, "the prompt is refused")
-        XCTAssertEqual(app.rows("input").count, 1, "nothing was sent")
+        let history = try fixture.settings(id)["history"] as? [[String: Any]] ?? []
+        XCTAssertEqual(history.filter { $0["type"] as? String == "prompt" }.count, 1, "nothing was sent")
         XCTAssertEqual((app.prompt.value as? String)?.count, text.count, "the prompt stays")
     }
 
@@ -206,6 +208,115 @@ final class ComposerTests: OxUITestCase {
         choose("Model", "Other Model")
         expectExists(app.menuButton("composer-settings", "Other Model"))
         eventually("oxd applies the change") { (try? fixture.settings(id)["model"] as? String) == "other-model" }
+    }
+
+    func testChangesTheEffortAndPermissionMode() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "settings please now")]))
+        let id = fixture.sessions[0].id
+        app.session(id).click()
+        choose("Model", "Deep Model")
+        expectExists(app.menuButton("composer-settings", "Deep Model"))
+        choose("Effort", "High")
+        expectExists(app.menuButton("composer-settings", "High"))
+        choose("Permission Mode", "YOLO")
+        eventually("oxd applies the changes") {
+            let settings = try? fixture.settings(id)
+            return settings?["effort"] as? String == "high" && settings?["permission_mode"] as? String == "yolo"
+        }
+        XCTAssertEqual(try fixture.settings(id)["model"] as? String, "deep-model")
+    }
+
+    func testSessionMenuSendsAndStops() throws {
+        let fixture = try launch(
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
+        app.session(fixture.sessions[0].id).click()
+        type("slow")
+        menu("Session", "Send")
+        expect(app.prompt, "value == ''")
+        expect(app.action, "label == 'Stop'")
+        expectExists(app.text("Working 1."), "the reply streams")
+        menu("Session", "Stop")
+        waitForTurn()
+        expectExists(app.rows("error").firstMatch.text("Interrupted"))
+    }
+
+    func testSessionMenuShortcutsSendAndStop() throws {
+        let fixture = try launch(
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
+        app.session(fixture.sessions[0].id).click()
+        type("slow")
+        app.typeKey("d", modifierFlags: [.command, .shift])
+        expect(app.action, "label == 'Stop'")
+        expectExists(app.text("Working 1."), "the reply streams")
+        app.typeKey(".", modifierFlags: .command)
+        waitForTurn()
+        expectExists(app.rows("error").firstMatch.text("Interrupted"))
+    }
+
+    func testChangesASettingFromTheSessionMenu() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "settings please now")]))
+        let id = fixture.sessions[0].id
+        app.session(id).click()
+        expectExists(app.menuButton("composer-settings", "Test Model"))
+        app.menuBars.menuBarItems["Session"].click()
+        let model = app.menuBars.menuItems["Model"]
+        expectExists(model, "the Session menu has a Model menu")
+        model.hover()
+        app.menuBars.menuItems["Other Model"].click()
+        expectExists(app.menuButton("composer-settings", "Other Model"))
+        eventually("oxd applies the change") { (try? fixture.settings(id)["model"] as? String) == "other-model" }
+    }
+
+    func testAttachedImagesAttachAndSend() throws {
+        let fixture = try launch(
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
+        app.session(fixture.sessions[0].id).click()
+        attach(try file("picture.png", png()))
+        let thumbnail = app.images["Image 1 of 1"]
+        expectExists(thumbnail, "the chosen image attaches")
+        send("see the file")
+        expectExists(app.rows("input-images").firstMatch, "the sent image shows in the transcript")
+        expectExists(app.text("You said: see the file"))
+        expectGone(thumbnail, "sending clears the attachment")
+    }
+
+    func testAttachedImagesOverTheLimitAreRefused() throws {
+        let fixture = try launch(
+            Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
+        app.session(fixture.sessions[0].id).click()
+        var data = png()
+        data.append(Data(count: 11 << 20))
+        attach(try file("large.png", data))
+        let error = app.element("composer-error")
+        expectExists(error)
+        expect(error, "value CONTAINS 'larger than 10 MiB'")
+        XCTAssertFalse(app.images["Image 1 of 1"].exists)
+    }
+
+    // file writes data to a file in the test runner's temporary directory,
+    // the one place its sandbox lets it write, and returns its path.
+    private func file(_ name: String, _ data: Data) throws -> String {
+        let url = FileManager.default.temporaryDirectory.appending(path: name)
+        try data.write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url.path(percentEncoded: false)
+    }
+
+    // attach chooses the file at path in the Attach Images button's panel.
+    private func attach(_ path: String) {
+        let button = app.buttons["attach"]
+        expectExists(button)
+        button.click()
+        let open = app.dialogButton("Open")
+        XCTAssertTrue(onScreen(open, "the file panel opens").exists)
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(path + "\r")
+        onScreen(open).click()
+        expectOffScreen(open)
     }
 
     // copy puts image data on the general pasteboard as a PNG.

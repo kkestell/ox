@@ -1,14 +1,14 @@
 name: UI tests
 
-# The UI tests take over a Mac's screen and take about 15 minutes, so they run
-# when started from the Actions tab or with `gh workflow run ui.yml`.
+# The UI tests take over a Mac's screen and take about half an hour, so they
+# run when started from the Actions tab or with `gh workflow run ui.yml`.
 on:
   workflow_dispatch:
 
 jobs:
   mac-ui:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       # setup-go caches Go's modules and build cache, keyed on go.sum.
@@ -34,7 +34,7 @@ jobs:
 
   ios-ui:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

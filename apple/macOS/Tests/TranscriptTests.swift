@@ -46,6 +46,26 @@ final class TranscriptTests: OxUITestCase {
         expectGone(app.text("Thinking about deeply."))
     }
 
+    func testShellCallOpensOnAClick() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell echo approved-output")]), selecting: 0)
+        expectExists(app.element("permission-request"))
+        app.buttons["Allow"].click()
+        expectExists(app.text("Finished: Exit code: 0"), timeout: 20)
+        let call = app.rows("tool").firstMatch.buttons.firstMatch
+        let output = app.shellOutput
+        expectExists(call)
+        XCTAssertEqual(call.value as? String, "Collapsed")
+        XCTAssertFalse(output.exists, "the output starts hidden")
+        call.click()
+        expect(call, "value == 'Expanded'")
+        expectExists(output, "opening shows the output")
+        call.click()
+        expect(call, "value == 'Collapsed'")
+        expectGone(output)
+    }
+
     func testOpeningReasoningInAShortTranscriptKeepsFollowing() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

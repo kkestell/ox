@@ -163,6 +163,37 @@ final class ComposerTests: OxUITestCase {
         eventually("oxd applies the change") { (try? fixture.settings(id)["model"] as? String) == "other-model" }
     }
 
+    func testChangesTheEffortAndPermissionMode() throws {
+        let fixture = try launchSession()
+        let id = fixture.sessions[0].id
+        choose("Model", "Deep Model")
+        settingsShow("Deep Model")
+        choose("Effort", "High")
+        settingsShow("High")
+        choose("Permission Mode", "YOLO")
+        eventually("oxd applies the changes") {
+            let settings = try? fixture.settings(id)
+            return settings?["effort"] as? String == "high" && settings?["permission_mode"] as? String == "yolo"
+        }
+        XCTAssertEqual(try fixture.settings(id)["model"] as? String, "deep-model")
+    }
+
+    func testPhotosFromTheLibraryAttachAndSend() throws {
+        try launchSession()
+        let attach = app.buttons["attach"]
+        expectExists(attach)
+        attach.tap()
+        onScreen(app.buttons.matching(named("Photo Library")), "the attach menu offers the library").tap()
+        let photo = onScreen(app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")), "the picker lists the photo", timeout: 20)
+        photo.tap()
+        let add = onScreen(app.buttons.matching(named("Add")), "the picker offers Add")
+        add.tap()
+        expectExists(app.images["Image 1 of 1"], "the chosen photo attaches")
+        send("see the photo")
+        expectExists(app.rows("input-images").firstMatch, "the sent image shows in the transcript")
+        expectExists(app.text("You said: see the photo"))
+    }
+
     private func png() -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
             UIColor.red.setFill()

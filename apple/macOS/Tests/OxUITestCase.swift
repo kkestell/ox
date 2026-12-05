@@ -101,4 +101,9 @@ extension XCUIApplication {
     }
 
     var window: XCUIElement { windows.firstMatch }
+
+    // dialogButton matches a button of the sheet over the window: an alert's
+    // or the folder panel's. A Mac with a Touch Bar shows a second button of
+    // the same name there, which takes no click.
+    func dialogButton(_ name: String) -> XCUIElementQuery { sheets.buttons.matching(named(name)) }
 }

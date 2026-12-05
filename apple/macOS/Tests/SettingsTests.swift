@@ -17,6 +17,22 @@ final class SettingsTests: OxUITestCase {
         expectExists(app.text("iPhone connections are off."))
     }
 
+    // The tab pairs only through a Tailscale address, which oxd reads from the
+    // Mac's interfaces.
+    func testIPhoneTabShowsThePairingCodeAndAddress() throws {
+        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")], iphone: true))
+        let listener = try XCTUnwrap(fixture.call("iphone/addresses") as? [String: Any])
+        let addresses = listener["addresses"] as? [String] ?? []
+        let port = try XCTUnwrap(listener["port"] as? Int, "the fixture turns connections on")
+        guard let host = addresses.first(where: { !$0.contains(":") }) ?? addresses.first else {
+            throw XCTSkip("this Mac has no Tailscale address")
+        }
+        open(tab: "iPhone")
+        expectExists(app.descendants(matching: .any)["QR code for \(host):\(port)"], "the tab shows the pairing code")
+        expectExists(app.text("\(host):\(port)"), "the tab shows the address")
+        XCTAssertFalse(app.text("iPhone connections are off.").exists)
+    }
+
     func testRemovesAndSavesTheOpenRouterKey() throws {
         try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
         open(tab: "OpenRouter")

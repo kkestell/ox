@@ -34,6 +34,24 @@ final class NewSessionTests: OxUITestCase {
         settingsShow("Other Model", "the session's composer shows its model")
     }
 
+    func testChoosesTheEffortAndPermissionMode() throws {
+        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
+        app.buttons["New Session"].tap()
+        choose("Model", "Deep Model")
+        settingsShow("Deep Model")
+        choose("Effort", "High")
+        settingsShow("High")
+        choose("Permission Mode", "Auto")
+        send("with my settings")
+        expectExists(app.text("You said: with my settings"))
+        let session = try XCTUnwrap(try fixture.listing().values.first)
+        let id = try XCTUnwrap(session["session_id"] as? String)
+        let settings = try fixture.settings(id)
+        XCTAssertEqual(settings["model"] as? String, "deep-model")
+        XCTAssertEqual(settings["effort"] as? String, "high")
+        XCTAssertEqual(settings["permission_mode"] as? String, "auto")
+    }
+
     func testAddsAWorkspaceFromTheDraft() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "added", unregistered: true)]))
