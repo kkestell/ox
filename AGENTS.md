@@ -43,12 +43,20 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
 - Ox.app's UI tests cover flows: navigation, approvals, the composer, and the
-  session lifecycle. A change to how Ox.app looks is checked with a screenshot
+  session lifecycle. A change to how Ox.app looks is checked with screenshots
   and adds no UI test. A change that alters a covered flow updates that flow's
-  test. The Mac tests run only in the UI tests workflow on
-  GitHub, which the user starts; agents never run them.
+  test. The UI tests workflow on GitHub runs them when the user starts it.
+  `make test-mac-ui` runs the Mac tests locally; an agent asks the user before
+  each run.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
+
+## Pull requests
+
+- Work lands as a pull request unless the user asks otherwise.
+- A pull request that changes Ox.app carries screenshots of the change on the
+  Mac and in the iPhone Simulator, uploaded with `gh pr create --attach` or
+  `gh pr edit --attach`.
 
 ## Docs
 
