@@ -23,8 +23,7 @@ func leadingLine(text string) string {
 	return line
 }
 
-// shorten cuts line to the length of a child's title, ending it with an
-// ellipsis when it is cut.
+// shorten cuts line to titleRunes, ending it with an ellipsis when it is cut.
 func shorten(line string) string {
 	if utf8.RuneCountInString(line) <= titleRunes {
 		return line
@@ -43,8 +42,9 @@ func cleanTitle(reply string) string {
 }
 
 // labelLocked is the session's label: a child's title, or else the title it
-// was started with or its generated title, or else the first nonblank first line of the prompts the user sent
-// it, or the start of its ID before it has one. The caller holds Server.mu.
+// was started with or its generated title, or else the first nonblank first
+// line of the prompts the user sent it, or the start of its ID before it has
+// one. The caller holds Server.mu.
 func (sess *session) labelLocked() string {
 	switch {
 	case sess.child != nil:

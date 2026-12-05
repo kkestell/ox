@@ -33,10 +33,10 @@ type Server struct {
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
 	// mu guards which workspaces and sessions exist, which sessions are
-	// archived or pinned, and closed. A change to
-	// them is broadcast, and an answer listing them is queued, while it is
-	// held, so every connection sees both in one order. Nothing posts to a session, launches a harness, or hands
-	// an agent input while holding it.
+	// archived or pinned, and closed. A change to them is broadcast, and an
+	// answer listing them is queued, while it is held, so every connection
+	// sees both in one order. Nothing posts to a session, launches a harness,
+	// or hands an agent input while holding it.
 	mu         sync.Mutex
 	workspaces []*workspace
 	sessions   map[string]*session

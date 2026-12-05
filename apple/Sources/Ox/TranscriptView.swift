@@ -2,13 +2,12 @@ import OxKit
 import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label,
-// with the composer beneath it.
-// Images dropped on it attach to the composer's prompt, and a stored image
-// the user opens shows in a sheet. With nothing selected, it shows the
-// new-session draft if there is one. The Files button shows the
-// session's file tree: on the Mac in the inspector, with the file opened from
-// it in place of the transcript, and on iPhone pushed over the session, with
-// the file opened from it pushed over the tree.
+// with the composer beneath it. Images dropped on it attach to the composer's
+// prompt, and a stored image the user opens shows in a sheet. With nothing
+// selected, it shows the new-session draft if there is one. The Files button
+// shows the session's file tree: on the Mac in the inspector, with the file
+// opened from it in place of the transcript, and on iPhone pushed over the
+// session, with the file opened from it pushed over the tree.
 struct DetailView: View {
     let store: Store
 #if os(macOS)
@@ -433,8 +432,8 @@ struct RowView: View, Equatable {
     // value, so == sees an approval arrive or end and a tool row re-renders.
     let awaiting: Set<String>
     // expanded is whether a reasoning or shell call row is open, and
-    // setExpanded opens or closes it. Other rows ignore both. expanded is a value, so == sees a
-    // toggle and the row re-renders.
+    // setExpanded opens or closes it. Other rows ignore both. expanded is a
+    // value, so == sees a toggle and the row re-renders.
     let expanded: Bool
     let setExpanded: (Bool) -> Void
 

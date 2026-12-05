@@ -31,7 +31,8 @@ type Config struct {
 	// before oxd stops it, 0 for never. A pointer, so a missing field is told
 	// from 0.
 	AutoParkMinutes *int `json:"auto_park_minutes"`
-	// IPhonePort is the optional loopback TCP port for the iPhone client.
+	// IPhonePort is the optional TCP port for the iPhone client, on loopback
+	// and the Mac's Tailscale addresses.
 	IPhonePort *uint16 `json:"iphone_port,omitempty"`
 }
 

@@ -22,8 +22,6 @@ func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
 		return
 	}
 	settings := patch.Apply(a.settings)
-	// Claude always runs in its own manual mode, and the agent applies Ox's
-	// permission mode to the requests it answers.
 	if settings.PermissionMode != a.settings.PermissionMode {
 		changed := a.settings
 		changed.PermissionMode = settings.PermissionMode
