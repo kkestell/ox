@@ -1074,7 +1074,7 @@ struct AnyKey: CodingKey {
 // Ox's own MCP tools, which Claude Code and Pi name with the mcp__ox__ prefix
 // and Ur names as Ox does.
 private let oxPrefix = "mcp__ox__"
-private let oxTools: Set = [
+let oxTools: Set = [
     "list_models", "list_sessions", "send_message", "read_session", "archive_session", "unarchive_session",
     "create_session", "create_top_level_session",
 ]
@@ -1087,7 +1087,7 @@ private let harnessLabels = [
 
 // The input field that summarizes a tool call ahead of the known fields, by
 // the tool's name, Ox's tools without their prefix.
-private let subjectField = [
+let subjectField = [
     "Bash": "description",
     "send_message": "text", "create_session": "title", "create_top_level_session": "title",
 ]

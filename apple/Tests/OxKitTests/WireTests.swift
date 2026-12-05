@@ -37,18 +37,20 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                     #expect(input.text == params["text"] as? String)
                 case ("reasoning_delta", .reasoningDelta(let text)), ("text_delta", .textDelta(let text)):
                     #expect(text == params["text"] as? String)
-                case ("tool_use", .toolUse(_, let label, let summary, let detail)):
-                    #expect(label == "Bash")
-                    #expect(summary == "List files in current directory")
-                    #expect(detail == .shell(Tool.Shell(command: "ls")))
-                case ("tool_result", .toolResult(_, let isError, let text, let images)):
+                case ("tool_use", .toolUse(let id, let label, let summary, let detail)):
+                    #expect(id == params["tool_use_id"] as? String)
+                    #expect(label == "Read")
+                    #expect(summary == "red.png")
+                    #expect(detail == .none)
+                case ("tool_result", .toolResult(let id, let isError, let text, let images)):
+                    #expect(id == params["tool_use_id"] as? String)
                     #expect(!isError)
-                    #expect(text == "README.md")
-                    #expect(images.isEmpty)
+                    #expect(text == "")
+                    #expect(images == ["image1"])
                 case ("usage", .usage(let windows)):
                     #expect(windows.map(\.intervalSeconds) == [18000, 604800])
                     #expect(windows.map(\.usedPercent) == [9, 10])
-                case ("state", .state), ("result", .result(false, _)):
+                case ("state", .state), ("result", .result(false, _)), ("parked", .parked):
                     break
                 default:
                     Issue.record("\(type) decoded as \(update)")
@@ -59,6 +61,10 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                 #expect(session.harness == params["harness"] as? String)
             case ("session/labeled", .event(.sessionLabeled(_, let label))):
                 #expect(label == params["label"] as? String)
+            case ("session/unread", .event(.sessionUnread(_, let unread))):
+                #expect(unread == params["unread"] as? Int64)
+            case ("session/read", .event(.sessionRead)):
+                break
             case ("session/pinned", .event(.sessionPinned(_, true))),
                 ("session/archived", .event(.sessionArchived(_, true))),
                 ("session/destroyed", .event(.sessionDestroyed)):
@@ -91,17 +97,23 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             Issue.record("decoded as \(String(describing: inbound))")
             return
         }
-        #expect(id == RequestID(value: 13))
+        #expect(id == RequestID(value: 12))
         #expect(listing.workspaces.map(\.path) == ["/tmp/oxfixture"])
         let order = try #require(listing.order[listing.workspaces[0].id])
-        #expect(order == ["iEc9box6muF", "Pse3KU84w58", "Y18hoPbASeo", "C4wYpLfLEVk", "Tg1qhqfJq47"])
-        #expect(listing.sessions["Pse3KU84w58"]?.parentID == "iEc9box6muF")
-        #expect(listing.sessions["Y18hoPbASeo"]?.parentID == "Pse3KU84w58")
-        #expect(listing.sessions["C4wYpLfLEVk"]?.pinned == true)
-        #expect(listing.sessions["Tg1qhqfJq47"]?.archived == true)
-        #expect(listing.sessions["Tg1qhqfJq47"]?.state == .parked)
-        #expect(listing.sessions["iEc9box6muF"]?.directory != "/tmp/oxfixture")
-        #expect(listing.sessions.values.allSatisfy { $0.harness == "claude" })
+        #expect(order == ["top", "child", "grandchild", "pinned", "archived"])
+        #expect(listing.sessions["child"]?.parentID == "top")
+        #expect(listing.sessions["grandchild"]?.parentID == "child")
+        #expect(listing.sessions["pinned"]?.pinned == true)
+        #expect(listing.sessions["archived"]?.archived == true)
+        #expect(listing.sessions["archived"]?.state == .parked)
+        #expect(listing.sessions["top"]?.directory != "/tmp/oxfixture")
+        let unread = listing.sessions.compactMapValues(\.unread)
+        #expect(unread.keys.sorted() == ["archived"])
+        let listed = try sessionFields(of: "archived")["unread"] as? Int
+        #expect(unread["archived"].map(Int.init) == listed)
+        #expect(listing.sessions.mapValues(\.harness) == [
+            "top": "claude", "child": "claude", "grandchild": "claude", "pinned": "claude", "archived": "pi",
+        ])
     }
 
     @Test func unreadDecodesInListingsAndEvents() throws {
@@ -115,8 +127,8 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             Issue.record("not a listing")
             return
         }
-        #expect(listing.sessions["iEc9box6muF"]?.unread == 42)
-        #expect(listing.sessions["Pse3KU84w58"]?.unread == nil)
+        #expect(listing.sessions["top"]?.unread == 42)
+        #expect(listing.sessions["child"]?.unread == nil)
 
         let created = try decode(event("session/created", [
             "workspace_id": "w", "session_id": "s", "label": "L", "harness": "claude", "directory": "/d",
@@ -147,7 +159,17 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
         #expect(transcript.rows.count == 8)
         #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
-        #expect(transcript.taken == ["MGDmN7ZevAL"])
+        #expect(transcript.taken == ["message1", "message2", "message3"])
+    }
+
+    @Test func creationReplyDecodes() throws {
+        guard case .reply(_, .created(let session, let message))? = try decode(fixture("create.jsonl")[0], kind: .created)
+        else {
+            Issue.record("not a creation reply")
+            return
+        }
+        #expect(session == "pinned")
+        #expect(message == "message1")
     }
 
     @Test func catalogReplyDecodes() throws {
@@ -158,7 +180,10 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(catalog.harnesses["claude"]?.models.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
         #expect(catalog.harnesses["claude"]?.models[0].efforts.map(\.id) == ["low", "medium", "high", "xhigh", "max"])
         #expect(catalog.harnesses["ur"]?.models.count == 3)
-        #expect(catalog.permissionModes == [Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto")])
+        #expect(catalog.harnesses["pi"]?.models.map(\.id) == ["claude-haiku-5-5"])
+        #expect(catalog.permissionModes == [
+            Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto"), Option(id: "yolo", name: "YOLO"),
+        ])
         #expect(catalog.defaults == Catalog.Defaults(
             harness: "claude", model: "claude-haiku-5-5", effort: "low", permissionMode: "manual"))
     }
@@ -227,7 +252,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             return
         }
         #expect(id == (try json(lines[1])["params"] as! [String: Any])["session_id"] as? String)
-        #expect(settings == Settings(model: "claude-sonnet-5-5", effort: "low", permissionMode: "auto"))
+        #expect(settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
     }
 
     @Test func requestsEncodeToTheirProtocolLines() throws {
@@ -287,12 +312,12 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             Issue.record("not an approval")
             return
         }
-        #expect(session == "17runGdbwcw")
-        #expect(approval.id == "LTWCVDTUZG4CZ7W6PITTKIUQSQ")
+        #expect(session == "asker")
+        #expect(approval.id == "request1")
         #expect(approval.tool == "Bash")
         #expect(approval.input["command"] == .string("echo hi"))
         #expect(approval.input["big"] == .number(Decimal(string: "12345678901234567890")!))
-        #expect(approval.toolUseID == "XUT3HZSD6NS3FFIR4DGTGQ6V5I")
+        #expect(approval.toolUseID == "tool2")
         let bare = update("s", [
             "type": "approval", "request_id": "r",
             "request": ["subtype": "can_use_tool", "tool_name": "Bash", "input": [String: Any]()],
@@ -451,4 +476,12 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                     id: "t", label: "SendMessage", summary: summary,
                     detail: .message(Tool.Message(to: "abc", text: text))))
     }
+}
+
+// sessionFields is the session's fields in list.jsonl's listing.
+private func sessionFields(of session: String) throws -> [String: Any] {
+    let result = try #require(try json(fixture("list.jsonl")[0])["result"] as? [String: Any])
+    let workspaces = try #require(result["workspaces"] as? [[String: Any]])
+    let sessions = try #require(workspaces.first?["sessions"] as? [[String: Any]])
+    return try #require(sessions.first { $0["session_id"] as? String == session })
 }

@@ -59,6 +59,48 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
         }
     }
 
+    // Ox's tools, the fields that summarize them, and the fields a top-level
+    // session approval shows are those oxd's MCP server lists: the approval
+    // fills each choice it names from them, and shows each one.
+    @Test func oxToolsAreTheMCPServers() throws {
+        let result = try #require(try json(fixture("tools.jsonl")[0])["result"] as? [String: Any])
+        var fields: [String: [String: String]] = [:]
+        for tool in try #require(result["tools"] as? [[String: Any]]) {
+            let schema = try #require(tool["inputSchema"] as? [String: Any])
+            let properties = schema["properties"] as? [String: [String: Any]] ?? [:]
+            fields[try #require(tool["name"] as? String)] = properties.mapValues { $0["type"] as? String ?? "" }
+        }
+        #expect(Set(fields.keys) == oxTools)
+        for (tool, field) in subjectField where oxTool(tool) != nil {
+            #expect(fields[tool]?[field] != nil, "\(tool) takes no \(field)")
+        }
+        var input: [String: JSONValue] = [:]
+        for (field, type) in try #require(fields["create_top_level_session"]) {
+            input[field] = type == "boolean" ? .bool(false) : .string("<\(field)>")
+        }
+        let shown = { (input: [String: JSONValue]) in
+            let call = approval("mcp__ox__create_top_level_session", input)
+            return [call.subject, call.detail ?? ""]
+        }
+        #expect(shown(input) == [
+            "<title>",
+            """
+            Workspace: <workspace>
+            Runs in: workspace directory
+            Harness: <harness>
+            Model: <model>
+            Effort: <effort>
+
+            <message>
+            """,
+        ])
+        for (field, value) in input {
+            var changed = input
+            changed[field] = value == .bool(false) ? .bool(true) : .string("<other \(field)>")
+            #expect(shown(changed) != shown(input), "the approval leaves out \(field)")
+        }
+    }
+
     @Test func subjectIsTheFirstNonblankLineAndNeverEmpty() {
         #expect(approval("Bash", ["command": .string("\n  \nfirst\nsecond")]).subject == "first")
         #expect(approval("Bash", [:]).subject == "Input")

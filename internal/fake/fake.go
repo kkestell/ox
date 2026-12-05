@@ -25,12 +25,13 @@ type Agent struct {
 
 	tracker  *agent.Tracker // inputs not taken, the reported state, and background tasks
 	settings agent.Settings
-	turn     string          // the ID of the input whose turn is running
-	steps    []agent.Update  // the turn's updates still to publish, one per tick
-	reply    string          // the turn's reply, sent once its steps are published; empty keeps it running
-	tool     string          // the tool call the prompt asked to approve
-	approval *agent.Approval // pending until answered, interrupted, or stopped
-	config   *configured     // the configuration awaiting its tick
+	turn     string              // the ID of the input whose turn is running
+	steps    []agent.Update      // the turn's updates still to publish, one per tick
+	reply    string              // the turn's reply, sent once its steps are published; empty keeps it running
+	usage    []agent.UsageWindow // reported after the turn's reply, when the input asked
+	tool     string              // the tool call the prompt asked to approve
+	approval *agent.Approval     // pending until answered, interrupted, or stopped
+	config   *configured         // the configuration awaiting its tick
 	exited   bool
 }
 
@@ -130,6 +131,10 @@ func (a *Agent) Handle(event agent.Event) {
 func (a *Agent) finish(result agent.Result) {
 	a.steps, a.reply = nil, ""
 	a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
+	if a.usage != nil {
+		a.publish(agent.UsageUpdate(a.usage))
+		a.usage = nil
+	}
 	if a.onResumable != nil {
 		a.onResumable(rand.Text())
 		a.onResumable = nil
@@ -155,8 +160,10 @@ func (a *Agent) Idle() bool {
 // the count of its images, streamed in at most a few pieces. An input
 // "background <milliseconds>" also starts a background task that runs that
 // long, an input "wait <milliseconds>" keeps the turn running that long before
-// the reply, and an input "read image" calls Read on red.png, whose result is
-// RedPNG, before the reply.
+// the reply, an input "read image" calls Read on red.png, whose result is
+// RedPNG, before the reply, an input "think <text>" streams text as reasoning
+// before the reply, and an input "usage <percent> <percent>" reports those
+// percentages of the five-hour and weekly windows after the reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -175,6 +182,9 @@ func (a *Agent) begin() {
 		a.reply += fmt.Sprintf(" [images: %d]", len(input.Images))
 	}
 	a.steps = nil
+	if thought, ok := strings.CutPrefix(input.Content, "think "); ok {
+		a.steps = append(a.steps, deltas(agent.UpdateReasoningDelta, thought)...)
+	}
 	if input.Content == "read image" {
 		id := rand.Text()
 		a.steps = append(a.steps,
@@ -182,6 +192,7 @@ func (a *Agent) begin() {
 			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
 	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
+	a.usage = usageRequest(input.Content)
 	if d, ok := durationRequest("background", input.Content); ok {
 		a.tracker.SetTasks(a.tracker.Tasks() + 1)
 		a.after(d, taskEnded{})
@@ -244,6 +255,17 @@ func durationRequest(verb, text string) (time.Duration, bool) {
 	}
 	ms, err := strconv.Atoi(rest)
 	return time.Duration(ms) * time.Millisecond, err == nil
+}
+
+// usageRequest reads a prompt of the form "usage <percent> <percent>" as the
+// five-hour and weekly windows, each resetting at the start of 2027.
+func usageRequest(text string) []agent.UsageWindow {
+	var fiveHour, weekly float64
+	if n, _ := fmt.Sscanf(text, "usage %g %g", &fiveHour, &weekly); n != 2 {
+		return nil
+	}
+	resets := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	return []agent.UsageWindow{{IntervalSeconds: 5 * 60 * 60, UsedPercent: fiveHour, ResetsAt: resets}, {IntervalSeconds: 7 * 24 * 60 * 60, UsedPercent: weekly, ResetsAt: resets}}
 }
 
 // approvalRequest reads a prompt of the form "approve <tool> <input JSON>",

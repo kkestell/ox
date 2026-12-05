@@ -2,9 +2,13 @@ import Foundation
 import Testing
 @testable import OxKit
 
-private func updates(_ lines: [String]) -> [Update] {
+// updates are the session's updates among lines, or every session's when
+// session is nil.
+private func updates(_ lines: [String], session: String? = nil) -> [Update] {
     lines.compactMap {
-        if case .update(_, let update)? = try! decodeLine(Data($0.utf8), kinds: { _ in nil }) {
+        if case .update(let id, let update)? = try! decodeLine(Data($0.utf8), kinds: { _ in nil }),
+            session == nil || id == session
+        {
             return update
         }
         return nil
@@ -52,17 +56,15 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
 
 @Suite struct TranscriptTests {
     @Test func historyAndStreamBuildTheSameRows() throws {
-        let streamed = built(updates(try fixture("stream.jsonl")))
+        let streamed = built(updates(try fixture("stream.jsonl"), session: "pinned"))
         let snapshot = try timedDecoder.decode(
             Snapshot.self, from: try JSONSerialization.data(withJSONObject: try json(fixture("get.jsonl")[0])["result"]!))
         let loaded = Transcript(snapshot: snapshot)
         #expect(streamed.rows == loaded.rows)
         #expect(streamed.queued == loaded.queued)
-        let loadedKinds = kinds(loaded.rows)
-        #expect(loadedKinds.prefix(4) == ["input", "reasoning", "tool", "reasoning"])
-        #expect(loadedKinds.count > 7)
-        #expect(loadedKinds.dropFirst(4).allSatisfy { $0 == "reply" })
+        #expect(kinds(loaded.rows) == ["input", "reasoning", "reply", "input", "tool", "reply", "input", "reply"])
         #expect(tools(loaded.rows) == [.done])
+        #expect(toolImages(loaded.rows) == [["image1"]])
 
         let withImages: [[String: Any]] = [
             ["type": "prompt", "message_id": "a", "text": "Look.", "images": ["i1"]],
