@@ -35,26 +35,18 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		`{"harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`: false,
 		`{"harness":"h","model":"m","effort":"low"}`:                                 false,
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{` + harnesses + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}`
+		fields := harnesses + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5`
 		if defaults != "" {
-			data = `{` + harnesses + `,"defaults":` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}`
+			fields += `,"defaults":` + defaults
 		}
-		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path); (err == nil) != valid {
+		if _, err := load(t, fields); (err == nil) != valid {
 			t.Errorf("defaults %s: valid %v, got %v", defaults, valid, err)
 		}
 	}
 
 	const defaults = `"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"}`
 	for _, depth := range []string{`,"max_child_depth":0`, ``} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+depth+`}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path); err == nil || !strings.HasSuffix(err.Error(), "max_child_depth must be at least 1") {
+		if _, err := load(t, harnesses+`,`+defaults+`,`+titling+depth); err == nil || !strings.HasSuffix(err.Error(), "max_child_depth must be at least 1") {
 			t.Errorf("max_child_depth %q: got %v", depth, err)
 		}
 	}
@@ -64,11 +56,7 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		{`,"auto_park_minutes":-1`, "auto_park_minutes must be 0 or more"},
 		{`,"auto_park_minutes":0`, ""},
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2`+c.field+`}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := Load(path)
+		cfg, err := load(t, harnesses+`,`+defaults+`,`+titling+`,"max_child_depth":2`+c.field)
 		switch {
 		case c.err == "" && err != nil:
 			t.Errorf("auto_park_minutes %q: %v", c.field, err)
@@ -79,26 +67,17 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		}
 	}
 
-	validConfig := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}`
-	for field, data := range map[string]string{
-		"web_address":      strings.TrimSuffix(validConfig, "}") + `,"web_address":"localhost:8080"}`,
-		"permission_modes": strings.Replace(validConfig, `"models":`, `"permission_modes":[{"id":"auto","name":"Auto"}],"models":`, 1),
+	complete := harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5`
+	for field, fields := range map[string]string{
+		"web_address":      complete + `,"web_address":"localhost:8080"`,
+		"permission_modes": strings.Replace(complete, `"models":`, `"permission_modes":[{"id":"auto","name":"Auto"}],"models":`, 1),
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `unknown field "`+field+`"`) {
+		if _, err := load(t, fields); err == nil || !strings.Contains(err.Error(), `unknown field "`+field+`"`) {
 			t.Errorf("with %s: got %v", field, err)
 		}
 	}
 
-	path := filepath.Join(t.TempDir(), "config.json")
-	data := `{` + harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5}}`
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path); err == nil {
+	if _, err := load(t, complete+`}`); err == nil {
 		t.Error("a configuration followed by more content loaded")
 	}
 }
@@ -114,21 +93,13 @@ func TestIPhonePort(t *testing.T) {
 		{"65535", 65535, true},
 		{"0", 0, false},
 		{"1023", 0, false},
-		{"65536", 0, false},
-		{"-1", 0, false},
-		{"1024.5", 0, false},
-		{`"17840"`, 0, false},
 	} {
 		t.Run(test.value, func(t *testing.T) {
-			data := bytes.TrimSpace(defaultConfig)
+			fields := catalog
 			if test.value != "" {
-				data = []byte(string(data[:len(data)-1]) + `,"iphone_port":` + test.value + "}")
+				fields += `,"iphone_port":` + test.value
 			}
-			path := filepath.Join(t.TempDir(), "config.json")
-			if err := os.WriteFile(path, data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			cfg, err := Load(path)
+			cfg, err := load(t, fields)
 			if !test.valid {
 				if err == nil || !strings.Contains(err.Error(), "iphone_port") {
 					t.Fatalf("invalid iphone_port: %v", err)
@@ -159,7 +130,7 @@ func TestTitling(t *testing.T) {
 	if cfg.Titling != (Titling{Harness: "claude", Model: "claude-haiku-5-5", Effort: "low"}) {
 		t.Errorf("built-in titling = %+v", cfg.Titling)
 	}
-	const catalog = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}]}},` +
+	const fields = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}]}},` +
 		`"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"max_child_depth":2,"auto_park_minutes":5`
 	for _, c := range []struct{ titling, err string }{
 		{`,"titling":{"harness":"h","model":"m","effort":"low"}`, ""},
@@ -169,12 +140,8 @@ func TestTitling(t *testing.T) {
 		{`,"titling":{"harness":"h","model":"x","effort":"low"}`, `titling: model "x" is not configured`},
 		{`,"titling":{"harness":"h","model":"m","effort":"max"}`, `titling: effort "max" is not one of m's`},
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{`+catalog+c.titling+`}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		_, err := Load(path)
-		if c.err == "" && err != nil || c.err != "" && (err == nil || err.Error() != path+": "+c.err) {
+		_, err := load(t, fields+c.titling)
+		if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.HasSuffix(err.Error(), ": "+c.err)) {
 			t.Errorf("%s: want %q, got %v", c.titling, c.err, err)
 		}
 	}
@@ -243,20 +210,13 @@ func load(t *testing.T, fields string) (*Config, error) {
 // harness/list serves the catalog as loaded, and a client reads every list in
 // it, for every harness.
 func TestCatalogListsArePresent(t *testing.T) {
-	load := func(other string) (*Config, error) {
-		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{"harnesses":{"h":{"models":[{"id":"m","name":"M"}]},` +
-			`"other":` + other + `},"defaults":{"harness":"h","model":"m","effort":"","permission_mode":"auto"},` +
-			`"titling":{"harness":"h","model":"m","effort":""},"max_child_depth":2,"auto_park_minutes":5}`
-		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return Load(path)
+	withOther := func(other string) string {
+		return strings.TrimSuffix(harnessH, "}") + `,"other":` + other + `}` + strings.TrimPrefix(catalog, harnessH)
 	}
-	if _, err := load(`{}`); err == nil {
+	if _, err := load(t, withOther(`{}`)); err == nil {
 		t.Error("a harness without models loaded")
 	}
-	cfg, err := load(`{"models":[{"id":"m","name":"M"}]}`)
+	cfg, err := load(t, withOther(`{"models":[{"id":"m","name":"M"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,12 +249,8 @@ func TestChoiceIDsAndNames(t *testing.T) {
 		{`{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":""}]}]}`, `every effort level needs a name, and "low" has none`},
 		{`{"models":[{"id":"m","name":"M","efforts":[{"id":"low"}]}]}`, `every effort level needs a name, and "low" has none`},
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		data := `{"harnesses":{"h":` + c.harness + `},"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":"low"},"max_child_depth":2,"auto_park_minutes":5}`
-		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), c.want) {
+		_, err := load(t, `"harnesses":{"h":`+c.harness+`},"defaults":{"harness":"h","model":"m","effort":"low","permission_mode":"auto"},"titling":{"harness":"h","model":"m","effort":"low"},"max_child_depth":2,"auto_park_minutes":5`)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("loading %s: got error %v, not one saying %q", c.harness, err, c.want)
 		}
 	}

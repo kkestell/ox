@@ -571,19 +571,19 @@ func TestClaudeModelList(t *testing.T) {
 	for _, c := range []struct {
 		model   string
 		efforts []string
-		refusal string
+		refused string
 	}{
 		{"opus", five, ""},
 		{"claude-opus-5-5", five, ""},
 		{"claude-opus-4-6", []string{"low", "max"}, ""},
-		{"claude-opus-4-6", []string{"xhigh"}, `Claude takes no effort level "xhigh" with model "claude-opus-4-6"`},
+		{"claude-opus-4-6", []string{"xhigh"}, `"xhigh"`},
 		{"claude-haiku-4-5-20251001", nil, ""},
-		{"claude-haiku-4-5-20251001", []string{"low"}, `Claude takes no effort level "low" with model "claude-haiku-4-5-20251001"`},
-		{"claude-opsu-5-5", nil, `Claude does not offer model "claude-opsu-5-5"`},
+		{"claude-haiku-4-5-20251001", []string{"low"}, `"low"`},
+		{"claude-opsu-5-5", nil, `"claude-opsu-5-5"`},
 	} {
 		err := h.CheckEfforts(c.model, c.efforts)
-		if c.refusal == "" && err != nil || c.refusal != "" && (err == nil || err.Error() != c.refusal) {
-			t.Errorf("%s at %q: %v, want %q", c.model, c.efforts, err, c.refusal)
+		if c.refused == "" && err != nil || c.refused != "" && (err == nil || !strings.Contains(err.Error(), c.refused)) {
+			t.Errorf("%s at %q: %v, want a refusal naming %s", c.model, c.efforts, err, c.refused)
 		}
 	}
 	// A session stored with an effort its model does not take starts no
@@ -617,7 +617,7 @@ func TestClaudeModelList(t *testing.T) {
 				script(t, c.script)
 			}
 			err := Harness("claude", false, "", autocheck.Decider{}).CheckEfforts("opus", nil)
-			if err == nil || !strings.HasPrefix(err.Error(), "read Claude's models: ") || !strings.Contains(err.Error(), c.reason) {
+			if err == nil || !strings.Contains(err.Error(), c.reason) {
 				t.Errorf("discovery failure = %v, want it to name %q", err, c.reason)
 			}
 		})

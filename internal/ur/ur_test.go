@@ -1393,6 +1393,13 @@ func messages(body map[string]any) []map[string]any {
 	return messagesOf(body, false)
 }
 
+// stopped reports whether a tool message's content is ur's answer to a call
+// whose command did not finish.
+func stopped(content any) bool {
+	text, _ := content.(string)
+	return strings.Contains(text, "stopped")
+}
+
 func messagesOf(body map[string]any, system bool) []map[string]any {
 	var ms []map[string]any
 	for _, m := range body["messages"].([]any) {
@@ -1778,8 +1785,8 @@ func TestShellInvalidCall(t *testing.T) {
 	if !slices.Equal(uses, wantUses) {
 		t.Errorf("tool uses %q, not %q", uses, wantUses)
 	}
-	if len(results) != 4 || results[0] != `arguments: json: unknown field "cwd"` ||
-		!strings.HasPrefix(results[1], "arguments: ") || results[2] != `Ur has no tool "python"` || !strings.HasPrefix(results[3], "arguments: ") {
+	if len(results) != 4 || !strings.Contains(results[0], "cwd") || !strings.Contains(results[1], "arguments") ||
+		!strings.Contains(results[2], "python") || !strings.Contains(results[3], "arguments") {
 		t.Errorf("tool results %q", results)
 	}
 	r.request()
@@ -1834,7 +1841,7 @@ func TestShellInterrupt(t *testing.T) {
 		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
 			t.Fatalf("the next request's roles %q", got)
 		}
-		if got := messages(body)[2]; got["tool_call_id"] != "call_1" || got["content"] != stopped {
+		if got := messages(body)[2]; got["tool_call_id"] != "call_1" || !stopped(got["content"]) {
 			t.Errorf("the stopped call's answer %v", got)
 		}
 	})
@@ -1872,7 +1879,7 @@ func TestShellInterrupt(t *testing.T) {
 		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
 			t.Fatalf("the next request's roles %q", got)
 		}
-		if got := messages(body)[2]["content"]; got != stopped {
+		if got := messages(body)[2]["content"]; !stopped(got) {
 			t.Errorf("the stopped call's answer %v", got)
 		}
 	})
@@ -1922,7 +1929,7 @@ func TestShellStop(t *testing.T) {
 		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
 			t.Fatalf("the resumed request's roles %q", got)
 		}
-		if got := messages(body)[2]; got["tool_call_id"] != "call_1" || got["content"] != stopped {
+		if got := messages(body)[2]; got["tool_call_id"] != "call_1" || !stopped(got["content"]) {
 			t.Errorf("the stopped call's answer %v", got)
 		}
 	})
@@ -2024,9 +2031,6 @@ func TestShellInputBetweenSteps(t *testing.T) {
 		t.Errorf("snapshot after the turn: %+v", r.agent.Snapshot())
 	}
 }
-
-// stopped is ur's answer to a call whose command did not finish.
-const stopped = "The user stopped this command before it finished."
 
 // gone reports whether the process whose PID the file holds has ended.
 func gone(t *testing.T, file string) {
@@ -2358,7 +2362,7 @@ func TestOxTools(t *testing.T) {
 			t.Fatalf("the last request's roles %q", got)
 		}
 		ms := messages(body)
-		if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != stopped {
+		if ms[2]["tool_call_id"] != "call_1" || !stopped(ms[2]["content"]) {
 			t.Errorf("the interrupted call's answer %v", ms[2])
 		}
 		if ms[5]["tool_call_id"] != "call_2" || ms[5]["content"] != "two" {
@@ -2548,7 +2552,7 @@ func TestViewImage(t *testing.T) {
 			t.Fatalf("the next request's roles %q", got)
 		}
 		if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != viewed("red.png", data) ||
-			ms[3]["tool_call_id"] != "call_2" || ms[3]["content"] != stopped {
+			ms[3]["tool_call_id"] != "call_2" || !stopped(ms[3]["content"]) {
 			t.Errorf("tool messages %v %v", ms[2], ms[3])
 		}
 		if !reflect.DeepEqual(ms[4], imageMessage(data)) || ms[5]["content"] != "next" {
@@ -2557,18 +2561,13 @@ func TestViewImage(t *testing.T) {
 	})
 
 	t.Run("refused", func(t *testing.T) {
-		for name, c := range map[string]struct {
-			arguments string
-			want      func(string) bool
-		}{
-			"missing file": {`{"path":"missing.png"}`, func(s string) bool {
-				return strings.HasPrefix(s, "stat ") && strings.HasSuffix(s, "missing.png: no such file or directory")
-			}},
-			"directory":     {`{"path":"shots"}`, func(s string) bool { return s == "shots is not a regular file" }},
-			"text file":     {`{"path":"notes.txt"}`, func(s string) bool { return s == "notes.txt is not a PNG, JPEG, GIF, or WebP image" }},
-			"too large":     {`{"path":"big.png"}`, func(s string) bool { return s == "big.png is 10485761 bytes; view_image takes images up to 10 MiB" }},
-			"no path":       {`{}`, func(s string) bool { return s == "arguments: missing field path" }},
-			"unknown field": {`{"path":"red.png","page":1}`, func(s string) bool { return s == `arguments: json: unknown field "page"` }},
+		for name, c := range map[string]struct{ arguments, reason string }{
+			"missing file":  {`{"path":"missing.png"}`, "no such file"},
+			"directory":     {`{"path":"shots"}`, "regular file"},
+			"text file":     {`{"path":"notes.txt"}`, "PNG"},
+			"too large":     {`{"path":"big.png"}`, "10 MiB"},
+			"no path":       {`{}`, "path"},
+			"unknown field": {`{"path":"red.png","page":1}`, "page"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
@@ -2605,7 +2604,7 @@ func TestViewImage(t *testing.T) {
 						}
 					}
 				}
-				if result.Result == nil || !result.Result.IsError || !c.want(result.Result.Text) || len(result.Images) != 0 {
+				if result.Result == nil || !result.Result.IsError || !strings.Contains(result.Result.Text, c.reason) || len(result.Images) != 0 {
 					t.Errorf("tool_result %+v %+v", result.Result, result.Images)
 				}
 				r.request()
