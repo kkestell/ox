@@ -144,7 +144,8 @@ struct DetailView: View {
             // One view shows the session across a reload, so its scroll
             // position and opened rows stay.
             TranscriptView(
-                transcript: shown.transcript, pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
+                transcript: shown.transcript, reloading: store.transcript.reloading,
+                pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
                 acting: store.chat(shown.id).acting)
                 .id(shown.id)
         } else {
@@ -176,7 +177,8 @@ private struct DraftView: View {
     var body: some View {
         VStack(spacing: 0) {
             TranscriptView(
-                transcript: Transcript(), pending: store.chat(NewSession.chatKey).pendingPrompt(queued: []), awaiting: [],
+                transcript: Transcript(), reloading: false,
+                pending: store.chat(NewSession.chatKey).pendingPrompt(queued: []), awaiting: [],
                 acting: store.chat(NewSession.chatKey).acting)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
@@ -270,9 +272,16 @@ private extension View {
 // edge, which SwiftUI resolves from its own layout. Scrolling up or opening a
 // disclosure or jumping to the top holds the view still, and it offers a
 // button back to the bottom.
-// Sending a prompt or answering an approval returns it to the bottom.
+// Sending a prompt or answering an approval returns it to the bottom. A
+// reload that lands while following replaces the scroll view, which opens at
+// the new bottom: the lazy stack estimates the height of rows it has not laid
+// out, and rows that arrive at once can leave a kept scroll view resting
+// above the new bottom or past the end until the user scrolls.
 struct TranscriptView: View {
     let transcript: Transcript
+    // reloading is whether a reload's transcript is on its way to replace
+    // transcript.
+    let reloading: Bool
     // pending is the prompt on its way that oxd's queue does not show.
     let pending: Outgoing?
     // awaiting holds the tool calls whose approvals wait on the user.
@@ -288,6 +297,9 @@ struct TranscriptView: View {
     @State private var expanded: Set<Int> = []
     // appeared is whether the view has opened at its bottom.
     @State private var appeared = false
+    // scrollID is the scroll view's identity, which a reload that lands
+    // while following replaces.
+    @State private var scrollID = 0
 
     var body: some View {
         ScrollView {
@@ -313,6 +325,7 @@ struct TranscriptView: View {
             .frame(maxWidth: 800, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .id(scrollID)
 #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
 #endif
@@ -330,6 +343,12 @@ struct TranscriptView: View {
         }
         .onChange(of: acting) { old, new in
             if !new.isSubset(of: old) { returnToBottom() }
+        }
+        .onChange(of: reloading) { _, reloading in
+            if !reloading && follow.holdsBottom {
+                scrollID += 1
+                returnToBottom()
+            }
         }
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
             follow.moved(from: old, to: new)

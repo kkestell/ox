@@ -206,6 +206,8 @@ class Script:
     - "shells <word>...": one shell call per word, all in one response, each running "echo <word>".
     - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds, or that many,
       for Stop and prompts sent while working.
+    - "mixed <n>": n rounds of a short line, a long paragraph, a code block, and a heading with a list,
+      streamed over a few seconds per round, for rows of different heights.
     - "markdown": a reply with a heading, a list, code, and a link.
     - "long": a reply of 80 numbered lines.
     - "wide": a reply of 30 paragraphs of about 60 words, whose height depends on the transcript's width.
@@ -244,6 +246,8 @@ class Script:
             return [("call", "shell", {"command": f"echo {word}"}) for word in rest.split()]
         if verb == "slow" and (not rest or rest.isdigit()):
             return [("slow", int(rest or 60))]
+        if verb == "mixed" and rest.isdigit():
+            return [("mixed", int(rest))]
         if command == "markdown":
             return [("text", "# Heading\n\n- first item\n- second item\n\n```\ncode block\n```\n\n"
                              "[a link](https://example.com)")]
@@ -359,6 +363,16 @@ class Handler(BaseHTTPRequestHandler):
                     for i in range(step[1] * 2):
                         event(dict(content=f"Working {i}.\n\n"))
                         time.sleep(0.5)
+                elif kind == "mixed":
+                    words = " ".join(f"word{j}" for j in range(1, 90))
+                    code = "\n".join(f"let value{j} = {j}" for j in range(1, 14))
+                    blocks = [f"Short {{}}.", f"Paragraph {{}}: {words}.", f"```\n{code}\n// block {{}}\n```",
+                              "## Heading {}\n\n- one\n- two\n- three"]
+                    for i in range(step[1] * 4):
+                        text = blocks[i % len(blocks)].format(i) + "\n\n"
+                        for piece in split(text):
+                            event(dict(content=piece))
+                            time.sleep(0.05)
             event({}, finish)
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()

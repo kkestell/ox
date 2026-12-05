@@ -150,6 +150,23 @@ final class TranscriptTests: OxUITestCase {
         expectAtNewest()
     }
 
+    // Output that arrives while Ox is in the background, with its connection
+    // closed, shows when it returns: the reloaded transcript rests at its
+    // newest row.
+    func testReturnsFromTheBackgroundAtTheNewestOutput() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        let id = fixture.sessions[0].id
+        expectExists(app.staticTexts["Line 80."])
+        XCUIDevice.shared.press(.home)
+        try fixture.call("session/send", ["session_id": id, "text": "mixed 4"])
+        eventually("the turn ends", timeout: 60) { (try? fixture.listing()[id]?["state"] as? String) == "idle" }
+        app.activate()
+        expectExists(app.staticTexts["Heading 15"], "the newest output is laid out")
+        expectAtNewest()
+    }
+
     func testKeepsItsPlaceAcrossFiles() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
