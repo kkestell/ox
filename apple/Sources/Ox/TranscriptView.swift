@@ -215,7 +215,7 @@ private struct DraftRows: View {
                 }
                 .pickerStyle(.inline)
                 Divider()
-                Button("Add Workspace…", systemImage: "folder.badge.plus", action: addWorkspace)
+                Button("Add Workspace…", systemImage: "folder.badge.plus", action: addWorkspace.callAsFunction)
                     .disabled(!store.canAddWorkspace)
             } label: {
                 row(store.shownWorkspaces.first { $0.id == form.workspaceID }
