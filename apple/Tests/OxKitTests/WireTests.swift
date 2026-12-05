@@ -101,6 +101,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(listing.sessions["Tg1qhqfJq47"]?.archived == true)
         #expect(listing.sessions["Tg1qhqfJq47"]?.state == .parked)
         #expect(listing.sessions["iEc9box6muF"]?.directory != "/tmp/oxfixture")
+        #expect(listing.sessions.values.allSatisfy { $0.harness == "claude" })
     }
 
     @Test func unreadDecodesInListingsAndEvents() throws {
@@ -147,14 +148,6 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(transcript.rows.count == 8)
         #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
         #expect(transcript.taken == ["MGDmN7ZevAL"])
-    }
-
-    @Test func listingSessionsHaveTheirHarness() throws {
-        guard case .reply(_, .listing(let listing))? = try decode(fixture("list.jsonl")[0], kind: .workspaceList) else {
-            Issue.record("not a listing")
-            return
-        }
-        #expect(listing.sessions.values.allSatisfy { $0.harness == "claude" })
     }
 
     @Test func catalogReplyDecodes() throws {
@@ -213,39 +206,6 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
     }
 
-    @Test func listRequestsEncodeToTheirProtocolLines() throws {
-        #expect(try encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
-        #expect(try encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
-        #expect(try encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
-        #expect(try encoded(.sessionArchive("s", discardChanges: false)) == ("session/archive", ["session_id": "s"]))
-        #expect(
-            try encoded(.sessionArchive("s", discardChanges: true))
-                == ("session/archive", ["session_id": "s", "discard_changes": true]))
-        #expect(try encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
-        #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
-        #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
-        #expect(try encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
-        #expect(
-            try encoded(.sessionMarkRead("s", through: 4_000_000_001))
-                == ("session/mark_read", ["session_id": "s", "through": 4_000_000_001]))
-        let creation = Creation(
-            workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
-            worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
-        #expect(try encoded(.sessionCreate(creation)) == ("session/create", [
-            "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
-            "text": "Hello.",
-        ]))
-        let attached = image()
-        let worktree = Creation(
-            workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
-            worktree: true, prompt: Outgoing(id: "m2", text: "", images: [attached]))
-        #expect(try encoded(.sessionCreate(worktree)) == ("session/create", [
-            "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
-            "permission_mode": "auto", "worktree": true, "text": "",
-            "images": [attached.data.base64EncodedString()] as [AnyHashable],
-        ]))
-    }
-
     @Test func sentCreatedAndRepositoryRepliesDecode() throws {
         guard case .reply(_, .sent(messageID: "m"))? = try decode(reply(3, ["message_id": "m"]), kind: .sent),
             case .reply(_, .created(sessionID: "s", messageID: "m"))? = try decode(reply(3, ["session_id": "s", "message_id": "m"]), kind: .created),
@@ -289,6 +249,36 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(try encoded(.sessionConfigure("s", SettingsPatch(.permissionMode, "auto")))
             == ("session/configure", ["session_id": "s", "permission_mode": "auto"]))
         #expect(try encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
+        #expect(try encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
+        #expect(try encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
+        #expect(try encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
+        #expect(try encoded(.sessionArchive("s", discardChanges: false)) == ("session/archive", ["session_id": "s"]))
+        #expect(
+            try encoded(.sessionArchive("s", discardChanges: true))
+                == ("session/archive", ["session_id": "s", "discard_changes": true]))
+        #expect(try encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
+        #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
+        #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
+        #expect(try encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
+        #expect(
+            try encoded(.sessionMarkRead("s", through: 4_000_000_001))
+                == ("session/mark_read", ["session_id": "s", "through": 4_000_000_001]))
+        let creation = Creation(
+            workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
+            worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
+        #expect(try encoded(.sessionCreate(creation)) == ("session/create", [
+            "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
+            "text": "Hello.",
+        ]))
+        let attached = image()
+        let worktree = Creation(
+            workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
+            worktree: true, prompt: Outgoing(id: "m2", text: "", images: [attached]))
+        #expect(try encoded(.sessionCreate(worktree)) == ("session/create", [
+            "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
+            "permission_mode": "auto", "worktree": true, "text": "",
+            "images": [attached.data.base64EncodedString()] as [AnyHashable],
+        ]))
     }
 
     @Test func approvalsDecode() throws {
@@ -379,7 +369,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func errorsFailEveryKind() throws {
-        for kind in [ReplyKind.done, .harnessList, .workspaceList, .image] {
+        for kind in [ReplyKind.done, .harnessList, .workspaceList, .sessionGet, .image] {
             let inbound = try decode(
                 line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "refused"]]), kind: kind)
             guard case .reply(_, .failure("refused"))? = inbound else {
@@ -391,17 +381,6 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
 
     @Test func replyWithoutRecordedKindIsSkipped() throws {
         #expect(try decode(fixture("list.jsonl")[0], kind: nil) == nil)
-    }
-
-    @Test func errorReplyIsFailure() throws {
-        let inbound = try decode(
-            line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "unknown session"]]),
-            kind: .sessionGet)
-        guard case .reply(_, .failure(let message))? = inbound else {
-            Issue.record("decoded as \(String(describing: inbound))")
-            return
-        }
-        #expect(message == "unknown session")
     }
 
     @Test func unsavedWorkErrorDecodesAsUnsavedWork() throws {

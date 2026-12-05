@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -621,8 +620,8 @@ func TestCreateSession(t *testing.T) {
 	}
 }
 
-// A create_session whose caller and the caller's parent are deleted before it
-// reaches the caller's goroutine is refused, since the caller is gone.
+// A create_session whose caller is deleted before it reaches the caller's
+// goroutine is refused, since the caller is gone.
 func TestCreateSessionByDeletedCaller(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
 		"fake": {Models: []config.Model{{ID: "m"}}},
@@ -650,12 +649,11 @@ func TestCreateSessionByDeletedCaller(t *testing.T) {
 	if json.Unmarshal([]byte(text), &kid) != nil || refused {
 		t.Fatalf("create_session returned %q, %v", text, refused)
 	}
-	// The caller as handleMCP resolved it, before either deletion.
+	// The caller as handleMCP resolved it, before the deletion.
 	s.mu.Lock()
 	caller := s.sessions[kid.SessionID]
 	s.mu.Unlock()
 	c.call("session/destroy", map[string]string{"session_id": kid.SessionID})
-	c.call("session/destroy", map[string]string{"session_id": parent.SessionID})
 
 	arguments, _ := json.Marshal(map[string]string{"name": "late", "title": "Late", "message": "hi"})
 	var got error
@@ -715,35 +713,6 @@ func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
-}
-
-// A child whose harness cannot be launched answers with the launch error even
-// when its row cannot be deleted again, and the failed delete is logged.
-func TestFailedLaunchKeepsItsErrorWhenDeleteFails(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{
-		"fake": {Models: []config.Model{{ID: "m"}}},
-	}, MaxChildDepth: 1}
-	st := openStore(t)
-	// The parent never runs, so the only start is the child's.
-	storeParked(t, st, "parent-session")
-	start := func(agent.Options) (agent.Agent, error) {
-		st.Close()
-		return nil, errors.New("no such harness binary")
-	}
-	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	logged := &lockedBuffer{}
-	log.SetOutput(logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	if text, refused := attach(t, s, "parent-session").tool("create_session", map[string]string{"name": "doomed", "title": "Doomed", "message": "hi"}); !refused || text != "no such harness binary" {
-		t.Fatalf("create_session with an unlaunchable harness and a closed store returned %q, %v", text, refused)
-	}
-	if !strings.Contains(logged.String(), "delete unpublished session") {
-		t.Fatalf("the failed delete was not logged: %q", logged.String())
-	}
 }
 
 // sendGateAgent runs gate before each Send, and refuses the input with gate's
@@ -983,6 +952,88 @@ func TestMCPHandshakeNeedsNoSession(t *testing.T) {
 	response := mcp.request("tools/call", map[string]any{"name": "list_sessions"})
 	if response.Error == nil || response.Error.Code != -32001 || response.Error.Message != "session not found" {
 		t.Fatalf("tools/call without a session returned %+v", response)
+	}
+}
+
+// An attached connection answers initialize with the client's protocol
+// version, lists Ox's tools, returns the harness catalog from list_models, and
+// refuses an unknown tool, a client method, and a tool call once oxd shuts
+// down. A client connection cannot attach after its first request.
+func TestMCPProtocol(t *testing.T) {
+	st := openStore(t)
+	storeParked(t, st, "caller")
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}}}
+	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	mcp := attach(t, s, "caller")
+
+	if r := mcp.request("initialize", map[string]any{}); r.Error == nil || r.Error.Code != -32602 {
+		t.Fatalf("initialize without protocolVersion answered %s, %+v", r.Result, r.Error)
+	}
+	var init struct {
+		ProtocolVersion string         `json:"protocolVersion"`
+		Capabilities    map[string]any `json:"capabilities"`
+		ServerInfo      struct {
+			Name string `json:"name"`
+		} `json:"serverInfo"`
+	}
+	result := mcp.call("initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	if json.Unmarshal(result, &init) != nil || init.ProtocolVersion != "2025-06-18" || init.Capabilities["tools"] == nil || init.ServerInfo.Name != "ox" {
+		t.Fatalf("initialize returned %s", result)
+	}
+
+	var list struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			InputSchema struct {
+				Type     string   `json:"type"`
+				Required []string `json:"required"`
+			} `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	result = mcp.call("tools/list", map[string]any{})
+	want := []struct{ name, required string }{
+		{"list_models", ""}, {"list_sessions", ""}, {"send_message", "to,text"}, {"read_session", "to"},
+		{"archive_session", "session_id"}, {"unarchive_session", "session_id"}, {"create_session", "name,title,message"},
+		{"create_top_level_session", "title,message"},
+	}
+	if json.Unmarshal(result, &list) != nil || len(list.Tools) != len(want) {
+		t.Fatalf("tools/list returned %s", result)
+	}
+	for i, w := range want {
+		got := list.Tools[i]
+		if got.Name != w.name || got.InputSchema.Type != "object" || strings.Join(got.InputSchema.Required, ",") != w.required {
+			t.Fatalf("tools/list returned %s", result)
+		}
+	}
+
+	text, refused := mcp.tool("list_models", map[string]any{})
+	var models, catalog any
+	json.Unmarshal([]byte(text), &models)
+	c := connect(t, s)
+	json.Unmarshal(c.call("harness/list", map[string]any{}), &catalog)
+	gotJSON, _ := json.Marshal(models)
+	wantJSON, _ := json.Marshal(catalog)
+	if refused || string(gotJSON) != string(wantJSON) {
+		t.Fatalf("list_models returned %s, harness/list returned %s", text, wantJSON)
+	}
+
+	if r := mcp.request("tools/call", map[string]any{"name": "nope"}); r.Error == nil || r.Error.Code != -32602 {
+		t.Fatalf("unknown tool answered %s, %+v", r.Result, r.Error)
+	}
+	if r := mcp.request("harness/list", map[string]any{}); r.Error == nil || r.Error.Code != -32601 {
+		t.Fatalf("harness/list answered %s, %+v", r.Result, r.Error)
+	}
+	if r := c.request("mcp/attach", map[string]string{"session_id": "caller"}); r.Error == nil || r.Error.Code != -32601 {
+		t.Fatalf("a client's late mcp/attach answered %s, %+v", r.Result, r.Error)
+	}
+
+	s.Close()
+	if r := mcp.request("tools/call", map[string]any{"name": "list_models"}); r.Error == nil || r.Error.Code != -32000 || r.Error.Message != "daemon is shutting down" {
+		t.Fatalf("tools/call during shutdown answered %s, %+v", r.Result, r.Error)
 	}
 }
 

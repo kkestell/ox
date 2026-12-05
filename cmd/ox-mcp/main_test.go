@@ -135,7 +135,7 @@ func (p *client) call(method string, params any) reply {
 
 // startOxd serves a real socket in-process and returns its path and a client
 // connected to it, with a parked session.
-func startOxd(t *testing.T) (s *server.Server, socket string, p *client, sessionID string) {
+func startOxd(t *testing.T) (socket string, p *client, sessionID string) {
 	t.Helper()
 	// t.TempDir is too long for a socket path on macOS.
 	dir, err := os.MkdirTemp("", "oxmcp")
@@ -153,7 +153,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *client, session
 	}
 	// The built-in configuration titles with Claude; this one echoes.
 	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Start: fake.Start, Ask: fake.Ask}}
-	s, err = server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil, openrouter.NewMemory(""))
+	s, err := server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func startOxd(t *testing.T) (s *server.Server, socket string, p *client, session
 		t.Fatalf("session/create: %+v", r.Error)
 	}
 	json.Unmarshal(r.Result, &created)
-	return s, socket, p, created.ID
+	return socket, p, created.ID
 }
 
 type forwarder struct {
@@ -224,10 +224,6 @@ func (f *forwarder) send(method string, params any) {
 	f.stdin.Write(append(line, '\n'))
 }
 
-func (f *forwarder) notify(method string) {
-	f.stdin.Write([]byte(`{"jsonrpc":"2.0","method":"` + method + `"}` + "\n"))
-}
-
 func (f *forwarder) call(method string, params any) reply {
 	f.send(method, params)
 	return f.stdout.next()
@@ -248,93 +244,25 @@ func (f *forwarder) exit(t *testing.T) int {
 	return -1
 }
 
+// The forwarder attaches to its session and copies a tool call and its reply,
+// and no notification meant for clients, then exits cleanly when its input
+// ends.
 func TestForwarder(t *testing.T) {
-	s, socket, p, sessionID := startOxd(t)
+	socket, p, sessionID := startOxd(t)
 	f := startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID="+sessionID)
 
-	if r := f.call("initialize", map[string]any{}); r.Error == nil || r.Error.Code != -32602 {
-		t.Fatalf("initialize without protocolVersion answered %s, %+v", r.Result, r.Error)
-	}
-	r := f.call("initialize", map[string]any{"protocolVersion": "2025-06-18"})
-	var init struct {
-		ProtocolVersion string         `json:"protocolVersion"`
-		Capabilities    map[string]any `json:"capabilities"`
-		ServerInfo      struct {
-			Name string `json:"name"`
-		} `json:"serverInfo"`
-	}
-	json.Unmarshal(r.Result, &init)
-	if init.ProtocolVersion != "2025-06-18" || init.Capabilities["tools"] == nil || init.ServerInfo.Name != "ox" {
-		t.Fatalf("initialize returned %s, %+v", r.Result, r.Error)
-	}
-	f.notify("notifications/initialized")
-	if r := f.call("ping", map[string]any{}); string(r.Result) != "{}" {
-		t.Fatalf("ping returned %s, %+v", r.Result, r.Error)
-	}
-
 	// The client sees this notification; the forwarder must not.
-	dir := t.TempDir()
-	p.call("workspace/create", map[string]string{"path": dir})
-	r = f.call("tools/list", map[string]any{})
-	var list struct {
-		Tools []struct {
-			Name        string `json:"name"`
-			InputSchema struct {
-				Type     string   `json:"type"`
-				Required []string `json:"required"`
-			} `json:"inputSchema"`
-		} `json:"tools"`
-	}
-	json.Unmarshal(r.Result, &list)
-	if len(list.Tools) != 8 {
-		t.Fatalf("tools/list returned %s", r.Result)
-	}
-	for i, want := range []struct {
-		name     string
-		required string
-	}{{"list_models", ""}, {"list_sessions", ""}, {"send_message", "to,text"}, {"read_session", "to"}, {"archive_session", "session_id"}, {"unarchive_session", "session_id"}, {"create_session", "name,title,message"},
-		{"create_top_level_session", "title,message"}} {
-		got := list.Tools[i]
-		if got.Name != want.name || got.InputSchema.Type != "object" ||
-			strings.Join(got.InputSchema.Required, ",") != want.required {
-			t.Fatalf("tools/list returned %s", r.Result)
-		}
-	}
-
-	r = f.call("tools/call", map[string]any{"name": "list_models", "arguments": map[string]any{}})
+	p.call("workspace/create", map[string]string{"path": t.TempDir()})
+	r := f.call("tools/call", map[string]any{"name": "list_models", "arguments": map[string]any{}})
 	var called struct {
 		Content []struct {
-			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
+		IsError bool `json:"isError"`
 	}
 	json.Unmarshal(r.Result, &called)
-	if len(called.Content) != 1 || called.Content[0].Type != "text" {
-		t.Fatalf("tools/call returned %s, %+v", r.Result, r.Error)
-	}
-	catalog := p.call("harness/list", map[string]any{})
-	var got, want any
-	json.Unmarshal([]byte(called.Content[0].Text), &got)
-	json.Unmarshal(catalog.Result, &want)
-	gotJSON, _ := json.Marshal(got)
-	wantJSON, _ := json.Marshal(want)
-	if !bytes.Equal(gotJSON, wantJSON) {
-		t.Fatalf("list_models returned %s, harness/list returned %s", gotJSON, wantJSON)
-	}
-
-	if r := f.call("tools/call", map[string]any{"name": "nope"}); r.Error == nil || r.Error.Code != -32602 {
-		t.Fatalf("unknown tool answered %s, %+v", r.Result, r.Error)
-	}
-	if r := f.call("harness/list", map[string]any{}); r.Error == nil || r.Error.Code != -32601 {
-		t.Fatalf("harness/list answered %s, %+v", r.Result, r.Error)
-	}
-	if r := p.call("mcp/attach", map[string]string{"session_id": sessionID}); r.Error == nil || r.Error.Code != -32601 {
-		t.Fatalf("a client's late mcp/attach answered %s, %+v", r.Result, r.Error)
-	}
-
-	s.Close()
-	if r := f.call("tools/call", map[string]any{"name": "list_models"}); r.Error == nil || r.Error.Code != -32000 || r.Error.Message != "daemon is shutting down" {
-		t.Fatalf("tools/call during shutdown answered %s, %+v", r.Result, r.Error)
+	if string(r.ID) != "1" || r.Error != nil || called.IsError || len(called.Content) != 1 {
+		t.Fatalf("tools/call answered %s, %s, %+v", r.ID, r.Result, r.Error)
 	}
 
 	f.stdin.Close()
@@ -345,7 +273,7 @@ func TestForwarder(t *testing.T) {
 }
 
 func TestForwarderRefusesUnknownSession(t *testing.T) {
-	_, socket, _, _ := startOxd(t)
+	socket, _, _ := startOxd(t)
 	f := startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID=missing")
 	if r := f.call("tools/call", map[string]any{"name": "list_models"}); r.Error == nil || r.Error.Code != -32001 || r.Error.Message != "session not found" {
 		t.Fatalf("answered %s, %+v", r.Result, r.Error)

@@ -645,15 +645,13 @@ func TestHarnessRunsCommand(t *testing.T) {
 	if reply, err := h.Ask(t.Context(), "claude-haiku-5-5", "", "Write a title.", "the prompt"); err != nil || reply != "A title" {
 		t.Errorf("Ask = %q, %v", reply, err)
 	}
-	events := make(chan agent.Event, 1)
-	if _, _, err := startProcess(command, "", t.TempDir(), "ox-session", newUUID(), false, false, agent.Settings{Model: "opus"}, agent.MCPServer{}, events, nil); err != nil {
+	options := new(startLog).options()
+	options.Workspace, options.Settings = t.TempDir(), agent.Settings{Model: "opus", PermissionMode: "manual"}
+	a, err := h.Start(options)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for e := range events {
-		if _, exited := e.(process.Exit); exited {
-			break
-		}
-	}
+	handleUntilEnded(t, a, 5*time.Second)
 	if data, err := os.ReadFile(started); err != nil || string(data) != "started\n" {
 		t.Errorf("a session did not run the command: %q, %v", data, err)
 	}
