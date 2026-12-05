@@ -1,551 +1,67 @@
-{"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"8hshwfpcuC3","session_id":"C4wYpLfLEVk","label":"C4wYpLfL","harness":"claude","created_at":"2026-11-30T19:46:57.028319-06:00","directory":"/tmp/oxfixture","state":"parked"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"prompt_queued","text":"Think it through, then run `ls` with the Bash tool. Then reply in Markdown with: a heading, a bulleted list with one nested item, a numbered list, a fenced code block containing a blank line, and a two-column table.","time":"2026-11-30T19:46:57.0363-06:00"}}
-{"jsonrpc":"2.0","method":"session/labeled","params":{"session_id":"C4wYpLfLEVk","label":"Think it through, then run `ls` with the Bash t…"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"state","state":"running","time":"2026-11-30T19:46:57.036351-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"prompt","text":"Think it through, then run `ls` with the Bash tool. Then reply in Markdown with: a heading, a bulleted list with one nested item, a numbered list, a fenced code block containing a blank line, and a two-column table.","time":"2026-11-30T19:46:58.911818-06:00"}}
-{"jsonrpc":"2.0","method":"session/labeled","params":{"session_id":"C4wYpLfLEVk","label":"Run ls and Format Markdown Sample"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I need to","time":"2026-11-30T19:47:00.112603-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" run `ls` through","time":"2026-11-30T19:47:00.281597-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the Bash tool, then","time":"2026-11-30T19:47:00.282967-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" reply in Markdown with","time":"2026-11-30T19:47:00.283413-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the requ","time":"2026-11-30T19:47:00.284454-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ested structure, while","time":"2026-11-30T19:47:00.284841-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" keeping the answer l","time":"2026-11-30T19:47:00.285389-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ean as","time":"2026-11-30T19:47:00.285752-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the CLAUDE.","time":"2026-11-30T19:47:00.302188-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"md as","time":"2026-11-30T19:47:00.320918-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ks. The system prompt w","time":"2026-11-30T19:47:00.343417-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ants the","time":"2026-11-30T19:47:00.3637-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" main","time":"2026-11-30T19:47:00.387981-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" point up front in","time":"2026-11-30T19:47:00.409274-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a deadpan, ne","time":"2026-11-30T19:47:00.42775-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"utral tone, and","time":"2026-11-30T19:47:00.45026-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that","time":"2026-11-30T19:47:00.473341-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" f","time":"2026-11-30T19:47:00.494771-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"its with the request","time":"2026-11-30T19:47:00.516153-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" to dr","time":"2026-11-30T19:47:00.535175-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"op mannered prose.","time":"2026-11-30T19:47:00.559264-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:00.560432-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm going","time":"2026-11-30T19:47:02.69756-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" to run `ls` in","time":"2026-11-30T19:47:02.69917-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the current directory with","time":"2026-11-30T19:47:02.700409-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" Bash first","time":"2026-11-30T19:47:02.700998-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", then build the","time":"2026-11-30T19:47:02.701851-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" Markdown reply around","time":"2026-11-30T19:47:02.702427-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that output","time":"2026-11-30T19:47:02.702946-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":",","time":"2026-11-30T19:47:02.70349-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" including","time":"2026-11-30T19:47:02.704083-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the he","time":"2026-11-30T19:47:02.704605-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ading, nested list, numb","time":"2026-11-30T19:47:02.705151-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ered list, code block with","time":"2026-11-30T19:47:02.705658-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a blank line, and two","time":"2026-11-30T19:47:02.706216-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"-column table.","time":"2026-11-30T19:47:02.706712-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:02.707402-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"tool_use","tool_use_id":"toolu_01RDqaW4Rb3RDZf9GVpc1qf4","tool_name":"Bash","input":{"command":"ls","description":"List files in current directory"},"time":"2026-11-30T19:47:02.708516-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"usage","usage":[{"interval_seconds":18000,"used_percent":9,"resets_at":"2026-11-30T21:40:00-06:00"},{"interval_seconds":604800,"used_percent":10,"resets_at":"2026-12-06T21:00:00-06:00"}],"time":"2026-11-30T19:47:02.720115-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"tool_result","result":{"text":"README.md","is_error":false},"tool_use_id":"toolu_01RDqaW4Rb3RDZf9GVpc1qf4","time":"2026-11-30T19:47:02.92269-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"The direct","time":"2026-11-30T19:47:04.176906-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ory list","time":"2026-11-30T19:47:04.177425-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing shows just","time":"2026-11-30T19:47:04.178327-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" README.md. I need","time":"2026-11-30T19:47:04.179125-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" to answ","time":"2026-11-30T19:47:04.179593-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"er in Markdown with a","time":"2026-11-30T19:47:04.180279-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" heading, a bulleted","time":"2026-11-30T19:47:04.180707-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" list with one nested item, a","time":"2026-11-30T19:47:04.181274-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" numbered list, a fen","time":"2026-11-30T19:47:04.181863-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ced code block with a blank line","time":"2026-11-30T19:47:04.199523-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", and a two-column table.","time":"2026-11-30T19:47:04.220199-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I'll","time":"2026-11-30T19:47:04.241636-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" open","time":"2026-11-30T19:47:04.263413-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" with the key","time":"2026-11-30T19:47:04.285014-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" point,","time":"2026-11-30T19:47:04.306021-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that the direct","time":"2026-11-30T19:47:04.327555-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ory holds one file, README","time":"2026-11-30T19:47:04.349278-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":".md, and keep the re","time":"2026-11-30T19:47:04.369148-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ply short and direct.","time":"2026-11-30T19:47:04.392121-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:04.393377-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm we","time":"2026-11-30T19:47:06.343501-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ighing wh","time":"2026-11-30T19:47:06.51458-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether to add the","time":"2026-11-30T19:47:06.515112-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" working directory to","time":"2026-11-30T19:47:06.515746-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the table, but","time":"2026-11-30T19:47:06.516115-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I ha","time":"2026-11-30T19:47:06.516859-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ven't act","time":"2026-11-30T19:47:06.517197-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ually conf","time":"2026-11-30T19:47:06.51866-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"irmed which directory the","time":"2026-11-30T19:47:06.519086-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" sh","time":"2026-11-30T19:47:06.536486-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ell is","time":"2026-11-30T19:47:06.557865-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" in, so I'll leave","time":"2026-11-30T19:47:06.57896-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that out. A","time":"2026-11-30T19:47:06.600466-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" table of the","time":"2026-11-30T19:47:06.665988-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" command, the entry count, and","time":"2026-11-30T19:47:06.668158-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the note","time":"2026-11-30T19:47:06.669596-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that","time":"2026-11-30T19:47:06.686655-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" `","time":"2026-11-30T19:47:06.708441-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ls` without","time":"2026-11-30T19:47:06.730431-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" `-a` sk","time":"2026-11-30T19:47:06.751049-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ips dotfiles is","time":"2026-11-30T19:47:06.772897-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" acc","time":"2026-11-30T19:47:06.794077-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"urate and useful.","time":"2026-11-30T19:47:06.815339-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:06.816081-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:07.415978-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on a he","time":"2026-11-30T19:47:07.588546-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ading and","time":"2026-11-30T19:47:07.589246-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a","time":"2026-11-30T19:47:07.590631-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" lead line","time":"2026-11-30T19:47:07.591199-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that states the main","time":"2026-11-30T19:47:07.591947-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" finding, then","time":"2026-11-30T19:47:07.592481-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a","time":"2026-11-30T19:47:07.593147-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" bulleted list where","time":"2026-11-30T19:47:07.593699-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" one","time":"2026-11-30T19:47:07.609828-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" item","time":"2026-11-30T19:47:07.610882-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" has","time":"2026-11-30T19:47:07.630486-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a single","time":"2026-11-30T19:47:07.651971-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" nested sub-item,","time":"2026-11-30T19:47:07.675314-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" since","time":"2026-11-30T19:47:07.695579-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that is the structure the","time":"2026-11-30T19:47:07.717139-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" re","time":"2026-11-30T19:47:07.738162-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ply needs.","time":"2026-11-30T19:47:07.763284-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:07.763909-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm la","time":"2026-11-30T19:47:08.46753-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ying out the numbered ste","time":"2026-11-30T19:47:08.641985-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ps now","time":"2026-11-30T19:47:08.64268-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": running","time":"2026-11-30T19:47:08.643533-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the list","time":"2026-11-30T19:47:08.643967-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing, get","time":"2026-11-30T19:47:08.644573-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ting the","time":"2026-11-30T19:47:08.644964-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" single","time":"2026-11-30T19:47:08.645478-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" entry README","time":"2026-11-30T19:47:08.645867-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":".md, and noting that no","time":"2026-11-30T19:47:08.646452-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" file was opened or changed.","time":"2026-11-30T19:47:08.662537-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" Next","time":"2026-11-30T19:47:08.704336-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I'm fig","time":"2026-11-30T19:47:08.728252-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"uring out how to show","time":"2026-11-30T19:47:08.748238-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the fenced code block with","time":"2026-11-30T19:47:08.768416-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a blank line inside, and","time":"2026-11-30T19:47:08.813976-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" wh","time":"2026-11-30T19:47:08.83635-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether to give","time":"2026-11-30T19:47:08.85617-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" it a language tag.","time":"2026-11-30T19:47:08.879318-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:08.880897-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm working","time":"2026-11-30T19:47:09.562927-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" out wh","time":"2026-11-30T19:47:09.733872-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether the","time":"2026-11-30T19:47:09.73498-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" code block should hold the raw","time":"2026-11-30T19:47:09.735648-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" list","time":"2026-11-30T19:47:09.736847-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing,","time":"2026-11-30T19:47:09.737427-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" README","time":"2026-11-30T19:47:09.738048-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":".md follow","time":"2026-11-30T19:47:09.738612-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ed by a blank line, or","time":"2026-11-30T19:47:09.739158-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" just be","time":"2026-11-30T19:47:09.7397-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" an","time":"2026-11-30T19:47:09.754929-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" empty block","time":"2026-11-30T19:47:09.77773-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":". The first","time":"2026-11-30T19:47:09.797996-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" re","time":"2026-11-30T19:47:09.84193-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ads as","time":"2026-11-30T19:47:09.842529-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" more meaningful, though","time":"2026-11-30T19:47:09.863809-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a","time":"2026-11-30T19:47:09.884077-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" trailing blank line in","time":"2026-11-30T19:47:09.905285-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"side a fence is a","time":"2026-11-30T19:47:09.926434-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" bit ","time":"2026-11-30T19:47:09.94858-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ambiguous.","time":"2026-11-30T19:47:09.969687-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:09.970259-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"Working","time":"2026-11-30T19:47:10.979574-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" out wh","time":"2026-11-30T19:47:10.981262-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether the code block should hold a","time":"2026-11-30T19:47:10.981983-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" s","time":"2026-11-30T19:47:10.983284-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ample of","time":"2026-11-30T19:47:10.983978-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the output","time":"2026-11-30T19:47:10.984649-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" with","time":"2026-11-30T19:47:10.985697-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a blank line in","time":"2026-11-30T19:47:10.98628-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" it, or just the","time":"2026-11-30T19:47:10.987104-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" blank line itself, since the","time":"2026-11-30T19:47:11.001894-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" bl","time":"2026-11-30T19:47:11.023152-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ank line has to surv","time":"2026-11-30T19:47:11.044789-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ive the fence.","time":"2026-11-30T19:47:11.065967-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:11.067276-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm weighing how to","time":"2026-11-30T19:47:11.731155-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" show the blank line inside the","time":"2026-11-30T19:47:11.882451-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" fenced block, since a tr","time":"2026-11-30T19:47:11.882897-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ailing blank line can","time":"2026-11-30T19:47:11.883237-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" get","time":"2026-11-30T19:47:11.883577-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" stripped by renderers.","time":"2026-11-30T19:47:11.883874-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" A","time":"2026-11-30T19:47:11.88416-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" block","time":"2026-11-30T19:47:11.884476-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" hol","time":"2026-11-30T19:47:11.884784-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ding a single blank line would","time":"2026-11-30T19:47:11.904295-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" sat","time":"2026-11-30T19:47:11.924869-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"isfy the request","time":"2026-11-30T19:47:11.944121-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" most","time":"2026-11-30T19:47:11.968038-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" direct","time":"2026-11-30T19:47:11.987438-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ly, so I'm settling","time":"2026-11-30T19:47:12.010796-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" on that.","time":"2026-11-30T19:47:12.032952-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:12.033567-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm deciding how to","time":"2026-11-30T19:47:13.03797-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" show the blank line in","time":"2026-11-30T19:47:13.209898-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the fenced block","time":"2026-11-30T19:47:13.210646-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", since a trailing blank","time":"2026-11-30T19:47:13.211247-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" line can get stripped by ren","time":"2026-11-30T19:47:13.211844-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"derers, so a","time":"2026-11-30T19:47:13.212485-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" block holding just","time":"2026-11-30T19:47:13.21304-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a","time":"2026-11-30T19:47:13.21395-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" single","time":"2026-11-30T19:47:13.214551-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" blank line seems the most dire","time":"2026-11-30T19:47:13.232076-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ct way to me","time":"2026-11-30T19:47:13.25252-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"et the request.","time":"2026-11-30T19:47:13.274924-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:13.275632-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:14.132578-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on how","time":"2026-11-30T19:47:14.285416-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" to show the blank line in","time":"2026-11-30T19:47:14.286924-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the fenced block, le","time":"2026-11-30T19:47:14.287982-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"aning toward a block","time":"2026-11-30T19:47:14.288574-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" holding just a single blank line","time":"2026-11-30T19:47:14.28906-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", since a trailing blank","time":"2026-11-30T19:47:14.28963-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" line","time":"2026-11-30T19:47:14.290241-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" can get","time":"2026-11-30T19:47:14.307479-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" stripped by renderers.","time":"2026-11-30T19:47:14.328628-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:14.351425-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:15.120206-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling the table r","time":"2026-11-30T19:47:15.292688-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ows now","time":"2026-11-30T19:47:15.293902-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": the command, the single","time":"2026-11-30T19:47:15.294728-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" entry, and","time":"2026-11-30T19:47:15.295297-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a","time":"2026-11-30T19:47:15.295808-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" note that hidden files aren","time":"2026-11-30T19:47:15.296373-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"'t shown since `","time":"2026-11-30T19:47:15.29697-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ls` ","time":"2026-11-30T19:47:15.297743-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ran without `-a`. I","time":"2026-11-30T19:47:15.313633-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"'ll","time":"2026-11-30T19:47:15.335115-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" also keep the clos","time":"2026-11-30T19:47:15.358833-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing line pl","time":"2026-11-30T19:47:15.377518-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ain and direct.","time":"2026-11-30T19:47:15.398384-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:15.398812-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm d","time":"2026-11-30T19:47:16.342854-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ropping the dry line about","time":"2026-11-30T19:47:16.493-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" complet","time":"2026-11-30T19:47:16.493434-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"eness and","time":"2026-11-30T19:47:16.493777-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" ke","time":"2026-11-30T19:47:16.494073-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"eping the reply plain.","time":"2026-11-30T19:47:16.497212-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I'll","time":"2026-11-30T19:47:16.497699-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" note that dotfiles are","time":"2026-11-30T19:47:16.497973-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" excluded by","time":"2026-11-30T19:47:16.515988-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" default, so the listing only","time":"2026-11-30T19:47:16.537394-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" covers visible entries.","time":"2026-11-30T19:47:16.558664-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:16.578956-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"Dr","time":"2026-11-30T19:47:17.437512-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"afting the final lay","time":"2026-11-30T19:47:17.437902-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"out now","time":"2026-11-30T19:47:17.43817-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": a","time":"2026-11-30T19:47:17.438441-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" heading, the key finding up","time":"2026-11-30T19:47:17.438713-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" front, the nested b","time":"2026-11-30T19:47:17.438953-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullet, the numbered ste","time":"2026-11-30T19:47:17.458555-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ps, the blank-line code","time":"2026-11-30T19:47:17.48194-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" block, and the two-column table","time":"2026-11-30T19:47:17.503922-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":".","time":"2026-11-30T19:47:17.523026-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:17.523439-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm working out how to l","time":"2026-11-30T19:47:18.383097-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ay out the num","time":"2026-11-30T19:47:18.556885-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"bered list","time":"2026-11-30T19:47:18.55758-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", and I","time":"2026-11-30T19:47:18.557997-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" want","time":"2026-11-30T19:47:18.55844-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the points","time":"2026-11-30T19:47:18.559223-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" to be","time":"2026-11-30T19:47:18.559584-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" distinct rather than repe","time":"2026-11-30T19:47:18.559917-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ating the b","time":"2026-11-30T19:47:18.560453-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullets","time":"2026-11-30T19:47:18.560812-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":". I'm we","time":"2026-11-30T19:47:18.574735-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ighing whether to use the n","time":"2026-11-30T19:47:18.596576-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ested b","time":"2026-11-30T19:47:18.618121-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullet for","time":"2026-11-30T19:47:18.683018-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the command output","time":"2026-11-30T19:47:18.684375-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":",","time":"2026-11-30T19:47:18.684976-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" and whether the numbered list","time":"2026-11-30T19:47:18.703685-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" should cover the observations about","time":"2026-11-30T19:47:18.727311-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the single","time":"2026-11-30T19:47:18.747129-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" visible entry.","time":"2026-11-30T19:47:18.767618-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:18.768314-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm deciding how to","time":"2026-11-30T19:47:19.734612-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" lay out the numbered list","time":"2026-11-30T19:47:19.905716-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" so","time":"2026-11-30T19:47:19.906425-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" its","time":"2026-11-30T19:47:19.907018-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" points are distinct from the b","time":"2026-11-30T19:47:19.907615-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullets, covering the h","time":"2026-11-30T19:47:19.908187-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"idden-entries caveat","time":"2026-11-30T19:47:19.908714-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":",","time":"2026-11-30T19:47:19.909217-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that","time":"2026-11-30T19:47:19.909688-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" README","time":"2026-11-30T19:47:19.926847-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":".","time":"2026-11-30T19:47:19.927404-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"md w","time":"2026-11-30T19:47:19.950158-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"asn't opened, and that","time":"2026-11-30T19:47:20.014122-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" n","time":"2026-11-30T19:47:20.014858-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"othing was","time":"2026-11-30T19:47:20.015408-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" changed.","time":"2026-11-30T19:47:20.035842-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:20.036476-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:21.021074-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on","time":"2026-11-30T19:47:21.173076-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the code block: it","time":"2026-11-30T19:47:21.174055-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" will","time":"2026-11-30T19:47:21.174656-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" show the raw `ls`","time":"2026-11-30T19:47:21.175137-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" output,","time":"2026-11-30T19:47:21.17565-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" `README.md`, followed","time":"2026-11-30T19:47:21.176121-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" by a blank line, so the","time":"2026-11-30T19:47:21.176566-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" block it","time":"2026-11-30T19:47:21.192464-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"self carries the","time":"2026-11-30T19:47:21.21425-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" content","time":"2026-11-30T19:47:21.235736-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" inst","time":"2026-11-30T19:47:21.256735-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ead of s","time":"2026-11-30T19:47:21.278753-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"itting empty.","time":"2026-11-30T19:47:21.29949-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:21.300325-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:22.116564-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on","time":"2026-11-30T19:47:22.266642-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the code block: I","time":"2026-11-30T19:47:22.267472-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"'ll put","time":"2026-11-30T19:47:22.268447-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" `README.md` and a tr","time":"2026-11-30T19:47:22.269221-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ailing blank line inside,","time":"2026-11-30T19:47:22.269877-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" so the block carries the raw","time":"2026-11-30T19:47:22.270592-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" output and the blank line still","time":"2026-11-30T19:47:22.286439-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" sh","time":"2026-11-30T19:47:22.287199-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ows up in","time":"2026-11-30T19:47:22.309678-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the rendered result.","time":"2026-11-30T19:47:22.353005-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:22.35379-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm deciding wh","time":"2026-11-30T19:47:23.231987-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether the bl","time":"2026-11-30T19:47:23.383905-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ank line can live inside the code","time":"2026-11-30T19:47:23.384528-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" f","time":"2026-11-30T19:47:23.384886-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ence without getting stripped,","time":"2026-11-30T19:47:23.385257-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" and","time":"2026-11-30T19:47:23.385787-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I","time":"2026-11-30T19:47:23.386118-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"'m leaning toward a","time":"2026-11-30T19:47:23.386454-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" block holding only that blank line","time":"2026-11-30T19:47:23.402189-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", since it me","time":"2026-11-30T19:47:23.425469-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ets the request","time":"2026-11-30T19:47:23.445259-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" most directly.","time":"2026-11-30T19:47:23.467032-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:23.467394-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm weighing wh","time":"2026-11-30T19:47:24.453968-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether the","time":"2026-11-30T19:47:24.606839-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" code block should hold just a","time":"2026-11-30T19:47:24.608908-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" blank line, which","time":"2026-11-30T19:47:24.60948-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" is the str","time":"2026-11-30T19:47:24.610003-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ictest reading of the request,","time":"2026-11-30T19:47:24.610616-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" or the","time":"2026-11-30T19:47:24.611217-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" raw output with a bl","time":"2026-11-30T19:47:24.611743-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ank line after it. The","time":"2026-11-30T19:47:24.625878-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" b","time":"2026-11-30T19:47:24.626442-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"are blank line is the most dire","time":"2026-11-30T19:47:24.670131-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ct match, even","time":"2026-11-30T19:47:24.690991-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" if the","time":"2026-11-30T19:47:24.691781-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" emp","time":"2026-11-30T19:47:24.712133-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ty block looks a","time":"2026-11-30T19:47:24.737901-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" little","time":"2026-11-30T19:47:24.754996-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" odd.","time":"2026-11-30T19:47:24.776125-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:24.776973-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I","time":"2026-11-30T19:47:25.635401-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"'m weighing wh","time":"2026-11-30T19:47:25.636735-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ether the code block can car","time":"2026-11-30T19:47:25.637414-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ry a blank line without a","time":"2026-11-30T19:47:25.638052-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" renderer tr","time":"2026-11-30T19:47:25.638849-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"imming it, since","time":"2026-11-30T19:47:25.639543-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" trailing bl","time":"2026-11-30T19:47:25.640198-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ank lines are s","time":"2026-11-30T19:47:25.641238-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ometimes stripped.","time":"2026-11-30T19:47:25.655615-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" A","time":"2026-11-30T19:47:25.677907-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" leading or middle blank line","time":"2026-11-30T19:47:25.70103-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" would","time":"2026-11-30T19:47:25.723994-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" be more robust, so I'","time":"2026-11-30T19:47:25.743118-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"m loo","time":"2026-11-30T19:47:25.763411-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"king at a lay","time":"2026-11-30T19:47:25.785679-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"out that pu","time":"2026-11-30T19:47:25.805951-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ts the blank line in","time":"2026-11-30T19:47:25.827333-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"side the content","time":"2026-11-30T19:47:25.849093-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" r","time":"2026-11-30T19:47:25.871523-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ather than at the end.","time":"2026-11-30T19:47:25.892339-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:25.893011-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm checking how to","time":"2026-11-30T19:47:26.644394-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" show the blank line inside the","time":"2026-11-30T19:47:26.751962-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" fenced block, since a tr","time":"2026-11-30T19:47:26.752356-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ailing blank line might get tr","time":"2026-11-30T19:47:26.75261-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"immed by some","time":"2026-11-30T19:47:26.752844-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" renderers, so I'm","time":"2026-11-30T19:47:26.753108-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" weighing a","time":"2026-11-30T19:47:26.772103-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" block with only a blank line.","time":"2026-11-30T19:47:26.792929-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:26.793237-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm drafting the table","time":"2026-11-30T19:47:27.760489-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" now","time":"2026-11-30T19:47:27.932117-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", but","time":"2026-11-30T19:47:27.932741-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" it","time":"2026-11-30T19:47:27.933142-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" would","time":"2026-11-30T19:47:27.933475-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" repeat the bullets,","time":"2026-11-30T19:47:27.933795-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" so I'm mo","time":"2026-11-30T19:47:27.934157-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ving the facts into the table and","time":"2026-11-30T19:47:27.934472-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" keeping the b","time":"2026-11-30T19:47:27.934766-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullets for","time":"2026-11-30T19:47:27.935055-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the ste","time":"2026-11-30T19:47:27.952664-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ps. I'm restructu","time":"2026-11-30T19:47:27.97515-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ring the layout so the heading","time":"2026-11-30T19:47:27.995665-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" and the","time":"2026-11-30T19:47:28.059933-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" one-line fin","time":"2026-11-30T19:47:28.060588-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ding l","time":"2026-11-30T19:47:28.061166-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ead,","time":"2026-11-30T19:47:28.080274-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" with the bullet cov","time":"2026-11-30T19:47:28.101576-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ering the `","time":"2026-11-30T19:47:28.123603-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ls` run and","time":"2026-11-30T19:47:28.14604-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" its one","time":"2026-11-30T19:47:28.166328-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"-line output.","time":"2026-11-30T19:47:28.187654-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:28.188428-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:29.154139-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling the final layout now","time":"2026-11-30T19:47:29.28433-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": a short","time":"2026-11-30T19:47:29.285922-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" num","time":"2026-11-30T19:47:29.286814-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"bered list of the steps ta","time":"2026-11-30T19:47:29.287572-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ken, then the table","time":"2026-11-30T19:47:29.288271-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" with","time":"2026-11-30T19:47:29.289211-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the facts,","time":"2026-11-30T19:47:29.304925-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" so the b","time":"2026-11-30T19:47:29.325831-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullets and","time":"2026-11-30T19:47:29.346389-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" table don't repeat each other","time":"2026-11-30T19:47:29.367995-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":".","time":"2026-11-30T19:47:29.389782-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:29.390468-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:30.102354-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on","time":"2026-11-30T19:47:30.25078-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the final dra","time":"2026-11-30T19:47:30.251612-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ft now","time":"2026-11-30T19:47:30.252254-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": a heading, a one-","time":"2026-11-30T19:47:30.252858-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"line finding, a","time":"2026-11-30T19:47:30.253554-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" bullet with","time":"2026-11-30T19:47:30.254178-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a nested det","time":"2026-11-30T19:47:30.254804-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ail, and a short num","time":"2026-11-30T19:47:30.270721-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"bered list of the steps.","time":"2026-11-30T19:47:30.293195-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:30.315163-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"Now I'm la","time":"2026-11-30T19:47:31.106089-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ying out the r","time":"2026-11-30T19:47:31.235106-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"est of the answer: the ste","time":"2026-11-30T19:47:31.236457-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ps ta","time":"2026-11-30T19:47:31.237466-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ken, a","time":"2026-11-30T19:47:31.238434-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" blank fenced block, and","time":"2026-11-30T19:47:31.239204-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" a","time":"2026-11-30T19:47:31.239953-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" short","time":"2026-11-30T19:47:31.256486-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" two-column table of the list","time":"2026-11-30T19:47:31.278731-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing facts.","time":"2026-11-30T19:47:31.299321-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:31.300236-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm drafting the table","time":"2026-11-30T19:47:32.137789-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" now:","time":"2026-11-30T19:47:32.308581-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the command,","time":"2026-11-30T19:47:32.309464-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the path","time":"2026-11-30T19:47:32.310117-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" listed as","time":"2026-11-30T19:47:32.310741-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the current directory, the one vis","time":"2026-11-30T19:47:32.311458-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ible entry, and `","time":"2026-11-30T19:47:32.312237-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"README.md`, with the b","time":"2026-11-30T19:47:32.31282-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ullet and","time":"2026-11-30T19:47:32.313457-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" num","time":"2026-11-30T19:47:32.313948-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"bered list","time":"2026-11-30T19:47:32.329496-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" left","time":"2026-11-30T19:47:32.353506-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" to","time":"2026-11-30T19:47:32.373183-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" cover the steps and the","time":"2026-11-30T19:47:32.396326-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" hidden-entries","time":"2026-11-30T19:47:32.415127-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" caveat.","time":"2026-11-30T19:47:32.43649-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:32.437153-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm still weighing the","time":"2026-11-30T19:47:33.360706-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" table's content, and","time":"2026-11-30T19:47:33.532232-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I'm consid","time":"2026-11-30T19:47:33.533398-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ering environ","time":"2026-11-30T19:47:33.534271-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ment details","time":"2026-11-30T19:47:33.535001-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" like the","time":"2026-11-30T19:47:33.535697-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" shell,","time":"2026-11-30T19:47:33.53637-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" platform, and working directory as","time":"2026-11-30T19:47:33.537473-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" poss","time":"2026-11-30T19:47:33.538058-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ible rows.","time":"2026-11-30T19:47:33.538621-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" Those would add","time":"2026-11-30T19:47:33.553876-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" context","time":"2026-11-30T19:47:33.577665-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" be","time":"2026-11-30T19:47:33.601484-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"yond the","time":"2026-11-30T19:47:33.639856-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" listing itself, though the request","time":"2026-11-30T19:47:33.640759-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" do","time":"2026-11-30T19:47:33.663435-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"esn't call","time":"2026-11-30T19:47:33.682849-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" for them, so I'm le","time":"2026-11-30T19:47:33.703081-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"aning toward a","time":"2026-11-30T19:47:33.727886-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" table that s","time":"2026-11-30T19:47:33.747656-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ticks to what the listing sh","time":"2026-11-30T19:47:33.769114-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ows.","time":"2026-11-30T19:47:33.791219-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:33.791996-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm settling the table on","time":"2026-11-30T19:47:34.240476-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" four","time":"2026-11-30T19:47:34.398753-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" rows: the command, the current","time":"2026-11-30T19:47:34.399533-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" directory, the","time":"2026-11-30T19:47:34.400118-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" one visible entry, and `","time":"2026-11-30T19:47:34.400753-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"README.md`. Then I","time":"2026-11-30T19:47:34.401154-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"'ll note","time":"2026-11-30T19:47:34.401568-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" that I ran `ls`","time":"2026-11-30T19:47:34.401996-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", got one entry back","time":"2026-11-30T19:47:34.415833-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", and opened nothing.","time":"2026-11-30T19:47:34.438849-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:34.460021-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"Sett","time":"2026-11-30T19:47:35.511729-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling the clos","time":"2026-11-30T19:47:35.512839-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing block now","time":"2026-11-30T19:47:35.513667-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": the fence","time":"2026-11-30T19:47:35.514765-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" will","time":"2026-11-30T19:47:35.515451-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" hold a single","time":"2026-11-30T19:47:35.515958-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" blank line, and I'll","time":"2026-11-30T19:47:35.516514-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" fin","time":"2026-11-30T19:47:35.530357-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ish the table with the command","time":"2026-11-30T19:47:35.549872-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", the","time":"2026-11-30T19:47:35.573782-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" current directory, the one visible","time":"2026-11-30T19:47:35.591423-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" entry, and `README.md","time":"2026-11-30T19:47:35.613531-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"`.","time":"2026-11-30T19:47:35.638509-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:35.639588-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"I'm sett","time":"2026-11-30T19:47:37.210098-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on","time":"2026-11-30T19:47:37.2113-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the clos","time":"2026-11-30T19:47:37.211839-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ing l","time":"2026-11-30T19:47:37.212449-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ines now","time":"2026-11-30T19:47:37.215032-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":": the answ","time":"2026-11-30T19:47:37.216285-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"er le","time":"2026-11-30T19:47:37.217615-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ads with the single","time":"2026-11-30T19:47:37.218225-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" visible entry, and","time":"2026-11-30T19:47:37.218766-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" I'm","time":"2026-11-30T19:47:37.219286-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" keeping the w","time":"2026-11-30T19:47:37.219644-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ording plain with no ext","time":"2026-11-30T19:47:37.220487-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ra filler.","time":"2026-11-30T19:47:37.221046-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:37.221623-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"Sett","time":"2026-11-30T19:47:37.222104-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ling on","time":"2026-11-30T19:47:37.222913-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the final dra","time":"2026-11-30T19:47:37.223311-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ft: the layout is set","time":"2026-11-30T19:47:37.223843-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", with","time":"2026-11-30T19:47:37.224707-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the","time":"2026-11-30T19:47:37.225359-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" heading, the one-line fin","time":"2026-11-30T19:47:37.226077-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"ding, the nested bullet","time":"2026-11-30T19:47:37.226958-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":", the numbered steps,","time":"2026-11-30T19:47:37.228383-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" the blank code block, and the","time":"2026-11-30T19:47:37.228813-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":" two-column table.","time":"2026-11-30T19:47:37.229228-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"reasoning_delta","text":"\n\n","time":"2026-11-30T19:47:37.229704-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"##","time":"2026-11-30T19:47:37.231965-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" Directory listing\n\nThe direct","time":"2026-11-30T19:47:37.232358-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"ory holds one visible entry","time":"2026-11-30T19:47:37.232728-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":": `README.md`.","time":"2026-11-30T19:47:37.233132-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"\n\n- `ls` ran with","time":"2026-11-30T19:47:37.233517-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" no arguments.\n  -","time":"2026-11-30T19:47:37.233852-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" It printed one line: `README","time":"2026-11-30T19:47:37.234152-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":".md`.\n- H","time":"2026-11-30T19:47:37.234483-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"idden entries are not listed","time":"2026-11-30T19:47:37.23496-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":", because `ls` ran","time":"2026-11-30T19:47:37.235318-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" without `-a`.\n\n1","time":"2026-11-30T19:47:37.235685-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":". Ran `ls`","time":"2026-11-30T19:47:37.23604-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" with the Bash tool.","time":"2026-11-30T19:47:37.2364-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"\n2. Received one entry","time":"2026-11-30T19:47:37.236759-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":".\n3. Opened,","time":"2026-11-30T19:47:37.237118-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" edited, and committed noth","time":"2026-11-30T19:47:37.237458-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"ing.\n\n```\n\n```\n\n|","time":"2026-11-30T19:47:37.237773-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" Setting | Value |","time":"2026-11-30T19:47:37.238067-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"\n|---|---|\n|","time":"2026-11-30T19:47:37.238371-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" Command | `ls` |","time":"2026-11-30T19:47:37.238696-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"\n| Directory | Current working","time":"2026-11-30T19:47:37.239018-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" directory |\n| Entries","time":"2026-11-30T19:47:37.239339-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":" shown | 1 |","time":"2026-11-30T19:47:37.239665-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"\n| Entry | `README.","time":"2026-11-30T19:47:37.239994-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"text_delta","text":"md` |","time":"2026-11-30T19:47:37.240436-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"result","result":{"text":"## Directory listing\n\nThe directory holds one visible entry: `README.md`.\n\n- `ls` ran with no arguments.\n  - It printed one line: `README.md`.\n- Hidden entries are not listed, because `ls` ran without `-a`.\n\n1. Ran `ls` with the Bash tool.\n2. Received one entry.\n3. Opened, edited, and committed nothing.\n\n```\n\n```\n\n| Setting | Value |\n|---|---|\n| Command | `ls` |\n| Directory | Current working directory |\n| Entries shown | 1 |\n| Entry | `README.md` |","is_error":false},"time":"2026-11-30T19:47:37.330189-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"C4wYpLfLEVk","message_id":"MGDmN7ZevAL","type":"state","state":"idle","time":"2026-11-30T19:47:37.331884-06:00"}}
-{"jsonrpc":"2.0","method":"session/pinned","params":{"session_id":"C4wYpLfLEVk"}}
-{"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"8hshwfpcuC3","session_id":"Tg1qhqfJq47","label":"Tg1qhqfJ","harness":"claude","created_at":"2026-11-30T19:47:45.366862-06:00","directory":"/tmp/oxfixture","state":"parked"}}
-{"jsonrpc":"2.0","method":"session/archived","params":{"session_id":"Tg1qhqfJq47"}}
-{"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"8hshwfpcuC3","session_id":"9VQukJr6WbR","label":"9VQukJr6","harness":"claude","created_at":"2026-11-30T19:47:45.372736-06:00","directory":"/tmp/oxfixture","state":"parked"}}
-{"jsonrpc":"2.0","method":"session/destroyed","params":{"session_id":"9VQukJr6WbR"}}
+{"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"workspace1","session_id":"pinned","label":"think List the files, then format a sample.","harness":"claude","created_at":"2026-12-01T08:00:04.25-06:00","directory":"/tmp/oxfixture","state":"parked"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"prompt_queued","text":"think List the files, then format a sample.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"prompt","text":"think List the files, then format a sample.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"List the ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"files, then ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"format a ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"sample.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"text_delta","text":"You said: think ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"text_delta","text":"List the files, ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"text_delta","text":"then format a ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"text_delta","text":"sample.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"result","result":{"text":"You said: think List the files, then format a sample.","is_error":false},"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/unread","params":{"session_id":"pinned","unread":15}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/labeled","params":{"session_id":"pinned","label":"List and Format a Sample"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"prompt_queued","text":"read image","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"prompt","text":"read image","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"tool_use","tool_use_id":"tool1","tool_name":"Read","input":{"file_path":"red.png"},"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"tool_result","result":{"text":"","is_error":false},"tool_use_id":"tool1","images":["image1"],"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"text_delta","text":"You ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"text_delta","text":"said: ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"text_delta","text":"read ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"text_delta","text":"image","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"result","result":{"text":"You said: read image","is_error":false},"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/unread","params":{"session_id":"pinned","unread":23}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"prompt_queued","text":"usage 9 10","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"prompt","text":"usage 9 10","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"text_delta","text":"You said: ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"text_delta","text":"usage 9 ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"text_delta","text":"10","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"result","result":{"text":"You said: usage 9 10","is_error":false},"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/unread","params":{"session_id":"pinned","unread":28}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"usage","usage":[{"interval_seconds":18000,"used_percent":9,"resets_at":"2027-01-01T00:00:00Z"},{"interval_seconds":604800,"used_percent":10,"resets_at":"2027-01-01T00:00:00Z"}],"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/read","params":{"session_id":"pinned"}}
+{"jsonrpc":"2.0","method":"session/pinned","params":{"session_id":"pinned"}}
+{"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"workspace1","session_id":"archived","label":"Tidy the notes.","harness":"pi","created_at":"2026-12-01T08:00:05.25-06:00","directory":"/tmp/oxfixture","state":"parked"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"prompt_queued","text":"Tidy the notes.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"prompt","text":"Tidy the notes.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"text_delta","text":"You said: ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"text_delta","text":"Tidy the ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"text_delta","text":"notes.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"result","result":{"text":"You said: Tidy the notes.","is_error":false},"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/unread","params":{"session_id":"archived","unread":34}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message4","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/labeled","params":{"session_id":"archived","label":"Tidy Notes"}}
+{"jsonrpc":"2.0","method":"session/archived","params":{"session_id":"archived"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","type":"parked","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"workspace1","session_id":"destroyed","label":"Try something.","harness":"ur","created_at":"2026-12-01T08:00:06.25-06:00","directory":"/tmp/oxfixture","state":"parked"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"prompt_queued","text":"Try something.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"prompt","text":"Try something.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"text_delta","text":"You ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"text_delta","text":"said: ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"text_delta","text":"Try ","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"text_delta","text":"something.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"result","result":{"text":"You said: Try something.","is_error":false},"time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/unread","params":{"session_id":"destroyed","unread":41}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message5","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/labeled","params":{"session_id":"destroyed","label":"Experiment"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","type":"parked","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/destroyed","params":{"session_id":"destroyed"}}

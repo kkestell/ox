@@ -185,9 +185,9 @@ private func ended(_ session: String, _ id: String, _ type: String = "approval_a
     update(session, ["type": type, "request_id": id])
 }
 
-private let workspace = "8hshwfpcuC3"
-private let pinned = "C4wYpLfLEVk"
-private let top = "iEc9box6muF"
+private let workspace = "workspace1"
+private let pinned = "pinned"
+private let top = "top"
 
 private func prompt(_ text: String) -> [String: Any] { ["type": "prompt", "message_id": "m", "text": text] }
 private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "message_id": "m", "text": text] }
@@ -410,14 +410,16 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func eventsChangeTheListing() async throws {
         // The listing without the sessions the stream creates.
         let listing = try editedListing {
-            $0.filter { ![pinned, "Tg1qhqfJq47"].contains($0["session_id"] as! String) }
+            $0.filter { ![pinned, "archived"].contains($0["session_id"] as! String) }
         }
         let h = try Harness()
         try await h.connect(listing)
-        try await h.peer.write(fixture("stream.jsonl"))
-        try await waitUntil { h.session["Tg1qhqfJq47"]?.archived == true && h.session["9VQukJr6WbR"] == nil }
-        #expect(h.store.listing?.order[workspace] == [top, "Pse3KU84w58", "Y18hoPbASeo", pinned, "Tg1qhqfJq47"])
-        #expect(h.session[pinned]?.label == "Run ls and Format Markdown Sample")
+        // A label after the stream marks the end of it.
+        try await h.peer.write(fixture("stream.jsonl") + [event("session/labeled", ["session_id": "child", "label": "End"])])
+        try await waitUntil { h.session["child"]?.label == "End" }
+        #expect(h.session["archived"]?.archived == true && h.session["destroyed"] == nil)
+        #expect(h.store.listing?.order[workspace] == [top, "child", "grandchild", pinned, "archived"])
+        #expect(h.session[pinned]?.label == "List and Format a Sample")
         #expect(h.session[pinned]?.pinned == true)
         #expect(h.session[pinned]?.state == .idle)
         try await h.peer.write([
@@ -430,9 +432,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.session[pinned]?.pinned == false)
         try await h.peer.write([
             update(pinned, ["type": "parked"]),
-            event("session/unarchived", ["session_id": "Tg1qhqfJq47"]),
+            event("session/unarchived", ["session_id": "archived"]),
         ])
-        try await waitUntil { h.session["Tg1qhqfJq47"]?.archived == false }
+        try await waitUntil { h.session["archived"]?.archived == false }
         #expect(h.session[pinned]?.state == .parked)
     }
 
@@ -1127,8 +1129,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             asked(pinned, "seen"),
             asked(top, "dup"),
             asked(top, "dup"),
-            event("session/archived", ["session_id": "Pse3KU84w58"]),
-            asked("Pse3KU84w58", "archived"),
+            event("session/archived", ["session_id": "child"]),
+            asked("child", "archived"),
             asked("unknown", "stranger"),
             asked(top, "last"),
         ])
@@ -1147,7 +1149,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // Approvals that end while the link is down: the next listing shows
         // their session gone or no longer requiring action.
-        try await h.peer.write([asked(top, "c"), asked(pinned, "d"), asked("Y18hoPbASeo", "e")])
+        try await h.peer.write([asked(top, "c"), asked(pinned, "d"), asked("grandchild", "e")])
         try await waitUntil { h.notices.posted.count == 5 }
         try await h.reconnect()
         let listing = try editedListing {
@@ -1298,7 +1300,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
                 switch session["session_id"] as! String {
                 case top: session["unread"] = nil
                 case pinned: session["unread"] = 11
-                case "Y18hoPbASeo": session["unread"] = 12
+                case "grandchild": session["unread"] = 12
                 default: break
                 }
                 return session
@@ -1312,7 +1314,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.notices.withdrawn.count == 2 }
         #expect(Set(h.notices.withdrawn) == [.turn(top), .approval("a")])
         #expect(h.notices.posted.count == 3, "unread sessions in a listing post nothing")
-        #expect(h.session["Y18hoPbASeo"]?.unread == 12)
+        #expect(h.session["grandchild"]?.unread == 12)
         #expect(h.session[pinned]?.unread == 11)
     }
 
@@ -1352,7 +1354,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(menus.map(\.title) == ["Model", "Effort", "Permission Mode"])
         #expect(menus.map(\.current) == ["claude-haiku-5-5", "low", "manual"])
         #expect(menus[0].choices.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
-        #expect(menus[2].choices.map(\.id) == ["manual", "auto"])
+        #expect(menus[2].choices.map(\.id) == ["manual", "auto", "yolo"])
         #expect(menus.allSatisfy(\.enabled) && menus.allSatisfy { !$0.pending })
         #expect(menus.map(\.field) == [.model, .effort, .permissionMode])
         try await h.peer.write(event("session/configured", [
@@ -1469,9 +1471,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func nextAndPreviousSessionStepThroughTheShownSection() async throws {
         let h = try Harness()
         try await h.connect()
-        let archived = "Tg1qhqfJq47"
-        let child = "Pse3KU84w58"
-        let grandchild = "Y18hoPbASeo"
+        let archived = "archived"
+        let child = "child"
+        let grandchild = "grandchild"
         let listed = [pinned, top, child, grandchild].map { SidebarRow(group: .workspace(workspace), session: $0) }
         let last = SidebarRow(group: .archivedWorkspace(workspace), session: archived)
         let groups = h.store.sessionGroups
@@ -1505,7 +1507,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aChosenRowTheSectionStopsShowingStaysSelected() async throws {
         let h = try Harness()
         try await h.connect()
-        let row = SidebarRow(group: .archivedWorkspace(workspace), session: "Tg1qhqfJq47")
+        let row = SidebarRow(group: .archivedWorkspace(workspace), session: "archived")
         h.store.section = .archived
         h.store.select(row: row)
         h.store.section = .workspaces
@@ -1518,7 +1520,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aSelectionTheSectionDoesNotShowMovesToItsEnds() async throws {
         let h = try Harness()
         try await h.connect()
-        let archived = "Tg1qhqfJq47"
+        let archived = "archived"
         h.store.section = .archived
         h.store.select(top)
         #expect(h.store.selectedRow == nil)
@@ -2191,35 +2193,35 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         #expect(h.store.canArchive(top) && h.store.canArchive(pinned))
-        try await h.peer.write(update("Y18hoPbASeo", ["type": "state", "state": "running"]))
-        try await waitUntil { h.session["Y18hoPbASeo"]?.state == .running }
+        try await h.peer.write(update("grandchild", ["type": "state", "state": "running"]))
+        try await waitUntil { h.session["grandchild"]?.state == .running }
         #expect(!h.store.canArchive(top), "a grandchild runs")
-        #expect(!h.store.canArchive("Pse3KU84w58"))
+        #expect(!h.store.canArchive("child"))
         #expect(h.store.canArchive(pinned))
-        #expect(!h.store.canArchive("Tg1qhqfJq47"), "already archived")
+        #expect(!h.store.canArchive("archived"), "already archived")
     }
 
     @Test func unarchivingNeedsAnUnarchivedParent() async throws {
         let h = try Harness()
         try await h.connect()
-        #expect(h.store.canUnarchive("Tg1qhqfJq47"))
+        #expect(h.store.canUnarchive("archived"))
         #expect(!h.store.canUnarchive(top), "not archived")
         try await h.peer.write([
             event("session/archived", ["session_id": top]),
-            event("session/archived", ["session_id": "Pse3KU84w58"]),
+            event("session/archived", ["session_id": "child"]),
         ])
-        try await waitUntil { h.session["Pse3KU84w58"]?.archived == true }
+        try await waitUntil { h.session["child"]?.archived == true }
         #expect(h.store.canUnarchive(top))
-        #expect(!h.store.canUnarchive("Pse3KU84w58"))
+        #expect(!h.store.canUnarchive("child"))
     }
 
     @Test func pinningAndDeletingFollowTheFamily() async throws {
         let h = try Harness()
         try await h.connect()
         #expect(h.store.canPin(top) && h.store.canPin(pinned))
-        #expect(!h.store.canPin("Pse3KU84w58"), "a child")
-        #expect(!h.store.canDestroy(top) && !h.store.canDestroy("Pse3KU84w58"), "they have children")
-        #expect(h.store.canDestroy("Y18hoPbASeo") && h.store.canDestroy("Tg1qhqfJq47"))
+        #expect(!h.store.canPin("child"), "a child")
+        #expect(!h.store.canDestroy(top) && !h.store.canDestroy("child"), "they have children")
+        #expect(h.store.canDestroy("grandchild") && h.store.canDestroy("archived"))
     }
 
     @Test func aWorkspaceWithAnArchivedSessionCannotBeRemoved() async throws {
@@ -2241,8 +2243,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect(listing(workspaces: [["workspace_id": "empty", "path": "/tmp/empty", "sessions": []]]))
         h.peer.close()
         try await waitUntil { if case .down = h.store.link { true } else { false } }
-        #expect(!h.store.canArchive(pinned) && !h.store.canPin(pinned) && !h.store.canDestroy("Y18hoPbASeo"))
-        #expect(!h.store.canUnarchive("Tg1qhqfJq47") && !h.store.canRemoveWorkspace("empty"))
+        #expect(!h.store.canArchive(pinned) && !h.store.canPin(pinned) && !h.store.canDestroy("grandchild"))
+        #expect(!h.store.canUnarchive("archived") && !h.store.canRemoveWorkspace("empty"))
         #expect(!h.store.canAddWorkspace)
     }
 
@@ -2251,7 +2253,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.connect()
         let actions: [(() -> Void, String, [String: String], [String: Any])] = [
             ({ h.store.archive(pinned) }, "session/archive", ["session_id": pinned], [:]),
-            ({ h.store.unarchive("Tg1qhqfJq47") }, "session/unarchive", ["session_id": "Tg1qhqfJq47"], [:]),
+            ({ h.store.unarchive("archived") }, "session/unarchive", ["session_id": "archived"], [:]),
             ({ h.store.unpin(pinned) }, "session/unpin", ["session_id": pinned], [:]),
             ({ h.store.pin(top) }, "session/pin", ["session_id": top], [:]),
             ({ h.store.addWorkspace(path: "/tmp/new") }, "workspace/create", ["path": "/tmp/new"],
@@ -2286,7 +2288,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func deletingHidesTheSessionUntilOxdAnswers() async throws {
         let h = try Harness()
         try await h.connect()
-        let grandchild = "Y18hoPbASeo"
+        let grandchild = "grandchild"
         h.store.askToDestroy(grandchild)
         #expect(h.store.confirmation == .destroy(grandchild))
         h.store.confirm()
@@ -2329,7 +2331,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aDeleteRefusedForUnsavedWorkRaisesTheAlert() async throws {
         let h = try Harness()
         try await h.connect()
-        h.store.askToDestroy("Y18hoPbASeo")
+        h.store.askToDestroy("grandchild")
         h.store.confirm()
         let request = try await h.peer.request()
         try await h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
@@ -2356,8 +2358,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.askToDestroy(pinned)
-        try await h.peer.write(created("child").replacingOccurrences(of: "\"state\"", with: "\"child\":{\"parent_id\":\"\(pinned)\"},\"state\""))
-        try await waitUntil { h.session["child"] != nil }
+        try await h.peer.write(created("pinnedChild").replacingOccurrences(of: "\"state\"", with: "\"child\":{\"parent_id\":\"\(pinned)\"},\"state\""))
+        try await waitUntil { h.session["pinnedChild"] != nil }
         h.store.confirm()
         #expect(h.store.confirmation == nil)
         h.store.archive(top)
@@ -2368,7 +2370,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.archive(pinned)
-        h.store.askToDestroy("Y18hoPbASeo")
+        h.store.askToDestroy("grandchild")
         h.store.confirm()
         _ = try await h.peer.request()
         _ = try await h.peer.request()

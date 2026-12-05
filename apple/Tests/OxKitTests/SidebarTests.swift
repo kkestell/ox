@@ -39,11 +39,11 @@ private func listing(_ sessions: [Session]) -> Listing {
             Issue.record("no listing")
             return
         }
-        let created = try #require(listing.sessions["C4wYpLfLEVk"]?.createdAt)
-        #expect(abs(created.timeIntervalSince1970 - 1_796_089_617.028) < 0.001)
+        let created = try #require(listing.sessions["pinned"]?.createdAt)
+        #expect(abs(created.timeIntervalSince1970 - 1_796_133_604.25) < 0.001)
         let groups = sessionGroups(listing, hidden: [])
-        #expect(ids(groups.workspaces) == [["C4wYpLfLEVk", "iEc9box6muF(Pse3KU84w58(Y18hoPbASeo))"]])
-        #expect(ids(groups.archived) == [["Tg1qhqfJq47"]])
+        #expect(ids(groups.workspaces) == [["pinned", "top(child(grandchild))"]])
+        #expect(ids(groups.archived) == [["archived"]])
     }
 
     @Test func workspacesListPinnedSessionsFirstThenNewestFirstWithChildrenOldestFirst() {

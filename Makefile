@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev build-go build-mac build-mac-release build-ios test-go test-kit test-live \
+.PHONY: run-dev restart-dev build-go build-mac build-mac-release build-ios test-go test-kit test-live update-fixtures \
 	test-mac-ui test-ios-ui lint-go format-go format-docs measure-go install-mac install-iphone \
 	install-hooks screenshot-mac screenshot-ios
 
@@ -51,6 +51,11 @@ lint-go: $(GOLANGCI_LINT)
 # format-go rewrites the Go in the style lint-go checks.
 format-go:
 	gofmt -w $$(git ls-files --cached --others --exclude-standard '*.go')
+
+# update-fixtures rewrites OxKit's fixtures from what oxd serves, which
+# test-go checks them against.
+update-fixtures:
+	go test -race ./internal/server -run TestFixtures -update
 
 # test-live drives real Claude Code processes with Haiku through oxd, and Ur
 # through OpenRouter.

@@ -4,7 +4,8 @@ import Synchronization
 import Testing
 @testable import OxKit
 
-// fixture is the lines of a file recorded from make run-dev's oxd.
+// fixture is the lines of a file internal/server's TestFixtures writes from
+// what oxd serves.
 func fixture(_ name: String) throws -> [String] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/\(name)")
     return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
