@@ -158,13 +158,13 @@ def main():
         env["TEST_RUNNER_OX_CLAUDE"] = "1"
     try:
         with simulator() as simulator_id:
-            code = subprocess.run([
+            code = mac.run_tests([
                 "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
                 "-destination", f"platform=iOS Simulator,id={simulator_id}",
                 "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
                 "CODE_SIGNING_ALLOWED=NO", "test",
                 *(f"-only-testing:PhoneUITests/{name}" for name in args.only),
-            ], env=env).returncode
+            ], env)
         sys.exit(code)
     except KeyboardInterrupt:
         sys.exit(130)

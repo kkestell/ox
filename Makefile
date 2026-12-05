@@ -67,15 +67,15 @@ test-kit:
 
 # test-mac-ui runs the Mac UI tests, or the ones named in ONLY, such as
 # ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin. They drive the
-# screen and pointer while they run. The UI tests workflow runs them on
-# GitHub when started by hand.
+# screen and pointer while they run, and stop at the first failing test. The
+# UI tests workflow runs them on GitHub when started by hand.
 test-mac-ui:
 	apple/macOS/test.py $(ONLY)
 
 # test-ios-ui runs the iPhone UI tests, or the ones named in ONLY, such as
 # ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin, on a disposable
-# simulator, each against a disposable oxd. The UI tests workflow runs them on
-# GitHub when started by hand.
+# simulator, each against a disposable oxd, and stops at the first failing
+# test. The UI tests workflow runs them on GitHub when started by hand.
 test-ios-ui:
 	apple/iOS/test.py $(ONLY)
 
