@@ -24,8 +24,7 @@ struct ComposerView<Settings: View>: View {
     // dismissed is the draft Escape closed the skill menu at; the menu stays
     // closed while the draft is unchanged.
     @State private var dismissed: String?
-    // glass identifies the skill menu's and the box's glass, so the menu
-    // morphs in and out of the box.
+    // glass joins the skill menu's and the box's glass into one surface.
     @Namespace private var glass
 
     private var chat: Chat { store.chat(session) }
@@ -52,26 +51,22 @@ struct ComposerView<Settings: View>: View {
                 ProgressView("Loading images…")
                     .controlSize(.small)
             }
-            // The menu and the box are one glass surface, which the
-            // menu grows out of as it opens and merges back into as it
-            // closes.
+            // The menu and the box are one glass surface. The menu rises
+            // out of the box's top edge as it opens and sinks back into it
+            // as it closes.
             let skills = menuSkills
             GlassEffectContainer(spacing: 20) {
-                VStack(spacing: 6) {
-                    if !skills.isEmpty {
-                        SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
-                            store.chooseSkill(session, $0)
-                        }
-                        .accessibilityIdentifier("skill-menu")
-                        .glassEffectID("menu", in: glass)
-                        .glassEffectUnion(id: "composer", namespace: glass)
+                VStack(spacing: 0) {
+                    SkillMenu(skills: skills, highlighted: min(highlighted, max(skills.count - 1, 0))) {
+                        store.chooseSkill(session, $0)
                     }
+                    .accessibilityIdentifier("skill-menu")
+                    .glassEffectUnion(id: "composer", namespace: glass)
                     box
-                        .glassEffectID("box", in: glass)
                         .glassEffectUnion(id: "composer", namespace: glass)
                 }
             }
-            .animation(.smooth, value: skills.isEmpty)
+            .animation(.smooth, value: skills)
             .animation(.smooth, value: store.front(session)?.id)
         }
         .onChange(of: store.draft(session)) { _, draft in
