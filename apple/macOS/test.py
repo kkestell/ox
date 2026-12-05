@@ -402,12 +402,18 @@ def run_tests(command, env):
     """
     process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     failed = False
-    for line in process.stdout:
-        print(line, end="", flush=True)
-        if not failed and FAILED.match(line):
-            failed = True
-            process.send_signal(signal.SIGINT)
-    code = process.wait()
+    try:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            if not failed and FAILED.match(line):
+                failed = True
+                process.send_signal(signal.SIGINT)
+        code = process.wait()
+    except BaseException:
+        # As subprocess.run does, a run stopped from outside kills xcodebuild.
+        process.kill()
+        process.wait()
+        raise
     return 1 if failed else code
 
 
