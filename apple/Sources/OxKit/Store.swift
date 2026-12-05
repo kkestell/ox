@@ -390,6 +390,7 @@ public final class Store {
     public func select(_ id: String?, previous: Transcript? = nil) {
         guard id != selection else { return }
         selection = id
+        selectionGroup = nil
         images = [:]
         shownImage = nil
         folders = [:]
@@ -407,19 +408,20 @@ public final class Store {
 
     // select(row) selects the session of a sidebar row, and that row.
     public func select(row: SidebarRow?) {
-        selectionGroup = row?.group
         select(row?.session)
+        selectionGroup = row?.group
     }
 
     // selectedRow is the selection's row in the sidebar: the one the user
-    // chose while it shows, otherwise its first shown row.
+    // chose while it shows, otherwise its first shown row. A chosen row the
+    // section stops showing stays selected, so on iPhone the session stays
+    // open.
     public var selectedRow: SidebarRow? {
         guard let selection else { return nil }
         let rows = sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
-        if let selectionGroup, rows.contains(SidebarRow(group: selectionGroup, session: selection)) {
-            return SidebarRow(group: selectionGroup, session: selection)
-        }
-        return rows.first { $0.session == selection }
+        let chosen = selectionGroup.map { SidebarRow(group: $0, session: selection) }
+        if let chosen, rows.contains(chosen) { return chosen }
+        return rows.first { $0.session == selection } ?? chosen
     }
 
     public func toggleCollapsed(_ group: SidebarGroup) {

@@ -1496,6 +1496,19 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.selectedRow == row, "a closed workspace still lists its active sessions")
     }
 
+    @Test func aChosenRowTheSectionStopsShowingStaysSelected() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let row = SidebarRow(group: .archivedWorkspace(workspace), session: "Tg1qhqfJq47")
+        h.store.section = .archived
+        h.store.select(row: row)
+        h.store.section = .workspaces
+        #expect(h.store.selectedRow == row)
+        h.store.select(top)
+        h.store.section = .archived
+        #expect(h.store.selectedRow == nil, "selecting a session forgets the chosen row")
+    }
+
     @Test func aSelectionTheSectionDoesNotShowMovesToItsEnds() async throws {
         let h = try Harness()
         try await h.connect()
