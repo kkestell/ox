@@ -264,22 +264,29 @@ func TestConfigureTimeoutStopsProcess(t *testing.T) {
 	first := controlRequestID(t, input)
 	acknowledge(t, a, first, "success")
 	second := controlRequestID(t, input)
-
 	a.Handle(controlTimeout{first})
 	a.Handle(controlTimeout{"stale"})
-	if _, configuring := a.phase.(*configuring); !configuring || len(reported) != 1 {
-		t.Fatalf("a timeout for an acknowledged request stopped the configuration: %+v", reported)
+	acknowledge(t, a, second, "success")
+	select {
+	case err := <-result:
+		if err != nil || len(reported) != 2 {
+			t.Fatalf("configuration after timeouts for other requests: %v, %+v", err, reported)
+		}
+	default:
+		t.Fatal("a timeout for an acknowledged or unknown request stopped the configuration")
 	}
 
-	a.Handle(controlTimeout{second})
+	a.Configure(agent.SettingsPatch{Model: new("sonnet")}, replyTo(result))
+	third := controlRequestID(t, input)
+	a.Handle(controlTimeout{third})
 	exit := <-a.Events()
-	acknowledge(t, a, second, "success")
+	acknowledge(t, a, third, "success")
 	select {
 	case err := <-result:
 		t.Fatalf("configuration ended before the process exited: %v", err)
 	default:
 	}
-	if len(reported) != 1 {
+	if len(reported) != 2 {
 		t.Fatalf("an acknowledgement after the timeout reported settings: %+v", reported)
 	}
 	id, err := sendTestPrompt(a, "hello")
