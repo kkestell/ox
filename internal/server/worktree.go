@@ -284,6 +284,16 @@ var (
 	errWorktreeDetached  = &codedError{worktreeUnsaved, "worktree HEAD is not on a branch"}
 )
 
+// unsavedRefusal is Delete's and archive's refusal of the worktree at root
+// when it holds work its removal would lose, or nil. Any other failure of the
+// check comes back from the removal.
+func unsavedRefusal(root string) error {
+	if coded, ok := errors.AsType[*codedError](unsavedWork(root)); ok && coded.code == worktreeUnsaved {
+		return coded
+	}
+	return nil
+}
+
 // unsavedWork reports why removing the worktree at root would lose work, or
 // nil when its folder is gone or git does not register it.
 func unsavedWork(root string) error {
@@ -388,6 +398,35 @@ func removeWorktree(sessionID, workspace, root string, discard bool) error {
 		return clearMissingWorktree(step, workspace, root)
 	}
 	return nil
+}
+
+// deleteWorktree removes the worktree at root of the session sessionID for
+// Delete, as removeWorktree does without discard. A worktree whose repository
+// git can no longer reach, such as one that was moved, has its folder
+// removed, since git cannot check or remove it.
+func deleteWorktree(sessionID, workspace, root string) error {
+	if repositoryGone(root) {
+		log.Printf("session %s: repository of worktree %s is gone; removing the folder", sessionID, root)
+		return os.RemoveAll(root)
+	}
+	return removeWorktree(sessionID, workspace, root, false)
+}
+
+// repositoryGone reports whether the worktree at root is present and its .git
+// file names an admin folder that is gone, as after its repository moved.
+func repositoryGone(root string) bool {
+	data, err := os.ReadFile(filepath.Join(root, ".git"))
+	if err != nil {
+		return false
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	if !ok {
+		return false
+	}
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(root, gitdir)
+	}
+	return !exists(gitdir)
 }
 
 // ensureWorktree makes the worktree at root of the session sessionID when its

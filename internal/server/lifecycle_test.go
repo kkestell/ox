@@ -762,18 +762,25 @@ func (l *lifecycle) top(sess *lifecycleSession) *lifecycleSession {
 // it was: the list, the store, git, the worktree directory, and the reports
 // waiting.
 type lifecycleSnapshot struct {
-	listed    map[string]bool // archived, by session ID
+	listed    map[string]listedSession
 	stored    map[string]bool
 	git       registrations
 	worktrees int
 	pending   map[string]int
 }
 
+// listedSession is what a snapshot keeps of a session's listing: whether it
+// is archived, and its state, which a stopped turn changes.
+type listedSession struct {
+	archived bool
+	state    string
+}
+
 func (l *lifecycle) snapshot() lifecycleSnapshot {
 	l.t.Helper()
-	listed := map[string]bool{}
+	listed := map[string]listedSession{}
 	for id, sess := range l.list() {
-		listed[id] = sess.Archived
+		listed[id] = listedSession{sess.Archived, sess.State}
 	}
 	entries, err := os.ReadDir(l.worktrees)
 	if err != nil && !os.IsNotExist(err) {

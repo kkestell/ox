@@ -76,12 +76,12 @@ func (sess *session) archive(discardChanges bool) error {
 		if !sess.free() || slices.ContainsFunc(holds, func(h held) bool { return !h.free }) {
 			return agent.ErrBusy
 		}
-		// Only a top-level session has a worktree. Any other failure of the
-		// check, such as a repository that was moved, comes back from the
-		// removal, after the family is archived.
+		// Only a top-level session has a worktree. A failed check, such as
+		// for a repository that was moved, comes back from the removal, after
+		// the family is archived.
 		if sess.worktree != "" && !discardChanges {
-			if coded, ok := errors.AsType[*codedError](unsavedWork(sess.worktree)); ok && coded.code == worktreeUnsaved {
-				return coded
+			if err := unsavedRefusal(sess.worktree); err != nil {
+				return err
 			}
 		}
 		s.mu.Lock()

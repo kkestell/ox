@@ -394,9 +394,12 @@ func (sess *session) parked() {
 // takes the outcome back on the goroutine and replies. destroy refuses while
 // the session has children; a child is created only on its parent's
 // goroutine, which refuses while deleting, so none appears before the delete
-// finishes. Nothing starts the agent while it waits, since only the goroutine
-// starts it and it refuses while deleting. While deleting, the session makes
-// no report, its untaken reports wait, and reports to it wait.
+// finishes. It refuses a worktree holding work its removal would lose before
+// it stops anything; work written after that check is refused by the
+// removal, with the agent stopped. Nothing starts the agent while it waits,
+// since only the goroutine starts it and it refuses while deleting. While
+// deleting, the session makes no report, its untaken reports wait, and
+// reports to it wait.
 func (sess *session) destroy(reply func(error)) {
 	if sess.deleting != nil {
 		reply(errDeleting)
@@ -404,11 +407,19 @@ func (sess *session) destroy(reply func(error)) {
 	}
 	s := sess.server
 	s.mu.Lock()
-	if len(s.children(sess)) > 0 {
-		s.mu.Unlock()
+	hasChildren := len(s.children(sess)) > 0
+	s.mu.Unlock()
+	if hasChildren {
 		reply(errors.New("session has child sessions"))
 		return
 	}
+	if sess.worktree != "" {
+		if err := unsavedRefusal(sess.worktree); err != nil {
+			reply(err)
+			return
+		}
+	}
+	s.mu.Lock()
 	// The session is deleting before it stops, so its stop makes no report
 	// and delivers none to it.
 	sess.deleting = reply
@@ -424,7 +435,7 @@ func (sess *session) destroy(reply func(error)) {
 		}
 		var err error
 		if worktree != "" {
-			err = removeWorktree(id, workspace, worktree, false)
+			err = deleteWorktree(id, workspace, worktree)
 		}
 		if !sess.post(func() { sess.finishDelete(err) }) {
 			reply(errShuttingDown)

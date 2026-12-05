@@ -309,6 +309,8 @@ present.
 ```mermaid
 flowchart LR
   destroy["destroy on session goroutine"]
+  check["Check worktree for unsaved work"]
+  refused["Reply refusal (session unchanged)"]
   stop["Set session.deleting, stop agent"]
   wait["Delete goroutine waits on exiting Reaped channels"]
   gitrm["Remove git worktree"]
@@ -316,7 +318,8 @@ flowchart LR
   ok["Delete row and unpublish"]
   fail["Clear deleting, deliver held reports, reply error (remains parked)"]
 
-  destroy --> stop --> wait --> gitrm --> done
+  destroy --> check --> stop --> wait --> gitrm --> done
+  check -- "unsaved work" --> refused
   done -- "success" --> ok
   done -- "error" --> fail
 ```

@@ -1042,6 +1042,30 @@ func TestWorktreeArchiveMovedRepository(t *testing.T) {
 	}
 }
 
+// Delete removes the worktree folder of a session whose repository was moved,
+// and the moved repository keeps the worktree's branch.
+func TestWorktreeDeleteMovedRepository(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	moved := filepath.Join(filepath.Dir(repo), "moved")
+	if err := os.Rename(repo, moved); err != nil {
+		t.Fatal(err)
+	}
+	if response := c.request("session/destroy", map[string]string{"session_id": sess.SessionID}); response.Error != nil {
+		t.Fatalf("deleting a session of a moved repository returned %+v", response.Error)
+	}
+	if sessions := allListed(t, c); len(sessions) != 0 {
+		t.Fatalf("listed %+v", sessions)
+	}
+	if exists(sess.Worktree) {
+		t.Fatal("the worktree folder remains")
+	}
+	if branches := oxBranches(t, moved); !slices.Equal(branches, []string{worktreeBranch(sess.Worktree)}) {
+		t.Fatalf("branches %v, not the worktree's", branches)
+	}
+}
+
 // Delete removes the worktree of a session whose workspace folder is gone,
 // and keeps its branch.
 func TestWorktreeDeleteAfterWorkspaceRemoved(t *testing.T) {
