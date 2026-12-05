@@ -112,7 +112,7 @@ struct StoredImageView: View {
     var body: some View {
         Group {
             switch store.image(id).load {
-            case .loaded(let data)?:
+            case .loaded(let data, _)?:
                 Button {
                     store.showImage(id)
                 } label: {
@@ -173,67 +173,6 @@ private struct LoadedImage: View, Equatable {
     private var key: String { "\(id) fit \(Self.bound)@\(scale)" }
 
     private static let bound = CGSize(width: 240, height: 160)
-}
-
-// ImageSheet shows the stored image the user opened, scaled down to fit the
-// window, never up. It decodes the image at its original size in the
-// background, apart from the cache, and shows a spinner until it is ready.
-struct ImageSheet: View {
-    let store: Store
-    @Environment(\.displayScale) private var scale
-    @State private var shown: DisplayImage?
-#if os(macOS)
-    @Environment(\.windowSize) private var window
-#endif
-
-    var body: some View {
-        content
-            .task(id: store.shownImage) {
-                guard let id = store.shownImage, case .loaded(let data)? = store.image(id).load else { return }
-                let scale = scale
-                shown = await decodeImage(data) { $0.longer * scale }
-            }
-    }
-
-    @ViewBuilder private var content: some View {
-#if os(macOS)
-        VStack(spacing: 12) {
-            preview
-            HStack {
-                Spacer()
-                Button("Done") { store.dismissImage() }
-                    .keyboardShortcut(.cancelAction)
-            }
-        }
-        .padding(20)
-#else
-        NavigationStack {
-            preview
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle("Image")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { store.dismissImage() }
-                    }
-                }
-        }
-#endif
-    }
-
-    @ViewBuilder private var preview: some View {
-        if let shown {
-#if os(macOS)
-            let size = fitted(shown.size, in: CGSize(width: window.width - 80, height: window.height - 100))
-            shown.image.resizable().frame(width: size.width, height: size.height)
-#else
-            shown.image.resizable().scaledToFit().frame(maxWidth: shown.size.width, maxHeight: shown.size.height)
-#endif
-        } else {
-            ProgressView().controlSize(.small).frame(width: 56, height: 56)
-        }
-    }
 }
 
 // DisplayImage is an image decoded at the size it shows at, with the size in

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Testing
+import UniformTypeIdentifiers
 @testable import OxKit
 
 // RecordingNotifier records the notices the store posts and withdraws; it is
@@ -731,16 +732,20 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             refuse(b.id, "image not found", code: -32001),
         ])
         try await waitUntil { h.store.image("b").load != nil && h.store.image("b").load != .loading }
-        #expect(h.store.image("a").load == .loaded(png))
+        #expect(h.store.image("a").load == .loaded(png, .png))
         #expect(h.store.image("b").load == .failed("image not found"))
         h.store.showImage("a")
-        #expect(h.store.shownImage == "a")
+        let shown = try #require(h.store.shownImage)
+        #expect(shown.pathExtension == "png")
+        #expect(try Data(contentsOf: shown) == png)
 
-        // A reply after the selection changed finds nothing.
+        // A reply after the selection changed finds nothing, and the shown
+        // image closes.
         h.store.loadImage("c")
         let c = try await h.peer.request()
         h.store.select(top)
         #expect(h.store.image("c").load == nil && h.store.shownImage == nil)
+        #expect(!FileManager.default.fileExists(atPath: shown.path))
         let get = try await h.peer.request()
         try await h.peer.write([reply(c.id, ["mime_type": "image/png", "data": png.base64EncodedString()]), reply(get.id, snapshot())])
         try await waitUntil { if case .live(top, _) = h.store.transcript { true } else { false } }
@@ -754,7 +759,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let again = methods.first { $0.method == "session/image" }
         #expect(again?.params as? [String: String] == ["session_id": top, "image_id": "d"])
         try await h.peer.write(reply(again!.id, ["mime_type": "image/png", "data": png.base64EncodedString()]))
-        try await waitUntil { h.store.image("d").load == .loaded(png) }
+        try await waitUntil { h.store.image("d").load == .loaded(png, .png) }
     }
 
     @Test func filesListAndReadForTheSelectedSession() async throws {

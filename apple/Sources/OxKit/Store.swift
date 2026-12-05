@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 import os
 
 private let logger = Logger(subsystem: "com.kkestell.ox", category: "store")
@@ -57,11 +58,11 @@ public final class StoredImage {
     public internal(set) var load: ImageLoad?
 }
 
-// ImageLoad is a stored image the transcript shows: loading, loaded, or
-// refused.
+// ImageLoad is a stored image the transcript shows: loading, loaded with its
+// type, or refused.
 public enum ImageLoad: Sendable, Equatable {
     case loading
-    case loaded(Data)
+    case loaded(Data, UTType)
     case failed(String)
 }
 
@@ -288,8 +289,9 @@ public final class Store {
     // images are the selected session's stored images the transcript has
     // shown, by image ID, loaded on demand. Each is observed on its own.
     @ObservationIgnored private var images: [String: StoredImage] = [:]
-    // shownImage is the stored image open at full size.
-    public private(set) var shownImage: String?
+    // shownImage is the file the stored image open at full size is written
+    // to, in a temporary folder of its own, for Quick Look to show.
+    public private(set) var shownImage: URL?
     // folders are the selected session's folders the file tree has listed,
     // by path relative to its directory, "" for the directory itself; a
     // folder not yet listed is missing. Each listing is in fileOrder.
@@ -479,7 +481,7 @@ public final class Store {
         selection = id
         selectionGroup = nil
         images = [:]
-        shownImage = nil
+        dismissImage()
         folders = [:]
         expanded = []
         openFile = nil
@@ -949,7 +951,7 @@ public final class Store {
     // cut off stays loading, to be asked for on the next.
     private func settleImage(_ id: String, _ outcome: Outcome) {
         switch outcome {
-        case .reply(.image(let data)): images[id]?.load = .loaded(data)
+        case .reply(.image(let data, let type)): images[id]?.load = .loaded(data, type)
         case .reply(.failure(let message)): images[id]?.load = .failed(message)
         default: break
         }
@@ -964,12 +966,28 @@ public final class Store {
         return image
     }
 
-    public func showImage(_ image: String) {
-        shownImage = image
+    // showImage writes a loaded image to a file, named for its type, which
+    // Quick Look reads.
+    public func showImage(_ id: String) {
+        guard case .loaded(let data, let type)? = images[id]?.load else { return }
+        dismissImage()
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let file = folder.appendingPathComponent("Image", conformingTo: type)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file)
+            shownImage = file
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            failure = "can't show this image: \(error.localizedDescription)"
+        }
     }
 
+    // dismissImage closes the image open at full size and removes its file.
     public func dismissImage() {
-        shownImage = nil
+        guard let shownImage else { return }
+        try? FileManager.default.removeItem(at: shownImage.deletingLastPathComponent())
+        self.shownImage = nil
     }
 
     // MARK: Files

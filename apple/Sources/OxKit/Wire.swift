@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // The types of oxd's protocol the app reads, decoded with the protocol's
 // snake_case names. See docs/protocol.md.
@@ -261,8 +262,8 @@ public enum Reply: Sendable {
     case repository(Bool)
     // workspace is workspace/create's success: the workspace's ID.
     case workspace(String)
-    // image is session/image's answer: the image's bytes.
-    case image(Data)
+    // image is session/image's answer: the image's bytes and type.
+    case image(Data, UTType)
     // folder is session/list_folder's answer: the folder's entries.
     case folder([FolderEntry])
     // file is session/read_file's answer: the file's text.
@@ -777,7 +778,8 @@ private struct Line: Decodable {
             case .workspace:
                 inbound = .reply(id, .workspace(try c.decode(WorkspaceID.self, forKey: .result).workspaceID))
             case .image:
-                inbound = .reply(id, .image(try c.decode(ImageResult.self, forKey: .result).data))
+                let result = try c.decode(ImageResult.self, forKey: .result)
+                inbound = .reply(id, .image(result.data, result.type))
             case .folder:
                 inbound = .reply(id, .folder(try c.decode(FolderResult.self, forKey: .result).entries))
             case .file:
@@ -858,8 +860,22 @@ private struct OpenRouterResult: Decodable {
 }
 
 // ImageResult is session/image's result; JSONDecoder reads its base64 data.
+// Its mime_type must name an image type the system declares.
 private struct ImageResult: Decodable {
     let data: Data
+    let type: UTType
+
+    enum CodingKeys: String, CodingKey { case data, mimeType = "mime_type" }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        data = try c.decode(Data.self, forKey: .data)
+        let mimeType = try c.decode(String.self, forKey: .mimeType)
+        guard let type = UTType(mimeType: mimeType), type.isDeclared, type.conforms(to: .image) else {
+            throw DecodingError.dataCorruptedError(forKey: .mimeType, in: c, debugDescription: "not an image type: \(mimeType)")
+        }
+        self.type = type
+    }
 }
 
 private struct FolderResult: Decodable {

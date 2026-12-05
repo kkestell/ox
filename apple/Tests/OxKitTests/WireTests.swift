@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import OxKit
 
 private func decode(_ line: String, kind: ReplyKind? = nil) throws -> Inbound? {
@@ -236,10 +237,18 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             case .reply(_, .created(sessionID: "s", messageID: "m"))? = try decode(reply(3, ["session_id": "s", "message_id": "m"]), kind: .created),
             case .reply(_, .repository(true))? = try decode(reply(3, ["repository": true]), kind: .repository),
             case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository),
-            case .reply(_, .image(Data([1, 2, 3])))? = try decode(
+            case .reply(_, .image(Data([1, 2, 3]), .png))? = try decode(
                 reply(3, ["mime_type": "image/png", "data": "AQID"]), kind: .image)
         else {
             Issue.record("a reply decoded wrong")
+            return
+        }
+    }
+
+    @Test(arguments: ["nonsense", "image/x-undeclared", "text/plain"])
+    func anImageOfAnotherTypeFails(mimeType: String) throws {
+        guard case .reply(_, .failure)? = try decode(reply(3, ["mime_type": mimeType, "data": "AQID"]), kind: .image) else {
+            Issue.record("an image of type \(mimeType) decoded")
             return
         }
     }

@@ -122,10 +122,10 @@ final class ComposerTests: OxUITestCase {
         let stored = images.buttons["Image 1 of 1"]
         expectExists(stored)
         stored.tap()
-        let done = app.buttons["Done"]
-        expectExists(done, "tapping a sent image opens it")
-        done.tap()
-        expectGone(done)
+        let close = app.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
+        expectExists(close, "tapping a sent image opens it in Quick Look")
+        close.tap()
+        expectGone(close)
     }
 
     func testImagesOverTheLimitAreRefused() throws {

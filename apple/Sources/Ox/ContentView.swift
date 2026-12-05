@@ -7,9 +7,7 @@ import SwiftUI
 struct ContentView: View {
     let store: Store
     @Binding var addingWorkspace: Bool
-#if os(macOS)
-    @State private var windowSize = EnvironmentValues().windowSize
-#else
+#if !os(macOS)
     let editConnection: () -> Void
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var workspacePath = ""
@@ -21,8 +19,6 @@ struct ContentView: View {
             .environment(\.addWorkspace, AddWorkspaceAction(action: addWorkspace))
             .task { openLaunchSelection() }
 #if os(macOS)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
-            .environment(\.windowSize, windowSize)
             .fileImporter(isPresented: $addingWorkspace, allowedContentTypes: [.folder]) { result in
                 if case .success(let url) = result { store.addWorkspace(path: url.standardizedFileURL.path) }
             }
@@ -153,13 +149,6 @@ struct ContentView: View {
         }
     }
 }
-
-#if os(macOS)
-extension EnvironmentValues {
-    // windowSize is the size of the window's content, which a sheet sizes to.
-    @Entry var windowSize = CGSize(width: 840, height: 700)
-}
-#endif
 
 // AddWorkspaceAction starts adding a workspace. Every instance sets the same
 // window state, so all are equal and a new one leaves dependents valid.
