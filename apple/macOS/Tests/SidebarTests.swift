@@ -113,12 +113,13 @@ final class SidebarTests: OxUITestCase {
         app.typeKey("a", modifierFlags: [.command, .control])
         let unarchive = app.buttons["unarchive"]
         expectExists(unarchive, "an archived session offers Unarchive")
-        XCTAssertFalse(app.prompt.exists, "an archived session has no composer")
+        let attach = app.buttons["attach"]
+        XCTAssertFalse(attach.isEnabled, "an archived session's composer is read-only")
         app.section("Archived").click()
         expectExists(row, "Archived lists the archived session")
         unarchive.click()
-        expectExists(app.prompt, "the composer returns")
         expectGone(unarchive)
+        expect(attach, "enabled == true")
     }
 
     func testArchivingADirtyWorktreeAsksToDiscardTheWork() throws {
@@ -131,10 +132,9 @@ final class SidebarTests: OxUITestCase {
         contextMenu(row, "Archive")
         expectExists(app.text("Archive “\(session.label)” anyway?"), "a dirty worktree asks first")
         XCTAssertTrue(app.text("The worktree has uncommitted changes.").exists, "the question gives the reason")
-        let archive = app.buttons["Archive"]
-        XCTAssertTrue(archive.exists)
-        archive.click()
-        expectGone(archive)
+        let archive = app.dialogButton("Archive")
+        onScreen(archive).click()
+        expectOffScreen(archive)
         eventually("confirming archives the session") {
             (try? fixture.listing()[session.id]?["archived"] as? Bool) == true
         }
@@ -148,10 +148,9 @@ final class SidebarTests: OxUITestCase {
         let row = app.session(session.id)
         expectExists(row)
         contextMenu(row, "Archive")
-        let cancel = app.buttons["Cancel"]
-        expectExists(cancel, "a dirty worktree asks first")
-        cancel.click()
-        expectGone(cancel)
+        let cancel = app.dialogButton("Cancel")
+        onScreen(cancel, "a dirty worktree asks first").click()
+        expectOffScreen(cancel)
         XCTAssertNil(try fixture.listing()[session.id]?["archived"], "Cancel leaves the session unarchived")
         let archive = openContextMenu(row, "Archive")
         XCTAssertTrue(archive.isEnabled, "the session can still be archived")
@@ -165,13 +164,13 @@ final class SidebarTests: OxUITestCase {
         let row = app.session(fixture.sessions[0].id)
         expectExists(row)
         contextMenu(row, "Delete…")
-        let cancel = app.buttons.matching(named("Cancel"))
+        let cancel = app.dialogButton("Cancel")
         onScreen(cancel, "deleting asks first").click()
         expectOffScreen(cancel)
         XCTAssertTrue(row.exists, "Cancel keeps the session")
         contextMenu(row, "Delete…")
         XCTAssertTrue(app.text("Delete “Titled delete me now”?").waitForExistence(timeout: 5))
-        onScreen(app.buttons.matching(named("Delete"))).click()
+        onScreen(app.dialogButton("Delete")).click()
         expectGone(row, "Delete removes the session")
     }
 
@@ -216,7 +215,7 @@ final class SidebarTests: OxUITestCase {
         app.typeKey(.escape, modifierFlags: [])
         contextMenu(empty, "Remove Workspace…")
         XCTAssertTrue(app.text("Remove “empty”?").waitForExistence(timeout: 5), "removing asks first")
-        onScreen(app.buttons.matching(named("Remove"))).click()
+        onScreen(app.dialogButton("Remove")).click()
         expectGone(empty, "Remove removes the workspace")
         XCTAssertTrue(busy.exists)
     }
@@ -226,7 +225,7 @@ final class SidebarTests: OxUITestCase {
             workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "added", unregistered: true)]))
         let path = try XCTUnwrap(fixture.workspaces["added"]).path
         menu("File", "Add Workspace…")
-        let open = app.buttons.matching(named("Open"))
+        let open = app.dialogButton("Open")
         XCTAssertTrue(onScreen(open, "the folder panel opens").exists)
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText(path + "\r")

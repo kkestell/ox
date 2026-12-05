@@ -37,6 +37,24 @@ final class NewSessionTests: OxUITestCase {
         expectExists(app.menuButton("composer-settings", "Other Model"), "the session's composer shows its model")
     }
 
+    func testChoosesTheEffortAndPermissionMode() throws {
+        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
+        app.typeKey("n", modifierFlags: .command)
+        choose("Model", "Deep Model")
+        expectExists(app.menuButton("composer-settings", "Deep Model"))
+        choose("Effort", "High")
+        expectExists(app.menuButton("composer-settings", "High"))
+        choose("Permission Mode", "Auto")
+        send("with my settings")
+        expectExists(app.text("You said: with my settings"))
+        let session = try XCTUnwrap(try fixture.listing().values.first)
+        let id = try XCTUnwrap(session["session_id"] as? String)
+        let settings = try fixture.settings(id)
+        XCTAssertEqual(settings["model"] as? String, "deep-model")
+        XCTAssertEqual(settings["effort"] as? String, "high")
+        XCTAssertEqual(settings["permission_mode"] as? String, "auto")
+    }
+
     func testAddsAWorkspaceFromTheDraft() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "added", unregistered: true)]))
@@ -46,7 +64,7 @@ final class NewSessionTests: OxUITestCase {
         expectExists(workspace)
         workspace.click()
         app.windows.menuItems["Add Workspace…"].click()
-        let open = app.buttons.matching(named("Open"))
+        let open = app.dialogButton("Open")
         XCTAssertTrue(onScreen(open, "the folder panel opens").exists)
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText(path + "\r")

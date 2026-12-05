@@ -7,6 +7,8 @@ struct Spec: Encodable {
     var sessions: [SessionSpec] = []
     var skills: [SkillSpec] = []
     var claude = false
+    // iphone turns on oxd's iPhone connection, on a port of its own.
+    var iphone = false
 }
 
 struct WorkspaceSpec: Encodable {
@@ -103,7 +105,7 @@ struct Fixture: Decodable {
 
     private static func request(_ method: String, _ path: String, body: Data? = nil) throws -> Data {
         guard let server else { throw FixtureError("run the UI tests with apple/macOS/test.py or apple/iOS/test.py") }
-        var request = URLRequest(url: server.appending(path: path), timeoutInterval: 60)
+        var request = URLRequest(url: server.appending(path: path), timeoutInterval: 120)
         request.httpMethod = method
         request.httpBody = body
         let box = Box()

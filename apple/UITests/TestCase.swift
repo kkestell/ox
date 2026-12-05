@@ -25,7 +25,7 @@ extension OxUITestCase {
 
     // onScreen waits for the first element query matches that is on screen.
     // A control can match more than once, such as a menu item that the menu
-    // bar also holds, unshown, or a dialog's button on some Macs.
+    // bar also holds, unshown.
     func onScreen(
         _ query: XCUIElementQuery, _ message: String = "", timeout: TimeInterval = 10,
         file: StaticString = #filePath, line: UInt = #line
@@ -143,6 +143,13 @@ extension XCUIApplication {
 
     func rows(_ kind: String) -> XCUIElementQuery {
         descendants(matching: .any).matching(identifier: "row-\(kind)")
+    }
+
+    // shellOutput is an opened shell call's output, which starts with the
+    // command's exit status line.
+    var shellOutput: XCUIElement {
+        staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Exit code: 0' OR label BEGINSWITH 'Exit code: 0'"))
+            .firstMatch
     }
 }
 

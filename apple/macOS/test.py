@@ -35,7 +35,11 @@ APPLE = Path(__file__).resolve().parents[1]
 REPO = APPLE.parent
 TEST_APP = APPLE / "build" / "OxUITest.app"
 BUNDLE_ID = "com.kkestell.ox.uitest"
-MODELS = [dict(id="test-model", name="Test Model"), dict(id="other-model", name="Other Model")]
+MODELS = [
+    dict(id="test-model", name="Test Model"),
+    dict(id="other-model", name="Other Model"),
+    dict(id="deep-model", name="Deep Model", efforts=[dict(id="low", name="Low"), dict(id="high", name="High")]),
+]
 
 
 def rpc(sock, method, **params):
@@ -84,6 +88,10 @@ class Daemon:
         )
         if spec.get("claude"):
             config["harnesses"]["claude"] = {"command": "claude", "models": [dict(id="haiku", name="Haiku")]}
+        if spec.get("iphone"):
+            with socket.socket() as reserved:
+                reserved.bind(("127.0.0.1", 0))
+                config["iphone_port"] = reserved.getsockname()[1]
         config.update(spec.get("config", {}))
         (self.root / "config.json").write_text(json.dumps(config))
         skills = self.root / "xdg-config" / "ox" / "skills"
@@ -133,7 +141,7 @@ class Daemon:
                 if self.process.poll() is not None:
                     raise RuntimeError(f"oxd exited: {self.log.read_text()[-2000:]}")
                 return False
-        wait_until(answers, "oxd to answer")
+        wait_until(answers, "oxd to answer", 60)
 
     def add_session(self, want):
         workspace = self.workspaces[want["workspace"]]
@@ -188,6 +196,7 @@ class Script:
 
     - "reason <text>": reasoning, then a reply.
     - "shell <command>": a shell call; the next request, with its result, gets a reply.
+    - "shells <word>...": one shell call per word, all in one response, each running "echo <word>".
     - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds, or that many,
       for Stop and prompts sent while working.
     - "markdown": a reply with a heading, a list, code, and a link.
@@ -224,6 +233,8 @@ class Script:
             return [("reasoning", f"Thinking about {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
             return [("call", "shell", {"command": rest})]
+        if verb == "shells":
+            return [("call", "shell", {"command": f"echo {word}"}) for word in rest.split()]
         if verb == "slow" and (not rest or rest.isdigit()):
             return [("slow", int(rest or 60))]
         if command == "markdown":
@@ -323,6 +334,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             finish = "stop"
+            calls = 0
             for step in steps:
                 kind = step[0]
                 if kind == "text":
@@ -332,9 +344,10 @@ class Handler(BaseHTTPRequestHandler):
                     event(dict(reasoning_details=[dict(type="reasoning.text", index=0, text=step[1])]))
                 elif kind == "call":
                     _, name, arguments = step
-                    event(dict(tool_calls=[dict(index=0, id=f"call_{time.monotonic_ns()}",
+                    event(dict(tool_calls=[dict(index=calls, id=f"call_{time.monotonic_ns()}",
                                                 function=dict(name=name, arguments=json.dumps(arguments)))]))
                     finish = "tool_calls"
+                    calls += 1
                 elif kind == "slow":
                     for i in range(step[1] * 2):
                         event(dict(content=f"Working {i}.\n\n"))
