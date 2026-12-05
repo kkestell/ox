@@ -1,5 +1,6 @@
-// Package autocheck decides, without a model, what Auto does with a shell
-// command: run it, ask the decision model, or ask the user.
+// Package autocheck decides what happens to a tool call in each permission
+// mode, and, without a model, what Auto does with a shell command: run it, ask
+// the decision model, or ask the user.
 //
 // The command is parsed as bash. It runs only when every command in its parse
 // tree, including pipelines, subshells, and command substitutions, is one the

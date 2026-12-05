@@ -39,28 +39,21 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		a.ask(requestID, request)
 		return
 	}
-	if a.settings.PermissionMode == agent.YOLO {
-		a.allow(requestID, tool.Input)
-		return
-	}
-	// --allowedTools pre-approves the Ox tools that run without asking, so an
-	// Ox tool that reaches here is one that asks.
-	if a.settings.PermissionMode != agent.Auto || strings.HasPrefix(tool.ToolName, "mcp__ox__") {
-		a.ask(requestID, request)
-		return
-	}
-	switch tool.ToolName {
-	case "Bash", "Monitor":
-	default:
-		a.allow(requestID, tool.Input)
-		return
-	}
 	var shell struct {
 		Command     string `json:"command"`
 		Description string `json:"description"`
 	}
-	json.Unmarshal(tool.Input, &shell)
-	switch autocheck.Check(shell.Command, a.workspace).Verdict {
+	call := autocheck.Other
+	switch {
+	// --allowedTools pre-approves the Ox tools that run without asking, so an
+	// Ox tool that reaches here is one that asks.
+	case strings.HasPrefix(tool.ToolName, "mcp__ox__"):
+		call = autocheck.OxTool
+	case tool.ToolName == "Bash", tool.ToolName == "Monitor":
+		json.Unmarshal(tool.Input, &shell)
+		call = autocheck.Shell(shell.Command)
+	}
+	switch autocheck.Route(a.settings.PermissionMode, call, a.workspace) {
 	case autocheck.Run:
 		a.allow(requestID, tool.Input)
 	case autocheck.Ask:

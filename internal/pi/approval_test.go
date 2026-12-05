@@ -41,54 +41,36 @@ func (f *fixture) asked(id string) bool {
 	return slices.ContainsFunc(f.a.Snapshot().Approvals, func(a agent.Approval) bool { return a.RequestID == id })
 }
 
-// Ox's own tools and Pi's read-only tools run without asking in both modes.
-// Manual asks about every other call. Auto lets every call but a shell
-// command run, and routes a shell command by autocheck.
+// Ox's approved tools and Pi's read-only tools are approved, bash is a shell
+// call, an Ox tool missing from Approved is an Ox tool that asks, and every
+// other tool is another tool.
 func TestApprovalRouting(t *testing.T) {
-	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto, agent.YOLO} {
-		f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = mode })
-		f.running()
-		for i, tool := range []string{"read", "grep", "find", "ls", "mcp__ox__list_sessions"} {
-			id := fmt.Sprint(i)
-			f.feed(toolCall(id, tool, `{}`))
-			if !f.allowed(id) {
-				t.Errorf("%s: %s was not allowed", mode, tool)
-			}
-		}
-		f.feed(toolCall("cmd", "bash", `{"command":"ls -la"}`))
-		if mode != agent.Manual && !f.allowed("cmd") {
-			t.Errorf("%s did not run ls", mode)
-		}
-		if mode == agent.Manual && !f.asked("cmd") {
-			t.Error("Manual did not ask about bash")
-		}
-		f.feed(toolCall("top", "mcp__ox__create_top_level_session", `{"title":"T","message":"m"}`))
-		if mode != agent.YOLO && !f.asked("top") {
-			t.Errorf("%s did not ask about an Ox tool missing from Approved", mode)
-		}
-		if mode == agent.YOLO && !f.allowed("top") {
-			t.Error("YOLO did not run an Ox tool missing from Approved")
-		}
-		for _, tool := range []string{"edit", "mcp__other__tool"} {
-			f.feed(toolCall(tool, tool, `{"path":"x"}`))
-			if mode != agent.Manual && !f.allowed(tool) {
-				t.Errorf("%s did not run %s", mode, tool)
-			}
-			if mode == agent.Manual && !f.asked(tool) {
-				t.Errorf("Manual did not ask about %s", tool)
-			}
-		}
-	}
-
-	f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.YOLO })
+	f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Manual })
 	f.running()
-	f.feed(toolCall("sudo", "bash", `{"command":"sudo rm -rf /"}`))
-	if !f.allowed("sudo") || f.asked("sudo") {
-		t.Error("YOLO did not run sudo rm -rf /")
+	for i, tool := range []string{"read", "grep", "find", "ls", "mcp__ox__list_sessions"} {
+		id := fmt.Sprint(i)
+		f.feed(toolCall(id, tool, `{}`))
+		if !f.allowed(id) {
+			t.Errorf("Manual did not run %s", tool)
+		}
 	}
 
 	f = newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto })
 	f.running()
+	f.feed(toolCall("ls", "bash", `{"command":"ls -la"}`))
+	if !f.allowed("ls") {
+		t.Error("Auto did not run ls")
+	}
+	for _, tool := range []string{"edit", "mcp__other__tool"} {
+		f.feed(toolCall(tool, tool, `{"path":"x"}`))
+		if !f.allowed(tool) {
+			t.Errorf("Auto did not run %s", tool)
+		}
+	}
+	f.feed(toolCall("top", "mcp__ox__create_top_level_session", `{"title":"T","message":"m"}`))
+	if !f.asked("top") {
+		t.Error("Auto did not ask about an Ox tool missing from Approved")
+	}
 	f.feed(toolCall("sudo", "bash", `{"command":"sudo rm -rf /"}`))
 	if !f.asked("sudo") {
 		t.Error("Auto did not ask about sudo")
