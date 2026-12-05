@@ -14,12 +14,13 @@ enum MenuKey {
 // composition stays the input method's. menuKey sees Up, Down, Return, Tab,
 // and Escape first, and a key it takes does nothing else. Pasting or
 // dropping images, or files, attaches them instead of inserting them; text
-// and web links paste and drop as text.
+// and web links paste and drop as text. A click in it calls tapped.
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
     let menuKey: (MenuKey) -> Bool
     let beginAttachment: @MainActor () -> AttachmentCompletion
+    let tapped: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -41,6 +42,7 @@ struct PromptEditor: NSViewRepresentable {
         view.setAccessibilityIdentifier("prompt")
         view.delegate = context.coordinator
         view.beginAttachment = { [coordinator = context.coordinator] in coordinator.parent.beginAttachment() }
+        view.tapped = { [coordinator = context.coordinator] in coordinator.parent.tapped() }
         view.updateDragTypeRegistration()
         let scroll = NSScrollView()
         scroll.documentView = view
@@ -101,10 +103,16 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 // PromptTextView takes images from a paste or a drop before NSTextView sees
-// them, and takes focus when it first appears.
+// them, reports clicks, and takes focus when it first appears.
 final class PromptTextView: NSTextView {
     var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
+    var tapped: () -> Void = {}
     private var focused = false
+
+    override func mouseDown(with event: NSEvent) {
+        tapped()
+        super.mouseDown(with: event)
+    }
 
     // Image types make Paste available for a copied image.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
@@ -168,11 +176,12 @@ import UIKit
 
 // UIKit handles multiline typing and text paste. Image paste attaches to the
 // prompt instead of putting an attachment into the text buffer. Escape on a
-// hardware keyboard calls stop.
+// hardware keyboard calls stop. A tap in it calls tapped.
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String
     let stop: () -> Void
     let beginAttachment: @MainActor () -> AttachmentCompletion
+    let tapped: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -188,6 +197,12 @@ struct PromptEditor: UIViewRepresentable {
         view.delegate = context.coordinator
         view.beginAttachment = beginAttachment
         view.stop = stop
+        // The recognizer watches taps alongside the text view's own, and
+        // takes none from them.
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
         return view
     }
 
@@ -203,7 +218,7 @@ struct PromptEditor: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: PromptEditor
 
         init(_ parent: PromptEditor) {
@@ -212,6 +227,16 @@ struct PromptEditor: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             if textView.text != parent.text { parent.text = textView.text }
+        }
+
+        @objc func tap() {
+            parent.tapped()
+        }
+
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            true
         }
     }
 }

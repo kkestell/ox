@@ -59,36 +59,35 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(groups.archived.map(\.id) == ["w"])
     }
 
-    @Test func aClosedWorkspaceListsEverySessionNotParked() {
+    @Test func activeListsEverySessionNotParkedAndEveryPinnedOne() {
         let groups = sessionGroups(listing([
             session("idle"), session("run", .running), session("child", .running, parent: "idle"),
             session("wait", .requiresAction, pinned: true), session("old", .running, archived: true),
             session("parked", .parked, in: "v"), session("bg", .background, in: "v"),
+            session("nap", .parked, pinned: true), session("nap1", .parked, parent: "nap"),
         ]), hidden: [])
-        #expect(ids(groups.workspaces) == [["bg", "parked"], ["wait", "run", "idle(child)"]])
-        #expect(groups.workspaces.map { tree(shownSessions($0.sessions, closed: true)) }
-            == [["bg"], ["wait", "run", "idle(child)"]])
+        #expect(ids(groups.workspaces) == [["bg", "parked"], ["nap(nap1)", "wait", "run", "idle(child)"]])
+        #expect(groups.workspaces.map { tree(activeSessions($0.sessions)) }
+            == [["bg"], ["nap", "wait", "run", "idle(child)"]])
     }
 
-    @Test func aClosedWorkspaceListsParkedSessionsWithASessionBeneathNotParked() {
+    @Test func activeListsParkedSessionsWithASessionBeneathNotParked() {
         let groups = sessionGroups(listing([
             session("p", .parked), session("p1", .running, parent: "p"),
             session("g", .parked), session("g1", .parked, parent: "g"), session("g2", .requiresAction, parent: "g1"),
             session("all", .parked), session("all1", .parked, parent: "all"), session("all2", .parked, parent: "all1"),
         ]), hidden: [])
-        #expect(tree(shownSessions(groups.workspaces[1].sessions, closed: true)) == ["g(g1(g2))", "p(p1)"])
+        #expect(tree(activeSessions(groups.workspaces[1].sessions)) == ["g(g1(g2))", "p(p1)"])
     }
 
-    @Test func aClosedWorkspaceLeavesOutParkedAndArchivedChildren() {
+    @Test func activeLeavesOutParkedAndArchivedChildren() {
         let groups = sessionGroups(listing([
             session("top", .running), session("idle", parent: "top"), session("parked", .parked, parent: "top"),
             session("archived", .parked, parent: "top", archived: true),
             session("quiet"), session("quiet1", .parked, parent: "quiet"),
             session("done"), session("done1", parent: "done"),
         ]), hidden: [])
-        let sessions = groups.workspaces[1].sessions
-        #expect(tree(shownSessions(sessions, closed: true)) == ["done(done1)", "quiet", "top(idle)"])
-        #expect(sessions.map(\.hidesWhenClosed) == [false, true, true])
+        #expect(tree(activeSessions(groups.workspaces[1].sessions)) == ["done(done1)", "quiet", "top(idle)"])
     }
 
     @Test func followsOxdOrderNotCreationTime() {
@@ -131,9 +130,11 @@ private func listing(_ sessions: [Session]) -> Listing {
         let w = ["workspace(\"w\"):nap", "workspace(\"w\"):nap1", "workspace(\"w\"):run", "workspace(\"w\"):idle"]
         let archived = ["archivedWorkspace(\"w\"):old"]
         #expect(order(.workspaces) == v + w)
+        #expect(order(.active) == v + ["workspace(\"w\"):run", "workspace(\"w\"):idle"])
         #expect(order(.archived) == archived)
-        #expect(order(.workspaces, [.workspace("w")]) == v + ["workspace(\"w\"):run", "workspace(\"w\"):idle"],
-                "a closed workspace keeps its active sessions")
+        #expect(order(.workspaces, [.workspace("w")]) == v, "a closed workspace lists no sessions")
+        #expect(order(.active, [.workspace("w")]) == v, "Active closes the workspaces Workspaces closes")
+        #expect(order(.archived, [.workspace("w")]) == archived, "Archived opens and closes apart")
         #expect(order(.archived, [.archivedWorkspace("w")]) == [])
     }
 

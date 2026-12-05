@@ -10,10 +10,14 @@ import UIKit
 // otherwise. While the session works, the button's long-press menu also stops it, as
 // Escape does while the prompt shows. A draft that is a slash token opens the
 // skill menu above the box. While an approval waits, its card takes the
-// prompt's place, the draft kept unseen, and the button is Stop.
+// prompt's place, the draft kept unseen, and the button is Stop. Compact, the
+// box is one row, the prompt and the button, and a tap in the prompt calls
+// expand.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
+    var compact = false
+    var expand: () -> Void = {}
     @ViewBuilder let settings: Settings
     // actionSize is the action button's diameter, which follows the text
     // size.
@@ -79,45 +83,60 @@ struct ComposerView<Settings: View>: View {
     }
 
     // box is the glass box: the prompt, or a waiting approval's card, fills
-    // its top, over a row of the attach button, the settings, and the action
-    // button. The attach button shows while images can attach.
+    // its top, over a row of the attach button and the settings. The attach
+    // button shows while images can attach. Compact, the row is gone and the
+    // prompt leaves room for the action button, which keeps to the box's
+    // bottom trailing corner, so it slides between the two layouts.
     // An archived session's box is dimmed and read-only, with Unarchive
     // over its prompt.
     private var box: some View {
         let approval = store.front(session)
         let archived = store.listing?.sessions[session]?.archived == true
         return VStack(alignment: .leading, spacing: 8) {
-            if let approval {
-                PendingView(store: store, session: session, approval: approval)
-            } else {
-                prompt
-                    .disabled(archived)
-                    .opacity(archived ? 0.5 : 1)
-                    .overlay {
-                        if archived {
-                            Button("Unarchive") { store.unarchive(session) }
-                                .buttonStyle(.glassProminent)
-                                .accessibilityIdentifier("unarchive")
-                                .disabled(!store.canUnarchive(session))
+            Group {
+                if let approval {
+                    PendingView(store: store, session: session, approval: approval)
+                } else {
+                    prompt
+                        .disabled(archived)
+                        .opacity(archived ? 0.5 : 1)
+                        .overlay {
+                            if archived {
+                                Button("Unarchive") { store.unarchive(session) }
+                                    .buttonStyle(.glassProminent)
+                                    .accessibilityIdentifier("unarchive")
+                                    .disabled(!store.canUnarchive(session))
+                            }
                         }
-                    }
-            }
-            HStack(spacing: 12) {
-                if store.canAttach(session) {
-                    AttachButton(beginAttachment: { store.beginAttachment(session) })
-                        .accessibilityIdentifier("attach")
-                        .font(.title3)
-                        .foregroundStyle(.primary)
                 }
-                settings
-                Spacer(minLength: 0)
-                actionButton
-                    .frame(width: actionSize, height: actionSize)
             }
-            .disabled(archived)
-            .opacity(archived ? 0.5 : 1)
+            .frame(minHeight: compact ? actionSize : nil)
+            .padding(.trailing, compact ? actionSize + 12 : 0)
+            if !compact {
+                HStack(spacing: 12) {
+                    if store.canAttach(session) {
+                        AttachButton(beginAttachment: { store.beginAttachment(session) })
+                            .accessibilityIdentifier("attach")
+                            .font(.title3)
+                            .foregroundStyle(.primary)
+                    }
+                    settings
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: actionSize)
+                .disabled(archived)
+                .opacity(archived ? 0.5 : 1)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            actionButton
+                .frame(width: actionSize, height: actionSize)
+                .disabled(archived)
+                .opacity(archived ? 0.5 : 1)
         }
         .padding(boxPadding)
+        // The row that comes and goes stays inside the glass as it fades.
+        .clipShape(RoundedRectangle(cornerRadius: boxCornerRadius))
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
     }
 
@@ -148,12 +167,16 @@ struct ComposerView<Settings: View>: View {
             .overlay {
 #if os(macOS)
                 PromptEditor(text: draft, submit: { store.send(session) }, menuKey: menuKey,
-                             beginAttachment: { store.beginAttachment(session) })
+                             beginAttachment: { store.beginAttachment(session) }, tapped: tapped)
 #else
                 PromptEditor(text: draft, stop: { store.interrupt(session) },
-                             beginAttachment: { store.beginAttachment(session) })
+                             beginAttachment: { store.beginAttachment(session) }, tapped: tapped)
 #endif
             }
+    }
+
+    private func tapped() {
+        if compact { expand() }
     }
 
 #if os(macOS)
