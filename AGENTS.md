@@ -4,28 +4,6 @@ Ox runs Claude Code, Ur, and Pi sessions side by side in Ox.app, a native app
 for Mac and iPhone. `oxd`, the Go daemon, drives the harnesses; Ox.app is its
 SwiftUI client. Optimize for learning and code that is cheap to change.
 
-Read more only when the task needs it:
-
-- [`docs/architecture.md`](docs/architecture.md): packages, state owners, lock
-  order.
-- [`docs/functional-requirements.md`](docs/functional-requirements.md): the
-  behavior users rely on.
-- [`docs/protocol.md`](docs/protocol.md) and
-  [`docs/harnesses/`](docs/harnesses/): the interface `oxd` serves, and how
-  Claude Code and Pi behave.
-- [`agents/workflow.md`](agents/workflow.md): how a change moves
-  from plan to merged pull request. A top-level agent reads it before starting
-  a change.
-
-## Running
-
-`make dev` runs Ox in the foreground with disposable state; start it in the
-background and reload changes with `make restart`. The `Makefile` lists every
-other target.
-
-Run every command that waits, such as `gh pr checks --watch`, a test suite, or
-a build, as a background job, and act on its result when it finishes.
-
 ## Code
 
 - Write the simplest coherent design for the whole requested behavior, judged
@@ -55,38 +33,19 @@ a build, as a background job, and act on its result when it finishes.
 - Files live under `internal/paths`'s XDG directories. `oxd` errors are
   lowercase with no trailing period. Log lines name the session by ID.
 
-## Defects
-
-A defect is behavior a user reaches in normal use, as
-`docs/functional-requirements.md` describes it, and would report as broken; or
-a failure that loses work, lets anyone but the user reach Ox, or leaves a
-session unusable until restart. Fix it at its cause: a race that leaves an
-impossible state is fixed by changing who owns the state, not by handling the
-interleaving. Fix every defect a change introduces or worsens in that change.
-Record one that predates the change as a GitHub issue labeled `bug`.
-
 ## Tests
 
 - Test each behavior a change adds or fixes at the cheapest layer that observes
   it, through public interfaces. Keep setup simple; no elaborate mocks.
-- Live tests (`make live`) drive real Claude Code with Haiku, Ur with DeepSeek
-  via `OPENROUTER_API_KEY` in `.env`, and Pi with Haiku. They assert on what Ox
-  did, never on what the model wrote or chose.
+- Live tests (`make test-live`) drive real Claude Code with Haiku, Ur with
+  DeepSeek via `OPENROUTER_API_KEY` in `.env`, and Pi with Haiku. They assert
+  on what Ox did, never on what the model wrote or chose.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
-  A stand-in process that handles signals is a Node or Go program.
-- Run every check that can observe the change, after the last edit: `make test`
-  for Go and the dev runner; `make live` when it changes how Ox drives a real
-  harness; `make kit-test` for shared app logic; `make ios` for iPhone
-  behavior; and a screenshot of Ox.app when it edits Ox.app's views or
-  styles. A change only to data Ox.app renders as is, such as a catalog entry,
-  takes no screenshot.
-  [`/ox-dev-work`](.claude/skills/ox-dev-work/SKILL.md#run-the-checks) says
-  how to run them.
 - Ox.app's UI tests cover flows: navigation, approvals, the composer, and the
   session lifecycle. A change to how Ox.app looks is checked with a screenshot
   and adds no UI test. A change that alters a covered flow updates that flow's
-  test. The Mac and iPhone UI tests run only in the UI tests workflow on
+  test. The Mac tests run only in the UI tests workflow on
   GitHub, which the user starts; agents never run them.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
@@ -99,20 +58,14 @@ it:
 
 - `README.md`: what Ox is, how to run and develop it, where its files live.
 - `AGENTS.md`: instructions for every agent.
-- `agents/workflow.md`: how a change moves from plan to merge, for the agents
-  running it.
 - `docs/architecture.md`: components, boundaries, state owners, cross-component
   rules.
 - `docs/protocol.md`: the messages, methods, updates, and errors `oxd` serves.
 - `docs/configuration.md`: the configuration file and its startup checks.
-- `docs/orchestration.md`: running several sessions on one goal.
 - `docs/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
 - `docs/harnesses/`: observed Claude Code and Pi behavior.
-- `docs/functional-requirements.md`: what the user sees and relies on, in the
-  words they would use to report it broken. The user owns it: it changes only
-  with text the user approved.
 
 Edit a document only when the change alters a fact it owns. Write
-declaratively, as if the right way were known from the start. `make docs`
+declaratively, as if the right way were known from the start. `make format-docs`
 formats `docs/`; the pre-commit hook refuses unformatted documents. Planned
 work and defects live in GitHub issues labeled `enhancement` and `bug`.

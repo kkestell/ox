@@ -7,9 +7,9 @@ and Pi, creating its directory, and then read.
 
 The user's skills live in `ox/skills` beneath `$XDG_CONFIG_HOME`, or beneath
 `~/.config` when that is unset, whatever `-config` chooses: one directory per
-skill holding its `SKILL.md`. `oxd` leaves the skills directory to the user. See
-[Skills](functional-requirements.md#claude-code) for how to run them and
-[`skill/list`](protocol.md#skilllist) for their names.
+skill holding its `SKILL.md`. `oxd` leaves the skills directory to the user.
+Claude sessions run each as `/ox:<name>`, and
+[`skill/list`](protocol.md#skilllist) lists their names.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi. Each lists at least one model, each with the effort levels it
@@ -49,8 +49,7 @@ turns parking off, and the built-in configuration sets 5.
 The optional `iphone_port` is a TCP port from 1024 through 65535 for the iPhone
 connection. `oxd` listens on it at `127.0.0.1` and at each Tailscale address the
 Mac has when `oxd` starts. The built-in configuration omits it. When configured,
-`oxd` refuses to start if the port is already in use. See the
-[iPhone setup](../README.md#iphone) for connecting.
+`oxd` refuses to start if the port is already in use.
 
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness

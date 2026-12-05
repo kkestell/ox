@@ -1,8 +1,8 @@
 # Shell rules
 
-In Auto, Ox checks each shell command against these rules before it runs (see
-[Permission modes](functional-requirements.md#approvals)). The rules live in
-`internal/autocheck/autocheck.go` and give each command one of three verdicts:
+In Auto, Ox checks each shell command against these rules before it runs. The
+rules live in `internal/autocheck/autocheck.go` and give each command one of
+three verdicts:
 
 | Verdict | What Auto does                                   |
 | ------- | ------------------------------------------------ |
@@ -211,10 +211,11 @@ comes from `-X` or `--method`; without one, `-f`, `-F`, `--field`,
 ### make
 
 `make` runs when every argument is a flag, a `NAME=value`, or one of the targets
-`all build test lint check fmt format vet docs e2e live kit-test metrics`, and
-at least one target is given. `-C`, `-f`, and `-j` take the next argument. A
-computed argument is judged with reason `make with a computed argument`, another
-target with `make <target>`, and no target with `make's default target`.
+`all build test lint check fmt format vet docs e2e live metrics build-go test-go
+test-kit test-live lint-go format-go format-docs measure-go`, and at least one
+target is given. `-C`, `-f`, and `-j` take the next argument. A computed
+argument is judged with reason `make with a computed argument`, another target
+with `make <target>`, and no target with `make's default target`.
 
 ### npm, pnpm, yarn, bun, npx
 

@@ -359,7 +359,7 @@ def split(text):
 
 
 def build_test_app():
-    subprocess.run(["make", "build", "mac"], cwd=REPO, check=True)
+    subprocess.run(["make", "build-go", "build-mac"], cwd=REPO, check=True)
     shutil.rmtree(TEST_APP, ignore_errors=True)
     shutil.copytree(APPLE / "build" / "Ox.app", TEST_APP, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set CFBundleIdentifier {BUNDLE_ID}",

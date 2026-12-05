@@ -6,8 +6,8 @@ state, and one long transcript, on a Unix socket for the Mac and a loopback
 TCP port for the iPhone Simulator. Each app opens on the hero session through
 its -select launch argument.
 
-    scripts/hero.py mac                  # apple/build/hero/mac.png
-    scripts/hero.py ios <simulator-id>   # apple/build/hero/ios.png
+    scripts/hero.py mac                  # docs/images/mac.png
+    scripts/hero.py ios <simulator-id>   # docs/images/ios.png
     scripts/hero.py serve                # serve the fixture until interrupted
 """
 
@@ -22,7 +22,7 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "apple" / "build" / "hero"
+OUT = ROOT / "docs" / "images"
 MAC_APP = ROOT / "apple" / "build" / "Ox.app"
 IOS_APP = ROOT / "apple" / "build" / "ios" / "Build" / "Products" / "Debug-iphonesimulator" / "Ox.app"
 BUNDLE_ID = "com.kkestell.ox"
@@ -381,7 +381,7 @@ def activate(pid):
 
 
 def mac(state, args):
-    run("make", "mac", cwd=ROOT)
+    run("make", "build-mac", cwd=ROOT)
     socket_path, _ = serve(state)
     width, height = MAC_WINDOW
     frame = f"120 80 {width} {height} 0 0 {width + 240} {height + 160} "
@@ -414,7 +414,7 @@ def mac(state, args):
 
 
 def ios(state, args):
-    run("make", "ios", cwd=ROOT)
+    run("make", "build-ios", cwd=ROOT)
     _, port = serve(state)
     sim = args.simulator_id
     subprocess.run(["xcrun", "simctl", "boot", sim], capture_output=True)

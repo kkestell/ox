@@ -86,7 +86,7 @@ def main():
 
     markdown = (
         "# Metrics\n\n"
-        "Printed by `make metrics` from the files in the index.\n\n"
+        "Printed by `make measure-go` from the files in the index.\n\n"
         "## Size\n\n"
         "Lines counted by cloc. Files, Comment, and Code cover production files; Tests is the code in "
         "`*_test.go`.\n\n"

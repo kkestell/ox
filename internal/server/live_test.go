@@ -328,7 +328,7 @@ func describe(messages []message) string {
 // creates the sessions it uses, so -run TestLive/<section> runs one alone.
 func TestLive(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
-		t.Skip("set OX_LIVE=1 to run against real Claude with Haiku, as make live does")
+		t.Skip("set OX_LIVE=1 to run against real Claude with Haiku, as make test-live does")
 	}
 	const parkAfter = 15 * time.Second
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "none.json")) // the built-in configuration
@@ -1332,11 +1332,11 @@ func TestLive(t *testing.T) {
 // shell command, and interrupts a running one.
 func TestLiveUr(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
-		t.Skip("set OX_LIVE=1 to run against OpenRouter, as make live does")
+		t.Skip("set OX_LIVE=1 to run against OpenRouter, as make test-live does")
 	}
 	key := os.Getenv("OPENROUTER_API_KEY")
 	if key == "" {
-		t.Fatal("OPENROUTER_API_KEY is not set; make live loads it from .env")
+		t.Fatal("OPENROUTER_API_KEY is not set; make test-live loads it from .env")
 	}
 	// The Decisions API is in alpha: Auto's decision model still answers
 	// every question it asks.
@@ -1555,7 +1555,7 @@ func TestLiveUr(t *testing.T) {
 // a lost conversation, and titling.
 func TestLivePi(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
-		t.Skip("set OX_LIVE=1 to run against real Pi, as make live does")
+		t.Skip("set OX_LIVE=1 to run against real Pi, as make test-live does")
 	}
 	const model = "opencode-go/claude-haiku-5-5"
 	extension := filepath.Join(t.TempDir(), "ox.js")

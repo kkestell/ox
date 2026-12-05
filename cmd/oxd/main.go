@@ -36,7 +36,7 @@ func main() {
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
-	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make dev passes it")
+	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
 	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
 	flag.Parse()
 	key := openRouterKey(*keyFromEnv)

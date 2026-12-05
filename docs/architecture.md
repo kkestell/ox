@@ -440,13 +440,13 @@ stateDiagram-v2
 
 `oxd` owns the OpenRouter API key, in one source: Ox.app's `oxd` keeps it in a
 Keychain item, service `com.kkestell.ox` and account `openrouter`, whose access
-list trusts the `oxd` that created it; with `-openrouter-key-env`, as `make dev`
-runs it, `oxd` keeps it in memory, taken from `OPENROUTER_API_KEY` at startup.
-`oxd` unsets that variable either way. At each `ur` start, and for each `ur
--ask`, `oxd` reads the key from its source and writes it into a pipe whose read
-end is `ur`'s fd 3, which `ur` reads to its end before anything else, so the key
-is in no process's environment. Claude and Pi's judging goroutines read the key
-from the same source for each command they judge.
+list trusts the `oxd` that created it; with `-openrouter-key-env`, as `make
+run-dev` runs it, `oxd` keeps it in memory, taken from `OPENROUTER_API_KEY` at
+startup. `oxd` unsets that variable either way. At each `ur` start, and for each
+`ur -ask`, `oxd` reads the key from its source and writes it into a pipe whose
+read end is `ur`'s fd 3, which `ur` reads to its end before anything else, so
+the key is in no process's environment. Claude and Pi's judging goroutines read
+the key from the same source for each command they judge.
 
 `oxd` starts one `ur` process per running Ur session, in the session's
 directory, with the session's settings as flags, and drives it with one JSON
@@ -496,12 +496,11 @@ extension, and the session file to resume as flags, and drives it over
 offers Pi, replacing it by a rename. The extension registers Ox's MCP server
 from `OX_PI_MCP`, which it removes from the environment Pi's tools inherit, and
 forwards every tool call to `oxd` as an input dialog titled `ox:tool_call`. It
-decides nothing: `internal/pi/approval.go` routes each call as
-[Pi's tool approvals](functional-requirements.md#pi) say, with `autocheck.Check`
-for `bash` in `auto`. A judged command joins `judging` while a goroutine reads
-the instruction files Pi loads and asks the decision model, delivering the
-answer through `Events`. Every other dialog, from the user's own extensions, is
-declined at once.
+decides nothing: `internal/pi/approval.go` routes each call by its permission
+mode, with `autocheck.Check` for `bash` in `auto`. A judged command joins
+`judging` while a goroutine reads the instruction files Pi loads and asks the
+decision model, delivering the answer through `Events`. Every other dialog, from
+the user's own extensions, is declined at once.
 
 The agent's phase is one value:
 
@@ -620,22 +619,21 @@ and choose the first IPv4 address, else the first address, for the QR code.
 
 ### Sidebar and transcript
 
-`sessionGroups` builds the sidebar's Workspaces and Archived sections as
-[Session sections and Session order](functional-requirements.md#session-list)
-say, from oxd's order, and the targets of a delete or workspace removal in
-flight are left out. `Store.section` is the section the sidebar shows,
-`Store.collapsed` holds the workspaces the user closed, and
-`Store.toggledFamilies` the session rows whose children the user opened or
-closed against their section's default. `shownSessions` keeps a closed
-workspace's active families, and `sidebarEntries` lays out a group's rows with
-their depth. `sidebarOrder` lists the shown section's rows from top to bottom
-for Previous and Next Session from the same two functions, and `Store` keeps the
-group of the row the user chose, from which `selectedRow` picks the one row the
-sidebar highlights. `Transcript` is built by one reducer from both the
-`session/get` history and the live stream, so both give the same rows. A row is
-the unit the view lays out lazily: a prompt or reply is one row per Markdown
-chunk, split where a chunk parses on its own as it does within the whole text.
-Closed chunks are parsed once; the open reply's tail is parsed as it renders.
+`sessionGroups` builds the sidebar's Workspaces and Archived sections from oxd's
+order, and the targets of a delete or workspace removal in flight are left out.
+`Store.section` is the section the sidebar shows, `Store.collapsed` holds the
+workspaces the user closed, and `Store.toggledFamilies` the session rows whose
+children the user opened or closed against their section's default.
+`shownSessions` keeps a closed workspace's active families, and `sidebarEntries`
+lays out a group's rows with their depth. `sidebarOrder` lists the shown
+section's rows from top to bottom for Previous and Next Session from the same
+two functions, and `Store` keeps the group of the row the user chose, from which
+`selectedRow` picks the one row the sidebar highlights. `Transcript` is built by
+one reducer from both the `session/get` history and the live stream, so both
+give the same rows. A row is the unit the view lays out lazily: a prompt or
+reply is one row per Markdown chunk, split where a chunk parses on its own as it
+does within the whole text. Closed chunks are parsed once; the open reply's tail
+is parsed as it renders.
 
 ### Unread
 
@@ -679,9 +677,7 @@ Stop, or settings change.
   with the transcript: queued keeps it, taken ends it, and absent returns it.
 - **Availability.** `canSend`, `canStop`, and `canConfigure` read the link, the
   live transcript, the session's archived flag and state, the chat's request,
-  and its image attachments. The requirements for
-  [sending prompts](functional-requirements.md#sending-prompts) and
-  [settings](functional-requirements.md#settings) state the conditions.
+  and its image attachments.
 - **Image attachments.** The chat holds each active import, including while a
   draft's chat moves to another workspace or becomes a session. A result can
   settle only the chat that still holds that import. The iPhone normalizes
@@ -743,9 +739,7 @@ The context menus, the Session and File menus, the toolbar, and the detail's
 Unarchive button read the sidebar predicates in `Store`: `canArchive`,
 `canUnarchive`, `canPin`, `canDestroy`, `canRemoveWorkspace`, `canAddWorkspace`,
 `canNewSession`, and `canCreate`. Each reads the link, the listing, and
-`Store.actions`; the requirements for
-[archiving and deleting](functional-requirements.md#archiving-and-deleting)
-state the conditions. `Store.actions` maps each sidebar request in flight to its
+`Store.actions`. `Store.actions` maps each sidebar request in flight to its
 target; only its reply or `.closed` removes it. A refusal or `.closed` raises
 the alert, except an archive's unsaved-work refusal (`Reply.unsavedWork`), which
 sets `Store.confirmation` to ask to archive anyway with `discard_changes`.
@@ -761,5 +755,3 @@ front, replaced by the session's next turn notice, and withdrawn by
 `session/read`, a destroy, or a listing that shows the session read. A listing
 posts no notice. A `Notifier` shows it: `AppNotifier` posts the macOS
 notification, and a click selects the notice's session through `Store.select`.
-The [requirements](functional-requirements.md#notifications) state what the user
-sees.

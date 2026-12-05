@@ -13,7 +13,23 @@ swift build -c release --product Ox
 bin="$(swift build -c release --product Ox --show-bin-path)/Ox"
 app=build/Ox.app
 helper="$app/Contents/Helpers/oxd.app"
-rm -rf "$app"
+# Ox.app and its helper are signed with the keychain's first Apple Development
+# identity, or ad hoc without one. An identity keeps the app's designated
+# requirement, and so its privacy permissions, the same across builds.
+identity="$(security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2; exit }')"
+# A signature records when it was made, so the app is rebuilt only when what
+# goes into it changed, and an unchanged build leaves its executable as it was.
+stamp=build/Ox.app.inputs
+inputs="$({
+	shasum "$bin" Info.plist Ox.icns oxd-Info.plist "$@"
+	find "$(dirname "$bin")"/*.bundle -type f -exec shasum {} + | sort
+	echo "${identity:--}"
+} | shasum)"
+if [ -d "$app" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$inputs" ]; then
+	echo "$app"
+	exit 0
+fi
+rm -rf "$app" "$stamp"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/Ox"
 # Packages' resource bundles, such as the tree-sitter grammars' queries.
@@ -25,14 +41,12 @@ if [ $# -gt 0 ]; then
 	cp "$@" "$helper/Contents/MacOS/"
 	cp oxd-Info.plist "$helper/Contents/Info.plist"
 fi
-# Ox.app and its helper are signed with the keychain's first Apple Development
-# identity, or ad hoc without one. An identity keeps the app's designated
-# requirement, and so its privacy permissions, the same across builds. Nested
-# code is signed inside out: the helper's executables, the helper, then Ox.app.
-identity="$(security find-identity -v -p codesigning | awk '/"Apple Development: / { print $2; exit }')"
+# Nested code is signed inside out: the helper's executables, the helper, then
+# Ox.app.
 for executable; do
 	codesign --force --sign "${identity:--}" "$helper/Contents/MacOS/$(basename "$executable")"
 done
 [ $# -eq 0 ] || codesign --force --sign "${identity:--}" "$helper"
 codesign --force --sign "${identity:--}" "$app"
+echo "$inputs" > "$stamp"
 echo "$app"

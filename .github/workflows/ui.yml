@@ -25,7 +25,7 @@ jobs:
             apple/build/mac-ui-tests
           key: mac-ui-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
           restore-keys: mac-ui-${{ hashFiles('apple/Package.resolved') }}-
-      - run: make mac-ui
+      - run: make test-mac-ui
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -47,7 +47,7 @@ jobs:
             apple/build/ios-tests
           key: ios-ui-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
           restore-keys: ios-ui-${{ hashFiles('apple/Package.resolved') }}-
-      - run: apple/iOS/test.py
+      - run: make test-ios-ui
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

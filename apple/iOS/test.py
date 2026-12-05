@@ -136,7 +136,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     apple = Path(__file__).resolve().parents[1]
     os.chdir(apple.parent)
-    subprocess.run(["make", "build"], check=True)
+    subprocess.run(["make", "build-go"], check=True)
 
     with simulator() as simulator_id, tempfile.TemporaryDirectory(prefix="ox-ios.", dir="/tmp") as tmp:
         state = Path(tmp)

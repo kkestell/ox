@@ -1,5 +1,5 @@
 // Package openrouter holds the user's OpenRouter API key: in the macOS
-// Keychain for Ox.app's oxd, or in memory for make dev and tests.
+// Keychain for Ox.app's oxd, or in memory for make run-dev and tests.
 package openrouter
 
 import (

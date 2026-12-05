@@ -31,11 +31,8 @@ jobs:
             bin
           key: go-${{ hashFiles('go.sum') }}-${{ github.run_id }}
           restore-keys: go-${{ hashFiles('go.sum') }}-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
       - uses: dprint/check@v2.6
-      - run: make test
+      - run: make test-go
 
   kit-test:
     runs-on: xcode-27
@@ -48,7 +45,7 @@ jobs:
           path: apple/.build
           key: kit-test-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
           restore-keys: kit-test-${{ hashFiles('apple/Package.resolved') }}-
-      - run: make kit-test
+      - run: make test-kit
 
   # check is the status branch protection requires. It runs whatever the jobs
   # it needs did, because GitHub counts a skipped required check as passing.

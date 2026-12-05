@@ -494,7 +494,7 @@ exec sleep 60
 		t.Fatal(err)
 	}
 	socket, database := filepath.Join(dir, "oxd.sock"), filepath.Join(dir, "ox.db")
-	// Every file oxd keeps is placed by a flag, as make dev places them in a
+	// Every file oxd keeps is placed by a flag, as make run-dev places them in a
 	// linked worktree.
 	command := func(ctx context.Context, socket string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-ur="+filepath.Join(dir, "ur"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"))
