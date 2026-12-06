@@ -45,11 +45,17 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
 - Ox.app's UI tests cover flows: navigation, approvals, the composer, and the
   session lifecycle. A change to how Ox.app looks is checked with screenshots
   and adds no UI test. A change that alters a covered flow updates that flow's
-  test. Before opening a pull request, an agent runs the iPhone and Mac UI
-  tests that cover what the change touches, with
-  `make test-ios-ui ONLY=<Class or Class/test>` and `make test-mac-ui ONLY=...`,
-  and they pass. It asks the user before each Mac run, which takes over the
-  screen, pointer, and keyboard, and waits for any other Mac run to finish.
+  test.
+- An agent runs the tests a change can break. A change limited to Go or OxKit
+  runs `make test-go` or `make test-kit` and no UI tests. A change to an Ox.app
+  flow runs that flow's iPhone UI tests with
+  `make test-ios-ui ONLY=<Class or Class/test>`. A change specific to the Mac
+  also runs `make test-mac-ui ONLY=...`, after the agent asks the user, since a
+  Mac run takes over the screen, pointer, and keyboard and waits for any other
+  Mac run. A test runs once; only a test known to be flaky runs again.
+- The UI tests workflow runs every UI test on GitHub, outside the merge gate,
+  for each push to `main` and each pull request that changes Ox.app. A failure
+  on `main` becomes a `bug` issue.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 

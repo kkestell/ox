@@ -141,16 +141,18 @@ def main():
     env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=f"http://{host}:{port}")
     if shutil.which("claude"):
         env["TEST_RUNNER_OX_CLAUDE"] = "1"
+    result = APPLE / "build" / "ios-tests.xcresult"
     try:
+        shutil.rmtree(result, ignore_errors=True)
         with iphone.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
             add_photo(simulator_id)
-            code = mac.run_tests([
+            code = subprocess.run([
                 "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
                 "-destination", f"platform=iOS Simulator,id={simulator_id}",
                 "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
-                "CODE_SIGNING_ALLOWED=NO", "test",
+                "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test",
                 *(f"-only-testing:PhoneUITests/{name}" for name in args.only),
-            ], env)
+            ], env=env).returncode
         sys.exit(code)
     except KeyboardInterrupt:
         sys.exit(130)

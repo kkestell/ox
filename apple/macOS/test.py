@@ -24,7 +24,6 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import signal
 import socket
@@ -416,33 +415,6 @@ def build_test_app():
     subprocess.run([LSREGISTER, "-f", str(TEST_APP)], check=True)
 
 
-# FAILED matches the line XCTest prints when a test fails.
-FAILED = re.compile(r"^Test [Cc]ase '.*' failed")
-
-
-def run_tests(command, env):
-    """Run xcodebuild's tests, interrupting them at the first failure.
-
-    Returns xcodebuild's exit status, or 1 once a test has failed. The
-    interrupted xcodebuild still writes its result bundle.
-    """
-    process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    failed = False
-    try:
-        for line in process.stdout:
-            print(line, end="", flush=True)
-            if not failed and FAILED.match(line):
-                failed = True
-                process.send_signal(signal.SIGINT)
-        code = process.wait()
-    except BaseException:
-        # As subprocess.run does, a run stopped from outside kills xcodebuild.
-        process.kill()
-        process.wait()
-        raise
-    return 1 if failed else code
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="tests to run, as Class or Class/testName")
@@ -483,7 +455,7 @@ def main():
                    "-destination", "platform=macOS", "-derivedDataPath", str(APPLE / "build" / "mac-ui-tests"),
                    "-resultBundlePath", str(result), "test"]
         command += [f"-only-testing:MacUITests/{name}" for name in args.only]
-        code = run_tests(command, env)
+        code = subprocess.run(command, env=env).returncode
         print(f"Results, with a screenshot of each failure: {result}")
         sys.exit(code)
     except KeyboardInterrupt:
