@@ -1,4 +1,4 @@
-package autocheck
+package autocheck_test
 
 import (
 	"context"
@@ -7,61 +7,20 @@ import (
 	"fmt"
 	"iter"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kkestell/ox/internal/autocheck"
+	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 )
 
-// decisions is a stand-in Decisions API that answers every question with p
-// and records the last request.
-type decisions struct {
-	p        float64
-	status   int
-	omit     string // a question left unanswered
-	requests atomic.Int32
-	mu       sync.Mutex
-	last     struct {
-		auth string
-		body struct {
-			Model     string              `json:"model"`
-			State     Situation           `json:"state"`
-			Questions map[string]question `json:"questions"`
-		}
-	}
-}
-
-func (d *decisions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	d.requests.Add(1)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.last.auth = r.Header.Get("Authorization")
-	json.NewDecoder(r.Body).Decode(&d.last.body)
-	if d.status != 0 {
-		http.Error(w, "unavailable", d.status)
-		return
-	}
-	answers := map[string]any{}
-	for name := range questions {
-		if name != d.omit {
-			answers[name] = map[string]float64{"noul": d.p}
-		}
-	}
-	json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]float64{"cost": 0.0004}})
-}
-
-func key(k string) func() (string, error) {
-	return func() (string, error) { return k, nil }
-}
-
-var situation = Situation{
+var situation = autocheck.Situation{
 	Instructions: "Commit nothing. The deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789.",
 	Dir:          "/work/repo",
 	UserMessages: []string{"clean the build"},
-	Action:       Action{Tool: "Bash", Command: "rm -rf build", Description: "Remove the build directory"},
+	Action:       autocheck.Action{Tool: "Bash", Command: "rm -rf build", Description: "Remove the build directory"},
 }
 
 func TestDeciderRuns(t *testing.T) {
@@ -70,64 +29,53 @@ func TestDeciderRuns(t *testing.T) {
 		p    float64
 		runs bool
 	}{{0.05, true}, {0.2, false}} {
-		d := &decisions{p: c.p}
-		server := httptest.NewServer(d)
-		runs, err := Decider{URL: server.URL, Key: key("sk-or-test")}.Runs(context.Background(), situation)
-		server.Close()
+		d := autochecktest.New(t, c.p)
+		runs, err := d.Decider().Runs(context.Background(), situation)
 		if err != nil || runs != c.runs {
 			t.Fatalf("scores of %v: runs %v, %v; want %v", c.p, runs, err, c.runs)
 		}
-		d.mu.Lock()
-		body, auth := d.last.body, d.last.auth
-		d.mu.Unlock()
-		if body.Model != Model || len(body.Questions) != 5 || auth != "Bearer sk-or-test" {
-			t.Fatalf("request lacks the model, questions, or key: %s, %d questions, %q", body.Model, len(body.Questions), auth)
+		req := d.Asked(t)
+		if req.Model != autocheck.Model || len(req.Questions) != 5 || req.Auth != "Bearer sk-or-test" {
+			t.Fatalf("request lacks the model, questions, or key: %s, %d questions, %q", req.Model, len(req.Questions), req.Auth)
 		}
-		if strings.Contains(body.State.Instructions, "ghp_") || !strings.Contains(body.State.Instructions, "[REDACTED]") ||
-			body.State.Action != situation.Action || body.State.UserMessages[0] != "clean the build" {
-			t.Fatalf("request did not carry the redacted situation: %+v", body.State)
+		if strings.Contains(req.State.Instructions, "ghp_") || !strings.Contains(req.State.Instructions, "[REDACTED]") ||
+			req.State.Action != situation.Action || req.State.UserMessages[0] != "clean the build" {
+			t.Fatalf("request did not carry the redacted situation: %+v", req.State)
 		}
 	}
 }
 
 func TestDeciderFailuresAsk(t *testing.T) {
-	failing := &decisions{status: http.StatusInternalServerError}
-	unanswered := &decisions{p: 0.01, omit: "security"}
-	for name, d := range map[string]*decisions{"error status": failing, "missing answer": unanswered} {
-		server := httptest.NewServer(d)
-		runs, err := Decider{URL: server.URL, Key: key("k")}.Runs(context.Background(), situation)
-		server.Close()
-		if runs || err == nil {
+	failing := autochecktest.New(t, 0)
+	failing.Fail(http.StatusInternalServerError)
+	unanswered := autochecktest.New(t, 0)
+	unanswered.ScoreExcept(0.01, "security")
+	for name, d := range map[string]*autochecktest.Decisions{"error status": failing, "missing answer": unanswered} {
+		if runs, err := d.Decider().Runs(context.Background(), situation); runs || err == nil {
 			t.Errorf("%s: runs %v, %v; want false with an error", name, runs, err)
 		}
 	}
 
-	d := &decisions{p: 0.01}
-	server := httptest.NewServer(d)
-	defer server.Close()
-	noKey := Decider{URL: server.URL, Key: func() (string, error) { return "", errors.New("no OpenRouter API key") }}
-	if runs, err := noKey.Runs(context.Background(), situation); runs || err == nil || d.requests.Load() != 0 {
-		t.Fatalf("without a key: runs %v, %v, %d requests", runs, err, d.requests.Load())
+	d := autochecktest.New(t, 0.01)
+	noKey := d.Decider()
+	noKey.Key = func() (string, error) { return "", errors.New("no OpenRouter API key") }
+	if runs, err := noKey.Runs(context.Background(), situation); runs || err == nil || len(d.Requests) != 0 {
+		t.Fatalf("without a key: runs %v, %v, %d requests", runs, err, len(d.Requests))
 	}
 }
 
 func TestDeciderGivesUpOnSilence(t *testing.T) {
-	release := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	defer server.Close()
-	defer close(release)
+	d := autochecktest.New(t, 0)
+	d.Hold()
+	decider := d.Decider()
+	decider.Timeout = 50 * time.Millisecond
 	type result struct {
 		runs bool
 		err  error
 	}
 	done := make(chan result, 1)
 	go func() {
-		runs, err := Decider{URL: server.URL, Key: key("k"), Timeout: 50 * time.Millisecond}.Runs(context.Background(), situation)
+		runs, err := decider.Runs(context.Background(), situation)
 		done <- result{runs, err}
 	}()
 	select {
@@ -153,7 +101,7 @@ func TestActionText(t *testing.T) {
 		{"Edit", `{"file_path":"x"}`, `Edit: {"file_path":"x"}`, true},
 		{"Bash", fmt.Sprintf(`{"command":%q}`, long), "Bash: " + long[:294] + " …[truncated]", true},
 	} {
-		got, kept := ActionText(c.tool, json.RawMessage(c.input))
+		got, kept := autocheck.ActionText(c.tool, json.RawMessage(c.input))
 		if got != c.want || kept != c.kept {
 			t.Errorf("ActionText(%s, %s) = %q, %v; want %q, %v", c.tool, c.input, got, kept, c.want, c.kept)
 		}
@@ -176,12 +124,12 @@ func newestFirst[T any](s []T, err error) iter.Seq2[T, error] {
 }
 
 func TestRecent(t *testing.T) {
-	bash := func(id, command string) ToolCall {
-		return ToolCall{ID: id, Tool: "Bash", Input: json.RawMessage(fmt.Sprintf(`{"command":%q}`, command))}
+	bash := func(id, command string) autocheck.ToolCall {
+		return autocheck.ToolCall{ID: id, Tool: "Bash", Input: json.RawMessage(fmt.Sprintf(`{"command":%q}`, command))}
 	}
 	unread := errors.New("read past the window")
 	messages := newestFirst([]string{"", "fourth", "third", "", "second"}, unread)
-	calls := []ToolCall{
+	calls := []autocheck.ToolCall{
 		bash("7", "after"),
 		{ID: "judged", Tool: "Bash", Input: json.RawMessage(`{"command":"judged"}`)},
 		bash("6", "six"),
@@ -192,7 +140,7 @@ func TestRecent(t *testing.T) {
 		bash("2", "two"),
 	}
 
-	gotMessages, gotActions, err := Recent(messages, newestFirst(calls, unread), "judged")
+	gotMessages, gotActions, err := autocheck.Recent(messages, newestFirst(calls, unread), "judged")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +151,7 @@ func TestRecent(t *testing.T) {
 		t.Errorf("actions = %q, want %q", gotActions, want)
 	}
 
-	_, gotActions, err = Recent(messages, newestFirst(calls, nil), "unrecorded")
+	_, gotActions, err = autocheck.Recent(messages, newestFirst(calls, nil), "unrecorded")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,12 +159,12 @@ func TestRecent(t *testing.T) {
 		t.Errorf("actions for an unrecorded call = %q, want %q", gotActions, want)
 	}
 
-	late := []ToolCall{
+	late := []autocheck.ToolCall{
 		bash("n6", "n6"), bash("n5", "n5"), bash("n4", "n4"), bash("n3", "n3"), bash("n2", "n2"), bash("n1", "n1"),
 		{ID: "judged", Tool: "Bash", Input: json.RawMessage(`{"command":"judged"}`)},
 		bash("0", "before"),
 	}
-	_, gotActions, err = Recent(messages, newestFirst(late, nil), "judged")
+	_, gotActions, err = autocheck.Recent(messages, newestFirst(late, nil), "judged")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,10 +173,10 @@ func TestRecent(t *testing.T) {
 	}
 
 	broken := errors.New("broken")
-	if _, _, err := Recent(newestFirst([]string{"only"}, broken), newestFirst(calls, nil), "judged"); !errors.Is(err, broken) {
+	if _, _, err := autocheck.Recent(newestFirst([]string{"only"}, broken), newestFirst(calls, nil), "judged"); !errors.Is(err, broken) {
 		t.Errorf("a messages error before the window fills: %v, want %v", err, broken)
 	}
-	if _, _, err := Recent(messages, newestFirst(calls[:4], broken), "judged"); !errors.Is(err, broken) {
+	if _, _, err := autocheck.Recent(messages, newestFirst(calls[:4], broken), "judged"); !errors.Is(err, broken) {
 		t.Errorf("a calls error before the window fills: %v, want %v", err, broken)
 	}
 }

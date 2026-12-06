@@ -2,14 +2,13 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kkestell/ox/internal/ur/urtest"
 )
 
 // startTestShell starts command in a temporary workspace, which it returns.
@@ -32,29 +31,6 @@ func runShell(t *testing.T, ctx context.Context, arguments string) (outcome, str
 	t.Helper()
 	sh, workspace := startTestShell(t, ctx, arguments)
 	return sh.wait(), workspace
-}
-
-// gone fails the test unless the process whose PID the file holds ends.
-func gone(t *testing.T, file string) {
-	t.Helper()
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A killed child is reaped by init once its parent shell is gone; give it
-	// a moment.
-	deadline := time.Now().Add(2 * time.Second)
-	for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		if time.Now().After(deadline) {
-			syscall.Kill(pid, syscall.SIGKILL)
-			t.Fatalf("background child %d still runs", pid)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 func TestShellOutputAndStatus(t *testing.T) {
@@ -97,7 +73,7 @@ func TestShellTimeout(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second+700*time.Millisecond {
 		t.Errorf("a 1-second timeout took %s", elapsed)
 	}
-	gone(t, filepath.Join(workspace, "child"))
+	urtest.Gone(t, filepath.Join(workspace, "child"))
 }
 
 func TestShellCancel(t *testing.T) {
@@ -120,7 +96,7 @@ func TestShellCancel(t *testing.T) {
 	if elapsed := time.Since(canceled); elapsed > 700*time.Millisecond {
 		t.Errorf("a canceled command took %s after the cancel", elapsed)
 	}
-	gone(t, child)
+	urtest.Gone(t, child)
 }
 
 // A bash that exits on its own after its deadline passed, while a background
@@ -130,7 +106,7 @@ func TestShellExitAfterDeadline(t *testing.T) {
 	if o.isError || !strings.HasPrefix(o.text, "Exit code: 0\n") {
 		t.Errorf("outcome %+v", o)
 	}
-	gone(t, filepath.Join(workspace, "child"))
+	urtest.Gone(t, filepath.Join(workspace, "child"))
 }
 
 // A background child holding the output pipe holds the call at most a second,
@@ -144,7 +120,7 @@ func TestShellLeftChild(t *testing.T) {
 	if o.isError || !strings.Contains(o.text, "done") {
 		t.Errorf("outcome %+v", o)
 	}
-	gone(t, filepath.Join(workspace, "child"))
+	urtest.Gone(t, filepath.Join(workspace, "child"))
 }
 
 func TestShellArguments(t *testing.T) {

@@ -9,30 +9,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/ur/urtest"
 	"github.com/kkestell/ox/internal/ur/wire"
 )
-
-// waitFile waits for a command to write file.
-func waitFile(t *testing.T, file string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if data, err := os.ReadFile(file); err == nil && strings.HasSuffix(string(data), "\n") {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s was never written", file)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
 
 // When oxd goes without stopping ur, ur's stdin ends, and ur kills its
 // command's process group before it exits.
@@ -66,15 +51,15 @@ func TestEndOfInputEndsCommands(t *testing.T) {
 		}
 	}
 	go io.Copy(io.Discard, output)
-	waitFile(t, filepath.Join(workspace, "child"))
+	urtest.WaitFile(t, filepath.Join(workspace, "child"))
 	input.Close()
 	select {
 	case <-returned:
 	case <-time.After(3 * time.Second):
 		t.Fatal("ur kept running after its input ended")
 	}
-	gone(t, filepath.Join(workspace, "shell"))
-	gone(t, filepath.Join(workspace, "child"))
+	urtest.Gone(t, filepath.Join(workspace, "shell"))
+	urtest.Gone(t, filepath.Join(workspace, "child"))
 }
 
 // A command from oxd that ur cannot read or carry out ends ur with status 1

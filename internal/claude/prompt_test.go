@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -23,6 +24,26 @@ type recorder []agent.Update
 
 func (r *recorder) record(update agent.Update) {
 	*r = append(*r, update)
+}
+
+// kind describes an update by its type, message ID and state, each in its
+// own place, so a value in the wrong field does not match.
+func kind(updateType, messageID, state string) string {
+	return updateType + "/" + messageID + "/" + state
+}
+
+// kinds describes updates, in order, as kind does.
+func kinds(updates []agent.Update) []string {
+	var described []string
+	for _, u := range updates {
+		described = append(described, kind(u.Type, u.MessageID, u.State))
+	}
+	return described
+}
+
+// ofType returns the updates of type kind, in order.
+func ofType(updates []agent.Update, kind string) []agent.Update {
+	return slices.DeleteFunc(slices.Clone(updates), func(u agent.Update) bool { return u.Type != kind })
 }
 
 // stopReply is an interrupt's answer: whether it came, its error, and how
@@ -39,12 +60,21 @@ func interrupt(a *Agent, updates *recorder) *stopReply {
 	return r
 }
 
+// testKill is how long a test agent's process has to exit once asked before
+// it is killed.
+const testKill = 500 * time.Millisecond
+
+// testOptions are a test agent's options, which record its updates in
+// updates.
+func testOptions(updates *recorder) agent.Options {
+	return agent.Options{MCP: agent.MCPServer{Name: "ox"}, OnUpdate: updates.record, OnConfigured: func(agent.Settings) {}, OnError: func(err error) { panic(err) }}
+}
+
 // startingAgent returns an agent that writes to input and runs proc, whose
 // exit arrives on events, before Claude has answered initialize.
 func startingAgent(input io.Writer, events chan agent.Event, proc *process.Process) (*Agent, *recorder) {
 	updates := new(recorder)
-	options := agent.Options{MCP: agent.MCPServer{Name: "ox"}, OnUpdate: updates.record, OnConfigured: func(agent.Settings) {}, OnError: func(err error) { panic(err) }}
-	return newAgent(newWriter(input), events, make(chan struct{}), proc, options), updates
+	return newAgent(newWriter(input), events, make(chan struct{}), proc, testOptions(updates), autocheck.Decider{}, testKill), updates
 }
 
 // agentWriting is a startingAgent that Claude has answered.
@@ -109,6 +139,14 @@ func sendTestPrompt(a *Agent, text string) (string, error) {
 func promptingAgent(t *testing.T) (*Agent, *bytes.Buffer, *recorder, string) {
 	t.Helper()
 	a, input, updates := testAgent()
+	return a, input, updates, runPrompt(t, a, input, updates)
+}
+
+// runPrompt has a, which writes to input and records its updates in updates,
+// run a prompt Claude has taken, clears its input and updates so far, and
+// returns the prompt's ID.
+func runPrompt(t *testing.T, a *Agent, input *bytes.Buffer, updates *recorder) string {
+	t.Helper()
 	id, err := sendTestPrompt(a, "hello")
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +155,7 @@ func promptingAgent(t *testing.T) (*Agent, *bytes.Buffer, *recorder, string) {
 	output(t, a, `{"type":"system","subtype":"session_state_changed","state":"running"}`)
 	input.Reset()
 	*updates = nil
-	return a, input, updates, id
+	return id
 }
 
 func output(t *testing.T, a *Agent, line string) {
@@ -191,8 +229,7 @@ func TestPromptReleasedAfterClaudeTakesIt(t *testing.T) {
 		t.Fatalf("prompt not written for steering under its ID: %s", input)
 	}
 
-	if len(*updates) != 2 || (*updates)[0].Type != "prompt_queued" || (*updates)[0].MessageID != id ||
-		(*updates)[1].State != "running" || (*updates)[1].MessageID != id || a.Snapshot().State != "running" {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_queued", id, ""), kind("state", id, "running")}) || a.Snapshot().State != "running" {
 		t.Fatalf("a written prompt was not published as queued and running: %+v", *updates)
 	}
 	*updates = nil
@@ -214,7 +251,7 @@ func TestPromptReleasedAfterClaudeTakesIt(t *testing.T) {
 		t.Fatalf("the interrupt was answered before Claude reported idle: %+v", stop)
 	}
 	state(t, a, "idle")
-	if len(*updates) != 1 || (*updates)[0].MessageID != "" || a.Snapshot().State != "running" || !slices.Equal(queuedIDs(a), []string{id}) {
+	if !slices.Equal(kinds(*updates), []string{kind("text_delta", "", "")}) || a.Snapshot().State != "running" || !slices.Equal(queuedIDs(a), []string{id}) {
 		t.Fatalf("Claude's own turn took the waiting prompt's identity: %+v, %+v", a.Snapshot(), *updates)
 	}
 	if !stop.answered || stop.err != nil || stop.after != len(*updates) {
@@ -223,13 +260,13 @@ func TestPromptReleasedAfterClaudeTakesIt(t *testing.T) {
 	*updates = nil
 
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+id+`","state":"started"}`)
-	if len(*updates) != 1 || (*updates)[0].Type != "prompt" || (*updates)[0].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt", id, "")}) {
 		t.Fatalf("the taken prompt was not published: %+v", *updates)
 	}
 	*updates = nil
 	state(t, a, "running")
 	state(t, a, "idle")
-	if len(*updates) != 1 || (*updates)[0].State != "idle" || (*updates)[0].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("state", id, "idle")}) {
 		t.Fatalf("unexpected prompt updates: %+v", *updates)
 	}
 	if err := a.Send(prompt("next")); err != nil {
@@ -294,10 +331,10 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 		t.Fatalf("prompt not written for steering under its ID with its content: %s", input)
 	}
 	input.Reset()
-	if len(*updates) != 1 || (*updates)[0].Type != "prompt_queued" || (*updates)[0].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_queued", id, "")}) {
 		t.Fatalf("a prompt sent while Claude works was not published as queued: %+v", *updates)
 	}
-	if q := (*updates)[0]; q.Text != "steer" || q.From != "other" || q.FromLabel != "Other" {
+	if q := ofType(*updates, "prompt_queued")[0]; q.Text != "steer" || q.From != "other" || q.FromLabel != "Other" {
 		t.Fatalf("prompt_queued lost the input's text or attribution: %+v", q)
 	}
 	*updates = nil
@@ -310,8 +347,8 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 			t.Fatalf("an input behind an untaken one was refused: %v", err)
 		}
 	}
-	if len(*updates) != 2 || (*updates)[0].Type != "prompt_queued" || (*updates)[0].MessageID != held.MessageID ||
-		(*updates)[1].Type != "prompt_queued" || (*updates)[1].MessageID != message.MessageID || (*updates)[1].From != "third" || input.Len() != 0 {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_queued", held.MessageID, ""), kind("prompt_queued", message.MessageID, "")}) ||
+		ofType(*updates, "prompt_queued")[1].From != "third" || input.Len() != 0 {
 		t.Fatalf("inputs behind an untaken one were not published once each, or were written: %+v, %q", *updates, input)
 	}
 	if queued := a.Snapshot().Queued; !reflect.DeepEqual(queued, []agent.Input{steer, held, message}) {
@@ -321,7 +358,7 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 
 	output(t, a, `{"type":"control_request","request_id":"request","request":{"subtype":"can_use_tool"}}`)
 	state(t, a, "idle")
-	if len(*updates) != 4 || (*updates)[0].State != "requires_action" || (*updates)[3].State != "running" || len(a.Snapshot().Queued) != 3 {
+	if !slices.Equal(kinds(*updates), []string{kind("state", first, "requires_action"), kind("approval", first, ""), kind("approval_cancelled", first, ""), kind("state", first, "running")}) || len(a.Snapshot().Queued) != 3 {
 		t.Fatalf("a stale idle released a queued prompt or left it idle: %+v", *updates)
 	}
 	*updates = nil
@@ -329,10 +366,10 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 	state(t, a, "running")
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+id+`","state":"started"}`)
 	output(t, a, `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"steered"}}}`)
-	if len(*updates) != 2 || (*updates)[0].Type != "prompt" || (*updates)[0].MessageID != id || (*updates)[1].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt", id, ""), kind("text_delta", id, "")}) {
 		t.Fatalf("the taken prompt did not take over the turn: %+v", *updates)
 	}
-	if p := (*updates)[0]; p.Text != "steer" || p.From != "other" || p.FromLabel != "Other" {
+	if p := ofType(*updates, "prompt")[0]; p.Text != "steer" || p.From != "other" || p.FromLabel != "Other" {
 		t.Fatalf("prompt lost the input's text or attribution: %+v", p)
 	}
 	if ids := written(t, input); !slices.Equal(ids, []string{held.MessageID}) || !slices.Equal(queuedIDs(a), []string{held.MessageID, message.MessageID}) {
@@ -340,7 +377,7 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 	}
 	*updates = nil
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+held.MessageID+`","state":"started"}`)
-	if ids := written(t, input); len(*updates) != 1 || (*updates)[0].Type != "prompt" || (*updates)[0].MessageID != held.MessageID ||
+	if ids := written(t, input); !slices.Equal(kinds(*updates), []string{kind("prompt", held.MessageID, "")}) ||
 		!slices.Equal(ids, []string{message.MessageID}) || !slices.Equal(queuedIDs(a), []string{message.MessageID}) {
 		t.Fatalf("taking the second input did not write the third: %v, %+v", ids, *updates)
 	}
@@ -360,8 +397,7 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+last+`","state":"started"}`)
 	output(t, a, `{"type":"result","subtype":"success","result":"done"}`)
 	state(t, a, "idle")
-	release := (*updates)[len(*updates)-1]
-	if release.State != "idle" || release.MessageID != last || release.MessageID == first {
+	if got := kinds(*updates); len(got) == 0 || got[len(got)-1] != kind("state", last, "idle") || last == first {
 		t.Fatalf("the release does not name the latest taken prompt: %+v", *updates)
 	}
 
@@ -369,7 +405,8 @@ func TestPromptSentWhileClaudeWorks(t *testing.T) {
 	a, _, updates = testAgent()
 	state(t, a, "running")
 	*updates = nil
-	if err := a.Send(prompt("steer")); err != nil || len(*updates) != 1 || (*updates)[0].Type != "prompt_queued" {
+	own := prompt("steer")
+	if err := a.Send(own); err != nil || !slices.Equal(kinds(*updates), []string{kind("prompt_queued", own.MessageID, "")}) {
 		t.Fatalf("a prompt sent during Claude's own turn changed the state: %v, %+v", err, *updates)
 	}
 
@@ -395,8 +432,10 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	if !cancelled(*updates, []string{held[0].MessageID, held[1].MessageID}) || !slices.Equal(queuedIDs(a), []string{id}) {
 		t.Fatalf("an interrupt did not drop the held inputs at once, oldest first: %+v, %v", *updates, queuedIDs(a))
 	}
-	if !(*updates)[0].Interrupted || !(*updates)[1].Interrupted {
-		t.Fatalf("the held inputs an interrupt dropped are not marked interrupted: %+v", *updates)
+	for _, u := range ofType(*updates, "prompt_cancelled") {
+		if !u.Interrupted {
+			t.Fatalf("the held inputs an interrupt dropped are not marked interrupted: %+v", *updates)
+		}
 	}
 	*updates = nil
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+first+`","state":"cancelled"}`)
@@ -404,18 +443,18 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 		t.Fatalf("cancelling the taken prompt published updates: %+v", *updates)
 	}
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+id+`","state":"cancelled"}`)
-	if len(*updates) != 1 || (*updates)[0].Type != "prompt_cancelled" || (*updates)[0].MessageID != id || (*updates)[0].Text != "steer" {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", id, "")}) || ofType(*updates, "prompt_cancelled")[0].Text != "steer" {
 		t.Fatalf("the dropped prompt was not published: %+v", *updates)
 	}
-	if !(*updates)[0].Interrupted {
-		t.Fatalf("the written prompt Claude cancelled is not marked interrupted: %+v", (*updates)[0])
+	if u := ofType(*updates, "prompt_cancelled")[0]; !u.Interrupted {
+		t.Fatalf("the written prompt Claude cancelled is not marked interrupted: %+v", u)
 	}
 	if queued := a.Snapshot().Queued; len(queued) != 0 {
 		t.Fatalf("the snapshot reports a dropped input: %+v", queued)
 	}
 	*updates = nil
 	state(t, a, "idle")
-	if len(*updates) != 1 || (*updates)[0].Type != "state" || (*updates)[0].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("state", id, "idle")}) {
 		t.Fatalf("the release did not name the dropped prompt %s rather than %s: %+v", id, first, *updates)
 	}
 	input.Reset()
@@ -461,7 +500,7 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 		t.Fatalf("cancelling the taken prompt with nothing queued published updates: %+v", *updates)
 	}
 	state(t, a, "idle")
-	if len(*updates) != 1 || (*updates)[0].Type != "state" || (*updates)[0].MessageID != first {
+	if !slices.Equal(kinds(*updates), []string{kind("state", first, "idle")}) {
 		t.Fatalf("the release did not name the interrupted prompt %s: %+v", first, *updates)
 	}
 
@@ -486,8 +525,8 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	ids := sendHeld(t, a)
 	*updates = nil
 	a.Stop()
-	if len(*updates) != 3 || !cancelled((*updates)[:2], ids) || (*updates)[0].Text != "hello" ||
-		(*updates)[2].Type != "exited" || (*updates)[2].MessageID != ids[0] || (*updates)[2].Error != "Claude was stopped" {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", ids[0], ""), kind("prompt_cancelled", ids[1], ""), kind("exited", ids[0], "")}) ||
+		ofType(*updates, "prompt_cancelled")[0].Text != "hello" || ofType(*updates, "exited")[0].Error != "Claude was stopped" {
 		t.Fatalf("a stop did not drop the untaken inputs, oldest first, then end the written one: %+v", *updates)
 	}
 	if queued := a.Snapshot().Queued; len(queued) != 0 {
@@ -532,7 +571,7 @@ func TestTurnsClaudeStartsArePublished(t *testing.T) {
 		if strings.Join(types, ",") != "state,text_delta,result,state,state,text_delta,result,state,exited" {
 			t.Fatalf("starting %v: unexpected updates: %v", starting, types)
 		}
-		if u := (*updates)[5]; u.Text != "tock" {
+		if u := ofType(*updates, "text_delta")[1]; u.Text != "tock" {
 			t.Fatalf("starting %v: the second turn's text is %q, want tock", starting, u.Text)
 		}
 	}
@@ -552,14 +591,14 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 		`{"type":"image","source":{"type":"url","url":"https://example.com/a.png"}},`+
 		`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+notImage+`"}},`+
 		`{"type":"text","text":"b"}]}]}}`)
-	if len(*updates) != 2 {
+	if !slices.Equal(kinds(*updates), []string{kind("tool_use", id, ""), kind("tool_result", id, "")}) {
 		t.Fatalf("expected the top-level call and result only: %+v", *updates)
 	}
-	use, result := (*updates)[0], (*updates)[1]
-	if use.Type != "tool_use" || use.ToolUseID != "t1" || use.ToolName != "Bash" || string(use.Input) != `{"command":"ls"}` || use.MessageID != id {
+	use, result := ofType(*updates, "tool_use")[0], ofType(*updates, "tool_result")[0]
+	if use.ToolUseID != "t1" || use.ToolName != "Bash" || string(use.Input) != `{"command":"ls"}` {
 		t.Fatalf("unexpected tool_use: %+v", use)
 	}
-	if result.Type != "tool_result" || result.ToolUseID != "t1" || result.Result.Text != "a\nb" || !result.Result.IsError {
+	if result.ToolUseID != "t1" || result.Result.Text != "a\nb" || !result.Result.IsError {
 		t.Fatalf("unexpected tool_result: %+v", result)
 	}
 	if len(result.Images) != 1 || result.Images[0].MimeType != "image/png" || !bytes.Equal(result.Images[0].Data, png) {
@@ -583,7 +622,7 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 			t.Fatalf("the stopped call got a tool_result: %+v", *updates)
 		}
 	}
-	if u := (*updates)[0]; u.Type != "result" || u.Result.Text != "Interrupted" {
+	if got := kinds(*updates); len(got) == 0 || got[0] != kind("result", id, "") || ofType(*updates, "result")[0].Result.Text != "Interrupted" {
 		t.Fatalf("the stopped turn did not end with Interrupted: %+v", *updates)
 	}
 
@@ -595,7 +634,7 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+next+`","state":"started"}`)
 	*updates = nil
 	output(t, a, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","is_error":true,"content":"failed"}]}}`)
-	if len(*updates) != 1 || (*updates)[0].Type != "tool_result" || (*updates)[0].ToolUseID != "t4" || !(*updates)[0].Result.IsError {
+	if !slices.Equal(kinds(*updates), []string{kind("tool_result", next, "")}) || ofType(*updates, "tool_result")[0].ToolUseID != "t4" || !ofType(*updates, "tool_result")[0].Result.IsError {
 		t.Fatalf("an error result after the stopped turn was not published: %+v", *updates)
 	}
 }
@@ -607,10 +646,10 @@ func TestThinkingIsPublished(t *testing.T) {
 	output(t, a, `{"type":"stream_event","parent_tool_use_id":"t0","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"sub"}}}`)
 	output(t, a, `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"signature_delta","signature":"abc"}}}`)
 	output(t, a, `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Two plus two.","signature":"abc"}]}}`)
-	if len(*updates) != 1 {
+	if !slices.Equal(kinds(*updates), []string{kind("reasoning_delta", id, "")}) {
 		t.Fatalf("expected the top-level thinking only: %+v", *updates)
 	}
-	if u := (*updates)[0]; u.Type != "reasoning_delta" || u.Text != "Two plus two." || u.MessageID != id {
+	if u := ofType(*updates, "reasoning_delta")[0]; u.Text != "Two plus two." {
 		t.Fatalf("unexpected reasoning update: %+v", u)
 	}
 }
@@ -622,15 +661,15 @@ func TestUsageIsPublished(t *testing.T) {
 		`"five_hour":{"utilization":0.01,"resetsAt":1793767800,"status":"allowed"},`+
 		`"seven_day_opus":{"utilization":0.5,"resetsAt":1794193200,"status":"allowed"}}}}`)
 	output(t, a, `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1793767800}}`)
-	if len(*updates) != 1 {
+	if !slices.Equal(kinds(*updates), []string{kind("usage", id, "")}) {
 		t.Fatalf("expected one usage update: %+v", *updates)
 	}
-	u := (*updates)[0]
+	u := ofType(*updates, "usage")[0]
 	want := []agent.UsageWindow{
 		{IntervalSeconds: 18000, UsedPercent: 1, ResetsAt: time.Unix(1793767800, 0)},
 		{IntervalSeconds: 604800, UsedPercent: 39, ResetsAt: time.Unix(1794193200, 0)},
 	}
-	if u.Type != "usage" || u.MessageID != id || len(u.Usage) != len(want) {
+	if len(u.Usage) != len(want) {
 		t.Fatalf("unexpected usage update: %+v", u)
 	}
 	for i, w := range want {
@@ -646,7 +685,7 @@ func TestUsageIsPublished(t *testing.T) {
 func TestUnexpectedExitIsReported(t *testing.T) {
 	a, _, updates := testAgent()
 	a.Handle(process.Exit{Err: errors.New("exit status 1"), Stderr: "an unexpected diagnostic"})
-	if !a.Exited() || len(*updates) != 1 || (*updates)[0].Type != "exited" || !strings.Contains((*updates)[0].Error, "exit status 1\nan unexpected diagnostic") {
+	if !a.Exited() || !slices.Equal(kinds(*updates), []string{kind("exited", "", "")}) || !strings.Contains(ofType(*updates, "exited")[0].Error, "exit status 1\nan unexpected diagnostic") {
 		t.Fatalf("an unexpected exit looked like parking: %+v", *updates)
 	}
 
@@ -702,9 +741,6 @@ func TestUnexpectedExitIsReported(t *testing.T) {
 // Stop ends the agent at once, even when Claude ignores SIGTERM: Ox kills it
 // in the background.
 func TestStopKillsClaudeIgnoringSIGTERM(t *testing.T) {
-	saved := killAfter
-	killAfter = 500 * time.Millisecond
-	t.Cleanup(func() { killAfter = saved })
 	cmd := exec.Command("sh", "-c", "trap '' TERM; echo ready; exec sleep 60")
 	a, _, _ := agentRunning(t, cmd)
 	if e := <-a.Events(); e != plainText("ready") {
@@ -737,15 +773,15 @@ func TestInputWaitsForStartup(t *testing.T) {
 	if err := a.Send(held); err != nil {
 		t.Fatal(err)
 	}
-	if len(*updates) != 2 || (*updates)[0].Type != "prompt_queued" || (*updates)[0].MessageID != held.MessageID || (*updates)[0].From != "other" ||
-		(*updates)[1].State != "running" || (*updates)[1].MessageID != held.MessageID || input.Len() != 0 {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_queued", held.MessageID, ""), kind("state", held.MessageID, "running")}) ||
+		ofType(*updates, "prompt_queued")[0].From != "other" || input.Len() != 0 {
 		t.Fatalf("held input was not published as queued and running, or was written: %+v, %q", *updates, input)
 	}
 	second := prompt("again")
 	if err := a.Send(second); err != nil {
 		t.Fatalf("a second input was refused while Claude starts: %v", err)
 	}
-	if len(*updates) != 3 || (*updates)[2].Type != "prompt_queued" || (*updates)[2].MessageID != second.MessageID || input.Len() != 0 {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_queued", held.MessageID, ""), kind("state", held.MessageID, "running"), kind("prompt_queued", second.MessageID, "")}) || input.Len() != 0 {
 		t.Fatalf("the second held input was not published once, or was written: %+v, %q", *updates, input)
 	}
 	if snapshot := a.Snapshot(); snapshot.State != "running" || !reflect.DeepEqual(snapshot.Queued, []agent.Input{held, second}) {
@@ -773,7 +809,7 @@ func TestInputWaitsForStartup(t *testing.T) {
 		t.Fatalf("writing the held input republished it or released it: %+v", *updates)
 	}
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+held.MessageID+`","state":"started"}`)
-	if len(*updates) != 1 || (*updates)[0].Type != "prompt" || (*updates)[0].MessageID != held.MessageID {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt", held.MessageID, "")}) {
 		t.Fatalf("Claude did not take the held input: %+v", *updates)
 	}
 	if ids := written(t, input); !slices.Equal(ids, []string{second.MessageID}) || !slices.Equal(queuedIDs(a), []string{second.MessageID}) {
@@ -815,7 +851,7 @@ func TestInputWaitsForStartup(t *testing.T) {
 	*updates = nil
 	output(t, a, `{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools"}`)
 	state(t, a, "idle")
-	if len(*updates) != 2 || (*updates)[0].Type != "result" || (*updates)[0].Result.Text != "Interrupted" || (*updates)[1].State != "idle" {
+	if !slices.Equal(kinds(*updates), []string{kind("result", "", ""), kind("state", "", "idle")}) || ofType(*updates, "result")[0].Result.Text != "Interrupted" {
 		t.Fatalf("the stopped startup turn did not end as interrupted and idle: %+v", *updates)
 	}
 	if !stop.answered || stop.after != 2 {
@@ -828,8 +864,8 @@ func TestInputWaitsForStartup(t *testing.T) {
 	*updates = nil
 	output(t, a, `{"type":"result","subtype":"success","is_error":true,"result":"API Error: 529 overloaded","terminal_reason":"model_error"}`)
 	state(t, a, "idle")
-	if len(*updates) != 2 || (*updates)[0].Type != "result" || !(*updates)[0].Result.IsError ||
-		(*updates)[0].Result.Text != "API Error: 529 overloaded" || (*updates)[1].State != "idle" {
+	if !slices.Equal(kinds(*updates), []string{kind("result", "", ""), kind("state", "", "idle")}) || !ofType(*updates, "result")[0].Result.IsError ||
+		ofType(*updates, "result")[0].Result.Text != "API Error: 529 overloaded" {
 		t.Fatalf("the failed startup turn did not publish its error: %+v", *updates)
 	}
 	a.Handle(initialized)
@@ -851,7 +887,7 @@ func TestInputWaitsForStartup(t *testing.T) {
 	ids = sendHeld(t, a)
 	*updates = nil
 	a.Handle(process.Exit{Err: errors.New("exit status 1")})
-	if len(*updates) != 3 || !cancelled((*updates)[:2], ids) || (*updates)[2].Type != "exited" || (*updates)[2].MessageID != ids[1] {
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", ids[0], ""), kind("prompt_cancelled", ids[1], ""), kind("exited", ids[1], "")}) {
 		t.Fatalf("a failed start did not drop the held inputs and name the latest: %+v", *updates)
 	}
 }
@@ -917,8 +953,7 @@ func TestTurnAfterPromptResultIsClaudes(t *testing.T) {
 		t.Fatal("the prompt released the session before Claude was idle")
 	}
 	state(t, a, "idle")
-	if len(*updates) != 3 || (*updates)[0].MessageID != "" || (*updates)[1].MessageID != "" ||
-		(*updates)[2].State != "idle" || (*updates)[2].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("text_delta", "", ""), kind("result", "", ""), kind("state", id, "idle")}) {
 		t.Fatalf("Claude's own turn was attributed to the prompt: %+v", *updates)
 	}
 }
@@ -939,7 +974,7 @@ func TestBackgroundTasksAfterTurn(t *testing.T) {
 	}
 
 	state(t, a, "idle")
-	if len(*updates) != 1 || (*updates)[0].State != agent.StateBackground || (*updates)[0].MessageID != id {
+	if !slices.Equal(kinds(*updates), []string{kind("state", id, agent.StateBackground)}) {
 		t.Fatalf("a turn ending with a background task did not publish background for its prompt: %+v", *updates)
 	}
 	if got := a.Snapshot().State; got != agent.StateBackground {
@@ -956,13 +991,13 @@ func TestBackgroundTasksAfterTurn(t *testing.T) {
 	*updates = nil
 	state(t, a, "running")
 	state(t, a, "idle")
-	if len(*updates) != 2 || (*updates)[0].State != agent.StateRunning || (*updates)[1].State != agent.StateBackground {
+	if !slices.Equal(kinds(*updates), []string{kind("state", "", agent.StateRunning), kind("state", "", agent.StateBackground)}) {
 		t.Fatalf("a turn Claude started with a background task running did not end in background: %+v", *updates)
 	}
 
 	*updates = nil
 	tasks(`[]`)
-	if len(*updates) != 1 || (*updates)[0].State != agent.StateIdle || (*updates)[0].MessageID != "" {
+	if !slices.Equal(kinds(*updates), []string{kind("state", "", agent.StateIdle)}) {
 		t.Fatalf("the last background task's end did not publish idle: %+v", *updates)
 	}
 }

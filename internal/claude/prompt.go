@@ -20,7 +20,12 @@ import (
 // it starts. In Auto, its agents ask decider about the shell commands
 // autocheck.Check judges.
 func Harness(command string, thinkingSummaries bool, plugin string, decider autocheck.Decider) agent.Harness {
-	check := checkEfforts(sync.OnceValues(func() (map[string][]string, error) { return discoverModels(command) }))
+	return harness(command, thinkingSummaries, plugin, decider, limits{startup: time.Minute, kill: 10 * time.Second})
+}
+
+// harness is Harness with its agents and model list held to l.
+func harness(command string, thinkingSummaries bool, plugin string, decider autocheck.Decider, l limits) agent.Harness {
+	check := checkEfforts(sync.OnceValues(func() (map[string][]string, error) { return discoverModels(command, l.startup) }))
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
 			var efforts []string
@@ -30,7 +35,7 @@ func Harness(command string, thinkingSummaries bool, plugin string, decider auto
 			if err := check(options.Settings.Model, efforts); err != nil {
 				return nil, err
 			}
-			return Start(options, command, thinkingSummaries, plugin, decider)
+			return start(options, command, thinkingSummaries, plugin, decider, l)
 		},
 		CheckPrompt:            checkPrompt,
 		CheckEfforts:           check,
