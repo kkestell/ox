@@ -102,28 +102,36 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 }
 
 // sendPrompt refuses a user prompt while any input waits for the agent to
-// take it; a message waits its turn instead. It stores the prompt's images
-// before sending, so a client can load them as soon as it sees the prompt, and
-// deletes them when the send fails.
+// take it; a message waits its turn instead.
 func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 	if len(sess.snapshot().Queued) != 0 {
 		return "", agent.ErrBusy
 	}
-	a, err := sess.start()
-	if err != nil {
-		return "", err
-	}
-	images, err := sess.storeImages(prompt.images)
-	if err != nil {
-		log.Printf("session %s: store images: %v", sess.id, err)
-		return "", err
-	}
-	input := agent.Input{MessageID: newID(), Text: prompt.text, Images: images, Content: prompt.text}
-	if err := a.Send(input); err != nil {
-		sess.deleteImages(input.Images)
+	input := agent.Input{MessageID: newID(), Text: prompt.text, Images: prompt.images, Content: prompt.text}
+	if err := sess.deliver(input); err != nil {
 		return "", err
 	}
 	return input.MessageID, nil
+}
+
+// deliver starts the session for input, stores input's images and sends it.
+// The images are stored before the send, so a client can load them as soon as
+// it sees the input, and deleted when the send fails, so a failed delivery
+// leaves none stored.
+func (sess *session) deliver(input agent.Input) error {
+	a, err := sess.start()
+	if err != nil {
+		return err
+	}
+	if input.Images, err = sess.storeImages(input.Images); err != nil {
+		log.Printf("session %s: store images: %v", sess.id, err)
+		return err
+	}
+	if err := a.Send(input); err != nil {
+		sess.deleteImages(input.Images)
+		return err
+	}
+	return nil
 }
 
 // storeImages gives each image an ID and stores them with the session, so
