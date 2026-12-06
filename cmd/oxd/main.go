@@ -263,7 +263,7 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 // extension, and Ur run from urPath posting to urEndpoint, OpenRouter's when
 // empty, and keeping its conversations in urDir, all reading the OpenRouter
 // API key from key: Ur for its requests, Claude and Pi for Auto's decision
-// model. A Claude or Pi cfg offers has its command, by config.Load, and one it
+// model. A Claude or Pi cfg offers has its command, by checkConfig, and one it
 // does not offer is never started.
 func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extension string, key openrouter.Key) map[string]agent.Harness {
 	c, p := cfg.Harnesses["claude"], cfg.Harnesses["pi"]
@@ -280,14 +280,23 @@ func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extensi
 }
 
 // checkConfig refuses a configuration that offers a harness oxd does not
-// have or a choice its harness does not take, except that it leaves out, and
-// logs, each model an optional harness refuses.
+// have, or a setting or choice its harness does not take, or that omits a
+// command its harness runs, except that it leaves out, and logs, each model
+// an optional harness refuses.
 func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 	withheld := map[string][]string{}
 	for name, offered := range cfg.Harnesses {
 		harness := harnesses[name]
 		if harness.Start == nil {
 			return fmt.Errorf("unknown harness %q", name)
+		}
+		switch {
+		case harness.TakesCommand && offered.Command == "":
+			return fmt.Errorf("harness %q needs command", name)
+		case !harness.TakesCommand && offered.Command != "":
+			return fmt.Errorf("harness %q takes no command", name)
+		case !harness.TakesThinkingSummaries && offered.ThinkingSummaries:
+			return fmt.Errorf("harness %q takes no thinking_summaries", name)
 		}
 		for _, model := range offered.Models {
 			if len(model.Providers) > 0 && !harness.TakesProviders {

@@ -82,6 +82,11 @@ type Harness struct {
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts   func(model string, efforts []string) error
 	TakesProviders bool // whether a model may set a provider order
+	// TakesCommand is whether the harness runs the configured command, which
+	// the configuration must then set.
+	TakesCommand           bool
+	TakesThinkingSummaries bool // whether the configuration may turn thinking_summaries on
+	Skills                 bool // whether its sessions run the user's skills
 	// Optional is whether oxd leaves out a model CheckEfforts refuses, and
 	// the harness when it refuses every model, instead of refusing to start.
 	Optional bool

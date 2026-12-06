@@ -31,10 +31,16 @@ type replyFunc func(*jsonrpc.Response)
 
 // catalog is the choices `harness/list` and the `list_models` tool serve.
 type catalog struct {
-	Harnesses       map[string]config.Harness `json:"harnesses"`
-	PermissionModes []config.Option           `json:"permission_modes"`
-	Defaults        config.Defaults           `json:"defaults"`
-	OxTools         oxTools                   `json:"ox_tools"`
+	Harnesses       map[string]servedHarness `json:"harnesses"`
+	PermissionModes []config.Option          `json:"permission_modes"`
+	Defaults        config.Defaults          `json:"defaults"`
+	OxTools         oxTools                  `json:"ox_tools"`
+}
+
+// servedHarness is what the catalog serves of a configured harness.
+type servedHarness struct {
+	Models []config.Model `json:"models"`
+	Skills bool           `json:"skills"`
 }
 
 // oxTools names Ox's MCP server and its tools, which harnesses show prefixed
@@ -52,8 +58,12 @@ func (s *Server) catalog() catalog {
 	for i, t := range tools {
 		names[i] = t.name
 	}
+	harnesses := make(map[string]servedHarness, len(s.config.Harnesses))
+	for name, h := range s.config.Harnesses {
+		harnesses[name] = servedHarness{Models: h.Models, Skills: s.harnesses[name].Skills}
+	}
 	return catalog{
-		Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
+		Harnesses: harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
 		OxTools: oxTools{Server: mcpServerName, Names: names},
 	}
 }

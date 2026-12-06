@@ -59,7 +59,8 @@ func Harness(command, extension string, models []string, decider autocheck.Decid
 			}
 			return nil
 		},
-		Optional: true,
+		TakesCommand: true,
+		Optional:     true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 			return ask(ctx, command, model, effort, instructions, text)
 		},

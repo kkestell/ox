@@ -104,15 +104,16 @@ private final class Harness {
     }
 
     // connect starts the store and answers its workspace/list with listing,
-    // list.jsonl's by default.
-    func connect(_ listing: [String: Any]? = nil) async throws {
+    // list.jsonl's by default, and its harness/list with catalog,
+    // harness.jsonl's by default.
+    func connect(_ listing: [String: Any]? = nil, catalog: [String: Any]? = nil) async throws {
         try await start()
         let request = try await peer.request()
         #expect(request.method == "workspace/list")
         try await peer.write(reply(request.id, listing ?? listingFixture))
-        let catalog = try await peer.request()
-        #expect(catalog.method == "harness/list")
-        try await peer.write(reply(catalog.id, catalogFixture))
+        let catalogRequest = try await peer.request()
+        #expect(catalogRequest.method == "harness/list")
+        try await peer.write(reply(catalogRequest.id, catalog ?? catalogFixture))
         try await waitUntil { self.store.listing != nil && self.store.catalog != nil }
     }
 
@@ -169,6 +170,16 @@ private func editedListing(_ edit: ([[String: Any]]) -> [[String: Any]]) throws 
 // catalogFixture is harness.jsonl's harness/list result.
 private var catalogFixture: [String: Any] {
     get throws { try #require(try json(fixture("harness.jsonl")[0])["result"] as? [String: Any]) }
+}
+
+// catalogOfferingSkills is catalogFixture with only the harnesses named in
+// offering offering skills.
+private func catalogOfferingSkills(_ offering: Set<String>) throws -> [String: Any] {
+    var catalog = try catalogFixture
+    var harnesses = catalog["harnesses"] as! [String: [String: Any]]
+    for name in harnesses.keys { harnesses[name]!["skills"] = offering.contains(name) }
+    catalog["harnesses"] = harnesses
+    return catalog
 }
 
 // snapshot is a session/get result with the session's settings.
@@ -1689,48 +1700,66 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     // MARK: Skills
 
-    @Test func typingASlashInAClaudeSessionOffersSkillsAndChoosingOneFillsTheDraft() async throws {
+    @Test func typingASlashInASessionWhoseHarnessOffersSkillsOffersThemAndChoosingOneFillsTheDraft() async throws {
         let h = try Harness()
-        try await h.connect()
-        let skills: [String: Any] = ["skills": [["name": "echo", "description": "Echo."], ["name": "review"]]]
-        h.store.setDraft(top, "/")
-        let first = try await h.peer.request()
-        #expect(first.method == "skill/list")
-        try await h.peer.write(reply(first.id, skills))
-        try await waitUntil { h.store.skills.count == 2 }
-        #expect(h.store.offeredSkills(top).map(\.name) == ["echo", "review"])
-
-        h.store.setDraft(top, "/ec")
-        #expect(h.store.offeredSkills(top).map(\.name) == ["echo"])
-        h.store.chooseSkill(top, h.store.offeredSkills(top)[0])
-        #expect(h.store.draft(top) == "/ox:echo ")
-        #expect(h.store.offeredSkills(top).isEmpty)
-
-        // Narrowing and choosing asked nothing: the next request is the
-        // new-session draft's probe.
-        h.store.openNewSession()
-        let probe = try await h.peer.request()
-        #expect(probe.method == "workspace/get")
-        try await h.peer.write(reply(probe.id, ["repository": false]))
-
-        h.store.setDraft(top, "")
-        h.store.setDraft(top, "/")
-        let second = try await h.peer.request()
-        #expect(second.method == "skill/list")
-        try await h.peer.write(reply(second.id, skills))
-        try await waitUntil { h.store.newSessions.first?.repository == .known(false) }
-
+        // The catalog contradicts the harnesses' names: Ur offers skills and
+        // Claude none.
+        try await h.connect(catalog: catalogOfferingSkills(["ur"]))
         try await h.peer.write(event("session/created", [
             "workspace_id": workspace, "session_id": "ur-session", "label": "Ur", "harness": "ur",
             "directory": "/tmp/oxfixture", "state": "parked", "created_at": "2026-12-01T00:00:00Z",
         ]))
         try await waitUntil { h.session["ur-session"] != nil }
+        let skills: [String: Any] = ["skills": [["name": "echo", "description": "Echo."], ["name": "review"]]]
         h.store.setDraft("ur-session", "/")
+        let first = try await h.peer.request()
+        #expect(first.method == "skill/list")
+        try await h.peer.write(reply(first.id, skills))
+        try await waitUntil { h.store.skills.count == 2 }
+        #expect(h.store.offeredSkills("ur-session").map(\.name) == ["echo", "review"])
+
+        h.store.setDraft("ur-session", "/ec")
+        #expect(h.store.offeredSkills("ur-session").map(\.name) == ["echo"])
+        h.store.chooseSkill("ur-session", h.store.offeredSkills("ur-session")[0])
+        #expect(h.store.draft("ur-session") == "/ox:echo ")
         #expect(h.store.offeredSkills("ur-session").isEmpty)
 
+        // A Claude session and a new-session draft with Claude chosen offer
+        // none and ask nothing, and narrowing and choosing asked nothing: the
+        // next request is the new-session draft's probe.
+        h.store.setDraft(top, "/")
+        #expect(h.store.offeredSkills(top).isEmpty)
+        h.store.openNewSession()
+        let probe = try await h.peer.request()
+        #expect(probe.method == "workspace/get")
+        try await h.peer.write(reply(probe.id, ["repository": false]))
+        try await waitUntil { h.store.newSessions.first?.repository == .known(false) }
         #expect(h.store.newSessions.first?.form.harness == "claude")
         h.store.setDraft(draftID(h), "/")
-        #expect(h.store.offeredSkills(draftID(h)).map(\.name) == ["echo", "review"])
+        #expect(h.store.offeredSkills(draftID(h)).isEmpty)
+
+        h.store.setDraft("ur-session", "")
+        h.store.setDraft("ur-session", "/")
+        let second = try await h.peer.request()
+        #expect(second.method == "skill/list")
+    }
+
+    // A slash token typed after the listing arrives but before the catalog
+    // does asks for the skills once the catalog shows its harness offers them.
+    @Test func aSlashTokenTypedBeforeTheCatalogArrivesAsksForSkillsWhenItDoes() async throws {
+        let h = try Harness()
+        try await h.start()
+        let list = try await h.peer.request()
+        #expect(list.method == "workspace/list")
+        let catalog = try await h.peer.request()
+        #expect(catalog.method == "harness/list")
+        try await h.peer.write(reply(list.id, listingFixture))
+        try await waitUntil { h.store.listing != nil }
+        h.store.select(top)
+        #expect(try await h.peer.request().method == "session/get")
+        h.store.setDraft(top, "/")
+        try await h.peer.write(reply(catalog.id, catalogFixture))
+        #expect(try await h.peer.request().method == "skill/list")
     }
 
     // MARK: iPhone listener

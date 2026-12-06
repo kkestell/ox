@@ -327,19 +327,22 @@ func (failingKey) Get() (string, error) { return "", errors.New("keychain: denie
 func (failingKey) Set(string) error     { return errors.New("keychain: denied") }
 func (failingKey) Clear() error         { return errors.New("keychain: denied") }
 
-// harness/list serves the choices a client offers, with the permission modes
-// every harness takes, and none of the configuration's other fields.
+// harness/list serves the choices a client offers, with whether each
+// harness's sessions run the user's skills and the permission modes every
+// harness takes, and none of the configuration's other fields.
 func TestHarnessListServesCatalog(t *testing.T) {
 	park := 5
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{"h": {
-			Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
+			Models:            []config.Model{{ID: "m", Name: "M", Efforts: []config.Option{{ID: "low", Name: "Low"}}}},
+			Command:           "h",
+			ThinkingSummaries: true,
 		}},
 		Titling:         config.Titling{Model: "m", Effort: "low"},
 		MaxChildDepth:   2,
 		AutoParkMinutes: &park,
 	}
-	s, err := newServer(openStore(t), cfg, 0, nil, MCP{})
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"h": {Start: fake.Start, Skills: true}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +365,9 @@ func TestHarnessListServesCatalog(t *testing.T) {
 	slices.Sort(keys)
 	if !slices.Equal(keys, []string{"defaults", "harnesses", "ox_tools", "permission_modes"}) {
 		t.Errorf("harness/list result has %v, want defaults, harnesses, ox_tools, and permission_modes", keys)
+	}
+	if harnesses := string(result["harnesses"]); harnesses != `{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}],"skills":true}}` {
+		t.Errorf("harness/list harnesses %s", harnesses)
 	}
 	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)

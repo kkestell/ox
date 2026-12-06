@@ -8,11 +8,11 @@ private let catalog = Catalog(
         "claude": .init(models: [
             Model(id: "opus", name: "Opus", efforts: efforts("low", "high", "max")),
             Model(id: "haiku", name: "Haiku", efforts: efforts("low", "high")),
-        ]),
+        ], skills: true),
         "ur": .init(models: [
             Model(id: "flash", name: "Flash", efforts: efforts("minimal", "low")),
             Model(id: "plain", name: "Plain", efforts: []),
-        ]),
+        ], skills: false),
     ],
     permissionModes: [Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto")],
     defaults: Catalog.Defaults(harness: "claude", settings: Settings(model: "haiku", effort: "high", permissionMode: "manual")))

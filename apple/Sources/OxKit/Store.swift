@@ -666,13 +666,19 @@ public final class Store {
     public func draft(_ id: String) -> String { texts[id] ?? "" }
 
     // setDraft changes the session's unsent text. A draft that becomes a
-    // slash token in a session offering skills asks oxd for the skills, so the
-    // menu that opens reflects the skills directory now.
+    // slash token asks for the skills, so the menu that opens reflects the
+    // skills directory now.
     public func setDraft(_ id: String, _ text: String) {
         let opening = slashToken(draft(id)) == nil && slashToken(text) != nil
         texts[id] = text
         draftChanged(id)
-        if opening, !asking(.skills), offersSkills(id) { ask(.skillList, for: .skills) }
+        if opening { askSkills(id) }
+    }
+
+    // askSkills asks oxd for the skills when the session's draft is a slash
+    // token and its harness offers skills.
+    private func askSkills(_ id: String) {
+        if slashToken(draft(id)) != nil, !asking(.skills), offersSkills(id) { ask(.skillList, for: .skills) }
     }
 
     private func settleSkills(_ outcome: Outcome) {
@@ -745,8 +751,8 @@ public final class Store {
     }
 
     // offeredSkills are the skills the session's draft completes to. Only a
-    // Claude session, or a new-session draft with Claude chosen, offers any,
-    // and none while an approval takes the draft's place.
+    // session, or a new-session draft, whose harness offers skills offers
+    // any, and none while an approval takes the draft's place.
     public func offeredSkills(_ id: String) -> [Skill] {
         offersSkills(id) && front(id) == nil ? matchingSkills(draft: draft(id), skills: skills) : []
     }
@@ -757,7 +763,8 @@ public final class Store {
     }
 
     private func offersSkills(_ id: String) -> Bool {
-        (newSession(id)?.form.harness ?? session(id)?.harness) == "claude"
+        guard let harness = newSession(id)?.form.harness ?? session(id)?.harness else { return false }
+        return catalog?.harnesses[harness]?.skills ?? false
     }
 
     // sendable is whether the session's draft holds more than whitespace or
@@ -1676,7 +1683,10 @@ public final class Store {
 
     private func settleCatalog(_ outcome: Outcome) {
         switch outcome {
-        case .reply(.catalog(let new)): catalog = new
+        case .reply(.catalog(let new)):
+            catalog = new
+            // A slash token typed before the catalog arrived asked nothing.
+            if let id = selection?.id { askSkills(id) }
         case .reply(.failure(let message)): logger.error("harness/list: \(message, privacy: .public)")
         default: break
         }
