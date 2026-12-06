@@ -59,11 +59,6 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
 - A pull request that changes Ox.app carries screenshots of the change on the
   Mac and in the iPhone Simulator, uploaded with `gh pr create --attach` or
   `gh pr edit --attach`.
-- A pull request merges once the UI tests workflow, started with
-  `gh workflow run ui.yml --ref <branch>`, and the required checks have passed
-  on the same head commit. Only the required checks gate `gh pr merge --auto`,
-  so an agent runs it after the UI run passes. A new head, such as after a
-  rebase, gets a new UI run.
 
 ## Docs
 
