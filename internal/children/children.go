@@ -3,9 +3,12 @@
 package children
 
 import (
+	"bytes"
 	"errors"
 	"os/exec"
+	"strings"
 	"sync"
+	"time"
 )
 
 var set struct {
@@ -19,7 +22,8 @@ var exited = sync.NewCond(&set.Mutex)
 
 // Start starts cmd and adds it to the set, with kill, which ends it and
 // whatever it started. It refuses once KillAll has run. The caller calls Done
-// after cmd.Wait.
+// after cmd.Wait. Start serves a process the caller talks to while it runs;
+// Run covers the rest.
 func Start(cmd *exec.Cmd, kill func()) error {
 	set.Lock()
 	defer set.Unlock()
@@ -34,6 +38,23 @@ func Start(cmd *exec.Cmd, kill func()) error {
 	}
 	set.live[cmd] = kill
 	return nil
+}
+
+// Run starts cmd, adds it to the set, waits for it, and removes it once
+// reaped. Its kill is cmd.Process.Kill, and Wait gives up on cmd's I/O a
+// second after cmd exits or its context ends. It returns cmd's stdout, its stderr trimmed of
+// surrounding space, and the error from starting or waiting for cmd.
+func Run(cmd *exec.Cmd) (stdout, stderr string, err error) {
+	var out, errOut bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errOut
+	cmd.WaitDelay = time.Second
+	if err := Start(cmd, func() { cmd.Process.Kill() }); err != nil {
+		return "", "", err
+	}
+	err = cmd.Wait()
+	Done(cmd)
+	return out.String(), strings.TrimSpace(errOut.String()), err
 }
 
 // Done removes a process that has been reaped.

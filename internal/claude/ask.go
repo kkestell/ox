@@ -1,14 +1,12 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/kkestell/ox/internal/children"
 )
@@ -52,20 +50,12 @@ func runOnce[T any](ctx context.Context, command, input, what string, read func(
 	cmd.Dir = os.TempDir()
 	cmd.Env = launchEnv(cmd)
 	cmd.Stdin = strings.NewReader(input)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = time.Second
-	if err := children.Start(cmd, func() { cmd.Process.Kill() }); err != nil {
-		return zero, err
-	}
-	waitErr := cmd.Wait()
-	children.Done(cmd)
-	if value, found, err := read(stdout.String()); found {
+	out, stderr, waitErr := children.Run(cmd)
+	if value, found, err := read(out); found {
 		return value, err
 	}
 	var plain []string
-	for line := range strings.Lines(stdout.String()) {
+	for line := range strings.Lines(out) {
 		if text, ok := parse([]byte(line)).(plainText); ok && text != "" {
 			plain = append(plain, string(text))
 		}
@@ -73,8 +63,8 @@ func runOnce[T any](ctx context.Context, command, input, what string, read func(
 	switch {
 	case len(plain) > 0:
 		return zero, errors.New(strings.Join(plain, "\n"))
-	case strings.TrimSpace(stderr.String()) != "":
-		return zero, errors.New(strings.TrimSpace(stderr.String()))
+	case stderr != "":
+		return zero, errors.New(stderr)
 	case ctx.Err() != nil:
 		return zero, context.Cause(ctx)
 	case waitErr != nil:

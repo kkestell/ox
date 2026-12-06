@@ -288,18 +288,10 @@ func ask(ctx context.Context, command, model, effort, instructions, text string)
 		"--provider", provider, "--model", id, "--thinking", level(effort))
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(text)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = time.Second
-	if err := children.Start(cmd, func() { cmd.Process.Kill() }); err != nil {
-		return "", err
-	}
-	waitErr := cmd.Wait()
-	children.Done(cmd)
+	out, stderr, waitErr := children.Run(cmd)
 	var last *message
 	plain := ""
-	for line := range strings.Lines(stdout.String()) {
+	for line := range strings.Lines(out) {
 		switch r := parse([]byte(line)).(type) {
 		case record:
 			if m := r.message(); r.Type == "message_end" && m.Role == "assistant" {
@@ -318,8 +310,8 @@ func ask(ctx context.Context, command, model, effort, instructions, text string)
 		return "", errors.New(last.ErrorMessage)
 	case plain != "":
 		return "", errors.New(plain)
-	case strings.TrimSpace(stderr.String()) != "":
-		return "", errors.New(strings.TrimSpace(stderr.String()))
+	case stderr != "":
+		return "", errors.New(stderr)
 	case ctx.Err() != nil:
 		return "", context.Cause(ctx)
 	case waitErr != nil:
