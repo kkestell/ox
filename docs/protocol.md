@@ -535,8 +535,9 @@ For rejection, use `{"behavior":"deny","message":"Reason for rejection"}` as
 `response`.
 
 Claude gets an allow as given, and a deny with its `message`, empty when
-omitted. Ur and Pi read `behavior` and `message`. Allow runs the call as the
-model wrote it; deny answers the call with the message, and the turn goes on.
+omitted. Pi also gets an allow's `updatedInput`, which replaces the call's
+input. Ur reads `behavior` and `message`, and its allow runs the call as the
+model wrote it. Deny answers the call with the message, and the turn goes on.
 
 A successful RPC consumes the pending request; a duplicate or late answer is
 rejected. Success confirms forwarding to the harness, not tool execution.

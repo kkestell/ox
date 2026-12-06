@@ -379,6 +379,8 @@ func TestLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each section's daemon runs only Claude.
+	cfg.Titling = config.Titling{Harness: "claude", Model: haiku, Effort: "low"}
 	// Claude's own model list takes every built-in model at its efforts, and
 	// lists Haiku 4.5 without effort.
 	check := claude.Harness("claude", true, "", noKey).CheckEfforts
@@ -1524,9 +1526,10 @@ func TestLivePi(t *testing.T) {
 		t.Errorf("Pi titled the session %q", title)
 	}
 	c.idle(id)
-	// turn sends text, answers each approval with response, and returns the
-	// approvals' tools and the turn's updates once the session is idle.
-	turn := func(text, response string) ([]string, []agent.Update) {
+	// turn sends text, answers each approval with answer's response to its
+	// request, and returns the approvals' tools and the turn's updates once
+	// the session is idle.
+	turn := func(text string, answer func(request json.RawMessage) string) ([]string, []agent.Update) {
 		t.Helper()
 		c.forget(id)
 		c.call("session/send", map[string]string{"session_id": id, "text": text})
@@ -1542,7 +1545,7 @@ func TestLivePi(t *testing.T) {
 				}
 				json.Unmarshal(u.Request, &request)
 				asked = append(asked, request.ToolName)
-				c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": json.RawMessage(response)})
+				c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": json.RawMessage(answer(u.Request))})
 			case u.Type == "exited":
 				t.Fatalf("%q ended the session: %s", text, u.Error)
 			case u.Type == "state" && u.State == "idle":
@@ -1550,9 +1553,13 @@ func TestLivePi(t *testing.T) {
 			}
 		}
 	}
+	// respond answers every approval with response.
+	respond := func(response string) func(json.RawMessage) string {
+		return func(json.RawMessage) string { return response }
+	}
 
 	// In Manual, the shell command waits for the user, and runs once allowed.
-	asked, _ := turn("Use the bash tool to run `touch allowed.txt`, then reply with just the word done.", `{"behavior":"allow"}`)
+	asked, _ := turn("Use the bash tool to run `touch allowed.txt`, then reply with just the word done.", respond(`{"behavior":"allow"}`))
 	if !slices.Contains(asked, "bash") {
 		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
 	}
@@ -1561,7 +1568,7 @@ func TestLivePi(t *testing.T) {
 	}
 
 	// A denied call tells Pi why, and the turn goes on to its result.
-	asked, updates := turn("Use the bash tool to run `touch denied.txt`, then reply with just the word done.", `{"behavior":"deny","message":"not now"}`)
+	asked, updates := turn("Use the bash tool to run `touch denied.txt`, then reply with just the word done.", respond(`{"behavior":"deny","message":"not now"}`))
 	if !slices.Contains(asked, "bash") {
 		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
 	}
@@ -1577,8 +1584,57 @@ func TestLivePi(t *testing.T) {
 		t.Errorf("after the denial: told Pi %v, turn ended %v: %+v", told, ended, updates)
 	}
 
+	// AskUserQuestion asks, and its result reports the answers an allow's
+	// updatedInput carries.
+	var expected string
+	asked, updates = turn("Use the AskUserQuestion tool to ask me one single-select question with the options Red and Blue, then reply with just the color I chose.", func(request json.RawMessage) string {
+		var call struct {
+			ToolName string          `json:"tool_name"`
+			Input    json.RawMessage `json:"input"`
+		}
+		json.Unmarshal(request, &call)
+		if call.ToolName != "AskUserQuestion" {
+			return `{"behavior":"deny","message":"no"}`
+		}
+		var questions struct {
+			Questions []struct {
+				Question string `json:"question"`
+				Options  []struct {
+					Label string `json:"label"`
+				} `json:"options"`
+			} `json:"questions"`
+		}
+		var input map[string]any
+		json.Unmarshal(call.Input, &questions)
+		json.Unmarshal(call.Input, &input)
+		answers := map[string]string{}
+		var pairs []string
+		for _, q := range questions.Questions {
+			answers[q.Question] = q.Options[0].Label
+			pairs = append(pairs, `"`+q.Question+`"="`+q.Options[0].Label+`"`)
+		}
+		expected = "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
+		input["answers"] = answers
+		response, _ := json.Marshal(map[string]any{"behavior": "allow", "updatedInput": input})
+		return string(response)
+	})
+	if !slices.Contains(asked, "AskUserQuestion") {
+		t.Fatalf("Haiku did not ask with AskUserQuestion (%v); run again", asked)
+	}
+	var questionID string
+	reported := false
+	for _, u := range updates {
+		if u.Type == "tool_use" && u.ToolName == "AskUserQuestion" {
+			questionID = u.ToolUseID
+		}
+		reported = reported || questionID != "" && u.Type == "tool_result" && u.ToolUseID == questionID && !u.Result.IsError && u.Result.Text == expected
+	}
+	if !reported {
+		t.Errorf("no AskUserQuestion result %q: %+v", expected, updates)
+	}
+
 	// Ox's tools run without asking, even in Manual.
-	asked, updates = turn("Call the mcp__ox__list_models tool now, then reply with just ok.", `{"behavior":"deny","message":"no"}`)
+	asked, updates = turn("Call the mcp__ox__list_models tool now, then reply with just ok.", respond(`{"behavior":"deny","message":"no"}`))
 	listed := false
 	for _, u := range updates {
 		if u.Type == "tool_use" && u.ToolName == "mcp__ox__list_models" {
@@ -1616,7 +1672,7 @@ func TestLivePi(t *testing.T) {
 		t.Errorf("the interrupted turn's result %+v", result)
 	}
 	c.idle(id)
-	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
+	turn("Reply with just the word ok.", respond(`{"behavior":"deny","message":"no"}`))
 	tokenOf := func() string {
 		t.Helper()
 		workspaces, err := st.Workspaces()
@@ -1672,7 +1728,7 @@ func TestLivePi(t *testing.T) {
 	if _, err := os.Stat(token); err != nil {
 		t.Fatalf("the resume token is not Pi's session file: %v", err)
 	}
-	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
+	turn("Reply with just the word ok.", respond(`{"behavior":"deny","message":"no"}`))
 	if tokenOf() != token {
 		t.Errorf("resuming changed the token from %q to %q", token, tokenOf())
 	}
@@ -1697,7 +1753,7 @@ func TestLivePi(t *testing.T) {
 	if err := os.WriteFile(token, append(append(moved, '\n'), rest...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	turn("Reply with just the word ok.", `{"behavior":"deny","message":"no"}`)
+	turn("Reply with just the word ok.", respond(`{"behavior":"deny","message":"no"}`))
 	if fork := tokenOf(); fork == token {
 		t.Error("the session resumed the file recorded in the missing directory")
 	} else if texts := userTexts(fork); len(texts) < 2 {

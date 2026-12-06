@@ -113,6 +113,30 @@ func TestApprovalRouting(t *testing.T) {
 	}
 }
 
+// AskUserQuestion asks in every mode, and an allow passes its updatedInput,
+// which carries the answers, to the extension.
+func TestQuestionsAsk(t *testing.T) {
+	var f *fixture
+	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto, agent.YOLO} {
+		f = newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = mode })
+		f.running()
+		f.feed(toolCall("q", "AskUserQuestion", `{"questions":[]}`))
+		if !f.asked("q") {
+			t.Errorf("%s did not ask AskUserQuestion", mode)
+		}
+		if c := f.written(); len(c) != 0 {
+			t.Errorf("%s wrote %v", mode, types(c))
+		}
+	}
+	f.kinds()
+	if err := f.a.Approve("q", agent.Allow{UpdatedInput: json.RawMessage(`{"questions":[],"answers":{"Q?":"A"}}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.one("extension_ui_response"); c.Value != `{"behavior":"allow","updatedInput":{"questions":[],"answers":{"Q?":"A"}}}` {
+		t.Errorf("the answer %+v", c)
+	}
+}
+
 // judging puts f's agent in Auto with model as its decision model.
 func judging(t *testing.T, model *autochecktest.Decisions) *fixture {
 	t.Helper()

@@ -455,15 +455,15 @@ stateDiagram-v2
   one written when the interrupt was sent, or the agent ends.
 - **Permissions:** The agent applies Ox's
   [permission mode](protocol.md#approval-lifecycle) to each `can_use_tool`
-  request with `autocheck.Route`, `Bash` and `Monitor` being shell calls. A
-  command it judges goes to `agent.Approvals`, whose goroutine reads the
-  session's instruction files and asks the decision model with the recent
-  messages and actions `Options.Recent` reads from the history.
-  `control_cancel_request`, `idle`, and the agent's end withdraw a judgment or
-  approval. Claude reports `requires_action` before every request, so the agent
-  ignores it and reports `requires_action` itself when it publishes an approval.
-  A permission mode change needs no control request. The agent acknowledges hook
-  callbacks and rejects other control request subtypes.
+  request with `autocheck.Route`, `Bash` and `Monitor` being shell calls and a
+  request that requires user interaction a question. A command it judges goes to
+  `agent.Approvals`, whose goroutine reads the session's instruction files and
+  asks the decision model with the recent messages and actions `Options.Recent`
+  reads from the history. `control_cancel_request`, `idle`, and the agent's end
+  withdraw a judgment or approval. Claude reports `requires_action` before every
+  request, so the agent ignores it and reports `requires_action` itself when it
+  publishes an approval. A permission mode change needs no control request. The
+  agent acknowledges hook callbacks and rejects other control request subtypes.
 - **Parking:** `Parkable` is derived from phase, state, pending approvals and
   judgments, and
   [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules).
@@ -531,11 +531,14 @@ extension, and the session file to resume as flags, and drives it over
 offers Pi, replacing it by a rename. The extension registers Ox's MCP server
 from `OX_PI_MCP`, under the server's `name` there, removes the variable from the
 environment Pi's tools inherit, and forwards every tool call to `oxd` as an
-input dialog titled `ox:tool_call`. It decides nothing:
+input dialog titled `ox:tool_call`, replacing a call's input with an allow's
+`updatedInput`. It also registers `AskUserQuestion`, whose result reports the
+answers an allow's `updatedInput` carries. It decides nothing:
 `internal/pi/approval.go` routes each call with `autocheck.Route`, `bash` being
-a shell call. A judged command goes to `agent.Approvals`, whose goroutine reads
-the instruction files Pi loads and asks the decision model. Every other dialog,
-from the user's own extensions, is declined at once.
+a shell call and `AskUserQuestion` a question. A judged command goes to
+`agent.Approvals`, whose goroutine reads the instruction files Pi loads and asks
+the decision model. Every other dialog, from the user's own extensions, is
+declined at once.
 
 The agent's phase is one value:
 
