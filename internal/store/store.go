@@ -433,12 +433,13 @@ func (s *Store) Events(sessionID string) ([]Event, error) {
 	return events, rows.Err()
 }
 
-// CronCreated reports whether the session's history records a CronCreate call.
-func (s *Store) CronCreated(sessionID string) (bool, error) {
-	var created bool
+// ToolCalled reports whether the session's history records a call of the
+// named tool.
+func (s *Store) ToolCalled(sessionID, toolName string) (bool, error) {
+	var called bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE session_id = ?
-		AND json_extract(data, '$.type') = 'tool_use' AND json_extract(data, '$.tool_name') = 'CronCreate')`, sessionID).Scan(&created)
-	return created, err
+		AND json_extract(data, '$.type') = 'tool_use' AND json_extract(data, '$.tool_name') = ?)`, sessionID, toolName).Scan(&called)
+	return called, err
 }
 
 // LastEvent returns the data of the session's latest event, or nil when it

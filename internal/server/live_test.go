@@ -408,6 +408,7 @@ func TestLive(t *testing.T) {
 				Instructions: sessionInstructions, Approved: approvedTools(),
 			},
 			OnUpdate:     func(u agent.Update) { direct = append(direct, u) },
+			Called:       func(string) (bool, error) { return false, nil },
 			OnResumable:  func(token string) { conversation = token },
 			OnConfigured: func(agent.Settings) {},
 			OnError:      func(err error) { l.t.Log(err) },

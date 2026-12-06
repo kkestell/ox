@@ -144,8 +144,14 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
 		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(), recent: options.Recent,
+	}
+	if options.Resume != "" {
 		// --resume restores only the jobs of main-thread CronCreate calls.
-		mayHaveSchedules: options.Resume != "" && options.CronCreated,
+		called, err := options.Called("CronCreate")
+		if err != nil {
+			a.onError(fmt.Errorf("read history: %w", err))
+		}
+		a.mayHaveSchedules = called
 	}
 	a.tracker = agent.NewTracker(a.publish)
 	a.approvals = agent.NewApprovals(a.tracker, events, done)

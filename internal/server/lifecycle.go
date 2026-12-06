@@ -188,17 +188,13 @@ func (sess *session) start() (agent.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	cronCreated, err := sess.server.store.CronCreated(sess.id)
-	if err != nil {
-		log.Printf("session %s: read history: %v", sess.id, err)
-	}
 	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
-		SessionID:   sess.id,
-		Workspace:   directory,
-		Resume:      sess.resumeToken,
-		CronCreated: cronCreated,
-		Recent:      sess.history.recent,
-		Settings:    sess.settings,
+		SessionID: sess.id,
+		Workspace: directory,
+		Resume:    sess.resumeToken,
+		Called:    sess.history.called,
+		Recent:    sess.history.recent,
+		Settings:  sess.settings,
 		MCP: agent.MCPServer{
 			Name:         mcpServerName,
 			Command:      sess.server.mcp.Forwarder,
