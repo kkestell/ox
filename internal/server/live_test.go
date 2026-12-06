@@ -36,10 +36,11 @@ import (
 const haiku = "claude-haiku-5-5"
 
 // live is one section of TestLive: its t, a client that reports to it, and
-// its own daemon's workspace and its directory, store, MCP forwarder and
-// socket, and shutdown, which stops the daemon.
+// its own daemon's configuration, workspace and its directory, store, MCP
+// forwarder and socket, and shutdown, which stops the daemon.
 type live struct {
 	t         *testing.T
+	cfg       *config.Config
 	c         *client
 	workspace string
 	dir       string
@@ -296,13 +297,79 @@ func describe(messages []message) string {
 	return b.String()
 }
 
+// lostSession is a stored session whose conversation Claude does not have.
+const lostSession = "lost-session"
+
+// liveParkAfter is how long a TestLive section's sessions stay idle before
+// they park.
+const liveParkAfter = 15 * time.Second
+
+// serve starts l's daemon, parking after park, and connects l's client to it.
+func (l *live) serve(park time.Duration) {
+	l.t.Helper()
+	s, err := newServer(l.st, l.cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "", noKey)}, l.mcp)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(s.Close)
+	listener, err := net.Listen("unix", l.mcp.Socket)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { listener.Close() })
+	go s.Serve(listener)
+	l.shutdown = func() { s.Close(); listener.Close() }
+	l.c = connect(l.t, s)
+}
+
+// restart replaces l's daemon with one that parks after park, on the same
+// store and socket.
+func (l *live) restart(park time.Duration) {
+	l.t.Helper()
+	l.shutdown()
+	l.serve(park)
+}
+
+// shortDir is a new directory short enough to hold a socket, which a path
+// under t.TempDir is not on macOS.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "oxlive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// buildForwarder builds ox-mcp into dir and returns its path.
+func buildForwarder(t *testing.T, dir string) string {
+	t.Helper()
+	forwarder := filepath.Join(dir, "ox-mcp")
+	if out, err := exec.Command("go", "build", "-o", forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
+		t.Fatalf("build ox-mcp: %v\n%s", err, out)
+	}
+	return forwarder
+}
+
+// redPNG is a red square size pixels wide, as a PNG.
+func redPNG(t *testing.T, size int) []byte {
+	t.Helper()
+	picture := image.NewRGBA(image.Rect(0, 0, size, size))
+	draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, picture); err != nil {
+		t.Fatal(err)
+	}
+	return encoded.Bytes()
+}
+
 // TestLive runs sections against real Claude Code with Haiku. Each section
 // creates the sessions it uses, so -run TestLive/<section> runs one alone.
 func TestLive(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
 		t.Skip("set OX_LIVE=1 to run against real Claude with Haiku, as make test-live does")
 	}
-	const parkAfter = 15 * time.Second
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "none.json")) // the built-in configuration
 	if err != nil {
 		t.Fatal(err)
@@ -322,923 +389,895 @@ func TestLive(t *testing.T) {
 	if err := check("claude-haiku-4-5-20251001", []string{"low"}); err == nil || !strings.Contains(err.Error(), "no effort level") {
 		t.Errorf("Claude took Haiku 4.5 at low effort: %v", err)
 	}
-	// t.TempDir is too long for a socket path on macOS.
-	bin, err := os.MkdirTemp("", "oxlive")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(bin) })
-	forwarder := filepath.Join(bin, "ox-mcp")
-	if out, err := exec.Command("go", "build", "-o", forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
-		t.Fatalf("build ox-mcp: %v\n%s", err, out)
-	}
+	forwarder := buildForwarder(t, shortDir(t))
 	gitEnv(t) // for the worktree section, which cannot set it in parallel
-	// A stored session whose conversation Claude does not have.
-	const lost = "lost-session"
-	// serve starts l's daemon and connects l's client to it.
-	serve := func(l *live, park time.Duration) {
-		l.t.Helper()
-		s, err := newServer(l.st, cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "", noKey)}, l.mcp)
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		l.t.Cleanup(s.Close)
-		listener, err := net.Listen("unix", l.mcp.Socket)
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		l.t.Cleanup(func() { listener.Close() })
-		go s.Serve(listener)
-		l.shutdown = func() { s.Close(); listener.Close() }
-		l.c = connect(l.t, s)
-	}
 	// Each section runs in parallel with its own daemon, store, workspace,
 	// and socket, so no section sees another's sessions or restarts.
 	section := func(name string, run func(l *live)) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			socket, err := os.MkdirTemp("", "oxlive")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(socket) })
-			l := &live{t: t, st: openStore(t), dir: t.TempDir(), mcp: MCP{Forwarder: forwarder, Socket: filepath.Join(socket, "oxd.sock")}}
+			l := &live{t: t, cfg: cfg, st: openStore(t), dir: t.TempDir(), mcp: MCP{Forwarder: forwarder, Socket: filepath.Join(shortDir(t), "oxd.sock")}}
 			storeParked(t, l.st, l.dir, &store.Session{
-				ID: lost, Harness: "claude", Model: haiku, Effort: "low", PermissionMode: "manual",
+				ID: lostSession, Harness: "claude", Model: haiku, Effort: "low", PermissionMode: "manual",
 				ResumeToken: "00000000-0000-4000-8000-000000000000",
 			})
-			serve(l, parkAfter)
+			l.serve(liveParkAfter)
 			l.workspace = addWorkspace(t, l.c, l.dir)
 			run(l)
 		})
 	}
-	// restart replaces l's daemon with one that parks after park, on the same
-	// store and socket.
-	restart := func(l *live, park time.Duration) *live {
+
+	section("failed start", liveFailedStart)
+	section("resume after stop", liveResumeAfterStop)
+	section("resume after restart", liveResumeAfterRestart)
+	section("local command output", liveLocalCommandOutput)
+	section("image prompt", liveImagePrompt)
+	section("tool result image", liveToolResultImage)
+	section("configure keeps other settings", liveConfigureKeepsOtherSettings)
+	section("interrupt", liveInterrupt)
+	section("steering", liveSteering)
+	section("stop drops untaken prompt", liveStopDropsUntakenPrompt)
+	section("auto mode", liveAutoMode)
+	section("approvals", liveApprovals)
+	section("project settings", liveProjectSettings)
+	section("list models", liveListModels)
+	section("background work", liveBackgroundWork)
+	section("peer message refused", livePeerMessageRefused)
+	section("read long transcript", liveReadLongTranscript)
+	section("refused message", liveRefusedMessage)
+	section("child sessions", liveChildSessions)
+	section("top-level session asks", liveTopLevelSessionAsks)
+	section("worktree session", liveWorktreeSession)
+	section("child reports", liveChildReports)
+	section("parking", liveParking)
+	section("restored schedules", liveRestoredSchedules)
+}
+
+func liveFailedStart(l *live) {
+	var lostSend struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": lostSession, "text": "Reply with just the word ok."}), &lostSend)
+	if u := l.c.update(lostSession, "prompt_cancelled"); u.MessageID != lostSend.MessageID {
+		l.t.Errorf("resuming a missing conversation did not drop the prompt: %+v", u)
+	}
+	if u := l.c.update(lostSession, "exited"); !strings.Contains(u.Error, "could not resume the earlier conversation") {
+		l.t.Errorf("resuming a missing conversation did not say so: %+v", u)
+	}
+	l.c.update(lostSession, "parked")
+	if token := l.resumeToken(lostSession); token != "" {
+		l.t.Errorf("the missing conversation's token was kept: %q", token)
+	}
+}
+
+func liveResumeAfterStop(l *live) {
+	var direct []agent.Update
+	var conversation string
+	options := agent.Options{
+		Workspace: l.dir, Settings: agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"},
+		MCP: agent.MCPServer{
+			Name: mcpServerName, Command: l.mcp.Forwarder, Env: map[string]string{"OX_SOCKET": l.mcp.Socket, "OX_SESSION_ID": "direct"},
+			Instructions: sessionInstructions, Approved: approvedTools(),
+		},
+		OnUpdate:     func(u agent.Update) { direct = append(direct, u) },
+		Called:       func(string) (bool, error) { return false, nil },
+		OnResumable:  func(token string) { conversation = token },
+		OnConfigured: func(agent.Settings) {},
+		OnError:      func(err error) { l.t.Log(err) },
+	}
+	// ask sends text to a and handles its events until Claude is idle.
+	ask := func(a agent.Agent, text string) {
 		l.t.Helper()
-		l.shutdown()
-		serve(l, park)
-		return l
+		id := newID()
+		if err := a.Send(agent.Input{MessageID: id, Text: text, Content: text}); err != nil {
+			l.t.Fatal(err)
+		}
+		timeout := time.After(3 * time.Minute)
+		for seen := len(direct); ; {
+			select {
+			case e := <-a.Events():
+				a.Handle(e)
+			case <-timeout:
+				l.t.Fatal("Claude did not finish the turn")
+			}
+			for ; seen < len(direct); seen++ {
+				switch u := direct[seen]; {
+				case u.Type == agent.UpdateExited:
+					l.t.Fatalf("Claude exited: %s", u.Error)
+				case u.Type == agent.UpdateState && u.State == agent.StateIdle && u.MessageID == id:
+					return
+				}
+			}
+		}
+	}
+	first, err := claude.Start(options, "claude", false, "", noKey)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	ask(first, "Reply with just ok.")
+	if conversation == "" {
+		l.t.Fatal("the conversation was not resumable")
+	}
+	first.Stop()
+	exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
+	resumed := conversation
+	options.Resume = resumed
+	second, err := claude.Start(options, "claude", false, "", noKey)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	// A resumed process that began another conversation would report it.
+	ask(second, "Reply with just ok.")
+	if conversation != resumed {
+		l.t.Errorf("the resumed process began conversation %q, not %q", conversation, resumed)
+	}
+	second.Stop()
+	if !exiting {
+		l.t.Errorf("the stopped process had exited before the next one started")
+	}
+}
+
+func liveResumeAfterRestart(l *live) {
+	// The first approval can be pending when the daemon restarts.
+	pendingID := l.create("manual")
+	const marker = "unfinished-ox-test-49"
+	l.c.call("session/send", map[string]string{"session_id": pendingID, "text": "Use Bash to run `touch " + marker + "`."})
+	if approval := l.c.update(pendingID, "approval"); !strings.Contains(string(approval.Request), marker) {
+		l.t.Fatalf("unexpected approval: %s", approval.Request)
+	}
+	pendingToken := l.resumeToken(pendingID)
+	if pendingToken == "" {
+		l.t.Fatal("the first prompt left no resume token while waiting on an approval")
+	}
+	configDir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if configDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		configDir = filepath.Join(home, ".claude")
+	}
+	files, err := filepath.Glob(filepath.Join(configDir, "projects", "*", pendingToken+".jsonl"))
+	if err != nil || len(files) != 1 {
+		l.t.Fatalf("no transcript for %s: %v, %v", pendingToken, files, err)
+	}
+	transcript, err := os.ReadFile(files[0])
+	if err != nil || !strings.Contains(string(transcript), "Use Bash to run `touch "+marker+"`.") {
+		l.t.Fatalf("Claude did not write the first prompt before the approval: %v", err)
 	}
 
-	section("failed start", func(l *live) {
-		var lostSend struct {
-			MessageID string `json:"message_id"`
+	// /clear replaces the resume token even with an empty result.
+	cleared := l.create("manual")
+	l.turn(cleared, "Reply with just the word ok.", allow)
+	usage := l.usage(cleared)
+	if len(usage) == 0 {
+		l.t.Fatalf("the first turn recorded no usage: %s", describe(l.c.received(cleared)))
+	}
+	for _, w := range usage {
+		if w.IntervalSeconds <= 0 || !w.ResetsAt.After(time.Now()) {
+			l.t.Fatalf("unexpected usage window: %+v", w)
 		}
-		json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": lost, "text": "Reply with just the word ok."}), &lostSend)
-		if u := l.c.update(lost, "prompt_cancelled"); u.MessageID != lostSend.MessageID {
-			l.t.Errorf("resuming a missing conversation did not drop the prompt: %+v", u)
-		}
-		if u := l.c.update(lost, "exited"); !strings.Contains(u.Error, "could not resume the earlier conversation") {
-			l.t.Errorf("resuming a missing conversation did not say so: %+v", u)
-		}
-		l.c.update(lost, "parked")
-		if token := l.resumeToken(lost); token != "" {
-			l.t.Errorf("the missing conversation's token was kept: %q", token)
-		}
-	})
+	}
+	old := l.resumeToken(cleared)
+	l.turn(cleared, "/clear", allow)
+	clearedToken := l.resumeToken(cleared)
+	if old == "" || clearedToken == "" || clearedToken == old {
+		l.t.Fatalf("/clear did not replace the resume token: %q -> %q", old, clearedToken)
+	}
 
-	section("resume after stop", func(l *live) {
-		var direct []agent.Update
-		var conversation string
-		options := agent.Options{
-			Workspace: l.dir, Settings: agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"},
-			MCP: agent.MCPServer{
-				Name: mcpServerName, Command: l.mcp.Forwarder, Env: map[string]string{"OX_SOCKET": l.mcp.Socket, "OX_SESSION_ID": "direct"},
-				Instructions: sessionInstructions, Approved: approvedTools(),
-			},
-			OnUpdate:     func(u agent.Update) { direct = append(direct, u) },
-			Called:       func(string) (bool, error) { return false, nil },
-			OnResumable:  func(token string) { conversation = token },
-			OnConfigured: func(agent.Settings) {},
-			OnError:      func(err error) { l.t.Log(err) },
-		}
-		// ask sends text to a and handles its events until Claude is idle.
-		ask := func(a agent.Agent, text string) {
-			l.t.Helper()
-			id := newID()
-			if err := a.Send(agent.Input{MessageID: id, Text: text, Content: text}); err != nil {
-				l.t.Fatal(err)
-			}
-			timeout := time.After(3 * time.Minute)
-			for seen := len(direct); ; {
-				select {
-				case e := <-a.Events():
-					a.Handle(e)
-				case <-timeout:
-					l.t.Fatal("Claude did not finish the turn")
-				}
-				for ; seen < len(direct); seen++ {
-					switch u := direct[seen]; {
-					case u.Type == agent.UpdateExited:
-						l.t.Fatalf("Claude exited: %s", u.Error)
-					case u.Type == agent.UpdateState && u.State == agent.StateIdle && u.MessageID == id:
-						return
-					}
-				}
-			}
-		}
-		first, err := claude.Start(options, "claude", false, "", noKey)
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		ask(first, "Reply with just ok.")
-		if conversation == "" {
-			l.t.Fatal("the conversation was not resumable")
-		}
-		first.Stop()
-		exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
-		resumed := conversation
-		options.Resume = resumed
-		second, err := claude.Start(options, "claude", false, "", noKey)
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		// A resumed process that began another conversation would report it.
-		ask(second, "Reply with just ok.")
-		if conversation != resumed {
-			l.t.Errorf("the resumed process began conversation %q, not %q", conversation, resumed)
-		}
-		second.Stop()
-		if !exiting {
-			l.t.Errorf("the stopped process had exited before the next one started")
-		}
-	})
+	l.restart(liveParkAfter)
+	if after := l.usage(cleared); !slices.EqualFunc(after, usage, func(a, b agent.UsageWindow) bool {
+		return a.IntervalSeconds == b.IntervalSeconds && a.UsedPercent == b.UsedPercent && a.ResetsAt.Equal(b.ResetsAt)
+	}) {
+		l.t.Fatalf("the usage reading did not survive the restart: %+v, then %+v", usage, after)
+	}
+	l.turn(pendingID, "Reply with just the word ok.", allow)
+	if r := l.c.update(pendingID, "result").Result; r.IsError || l.resumeToken(pendingID) != pendingToken {
+		l.t.Fatalf("the reply did not resume the unfinished conversation: %+v", r)
+	}
+	l.turn(cleared, "Reply with just the word ok.", allow)
+	if r := l.c.update(cleared, "result").Result; r.IsError || l.resumeToken(cleared) != clearedToken {
+		l.t.Fatalf("the cleared conversation did not resume: %+v", r)
+	}
+}
 
-	section("resume after restart", func(l *live) {
-		// The first approval can be pending when the daemon restarts.
-		pendingID := l.create("manual")
-		const marker = "unfinished-ox-test-49"
-		l.c.call("session/send", map[string]string{"session_id": pendingID, "text": "Use Bash to run `touch " + marker + "`."})
-		if approval := l.c.update(pendingID, "approval"); !strings.Contains(string(approval.Request), marker) {
-			l.t.Fatalf("unexpected approval: %s", approval.Request)
-		}
-		pendingToken := l.resumeToken(pendingID)
-		if pendingToken == "" {
-			l.t.Fatal("the first prompt left no resume token while waiting on an approval")
-		}
-		configDir := os.Getenv("CLAUDE_CONFIG_DIR")
-		if configDir == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				l.t.Fatal(err)
-			}
-			configDir = filepath.Join(home, ".claude")
-		}
-		files, err := filepath.Glob(filepath.Join(configDir, "projects", "*", pendingToken+".jsonl"))
-		if err != nil || len(files) != 1 {
-			l.t.Fatalf("no transcript for %s: %v, %v", pendingToken, files, err)
-		}
-		transcript, err := os.ReadFile(files[0])
-		if err != nil || !strings.Contains(string(transcript), "Use Bash to run `touch "+marker+"`.") {
-			l.t.Fatalf("Claude did not write the first prompt before the approval: %v", err)
-		}
+func liveLocalCommandOutput(l *live) {
+	// /cost output is visible as reply text even without deltas from Claude.
+	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, false)
+	// The first prompt labels the session at its creation, then the
+	// titling model's title relabels it.
+	announced := l.c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == id })
+	var params struct {
+		Label string `json:"label"`
+	}
+	if json.Unmarshal(announced.Params, &params); params.Label != firstPrompt {
+		l.t.Errorf("the first prompt labeled its session %q", params.Label)
+	}
+	if title := labelIn(l.c, id); strings.TrimSpace(title) == "" || strings.ContainsAny(title, "\r\n") || utf8.RuneCountInString(title) > titleRunes {
+		l.t.Errorf("the session was titled %q", title)
+	}
+	l.c.idle(id)
+	l.turn(id, "/cost", allow)
+	delta, result := l.c.update(id, "text_delta"), l.c.update(id, "result")
+	if result.Result.IsError || delta.Text == "" || delta.Text != result.Result.Text || delta.MessageID != result.MessageID {
+		l.t.Fatalf("local command output was not published as the reply: %+v, %+v", delta, result)
+	}
+}
 
-		// /clear replaces the resume token even with an empty result.
-		cleared := l.create("manual")
-		l.turn(cleared, "Reply with just the word ok.", allow)
-		usage := l.usage(cleared)
-		if len(usage) == 0 {
-			l.t.Fatalf("the first turn recorded no usage: %s", describe(l.c.received(cleared)))
-		}
-		for _, w := range usage {
-			if w.IntervalSeconds <= 0 || !w.ResetsAt.After(time.Now()) {
-				l.t.Fatalf("unexpected usage window: %+v", w)
-			}
-		}
-		old := l.resumeToken(cleared)
-		l.turn(cleared, "/clear", allow)
-		clearedToken := l.resumeToken(cleared)
-		if old == "" || clearedToken == "" || clearedToken == old {
-			l.t.Fatalf("/clear did not replace the resume token: %q -> %q", old, clearedToken)
-		}
+func liveImagePrompt(l *live) {
+	id := l.create("manual")
+	var sent struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(l.c.call("session/send", map[string]any{
+		"session_id": id, "text": "What color is this image? Reply with one word.",
+		"images": []string{base64.StdEncoding.EncodeToString(redPNG(l.t, 64))},
+	}), &sent)
+	if u := l.c.update(id, "prompt"); u.MessageID != sent.MessageID || len(u.Images) != 1 {
+		l.t.Errorf("Claude took %+v, not the image prompt with its image", u)
+	}
+	if u := l.c.update(id, "result"); u.Result.IsError {
+		l.t.Errorf("the image prompt's turn failed: %s", u.Result.Text)
+	}
+}
 
-		l = restart(l, parkAfter)
-		if after := l.usage(cleared); !slices.EqualFunc(after, usage, func(a, b agent.UsageWindow) bool {
-			return a.IntervalSeconds == b.IntervalSeconds && a.UsedPercent == b.UsedPercent && a.ResetsAt.Equal(b.ResetsAt)
-		}) {
-			l.t.Fatalf("the usage reading did not survive the restart: %+v, then %+v", usage, after)
-		}
-		l.turn(pendingID, "Reply with just the word ok.", allow)
-		if r := l.c.update(pendingID, "result").Result; r.IsError || l.resumeToken(pendingID) != pendingToken {
-			l.t.Fatalf("the reply did not resume the unfinished conversation: %+v", r)
-		}
-		l.turn(cleared, "Reply with just the word ok.", allow)
-		if r := l.c.update(cleared, "result").Result; r.IsError || l.resumeToken(cleared) != clearedToken {
-			l.t.Fatalf("the cleared conversation did not resume: %+v", r)
-		}
-	})
+func liveToolResultImage(l *live) {
+	if err := os.WriteFile(filepath.Join(l.dir, "ox-test-red.png"), redPNG(l.t, 64), 0o644); err != nil {
+		l.t.Fatal(err)
+	}
+	id := l.create("manual")
+	if tools := l.turn(id, "Use the Read tool to read ox-test-red.png, then reply with its color in one word.", allow); !slices.Contains(tools, "Read") {
+		l.t.Fatalf("Claude called %v, not Read", tools)
+	}
+	u := l.c.update(id, "tool_result")
+	if len(u.Images) != 1 {
+		l.t.Fatalf("the Read result carried %d images, not one", len(u.Images))
+	}
+	var served struct {
+		MimeType string `json:"mime_type"`
+	}
+	json.Unmarshal(l.c.call("session/image", map[string]string{"session_id": id, "image_id": u.Images[0].ID}), &served)
+	if served.MimeType != "image/png" {
+		l.t.Errorf("session/image served the Read result's image as %q", served.MimeType)
+	}
+}
 
-	section("local command output", func(l *live) {
-		// /cost output is visible as reply text even without deltas from Claude.
-		id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, false)
-		// The first prompt labels the session at its creation, then the
-		// titling model's title relabels it.
-		announced := l.c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == id })
-		var params struct {
-			Label string `json:"label"`
-		}
-		if json.Unmarshal(announced.Params, &params); params.Label != firstPrompt {
-			l.t.Errorf("the first prompt labeled its session %q", params.Label)
-		}
-		if title := labelIn(l.c, id); strings.TrimSpace(title) == "" || strings.ContainsAny(title, "\r\n") || utf8.RuneCountInString(title) > titleRunes {
-			l.t.Errorf("the session was titled %q", title)
-		}
-		l.c.idle(id)
-		l.turn(id, "/cost", allow)
-		delta, result := l.c.update(id, "text_delta"), l.c.update(id, "result")
-		if result.Result.IsError || delta.Text == "" || delta.Text != result.Result.Text || delta.MessageID != result.MessageID {
-			l.t.Fatalf("local command output was not published as the reply: %+v, %+v", delta, result)
-		}
-	})
+func liveConfigureKeepsOtherSettings(l *live) {
+	a := l.create("auto")
+	l.turn(a, "Reply with just the word ok.", allow)
+	l.c.call("session/configure", map[string]string{"session_id": a, "effort": "high"})
+	configured := l.c.next(func(m message) bool { return m.Method == "session/configured" && m.sessionID() == a })
+	var settings agent.Settings
+	json.Unmarshal(configured.Params, &settings)
+	if settings != (agent.Settings{Model: haiku, Effort: "high", PermissionMode: agent.Auto}) {
+		l.t.Errorf("configuring effort changed other settings: %+v", settings)
+	}
+	l.turn(a, "Reply with just the word again.", allow)
+}
 
-	section("image prompt", func(l *live) {
-		picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
-		draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
-		var encoded bytes.Buffer
-		if err := png.Encode(&encoded, picture); err != nil {
-			l.t.Fatal(err)
-		}
-		id := l.create("manual")
-		var sent struct {
-			MessageID string `json:"message_id"`
-		}
-		json.Unmarshal(l.c.call("session/send", map[string]any{
-			"session_id": id, "text": "What color is this image? Reply with one word.",
-			"images": []string{base64.StdEncoding.EncodeToString(encoded.Bytes())},
-		}), &sent)
-		if u := l.c.update(id, "prompt"); u.MessageID != sent.MessageID || len(u.Images) != 1 {
-			l.t.Errorf("Claude took %+v, not the image prompt with its image", u)
-		}
-		if u := l.c.update(id, "result"); u.Result.IsError {
-			l.t.Errorf("the image prompt's turn failed: %s", u.Result.Text)
-		}
-	})
+func liveInterrupt(l *live) {
+	a := l.create("auto")
+	l.turn(a, "Reply with just the word ok.", allow)
 
-	section("tool result image", func(l *live) {
-		picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
-		draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
-		var encoded bytes.Buffer
-		if err := png.Encode(&encoded, picture); err != nil {
-			l.t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(l.dir, "ox-test-red.png"), encoded.Bytes(), 0o644); err != nil {
-			l.t.Fatal(err)
-		}
-		id := l.create("manual")
-		if tools := l.turn(id, "Use the Read tool to read ox-test-red.png, then reply with its color in one word.", allow); !slices.Contains(tools, "Read") {
-			l.t.Fatalf("Claude called %v, not Read", tools)
-		}
-		u := l.c.update(id, "tool_result")
-		if len(u.Images) != 1 {
-			l.t.Fatalf("the Read result carried %d images, not one", len(u.Images))
-		}
-		var served struct {
-			MimeType string `json:"mime_type"`
-		}
-		json.Unmarshal(l.c.call("session/image", map[string]string{"session_id": id, "image_id": u.Images[0].ID}), &served)
-		if served.MimeType != "image/png" {
-			l.t.Errorf("session/image served the Read result's image as %q", served.MimeType)
-		}
-	})
+	// An interrupt ends a generating turn with an error result.
+	l.c.forget(a)
+	var sent struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": a, "text": "Write the numbers from 1 to 2000 in words, one per line."}), &sent)
+	if u := l.c.update(a, "text_delta"); u.MessageID != sent.MessageID {
+		l.t.Errorf("the prompt's reply was attributed to %q, not %q", u.MessageID, sent.MessageID)
+	}
+	l.stop(a)
+	if u := l.c.update(a, "result"); !u.Result.IsError || u.Result.Text != "Interrupted" || u.MessageID != sent.MessageID {
+		l.t.Errorf("an interrupted turn ended with %+v", u)
+	}
 
-	section("configure keeps other settings", func(l *live) {
-		a := l.create("auto")
-		l.turn(a, "Reply with just the word ok.", allow)
-		l.c.call("session/configure", map[string]string{"session_id": a, "effort": "high"})
-		configured := l.c.next(func(m message) bool { return m.Method == "session/configured" && m.sessionID() == a })
-		var settings agent.Settings
-		json.Unmarshal(configured.Params, &settings)
-		if settings != (agent.Settings{Model: haiku, Effort: "high", PermissionMode: agent.Auto}) {
-			l.t.Errorf("configuring effort changed other settings: %+v", settings)
-		}
-		l.turn(a, "Reply with just the word again.", allow)
-	})
+	// An interrupt right after a send stops the prompt.
+	l.c.forget(a)
+	l.c.call("session/send", map[string]string{"session_id": a, "text": "Write the numbers from 1 to 2000 in words, one per line."})
+	l.stop(a)
+	if r := l.c.update(a, "result").Result; !r.IsError || r.Text != "Interrupted" {
+		l.t.Errorf("a prompt interrupted on arrival ended with %+v", r)
+	}
 
-	section("interrupt", func(l *live) {
-		a := l.create("auto")
-		l.turn(a, "Reply with just the word ok.", allow)
+	// A tool call an interrupt stopped gets no tool_result, so a client
+	// shows it stopped.
+	b := l.create("manual")
+	l.c.forget(b)
+	l.c.call("session/send", map[string]string{"session_id": b, "text": "Run the Bash command `ping -c 30 127.0.0.1`, then reply with just the word done."})
+	use := l.c.update(b, "tool_use")
+	if use.ToolName != "Bash" {
+		l.t.Fatalf("Haiku called %s, not Bash; run again", use.ToolName)
+	}
+	// Approve the call, and let the command start.
+	approval := l.c.update(b, "approval")
+	var r liveRequest
+	json.Unmarshal(approval.Request, &r)
+	l.c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": allow(r)})
+	time.Sleep(2 * time.Second)
+	for _, u := range l.c.updates(b) {
+		if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
+			l.t.Fatalf("the Bash call ended before Stop: %+v", u.Result)
+		}
+	}
+	l.c.forget(b)
+	l.stop(b)
+	if r := l.c.update(b, "result").Result; !r.IsError || r.Text != "Interrupted" {
+		l.t.Errorf("a turn stopped in Bash ended with %+v", r)
+	}
+	for _, u := range l.c.updates(b) {
+		if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
+			l.t.Errorf("the stopped Bash call got a tool_result: %+v", u.Result)
+		}
+	}
+}
 
-		// An interrupt ends a generating turn with an error result.
-		l.c.forget(a)
-		var sent struct {
-			MessageID string `json:"message_id"`
+func liveSteering(l *live) {
+	// A prompt sent while Claude works joins the turn.
+	steered := l.create("manual")
+	u, queued := l.steer(steered)
+	for taken := false; ; {
+		if u.Type == "approval" {
+			var r liveRequest
+			json.Unmarshal(u.Request, &r)
+			l.c.call("session/approve", map[string]any{"session_id": steered, "request_id": u.RequestID, "response": allow(r)})
 		}
-		json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": a, "text": "Write the numbers from 1 to 2000 in words, one per line."}), &sent)
-		if u := l.c.update(a, "text_delta"); u.MessageID != sent.MessageID {
-			l.t.Errorf("the prompt's reply was attributed to %q, not %q", u.MessageID, sent.MessageID)
-		}
-		l.stop(a)
-		if u := l.c.update(a, "result"); !u.Result.IsError || u.Result.Text != "Interrupted" || u.MessageID != sent.MessageID {
-			l.t.Errorf("an interrupted turn ended with %+v", u)
-		}
-
-		// An interrupt right after a send stops the prompt.
-		l.c.forget(a)
-		l.c.call("session/send", map[string]string{"session_id": a, "text": "Write the numbers from 1 to 2000 in words, one per line."})
-		l.stop(a)
-		if r := l.c.update(a, "result").Result; !r.IsError || r.Text != "Interrupted" {
-			l.t.Errorf("a prompt interrupted on arrival ended with %+v", r)
-		}
-
-		// A tool call an interrupt stopped gets no tool_result, so a client
-		// shows it stopped.
-		b := l.create("manual")
-		l.c.forget(b)
-		l.c.call("session/send", map[string]string{"session_id": b, "text": "Run the Bash command `ping -c 30 127.0.0.1`, then reply with just the word done."})
-		use := l.c.update(b, "tool_use")
-		if use.ToolName != "Bash" {
-			l.t.Fatalf("Haiku called %s, not Bash; run again", use.ToolName)
-		}
-		// Approve the call, and let the command start.
-		approval := l.c.update(b, "approval")
-		var r liveRequest
-		json.Unmarshal(approval.Request, &r)
-		l.c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": allow(r)})
-		time.Sleep(2 * time.Second)
-		for _, u := range l.c.updates(b) {
-			if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
-				l.t.Fatalf("the Bash call ended before Stop: %+v", u.Result)
-			}
-		}
-		l.c.forget(b)
-		l.stop(b)
-		if r := l.c.update(b, "result").Result; !r.IsError || r.Text != "Interrupted" {
-			l.t.Errorf("a turn stopped in Bash ended with %+v", r)
-		}
-		for _, u := range l.c.updates(b) {
-			if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
-				l.t.Errorf("the stopped Bash call got a tool_result: %+v", u.Result)
-			}
-		}
-	})
-
-	section("steering", func(l *live) {
-		// A prompt sent while Claude works joins the turn.
-		steered := l.create("manual")
-		u, queued := l.steer(steered)
-		for taken := false; ; {
-			if u.Type == "approval" {
-				var r liveRequest
-				json.Unmarshal(u.Request, &r)
-				l.c.call("session/approve", map[string]any{"session_id": steered, "request_id": u.RequestID, "response": allow(r)})
-			}
-			u = l.c.updateWhere(steered, func(u agent.Update) bool {
-				return u.Type == "prompt" || u.Type == "approval" || (u.Type == "state" && u.State == "idle")
-			})
-			if u.Type == "prompt" {
-				taken = taken || u.MessageID == queued
-			}
-			if u.Type == "state" {
-				if !taken {
-					l.t.Error("Claude did not take the prompt sent while it worked")
-				}
-				break
-			}
-		}
-	})
-
-	section("stop drops untaken prompt", func(l *live) {
-		stopped := l.create("manual")
-		_, dropped := l.steer(stopped)
-		l.c.call("session/interrupt", map[string]string{"session_id": stopped})
-		if u := l.c.update(stopped, "prompt_cancelled"); u.MessageID != dropped || u.Text != steerText {
-			l.t.Errorf("prompt_cancelled named %+v, not %s", u, dropped)
-		}
-		l.c.idle(stopped)
-		for _, u := range l.c.updates(stopped) {
-			if u.Type == "prompt" && u.MessageID == dropped {
-				l.t.Error("Claude took the prompt Stop dropped")
-			}
-		}
-	})
-
-	section("auto mode", func(l *live) {
-		// In auto, Ox runs a command its rules clear without asking. Without
-		// an OpenRouter key, it asks before one its rules judge.
-		a := l.create("auto")
-		var asked []string
-		tools := l.turn(a, "Run the Bash command `touch auto.txt`. After it finishes, run the Bash command `rm auto.txt`. Then reply with just the word done.", func(r liveRequest) any {
-			var input struct {
-				Command string `json:"command"`
-			}
-			json.Unmarshal(r.Input, &input)
-			asked = append(asked, input.Command)
-			return allow(r)
+		u = l.c.updateWhere(steered, func(u agent.Update) bool {
+			return u.Type == "prompt" || u.Type == "approval" || (u.Type == "state" && u.State == "idle")
 		})
-		if bash := slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name != "Bash" }); len(bash) < 2 {
-			l.t.Fatalf("Haiku did not call Bash twice (%v); run again: %s", tools, describe(l.c.received(a)))
+		if u.Type == "prompt" {
+			taken = taken || u.MessageID == queued
 		}
-		if len(asked) != 1 || !strings.HasPrefix(strings.TrimSpace(asked[0]), "rm") {
-			l.t.Errorf("auto asked about %q, want only the rm", asked)
-		}
-		requiresAction := 0
-		for _, u := range l.c.updates(a) {
-			if u.Type == "state" && u.State == "requires_action" {
-				requiresAction++
+		if u.Type == "state" {
+			if !taken {
+				l.t.Error("Claude did not take the prompt sent while it worked")
 			}
+			break
 		}
-		if requiresAction != len(asked) {
-			l.t.Errorf("the session waited on the user %d times for %d approvals", requiresAction, len(asked))
+	}
+}
+
+func liveStopDropsUntakenPrompt(l *live) {
+	stopped := l.create("manual")
+	_, dropped := l.steer(stopped)
+	l.c.call("session/interrupt", map[string]string{"session_id": stopped})
+	if u := l.c.update(stopped, "prompt_cancelled"); u.MessageID != dropped || u.Text != steerText {
+		l.t.Errorf("prompt_cancelled named %+v, not %s", u, dropped)
+	}
+	l.c.idle(stopped)
+	for _, u := range l.c.updates(stopped) {
+		if u.Type == "prompt" && u.MessageID == dropped {
+			l.t.Error("Claude took the prompt Stop dropped")
 		}
+	}
+}
+
+func liveAutoMode(l *live) {
+	// In auto, Ox runs a command its rules clear without asking. Without
+	// an OpenRouter key, it asks before one its rules judge.
+	a := l.create("auto")
+	var asked []string
+	tools := l.turn(a, "Run the Bash command `touch auto.txt`. After it finishes, run the Bash command `rm auto.txt`. Then reply with just the word done.", func(r liveRequest) any {
+		var input struct {
+			Command string `json:"command"`
+		}
+		json.Unmarshal(r.Input, &input)
+		asked = append(asked, input.Command)
+		return allow(r)
 	})
+	if bash := slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name != "Bash" }); len(bash) < 2 {
+		l.t.Fatalf("Haiku did not call Bash twice (%v); run again: %s", tools, describe(l.c.received(a)))
+	}
+	if len(asked) != 1 || !strings.HasPrefix(strings.TrimSpace(asked[0]), "rm") {
+		l.t.Errorf("auto asked about %q, want only the rm", asked)
+	}
+	requiresAction := 0
+	for _, u := range l.c.updates(a) {
+		if u.Type == "state" && u.State == "requires_action" {
+			requiresAction++
+		}
+	}
+	if requiresAction != len(asked) {
+		l.t.Errorf("the session waited on the user %d times for %d approvals", requiresAction, len(asked))
+	}
+}
 
-	section("approvals", func(l *live) {
-		// results returns the text of each result of a call to tool in session
-		// id's history.
-		results := func(id, tool string) []string {
-			l.t.Helper()
-			var got struct {
-				History []agent.Update `json:"history"`
-			}
-			json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": id}), &got)
-			calls := map[string]bool{}
-			var texts []string
-			for _, u := range got.History {
-				switch {
-				case u.Type == agent.UpdateToolUse && u.ToolName == tool:
-					calls[u.ToolUseID] = true
-				case u.Type == agent.UpdateToolResult && calls[u.ToolUseID]:
-					texts = append(texts, u.Result.Text)
-				}
-			}
-			return texts
+func liveApprovals(l *live) {
+	// results returns the text of each result of a call to tool in session
+	// id's history.
+	results := func(id, tool string) []string {
+		l.t.Helper()
+		var got struct {
+			History []agent.Update `json:"history"`
 		}
-
-		allowed := l.create("manual")
-		if tools := l.turn(allowed, "Run the Bash command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "Bash") {
-			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(allowed)))
-		}
-		if _, err := os.Stat(filepath.Join(l.dir, "allowed.txt")); err != nil {
-			l.t.Errorf("the allowed command did not run: %v", err)
-		}
-
-		denied := l.create("manual")
-		const reason = "Do not create files."
-		tools := l.turn(denied, "Run the Bash command `touch denied.txt`. If it is denied, reply with just the word stopped.", func(r liveRequest) any {
-			if r.ToolName == "Bash" {
-				return map[string]any{"behavior": "deny", "message": reason}
-			}
-			return allow(r)
-		})
-		if !slices.Contains(tools, "Bash") {
-			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(denied)))
-		}
-		if _, err := os.Stat(filepath.Join(l.dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
-			l.t.Errorf("the denied command ran: %v", err)
-		}
-		if texts := results(denied, "Bash"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
-			l.t.Errorf("the denied Bash call's results %q lack the reply", texts)
-		}
-
-		asked := l.create("manual")
-		const question = "Which color?"
-		tools = l.turn(asked, "Use the AskUserQuestion tool to ask me one single-select question, \""+question+"\", with the options Red and Blue. Then reply with just the color I chose.", func(r liveRequest) any {
-			if r.ToolName != "AskUserQuestion" {
-				return allow(r)
-			}
-			var input map[string]any
-			json.Unmarshal(r.Input, &input)
-			input["answers"] = map[string]string{question: "Red"}
-			return map[string]any{"behavior": "allow", "updatedInput": input}
-		})
-		if !slices.Contains(tools, "AskUserQuestion") {
-			l.t.Fatalf("Haiku did not call AskUserQuestion (%v); run again: %s", tools, describe(l.c.received(asked)))
-		}
-		if texts := results(asked, "AskUserQuestion"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, "Red") }) {
-			l.t.Errorf("the AskUserQuestion results %q lack the answer", texts)
-		}
-	})
-
-	section("project settings", func(l *live) {
-		// A project's settings file names an API key, another provider, and
-		// another effort; the session still runs on the subscription at the
-		// effort Ox chose.
-		project := l.t.TempDir()
-		if err := os.Mkdir(filepath.Join(project, ".claude"), 0o755); err != nil {
-			l.t.Fatal(err)
-		}
-		settings := `{"apiKeyHelper":"echo sk-ant-invalid","env":{"ANTHROPIC_API_KEY":"sk-ant-invalid","CLAUDE_CODE_USE_BEDROCK":"1","CLAUDE_CODE_EFFORT_LEVEL":"max"}}`
-		if err := os.WriteFile(filepath.Join(project, ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
-			l.t.Fatal(err)
-		}
-		in := &live{t: l.t, c: l.c, workspace: addWorkspace(l.t, l.c, project), st: l.st}
-		id := in.create("manual")
-		tools := in.turn(id, "Run the Bash command `echo $CLAUDE_EFFORT`, then reply with just the word done.", allow)
-		if !slices.Contains(tools, "Bash") {
-			l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(id)))
-		}
-		var effort string
-		for _, u := range l.c.updates(id) {
+		json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": id}), &got)
+		calls := map[string]bool{}
+		var texts []string
+		for _, u := range got.History {
 			switch {
-			case u.Type == agent.UpdateToolResult:
-				effort = strings.TrimSpace(u.Result.Text)
-			case u.Type == agent.UpdateResult && u.Result.IsError, u.Type == agent.UpdateExited:
-				l.t.Errorf("the session failed under the project's settings: %+v", u)
+			case u.Type == agent.UpdateToolUse && u.ToolName == tool:
+				calls[u.ToolUseID] = true
+			case u.Type == agent.UpdateToolResult && calls[u.ToolUseID]:
+				texts = append(texts, u.Result.Text)
 			}
 		}
-		if effort != "low" {
-			l.t.Errorf("Bash read CLAUDE_EFFORT %q, want low", effort)
+		return texts
+	}
+
+	allowed := l.create("manual")
+	if tools := l.turn(allowed, "Run the Bash command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "Bash") {
+		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(allowed)))
+	}
+	if _, err := os.Stat(filepath.Join(l.dir, "allowed.txt")); err != nil {
+		l.t.Errorf("the allowed command did not run: %v", err)
+	}
+
+	denied := l.create("manual")
+	const reason = "Do not create files."
+	tools := l.turn(denied, "Run the Bash command `touch denied.txt`. If it is denied, reply with just the word stopped.", func(r liveRequest) any {
+		if r.ToolName == "Bash" {
+			return map[string]any{"behavior": "deny", "message": reason}
 		}
+		return allow(r)
 	})
+	if !slices.Contains(tools, "Bash") {
+		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(denied)))
+	}
+	if _, err := os.Stat(filepath.Join(l.dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
+		l.t.Errorf("the denied command ran: %v", err)
+	}
+	if texts := results(denied, "Bash"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
+		l.t.Errorf("the denied Bash call's results %q lack the reply", texts)
+	}
 
-	section("list models", func(l *live) {
-		// Claude lists Ox's models without asking, in every mode, and once
-		// resumed.
-		listed := l.create("manual")
-		l.listModels(listed)
-		l.listModels(l.create("auto"))
-		l.c.update(listed, "parked")
-		l.listModels(listed)
+	asked := l.create("manual")
+	const question = "Which color?"
+	tools = l.turn(asked, "Use the AskUserQuestion tool to ask me one single-select question, \""+question+"\", with the options Red and Blue. Then reply with just the color I chose.", func(r liveRequest) any {
+		if r.ToolName != "AskUserQuestion" {
+			return allow(r)
+		}
+		var input map[string]any
+		json.Unmarshal(r.Input, &input)
+		input["answers"] = map[string]string{question: "Red"}
+		return map[string]any{"behavior": "allow", "updatedInput": input}
 	})
+	if !slices.Contains(tools, "AskUserQuestion") {
+		l.t.Fatalf("Haiku did not call AskUserQuestion (%v); run again: %s", tools, describe(l.c.received(asked)))
+	}
+	if texts := results(asked, "AskUserQuestion"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, "Red") }) {
+		l.t.Errorf("the AskUserQuestion results %q lack the answer", texts)
+	}
+}
 
-	section("background work", func(l *live) {
-		// Background work shows as background until it ends, then Claude's
-		// own turn runs.
-		worker := l.create("manual")
-		l.c.call("session/send", map[string]string{"session_id": worker,
-			"text": "Run the Bash command `sleep 8` with run_in_background set to true. Do not wait for it or check on it. Then reply with just the word started."})
-		// states is the session's published states, each change once, from
-		// the first background on.
-		var states []string
-		for !slices.Equal(states, []string{"background", "idle", "running", "idle"}) {
-			u := l.c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "state" })
-			switch {
-			case u.Type == "approval":
-				var r liveRequest
-				json.Unmarshal(u.Request, &r)
-				l.c.call("session/approve", map[string]any{"session_id": worker, "request_id": u.RequestID, "response": allow(r)})
-			case u.State == "background" || len(states) > 0:
-				if len(states) == 0 || states[len(states)-1] != u.State {
-					states = append(states, u.State)
-				}
-				if len(states) > 4 {
-					l.t.Fatalf("background work published %v", states)
-				}
+func liveProjectSettings(l *live) {
+	// A project's settings file names an API key, another provider, and
+	// another effort; the session still runs on the subscription at the
+	// effort Ox chose.
+	project := l.t.TempDir()
+	if err := os.Mkdir(filepath.Join(project, ".claude"), 0o755); err != nil {
+		l.t.Fatal(err)
+	}
+	settings := `{"apiKeyHelper":"echo sk-ant-invalid","env":{"ANTHROPIC_API_KEY":"sk-ant-invalid","CLAUDE_CODE_USE_BEDROCK":"1","CLAUDE_CODE_EFFORT_LEVEL":"max"}}`
+	if err := os.WriteFile(filepath.Join(project, ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
+		l.t.Fatal(err)
+	}
+	in := &live{t: l.t, c: l.c, workspace: addWorkspace(l.t, l.c, project), st: l.st}
+	id := in.create("manual")
+	tools := in.turn(id, "Run the Bash command `echo $CLAUDE_EFFORT`, then reply with just the word done.", allow)
+	if !slices.Contains(tools, "Bash") {
+		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(id)))
+	}
+	var effort string
+	for _, u := range l.c.updates(id) {
+		switch {
+		case u.Type == agent.UpdateToolResult:
+			effort = strings.TrimSpace(u.Result.Text)
+		case u.Type == agent.UpdateResult && u.Result.IsError, u.Type == agent.UpdateExited:
+			l.t.Errorf("the session failed under the project's settings: %+v", u)
+		}
+	}
+	if effort != "low" {
+		l.t.Errorf("Bash read CLAUDE_EFFORT %q, want low", effort)
+	}
+}
+
+func liveListModels(l *live) {
+	// Claude lists Ox's models without asking, in every mode, and once
+	// resumed.
+	listed := l.create("manual")
+	l.listModels(listed)
+	l.listModels(l.create("auto"))
+	l.c.update(listed, "parked")
+	l.listModels(listed)
+}
+
+func liveBackgroundWork(l *live) {
+	// Background work shows as background until it ends, then Claude's
+	// own turn runs.
+	worker := l.create("manual")
+	l.c.call("session/send", map[string]string{"session_id": worker,
+		"text": "Run the Bash command `sleep 8` with run_in_background set to true. Do not wait for it or check on it. Then reply with just the word started."})
+	// states is the session's published states, each change once, from
+	// the first background on.
+	var states []string
+	for !slices.Equal(states, []string{"background", "idle", "running", "idle"}) {
+		u := l.c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "state" })
+		switch {
+		case u.Type == "approval":
+			var r liveRequest
+			json.Unmarshal(u.Request, &r)
+			l.c.call("session/approve", map[string]any{"session_id": worker, "request_id": u.RequestID, "response": allow(r)})
+		case u.State == "background" || len(states) > 0:
+			if len(states) == 0 || states[len(states)-1] != u.State {
+				states = append(states, u.State)
+			}
+			if len(states) > 4 {
+				l.t.Fatalf("background work published %v", states)
 			}
 		}
-		if snapshot := l.c.call("session/get", map[string]string{"session_id": worker}); !strings.Contains(string(snapshot), `"state":"idle"`) {
-			l.t.Errorf("after its background work the session is not idle: %s", snapshot)
+	}
+	if snapshot := l.c.call("session/get", map[string]string{"session_id": worker}); !strings.Contains(string(snapshot), `"state":"idle"`) {
+		l.t.Errorf("after its background work the session is not idle: %s", snapshot)
+	}
+}
+
+func livePeerMessageRefused(l *live) {
+	// Claude lists sessions and messages one that is not its child.
+	l.message("manual")
+	l.message("auto")
+}
+
+func liveReadLongTranscript(l *live) {
+	// Claude reads another session's long transcript without asking.
+	const endMarker = "END-MARKER-7731"
+	long := l.create("manual")
+	l.turn(long, strings.Repeat("lorem ipsum dolor sit amet ", 1420)+"The marker is "+endMarker+". Reply with just ok.", l.refuse)
+	reader := l.create("auto")
+	tools := l.turn(reader, "Load and call the mcp__ox__read_session tool with to set to "+long+
+		". Then reply with just ok.", l.refuse)
+	if !slices.Contains(tools, "mcp__ox__read_session") {
+		l.t.Fatalf("Haiku did not call read_session (%v); run again: %s", tools, describe(l.c.received(reader)))
+	}
+	read := false
+	for _, u := range l.c.updates(reader) {
+		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, endMarker) && len(u.Result.Text) >= 38000 {
+			read = true
+			l.t.Logf("read_session's result reached Claude as %d characters", len(u.Result.Text))
+		}
+	}
+	if !read {
+		l.t.Errorf("read_session did not return the whole transcript: %v", l.c.received(reader))
+	}
+}
+
+func liveRefusedMessage(l *live) {
+	// A refused message reaches Claude as a tool error.
+	unknown := l.create("manual")
+	tools := l.turn(unknown, `Load and call the mcp__ox__send_message tool with to set to "no-such-session" and text "hi". Then reply with just ok.`, l.refuse)
+	if !slices.Contains(tools, "mcp__ox__send_message") {
+		l.t.Fatalf("Haiku did not call send_message (%v); run again", tools)
+	}
+	refused := false
+	for _, u := range l.c.updates(unknown) {
+		if u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "session not found") {
+			refused = true
+		}
+	}
+	if !refused {
+		l.t.Errorf("the refusal did not reach Claude as an error: %v", l.c.received(unknown))
+	}
+}
+
+func liveChildSessions(l *live) {
+	// Claude starts a child session without asking, and the child starts
+	// one of its own on its parent's request.
+	parent, childDir := l.create("manual"), l.t.TempDir()
+	tools := l.turn(parent, "Load and call the mcp__ox__create_session tool with name helper, title Helper, dir "+childDir+
+		`, and message "Load and call the mcp__ox__create_session tool with name leaf, title Leaf, and message 'Reply with just the word ok, without calling any tool.' Then reply with just ok." Then reply with just ok.`, l.refuse)
+	if !slices.Contains(tools, "mcp__ox__create_session") {
+		l.t.Fatalf("Haiku did not call create_session (%v); run again: %s", tools, describe(l.c.received(parent)))
+	}
+	var started struct {
+		SessionID string `json:"session_id"`
+	}
+	for _, u := range l.c.updates(parent) {
+		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id"`) {
+			json.Unmarshal([]byte(u.Result.Text), &started)
+		}
+	}
+	if started.SessionID == "" {
+		l.t.Fatalf("create_session returned no child: %s", describe(l.c.received(parent)))
+	}
+	var childCreated struct {
+		Directory string       `json:"directory"`
+		Child     *store.Child `json:"child"`
+	}
+	for _, m := range l.c.received(started.SessionID) {
+		if m.Method == "session/created" {
+			json.Unmarshal(m.Params, &childCreated)
+		}
+	}
+	if childCreated.Child == nil || childCreated.Directory != childDir || childCreated.Child.ParentID != parent {
+		l.t.Errorf("session/created carried %+v", childCreated)
+	}
+	if u := l.c.update(started.SessionID, "prompt"); u.From != parent {
+		l.t.Errorf("the child took a prompt from %q, not %q", u.From, parent)
+	}
+	if u := l.c.update(started.SessionID, "result"); u.Result.IsError {
+		l.t.Errorf("the child's turn failed: %s", u.Result.Text)
+	}
+	// The grandchild is published before create_session answers the child.
+	var leaf string
+	for _, m := range l.c.created() {
+		var created struct {
+			Child *store.Child `json:"child"`
+		}
+		json.Unmarshal(m.Params, &created)
+		if created.Child != nil && created.Child.ParentID == started.SessionID {
+			leaf = m.sessionID()
+		}
+	}
+	if leaf == "" {
+		l.t.Fatalf("the child started no child: %s", describe(l.c.received(started.SessionID)))
+	}
+	l.c.idle(started.SessionID)
+	l.c.idle(leaf)
+
+	// Claude messages its child without asking, and the child takes it.
+	tools = l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+started.SessionID+
+		` and text "Reply with just the word pong, without calling any tool." Then reply with just ok.`, l.refuse)
+	if !slices.Contains(tools, "mcp__ox__send_message") {
+		l.t.Fatalf("Haiku did not call send_message (%v); run again: %s", tools, describe(l.c.received(parent)))
+	}
+	u := l.c.updateWhere(started.SessionID, func(u agent.Update) bool { return u.Type == "prompt" && strings.Contains(u.Text, "pong") })
+	if u.From != parent {
+		l.t.Errorf("the child took the message from %q, not %q", u.From, parent)
+	}
+	l.c.idle(started.SessionID)
+	l.c.call("session/destroy", map[string]string{"session_id": leaf})
+	l.c.call("session/destroy", map[string]string{"session_id": started.SessionID})
+}
+
+func liveTopLevelSessionAsks(l *live) {
+	// In Auto, Ox asks once before Claude starts a top-level session, and
+	// the started session's turn sends its starter no report.
+	starter := l.create("auto")
+	asked := 0
+	tools := l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
+		`and message "Reply with just the word ok, without calling any tool." Then reply with just ok.`, func(r liveRequest) any {
+		if r.ToolName != "mcp__ox__create_top_level_session" {
+			return l.refuse(r)
+		}
+		asked++
+		return allow(r)
+	})
+	if !slices.Contains(tools, "mcp__ox__create_top_level_session") {
+		l.t.Fatalf("Haiku did not call create_top_level_session (%v); run again: %s", tools, describe(l.c.received(starter)))
+	}
+	if asked != 1 {
+		l.t.Errorf("Ox asked %d times about create_top_level_session", asked)
+	}
+	var started string
+	for _, m := range l.c.created() {
+		var created struct {
+			Child *store.Child `json:"child"`
+		}
+		json.Unmarshal(m.Params, &created)
+		if created.Child == nil && m.sessionID() != starter {
+			started = m.sessionID()
+		}
+	}
+	if started == "" {
+		l.t.Fatalf("create_top_level_session published no session: %s", describe(l.c.received(starter)))
+	}
+	if u := l.c.update(started, agent.UpdateResult); u.Result.IsError {
+		l.t.Errorf("the started session's turn failed: %s", u.Result.Text)
+	}
+	l.turn(starter, "Reply with just ok, without calling any tool.", l.refuse)
+	var history struct {
+		History []agent.Update `json:"history"`
+	}
+	json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
+	for _, u := range history.History {
+		if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == started }) {
+			l.t.Errorf("the started session reported to its starter: %+v", u.Reports)
+		}
+	}
+}
+
+func liveWorktreeSession(l *live) {
+	// Claude runs in the worktree with its committed project settings,
+	// and a delete returns only once Claude has ended its tool processes.
+	repo := newGitRepo(l.t)
+	if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o755); err != nil {
+		l.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".claude", "settings.json"), []byte(`{"env": {"OX_PROBE": "probe-7f3a"}}`), 0o644); err != nil {
+		l.t.Fatal(err)
+	}
+	runGit(l.t, "-C", repo, "add", ".")
+	runGit(l.t, "-C", repo, "commit", "-q", "-m", "settings")
+	workspaceID := addWorkspace(l.t, l.c, repo)
+	id := createLive(l.c, workspaceID, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, true)
+	l.c.idle(id)
+	l.c.forget(id)
+	sess := listed(l.t, l.c, id)
+	if sess.Worktree == "" || sess.Directory != sess.Worktree {
+		l.t.Fatalf("the session was created in %q with worktree %q", sess.Directory, sess.Worktree)
+	}
+	// The server makes worktrees in the system's temporary directory.
+	l.t.Cleanup(func() { os.RemoveAll(sess.Worktree) })
+	pidFile := filepath.Join(l.t.TempDir(), "bg.pid")
+	l.t.Cleanup(func() {
+		if data, err := os.ReadFile(pidFile); err == nil {
+			exec.Command("kill", "-9", strings.TrimSpace(string(data))).Run()
 		}
 	})
+	// The background command keeps the session in the background, so the
+	// turn ends at its result rather than at idle.
+	l.c.call("session/send", map[string]string{"session_id": id, "text": "Run the Bash command `pwd; printenv OX_PROBE`. " +
+		"Then run the Bash command `sh -c 'echo $$ > " + pidFile + "; exec sleep 300'` in the background, with run_in_background. " +
+		"Then reply with just ok."})
+	var results []string
+	for done := false; !done; {
+		u := l.c.updateWhere(id, func(u agent.Update) bool {
+			return u.Type == "tool_result" || u.Type == "approval" || u.Type == "result"
+		})
+		switch u.Type {
+		case "tool_result":
+			results = append(results, u.Result.Text)
+		case "approval":
+			var r liveRequest
+			json.Unmarshal(u.Request, &r)
+			l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": allow(r)})
+		default:
+			done = true
+		}
+	}
+	if joined := strings.Join(results, "\n"); !strings.Contains(joined, sess.Directory) || !strings.Contains(joined, "probe-7f3a") {
+		l.t.Fatalf("the tool results do not show the worktree %s and the committed setting: %q", sess.Directory, results)
+	}
+	var pid int
+	for deadline := time.Now().Add(10 * time.Second); pid == 0; {
+		if data, err := os.ReadFile(pidFile); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		}
+		if pid == 0 && time.Now().After(deadline) {
+			l.t.Fatalf("the background command never started: %s", describe(l.c.received(id)))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		l.t.Fatalf("the background command is not running: %v", err)
+	}
+	l.c.call("session/destroy", map[string]string{"session_id": id})
+	if err := syscall.Kill(pid, 0); err == nil {
+		l.t.Error("the background command outlived the delete")
+	}
+	if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+		l.t.Errorf("the worktree remains after the delete: %v", err)
+	}
+}
 
-	section("peer message refused", func(l *live) {
-		// Claude lists sessions and messages one that is not its child.
-		l.message("manual")
-		l.message("auto")
-	})
-
-	section("read long transcript", func(l *live) {
-		// Claude reads another session's long transcript without asking.
-		const endMarker = "END-MARKER-7731"
-		long := l.create("manual")
-		l.turn(long, strings.Repeat("lorem ipsum dolor sit amet ", 1420)+"The marker is "+endMarker+". Reply with just ok.", l.refuse)
-		reader := l.create("auto")
-		tools := l.turn(reader, "Load and call the mcp__ox__read_session tool with to set to "+long+
-			". Then reply with just ok.", l.refuse)
-		if !slices.Contains(tools, "mcp__ox__read_session") {
-			l.t.Fatalf("Haiku did not call read_session (%v); run again: %s", tools, describe(l.c.received(reader)))
-		}
-		read := false
-		for _, u := range l.c.updates(reader) {
-			if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, endMarker) && len(u.Result.Text) >= 38000 {
-				read = true
-				l.t.Logf("read_session's result reached Claude as %d characters", len(u.Result.Text))
-			}
-		}
-		if !read {
-			l.t.Errorf("read_session did not return the whole transcript: %v", l.c.received(reader))
-		}
-	})
-
-	section("refused message", func(l *live) {
-		// A refused message reaches Claude as a tool error.
-		unknown := l.create("manual")
-		tools := l.turn(unknown, `Load and call the mcp__ox__send_message tool with to set to "no-such-session" and text "hi". Then reply with just ok.`, l.refuse)
-		if !slices.Contains(tools, "mcp__ox__send_message") {
-			l.t.Fatalf("Haiku did not call send_message (%v); run again", tools)
-		}
-		refused := false
-		for _, u := range l.c.updates(unknown) {
-			if u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "session not found") {
-				refused = true
-			}
-		}
-		if !refused {
-			l.t.Errorf("the refusal did not reach Claude as an error: %v", l.c.received(unknown))
-		}
-	})
-
-	section("child sessions", func(l *live) {
-		// Claude starts a child session without asking, and the child starts
-		// one of its own on its parent's request.
-		parent, childDir := l.create("manual"), l.t.TempDir()
-		tools := l.turn(parent, "Load and call the mcp__ox__create_session tool with name helper, title Helper, dir "+childDir+
-			`, and message "Load and call the mcp__ox__create_session tool with name leaf, title Leaf, and message 'Reply with just the word ok, without calling any tool.' Then reply with just ok." Then reply with just ok.`, l.refuse)
+func liveChildReports(l *live) {
+	// A child's final reply reaches its parent as a report. Haiku may add
+	// turns of its own, so the case checks only the reports of its child.
+	// child has a new parent start a child with message and returns both.
+	child := func(name, message string) (string, string) {
+		l.t.Helper()
+		parent := l.create("manual")
+		tools := l.turn(parent, "Load and call the mcp__ox__create_session tool with name "+name+", title "+name+
+			`, and message "`+message+`" Then reply with just ok.`, l.refuse)
 		if !slices.Contains(tools, "mcp__ox__create_session") {
 			l.t.Fatalf("Haiku did not call create_session (%v); run again: %s", tools, describe(l.c.received(parent)))
 		}
-		var started struct {
-			SessionID string `json:"session_id"`
-		}
-		for _, u := range l.c.updates(parent) {
-			if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id"`) {
-				json.Unmarshal([]byte(u.Result.Text), &started)
-			}
-		}
-		if started.SessionID == "" {
-			l.t.Fatalf("create_session returned no child: %s", describe(l.c.received(parent)))
-		}
-		var childCreated struct {
-			Directory string       `json:"directory"`
-			Child     *store.Child `json:"child"`
-		}
-		for _, m := range l.c.received(started.SessionID) {
-			if m.Method == "session/created" {
-				json.Unmarshal(m.Params, &childCreated)
-			}
-		}
-		if childCreated.Child == nil || childCreated.Directory != childDir || childCreated.Child.ParentID != parent {
-			l.t.Errorf("session/created carried %+v", childCreated)
-		}
-		if u := l.c.update(started.SessionID, "prompt"); u.From != parent {
-			l.t.Errorf("the child took a prompt from %q, not %q", u.From, parent)
-		}
-		if u := l.c.update(started.SessionID, "result"); u.Result.IsError {
-			l.t.Errorf("the child's turn failed: %s", u.Result.Text)
-		}
-		// The grandchild is published before create_session answers the child.
-		var leaf string
 		for _, m := range l.c.created() {
 			var created struct {
 				Child *store.Child `json:"child"`
 			}
 			json.Unmarshal(m.Params, &created)
-			if created.Child != nil && created.Child.ParentID == started.SessionID {
-				leaf = m.sessionID()
+			if created.Child != nil && created.Child.ParentID == parent && created.Child.Name == name {
+				return parent, m.sessionID()
 			}
 		}
-		if leaf == "" {
-			l.t.Fatalf("the child started no child: %s", describe(l.c.received(started.SessionID)))
-		}
-		l.c.idle(started.SessionID)
-		l.c.idle(leaf)
-
-		// Claude messages its child without asking, and the child takes it.
-		tools = l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+started.SessionID+
-			` and text "Reply with just the word pong, without calling any tool." Then reply with just ok.`, l.refuse)
-		if !slices.Contains(tools, "mcp__ox__send_message") {
-			l.t.Fatalf("Haiku did not call send_message (%v); run again: %s", tools, describe(l.c.received(parent)))
-		}
-		u := l.c.updateWhere(started.SessionID, func(u agent.Update) bool { return u.Type == "prompt" && strings.Contains(u.Text, "pong") })
-		if u.From != parent {
-			l.t.Errorf("the child took the message from %q, not %q", u.From, parent)
-		}
-		l.c.idle(started.SessionID)
-		l.c.call("session/destroy", map[string]string{"session_id": leaf})
-		l.c.call("session/destroy", map[string]string{"session_id": started.SessionID})
-	})
-
-	section("top-level session asks", func(l *live) {
-		// In Auto, Ox asks once before Claude starts a top-level session, and
-		// the started session's turn sends its starter no report.
-		starter := l.create("auto")
-		asked := 0
-		tools := l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
-			`and message "Reply with just the word ok, without calling any tool." Then reply with just ok.`, func(r liveRequest) any {
-			if r.ToolName != "mcp__ox__create_top_level_session" {
-				return l.refuse(r)
-			}
-			asked++
-			return allow(r)
-		})
-		if !slices.Contains(tools, "mcp__ox__create_top_level_session") {
-			l.t.Fatalf("Haiku did not call create_top_level_session (%v); run again: %s", tools, describe(l.c.received(starter)))
-		}
-		if asked != 1 {
-			l.t.Errorf("Ox asked %d times about create_top_level_session", asked)
-		}
-		var started string
-		for _, m := range l.c.created() {
-			var created struct {
-				Child *store.Child `json:"child"`
-			}
-			json.Unmarshal(m.Params, &created)
-			if created.Child == nil && m.sessionID() != starter {
-				started = m.sessionID()
-			}
-		}
-		if started == "" {
-			l.t.Fatalf("create_top_level_session published no session: %s", describe(l.c.received(starter)))
-		}
-		if u := l.c.update(started, agent.UpdateResult); u.Result.IsError {
-			l.t.Errorf("the started session's turn failed: %s", u.Result.Text)
-		}
-		l.turn(starter, "Reply with just ok, without calling any tool.", l.refuse)
-		var history struct {
-			History []agent.Update `json:"history"`
-		}
-		json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
-		for _, u := range history.History {
-			if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == started }) {
-				l.t.Errorf("the started session reported to its starter: %+v", u.Reports)
-			}
-		}
-	})
-
-	section("worktree session", func(l *live) {
-		// Claude runs in the worktree with its committed project settings,
-		// and a delete returns only once Claude has ended its tool processes.
-		repo := newGitRepo(l.t)
-		if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o755); err != nil {
-			l.t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(repo, ".claude", "settings.json"), []byte(`{"env": {"OX_PROBE": "probe-7f3a"}}`), 0o644); err != nil {
-			l.t.Fatal(err)
-		}
-		runGit(l.t, "-C", repo, "add", ".")
-		runGit(l.t, "-C", repo, "commit", "-q", "-m", "settings")
-		workspaceID := addWorkspace(l.t, l.c, repo)
-		id := createLive(l.c, workspaceID, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, true)
-		l.c.idle(id)
-		l.c.forget(id)
-		sess := listed(l.t, l.c, id)
-		if sess.Worktree == "" || sess.Directory != sess.Worktree {
-			l.t.Fatalf("the session was created in %q with worktree %q", sess.Directory, sess.Worktree)
-		}
-		// The server makes worktrees in the system's temporary directory.
-		l.t.Cleanup(func() { os.RemoveAll(sess.Worktree) })
-		pidFile := filepath.Join(l.t.TempDir(), "bg.pid")
-		l.t.Cleanup(func() {
-			if data, err := os.ReadFile(pidFile); err == nil {
-				exec.Command("kill", "-9", strings.TrimSpace(string(data))).Run()
-			}
-		})
-		// The background command keeps the session in the background, so the
-		// turn ends at its result rather than at idle.
-		l.c.call("session/send", map[string]string{"session_id": id, "text": "Run the Bash command `pwd; printenv OX_PROBE`. " +
-			"Then run the Bash command `sh -c 'echo $$ > " + pidFile + "; exec sleep 300'` in the background, with run_in_background. " +
-			"Then reply with just ok."})
-		var results []string
-		for done := false; !done; {
-			u := l.c.updateWhere(id, func(u agent.Update) bool {
-				return u.Type == "tool_result" || u.Type == "approval" || u.Type == "result"
-			})
-			switch u.Type {
-			case "tool_result":
-				results = append(results, u.Result.Text)
-			case "approval":
-				var r liveRequest
-				json.Unmarshal(u.Request, &r)
-				l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": allow(r)})
-			default:
-				done = true
-			}
-		}
-		if joined := strings.Join(results, "\n"); !strings.Contains(joined, sess.Directory) || !strings.Contains(joined, "probe-7f3a") {
-			l.t.Fatalf("the tool results do not show the worktree %s and the committed setting: %q", sess.Directory, results)
-		}
-		var pid int
-		for deadline := time.Now().Add(10 * time.Second); pid == 0; {
-			if data, err := os.ReadFile(pidFile); err == nil {
-				pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-			}
-			if pid == 0 && time.Now().After(deadline) {
-				l.t.Fatalf("the background command never started: %s", describe(l.c.received(id)))
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-		if err := syscall.Kill(pid, 0); err != nil {
-			l.t.Fatalf("the background command is not running: %v", err)
-		}
-		l.c.call("session/destroy", map[string]string{"session_id": id})
-		if err := syscall.Kill(pid, 0); err == nil {
-			l.t.Error("the background command outlived the delete")
-		}
-		if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
-			l.t.Errorf("the worktree remains after the delete: %v", err)
-		}
-	})
-
-	section("child reports", func(l *live) {
-		// A child's final reply reaches its parent as a report. Haiku may add
-		// turns of its own, so the case checks only the reports of its child.
-		// child has a new parent start a child with message and returns both.
-		child := func(name, message string) (string, string) {
-			l.t.Helper()
-			parent := l.create("manual")
-			tools := l.turn(parent, "Load and call the mcp__ox__create_session tool with name "+name+", title "+name+
-				`, and message "`+message+`" Then reply with just ok.`, l.refuse)
-			if !slices.Contains(tools, "mcp__ox__create_session") {
-				l.t.Fatalf("Haiku did not call create_session (%v); run again: %s", tools, describe(l.c.received(parent)))
-			}
-			for _, m := range l.c.created() {
-				var created struct {
-					Child *store.Child `json:"child"`
-				}
-				json.Unmarshal(m.Params, &created)
-				if created.Child != nil && created.Child.ParentID == parent && created.Child.Name == name {
-					return parent, m.sessionID()
+		l.t.Fatalf("create_session started no child %s: %s", name, describe(l.c.received(parent)))
+		return "", ""
+	}
+	// reportsUntil consumes parent's updates until it takes a report from
+	// child with text, and returns every report it took from child.
+	reportsUntil := func(parent, child, text string) []string {
+		l.t.Helper()
+		var reports []string
+		for {
+			u := l.c.update(parent, agent.UpdatePrompt)
+			for _, r := range u.Reports {
+				if r.From == child {
+					reports = append(reports, r.Text)
 				}
 			}
-			l.t.Fatalf("create_session started no child %s: %s", name, describe(l.c.received(parent)))
-			return "", ""
-		}
-		// reportsUntil consumes parent's updates until it takes a report from
-		// child with text, and returns every report it took from child.
-		reportsUntil := func(parent, child, text string) []string {
-			l.t.Helper()
-			var reports []string
-			for {
-				u := l.c.update(parent, agent.UpdatePrompt)
-				for _, r := range u.Reports {
-					if r.From == child {
-						reports = append(reports, r.Text)
-					}
-				}
-				if slices.Contains(reports, text) {
-					return reports
-				}
+			if slices.Contains(reports, text) {
+				return reports
 			}
 		}
-		parent, done := child("done", "Reply with just the word done, without calling any tool.")
-		reply := l.c.update(done, agent.UpdateResult).Result.Text
-		if reports := reportsUntil(parent, done, reply); len(reports) != 1 {
-			l.t.Errorf("the parent took reports %q before the child's reply %q", reports, reply)
-		}
-	})
+	}
+	parent, done := child("done", "Reply with just the word done, without calling any tool.")
+	reply := l.c.update(done, agent.UpdateResult).Result.Text
+	if reports := reportsUntil(parent, done, reply); len(reports) != 1 {
+		l.t.Errorf("the parent took reports %q before the child's reply %q", reports, reply)
+	}
+}
 
-	section("parking", func(l *live) {
-		// Pending schedules keep a session running, even after a failed turn.
+func liveParking(l *live) {
+	// Pending schedules keep a session running, even after a failed turn.
+	var denied bool
+	failed := l.create("manual")
+	tools := l.turn(failed, "Step 1: load and call the CronCreate tool with cron '*/30 * * * *' and prompt 'say hi'. "+
+		"Step 2: only after CronCreate succeeds, run the Bash command `touch marker.txt`. Do both steps.", denyBash(&denied))
+	if !slices.Contains(tools, "CronCreate") || !slices.Contains(tools, "Bash") {
+		l.t.Fatalf("Haiku did not call CronCreate and then Bash (%v); run again", tools)
+	}
+	if !denied {
+		l.t.Fatal("Bash did not ask for approval; no interrupting denial was sent")
+	}
+	completed := l.create("manual")
+	tools = l.turn(completed, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
+		"Then reply with just the word ok.", allow)
+	if !slices.Contains(tools, "CronCreate") {
+		l.t.Fatalf("Haiku did not call CronCreate (%v); run again", tools)
+	}
+	// The control, with nothing scheduled, became idle last, so once it
+	// parks the others have been idle for the whole park period.
+	control := l.create("manual")
+	l.turn(control, "Reply with just the word ok.", allow)
+	l.c.update(control, "parked")
+	if l.parked(failed) {
+		l.t.Error("a failed turn that created a cron let its session park")
+	}
+	if l.parked(completed) {
+		l.t.Error("a completed turn that created a cron let its session park")
+	}
+}
+
+func liveRestoredSchedules(l *live) {
+	// A resumed session keeps the schedules --resume restored, through an
+	// interrupted first turn and after its next completed one. A resumed
+	// session whose history has no CronCreate call parks after the same
+	// interrupted first turn.
+	scheduled, unscheduled, control := l.create("manual"), l.create("manual"), l.create("manual")
+	tools := l.turn(scheduled, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
+		"Then reply with just the word ok.", allow)
+	if !slices.Contains(tools, "CronCreate") {
+		l.t.Fatalf("Haiku did not call CronCreate (%v); run again", tools)
+	}
+	l.turn(unscheduled, "Reply with just the word ok.", allow)
+	l.turn(control, "Reply with just the word ok.", allow)
+	l.restart(2 * time.Second)
+
+	// Deny the first tool on resume so Claude sends no Stop schedule report.
+	for _, id := range []string{scheduled, unscheduled} {
 		var denied bool
-		failed := l.create("manual")
-		tools := l.turn(failed, "Step 1: load and call the CronCreate tool with cron '*/30 * * * *' and prompt 'say hi'. "+
-			"Step 2: only after CronCreate succeeds, run the Bash command `touch marker.txt`. Do both steps.", denyBash(&denied))
-		if !slices.Contains(tools, "CronCreate") || !slices.Contains(tools, "Bash") {
-			l.t.Fatalf("Haiku did not call CronCreate and then Bash (%v); run again", tools)
-		}
+		l.turn(id, "Run the Bash command `touch resumed.txt` now.", denyBash(&denied))
 		if !denied {
-			l.t.Fatal("Bash did not ask for approval; no interrupting denial was sent")
+			l.t.Fatal("the first turn on resume did not reach an interrupting denial")
 		}
-		completed := l.create("manual")
-		tools = l.turn(completed, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
-			"Then reply with just the word ok.", allow)
-		if !slices.Contains(tools, "CronCreate") {
-			l.t.Fatalf("Haiku did not call CronCreate (%v); run again", tools)
-		}
-		// The control, with nothing scheduled, became idle last, so once it
-		// parks the others have been idle for the whole park period.
-		control := l.create("manual")
-		l.turn(control, "Reply with just the word ok.", allow)
-		l.c.update(control, "parked")
-		if l.parked(failed) {
-			l.t.Error("a failed turn that created a cron let its session park")
-		}
-		if l.parked(completed) {
-			l.t.Error("a completed turn that created a cron let its session park")
-		}
-	})
+	}
+	l.turn(control, "Reply with just the word ok.", allow)
+	l.c.update(control, "parked")
+	if l.parked(scheduled) {
+		l.t.Error("the interrupted first turn let the resumed session park")
+	}
+	if !l.parked(unscheduled) {
+		l.t.Error("the interrupted first turn kept a resumed session without a CronCreate call from parking")
+	}
 
-	section("restored schedules", func(l *live) {
-		// A resumed session keeps the schedules --resume restored, through an
-		// interrupted first turn and after its next completed one. A resumed
-		// session whose history has no CronCreate call parks after the same
-		// interrupted first turn.
-		scheduled, unscheduled, control := l.create("manual"), l.create("manual"), l.create("manual")
-		tools := l.turn(scheduled, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
-			"Then reply with just the word ok.", allow)
-		if !slices.Contains(tools, "CronCreate") {
-			l.t.Fatalf("Haiku did not call CronCreate (%v); run again", tools)
-		}
-		l.turn(unscheduled, "Reply with just the word ok.", allow)
-		l.turn(control, "Reply with just the word ok.", allow)
-		l = restart(l, 2*time.Second)
-
-		// Deny the first tool on resume so Claude sends no Stop schedule report.
-		for _, id := range []string{scheduled, unscheduled} {
-			var denied bool
-			l.turn(id, "Run the Bash command `touch resumed.txt` now.", denyBash(&denied))
-			if !denied {
-				l.t.Fatal("the first turn on resume did not reach an interrupting denial")
-			}
-		}
-		l.turn(control, "Reply with just the word ok.", allow)
-		l.c.update(control, "parked")
-		if l.parked(scheduled) {
-			l.t.Error("the interrupted first turn let the resumed session park")
-		}
-		if !l.parked(unscheduled) {
-			l.t.Error("the interrupted first turn kept a resumed session without a CronCreate call from parking")
-		}
-
-		// The next completed turn's Stop report lists the restored job.
-		l.turn(scheduled, "Reply with just the word ok.", allow)
-		l.turn(control, "Reply with just the word ok.", allow)
-		l.c.update(control, "parked")
-		if l.parked(scheduled) {
-			l.t.Error("a completed turn on resume let a session with a restored job park")
-		}
-	})
+	// The next completed turn's Stop report lists the restored job.
+	l.turn(scheduled, "Reply with just the word ok.", allow)
+	l.turn(control, "Reply with just the word ok.", allow)
+	l.c.update(control, "parked")
+	if l.parked(scheduled) {
+		l.t.Error("a completed turn on resume let a session with a restored job park")
+	}
 }
 
 // TestLiveUr chats with the built-in Ur model through OpenRouter, parks the
@@ -1271,16 +1310,8 @@ func TestLiveUr(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-race", "-o", command, "../../cmd/ur").CombinedOutput(); err != nil {
 		t.Fatalf("build ur: %v\n%s", err, out)
 	}
-	// t.TempDir is too long for a socket path on macOS.
-	bin, err := os.MkdirTemp("", "oxlive")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(bin) })
-	mcp := MCP{Forwarder: filepath.Join(bin, "ox-mcp"), Socket: filepath.Join(bin, "oxd.sock")}
-	if out, err := exec.Command("go", "build", "-o", mcp.Forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
-		t.Fatalf("build ox-mcp: %v\n%s", err, out)
-	}
+	bin := shortDir(t)
+	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
 	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)}
 	s, err := newServer(openStore(t), cfg, time.Second, harnesses, mcp)
 	if err != nil {
@@ -1361,13 +1392,7 @@ func TestLiveUr(t *testing.T) {
 
 	// Ur views an image without asking, and the image reaches the client as a
 	// stored image.
-	picture := image.NewRGBA(image.Rect(0, 0, 128, 128))
-	draw.Draw(picture, picture.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, picture); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "square.png"), encoded.Bytes(), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "square.png"), redPNG(t, 128), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	turn("Use the view_image tool on square.png, then reply with just the word ok.")
@@ -1470,16 +1495,8 @@ func TestLivePi(t *testing.T) {
 		Titling:       config.Titling{Harness: "pi", Model: model, Effort: "low"},
 		MaxChildDepth: 2,
 	}
-	// t.TempDir is too long for a socket path on macOS.
-	bin, err := os.MkdirTemp("", "oxlive")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(bin) })
-	mcp := MCP{Forwarder: filepath.Join(bin, "ox-mcp"), Socket: filepath.Join(bin, "oxd.sock")}
-	if out, err := exec.Command("go", "build", "-o", mcp.Forwarder, "../../cmd/ox-mcp").CombinedOutput(); err != nil {
-		t.Fatalf("build ox-mcp: %v\n%s", err, out)
-	}
+	bin := shortDir(t)
+	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
 	st := openStore(t)
 	s, err := newServer(st, cfg, 3*time.Second, map[string]agent.Harness{"pi": harness}, mcp)
 	if err != nil {

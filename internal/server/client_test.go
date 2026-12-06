@@ -35,6 +35,24 @@ func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, har
 	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), "", openrouter.NewMemory(""))
 }
 
+// fakeConfig offers the fake harness's model m and allows children down to
+// depth.
+func fakeConfig(depth int) *config.Config {
+	return &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}}, MaxChildDepth: depth}
+}
+
+// fakeServer serves st with the fake harness, configured by fakeConfig, and
+// never parks.
+func fakeServer(t *testing.T, st *store.Store, depth int) *Server {
+	t.Helper()
+	s, err := newServer(st, fakeConfig(depth), 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
 type message struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
@@ -332,6 +350,115 @@ func (c *client) tool(name string, arguments any) (string, bool) {
 		c.t.Fatalf("%s returned %s", name, raw)
 	}
 	return result.Content[0].Text, result.IsError
+}
+
+// childResult is create_session's result.
+type childResult struct {
+	SessionID string `json:"session_id"`
+	Name      string `json:"name"`
+	Harness   string `json:"harness"`
+	agent.Settings
+	Directory string `json:"directory"`
+}
+
+// child calls create_session as c's session and fails unless it succeeds.
+func (c *client) child(arguments map[string]string) childResult {
+	c.t.Helper()
+	text, refused := c.tool("create_session", arguments)
+	var child childResult
+	if err := json.Unmarshal([]byte(text), &child); refused || err != nil {
+		c.t.Fatalf("create_session %v returned %q, %v", arguments, text, refused)
+	}
+	return child
+}
+
+// topLevel calls create_top_level_session as c's session and fails unless it
+// succeeds.
+func (c *client) topLevel(arguments map[string]any) created {
+	c.t.Helper()
+	text, refused := c.tool("create_top_level_session", arguments)
+	var started created
+	if err := json.Unmarshal([]byte(text), &started); refused || err != nil {
+		c.t.Fatalf("create_top_level_session %v returned %q, %v", arguments, text, refused)
+	}
+	return started
+}
+
+// listedEntry is a session's workspace/list entry and the workspace that
+// lists it.
+type listedEntry struct {
+	WorkspaceID string
+	sessionInfo
+}
+
+// allListed lists every session workspace/list returns, in order.
+func allListed(t *testing.T, c *client) []listedEntry {
+	t.Helper()
+	var list struct {
+		Workspaces []struct {
+			WorkspaceID string        `json:"workspace_id"`
+			Sessions    []sessionInfo `json:"sessions"`
+		} `json:"workspaces"`
+	}
+	if err := json.Unmarshal(c.call("workspace/list", map[string]any{}), &list); err != nil {
+		t.Fatal(err)
+	}
+	var entries []listedEntry
+	for _, w := range list.Workspaces {
+		for _, sess := range w.Sessions {
+			entries = append(entries, listedEntry{w.WorkspaceID, sess})
+		}
+	}
+	return entries
+}
+
+// listed returns the entry for sessionID.
+func listed(t *testing.T, c *client, sessionID string) listedEntry {
+	t.Helper()
+	for _, entry := range allListed(t, c) {
+		if entry.SessionID == sessionID {
+			return entry
+		}
+	}
+	t.Fatalf("session %s is not listed", sessionID)
+	return listedEntry{}
+}
+
+// workspaceCount is the number of workspaces workspace/list lists.
+func workspaceCount(t *testing.T, c *client) int {
+	t.Helper()
+	var list struct {
+		Workspaces []json.RawMessage `json:"workspaces"`
+	}
+	if err := json.Unmarshal(c.call("workspace/list", map[string]any{}), &list); err != nil {
+		t.Fatal(err)
+	}
+	return len(list.Workspaces)
+}
+
+// archivedIn is whether workspace/list lists each session archived.
+func archivedIn(t *testing.T, c *client) map[string]bool {
+	t.Helper()
+	archived := map[string]bool{}
+	for _, entry := range allListed(t, c) {
+		archived[entry.SessionID] = entry.Archived
+	}
+	return archived
+}
+
+// createFamily creates a session in workspaceID with the first message
+// "parent" and fields, its child "kid", and the child's child "grandkid", and
+// returns their IDs once each turn's reports are taken and all three are idle.
+func createFamily(t *testing.T, s *Server, c *client, workspaceID string, fields map[string]any) (parent, child, grandchild string) {
+	t.Helper()
+	parent = createFake(t, c, workspaceID, "parent", fields)
+	c.idle(parent)
+	child = attach(t, s, parent).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	c.idle(child)
+	grandchild = attach(t, s, child).child(map[string]string{"name": "grandkid", "title": "Grandkid", "message": "hello"}).SessionID
+	reportsTaken(t, c, child, map[string]int{grandchild: 1})
+	reportsTaken(t, c, parent, map[string]int{child: 2})
+	return parent, child, grandchild
 }
 
 // dirNames lists the names in dir, in order.
