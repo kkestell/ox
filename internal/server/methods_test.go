@@ -481,15 +481,7 @@ func TestClaudeRefusesSettingCommandsBeforeStarting(t *testing.T) {
 	if created.Error == nil || created.Error.Code != jsonrpc.InvalidParams || created.Error.Message != "change the model and effort in the session's settings" {
 		t.Fatalf("session/create with /model sonnet returned %+v", created.Error)
 	}
-	var listed struct {
-		Workspaces []struct {
-			Sessions []struct {
-				SessionID string `json:"session_id"`
-			} `json:"sessions"`
-		} `json:"workspaces"`
-	}
-	json.Unmarshal(c.call("workspace/list", map[string]any{}), &listed)
-	if len(listed.Workspaces) != 1 || len(listed.Workspaces[0].Sessions) != 1 || len(c.created()) != 0 {
+	if listed := allListed(t, c); workspaceCount(t, c) != 1 || len(listed) != 1 || len(c.created()) != 0 {
 		t.Fatalf("a refused creation made a session: %+v", listed)
 	}
 	select {
@@ -503,12 +495,7 @@ func TestSendPromptSizeCountsDecodedBytes(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
 	workspaceID := storeParked(t, st, dir, &store.Session{ID: "s", Harness: "fake"})
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}}}
-	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
+	s := fakeServer(t, st, 0)
 	send := func(text string) *jsonrpc.Response {
 		p, err := json.Marshal(map[string]string{"session_id": "s", "text": text})
 		if err != nil {
@@ -541,13 +528,7 @@ func TestSendPromptSizeCountsDecodedBytes(t *testing.T) {
 // session/create answers its requester before session/created and before
 // every update for the session.
 func TestCreationAnswersBeforeItsSessionIsAnnounced(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}}}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
+	c := connect(t, fakeServer(t, openStore(t), 0))
 	workspaceID := addWorkspace(t, c, t.TempDir())
 	id := c.send("session/create", map[string]string{"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": "first"})
 	first := c.next(func(m message) bool {
@@ -581,15 +562,7 @@ func imageIDs(images []agent.Image) []string {
 // A prompt's images are stored with the session, named by their IDs in its
 // updates and history, and served by session/image until the prompt drops.
 func TestPromptImages(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
-		Models: []config.Model{{ID: "m"}},
-	}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
+	c := connect(t, fakeServer(t, openStore(t), 0))
 	workspaceID := addWorkspace(t, c, t.TempDir())
 	id := createFake(t, c, workspaceID, "first", nil)
 	c.idle(id)
@@ -691,15 +664,7 @@ func TestPromptImages(t *testing.T) {
 // An image a tool call returns is stored with the session, named by its ID
 // in the tool_result update and in history, and served by session/image.
 func TestToolResultImages(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
-		Models: []config.Model{{ID: "m"}},
-	}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
+	c := connect(t, fakeServer(t, openStore(t), 0))
 	workspaceID := addWorkspace(t, c, t.TempDir())
 	id := createFake(t, c, workspaceID, "read image", nil)
 	result := c.update(id, "tool_result")
@@ -726,12 +691,14 @@ func TestToolResultImages(t *testing.T) {
 	}
 }
 
+// A session is published parked, runs its first prompt without parking,
+// takes a configuration, parks once the park period passes, and answers
+// nothing once destroyed.
 func TestSessionLifecycle(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
 		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}, {ID: "high"}}}},
 	}}}
-	st := openStore(t)
-	s, err := newServer(st, cfg, 300*time.Millisecond, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	s, err := newServer(openStore(t), cfg, 300*time.Millisecond, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -755,25 +722,6 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("session/create returned message ID %q instead of assigning one", created.MessageID)
 	}
 	id := created.SessionID
-	listedState := func() string {
-		var list struct {
-			Workspaces []struct {
-				Sessions []struct {
-					SessionID string `json:"session_id"`
-					State     string `json:"state"`
-				} `json:"sessions"`
-			} `json:"workspaces"`
-		}
-		json.Unmarshal(c.call("workspace/list", struct{}{}), &list)
-		for _, w := range list.Workspaces {
-			for _, sess := range w.Sessions {
-				if sess.SessionID == id {
-					return sess.State
-				}
-			}
-		}
-		return ""
-	}
 	var announced struct {
 		State string `json:"state"`
 	}
@@ -797,7 +745,7 @@ func TestSessionLifecycle(t *testing.T) {
 			break
 		}
 	}
-	if state := listedState(); state != "idle" {
+	if state := listed(t, c, id).State; state != "idle" {
 		t.Fatalf("an idle session was listed %q", state)
 	}
 
@@ -828,9 +776,24 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("unexpected parked session: %+v", parked)
 	}
 
-	// A background task that outlasts the park period keeps the session
-	// from parking until it ends.
-	worker := createFake(t, c, workspaceID, "background 800", map[string]any{"effort": "low", "permission_mode": "auto"})
+	c.call("session/send", map[string]string{"session_id": id, "text": "resumed"})
+	c.call("session/destroy", map[string]string{"session_id": id})
+	c.next(func(m message) bool { return m.Method == "session/destroyed" })
+	if gone := c.request("session/get", map[string]string{"session_id": id}); gone.Error == nil || gone.Error.Code != notFound {
+		t.Fatalf("a destroyed session answered: %+v", gone)
+	}
+}
+
+// A background task that outlasts the park period keeps the session from
+// parking until it ends.
+func TestBackgroundTaskDelaysParking(t *testing.T) {
+	s, err := newServer(openStore(t), fakeConfig(0), 300*time.Millisecond, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	worker := createFake(t, c, addWorkspace(t, c, t.TempDir()), "background 800", nil)
 	var states []string
 	for len(states) == 0 || states[len(states)-1] != "idle" {
 		u := c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "state" || u.Type == "parked" })
@@ -842,34 +805,35 @@ func TestSessionLifecycle(t *testing.T) {
 	if !slices.Equal(states, []string{"running", "background", "idle"}) {
 		t.Fatalf("a background task published %v", states)
 	}
+}
 
-	// A prompt queued during a turn runs its special commands when taken.
+// A prompt queued during a turn runs its special commands when taken.
+func TestQueuedPromptRunsSpecialCommands(t *testing.T) {
+	c := connect(t, fakeServer(t, openStore(t), 0))
+	worker := createFake(t, c, addWorkspace(t, c, t.TempDir()), "first", nil)
+	c.idle(worker)
 	c.call("session/send", map[string]string{"session_id": worker, "text": "one two three four five six"})
 	c.call("session/send", map[string]string{"session_id": worker, "text": `approve Bash {"command":"ls"}`})
 	if u := c.update(worker, "approval"); !strings.Contains(string(u.Request), `"tool_name":"Bash"`) {
 		t.Fatalf("a queued approval request was taken as plain text: %s", u.Request)
 	}
-	c.call("session/destroy", map[string]string{"session_id": worker})
+}
 
-	listed := func(c *client) int {
-		var list struct {
-			Workspaces []json.RawMessage `json:"workspaces"`
-		}
-		json.Unmarshal(c.call("workspace/list", struct{}{}), &list)
-		return len(list.Workspaces)
-	}
-	c.call("session/send", map[string]string{"session_id": id, "text": "resumed"})
+// A workspace with a session is not removed. An empty one is removed, stays
+// removed through a restart, and takes no new session.
+func TestWorkspaceRemove(t *testing.T) {
+	st := openStore(t)
+	c := connect(t, fakeServer(t, st, 0))
+	workspaceID := addWorkspace(t, c, t.TempDir())
+	id := createFake(t, c, workspaceID, "first", nil)
 	if refused := c.request("workspace/remove", map[string]string{"workspace_id": workspaceID}); refused.Error == nil || refused.Error.Code != operationFailed || !strings.Contains(refused.Error.Message, "sessions") {
 		t.Fatalf("a workspace with a session was removed: %+v", refused.Error)
 	}
-	if n := listed(c); n != 1 {
+	if n := workspaceCount(t, c); n != 1 {
 		t.Fatalf("a refused removal changed the workspace list: %d", n)
 	}
 	c.call("session/destroy", map[string]string{"session_id": id})
 	c.next(func(m message) bool { return m.Method == "session/destroyed" })
-	if gone := c.request("session/get", map[string]string{"session_id": id}); gone.Error == nil || gone.Error.Code != notFound {
-		t.Fatalf("a destroyed session answered: %+v", gone)
-	}
 
 	if err := c.request("workspace/remove", map[string]string{"workspace_id": ""}).Error; err == nil || err.Code != jsonrpc.InvalidParams {
 		t.Fatalf("removing without a workspace ID: %+v", err)
@@ -879,25 +843,20 @@ func TestSessionLifecycle(t *testing.T) {
 	if !strings.Contains(string(removed.Params), workspaceID) {
 		t.Fatalf("workspace/removed names another workspace: %s", removed.Params)
 	}
-	if n := listed(c); n != 0 {
+	if n := workspaceCount(t, c); n != 0 {
 		t.Fatalf("a removed workspace is still listed: %d", n)
 	}
 	if again := c.request("workspace/remove", map[string]string{"workspace_id": workspaceID}); again.Error == nil || again.Error.Code != notFound {
 		t.Fatalf("a removed workspace was removed again: %+v", again.Error)
 	}
 	if late := c.request("session/create", map[string]string{
-		"workspace_id": workspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto", "text": "first",
+		"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "auto", "text": "first",
 	}); late.Error == nil || late.Error.Code != notFound {
 		t.Fatalf("a session was created in a removed workspace: %+v", late.Error)
 	}
 
 	// The removal is stored: a daemon over the same store loads no workspace.
-	restarted, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(restarted.Close)
-	if n := listed(connect(t, restarted)); n != 0 {
+	if n := workspaceCount(t, connect(t, fakeServer(t, st, 0))); n != 0 {
 		t.Fatalf("a removed workspace came back after a restart: %d", n)
 	}
 }
@@ -1033,24 +992,6 @@ func TestSessionLabel(t *testing.T) {
 		}
 		return got
 	}
-	listed := func(c *client, id string) string {
-		t.Helper()
-		var list struct {
-			Workspaces []struct {
-				Sessions []labeled `json:"sessions"`
-			} `json:"workspaces"`
-		}
-		json.Unmarshal(c.call("workspace/list", struct{}{}), &list)
-		for _, w := range list.Workspaces {
-			for _, sess := range w.Sessions {
-				if sess.SessionID == id {
-					return sess.Label
-				}
-			}
-		}
-		t.Fatalf("workspace/list did not list %s", id)
-		return ""
-	}
 	idle := func(c *client, id string) {
 		c.idle(id)
 	}
@@ -1079,13 +1020,13 @@ func TestSessionLabel(t *testing.T) {
 	if got := labelOf(c, a); got != "Generated title" {
 		t.Fatalf("the title labeled A %q", got)
 	}
-	if got := listed(c, a); got != "Generated title" {
+	if got := listed(t, c, a).Label; got != "Generated title" {
 		t.Fatalf("workspace/list labeled A %q", got)
 	}
 	idle(c, a)
 	c.call("session/send", map[string]string{"session_id": a, "text": "second"})
 	idle(c, a)
-	if got := listed(c, a); got != "Generated title" {
+	if got := listed(t, c, a).Label; got != "Generated title" {
 		t.Fatalf("a later prompt relabeled A %q", got)
 	}
 
@@ -1097,7 +1038,7 @@ func TestSessionLabel(t *testing.T) {
 	}
 	t.Cleanup(s.Close)
 	c = connect(t, s)
-	if got := listed(c, a); got != "Generated title" {
+	if got := listed(t, c, a).Label; got != "Generated title" {
 		t.Fatalf("after a restart, A is labeled %q", got)
 	}
 	c.call("session/send", map[string]string{"session_id": a, "text": "third"})
@@ -1143,13 +1084,13 @@ func TestSessionLabel(t *testing.T) {
 	if got := labelOf(c, b); got != full {
 		t.Fatalf("the unsaved title labeled B %q", got)
 	}
-	if got := listed(c, b); got != full {
+	if got := listed(t, c, b).Label; got != full {
 		t.Fatalf("workspace/list labeled B %q", got)
 	}
 	if got := labels(c, long); got != nil {
 		t.Fatalf("a failed title labeled its session %s", got)
 	}
-	if got := listed(c, long); got != strings.Repeat("é", 47)+"…" {
+	if got := listed(t, c, long).Label; got != strings.Repeat("é", 47)+"…" {
 		t.Fatalf("a failed title left its session labeled %q", got)
 	}
 }
@@ -1636,14 +1577,7 @@ func TestResumeTokenKeptWhenNotStored(t *testing.T) {
 // An approval reaches every client and a reloaded snapshot, takes one answer,
 // which reaches the harness untouched, and is refused once answered.
 func TestApprovalAnsweredOnce(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
-		Models: []config.Model{{ID: "m"}},
-	}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
+	s := fakeServer(t, openStore(t), 0)
 	c, other := connect(t, s), connect(t, s)
 	workspaceID := addWorkspace(t, c, t.TempDir())
 	id := createFake(t, c, workspaceID, "first", nil)
@@ -1693,15 +1627,7 @@ func TestApprovalAnsweredOnce(t *testing.T) {
 // A prompt sent while the harness works is queued, one at a time, until the
 // harness takes it or Stop drops it.
 func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
-		Models: []config.Model{{ID: "m"}},
-	}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
+	c := connect(t, fakeServer(t, openStore(t), 0))
 	workspaceID := addWorkspace(t, c, t.TempDir())
 
 	for _, ending := range []string{"stop", "allow"} {
@@ -1847,10 +1773,21 @@ func (a configuringAgent) Configure(patch agent.SettingsPatch, done func(error))
 	a.started <- struct{}{}
 }
 
-// Claude in one session lists the others and sends its children messages,
-// which reach the recipient as prompts with their sender, queued in order.
-// Any other recipient is refused.
-func TestSendMessage(t *testing.T) {
+// messaging holds top-level sessions A and C and A's children B and D, stored
+// parked, with D on a harness that cannot be launched. A has run its first
+// prompt.
+type messaging struct {
+	t            *testing.T
+	c            *client
+	fromA, fromB *client
+	a, b, cs, d  string
+	dir          string
+	configuring  <-chan struct{} // each configuration an agent starts
+	asked        <-chan string   // the text of each titling request
+}
+
+func newMessaging(t *testing.T) *messaging {
+	t.Helper()
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
 		"fake":   {Models: []config.Model{{ID: "m"}}},
 		"broken": {Models: []config.Model{{ID: "m"}}},
@@ -1861,15 +1798,12 @@ func TestSendMessage(t *testing.T) {
 		return configuringAgent{a, configuring}, err
 	}
 	broken := func(agent.Options) (agent.Agent, error) { return nil, errors.New("no such harness binary") }
-	// asked receives the text of each titling request.
 	asked := make(chan string, 16)
 	cfg.Titling = config.Titling{Harness: "titler"}
 	titler := agent.Harness{Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 		asked <- text
 		return text, nil
 	}}
-	// A and C are top-level sessions, and B and D are A's children. All are
-	// parked and have never run.
 	st, dir := openStore(t), t.TempDir()
 	a, b, cs, d := "session-a", "session-b", "session-c", "session-d"
 	var records []*store.Session
@@ -1892,42 +1826,135 @@ func TestSendMessage(t *testing.T) {
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	idle := func(id string) {
-		c.idle(id)
-	}
 	c.call("session/send", map[string]string{"session_id": a, "text": "first from A\nmore"})
-	idle(a)
-	fromA, fromB := attach(t, s, a), attach(t, s, b)
+	c.idle(a)
+	return &messaging{t: t, c: c, fromA: attach(t, s, a), fromB: attach(t, s, b), a: a, b: b, cs: cs, d: d, dir: dir, configuring: configuring, asked: asked}
+}
 
-	type listed struct {
-		SessionID string `json:"session_id"`
-		Label     string `json:"label"`
-		Workspace string `json:"workspace"`
-		Directory string `json:"directory"`
-		Worktree  string `json:"worktree"`
-		Harness   string `json:"harness"`
-		agent.Settings
-		State string `json:"state"`
+// peerEntry is a session's list_sessions entry.
+type peerEntry struct {
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
+	Workspace string `json:"workspace"`
+	Directory string `json:"directory"`
+	Worktree  string `json:"worktree"`
+	Harness   string `json:"harness"`
+	agent.Settings
+	State string `json:"state"`
+}
+
+// list is A's list_sessions, which lists B, C, and D, oldest first.
+func (ms *messaging) list() map[string]peerEntry {
+	ms.t.Helper()
+	text, refused := ms.fromA.tool("list_sessions", map[string]any{})
+	var sessions []peerEntry
+	if err := json.Unmarshal([]byte(text), &sessions); refused || err != nil {
+		ms.t.Fatalf("list_sessions returned %q", text)
 	}
-	list := func() map[string]listed {
-		t.Helper()
-		text, refused := fromA.tool("list_sessions", map[string]any{})
-		var sessions []listed
-		if err := json.Unmarshal([]byte(text), &sessions); refused || err != nil {
-			t.Fatalf("list_sessions returned %q", text)
-		}
-		byID := map[string]listed{}
-		var order []string
-		for _, l := range sessions {
-			byID[l.SessionID] = l
-			order = append(order, l.SessionID)
-		}
-		if strings.Join(order, ",") != strings.Join([]string{b, cs, d}, ",") {
-			t.Fatalf("list_sessions listed %v, not the other sessions oldest first", order)
-		}
-		return byID
+	byID := map[string]peerEntry{}
+	var order []string
+	for _, l := range sessions {
+		byID[l.SessionID] = l
+		order = append(order, l.SessionID)
 	}
-	if got := list()[b]; got != (listed{SessionID: b, Label: "B", Workspace: dir, Directory: dir, Harness: "fake",
+	if strings.Join(order, ",") != strings.Join([]string{ms.b, ms.cs, ms.d}, ",") {
+		ms.t.Fatalf("list_sessions listed %v, not the other sessions oldest first", order)
+	}
+	return byID
+}
+
+// runB has the user run a turn on B, which starts it.
+func (ms *messaging) runB() {
+	ms.t.Helper()
+	ms.c.call("session/send", map[string]string{"session_id": ms.b, "text": "start"})
+	ms.c.idle(ms.b)
+}
+
+// waiting has B wait on an approval with a prompt from the user queued and
+// A's message waiting behind it, and returns the approval and both inputs.
+func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent.Update) {
+	t, c, a, b := ms.t, ms.c, ms.a, ms.b
+	t.Helper()
+	c.forget(b)
+	c.call("session/send", map[string]string{"session_id": b, "text": "approve T {}"})
+	asked := c.update(b, "approval")
+	c.forget(b)
+	c.call("session/send", map[string]string{"session_id": b, "text": userText})
+	queued := c.update(b, "prompt_queued")
+	if queued.From != "" || queued.Text != userText {
+		t.Fatalf("prompt_queued is not the user's prompt: %+v", queued)
+	}
+	ms.fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
+	waiting := c.update(b, "prompt_queued")
+	if waiting.MessageID == "" || waiting.From != a || waiting.FromLabel != "first from A" || waiting.Text != fromAText {
+		t.Fatalf("prompt_queued is not A's message: %+v", waiting)
+	}
+	var got struct {
+		Queued []agent.Input `json:"queued"`
+	}
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
+	if len(got.Queued) != 2 || got.Queued[0].MessageID != queued.MessageID || got.Queued[1].MessageID != waiting.MessageID || got.Queued[1].FromLabel != "first from A" {
+		t.Fatalf("the snapshot does not hold the full queue in order: %+v", got.Queued)
+	}
+	if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
+		t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
+	}
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T {}") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued)") {
+		t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
+	}
+	c.forget(b)
+	return asked, [2]agent.Update{queued, waiting}
+}
+
+// notified waits for the notice that Stop on B dropped A's message, text,
+// and for A's model to receive it, past the reports of B's turns.
+func (ms *messaging) notified(text string) {
+	t, c, a, b := ms.t, ms.c, ms.a, ms.b
+	t.Helper()
+	for {
+		notice := c.update(a, "prompt_queued")
+		if len(notice.Reports) != 1 || !strings.Contains(notice.Reports[0].Text, "Ox dropped your message") {
+			continue
+		}
+		if notice.From != "" || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "B" || !strings.Contains(notice.Reports[0].Text, text) {
+			t.Fatalf("A was not told that Stop dropped %q: %+v", text, notice)
+		}
+		break
+	}
+	for !strings.Contains(c.update(a, "result").Result.Text, "Notice from Ox about session "+b+` ("B")`) {
+	}
+}
+
+// configureB sends B a configuration and returns its request's ID once the
+// configuration runs.
+func (ms *messaging) configureB() string {
+	ms.t.Helper()
+	id := ms.c.send("session/configure", map[string]string{"session_id": ms.b, "model": "m"})
+	select {
+	case <-ms.configuring:
+	case <-expiry(ms.t):
+		ms.t.Fatal("the configuration did not start")
+	}
+	return id
+}
+
+// Claude in one session lists the others and sends its children messages,
+// which reach the recipient as prompts with their sender. A message starts a
+// parked child.
+func TestSendMessageStartsParkedChild(t *testing.T) {
+	ms := newMessaging(t)
+	c, fromA, a, b, cs, dir := ms.c, ms.fromA, ms.a, ms.b, ms.cs, ms.dir
+
+	t.Log("the user's first prompt titles a top-level session")
+	select {
+	case got := <-ms.asked:
+		if got != "first from A\nmore" {
+			t.Fatalf("titling asked %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("titling was not asked for A's first prompt")
+	}
+	if got := ms.list()[b]; got != (peerEntry{SessionID: b, Label: "B", Workspace: dir, Directory: dir, Harness: "fake",
 		Model: "m", PermissionMode: "manual", State: "parked"}) {
 		t.Fatalf("list_sessions listed %+v", got)
 	}
@@ -1955,7 +1982,7 @@ func TestSendMessage(t *testing.T) {
 	if !strings.Contains(reply, "not the user") || !strings.Contains(reply, "final reply") {
 		t.Fatalf("the model received %q, without its authority and where its reply goes", reply)
 	}
-	idle(b)
+	c.idle(b)
 	var got struct {
 		Queued  []agent.Input  `json:"queued"`
 		History []agent.Update `json:"history"`
@@ -1965,52 +1992,23 @@ func TestSendMessage(t *testing.T) {
 		t.Fatalf("the history does not hold the message as sent: %+v", got.History)
 	}
 
-	// waiting has B wait on an approval with a prompt from the user queued and
-	// A's message waiting behind it, and returns the approval and both inputs.
-	waiting := func(userText, fromAText string) (agent.Update, [2]agent.Update) {
-		t.Helper()
-		c.forget(b)
-		c.call("session/send", map[string]string{"session_id": b, "text": "approve T {}"})
-		asked := c.update(b, "approval")
-		c.forget(b)
-		c.call("session/send", map[string]string{"session_id": b, "text": userText})
-		queued := c.update(b, "prompt_queued")
-		if queued.From != "" || queued.Text != userText {
-			t.Fatalf("prompt_queued is not the user's prompt: %+v", queued)
-		}
-		fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
-		waiting := c.update(b, "prompt_queued")
-		if waiting.MessageID == "" || waiting.From != a || waiting.FromLabel != "first from A" || waiting.Text != fromAText {
-			t.Fatalf("prompt_queued is not A's message: %+v", waiting)
-		}
-		var got struct {
-			Queued []agent.Input `json:"queued"`
-		}
-		json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-		if len(got.Queued) != 2 || got.Queued[0].MessageID != queued.MessageID || got.Queued[1].MessageID != waiting.MessageID || got.Queued[1].FromLabel != "first from A" {
-			t.Fatalf("the snapshot does not hold the full queue in order: %+v", got.Queued)
-		}
-		if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-			t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
-		}
-		if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T {}") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued)") {
-			t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
-		}
-		c.forget(b)
-		return asked, [2]agent.Update{queued, waiting}
+	sessions := ms.list()
+	if got := sessions[b]; got.Label != "B" || got.State != "idle" {
+		t.Fatalf("B is listed as %+v", got)
 	}
+	if got := sessions[cs]; got.Label != cs[:8] || got.State != "parked" {
+		t.Fatalf("C is listed as %+v", got)
+	}
+}
+
+// Inputs queued while a child waits on an approval are taken in order once
+// it is answered, each announced once.
+func TestMessagesWaitBehindQueuedInputs(t *testing.T) {
+	ms := newMessaging(t)
+	c, b := ms.c, ms.b
 
 	t.Log("inputs wait their turn in order")
-	approval, waitingInputs := waiting("one from the user", "one from A")
-	t.Log("the user's first prompt titles a top-level session")
-	select {
-	case got := <-asked:
-		if got != "first from A\nmore" {
-			t.Fatalf("titling asked %q", got)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("titling was not asked for A's first prompt")
-	}
+	approval, waitingInputs := ms.waiting("one from the user", "one from A")
 	c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	for _, want := range waitingInputs {
 		if taken := c.update(b, "prompt"); taken.MessageID != want.MessageID || taken.From != want.From || taken.Text != want.Text || taken.FromLabel != want.FromLabel {
@@ -2023,38 +2021,17 @@ func TestSendMessage(t *testing.T) {
 		}
 	}
 	c.call("session/interrupt", map[string]string{"session_id": b})
-	idle(b)
+	c.idle(b)
+}
 
-	t.Log("a read leaves a parked session parked")
-	c.forget(cs)
-	if text, refused := fromA.tool("read_session", map[string]string{"to": cs}); refused || text != "(parked)" {
-		t.Fatalf("read_session of C returned %q, %v", text, refused)
-	}
-	c.call("session/get", map[string]string{"session_id": cs})
-	if received := c.received(cs); len(received) != 0 {
-		t.Fatalf("a read reached C: %v", received)
-	}
-
-	// notified waits for the notice that Stop on B dropped A's message, text,
-	// and for A's model to receive it, past the reports of B's turns.
-	notified := func(text string) {
-		t.Helper()
-		for {
-			notice := c.update(a, "prompt_queued")
-			if len(notice.Reports) != 1 || !strings.Contains(notice.Reports[0].Text, "Ox dropped your message") {
-				continue
-			}
-			if notice.From != "" || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "B" || !strings.Contains(notice.Reports[0].Text, text) {
-				t.Fatalf("A was not told that Stop dropped %q: %+v", text, notice)
-			}
-			break
-		}
-		for !strings.Contains(c.update(a, "result").Result.Text, "Notice from Ox about session "+b+` ("B")`) {
-		}
-	}
+// Stop drops every input Claude has not taken and tells the sender of each
+// message.
+func TestStopDropsUntakenInputs(t *testing.T) {
+	ms := newMessaging(t)
+	c, fromA, a, b := ms.c, ms.fromA, ms.a, ms.b
 
 	t.Log("Stop drops every input Claude has not taken, and tells the sender of each message")
-	_, dropped := waiting("two from the user", "two from A")
+	_, dropped := ms.waiting("two from the user", "two from A")
 	c.forget(a)
 	c.call("session/interrupt", map[string]string{"session_id": b})
 	for _, want := range dropped {
@@ -2062,34 +2039,36 @@ func TestSendMessage(t *testing.T) {
 			t.Fatalf("prompt_cancelled does not name %+v: %+v", want, cancelled)
 		}
 	}
-	idle(b)
+	c.idle(b)
+	var got struct {
+		Queued  []agent.Input  `json:"queued"`
+		History []agent.Update `json:"history"`
+	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
 	if len(got.Queued) != 0 {
 		t.Fatalf("inputs outlived Stop: %+v", got.Queued)
 	}
-	notified("two from A")
+	ms.notified("two from A")
 	for _, u := range got.History {
 		if strings.HasPrefix(u.Text, "two from") {
 			t.Fatalf("a dropped input is in the history: %+v", u)
 		}
 	}
+	if got := ms.list()[b]; got.State != "idle" {
+		t.Fatalf("after Stop B is listed as %+v", got)
+	}
 
 	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T {} (failed)") || !strings.Contains(text, "Error: Interrupted") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
+}
 
-	// configureB sends B a configuration and returns its request's ID once
-	// the configuration runs.
-	configureB := func() string {
-		t.Helper()
-		id := c.send("session/configure", map[string]string{"session_id": b, "model": "m"})
-		select {
-		case <-configuring:
-		case <-expiry(t):
-			t.Fatal("the configuration did not start")
-		}
-		return id
-	}
+// Inputs sent during a configuration wait for it, and are taken in order once
+// it succeeds.
+func TestInputsWaitForConfiguration(t *testing.T) {
+	ms := newMessaging(t)
+	c, fromA, b := ms.c, ms.fromA, ms.b
+	ms.runB()
 	isPrompt := func(m message) bool {
 		var u agent.Update
 		json.Unmarshal(m.Params, &u)
@@ -2098,7 +2077,7 @@ func TestSendMessage(t *testing.T) {
 
 	t.Log("inputs sent during a configuration wait for it, in order")
 	c.forget(b)
-	configure := configureB()
+	configure := ms.configureB()
 	var prompt struct {
 		MessageID string `json:"message_id"`
 	}
@@ -2116,11 +2095,19 @@ func TestSendMessage(t *testing.T) {
 			t.Fatalf("%s was not taken next after the configuration: %+v", want, taken)
 		}
 	}
-	idle(b)
+	c.idle(b)
+}
+
+// Stop during a configuration drops the inputs sent during it, and tells the
+// sender of each message.
+func TestStopDuringConfigurationDropsInputs(t *testing.T) {
+	ms := newMessaging(t)
+	c, fromA, a, b := ms.c, ms.fromA, ms.a, ms.b
+	ms.runB()
 
 	t.Log("Stop during a configuration drops the inputs sent during it")
 	c.forget(b)
-	configure = configureB()
+	configure := ms.configureB()
 	fromA.tool("send_message", map[string]string{"to": b, "text": "dropped during configuration"})
 	held := c.update(b, "prompt_queued")
 	c.forget(a)
@@ -2128,7 +2115,7 @@ func TestSendMessage(t *testing.T) {
 	if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != held.MessageID {
 		t.Fatalf("Stop during a configuration did not drop the message: %+v", cancelled)
 	}
-	notified("dropped during configuration")
+	ms.notified("dropped during configuration")
 	if response := c.response(configure); response.Error != nil {
 		t.Fatalf("the configuration failed: %+v", response.Error)
 	}
@@ -2137,6 +2124,29 @@ func TestSendMessage(t *testing.T) {
 		if u.Type == "prompt" {
 			t.Fatalf("an input dropped during a configuration was taken: %+v", u)
 		}
+	}
+	if got := ms.list()[b]; got.State != "idle" {
+		t.Fatalf("after Stop during a configuration B is listed as %+v", got)
+	}
+}
+
+// A read leaves a parked session parked. A message or read to any session but
+// a child that can be launched is refused, and reaches no one.
+func TestSendMessageRefusals(t *testing.T) {
+	ms := newMessaging(t)
+	c, fromA, fromB, a, b, cs, d := ms.c, ms.fromA, ms.fromB, ms.a, ms.b, ms.cs, ms.d
+
+	t.Log("a read leaves a parked session parked")
+	c.forget(cs)
+	if text, refused := fromA.tool("read_session", map[string]string{"to": cs}); refused || text != "(parked)" {
+		t.Fatalf("read_session of C returned %q, %v", text, refused)
+	}
+	c.call("session/get", map[string]string{"session_id": cs})
+	if received := c.received(cs); len(received) != 0 {
+		t.Fatalf("a read reached C: %v", received)
+	}
+	if got := ms.list()[cs]; got.State != "parked" {
+		t.Fatalf("after a read C is listed as %+v", got)
 	}
 
 	t.Log("refusals")
@@ -2183,14 +2193,6 @@ func TestSendMessage(t *testing.T) {
 	c.call("session/get", map[string]string{"session_id": d})
 	if received := c.received(d); len(received) != 0 {
 		t.Fatalf("a refused message reached D: %v", received)
-	}
-
-	sessions := list()
-	if got := sessions[b]; got.Label != "B" || got.State != "idle" {
-		t.Fatalf("B is listed as %+v", got)
-	}
-	if got := sessions[cs]; got.Label != cs[:8] || got.State != "parked" {
-		t.Fatalf("C is listed as %+v", got)
 	}
 }
 
@@ -2366,5 +2368,195 @@ func TestStartPassesToolCalls(t *testing.T) {
 		if got := <-started; got != want {
 			t.Fatalf("session %s reported calls %+v, want %+v", id, got, want)
 		}
+	}
+}
+
+// A pin is announced and listed, only a top-level session can be pinned, and
+// a pin survives a restart.
+func TestPinning(t *testing.T) {
+	st := openStore(t)
+	s := fakeServer(t, st, 1)
+	c := connect(t, s)
+	workspaceID := addWorkspace(t, c, t.TempDir())
+	pinnedIn := func(c *client) map[string]bool {
+		t.Helper()
+		pinned := map[string]bool{}
+		for _, entry := range allListed(t, c) {
+			pinned[entry.SessionID] = entry.Pinned
+		}
+		return pinned
+	}
+
+	t.Log("a pin is announced and listed")
+	a := createFake(t, c, workspaceID, "first", nil)
+	c.call("session/pin", map[string]string{"session_id": a})
+	c.next(func(m message) bool { return m.Method == "session/pinned" && m.sessionID() == a })
+	if !pinnedIn(c)[a] {
+		t.Fatal("workspace/list does not list the pin")
+	}
+
+	t.Log("only a top-level session can be pinned")
+	p := createFake(t, c, workspaceID, "parent", nil)
+	c.idle(p)
+	k := attach(t, s, p).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	for _, method := range []string{"session/pin", "session/unpin"} {
+		response := c.request(method, map[string]string{"session_id": k})
+		if response.Error == nil || response.Error.Code != operationFailed || response.Error.Message != "only a top-level session can be pinned" {
+			t.Fatalf("%s on a child: %+v", method, response.Error)
+		}
+	}
+	for _, m := range c.received(k) {
+		if m.Method == "session/pinned" || m.Method == "session/unpinned" {
+			t.Fatalf("a refused pin sent %s", m.Method)
+		}
+	}
+
+	t.Log("a pin survives a restart")
+	s.Close()
+	if got := pinnedIn(connect(t, fakeServer(t, st, 1))); !got[a] || got[p] || got[k] {
+		t.Fatalf("after a restart workspace/list pinned %v", got)
+	}
+}
+
+// A session the user drives is unread from the end of a turn until the user
+// marks that turn read; a session that reports to another session never is.
+func TestUnread(t *testing.T) {
+	st := openStore(t)
+	s := fakeServer(t, st, 1)
+	c := connect(t, s)
+	workspace := addWorkspace(t, c, t.TempDir())
+	create := func(c *client, text string) string {
+		t.Helper()
+		return createFake(t, c, workspace, text, nil)
+	}
+	// unreadNotice waits for the session's next session/unread and returns its
+	// position.
+	unreadNotice := func(c *client, id string) int64 {
+		t.Helper()
+		var params struct {
+			Unread int64 `json:"unread"`
+		}
+		m := c.next(func(m message) bool { return m.Method == "session/unread" && m.sessionID() == id })
+		json.Unmarshal(m.Params, &params)
+		return params.Unread
+	}
+	readNotice := func(c *client, id string) {
+		t.Helper()
+		c.next(func(m message) bool { return m.Method == "session/read" && m.sessionID() == id })
+	}
+	// noNotice reports the session's notifications of method received so far.
+	noNotice := func(c *client, id, method string) {
+		t.Helper()
+		for _, m := range c.received(id) {
+			if m.Method == method {
+				t.Fatalf("a %s for %s arrived", method, id)
+			}
+		}
+	}
+	unreadIn := func(c *client, id string) int64 {
+		t.Helper()
+		return listed(t, c, id).Unread
+	}
+	markRead := func(c *client, id string, through int64) {
+		t.Helper()
+		c.call("session/mark_read", map[string]any{"session_id": id, "through": through})
+	}
+	sendTurn := func(c *client, id, text string) {
+		t.Helper()
+		c.call("session/send", map[string]string{"session_id": id, "text": text})
+	}
+
+	t.Log("a user session's turn is unread, in the notice and the listing")
+	u := create(c, "one")
+	first := unreadNotice(c, u)
+	if first <= 0 || unreadIn(c, u) != first {
+		t.Fatalf("after the first turn the notice said %d and the listing %d", first, unreadIn(c, u))
+	}
+
+	t.Log("a later turn moves the position, and an earlier position leaves it unread")
+	sendTurn(c, u, "two")
+	second := unreadNotice(c, u)
+	if second <= first {
+		t.Fatalf("the second turn's position %d does not follow the first's %d", second, first)
+	}
+	markRead(c, u, first)
+	noNotice(c, u, "session/read")
+	if got := unreadIn(c, u); got != second {
+		t.Fatalf("marking the first turn read left unread at %d, want %d", got, second)
+	}
+
+	t.Log("marking the latest turn read clears the mark")
+	markRead(c, u, second)
+	readNotice(c, u)
+	if got := unreadIn(c, u); got != 0 {
+		t.Fatalf("the listing still shows unread %d", got)
+	}
+	markRead(c, u, second)
+	noNotice(c, u, "session/read")
+
+	t.Log("a position beyond the latest turn does not read the next one")
+	sendTurn(c, u, "three")
+	third := unreadNotice(c, u)
+	markRead(c, u, third+1000)
+	readNotice(c, u)
+	sendTurn(c, u, "four")
+	fourth := unreadNotice(c, u)
+	if fourth <= third || unreadIn(c, u) != fourth {
+		t.Fatalf("the fourth turn's position %d, listed %d, after the third's %d", fourth, unreadIn(c, u), third)
+	}
+
+	t.Log("a missing or non-positive position is refused")
+	for _, params := range []map[string]any{{"session_id": u}, {"session_id": u, "through": 0}, {"session_id": u, "through": -1}, {"through": 1}} {
+		if response := c.request("session/mark_read", params); response.Error == nil || response.Error.Code != jsonrpc.InvalidParams {
+			t.Fatalf("session/mark_read %v returned %+v", params, response)
+		}
+	}
+	if response := c.request("session/mark_read", map[string]any{"session_id": "nobody", "through": 1}); response.Error == nil || response.Error.Code != notFound {
+		t.Fatalf("session/mark_read on an unknown session returned %+v", response)
+	}
+
+	t.Log("a failed turn counts, and an archived session keeps its mark")
+	w := create(c, "wait 60000")
+	c.update(w, agent.UpdatePrompt)
+	c.call("session/interrupt", map[string]string{"session_id": w})
+	unreadNotice(c, w)
+	c.call("session/archive", map[string]string{"session_id": w})
+	if sess := listed(t, c, w); !sess.Archived || sess.Unread == 0 {
+		t.Fatalf("the archived session lists as %v", sess)
+	}
+
+	t.Log("a child is never unread, and a session another session started is unread as a user session is")
+	p := create(c, "parent")
+	unreadNotice(c, p)
+	fromP := attach(t, s, p)
+	kid := fromP.child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"}).SessionID
+	started := fromP.topLevel(map[string]any{"title": "Started", "message": "hi", "worktree": false}).SessionID
+	reportsTaken(t, c, p, map[string]int{kid: 1})
+	noNotice(c, kid, "session/unread")
+	if unreadIn(c, kid) != 0 {
+		t.Fatalf("%s lists as unread while it reports to %s", kid, p)
+	}
+	unreadNotice(c, started)
+	sendTurn(c, started, "again")
+	unreadNotice(c, started)
+
+	t.Log("a new server on the same store lists each session as it was")
+	c.call("session/send", map[string]string{"session_id": u, "text": "five"})
+	last := unreadNotice(c, u)
+	markRead(c, started, unreadIn(c, started))
+	readNotice(c, started)
+	// A turn that oxd's shutdown ends is recorded as an exit.
+	x := create(c, "wait 60000")
+	c.update(x, agent.UpdatePrompt)
+	s.Close()
+	c2 := connect(t, fakeServer(t, st, 1))
+	if got := unreadIn(c2, u); got != last {
+		t.Fatalf("after a restart %s is unread at %d, want %d", u, got, last)
+	}
+	if got := unreadIn(c2, started); got != 0 {
+		t.Fatalf("after a restart the read session is unread at %d", got)
+	}
+	if got := unreadIn(c2, x); got == 0 {
+		t.Fatalf("after a restart the session whose turn exited is not unread")
 	}
 }

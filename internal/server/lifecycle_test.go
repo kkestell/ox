@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/config"
@@ -56,6 +57,223 @@ func TestLifecycle(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Archiving a session archives every session beneath it, stops them all, and
+// leaves them read-only, unlisted, and archived through a restart until
+// unarchived.
+func TestArchive(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}, {ID: "high"}}}},
+	}}, MaxChildDepth: 2}
+	configuring := make(chan struct{}, 1)
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return slowStop{configuringAgent{a, configuring}}, err
+	}
+	harnesses := map[string]agent.Harness{"fake": {Start: start}}
+	st := openStore(t)
+	s, err := newServer(st, cfg, 0, harnesses, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	notified := func(method, id string) {
+		t.Helper()
+		c.next(func(m message) bool { return m.Method == method && m.sessionID() == id })
+	}
+	refused := func(response message, code int, text string) {
+		t.Helper()
+		if response.Error == nil || response.Error.Code != code || response.Error.Message != text {
+			t.Fatalf("got %+v, not the refusal %d %q", response.Error, code, text)
+		}
+	}
+	workspace := addWorkspace(t, c, t.TempDir())
+	a, k, g := createFamily(t, s, c, workspace, map[string]any{"effort": "low"})
+	b := createFake(t, c, addWorkspace(t, c, t.TempDir()), "bystander", map[string]any{"effort": "low"})
+	c.idle(b)
+
+	t.Log("a session is not archived while its configuration runs")
+	c.forget(b)
+	configure := c.send("session/configure", map[string]string{"session_id": b, "effort": "high"})
+	<-configuring
+	refused(c.request("session/archive", map[string]string{"session_id": b}), sessionBusy, "session is busy")
+	if response := c.response(configure); response.Error != nil {
+		t.Fatalf("the configuration failed: %+v", response.Error)
+	}
+	for _, m := range c.received(b) {
+		if m.Method == "session/archived" {
+			t.Fatal("a refused archive told clients the session was archived")
+		}
+	}
+
+	t.Log("a session with a prompt held through a configuration is not archived")
+	c.forget(b)
+	configure = c.send("session/configure", map[string]string{"session_id": b, "effort": "high"})
+	<-configuring
+	var held struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": b, "text": "held"}), &held)
+	refused(c.request("session/archive", map[string]string{"session_id": b}), sessionBusy, "session is busy")
+	if response := c.response(configure); response.Error != nil {
+		t.Fatalf("the configuration failed: %+v", response.Error)
+	}
+	if taken := c.update(b, "prompt"); taken.MessageID != held.MessageID {
+		t.Fatalf("the configuration's end took %s, not the held prompt %s", taken.MessageID, held.MessageID)
+	}
+	c.idle(b)
+
+	t.Log("a family with a busy grandchild is not archived")
+	c.call("session/send", map[string]string{"session_id": g, "text": "approve Bash {}"})
+	asked := c.update(g, "approval")
+	refused(c.request("session/archive", map[string]string{"session_id": a}), sessionBusy, "session is busy")
+	for _, id := range []string{a, k, g} {
+		for _, m := range c.received(id) {
+			if m.Method == "session/archived" {
+				t.Fatalf("a refused archive told clients %s was archived", id)
+			}
+		}
+	}
+	if got := archivedIn(t, c); got[a] || got[k] || got[g] {
+		t.Fatalf("a refused archive archived %v", got)
+	}
+	c.call("session/approve", map[string]any{"session_id": g, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+	reportsTaken(t, c, k, map[string]int{g: 1})
+	reportsTaken(t, c, a, map[string]int{k: 1})
+
+	t.Log("archiving a child archives its child, not its parent")
+	c.call("session/archive", map[string]string{"session_id": k})
+	for _, id := range []string{k, g} {
+		notified("session/archived", id)
+		c.update(id, "parked")
+	}
+	if got := archivedIn(t, c); got[a] || !got[k] || !got[g] {
+		t.Fatalf("archiving the child marked %v", got)
+	}
+	c.call("session/unarchive", map[string]string{"session_id": k})
+	notified("session/unarchived", k)
+	notified("session/unarchived", g)
+	if got := archivedIn(t, c); got[a] || got[k] || got[g] {
+		t.Fatalf("unarchiving the child marked %v", got)
+	}
+	c.call("session/send", map[string]string{"session_id": k, "text": "back"})
+	reportsTaken(t, c, a, map[string]int{k: 1})
+	c.call("session/send", map[string]string{"session_id": g, "text": "back"})
+	reportsTaken(t, c, k, map[string]int{g: 1})
+	reportsTaken(t, c, a, map[string]int{k: 1})
+
+	t.Log("a family with a busy member is not archived")
+	c.call("session/send", map[string]string{"session_id": a, "text": "approve Bash {}"})
+	asked = c.update(a, "approval")
+	refused(c.request("session/archive", map[string]string{"session_id": a}), sessionBusy, "session is busy")
+	for _, id := range []string{a, k} {
+		for _, m := range c.received(id) {
+			if m.Method == "session/archived" {
+				t.Fatalf("a refused archive told clients %s was archived", id)
+			}
+		}
+	}
+	if got := archivedIn(t, c); got[a] || got[k] {
+		t.Fatalf("a refused archive archived %v", got)
+	}
+	c.call("session/approve", map[string]any{"session_id": a, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+	c.idle(a)
+
+	t.Log("a session in the background is archived and stopped")
+	bg := createFake(t, c, workspace, "first", map[string]any{"effort": "low"})
+	c.call("session/send", map[string]string{"session_id": bg, "text": "background 60000"})
+	for c.update(bg, "state").State != agent.StateBackground {
+	}
+	c.call("session/archive", map[string]string{"session_id": bg})
+	notified("session/archived", bg)
+	c.update(bg, "parked")
+
+	t.Log("archiving the parent archives and stops every session beneath it before it replies")
+	for _, id := range []string{a, k, g} {
+		c.forget(id)
+	}
+	archive := c.send("session/archive", map[string]string{"session_id": a})
+	parked := map[string]bool{}
+	response := c.next(func(m message) bool {
+		if m.Method == "session/update" {
+			var u agent.Update
+			json.Unmarshal(m.Params, &u)
+			if u.Type == agent.UpdateParked {
+				parked[m.sessionID()] = true
+			}
+		}
+		return string(m.ID) == archive
+	})
+	if response.Error != nil {
+		t.Fatalf("archiving the parent failed: %+v", response.Error)
+	}
+	for _, id := range []string{a, k, g} {
+		if !parked[id] {
+			t.Fatalf("the archive replied before %s parked; parked %v", id, parked)
+		}
+		notified("session/archived", id)
+	}
+	if got := archivedIn(t, c); !got[a] || !got[k] || !got[g] || got[b] {
+		t.Fatalf("workspace/list marked %v", got)
+	}
+
+	t.Log("an archived session is read-only")
+	refused(c.request("session/send", map[string]string{"session_id": a, "text": "hi"}), operationFailed, "session is archived")
+	refused(c.request("session/configure", map[string]string{"session_id": a, "effort": "high"}), operationFailed, "session is archived")
+	var settings agent.Settings
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": a}), &settings)
+	if settings.Effort != "low" {
+		t.Fatalf("a refused configuration changed the settings to %+v", settings)
+	}
+	refused(c.request("session/unarchive", map[string]string{"session_id": k}), operationFailed, "parent session is archived")
+
+	t.Log("archived sessions stay archived through a restart")
+	restarted, err := newServer(st, cfg, 0, harnesses, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Close)
+	if got := archivedIn(t, connect(t, restarted)); !got[a] || !got[k] || !got[g] || got[b] {
+		t.Fatalf("after a restart workspace/list marked %v", got)
+	}
+
+	t.Log("unarchiving the parent unarchives every session beneath it")
+	c.call("session/unarchive", map[string]string{"session_id": a})
+	for _, id := range []string{a, k, g} {
+		notified("session/unarchived", id)
+	}
+	c.call("session/send", map[string]string{"session_id": a, "text": "back"})
+	c.idle(a)
+
+	t.Log("a session without children is archived alone")
+	c.call("session/archive", map[string]string{"session_id": g})
+	notified("session/archived", g)
+	if got := archivedIn(t, c); got[a] || got[k] || !got[g] {
+		t.Fatalf("archiving the grandchild marked %v", got)
+	}
+	c.call("session/unarchive", map[string]string{"session_id": g})
+	notified("session/unarchived", g)
+
+	t.Log("an archived session can be deleted, and keeps its workspace")
+	c.call("session/archive", map[string]string{"session_id": k})
+	c.call("session/destroy", map[string]string{"session_id": g})
+	c.call("session/destroy", map[string]string{"session_id": k})
+	c.call("session/archive", map[string]string{"session_id": a})
+	refused(c.request("workspace/remove", map[string]string{"workspace_id": workspace}), operationFailed, "workspace has sessions")
+	refused(c.request("session/unarchive", map[string]string{"session_id": g}), notFound, "session not found")
+}
+
+// slowStop delays each stop, so a reply that does not wait for its stops
+// arrives before them.
+type slowStop struct {
+	configuringAgent
+}
+
+func (a slowStop) Stop() {
+	time.Sleep(20 * time.Millisecond)
+	a.configuringAgent.Stop()
 }
 
 // creationPath is a way a session is created: by the user with session/create,

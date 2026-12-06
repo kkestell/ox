@@ -243,68 +243,9 @@ func createParams(workspaceID string) map[string]any {
 	return map[string]any{"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "worktree": true, "text": "first"}
 }
 
-// listedWorktree is a session entry from workspace/list.
-type listedWorktree struct {
-	SessionID string `json:"session_id"`
-	Directory string `json:"directory"`
-	Worktree  string `json:"worktree"`
-	Archived  bool   `json:"archived"`
-}
-
-// allListed lists every session workspace/list returns.
-func allListed(t *testing.T, c *client) []listedWorktree {
-	t.Helper()
-	var listed struct {
-		Workspaces []struct {
-			Sessions []listedWorktree `json:"sessions"`
-		} `json:"workspaces"`
-	}
-	json.Unmarshal(c.call("workspace/list", map[string]any{}), &listed)
-	var sessions []listedWorktree
-	for _, w := range listed.Workspaces {
-		sessions = append(sessions, w.Sessions...)
-	}
-	return sessions
-}
-
-// listed returns the entry for sessionID.
-func listed(t *testing.T, c *client, sessionID string) listedWorktree {
-	t.Helper()
-	for _, sess := range allListed(t, c) {
-		if sess.SessionID == sessionID {
-			return sess
-		}
-	}
-	t.Fatalf("session %s is not listed", sessionID)
-	return listedWorktree{}
-}
-
-// listedState is the state workspace/list lists the session in.
-func listedState(t *testing.T, c *client, sessionID string) string {
-	t.Helper()
-	var list struct {
-		Workspaces []struct {
-			Sessions []struct {
-				SessionID string `json:"session_id"`
-				State     string `json:"state"`
-			} `json:"sessions"`
-		} `json:"workspaces"`
-	}
-	json.Unmarshal(c.call("workspace/list", map[string]any{}), &list)
-	for _, w := range list.Workspaces {
-		for _, sess := range w.Sessions {
-			if sess.SessionID == sessionID {
-				return sess.State
-			}
-		}
-	}
-	t.Fatalf("session %s is not listed", sessionID)
-	return ""
-}
-
 // worktreeSession creates a session in a worktree of the workspace and
 // returns its entry.
-func worktreeSession(t *testing.T, c *client, workspaceID string) listedWorktree {
+func worktreeSession(t *testing.T, c *client, workspaceID string) listedEntry {
 	t.Helper()
 	var created struct {
 		SessionID string `json:"session_id"`
@@ -394,20 +335,19 @@ func TestWorktreeSession(t *testing.T) {
 	}
 	json.Unmarshal(c.call("session/create", params), &plain)
 	text, refused := attach(t, s, plain.SessionID).tool("list_sessions", map[string]any{})
-	var others []listedWorktree
-	if err := json.Unmarshal([]byte(text), &others); refused || err != nil || len(others) != 1 || others[0] != sess {
+	var others []struct {
+		SessionID string `json:"session_id"`
+		Directory string `json:"directory"`
+		Worktree  string `json:"worktree"`
+	}
+	if err := json.Unmarshal([]byte(text), &others); refused || err != nil || len(others) != 1 ||
+		others[0].SessionID != sess.SessionID || others[0].Directory != sess.Directory || others[0].Worktree != sess.Worktree {
 		t.Fatalf("list_sessions listed %q, not %+v", text, sess)
 	}
 
 	t.Log("a message names the directory its sender works in")
 	fromSess := attach(t, s, sess.SessionID)
-	text, refused = fromSess.tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "first"})
-	var kid struct {
-		SessionID string `json:"session_id"`
-	}
-	if json.Unmarshal([]byte(text), &kid) != nil || refused {
-		t.Fatalf("create_session returned %q, %v", text, refused)
-	}
+	kid := fromSess.child(map[string]string{"name": "kid", "title": "Kid", "message": "first"})
 	c.idle(kid.SessionID)
 	c.forget(kid.SessionID)
 	if text, refused := fromSess.tool("send_message", map[string]string{"to": kid.SessionID, "text": "hello"}); refused {
@@ -601,13 +541,13 @@ func TestWorktreeCreationFails(t *testing.T) {
 				if sessions := allListed(t, c); len(sessions) != 1 || sessions[0].SessionID != id {
 					t.Fatalf("listed %+v", sessions)
 				}
-				if state := listedState(t, c, id); state != agent.StateParked {
+				if state := listed(t, c, id).State; state != agent.StateParked {
 					t.Fatalf("session %s is %s, not parked", id, state)
 				}
 				if files := c.request("session/list_folder", map[string]string{"session_id": id}); files.Error == nil || files.Error.Code != operationFailed {
 					t.Fatalf("listing the failed worktree returned %+v", files)
 				}
-				if state := listedState(t, c, id); state != agent.StateParked {
+				if state := listed(t, c, id).State; state != agent.StateParked {
 					t.Fatalf("listing files left session %s %s, not parked", id, state)
 				}
 				if exists(listed(t, c, id).Worktree) {
@@ -883,14 +823,7 @@ func TestWorktreeArchive(t *testing.T) {
 	branch := worktreeBranch(parent.Worktree)
 	c.call("session/send", map[string]string{"session_id": parent.SessionID, "text": "parent"})
 	c.idle(parent.SessionID)
-	text, refused := attach(t, s, parent.SessionID).tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "hello"})
-	var created struct {
-		SessionID string `json:"session_id"`
-	}
-	if json.Unmarshal([]byte(text), &created) != nil || refused {
-		t.Fatalf("create_session returned %q", text)
-	}
-	kid := created.SessionID
+	kid := attach(t, s, parent.SessionID).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
 	c.idle(kid)
 	reportsTaken(t, c, parent.SessionID, map[string]int{kid: 1})
 	archive := func(id string, discard bool) message {
@@ -1194,14 +1127,18 @@ func TestWorktreeAfterRestart(t *testing.T) {
 	if sess.Worktree == "" {
 		t.Fatalf("session %s was created without a worktree", sess.SessionID)
 	}
+	// A restart parks the sessions; they keep where they work.
+	samePlace := func(a, b listedEntry) bool {
+		return a.SessionID == b.SessionID && a.Directory == b.Directory && a.Worktree == b.Worktree && a.Archived == b.Archived
+	}
 	before := allListed(t, c)
-	if len(before) != 2 || before[0] != sess {
+	if len(before) != 2 || !samePlace(before[0], sess) {
 		t.Fatalf("listed %+v, with the worktree session %+v not first", before, sess)
 	}
 	s.Close()
 
 	c = connect(t, worktreeServer(t, st, t.TempDir()))
-	if after := allListed(t, c); !slices.Equal(after, before) {
+	if after := allListed(t, c); !slices.EqualFunc(after, before, samePlace) {
 		t.Fatalf("after a restart the sessions were listed %+v, not %+v", after, before)
 	}
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
