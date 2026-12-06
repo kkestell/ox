@@ -21,15 +21,16 @@ const protocolVersion = "2025-06-18"
 // tools as session sessionID. Only the loop goroutine writes to it, after
 // start; its reader goroutine reads its answers.
 type forwarder struct {
-	sessionID   string
-	cmd         *exec.Cmd
-	stdin       io.WriteCloser
-	stdout      *bufio.Reader
-	definitions []json.RawMessage // the tools' function definitions, which every request offers
-	names       []string          // the tools' names, which the model calls them by
-	approved    []string          // the tools that run without asking; any other asks
-	lastID      int               // the latest request's ID
-	exited      chan struct{}     // closed once the forwarder has exited and its output is read
+	sessionID    string
+	instructions string // the server's instructions for working with the other sessions
+	cmd          *exec.Cmd
+	stdin        io.WriteCloser
+	stdout       *bufio.Reader
+	definitions  []json.RawMessage // the tools' function definitions, which every request offers
+	names        []string          // the tools' names, which the model calls them by
+	approved     []string          // the tools that run without asking; any other asks
+	lastID       int               // the latest request's ID
+	exited       chan struct{}     // closed once the forwarder has exited and its output is read
 }
 
 // answered is the forwarder's answer to the tools/call request id.
@@ -73,7 +74,7 @@ func startForwarder(server agent.MCPServer, sessionID string, stderr io.Writer) 
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	f := &forwarder{sessionID: sessionID, cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout), approved: server.Approved, exited: make(chan struct{})}
+	f := &forwarder{sessionID: sessionID, instructions: server.Instructions, cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout), approved: server.Approved, exited: make(chan struct{})}
 	if err := f.list(); err != nil {
 		stdin.Close()
 		cmd.Wait()

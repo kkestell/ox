@@ -45,7 +45,7 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 	switch {
 	// --allowedTools pre-approves the Ox tools that run without asking, so an
 	// Ox tool that reaches here is one that asks.
-	case strings.HasPrefix(tool.ToolName, "mcp__ox__"):
+	case strings.HasPrefix(tool.ToolName, a.oxToolPrefix):
 		call = autocheck.OxTool
 	case tool.ToolName == "Bash", tool.ToolName == "Monitor":
 		json.Unmarshal(tool.Input, &shell)

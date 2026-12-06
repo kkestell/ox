@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -1846,5 +1847,21 @@ func TestUnread(t *testing.T) {
 	}
 	if got := unreadIn(c2, x); got == 0 {
 		t.Fatalf("after a restart the session whose turn exited is not unread")
+	}
+}
+
+// Every tool the session instructions name is one of Ox's tools.
+func TestSessionInstructionsNameOxTools(t *testing.T) {
+	named := regexp.MustCompile("`([a-z_]+)`").FindAllStringSubmatch(sessionInstructions, -1)
+	if len(named) == 0 {
+		t.Fatal("the session instructions name no tool")
+	}
+	for _, m := range named {
+		if m[1] == mcpServerName {
+			continue
+		}
+		if !slices.ContainsFunc(tools, func(t tool) bool { return t.name == m[1] }) {
+			t.Errorf("the session instructions name %q, which is not one of Ox's tools", m[1])
+		}
 	}
 }

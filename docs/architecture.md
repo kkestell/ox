@@ -379,14 +379,17 @@ the agent with a reason. Claude and Pi have a one-minute initialization limit.
   through the harness and publishes `approval_answered`. `Cancel` and `Withdraw`
   cancel judgments, whose late answers are dropped, and publish
   `approval_cancelled` for pending approvals.
-- **MCP server:** Each harness receives Ox's MCP server for its session—the
-  `ox-mcp` binary beside `oxd`, environment naming the socket and session, and
-  `Approved`, the tools allowed without an approval prompt: every tool in the
-  server's table without `asks`. Every harness asks the user about an Ox tool
-  missing from `Approved`, in Manual and Auto: Claude passes `Approved` to
-  `--allowedTools` and asks about any other Ox tool that reaches `can_use_tool`,
-  Pi asks about any Ox tool missing from it, and Ur reads it from `-mcp` and
-  asks before calling any other.
+- **MCP server:** Each harness receives Ox's MCP server for its session—its
+  name, the `ox-mcp` binary beside `oxd`, environment naming the socket and
+  session, the instructions on working with the other sessions, which each
+  harness adds to its model's instructions, and `Approved`, the tools allowed
+  without an approval prompt: every tool in the server's table without `asks`.
+  The name, the instructions, and the table live in `internal/server/mcp.go`;
+  Claude and Pi name each tool with `MCPServer.ToolPrefix`. Every harness asks
+  the user about an Ox tool missing from `Approved`, in Manual and Auto: Claude
+  passes `Approved` to `--allowedTools` and asks about any other Ox tool that
+  reaches `can_use_tool`, Pi asks about any Ox tool missing from it, and Ur
+  reads it from `-mcp` and asks before calling any other.
 
 ### The Claude agent
 
@@ -523,13 +526,13 @@ extension, and the session file to resume as flags, and drives it over
 `oxd` writes Ox's extension, embedded from
 [`internal/pi/ox.js`](../internal/pi/ox.js), at startup when the configuration
 offers Pi, replacing it by a rename. The extension registers Ox's MCP server
-from `OX_PI_MCP`, which it removes from the environment Pi's tools inherit, and
-forwards every tool call to `oxd` as an input dialog titled `ox:tool_call`. It
-decides nothing: `internal/pi/approval.go` routes each call with
-`autocheck.Route`, `bash` being a shell call. A judged command goes to
-`agent.Approvals`, whose goroutine reads the instruction files Pi loads and asks
-the decision model. Every other dialog, from the user's own extensions, is
-declined at once.
+from `OX_PI_MCP`, under the server's `name` there, removes the variable from the
+environment Pi's tools inherit, and forwards every tool call to `oxd` as an
+input dialog titled `ox:tool_call`. It decides nothing:
+`internal/pi/approval.go` routes each call with `autocheck.Route`, `bash` being
+a shell call. A judged command goes to `agent.Approvals`, whose goroutine reads
+the instruction files Pi loads and asks the decision model. Every other dialog,
+from the user's own extensions, is declined at once.
 
 The agent's phase is one value:
 
@@ -684,6 +687,12 @@ rows. A row is the unit the view lays out lazily: a prompt or reply is one row
 per Markdown chunk, split where a chunk parses on its own as it does within the
 whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
 renders.
+
+`oxd` answers requests concurrently, so the catalog can arrive after a
+transcript or an approval. A tool row keeps the harness's tool name and a
+compact input, and Ox.app works out Ox tool labels from `Store.catalog` when it
+draws them. `Store.canAllow` allows an approval only once the catalog has
+arrived.
 
 ### Unread
 

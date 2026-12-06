@@ -62,7 +62,7 @@ func (a *Agent) toolCall(id, request string) {
 	switch {
 	case a.approved[call.ToolName]:
 		route = autocheck.Approved
-	case strings.HasPrefix(call.ToolName, "mcp__ox__"):
+	case strings.HasPrefix(call.ToolName, a.oxToolPrefix):
 		route = autocheck.OxTool
 	case call.ToolName == "bash":
 		json.Unmarshal(call.Input, &shell)

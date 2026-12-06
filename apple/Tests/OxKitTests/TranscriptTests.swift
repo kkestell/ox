@@ -87,8 +87,8 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     @Test func toolResultSettlesItsTool() {
         let transcript = built([
             prompt,
-            .toolUse(id: "a", label: "Bash", summary: "ls"),
-            .toolUse(id: "b", label: "Read", summary: "x"),
+            .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"),
+            .toolUse(id: "b", tool: "Read", input: ["file_path": "x"]),
             .toolResult(id: "b", isError: true, images: []),
             .toolResult(id: "a", isError: false, images: ["i"]),
         ])
@@ -99,8 +99,8 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     @Test func shellCallsKeepTheirCommandAndOutput() {
         let transcript = built([
             prompt,
-            .toolUse(id: "a", label: "Bash", summary: "List files", detail: .shell(Tool.Shell(command: "ls"))),
-            .toolUse(id: "b", label: "Read", summary: "x"),
+            .toolUse(id: "a", tool: "Bash", input: ["command": "ls", "description": "List files"], command: "ls"),
+            .toolUse(id: "b", tool: "Read", input: ["file_path": "x"]),
             .toolResult(id: "a", isError: false, text: "README.md"),
             .toolResult(id: "b", isError: false, text: "contents"),
         ])
@@ -108,10 +108,11 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         #expect(shells == [Tool.Shell(command: "ls", output: "README.md")])
     }
 
-    @Test func onlyASendThatRunsOrSucceedsShowsAsAMessage() {
+    @Test func onlyASendThatRunsOrSucceedsShowsAsAMessage() throws {
+        let ox = try decodedCatalog().oxTools
         let message = Tool.Message(to: "s2", text: "hi")
         func send(_ id: String) -> Update {
-            .toolUse(id: id, label: "SendMessage", summary: "hi", detail: .message(message))
+            .toolUse(id: id, tool: "mcp__ox__send_message", input: ["to": "s2", "text": "hi"])
         }
         let transcript = built([
             prompt,
@@ -119,15 +120,15 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             send("bad"), .toolResult(id: "bad", isError: true),
             send("running"),
         ])
-        let sent = transcript.rows.compactMap { if case .tool(let tool) = $0.kind { tool.sentMessage } else { nil } }
+        let sent = transcript.rows.compactMap { if case .tool(let tool) = $0.kind { tool.sentMessage(ox) } else { nil } }
         #expect(sent == [message, message])
         let stopped = built([prompt, send("a"), .parked])
-        #expect(stopped.rows.contains { if case .tool(let tool) = $0.kind { tool.sentMessage == nil } else { false } })
+        #expect(stopped.rows.contains { if case .tool(let tool) = $0.kind { tool.sentMessage(ox) == nil } else { false } })
     }
 
     @Test func onlyARunningToolWithAWaitingApprovalWaits() {
         func status(_ outcome: Tool.Outcome, _ awaiting: Set<String>) -> Tool.Status {
-            Tool(id: "t", label: "Bash", summary: "ls", outcome: outcome).status(awaiting: awaiting)
+            Tool(id: "t", tool: "Bash", outcome: outcome).status(awaiting: awaiting)
         }
         #expect(status(.running, ["t"]) == .waiting)
         #expect(status(.running, ["other"]) == .running)
@@ -141,9 +142,9 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     func endStopsRunningTools(end: Update) {
         let transcript = built([
             prompt,
-            .toolUse(id: "a", label: "Bash", summary: "ls"),
+            .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"),
             .toolResult(id: "a", isError: false, images: []),
-            .toolUse(id: "b", label: "Bash", summary: "sleep"),
+            .toolUse(id: "b", tool: "Bash", input: ["command": "sleep"], command: "sleep"),
             end,
         ])
         #expect(tools(transcript.rows) == [.done, .stopped])
@@ -223,12 +224,12 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let transcript = built([
             prompt,
             .textDelta("Let me look."),
-            .toolUse(id: "a", label: "Bash", summary: "ls"),
+            .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"),
             .toolResult(id: "a", isError: false, images: []),
             .textDelta(" \n"),
             .textDelta("Now I will fix it."),
             .reasoningDelta("Think."),
-            .toolUse(id: "b", label: "Bash", summary: "make"),
+            .toolUse(id: "b", tool: "Bash", input: ["command": "make"], command: "make"),
             .textDelta("Fixed."),
             .result(isError: false, text: "Fixed."),
         ])
@@ -240,9 +241,9 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
 
     @Test func aToolResultAfterAMidTurnPromptSettlesItsTool() {
         let next = Update.prompt(Input(messageID: "n", text: "Also."))
-        var transcript = built([prompt, .toolUse(id: "a", label: "Bash", summary: "ls"), next, .toolResult(id: "a", isError: false, images: [])])
+        var transcript = built([prompt, .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"), next, .toolResult(id: "a", isError: false, images: [])])
         #expect(tools(transcript.rows) == [.done])
-        transcript = built([prompt, .toolUse(id: "a", label: "Bash", summary: "ls"), next, .result(isError: false, text: "ok")])
+        transcript = built([prompt, .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"), next, .result(isError: false, text: "ok")])
         #expect(tools(transcript.rows) == [.stopped])
     }
 

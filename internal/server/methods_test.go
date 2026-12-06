@@ -360,11 +360,25 @@ func TestHarnessListServesCatalog(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"defaults", "harnesses", "permission_modes"}) {
-		t.Errorf("harness/list result has %v, want defaults, harnesses, and permission_modes", keys)
+	if !slices.Equal(keys, []string{"defaults", "harnesses", "ox_tools", "permission_modes"}) {
+		t.Errorf("harness/list result has %v, want defaults, harnesses, ox_tools, and permission_modes", keys)
 	}
 	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)
+	}
+	var oxTools struct {
+		Server string   `json:"server"`
+		Names  []string `json:"names"`
+	}
+	if err := json.Unmarshal(result["ox_tools"], &oxTools); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, t := range tools {
+		names = append(names, t.name)
+	}
+	if oxTools.Server != "ox" || !slices.Equal(oxTools.Names, names) {
+		t.Errorf("harness/list ox_tools %s, want server ox and names %v", result["ox_tools"], names)
 	}
 }
 

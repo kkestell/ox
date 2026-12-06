@@ -92,6 +92,7 @@ type Agent struct {
 
 	workspace    string
 	approved     map[string]bool // tools that run without asking
+	oxToolPrefix string          // begins the names of Ox's MCP tools
 	decider      autocheck.Decider
 	recent       func(toolUseID string) (messages, actions []string, err error)
 	onUpdate     func(agent.Update)
@@ -109,14 +110,14 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 	a := &Agent{
 		stdin: json.NewEncoder(stdin), events: events, done: done, terminate: terminate, reaped: reaped,
 		phase: &starting{}, calls: map[string]func(record){}, settings: options.Settings, resumed: options.Resume,
-		workspace: options.Workspace, approved: map[string]bool{}, decider: decider, recent: options.Recent,
+		workspace: options.Workspace, approved: map[string]bool{}, oxToolPrefix: options.MCP.ToolPrefix(), decider: decider, recent: options.Recent,
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured, onError: options.OnError,
 	}
 	for _, tool := range readOnlyTools {
 		a.approved[tool] = true
 	}
 	for _, tool := range options.MCP.Approved {
-		a.approved["mcp__ox__"+tool] = true
+		a.approved[a.oxToolPrefix+tool] = true
 	}
 	a.tracker = agent.NewTracker(a.publish)
 	a.approvals = agent.NewApprovals(a.tracker, events, done)
@@ -138,13 +139,12 @@ func (a *Agent) begin() {
 
 // systemPrompt is the instructions appended to Pi's system prompt: Ox's
 // style, then what Pi needs to know about running as Ox session oxSessionID
-// in workspace.
-func systemPrompt(oxSessionID, workspace string) string {
+// in workspace with the MCP server mcp.
+func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer) string {
 	return agent.Style + "\n\n" +
 		"You are running inside Ox, which runs several agent sessions side by side. " +
 		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		agent.SessionTools(", both from the `ox` MCP server. Use no other messaging tool. ", " from the same server.\n\n") +
-		agent.Sessions
+		mcp.Instructions
 }
 
 func (a *Agent) Events() <-chan agent.Event {

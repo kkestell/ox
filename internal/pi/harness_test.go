@@ -2,7 +2,9 @@ package pi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +111,42 @@ func TestAsk(t *testing.T) {
 	}
 	if _, err := h.Ask(context.Background(), "p/m", "", "Be brief.", "fail"); err == nil || err.Error() != "No API key for provider p" {
 		t.Errorf("a failed request: %v", err)
+	}
+}
+
+// Pi's extension receives Ox's MCP server in OX_PI_MCP, under its name.
+func TestStartPassesTheMCPServer(t *testing.T) {
+	command := filepath.Join(t.TempDir(), "pi")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s' \"$OX_PI_MCP\" > \"$0.mcp\"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := Harness(command, "ox.js", nil, autocheck.Decider{})
+	server := agent.MCPServer{Name: "ox-test", Command: "/x/ox-mcp", Env: map[string]string{"OX_SESSION_ID": "s"}}
+	a, err := h.Start(agent.Options{
+		SessionID: "s", Workspace: t.TempDir(), Settings: agent.Settings{Model: "p/m", PermissionMode: agent.Manual},
+		MCP: server, OnUpdate: func(agent.Update) {}, OnError: func(error) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for !a.Exited() {
+		a.Handle(<-a.Events())
+	}
+	<-a.Reaped()
+	data, err := os.ReadFile(command + ".mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mcp struct {
+		Name    string            `json:"name"`
+		Command string            `json:"command"`
+		Env     map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(data, &mcp); err != nil {
+		t.Fatalf("OX_PI_MCP %q: %v", data, err)
+	}
+	if mcp.Name != server.Name || mcp.Command != server.Command || !maps.Equal(mcp.Env, server.Env) {
+		t.Errorf("OX_PI_MCP %s", data)
 	}
 }
 

@@ -34,13 +34,28 @@ type catalog struct {
 	Harnesses       map[string]config.Harness `json:"harnesses"`
 	PermissionModes []config.Option           `json:"permission_modes"`
 	Defaults        config.Defaults           `json:"defaults"`
+	OxTools         oxTools                   `json:"ox_tools"`
+}
+
+// oxTools names Ox's MCP server and its tools, which harnesses show prefixed
+// with the server's name.
+type oxTools struct {
+	Server string   `json:"server"`
+	Names  []string `json:"names"`
 }
 
 // permissionModes are the permission modes Ox offers for every harness.
 var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}, {ID: string(agent.YOLO), Name: "YOLO"}}
 
 func (s *Server) catalog() catalog {
-	return catalog{Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults}
+	names := make([]string, len(tools))
+	for i, t := range tools {
+		names[i] = t.name
+	}
+	return catalog{
+		Harnesses: s.config.Harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
+		OxTools: oxTools{Server: mcpServerName, Names: names},
+	}
 }
 
 // handle runs one request. Each method queues its own response through

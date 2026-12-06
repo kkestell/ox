@@ -251,6 +251,8 @@ public final class Store {
     private var selectionGroup: SidebarGroup?
     public private(set) var transcript: TranscriptLoad = .none
     public private(set) var catalog: Catalog?
+    // oxTools are Ox's MCP tools, which name none until the catalog arrives.
+    public var oxTools: OxTools { catalog?.oxTools ?? .none }
     // skills are the user's skills as of the last skill/list reply.
     public private(set) var skills: [Skill] = []
     // iphone is oxd's iPhone listener as of the last iphone/addresses reply.
@@ -990,9 +992,10 @@ public final class Store {
     public func front(_ id: String) -> Approval? { waiting(id).first }
 
     // canAllow is whether the approval can be allowed: it is a permission
-    // card, not a form, and no reply is typed.
+    // card, not a form, no reply is typed, and the catalog has arrived, so the
+    // card shows an Ox tool's whole request.
     public func canAllow(_ id: String, _ approval: Approval) -> Bool {
-        canAnswer(id, approval) && approval.questions == nil && !draft(id, approval).replied
+        catalog != nil && canAnswer(id, approval) && approval.questions == nil && !draft(id, approval).replied
     }
 
     // allow allows the call with its input unchanged.
@@ -1580,7 +1583,7 @@ public final class Store {
         notifier.post(
             Notice(
                 sessionID: id, key: .approval(approval.id), title: session.label,
-                body: "Allow \(approval.label)? \(approval.subject)"))
+                body: "Allow \(approval.label(oxTools))? \(approval.subject(oxTools))"))
     }
 
     // notifyTurn posts a notice for a turn that arrived live, while the app
