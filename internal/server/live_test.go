@@ -404,8 +404,8 @@ func TestLive(t *testing.T) {
 		options := agent.Options{
 			Workspace: l.dir, Settings: agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"},
 			MCP: agent.MCPServer{
-				Command: l.mcp.Forwarder, Env: map[string]string{"OX_SOCKET": l.mcp.Socket, "OX_SESSION_ID": "direct"},
-				Approved: approvedTools(),
+				Name: mcpServerName, Command: l.mcp.Forwarder, Env: map[string]string{"OX_SOCKET": l.mcp.Socket, "OX_SESSION_ID": "direct"},
+				Instructions: sessionInstructions, Approved: approvedTools(),
 			},
 			OnUpdate:     func(u agent.Update) { direct = append(direct, u) },
 			OnResumable:  func(token string) { conversation = token },

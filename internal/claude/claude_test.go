@@ -429,7 +429,8 @@ func TestClaudeStartsWithOxsChoices(t *testing.T) {
 // Ox's permission mode.
 func TestClaudeRunsAsAnOxSession(t *testing.T) {
 	mcp := agent.MCPServer{
-		Command: "/x/ox-mcp", Env: map[string]string{"OX_SOCKET": "/s", "OX_SESSION_ID": "id"}, Approved: []string{"list_models"},
+		Name: "ox", Command: "/x/ox-mcp", Env: map[string]string{"OX_SOCKET": "/s", "OX_SESSION_ID": "id"},
+		Instructions: "Reach the other sessions through Ox.", Approved: []string{"list_models"},
 	}
 	for _, resume := range []bool{false, true} {
 		argv := filepath.Join(t.TempDir(), "argv")
@@ -520,7 +521,7 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		if k < 0 || k+1 >= len(args) {
 			t.Fatalf("resume %v: no --append-system-prompt in %q", resume, args)
 		}
-		for _, want := range []string{"Lead with the big idea up front.", "You are Ox session `ox-session` in `" + workspace + "`"} {
+		for _, want := range []string{"Lead with the big idea up front.", "You are Ox session `ox-session` in `" + workspace + "`", mcp.Instructions} {
 			if !strings.Contains(args[k+1], want) {
 				t.Errorf("resume %v: instructions lack %q: %s", resume, want, args[k+1])
 			}

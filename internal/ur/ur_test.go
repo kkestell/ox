@@ -1165,7 +1165,7 @@ func TestInstructions(t *testing.T) {
 		if got := toolNames(body); !slices.Equal(got, []string{"shell", "view_image"}) {
 			t.Errorf("tools %q, not shell and view_image", got)
 		}
-		if strings.Contains(first, "Ox session") || strings.Contains(first, agent.Sessions) {
+		if strings.Contains(first, "Ox session") {
 			t.Errorf("system message tells of other sessions:\n%s", first)
 		}
 		if err := os.WriteFile(path, []byte("marker-two"), 0o600); err != nil {
@@ -2213,11 +2213,14 @@ func toolNames(body map[string]any) []string {
 	return names
 }
 
+// sessionInstructions are the stand-in forwarder's instructions.
+const sessionInstructions = "Reach the other sessions through `echo`."
+
 // standIn is Ox's MCP server as the stand-in forwarder, which writes its PID
 // to pidFile.
 // standIn is the stand-in forwarder, whose echo tool runs without asking.
 func standIn(pidFile string) agent.MCPServer {
-	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Approved: []string{"echo"}}
+	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Instructions: sessionInstructions, Approved: []string{"echo"}}
 }
 
 // outcomeText is a tool result's text and whether it is an error.
@@ -2255,10 +2258,8 @@ func TestOxTools(t *testing.T) {
 			t.Errorf("tools %q, not shell, view_image, and echo", got)
 		}
 		system := systemMessages(first)[0]
-		for _, want := range []string{"You are Ox session `ur-session`.", "`create_session`", agent.Sessions} {
-			if !strings.Contains(system, want) {
-				t.Errorf("system message lacks %q:\n%s", want, system)
-			}
+		if want := "You are Ox session `ur-session`. " + sessionInstructions; !strings.Contains(system, want) {
+			t.Errorf("system message lacks %q:\n%s", want, system)
 		}
 		if got := messages(r.request().body)[2]; got["tool_call_id"] != "call_1" || got["content"] != "hi" {
 			t.Errorf("the call's answer %v", got)

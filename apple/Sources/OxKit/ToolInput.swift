@@ -16,12 +16,12 @@ public struct Question: Sendable, Equatable {
 
 extension Approval {
     // label is the name of the tool being approved.
-    public var label: String { toolLabel(tool) }
+    public func label(_ ox: OxTools) -> String { toolLabel(tool, ox) }
 
     // subject is the call's summary, as its transcript row shows it, and
     // "Input" for an input with none.
-    public var subject: String {
-        let line = toolSummary(tool, keys: Array(input.keys)) { input[$0]?.string }
+    public func subject(_ ox: OxTools) -> String {
+        let line = toolSummary(tool, input.compactMapValues(\.string), ox)
         return line.isEmpty ? "Input" : line
     }
 
@@ -30,8 +30,8 @@ extension Approval {
     // something else, such as the call's description, and a
     // create_top_level_session call's whole request, with the choices it
     // leaves to the calling session named as such.
-    public var detail: String? {
-        if oxTool(tool) == "create_top_level_session" {
+    public func detail(_ ox: OxTools) -> String? {
+        if ox.name(of: tool) == "create_top_level_session" {
             let string = { (key: String) in input[key]?.string.flatMap { $0.isEmpty ? nil : $0 } }
             var worktree = "new worktree"
             if case .bool(false)? = input["worktree"] { worktree = "workspace directory" }
@@ -45,7 +45,8 @@ extension Approval {
                 string("message") ?? "",
             ].joined(separator: "\n")
         }
-        guard let command = toolCommand(tool, { input[$0]?.string }), firstLine(of: command) != subject else {
+        guard let command = toolCommand(tool, input.compactMapValues(\.string)), firstLine(of: command) != subject(ox)
+        else {
             return nil
         }
         return command
@@ -75,8 +76,9 @@ extension Approval {
     }
 }
 
-// firstLine is the first nonblank line of text, cut to 120 characters.
+// firstLine is the first nonblank line of text, trimmed and cut to 120
+// characters. It returns its own result unchanged.
 func firstLine(of text: String) -> String {
     let line = text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) } ?? ""
-    return String(line.prefix(120))
+    return String(line.trimmingCharacters(in: .whitespaces).prefix(120)).trimmingCharacters(in: .whitespaces)
 }

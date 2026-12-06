@@ -43,7 +43,7 @@ func interrupt(a *Agent, updates *recorder) *stopReply {
 // exit arrives on events, before Claude has answered initialize.
 func startingAgent(input io.Writer, events chan agent.Event, proc *process.Process) (*Agent, *recorder) {
 	updates := new(recorder)
-	options := agent.Options{OnUpdate: updates.record, OnConfigured: func(agent.Settings) {}, OnError: func(err error) { panic(err) }}
+	options := agent.Options{MCP: agent.MCPServer{Name: "ox"}, OnUpdate: updates.record, OnConfigured: func(agent.Settings) {}, OnError: func(err error) { panic(err) }}
 	return newAgent(newWriter(input), events, make(chan struct{}), proc, options), updates
 }
 

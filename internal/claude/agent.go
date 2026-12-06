@@ -90,6 +90,7 @@ type Agent struct {
 	mayHaveSchedules bool   // a scheduled or restored job may be pending; a Stop report settles it
 	plainText        string // Claude's last plain-text line on stdout after startup
 	workspace        string
+	oxToolPrefix     string // begins the names of Ox's MCP tools
 	decider          autocheck.Decider
 	recent           func(toolUseID string) (messages, actions []string, err error)
 }
@@ -142,7 +143,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		phase:    &starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
-		workspace: options.Workspace, recent: options.Recent,
+		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(), recent: options.Recent,
 		// --resume restores only the jobs of main-thread CronCreate calls.
 		mayHaveSchedules: options.Resume != "" && options.CronCreated,
 	}

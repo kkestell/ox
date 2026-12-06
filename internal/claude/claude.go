@@ -20,17 +20,16 @@ import (
 
 // systemPrompt is the instructions appended to Claude's system prompt: Ox's
 // style, then what Claude needs to know about running as Ox session
-// oxSessionID in workspace.
-func systemPrompt(oxSessionID, workspace string) string {
+// oxSessionID in workspace with the MCP server mcp.
+func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer) string {
 	return agent.Style + "\n\n" +
 		"You are running inside Ox, which runs several Claude Code sessions side by side. " +
 		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		agent.SessionTools(", both from the `ox` MCP server. Use no other messaging tool. ", " from the same server.\n\n") +
-		agent.Sessions
+		mcp.Instructions
 }
 
 // startProcess runs command, Claude, for the conversation sessionID, with
-// Ox's MCP server registered as ox and, when plugin is not empty, the plugin
+// Ox's MCP server mcp registered and, when plugin is not empty, the plugin
 // directory plugin loaded, and delivers its output and exit on events
 // until done is closed. oxSessionID is the Ox session's ID: Claude's
 // instructions and the log of its stderr name it. With thinkingSummaries,
@@ -39,16 +38,16 @@ func systemPrompt(oxSessionID, workspace string) string {
 func startProcess(command, plugin, workspace, oxSessionID, sessionID string, resume, thinkingSummaries bool, settings agent.Settings, mcp agent.MCPServer, events chan<- agent.Event, done <-chan struct{}) (*process.Process, *writer, error) {
 	// Strings always marshal.
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"ox": map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env},
+		mcp.Name: map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env},
 	}})
 	approved := make([]string, len(mcp.Approved))
 	for i, tool := range mcp.Approved {
-		approved[i] = "mcp__ox__" + tool
+		approved[i] = mcp.ToolPrefix() + tool
 	}
 	args := []string{
 		"-p", "--input-format=stream-json", "--output-format=stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool=stdio",
-		"--append-system-prompt", systemPrompt(oxSessionID, workspace), "--system-prompt-snapshot=off",
+		"--append-system-prompt", systemPrompt(oxSessionID, workspace, mcp), "--system-prompt-snapshot=off",
 	}
 	if thinkingSummaries {
 		args = append(args, "--thinking-display=summarized")

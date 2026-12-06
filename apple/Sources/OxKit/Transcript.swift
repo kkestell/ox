@@ -24,9 +24,8 @@ public struct Tool: Sendable, Equatable {
         public let text: String
     }
 
-    // Detail is what a call keeps beyond its label and summary: a shell
-    // call's command and output, or a send_message call's message. Other
-    // calls keep neither input nor result text.
+    // Detail is what a call shows beyond its label and summary: a shell
+    // call's command and output, or a send_message call's message.
     public enum Detail: Sendable, Equatable {
         case shell(Shell)
         case message(Message)
@@ -34,33 +33,51 @@ public struct Tool: Sendable, Equatable {
     }
 
     public let id: String
-    public let label: String
-    public let summary: String
+    // tool is the tool's name as the harness gives it, and input the call's
+    // compactInput.
+    public let tool: String
+    public let input: [String: String]
     public var outcome: Outcome
     // images are the IDs of the images the tool's result returned.
     public var images: [String]
-    public var detail: Detail
+    // shell is a shell call's command and output. Other calls keep no result
+    // text.
+    public var shell: Shell?
 
     public init(
-        id: String, label: String, summary: String, outcome: Outcome, images: [String] = [], detail: Detail = .none
+        id: String, tool: String, input: [String: String] = [:], outcome: Outcome, images: [String] = [],
+        shell: Shell? = nil
     ) {
         self.id = id
-        self.label = label
-        self.summary = summary
+        self.tool = tool
+        self.input = input
         self.outcome = outcome
         self.images = images
-        self.detail = detail
+        self.shell = shell
     }
 
-    public var shell: Shell? {
-        if case .shell(let shell) = detail { shell } else { nil }
+    // label is the name the call's row shows.
+    public func label(_ ox: OxTools) -> String { toolLabel(tool, ox) }
+
+    // summary is the first line of what the call acts on.
+    public func summary(_ ox: OxTools) -> String { toolSummary(tool, input, ox) }
+
+    // detail is a shell call's command, which the row shows expanded, or a
+    // send_message call's recipient and text, which the row shows as a
+    // message.
+    public func detail(_ ox: OxTools) -> Detail {
+        if let shell { return .shell(shell) }
+        if ox.name(of: tool) == "send_message", let to = input["to"], let text = input["text"] {
+            return .message(Message(to: to, text: text))
+        }
+        return .none
     }
 
     // sentMessage is a send_message call's message while the call runs or
     // once it succeeds. A send that fails or is stopped has none, so it shows
     // as a tool call that says which.
-    public var sentMessage: Message? {
-        guard case .message(let message) = detail, outcome == .running || outcome == .done else { return nil }
+    public func sentMessage(_ ox: OxTools) -> Message? {
+        guard case .message(let message) = detail(ox), outcome == .running || outcome == .done else { return nil }
         return message
     }
 
@@ -156,17 +173,15 @@ public struct Transcript: Sendable {
             } else {
                 append(.reasoning(text))
             }
-        case .toolUse(let id, let label, let summary, let detail):
+        case .toolUse(let id, let tool, let input, let command):
             closeReply()
-            append(.tool(Tool(id: id, label: label, summary: summary, outcome: .running, detail: detail)))
+            let shell = command.map { Tool.Shell(command: $0) }
+            append(.tool(Tool(id: id, tool: tool, input: input, outcome: .running, shell: shell)))
         case .toolResult(let id, let isError, let text, let images):
             updateTools(where: { $0.id == id }) { tool in
                 tool.outcome = isError ? .failed : .done
                 if !images.isEmpty { tool.images = images }
-                if case .shell(var shell) = tool.detail {
-                    shell.output = text
-                    tool.detail = .shell(shell)
-                }
+                tool.shell?.output = text
             }
         case .result(let isError, let text):
             // A successful result's text already arrived as text_delta.

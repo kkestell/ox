@@ -11,6 +11,12 @@ func fixture(_ name: String) throws -> [String] {
     return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
 }
 
+// decodedCatalog is harness.jsonl's harness/list result, decoded.
+func decodedCatalog() throws -> Catalog {
+    let result = try #require(try json(fixture("harness.jsonl")[0])["result"])
+    return try JSONDecoder().decode(Catalog.self, from: try JSONSerialization.data(withJSONObject: result))
+}
+
 // waitUntil returns once condition holds, checking it each time the
 // observable state it reads changes. It fails the test after timeout.
 @MainActor

@@ -13,19 +13,18 @@ import (
 )
 
 // instructions is the system message of a request sent at now: Ur's role,
-// how to reach the other sessions when Ur is Ox session oxSession, Ox's
-// style, the environment, and the contents of workspace's AGENTS.md when it
-// has one. An empty oxSession means Ur has no Ox tools.
-func instructions(workspace, oxSession string, now time.Time) (string, error) {
+// when Ur is Ox session oxSession, that and sessionInstructions, which tell
+// how to reach the other sessions, Ox's style, the environment, and the
+// contents of workspace's AGENTS.md when it has one. An empty oxSession means
+// Ur has no Ox tools.
+func instructions(workspace, oxSession, sessionInstructions string, now time.Time) (string, error) {
 	var b strings.Builder
 	b.WriteString("You are Ur, a coding agent running inside Ox. The user talks to you through Ox. " +
 		"You work in the user's workspace through the `shell` tool: " +
 		"read, search, edit, build, and test with shell commands, and check your work by running it. " +
 		"Look at an image file, such as a screenshot, with the `view_image` tool.\n\n")
 	if oxSession != "" {
-		b.WriteString("You are Ox session `" + oxSession + "`. " +
-			agent.SessionTools(". ", ".\n\n") +
-			agent.Sessions + "\n\n")
+		b.WriteString("You are Ox session `" + oxSession + "`. " + sessionInstructions + "\n\n")
 	}
 	b.WriteString(agent.Style + "\n\n")
 	b.WriteString("Workspace: " + workspace + "\n")

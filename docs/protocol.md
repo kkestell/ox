@@ -83,8 +83,11 @@ how its harness tracks background work and schedules.
 Returns `harnesses`, the configured harnesses with their models and effort
 levels as the [configuration file](configuration.md) lists them;
 `permission_modes`, the permission modes every harness takes, `manual`, `auto`,
-and `yolo`; and `defaults`, the harness, model, effort, and permission mode a
-new session starts with.
+and `yolo`; `defaults`, the harness, model, effort, and permission mode a new
+session starts with; and `ox_tools`, Ox's [MCP tools](#mcp-methods): `server`,
+the name the harnesses register the server under, and `names`, the tools' names
+without the harness's prefix. Claude and Pi name each tool
+`mcp__<server>__<name>`; Ur names it `<name>`.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
@@ -97,7 +100,7 @@ refusal in `exited`.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"}}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}]}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","send_message","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]}}}
 ```
 
 ## Skill methods

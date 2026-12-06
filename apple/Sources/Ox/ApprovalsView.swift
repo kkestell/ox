@@ -79,7 +79,7 @@ struct PermissionCardView: View {
     var body: some View {
         ApprovalCard {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Allow \(approval.label)?").font(.headline)
+                Text("Allow \(approval.label(store.oxTools))?").font(.headline)
                 call
             }
             .accessibilityElement(children: .contain)
@@ -140,15 +140,15 @@ struct PermissionCardView: View {
     // call's whole command, beneath. A long detail scrolls.
     private var call: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let detail = approval.detail {
-                Text(approval.subject)
+            if let detail = approval.detail(store.oxTools) {
+                Text(approval.subject(store.oxTools))
                 LimitedScroll(limit: 160) {
                     Text(detail)
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Text(approval.subject)
+                Text(approval.subject(store.oxTools))
                     .font(.body.monospaced())
             }
         }

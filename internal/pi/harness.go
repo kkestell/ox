@@ -74,7 +74,7 @@ func start(command, extension string, decider autocheck.Decider, options agent.O
 	}
 	args := []string{
 		"--mode", "rpc", "--provider", provider, "--model", model, "--thinking", level(options.Settings.Effort),
-		"-e", extension, "--append-system-prompt", systemPrompt(options.SessionID, options.Workspace),
+		"-e", extension, "--append-system-prompt", systemPrompt(options.SessionID, options.Workspace, options.MCP),
 	}
 	if options.Resume != "" {
 		args = append(args, resumeFlag(options.Resume, options.Workspace), options.Resume)
@@ -84,7 +84,7 @@ func start(command, extension string, decider autocheck.Decider, options agent.O
 	cmd.Env = os.Environ()
 	if options.MCP.Command != "" {
 		// Strings always marshal.
-		mcp, _ := json.Marshal(map[string]any{"command": options.MCP.Command, "args": []string{}, "env": options.MCP.Env, "exposure": "direct"})
+		mcp, _ := json.Marshal(map[string]any{"name": options.MCP.Name, "command": options.MCP.Command, "args": []string{}, "env": options.MCP.Env, "exposure": "direct"})
 		cmd.Env = append(cmd.Env, "OX_PI_MCP="+string(mcp))
 	}
 	events, done := make(chan agent.Event), make(chan struct{})

@@ -1,12 +1,13 @@
-// Ox's extension for Pi. It registers Ox's MCP server, described in OX_PI_MCP,
-// and asks oxd about every tool call through an input dialog titled
-// ox:tool_call. oxd decides; the extension only forwards its answer.
+// Ox's extension for Pi. It registers Ox's MCP server, named and described
+// in OX_PI_MCP, and asks oxd about every tool call through an input dialog
+// titled ox:tool_call. oxd decides; the extension only forwards its answer.
 export default function (pi) {
   const mcp = process.env.OX_PI_MCP
   // Tool commands do not inherit the forwarder's description.
   delete process.env.OX_PI_MCP
   if (mcp) {
-    pi.registerMcpServer("ox", JSON.parse(mcp))
+    const { name, ...server } = JSON.parse(mcp)
+    pi.registerMcpServer(name, server)
   }
   pi.on("tool_call", async (event, ctx) => {
     // A nested call's ID is its top-level call's ID, a slash, and a number.

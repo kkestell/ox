@@ -43,7 +43,7 @@ func newDecidingFixture(t *testing.T, change func(*agent.Options), decider autoc
 	options := agent.Options{
 		SessionID: "s", Workspace: t.TempDir(),
 		Settings: agent.Settings{Model: "p/m", Effort: "low", PermissionMode: agent.Manual},
-		MCP:      agent.MCPServer{Approved: []string{"list_sessions"}},
+		MCP:      agent.MCPServer{Name: "ox", Approved: []string{"list_sessions"}},
 		Recent:   func(string) ([]string, []string, error) { return nil, nil, nil },
 		OnUpdate: func(u agent.Update) {
 			u.Time = time.Time{}

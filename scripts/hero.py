@@ -271,6 +271,10 @@ CATALOG = dict(
     ),
     permission_modes=[dict(id="manual", name="Manual"), dict(id="auto", name="Auto")],
     defaults=dict(harness="claude", model="claude-opus-5-5", effort="high", permission_mode="auto"),
+    ox_tools=dict(server="ox", names=[
+        "list_models", "list_sessions", "send_message", "read_session", "archive_session", "unarchive_session",
+        "create_session", "create_top_level_session",
+    ]),
 )
 
 

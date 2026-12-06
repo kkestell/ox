@@ -323,15 +323,15 @@ public enum SessionState: String, Sendable, Decodable {
 }
 
 // Update is a session update, or a history entry, with what the app shows.
-// A tool_use carries its label and summary, and a shell call's command, never
-// its whole input.
 public enum Update: Sendable, Equatable {
     case prompt(Input)
     case promptQueued(Input)
     case promptCancelled(messageID: String?)
     case textDelta(String)
     case reasoningDelta(String)
-    case toolUse(id: String, label: String, summary: String, detail: Tool.Detail = .none)
+    // toolUse's input is the call's compactInput, and command a shell call's
+    // whole command.
+    case toolUse(id: String, tool: String, input: [String: String] = [:], command: String? = nil)
     // toolResult's images are the IDs of the images the result returned.
     case toolResult(id: String, isError: Bool, text: String = "", images: [String] = [])
     case state(SessionState)
@@ -677,16 +677,42 @@ public struct Catalog: Sendable, Equatable, Decodable {
     public let harnesses: [String: Harness]
     public let permissionModes: [Option]
     public let defaults: Defaults
+    public let oxTools: OxTools
 
-    public init(harnesses: [String: Harness], permissionModes: [Option], defaults: Defaults) {
+    public init(harnesses: [String: Harness], permissionModes: [Option], defaults: Defaults, oxTools: OxTools = .none) {
         self.harnesses = harnesses
         self.permissionModes = permissionModes
         self.defaults = defaults
+        self.oxTools = oxTools
     }
 
     enum CodingKeys: String, CodingKey {
         case harnesses, defaults
         case permissionModes = "permission_modes"
+        case oxTools = "ox_tools"
+    }
+}
+
+// OxTools are Ox's own MCP tools, which Claude Code and Pi name with the
+// prefix of the MCP server's name and Ur names as Ox does.
+public struct OxTools: Sendable, Equatable, Decodable {
+    public let server: String
+    public let names: Set<String>
+
+    // none names no tool, for the time before the catalog arrives.
+    public static let none = OxTools(server: "", names: [])
+
+    public init(server: String, names: Set<String>) {
+        self.server = server
+        self.names = names
+    }
+
+    // name is an Ox tool's name without its prefix, or nil for any other
+    // tool.
+    public func name(of tool: String) -> String? {
+        let prefix = "mcp__\(server)__"
+        let name = tool.hasPrefix(prefix) ? String(tool.dropFirst(prefix.count)) : tool
+        return names.contains(name) ? name : nil
     }
 }
 
@@ -1005,15 +1031,16 @@ extension Update: Decodable {
         case "reasoning_delta":
             self = .reasoningDelta(try c.decode(String.self, forKey: .text))
         case "tool_use":
-            let name = try c.decode(String.self, forKey: .toolName)
-            let input = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .input)
-            func string(_ key: String) -> String? { try? input?.decode(String.self, forKey: AnyKey(stringValue: key)) }
+            let tool = try c.decode(String.self, forKey: .toolName)
+            var strings: [String: String] = [:]
+            if let input = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .input) {
+                for key in input.allKeys {
+                    if let value = try? input.decode(String.self, forKey: key) { strings[key.stringValue] = value }
+                }
+            }
             self = .toolUse(
-                id: try c.decode(String.self, forKey: .toolUseID),
-                label: toolLabel(name),
-                summary: toolSummary(name, keys: input?.allKeys.map(\.stringValue) ?? [], string),
-                detail: toolDetail(name, string)
-            )
+                id: try c.decode(String.self, forKey: .toolUseID), tool: tool, input: compactInput(tool, strings),
+                command: toolCommand(tool, strings))
         case "tool_result":
             let outcome = try c.decode(Outcome.self, forKey: .result)
             self = .toolResult(
@@ -1047,14 +1074,6 @@ struct AnyKey: CodingKey {
     init?(intValue: Int) { nil }
 }
 
-// Ox's own MCP tools, which Claude Code and Pi name with the mcp__ox__ prefix
-// and Ur names as Ox does.
-private let oxPrefix = "mcp__ox__"
-let oxTools: Set = [
-    "list_models", "list_sessions", "send_message", "read_session", "archive_session", "unarchive_session",
-    "create_session", "create_top_level_session",
-]
-
 // Ur's and Pi's tools, shown by the name of Claude Code's matching tool.
 private let harnessLabels = [
     "shell": "Bash", "view_image": "View",
@@ -1073,44 +1092,44 @@ private let subjectFields = [
     "command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill", "name",
 ]
 
-func oxTool(_ tool: String) -> String? {
-    let name = tool.hasPrefix(oxPrefix) ? String(tool.dropFirst(oxPrefix.count)) : tool
-    return oxTools.contains(name) ? name : nil
-}
-
 // toolLabel is the name a tool call shows: Ur's and Pi's tools by their
 // Claude Code names, Ox's tools in PascalCase, and every other tool as it
 // arrives.
-func toolLabel(_ tool: String) -> String {
+func toolLabel(_ tool: String, _ ox: OxTools) -> String {
     if let label = harnessLabels[tool] { return label }
-    guard let name = oxTool(tool) else { return tool }
+    guard let name = ox.name(of: tool) else { return tool }
     return name.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
 }
 
 // toolSummary is the first nonblank line of what a tool call acts on, cut to
 // 120 characters: from the tool's subject field, a known field, or else the
-// string fields by name, the first that has one. keys are the input's fields,
-// and string reads one as a string.
-func toolSummary(_ tool: String, keys: [String], _ string: (String) -> String?) -> String {
-    let fields = (subjectField[oxTool(tool) ?? tool].map { [$0] } ?? []) + subjectFields + keys.sorted()
+// string fields by name, the first that has one. input holds the call's
+// string fields.
+func toolSummary(_ tool: String, _ input: [String: String], _ ox: OxTools) -> String {
+    let fields = (subjectField[ox.name(of: tool) ?? tool].map { [$0] } ?? []) + subjectFields + input.keys.sorted()
     for field in fields {
-        if let line = string(field).map(firstLine), !line.isEmpty { return line }
+        if let line = input[field].map(firstLine), !line.isEmpty { return line }
     }
     return ""
 }
 
-// toolCommand is a shell call's command, or nil for any other tool.
-func toolCommand(_ tool: String, _ string: (String) -> String?) -> String? {
-    toolLabel(tool) == "Bash" ? string("command") : nil
+// compactInput is what a tool row keeps of a call's string fields, decided
+// without the catalog: each field's firstLine, as toolSummary reads it. A call
+// that may be send_message, named send_message with or without an
+// mcp__<server>__ prefix, keeps `to` and `text` whole, since its row shows its
+// recipient and text.
+func compactInput(_ tool: String, _ input: [String: String]) -> [String: String] {
+    let message = tool == "send_message" || (tool.hasPrefix("mcp__") && tool.hasSuffix("__send_message"))
+    var compact: [String: String] = [:]
+    for (field, value) in input {
+        compact[field] = message && (field == "to" || field == "text") ? value : firstLine(of: value)
+    }
+    return compact
 }
 
-// toolDetail is what a call's row keeps from its input: a shell call's
-// command, which the row shows expanded, or a send_message call's recipient
-// and text, which the row shows as a message.
-func toolDetail(_ tool: String, _ string: (String) -> String?) -> Tool.Detail {
-    if let command = toolCommand(tool, string) { return .shell(Tool.Shell(command: command)) }
-    if oxTool(tool) == "send_message", let to = string("to"), let text = string("text") {
-        return .message(Tool.Message(to: to, text: text))
-    }
-    return .none
+// toolCommand is a shell call's command, or nil for any other tool. Shell
+// tools are Claude Code's, Ur's, and Pi's own, never Ox's. input holds the
+// call's string fields.
+func toolCommand(_ tool: String, _ input: [String: String]) -> String? {
+    harnessLabels[tool, default: tool] == "Bash" ? input["command"] : nil
 }

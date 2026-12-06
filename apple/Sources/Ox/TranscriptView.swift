@@ -154,7 +154,7 @@ struct DetailView: View {
             TranscriptView(
                 transcript: shown.transcript, reloading: store.transcript.reloading,
                 pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
-                acting: store.chat(shown.id).acting, returns: returns)
+                acting: store.chat(shown.id).acting, oxTools: store.oxTools, returns: returns)
                 .id(shown.id)
         } else {
             switch store.transcript {
@@ -187,7 +187,7 @@ private struct DraftView: View {
             TranscriptView(
                 transcript: Transcript(), reloading: false,
                 pending: store.chat(draft.id).pendingPrompt(queued: []), awaiting: [],
-                acting: store.chat(draft.id).acting)
+                acting: store.chat(draft.id).acting, oxTools: store.oxTools)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
                 }
@@ -298,6 +298,8 @@ struct TranscriptView: View {
     // acting holds the IDs of the user's prompt on the way and answers on
     // the way. A new ID means the user acted.
     let acting: Set<String>
+    // oxTools name Ox's MCP tools, which tool rows show by label.
+    let oxTools: OxTools
     // returns counts requests to return to the bottom; each new count is one.
     var returns = 0
     @State private var position = ScrollPosition()
@@ -317,8 +319,8 @@ struct TranscriptView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(transcript.rows.enumerated()), id: \.element.id) { i, row in
                     RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil),
-                        awaiting: awaiting, expanded: expanded.contains(row.id),
+                        row: row, gap: gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil, oxTools),
+                        oxTools: oxTools, awaiting: awaiting, expanded: expanded.contains(row.id),
                         setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
@@ -426,13 +428,13 @@ struct TranscriptAway: PreferenceKey {
 
 private extension Row.Kind {
     // accessibilityIdentifier names the row's kind for UI tests.
-    var accessibilityIdentifier: String {
+    func accessibilityIdentifier(_ ox: OxTools) -> String {
         switch self {
         case .input: "row-input"
         case .inputImages: "row-input-images"
         case .reply, .replyTail: "row-reply"
         case .reasoning: "row-reasoning"
-        case .tool(let tool): tool.sentMessage == nil ? "row-tool" : "row-sent-message"
+        case .tool(let tool): tool.sentMessage(ox) == nil ? "row-tool" : "row-sent-message"
         case .error: "row-error"
         }
     }
@@ -454,12 +456,12 @@ private extension ScrollPhase {
 // blocks within a chunk, and a run of tool calls stays compact; a sent
 // message is a bubble, not part of the run. Any other change from one item to
 // the next opens a wider gap, so separate items read as separate.
-private func gap(above row: Row, after previous: Row?) -> CGFloat {
+private func gap(above row: Row, after previous: Row?, _ ox: OxTools) -> CGFloat {
     guard let previous, !row.isBlank else { return 0 }
     switch (previous.kind, row.kind) {
     case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
-    case (.tool(let a), .tool(let b)) where a.sentMessage == nil && b.sentMessage == nil: return 6
+    case (.tool(let a), .tool(let b)) where a.sentMessage(ox) == nil && b.sentMessage(ox) == nil: return 6
     default: return 20
     }
 }
@@ -467,6 +469,9 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
 struct RowView: View, Equatable {
     let row: Row
     let gap: CGFloat
+    // oxTools is a value, so == sees the catalog arrive and a tool row
+    // re-renders with its label.
+    let oxTools: OxTools
     // awaiting holds the tool calls whose approvals wait on the user. It is a
     // value, so == sees an approval arrive or end and a tool row re-renders.
     let awaiting: Set<String>
@@ -477,13 +482,14 @@ struct RowView: View, Equatable {
     let setExpanded: (Bool) -> Void
 
     nonisolated static func == (a: RowView, b: RowView) -> Bool {
-        a.row == b.row && a.gap == b.gap && a.awaiting == b.awaiting && a.expanded == b.expanded
+        a.row == b.row && a.gap == b.gap && a.oxTools == b.oxTools && a.awaiting == b.awaiting
+            && a.expanded == b.expanded
     }
 
     var body: some View {
         content.padding(.top, gap)
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(row.kind.accessibilityIdentifier)
+            .accessibilityIdentifier(row.kind.accessibilityIdentifier(oxTools))
     }
 
     @ViewBuilder private var content: some View {
@@ -533,11 +539,12 @@ struct RowView: View, Equatable {
                 }
             }
         case .tool(let tool):
-            if let message = tool.sentMessage {
+            if let message = tool.sentMessage(oxTools) {
                 SentMessageView(tool: tool, message: message, awaiting: awaiting)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    ToolView(tool: tool, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
+                    ToolView(
+                        tool: tool, oxTools: oxTools, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
                     if !tool.images.isEmpty { StoredImagesView(ids: tool.images) }
                 }
             }
@@ -553,6 +560,7 @@ struct RowView: View, Equatable {
 // output.
 struct ToolView: View {
     let tool: Tool
+    let oxTools: OxTools
     let awaiting: Set<String>
     let expanded: Bool
     let setExpanded: (Bool) -> Void
@@ -579,8 +587,8 @@ struct ToolView: View {
     private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             ToolStatusIcon(status: tool.status(awaiting: awaiting))
-            Text(tool.label).fontWeight(.medium)
-            Text(tool.summary)
+            Text(tool.label(oxTools)).fontWeight(.medium)
+            Text(tool.summary(oxTools))
                 .font(.callout.monospaced())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

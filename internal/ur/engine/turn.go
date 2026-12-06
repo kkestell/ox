@@ -125,11 +125,11 @@ func (e *engine) request() error {
 			return fmt.Errorf("Ur could not save the prompt: %w", err)
 		}
 	}
-	var oxSession string
+	var oxSession, sessionInstructions string
 	if e.ox != nil {
-		oxSession = e.ox.sessionID
+		oxSession, sessionInstructions = e.ox.sessionID, e.ox.instructions
 	}
-	system, err := instructions(e.workspace, oxSession, time.Now())
+	system, err := instructions(e.workspace, oxSession, sessionInstructions, time.Now())
 	if err != nil {
 		return fmt.Errorf("Ur could not read AGENTS.md: %w", err)
 	}

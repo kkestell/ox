@@ -1545,6 +1545,32 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.draft(top) == "/", "the draft waits under the card")
     }
 
+    // Before the catalog arrives, an Ox tool's row shows its raw name and its
+    // approval cannot be allowed; once it arrives, the row shows its label
+    // and the approval shows the whole request.
+    @Test func oxToolsWaitForTheCatalog() async throws {
+        let h = try Harness()
+        try await h.start()
+        let list = try await h.peer.request()
+        try await h.peer.write(reply(list.id, listingFixture))
+        let catalog = try await h.peer.request()
+        #expect(catalog.method == "harness/list")
+        try await waitUntil { h.store.listing != nil }
+        let tool = "mcp__ox__create_top_level_session"
+        let input: [String: Any] = ["title": "Fix it", "message": "Go"]
+        let use: [String: Any] = ["type": "tool_use", "tool_use_id": "toolu_1", "tool_name": tool, "input": input]
+        try await h.open(pinned, history: [prompt("Go."), use], approvals: [approvalFields("a", tool, input, toolUseID: "toolu_1")])
+        let a = h.store.front(pinned)!
+        let label = { h.live?.rows.compactMap { if case .tool(let t) = $0.kind { t.label(h.store.oxTools) } else { nil } } }
+        #expect(label() == [tool])
+        #expect(h.store.canAnswer(pinned, a) && !h.store.canAllow(pinned, a))
+        try await h.peer.write(reply(catalog.id, catalogFixture))
+        try await waitUntil { h.store.catalog != nil }
+        #expect(label() == ["CreateTopLevelSession"])
+        #expect(h.store.canAllow(pinned, a))
+        #expect(a.detail(h.store.oxTools)?.hasSuffix("\n\nGo") == true)
+    }
+
     @Test func allowAndDenyFollowTheCardsDraft() async throws {
         let h = try Harness()
         try await h.connect()

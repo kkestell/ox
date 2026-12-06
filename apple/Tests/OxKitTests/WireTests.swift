@@ -43,11 +43,11 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                     #expect(input.text == params["text"] as? String)
                 case ("reasoning_delta", .reasoningDelta(let text)), ("text_delta", .textDelta(let text)):
                     #expect(text == params["text"] as? String)
-                case ("tool_use", .toolUse(let id, let label, let summary, let detail)):
+                case ("tool_use", .toolUse(let id, let tool, let input, let command)):
                     #expect(id == params["tool_use_id"] as? String)
-                    #expect(label == "Read")
-                    #expect(summary == "red.png")
-                    #expect(detail == .none)
+                    #expect(tool == "Read")
+                    #expect(input == ["file_path": "red.png"])
+                    #expect(command == nil)
                 case ("tool_result", .toolResult(let id, let isError, let text, let images)):
                     #expect(id == params["tool_use_id"] as? String)
                     #expect(!isError)
@@ -476,10 +476,31 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
     }
 
-    @Test func largeToolInputYieldsLabelAndSummary() throws {
-        let content = String(repeating: "x", count: 1 << 20)
+    @Test func largeToolInputYieldsACompactInputWithItsLabelAndSummary() throws {
+        let content = "\n" + String(repeating: "x", count: 1 << 20)
         let update = try toolUse("Write", ["content": content, "file_path": "/tmp/a.txt", "nested": ["deep": [1, 2]]])
-        #expect(update == .toolUse(id: "t", label: "Write", summary: "/tmp/a.txt"))
+        #expect(update == .toolUse(
+            id: "t", tool: "Write", input: ["content": String(repeating: "x", count: 120), "file_path": "/tmp/a.txt"]))
+        let tool = try row(update)
+        let ox = try decodedCatalog().oxTools
+        #expect(tool.label(ox) == "Write")
+        #expect(tool.summary(ox) == "/tmp/a.txt")
+    }
+
+    // Only a call that may be send_message keeps its to and text whole.
+    @Test func largeTextOfAnotherToolIsCompacted() throws {
+        let text = "\n" + String(repeating: "x", count: 1 << 20)
+        let update = try toolUse("mcp__other__post", ["to": "a\nb", "text": text])
+        #expect(update == .toolUse(id: "t", tool: "mcp__other__post", input: ["to": "a", "text": String(repeating: "x", count: 120)]))
+        let send = try toolUse("mcp__other__send_message", ["to": "a\nb", "text": text])
+        #expect(send == .toolUse(id: "t", tool: "mcp__other__send_message", input: ["to": "a\nb", "text": text]))
+    }
+
+    // A row's summary is the same line its compact input keeps.
+    @Test func summaryOfALineIndentedPastTheCutIsItsText() throws {
+        let tool = try row("Odd", "{\"note\":\"\(String(repeating: " ", count: 120))text\"}")
+        #expect(tool.input == ["note": "text"])
+        #expect(tool.summary(try decodedCatalog().oxTools) == "text")
     }
 
     @Test(arguments: [
@@ -487,27 +508,32 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", "Top"),
         ("mcp__ox__list_sessions", "{}", "ListSessions", ""),
         ("mcp__ox__archive_session", #"{"session_id":"abc"}"#, "ArchiveSession", "abc"),
-                ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
+        ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
         ("mcp__other__tool", #"{"zeta":"z","alpha":1,"beta":"b"}"#, "mcp__other__tool", "b"),
-                ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
+        ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
     ])
     func toolNames(name: String, input: String, label: String, summary: String) throws {
-        #expect(try toolUse(name, try json(input)) == .toolUse(id: "t", label: label, summary: summary))
+        let tool = try row(name, input)
+        let ox = try decodedCatalog().oxTools
+        #expect(tool.label(ox) == label)
+        #expect(tool.summary(ox) == summary)
+        #expect(tool.detail(ox) == .none)
     }
 
     @Test(arguments: [
         ("Bash", #"{"description":"List","command":"ls"}"#, "List"),
         ("Bash", #"{"description":" \n","command":"ls"}"#, "ls"),
         ("Bash", #"{"command":"ls"}"#, "ls"),
+        ("Bash", #"{"command":"cd x\nmake"}"#, "cd x"),
         ("shell", #"{"command":"go test ./..."}"#, "go test ./..."),
     ])
     func shellCallsCarryTheirCommand(name: String, input: String, summary: String) throws {
         let command = try #require(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])["command"]
-        #expect(
-            try toolUse(name, try json(input))
-                == .toolUse(
-                    id: "t", label: "Bash", summary: summary,
-                    detail: .shell(Tool.Shell(command: try #require(command as? String)))))
+        let tool = try row(name, input)
+        let ox = try decodedCatalog().oxTools
+        #expect(tool.label(ox) == "Bash")
+        #expect(tool.summary(ox) == summary)
+        #expect(tool.detail(ox) == .shell(Tool.Shell(command: try #require(command as? String))))
     }
 
     @Test(arguments: [
@@ -515,12 +541,26 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         ("send_message", #"{"text":"hi","to":"abc"}"#, "hi", "hi"),
     ])
     func sentMessagesCarryTheirRecipientAndText(name: String, input: String, summary: String, text: String) throws {
-        #expect(
-            try toolUse(name, try json(input))
-                == .toolUse(
-                    id: "t", label: "SendMessage", summary: summary,
-                    detail: .message(Tool.Message(to: "abc", text: text))))
+        let tool = try row(name, input)
+        let ox = try decodedCatalog().oxTools
+        #expect(tool.label(ox) == "SendMessage")
+        #expect(tool.summary(ox) == summary)
+        #expect(tool.detail(ox) == .message(Tool.Message(to: "abc", text: text)))
     }
+}
+
+// row is the tool row a tool_use update of the tool name with input, JSON,
+// builds.
+private func row(_ name: String, _ input: String) throws -> Tool {
+    try row(try toolUse(name, try json(input)))
+}
+
+// row is the tool row a tool_use update builds.
+private func row(_ update: Update) throws -> Tool {
+    var transcript = Transcript()
+    transcript.apply(update)
+    guard case .tool(let tool)? = transcript.rows.last?.kind else { throw Failure() }
+    return tool
 }
 
 // sessionFields is the session's fields in list.jsonl's listing.
