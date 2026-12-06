@@ -210,12 +210,12 @@ comes from `-X` or `--method`; without one, `-f`, `-F`, `--field`,
 
 ### make
 
-`make` runs when every argument is a flag, a `NAME=value`, or one of the targets
-`all build test lint check fmt format vet docs e2e live metrics build-go test-go
-test-kit test-live lint-go format-go format-docs measure-go`, and at least one
-target is given. `-C`, `-f`, and `-j` take the next argument. A computed
-argument is judged with reason `make with a computed argument`, another target
-with `make <target>`, and no target with `make's default target`.
+`make` runs when every argument is a flag, a `NAME=value`, or a target, and at
+least one target is given. A target matches
+`^(all|build|test|lint|check|fmt|format|vet|docs|measure)(-[a-z0-9-]+)?$` and
+ends in neither `-ui` nor `-live`. `-C`, `-f`, and `-j` take the next argument.
+A computed argument is judged with reason `make with a computed argument`,
+another target with `make <target>`, and no target with `make's default target`.
 
 ### npm, pnpm, yarn, bun, npx
 
