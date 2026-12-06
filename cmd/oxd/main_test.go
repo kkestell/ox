@@ -310,6 +310,12 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	if err := checkConfig(plain, harnesses); err != nil {
 		t.Fatalf("a harness without checks was refused: %v", err)
 	}
+	settings := &config.Config{Harnesses: map[string]config.Harness{"claude": {
+		Models: []config.Model{{ID: "claude-haiku-5-5"}}, Command: "claude", ThinkingSummaries: true,
+	}}}
+	if err := checkConfig(settings, harnesses); err != nil {
+		t.Fatalf("Claude's command and thinking summaries were refused: %v", err)
+	}
 	offeredClaude := func(models ...config.Model) *config.Config {
 		return &config.Config{Harnesses: map[string]config.Harness{"claude": {Models: models, Command: "claude"}}}
 	}
@@ -339,6 +345,18 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		"a provider order on a Pi model": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
 			Models: []config.Model{{ID: "openrouter/m", Providers: []string{"p"}}}, Command: "pi",
 		}}}, `model "openrouter/m": harness "pi" takes no providers`},
+		"Claude without a command": {&config.Config{Harnesses: map[string]config.Harness{"claude": {
+			Models: []config.Model{{ID: "claude-haiku-5-5"}},
+		}}}, `harness "claude" needs command`},
+		"Pi without a command": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
+			Models: []config.Model{{ID: "openrouter/m"}},
+		}}}, `harness "pi" needs command`},
+		"Ur with a command": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
+			Models: []config.Model{{ID: "m"}}, Command: "ur",
+		}}}, `harness "ur" takes no command`},
+		"Pi with thinking summaries": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
+			Models: []config.Model{{ID: "openrouter/m"}}, Command: "pi", ThinkingSummaries: true,
+		}}}, `harness "pi" takes no thinking_summaries`},
 		"defaults naming a model an optional harness refuses": {&config.Config{
 			Harnesses: map[string]config.Harness{"optional": {Models: []config.Model{
 				{ID: "refused", Efforts: []config.Option{{ID: "low"}}}, {ID: "taken"},

@@ -32,8 +32,11 @@ func Harness(command string, thinkingSummaries bool, plugin string, decider auto
 			}
 			return Start(options, command, thinkingSummaries, plugin, decider)
 		},
-		CheckPrompt:  checkPrompt,
-		CheckEfforts: check,
+		CheckPrompt:            checkPrompt,
+		CheckEfforts:           check,
+		TakesCommand:           true,
+		TakesThinkingSummaries: true,
+		Skills:                 true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 			return ask(ctx, command, model, effort, instructions, text)
 		},

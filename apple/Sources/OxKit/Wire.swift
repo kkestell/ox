@@ -650,9 +650,12 @@ public struct Model: Sendable, Equatable, Decodable, Hashable {
 public struct Catalog: Sendable, Equatable, Decodable {
     public struct Harness: Sendable, Equatable, Decodable {
         public let models: [Model]
+        // skills is whether the harness's sessions run the user's skills.
+        public let skills: Bool
 
-        public init(models: [Model]) {
+        public init(models: [Model], skills: Bool) {
             self.models = models
+            self.skills = skills
         }
     }
 

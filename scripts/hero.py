@@ -263,11 +263,11 @@ CATALOG = dict(
             dict(id="claude-opus-5-5", name="Opus 5.5", efforts=EFFORTS),
             dict(id="claude-sonnet-5-5", name="Sonnet 5.5", efforts=EFFORTS),
             dict(id="claude-haiku-5-5", name="Haiku 5.5", efforts=EFFORTS),
-        ]),
+        ], skills=True),
         ur=dict(models=[
             dict(id="z-ai/glm-5.3-flash", name="GLM 5.3 Flash",
                  efforts=[dict(id="low", name="Low"), dict(id="high", name="High")]),
-        ]),
+        ], skills=False),
     ),
     permission_modes=[dict(id="manual", name="Manual"), dict(id="auto", name="Auto")],
     defaults=dict(harness="claude", model="claude-opus-5-5", effort="high", permission_mode="auto"),

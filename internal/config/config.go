@@ -52,11 +52,11 @@ type Titling struct {
 
 type Harness struct {
 	Models []Model `json:"models"`
-	// Command is the executable that runs Claude: a name looked up on PATH or
-	// an absolute path.
+	// Command is the executable that runs the harness: a name looked up on
+	// PATH or an absolute path.
 	Command string `json:"command,omitempty"`
-	// ThinkingSummaries is whether Claude streams a summary of its thinking
-	// to show in the transcript.
+	// ThinkingSummaries is whether the harness streams a summary of its
+	// thinking to show in the transcript.
 	ThinkingSummaries bool `json:"thinking_summaries,omitempty"`
 }
 
@@ -94,7 +94,7 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("read %s: content after the configuration", path)
 	}
 	for name, harness := range config.Harnesses {
-		if err := harness.check(name); err != nil {
+		if err := harness.check(); err != nil {
 			return nil, fmt.Errorf("%s: harness %q: %w", path, name, err)
 		}
 		config.Harnesses[name] = harness
@@ -170,23 +170,14 @@ func writeDefault(path string) error {
 
 // check requires models, and an ID and a name for every choice; the harness
 // receives the ID as a flag. It gives a model without effort levels an empty
-// list, which is how it is served. Only the harnesses named claude and pi set
-// command, which they need: a name on PATH or an absolute path. Only claude
-// sets thinking_summaries.
-func (h *Harness) check(name string) error {
+// list, which is how it is served. A command must be a name on PATH or an
+// absolute path.
+func (h *Harness) check() error {
 	if len(h.Models) == 0 {
 		return errors.New("needs models")
 	}
-	claude, command := name == "claude", name == "claude" || name == "pi"
-	switch {
-	case command && h.Command == "":
-		return errors.New("needs command")
-	case !command && h.Command != "":
-		return errors.New("takes no command")
-	case !claude && h.ThinkingSummaries:
-		return errors.New("takes no thinking_summaries")
 	// A relative path would resolve against each session's workspace.
-	case !filepath.IsAbs(h.Command) && strings.ContainsRune(h.Command, filepath.Separator):
+	if !filepath.IsAbs(h.Command) && strings.ContainsRune(h.Command, filepath.Separator) {
 		return errors.New("command must be a name on PATH or an absolute path")
 	}
 	models := make(map[string]bool)

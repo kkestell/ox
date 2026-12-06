@@ -100,7 +100,7 @@ struct PermissionCardView: View {
 
     private var replyField: some View {
         TextField(
-            replyPrompt,
+            "Tell the agent what to do instead",
             text: Binding(
                 get: { draft.reply },
                 set: { reply in store.editDraft(session, approval) { $0.reply = reply } })
@@ -117,12 +117,6 @@ struct PermissionCardView: View {
 #endif
         .accessibilityIdentifier("permission-reply")
         .onSubmit { if draft.replied { store.deny(session, approval) } }
-    }
-
-    // replyPrompt names Claude in a Claude session, as Claude Code does.
-    private var replyPrompt: String {
-        store.listing?.sessions[session]?.harness == "claude"
-            ? "Tell Claude what to do instead" : "Tell the agent what to do instead"
     }
 
     @ViewBuilder private var buttons: some View {

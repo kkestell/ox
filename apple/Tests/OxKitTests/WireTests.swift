@@ -187,6 +187,9 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(catalog.harnesses["claude"]?.models[0].efforts.map(\.id) == ["low", "medium", "high", "xhigh", "max"])
         #expect(catalog.harnesses["ur"]?.models.count == 3)
         #expect(catalog.harnesses["pi"]?.models.map(\.id) == ["claude-haiku-5-5"])
+        #expect(catalog.harnesses["claude"]?.skills == true)
+        #expect(catalog.harnesses["ur"]?.skills == false)
+        #expect(catalog.harnesses["pi"]?.skills == false)
         #expect(catalog.permissionModes == [
             Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto"), Option(id: "yolo", name: "YOLO"),
         ])

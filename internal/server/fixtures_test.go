@@ -96,7 +96,7 @@ func TestFixtures(t *testing.T) {
 		}
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": {Start: fake.Start}, "pi": {Start: fake.Start}, "ur": {Start: fake.Start}, "titler": {Ask: titler},
+		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start}, "ur": {Start: fake.Start}, "titler": {Ask: titler},
 	}
 	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
