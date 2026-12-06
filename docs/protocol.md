@@ -287,7 +287,7 @@ worktree directory, on a new branch `ox/<session ID>` from the workspace's
 [Files](../README.md#files). The session's `directory` is the worktree's copy of
 the workspace's directory. A workspace directory that is not in the worktree, as
 one holding only untracked files, fails the start with `<path in the repository>
-is not in the worktree`, and the daemon removes the worktree and branch.
+is not in the worktree`, and the daemon makes no worktree or branch.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"session/create","params":{"workspace_id":"workspace-id","harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","text":"Explain this repository."}}

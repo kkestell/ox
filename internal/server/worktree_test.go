@@ -493,6 +493,16 @@ func TestWorktreeCreationFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(untracked, "new.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// .worktreeinclude lists the only file of the ignored-only folder.
+	ignoredOnly := gitRepo(t)
+	if err := os.Mkdir(filepath.Join(ignoredOnly, "ignored-only"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"ignored-only/.env": "x", ".worktreeinclude": "ignored-only/.env\n"} {
+		if err := os.WriteFile(filepath.Join(ignoredOnly, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	badInclude := gitRepo(t)
 	if err := os.Mkdir(filepath.Join(badInclude, ".worktreeinclude"), 0o700); err != nil {
 		t.Fatal(err)
@@ -532,10 +542,12 @@ func TestWorktreeCreationFails(t *testing.T) {
 		{"not a repository", plain, t.TempDir(), "not a git repository", ""},
 		{"empty repository", empty, t.TempDir(), "repository has no commit", empty},
 		{"untracked folder", untracked, t.TempDir(), "untracked-only is not in the worktree", repo},
+		{"included untracked folder", filepath.Join(ignoredOnly, "ignored-only"), t.TempDir(), "ignored-only is not in the worktree", ignoredOnly},
 		{"inside the repository", filepath.Join(repo, "sub"), filepath.Join(repo, "worktrees"), "is inside the repository", repo},
 		{"unreadable include file", badInclude, t.TempDir(), "worktreeinclude", badInclude},
 		{"unreadable listed file", unreadable, t.TempDir(), "copy .env", unreadable},
 		{"copy through a symlink", linked, t.TempDir(), "outside the worktree", linked},
+		{"folder through a symlink", filepath.Join(linked, "data", "x"), t.TempDir(), "data/x is not in the worktree", linked},
 	}
 	t.Run("workspace/get", func(t *testing.T) {
 		c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
@@ -992,6 +1004,54 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	}
 	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
 		t.Fatalf("the worktree made again is on %s, not the renamed branch", got)
+	}
+}
+
+// A workspace that is a submodule's folder, uninitialized, as git leaves it in
+// a new worktree, runs in the worktree's empty copy of it.
+func TestWorktreeSubmoduleWorkspace(t *testing.T) {
+	repo := gitRepo(t)
+	runGit(t, "-C", repo, "update-index", "--add", "--cacheinfo", "160000,1234567890123456789012345678901234567890,mod")
+	runGit(t, "-C", repo, "commit", "-q", "-m", "submodule")
+	if err := os.Mkdir(filepath.Join(repo, "mod"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "mod")))
+	if sess.Directory != filepath.Join(sess.Worktree, "mod") {
+		t.Fatalf("the session's directory is %s, not the worktree's mod", sess.Directory)
+	}
+	if entries, err := os.ReadDir(sess.Directory); err != nil || len(entries) != 0 {
+		t.Fatalf("the worktree's mod holds %v, %v", entries, err)
+	}
+}
+
+// A worktree made again from its branch whose .worktreeinclude files cannot be
+// copied fails the start, is removed, and keeps its branch.
+func TestWorktreeRestoreCopyFails(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	c.call("session/archive", map[string]string{"session_id": sess.SessionID})
+	if exists(sess.Worktree) {
+		t.Fatal("the worktree folder remains")
+	}
+	if err := os.Mkdir(filepath.Join(repo, ".worktreeinclude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
+	if response := c.request("session/send", map[string]string{"session_id": sess.SessionID, "text": "back"}); response.Error == nil ||
+		!strings.Contains(response.Error.Message, "worktreeinclude") {
+		t.Fatalf("a send to session %s returned %+v, not the copy's failure", sess.SessionID, response.Error)
+	}
+	if exists(sess.Worktree) {
+		t.Fatal("the worktree folder remains")
+	}
+	if paths := registered(t, repo); len(paths) != 1 {
+		t.Fatalf("git registers %v", paths)
+	}
+	if branches := oxBranches(t, repo); !slices.Equal(branches, []string{worktreeBranch(sess.Worktree)}) {
+		t.Fatalf("branches %v, not the worktree's", branches)
 	}
 }
 
