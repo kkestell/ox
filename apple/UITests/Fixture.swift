@@ -1,7 +1,7 @@
 import Foundation
 
 // Spec describes the oxd a test starts: its workspaces, sessions, and skills.
-// apple/macOS/test.py builds it, and apple/iOS/test.py serves it too.
+// apple/test_support.py builds it, for both UI test runners.
 struct Spec: Encodable {
     var workspaces: [WorkspaceSpec] = []
     var sessions: [SessionSpec] = []
@@ -42,7 +42,7 @@ struct SkillSpec: Encodable {
     var description: String
 }
 
-// Fixture is one disposable oxd, served by test.py.
+// Fixture is one disposable oxd, served by test_support.py.
 struct Fixture: Decodable {
     struct Workspace: Decodable {
         let id: String

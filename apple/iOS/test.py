@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the iPhone UI tests on a disposable simulator.
 
-Serves the Mac UI tests' fixtures (see apple/macOS/test.py), so each test
+Serves the UI tests' fixtures (see apple/test_support.py), so each test
 starts its own oxd running Ur against the stand-in model. Each oxd also serves
 the iPhone connection, and the app reaches it through a proxy that delays each
 chunk 150 ms in each direction, as a phone on a network does. The fixture
@@ -9,7 +9,6 @@ returns the proxy's address as endpoint.
 """
 
 import argparse
-import importlib.util
 import os
 from pathlib import Path
 import queue
@@ -26,12 +25,10 @@ import time
 import zlib
 
 APPLE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(APPLE))
 sys.path.insert(0, str(APPLE.parent / "scripts"))
 import iphone
-
-spec = importlib.util.spec_from_file_location("mac_test", APPLE / "macOS" / "test.py")
-mac = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mac)
+import test_support
 
 
 class DelayingProxy:
@@ -89,7 +86,7 @@ class DelayingProxy:
         chunks.put(None)
 
 
-class PhoneDaemon(mac.Daemon):
+class PhoneDaemon(test_support.Fixture):
     """A fixture's oxd, serving the iPhone connection on a port of its own behind a DelayingProxy."""
 
     def setup(self, spec):
@@ -133,32 +130,25 @@ def main():
     os.chdir(APPLE.parent)
     subprocess.run(["make", "build-go"], check=True)
 
-    server = mac.Server(("127.0.0.1", 0), mac.Handler)
-    host, port = server.server_address
-    mac.Handler.endpoint = f"http://{host}:{port}/v1/chat/completions"
-    mac.Handler.daemon_type = PhoneDaemon
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=f"http://{host}:{port}")
-    if shutil.which("claude"):
-        env["TEST_RUNNER_OX_CLAUDE"] = "1"
     result = APPLE / "build" / "ios-tests.xcresult"
     try:
-        shutil.rmtree(result, ignore_errors=True)
-        with iphone.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
-            add_photo(simulator_id)
-            code = subprocess.run([
-                "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
-                "-destination", f"platform=iOS Simulator,id={simulator_id}",
-                "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
-                "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test",
-                *(f"-only-testing:PhoneUITests/{name}" for name in args.only),
-            ], env=env).returncode
-        sys.exit(code)
+        with test_support.serve(PhoneDaemon) as fixtures:
+            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=fixtures)
+            if shutil.which("claude"):
+                env["TEST_RUNNER_OX_CLAUDE"] = "1"
+            shutil.rmtree(result, ignore_errors=True)
+            with iphone.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
+                add_photo(simulator_id)
+                code = subprocess.run([
+                    "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
+                    "-destination", f"platform=iOS Simulator,id={simulator_id}",
+                    "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
+                    "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test",
+                    *(f"-only-testing:PhoneUITests/{name}" for name in args.only),
+                ], env=env).returncode
+            sys.exit(code)
     except KeyboardInterrupt:
         sys.exit(130)
-    finally:
-        for daemon in list(mac.Handler.daemons.values()):
-            daemon.close()
 
 
 if __name__ == "__main__":
