@@ -3,8 +3,24 @@ package agent
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 )
+
+// Ancestors runs from / down to the cleaned directory.
+func TestAncestors(t *testing.T) {
+	for _, c := range []struct {
+		dir  string
+		want []string
+	}{
+		{"/a/b/", []string{"/", "/a", "/a/b"}},
+		{"/", []string{"/"}},
+	} {
+		if got := Ancestors(c.dir); !slices.Equal(got, c.want) {
+			t.Errorf("Ancestors(%q) = %q, want %q", c.dir, got, c.want)
+		}
+	}
+}
 
 // ParseApprovalResponse takes the protocol's allow and deny responses and
 // refuses every other shape or field. Each response encodes as the protocol's

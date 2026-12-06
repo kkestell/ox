@@ -4,12 +4,15 @@ checkout's configuration sets iphone_port. Press Enter, or run make
 restart-dev, to rebuild, restart what changed, and reopen the apps."""
 
 import asyncio
+import contextlib
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
 
+import iphone
 from stack import Service, Stack, connect
 
 # Every checkout's stack keeps its configuration, state, and socket under the
@@ -34,7 +37,6 @@ OXD_ARGS = [
     # make run-dev takes the OpenRouter API key from .env, not the Keychain.
     "-openrouter-key-env",
 ]
-IOS_APP = "apple/build/ios/Build/Products/Debug-iphonesimulator/Ox.app"
 
 
 def simctl(*args):
@@ -66,11 +68,8 @@ def main():
     # loopback. oxd writes the built-in configuration, which omits the port,
     # when the file does not exist yet.
     port = json.loads(CONFIG.read_text()).get("iphone_port") if CONFIG.exists() else None
-    simulator = None
-    if port is not None:
-        name = f"Ox Dev ({CHECKOUT.name})"
-        simulator = simctl("create", name, "com.apple.CoreSimulator.SimDeviceType.iPhone-17")
-    try:
+    device = iphone.simulator(f"Ox Dev ({CHECKOUT.name})") if port is not None else contextlib.nullcontext()
+    with device as simulator:
         if simulator:
             build += " build-ios"
             simctl("boot", simulator)
@@ -80,24 +79,20 @@ def main():
             # exits when the app does, so the app behaves as a detached service.
             launch = " && ".join([
                 f"xcrun simctl bootstatus {simulator} -b >/dev/null",
-                f"xcrun simctl install {simulator} {IOS_APP}",
-                f"exec xcrun simctl launch --console --terminate-running-process {simulator} com.kkestell.ox"
+                f"xcrun simctl install {simulator} {shlex.quote(str(iphone.IOS_APP))}",
+                f"exec xcrun simctl launch --console --terminate-running-process {simulator} {iphone.BUNDLE_ID}"
                 f" -macEndpoint 127.0.0.1:{port}",
             ])
-            services.append(Service("iPhone app", "/bin/sh", ["-c", launch], starts=[f"{IOS_APP}/Ox"], detached=True))
+            services.append(Service("iPhone app", "/bin/sh", ["-c", launch], starts=[str(iphone.IOS_APP / "Ox")],
+                                    detached=True))
         # A Ctrl-C during the first build reaches make too, and ends dev.py
-        # through the finally that deletes the device.
+        # through the with that deletes the device.
         try:
             if subprocess.run(build, shell=True).returncode != 0:
                 return 1
         except KeyboardInterrupt:
             return 130
         return asyncio.run(run(services, build))
-    finally:
-        if simulator:
-            # The device is already shut down when it was shut down in Device Hub.
-            subprocess.run(["xcrun", "simctl", "shutdown", simulator], capture_output=True)
-            simctl("delete", simulator)
 
 
 if __name__ == "__main__":

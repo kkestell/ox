@@ -57,8 +57,8 @@ format-go:
 update-fixtures:
 	go test -race ./internal/server -run TestFixtures -update
 
-# test-live drives real Claude Code processes with Haiku through oxd, and Ur
-# through OpenRouter.
+# test-live drives real Claude Code with Haiku, Ur through OpenRouter, and Pi
+# with Haiku, through oxd.
 test-live:
 	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
 

@@ -94,7 +94,7 @@ func start(command, extension string, decider autocheck.Decider, options agent.O
 	if err != nil {
 		return nil, err
 	}
-	a := newAgent(stdin, events, done, func() { proc.Terminate(killAfter) }, proc.Reaped(), options, decider)
+	a := newAgent(stdin, events, done, func() { proc.Terminate(agent.KillAfter) }, proc.Reaped(), options, decider)
 	a.begin()
 	return a, nil
 }
@@ -140,9 +140,9 @@ type modelCheck struct {
 // discover runs Pi once in an empty directory, with the user's own setup, and
 // asks which of models it lists, then selects each listed one and asks for
 // its thinking levels. A model Pi does not list has no entry. The run is
-// bounded by startupLimit.
+// bounded by agent.StartupLimit.
 func discover(command string, models []string) (map[string]modelCheck, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), startupLimit)
+	ctx, cancel := context.WithTimeout(context.Background(), agent.StartupLimit)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "ox-pi")
 	if err != nil {

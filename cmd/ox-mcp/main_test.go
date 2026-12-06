@@ -272,14 +272,9 @@ func TestForwarder(t *testing.T) {
 	}
 }
 
-func TestForwarderRefusesUnknownSession(t *testing.T) {
+func TestForwarderRequiresASession(t *testing.T) {
 	socket, _, _ := startOxd(t)
-	f := startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID=missing")
-	if r := f.call("tools/call", map[string]any{"name": "list_models"}); r.Error == nil || r.Error.Code != -32001 || r.Error.Message != "session not found" {
-		t.Fatalf("answered %s, %+v", r.Result, r.Error)
-	}
-
-	f = startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID=")
+	f := startForwarder(t, "OX_SOCKET="+socket, "OX_SESSION_ID=")
 	f.stdout.ends()
 	if code := f.exit(t); code != 1 || !bytes.Contains(f.stderr.Bytes(), []byte("session_id is required")) {
 		t.Fatalf("exit %d, stderr %q", code, f.stderr)

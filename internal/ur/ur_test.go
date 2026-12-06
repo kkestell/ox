@@ -1211,7 +1211,7 @@ func TestResumeLost(t *testing.T) {
 			if got := kinds(seen); !slices.Equal(got, want) {
 				t.Errorf("updates %q, not %q", got, want)
 			}
-			if exited.Error != lostConversation {
+			if exited.Error != agent.LostConversation("Ur") {
 				t.Errorf("exited with %q, not the lost conversation", exited.Error)
 			}
 			if !r.agent.Exited() {

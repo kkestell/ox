@@ -672,7 +672,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         switch outcome {
         case "queued": try await h.peer.write(reply(get.id, snapshot(queued: [input])))
         case "taken": try await h.peer.write(reply(get.id, snapshot([["type": "prompt"].merging(input) { a, _ in a }])))
-        default: try await h.peer.write(reply(get.id, snapshot()))
+        default:
+            // Other prompts, queued and taken, leave this one dropped.
+            let taken: [String: Any] = ["type": "prompt", "message_id": "p0", "text": "Earlier."]
+            let queued: [String: Any] = ["message_id": "p2", "text": "Later."]
+            try await h.peer.write(reply(get.id, snapshot([taken], queued: [queued])))
         }
         try await waitUntil { h.live != nil }
         switch outcome {

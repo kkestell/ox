@@ -835,14 +835,13 @@ public final class Store {
 
     // isWorking is whether the session runs a turn or waits on an approval.
     public func isWorking(_ id: String) -> Bool {
-        session(id)?.state == .running || session(id)?.state == .requiresAction
+        session(id)?.state.isWorking == true
     }
 
     // canConfigure is whether a setting can change: oxd refuses one while a
     // turn runs.
     public func canConfigure(_ id: String) -> Bool {
-        guard let state = free(id)?.session.state else { return false }
-        return state == .idle || state == .background || state == .parked
+        free(id)?.session.state.isQuiet == true
     }
 
     // settings are the settings the session shows: oxd's, with the change in
@@ -1402,7 +1401,7 @@ public final class Store {
     // idle, background, or parked.
     private func familyFree(_ id: String) -> Bool {
         guard available(id), let session = session(id) else { return false }
-        return family(session).allSatisfy { [.idle, .background, .parked].contains($0.state) }
+        return family(session).allSatisfy(\.state.isQuiet)
     }
 
     // canUnarchive is whether the session is archived and its parent is not.

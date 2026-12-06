@@ -83,7 +83,7 @@ struct SkillMenu: View {
     private func row(_ skill: Skill, highlighted: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("/ox:\(skill.name)")
+                Text(skill.slashCommand)
                     .font(.body.monospaced().weight(.semibold))
                 if !skill.argumentHint.isEmpty {
                     Text(skill.argumentHint)

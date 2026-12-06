@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/kkestell/ox/internal/agent"
 )
 
 // instructions is the text of the instruction files Claude loads for a
@@ -19,13 +21,7 @@ func instructions(dir string) string {
 		home, _ := os.UserHomeDir()
 		config = filepath.Join(home, ".claude")
 	}
-	var dirs []string
-	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		dirs = append([]string{d}, dirs...)
-		if d == filepath.Dir(d) {
-			break
-		}
-	}
+	dirs := agent.Ancestors(dir)
 	var b strings.Builder
 	add := func(path string) bool {
 		data, err := os.ReadFile(path)

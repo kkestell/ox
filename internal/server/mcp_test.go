@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -520,7 +521,7 @@ func TestCreateSession(t *testing.T) {
 	for _, id := range []string{grandchild.SessionID, middle.SessionID, owner.SessionID, local} {
 		c.call("session/destroy", map[string]string{"session_id": id})
 	}
-	if _, err := os.Stat(owner.Worktree); !os.IsNotExist(err) {
+	if _, err := os.Stat(owner.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("deleting the worktree session left its worktree: %v", err)
 	}
 }

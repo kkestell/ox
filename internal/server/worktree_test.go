@@ -3,6 +3,8 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -384,7 +386,7 @@ func TestWorktreeFilesDuringCheckout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(sess.Directory); !os.IsNotExist(err) {
+		if _, err := os.Stat(sess.Directory); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("the published directory already exists or could not be checked: %v", err)
 		}
 		request := func(method, id, path string) *jsonrpc.Response {
@@ -688,7 +690,7 @@ func TestWorktreeDelete(t *testing.T) {
 	if response := destroy(); response.Error != nil {
 		t.Fatalf("deleting a clean worktree returned %+v", response.Error)
 	}
-	if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the worktree folder remains: %v", err)
 	}
 	if paths := registered(t, repo); len(paths) != 1 {
@@ -723,7 +725,7 @@ func TestWorktreeDelete(t *testing.T) {
 		if response := destroy(); response.Error != nil {
 			t.Fatalf("deleting a worktree with a submodule pinned by %s returned %+v", pin.name, response.Error)
 		}
-		if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+		if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("the worktree with a submodule pinned by %s remains: %v", pin.name, err)
 		}
 	}
@@ -1048,7 +1050,7 @@ func TestWorktreeDeleteAfterWorkspaceRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
-	if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the worktree folder remains: %v", err)
 	}
 	if paths := registered(t, repo); len(paths) != 1 {
@@ -1142,7 +1144,7 @@ func TestWorktreeAfterRestart(t *testing.T) {
 		t.Fatalf("after a restart the sessions were listed %+v, not %+v", after, before)
 	}
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
-	if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the worktree folder remains: %v", err)
 	}
 }
@@ -1150,7 +1152,8 @@ func TestWorktreeAfterRestart(t *testing.T) {
 // A session created without a worktree has none, and deletes without git.
 func TestSessionWithoutWorktree(t *testing.T) {
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
-	params := createParams(addWorkspace(t, c, t.TempDir()))
+	workspace := t.TempDir()
+	params := createParams(addWorkspace(t, c, workspace))
 	delete(params, "worktree")
 	var created struct {
 		SessionID string `json:"session_id"`
@@ -1164,5 +1167,12 @@ func TestSessionWithoutWorktree(t *testing.T) {
 	if sess := listed(t, c, created.SessionID); sess.Worktree != "" {
 		t.Fatalf("listed %+v", sess)
 	}
+	t.Setenv("PATH", t.TempDir())
 	c.call("session/destroy", map[string]string{"session_id": created.SessionID})
+	if got := allListed(t, c); len(got) != 0 {
+		t.Errorf("listed after destroy: %+v", got)
+	}
+	if _, err := os.Stat(workspace); err != nil {
+		t.Errorf("the workspace is gone: %v", err)
+	}
 }

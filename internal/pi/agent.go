@@ -14,17 +14,6 @@ import (
 	"github.com/kkestell/ox/internal/process"
 )
 
-// killAfter is how long Pi has to exit once asked before it is killed.
-const killAfter = 10 * time.Second
-
-// startupLimit bounds how long Pi has to answer at startup.
-const startupLimit = time.Minute
-
-// lostConversation tells the user that the next prompt starts a new
-// conversation. The prompt that found the conversation gone is dropped, so
-// the user decides whether to send it without the earlier context.
-const lostConversation = "Pi could not resume the earlier conversation; the next prompt starts a new one without its context"
-
 // phase is what Ox is doing with the process. Each phase's fields exist only
 // while the agent is in it.
 //
@@ -32,8 +21,8 @@ const lostConversation = "Pi could not resume the earlier conversation; the next
 type phase interface{ isPhase() }
 
 // starting holds the agent from spawn until Pi answers get_state. timedOut is
-// set once Pi has had startupLimit and Ox has asked it to exit; its exit ends
-// the start.
+// set once Pi has had agent.StartupLimit and Ox has asked it to exit; its exit
+// ends the start.
 type starting struct{ timedOut bool }
 
 type ready struct{}
@@ -59,7 +48,7 @@ func (*configuring) isPhase()  {}
 func (*interrupting) isPhase() {}
 func (exited) isPhase()        {}
 
-// startupTimeout fires when Pi has had startupLimit to answer get_state.
+// startupTimeout fires when Pi has had agent.StartupLimit to answer get_state.
 type startupTimeout struct{}
 
 // Agent drives one pi --mode rpc process. The session goroutine makes every
@@ -129,7 +118,7 @@ func (a *Agent) begin() {
 	// A failed write means Pi has exited or is exiting; its exit ends the
 	// start.
 	a.call(map[string]any{"type": "get_state"}, a.started)
-	time.AfterFunc(startupLimit, func() {
+	time.AfterFunc(agent.StartupLimit, func() {
 		select {
 		case a.events <- startupTimeout{}:
 		case <-a.done:
@@ -268,7 +257,7 @@ func (a *Agent) started(r record) {
 	if a.resumed != "" && st.MessageCount == 0 {
 		a.onError(fmt.Errorf("resume conversation: %s holds no messages", a.resumed))
 		a.onResumable("")
-		a.giveUp(lostConversation)
+		a.giveUp(agent.LostConversation("Pi"))
 		return
 	}
 	// A fork's conversation continues under its own file.
