@@ -143,16 +143,43 @@ extension OxUITestCase {
     // laid out, and one step more. It checks that every step moves the lines
     // already laid out that same distance, so the step that brings in earlier
     // rows leaves the rows in view in place. Each step's distance comes from
-    // two snapshots, so rows that arrive between steps count.
+    // two snapshots, so rows that arrive between steps count. A step's scroll
+    // and the rows it brings in reach the accessibility tree over several
+    // updates, so each step waits until its move lands: the first two until
+    // the lines move, which sets the usual distance, and each later one until
+    // the lines have moved that distance.
     func scrollUpInSteps(
         _ transcript: XCUIElement, until first: XCUIElement, step: () -> Void,
         file: StaticString = #filePath, line: UInt = #line
     ) throws {
+        typealias Line = (text: String, frame: CGRect)
         let middle = transcript.frame.midY
-        func nearest(_ lines: [(text: String, frame: CGRect)]) throws -> (text: String, frame: CGRect) {
+        func nearest(_ lines: [Line]) throws -> Line {
             try XCTUnwrap(
                 lines.min { abs($0.frame.minY - middle) < abs($1.frame.minY - middle) },
                 "the transcript shows numbered lines", file: file, line: line)
+        }
+        // landed waits until step number moves tracked, by expected when
+        // given, and returns the lines laid out and the move.
+        func landed(_ number: Int, _ tracked: Line, expected: CGFloat?) throws -> (lines: [Line], move: CGFloat) {
+            let deadline = Date.now.addingTimeInterval(10)
+            while true {
+                let lines = numberedLines(try app.snapshot())
+                let move = lines.first { $0.text == tracked.text }.map { $0.frame.minY - tracked.frame.minY }
+                if let move, expected.map({ abs(move - $0) <= 4 }) ?? (move != 0) { return (lines, move) }
+                if Date.now >= deadline {
+                    let moved = try XCTUnwrap(move, "\(tracked.text) stays laid out", file: file, line: line)
+                    if let expected {
+                        XCTFail(
+                            "step \(number) moved \(moved), expected \(expected) ± 4: the lines in view did not hold their place",
+                            file: file, line: line)
+                    } else {
+                        XCTFail("step \(number) did not move the lines in view", file: file, line: line)
+                    }
+                    return (lines, moved)
+                }
+                RunLoop.current.run(until: .now.addingTimeInterval(0.1))
+            }
         }
         var tracked = try nearest(numberedLines(app.snapshot()))
         var moves: [CGFloat] = []
@@ -160,10 +187,8 @@ extension OxUITestCase {
         for _ in 0..<40 where !arrived {
             arrived = first.exists
             step()
-            let lines = numberedLines(try app.snapshot())
-            let now = try XCTUnwrap(
-                lines.first { $0.text == tracked.text }, "\(tracked.text) stays laid out", file: file, line: line)
-            moves.append(now.frame.minY - tracked.frame.minY)
+            let (lines, move) = try landed(moves.count + 1, tracked, expected: moves.count >= 2 ? moves[1] : nil)
+            moves.append(move)
             tracked = try nearest(lines)
         }
         XCTAssertTrue(arrived, "scrolling up lays out the first line", file: file, line: line)

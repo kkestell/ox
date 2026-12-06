@@ -92,11 +92,12 @@ final class ComposerTests: OxUITestCase {
             Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         send("slow")
-        expect(app.action, "label == 'Stop'")
+        expect(app.action, "label == 'Stop' AND enabled == true")
         send("after that")
         let pending = app.rows("pending").firstMatch
         expectExists(pending, "the waiting prompt shows")
         XCTAssertTrue(pending.text("after that").exists)
+        expect(app.action, "label == 'Stop' AND enabled == true")
         type("more")
         XCTAssertFalse(app.action.isEnabled, "Send waits while a prompt is pending")
         app.typeKey(.escape, modifierFlags: [])
@@ -124,12 +125,14 @@ final class ComposerTests: OxUITestCase {
             Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
         send("quiet")
+        expect(app.action, "label == 'Stop' AND enabled == true")
+        expectExists(app.text("Working 0."), "the turn's only output arrives")
         type("half typed")
         expect(app.action, "label == 'Send'")
         contextMenu(app.action, "Stop")
-        expectExists(app.text("Working 0."))
         expect(app.prompt, "value == 'half typed'")
         expectExists(app.rows("error").firstMatch.text("Interrupted"))
+        expect(app.action, "label == 'Send' AND enabled == true")
         app.typeKey(.return, modifierFlags: [])
         expectExists(app.text("You said: half typed"), timeout: 20)
     }
@@ -155,9 +158,9 @@ final class ComposerTests: OxUITestCase {
         let stored = images.buttons["Image 1 of 1"]
         expectExists(stored)
         stored.click()
-        let preview = app.windows.matching(NSPredicate(format: "title BEGINSWITH 'Image'")).firstMatch
-        expectExists(preview, "clicking a sent image opens it in Quick Look")
-        preview.buttons[XCUIIdentifierCloseWindow].click()
+        let preview = app.windows.matching(NSPredicate(format: "title == 'Quick Look'")).firstMatch
+        expectExists(preview.scrollViews["Image Preview: Image.png"], "clicking a sent image opens it in Quick Look")
+        preview.buttons["close panel button"].click()
         expectGone(preview)
     }
 

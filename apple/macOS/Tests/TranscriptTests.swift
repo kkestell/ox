@@ -137,7 +137,7 @@ final class TranscriptTests: OxUITestCase {
         scrollUp()
         expectGone(settings, "scrolled up, the composer leaves out its settings")
         expectGone(app.buttons["attach"], "scrolled up, the composer leaves out the attach button")
-        app.prompt.click()
+        clickInScroll(app.prompt)
         expectGone(app.buttons["Scroll to Bottom"], "clicking the prompt returns to the bottom")
         expectExists(settings, "at the bottom, the composer shows its settings again")
         expectExists(app.buttons["attach"])
@@ -155,7 +155,14 @@ final class TranscriptTests: OxUITestCase {
         let first = app.staticTexts["Line 1."]
         XCTAssertFalse(first.exists, "the earliest rows are not laid out")
         let transcript = app.scrollViews.containing(.any, identifier: "row-reply").firstMatch
+        // The first step takes the transcript from its bottom, which shrinks
+        // the composer, and a scroll that begins as the shrink ends does not
+        // move the transcript, so each later step begins once the composer
+        // rests at one row.
+        var steps = 0
         try scrollUpInSteps(transcript, until: first) {
+            steps += 1
+            if steps > 1 { expectOneRowComposer(before: steps) }
             transcript.scroll(byDeltaX: 0, deltaY: 300)
         }
         let jump = app.buttons["Scroll to Bottom"]
@@ -163,6 +170,31 @@ final class TranscriptTests: OxUITestCase {
         expectGone(jump)
         expectAtNewest()
         expectGone(first, "following again lays out the newest rows alone")
+    }
+
+    // expectOneRowComposer waits until the composer rests at one row: the
+    // prompt centered in a row the action button's height, with the button
+    // at its trailing end. The shrink brings their middles level only as it
+    // ends. The prompt's frame is its scroll view's, which the composer lays
+    // out; the text view inside it sizes to its text. Each reading comes from
+    // one snapshot.
+    private func expectOneRowComposer(before step: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date.now.addingTimeInterval(10)
+        var reading = "no snapshot"
+        while true {
+            if let all = try? elements(app.snapshot()),
+               let prompt = all.first(where: {
+                   $0.elementType == .scrollView && $0.children.contains { $0.identifier == "prompt" }
+               }),
+               let action = all.first(where: { $0.identifier == "composer-action" }) {
+                if abs(prompt.frame.midY - action.frame.midY) <= 0.5 { return }
+                reading = "prompt middle \(prompt.frame.midY), action button middle \(action.frame.midY)"
+            }
+            guard Date.now < deadline else {
+                return XCTFail("before step \(step), the composer rests at one row: \(reading)", file: file, line: line)
+            }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
+        }
     }
 
     func testStaysAtTheNewestRowAsRowsMeasureShorter() throws {

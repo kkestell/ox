@@ -69,11 +69,13 @@ final class ComposerTests: OxUITestCase {
     func testAPromptSentWhileWorkingIsPending() throws {
         try launchSession()
         send("quiet")
-        expect(app.action, "label == 'Stop'")
+        expect(app.action, "label == 'Stop' AND enabled == true")
+        expectExists(app.text("Working 0."), "the turn's only output arrives")
         send("after that")
         let pending = app.rows("pending").firstMatch
         expectExists(pending, "the waiting prompt shows")
         XCTAssertTrue(pending.text("after that").exists)
+        expect(app.action, "label == 'Stop' AND enabled == true")
         type("more")
         XCTAssertFalse(app.action.isEnabled, "Send waits while a prompt is pending")
         contextMenu(app.action, "Stop")
@@ -97,10 +99,11 @@ final class ComposerTests: OxUITestCase {
     func testStopFromTheButtonsMenu() throws {
         try launchSession()
         send("quiet")
+        expect(app.action, "label == 'Stop' AND enabled == true")
+        expectExists(app.text("Working 0."), "the turn's only output arrives")
         type("half typed")
         expect(app.action, "label == 'Send'")
         contextMenu(app.action, "Stop")
-        expectExists(app.text("Working 0."))
         expect(app.prompt, "value == 'half typed'")
         expectExists(app.rows("error").firstMatch.text("Interrupted"))
         submit()

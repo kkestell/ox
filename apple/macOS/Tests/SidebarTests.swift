@@ -20,35 +20,55 @@ final class SidebarTests: OxUITestCase {
             "the session is listed under its workspace")
     }
 
-    // A closed workspace keeps its sessions that are not parked, and hides
-    // parked children under a session it keeps. One with no parked session
-    // has nothing to close.
+    // Workspaces and Active open and close a workspace together, and a closed
+    // workspace hides all its sessions. One with no session has nothing to
+    // close. Active leaves out an unpinned parked session with nothing active
+    // beneath it, and the parked child of a session it lists.
     func testWorkspacesOpenAndClose() throws {
         let fixture = try launch(Spec(
-            workspaces: [WorkspaceSpec(name: "alpha")],
+            workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "empty")],
             sessions: [
                 SessionSpec(workspace: "alpha", prompt: "child Helper"),
                 SessionSpec(workspace: "alpha", prompt: "let me sleep"),
             ]))
         let workspace = app.workspace(try XCTUnwrap(fixture.workspaces["alpha"]).id)
+        let empty = app.workspace(try XCTUnwrap(fixture.workspaces["empty"]).id)
         let awake = app.session(fixture.sessions[0].id), asleep = app.session(fixture.sessions[1].id)
+        let helper = app.session(labeled: "Helper")
         expectExists(asleep)
-        XCTAssertEqual(workspace.value as? String, "", "a workspace with no parked session can't close")
+        expectExists(helper, timeout: 20)
+        XCTAssertEqual(empty.value as? String, "", "a workspace with no session can't close")
+        XCTAssertEqual(workspace.value as? String, "Expanded")
         // oxd parks every session when it restarts.
         try fixture.stopDaemon()
+        let banner = app.staticTexts["Reconnecting to oxd…"]
+        expectExists(banner)
         try fixture.startDaemon()
-        expect(workspace, "value == 'Expanded'", timeout: 20)
+        expectGone(banner, timeout: 20)
+        XCTAssertEqual(workspace.value as? String, "Expanded", "the workspace stays open across the restart")
+        XCTAssertTrue(asleep.exists, "the parked session stays listed")
         awake.click()
-        send("good morning")
+        type("good morning")
+        expect(app.action, "enabled == true")
+        submit()
+        expectExists(app.text("You said: good morning"), timeout: 20)
         waitForTurn()
+        app.section("Active").click()
+        expectGone(asleep, "Active leaves out a parked session")
+        expectGone(helper, "and the parked child of a session it lists")
+        XCTAssertTrue(awake.exists, "Active lists a session that is not parked")
         workspace.click()
-        expectGone(asleep, "closing the workspace hides its parked session")
-        expectGone(app.session(labeled: "Helper"), "and the parked child of a session it keeps")
-        XCTAssertTrue(awake.exists, "a closed workspace keeps its sessions that are not parked")
-        XCTAssertEqual(workspace.value as? String, "Collapsed")
+        expect(workspace, "value == 'Collapsed'")
+        expectGone(awake, "closing the workspace hides all its sessions")
+        app.section("Workspaces").click()
+        expect(workspace, "value == 'Collapsed'")
+        XCTAssertFalse(awake.exists, "the workspace is closed under Workspaces too")
+        XCTAssertFalse(asleep.exists)
+        XCTAssertFalse(helper.exists)
         workspace.click()
-        expectExists(asleep, "opening it shows the parked session again")
-        expectExists(app.session(labeled: "Helper"), "and the parked child")
+        expectExists(asleep, "opening it shows its sessions again")
+        expectExists(helper)
+        expectExists(awake)
     }
 
     func testChildSessionsOpenAndClose() throws {

@@ -74,7 +74,7 @@ class OxUITestCase: XCTestCase {
     }
 
     // clickInScroll clicks the center of an element inside a scroll view.
-    // XCUITest finds no hit point inside a SwiftUI scroll view, so a plain
+    // XCUITest finds no hit point inside a scroll view, so a plain
     // click tries to scroll the element into view and fails.
     func clickInScroll(_ element: XCUIElement) {
         expectExists(element)
