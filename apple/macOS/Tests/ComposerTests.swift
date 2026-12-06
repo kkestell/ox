@@ -123,11 +123,11 @@ final class ComposerTests: OxUITestCase {
         let fixture = try launch(
             Spec(workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]))
         app.session(fixture.sessions[0].id).click()
-        send("slow")
+        send("quiet")
         type("half typed")
         expect(app.action, "label == 'Send'")
         contextMenu(app.action, "Stop")
-        expectExists(app.text("Working 1."))
+        expectExists(app.text("Working 0."))
         expect(app.prompt, "value == 'half typed'")
         expectExists(app.rows("error").firstMatch.text("Interrupted"))
         app.typeKey(.return, modifierFlags: [])

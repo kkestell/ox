@@ -96,6 +96,20 @@ final class TranscriptTests: OxUITestCase {
         expectExists(app.text("You said: from elsewhere"), "the transcript follows updates")
     }
 
+    // A transcript that fits the view follows the output that outgrows it.
+    func testFollowsOutputThatOutgrowsTheView() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]), selecting: 0)
+        expectExists(app.text("You said: Hello."))
+        send("mixed 4")
+        expectExists(app.staticTexts["Short 12."], "the reply streams", timeout: 30)
+        expectAtNewest()
+        waitForTurn()
+        expectExists(app.staticTexts["Heading 15"])
+        expectAtNewest()
+    }
+
     func testJumpsBackToTheBottom() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
@@ -125,6 +139,31 @@ final class TranscriptTests: OxUITestCase {
         expectGone(app.buttons["Scroll to Bottom"], "tapping the prompt returns to the bottom")
         settingsShow("Test Model", "at the bottom, the composer shows its settings again")
         expectExists(app.buttons["attach"])
+    }
+
+    // A transcript longer than its window lays out its newest rows.
+    // Scrolling up brings in the earlier ones above the rows in view, which
+    // stay in place, and following again lays out the newest rows alone.
+    func testScrollingUpBringsInEarlierRows() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long 220")]), selecting: 0)
+        expectExists(app.staticTexts["Line 220."], "the transcript opens at its bottom")
+        expectAtNewest()
+        let first = app.staticTexts["Line 1."]
+        XCTAssertFalse(first.exists, "the earliest rows are not laid out")
+        let transcript = app.scrollViews.containing(.any, identifier: "row-reply").firstMatch
+        try scrollUpInSteps(transcript, until: first) {
+            // A slow drag that holds before it lifts scrolls by its length.
+            let from = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            let to = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
+        let jump = app.buttons["Scroll to Bottom"]
+        jump.tap()
+        expectGone(jump)
+        expectAtNewest()
+        expectGone(first, "following again lays out the newest rows alone")
     }
 
     // The running session streams for the whole test, over a connection
@@ -272,7 +311,7 @@ final class TranscriptTests: OxUITestCase {
         expectExists(app.text("From Receiver"), "the child's first turn ends", timeout: 20)
         send("message \(receiverID) ping across")
         let sent = app.rows("sent-message").firstMatch
-        scrollUp(to: sent, "the sender shows the message it sent")
+        expectExists(sent, "the sender shows the message it sent")
         XCTAssertTrue(sent.text("To Receiver").exists)
         XCTAssertTrue(sent.text("ping across").exists)
         back()
@@ -294,17 +333,6 @@ final class TranscriptTests: OxUITestCase {
     private func scrollUp() {
         app.scrollViews.containing(.any, identifier: "row-reply").firstMatch.swipeDown()
         expectExists(app.buttons["Scroll to Bottom"], "scrolling up offers the way back")
-    }
-
-    // scrollUp(to:) swipes the transcript down until element is laid out.
-    // The child's report can arrive below it and push it out of the lazily
-    // laid out rows.
-    private func scrollUp(to element: XCUIElement, _ message: String) {
-        let transcript = app.scrollViews.containing(.any, identifier: "row-reply").firstMatch
-        for _ in 0..<5 where !element.waitForExistence(timeout: 2) {
-            transcript.swipeDown()
-        }
-        expectExists(element, message)
     }
 
     // expectAtNewest waits until the transcript rests at its newest row: no

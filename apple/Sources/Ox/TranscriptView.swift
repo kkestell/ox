@@ -152,7 +152,7 @@ struct DetailView: View {
             // One view shows the session across a reload, so its scroll
             // position and opened rows stay.
             TranscriptView(
-                transcript: shown.transcript, reloading: store.transcript.reloading,
+                transcript: shown.transcript,
                 pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
                 acting: store.chat(shown.id).acting, oxTools: store.oxTools, returns: returns)
                 .id(shown.id)
@@ -185,7 +185,7 @@ private struct DraftView: View {
     var body: some View {
         VStack(spacing: 0) {
             TranscriptView(
-                transcript: Transcript(), reloading: false,
+                transcript: Transcript(),
                 pending: store.chat(draft.id).pendingPrompt(queued: []), awaiting: [],
                 acting: store.chat(draft.id).acting, oxTools: store.oxTools)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -274,23 +274,18 @@ private extension View {
     }
 }
 
-// TranscriptView lays out a transcript's rows lazily, starting at its bottom.
-// While following, SwiftUI's size-change anchor holds the bottom in place as
-// output arrives, and every return to the bottom is a scroll to the bottom
-// edge, which SwiftUI resolves from its own layout. Scrolling up or opening a
-// disclosure or jumping to the top holds the view still, and it offers a
-// button back to the bottom.
+// TranscriptView lays out the rows in the transcript's Window, every one of
+// them, so the scroll view's content has its exact height. It opens at its
+// bottom. While Follow follows, the view scrolls to its bottom whenever its
+// content or its size changes. Scrolling up, opening a disclosure, or jumping
+// to the top holds the view still, and it offers a button back to the bottom.
 // Sending a prompt, answering an approval, or a new return request returns it
-// to the bottom. A reload that lands while following replaces the scroll view,
-// which opens at the new bottom: the lazy stack estimates the height of rows it
-// has not laid out, and rows that arrive at once can leave a kept scroll view
-// resting above the new bottom or past the end until the user scrolls. It
-// reports whether it rests above its bottom as TranscriptAway.
+// to the bottom. A scroll that ends in the upper half of the content extends
+// the window to earlier rows, and the view scrolls by the height they add, so
+// the rows in view stay in place. It reports whether a scroll left it above its
+// bottom as TranscriptAway.
 struct TranscriptView: View {
     let transcript: Transcript
-    // reloading is whether a reload's transcript is on its way to replace
-    // transcript.
-    let reloading: Bool
     // pending is the prompt on its way that oxd's queue does not show.
     let pending: Outgoing?
     // awaiting holds the tool calls whose approvals wait on the user.
@@ -304,33 +299,30 @@ struct TranscriptView: View {
     var returns = 0
     @State private var position = ScrollPosition()
     @State private var follow = Follow()
+    @State private var window = Window()
     // expanded holds the ids of the reasoning rows and shell call rows the
-    // user opened. The lazy stack recycles row views, so the views cannot
-    // keep it.
+    // user opened, which stay open while their rows are outside the window.
     @State private var expanded: Set<Int> = []
-    // appeared is whether the view has opened at its bottom.
-    @State private var appeared = false
-    // scrollID is the scroll view's identity, which a reload that lands
-    // while following replaces.
-    @State private var scrollID = 0
 
     var body: some View {
+        let rows = transcript.rows
+        let start = window.start(of: rows.count)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(transcript.rows.enumerated()), id: \.element.id) { i, row in
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(zip(start..., rows[start...])), id: \.1.id) { i, row in
                     RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? transcript.rows[i - 1] : nil, oxTools),
+                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil, oxTools),
                         oxTools: oxTools, awaiting: awaiting, expanded: expanded.contains(row.id),
                         setExpanded: { setExpanded(row.id, $0) }
                     ).equatable()
                 }
                 ForEach(QueuedInput.list(transcript.queued)) { queued in
-                    QueuedView(input: queued.input, gap: transcript.rows.isEmpty && queued.place == 0 ? 0 : 20)
+                    QueuedView(input: queued.input, gap: rows.isEmpty && queued.place == 0 ? 0 : 20)
                 }
                 if let pending {
                     QueuedView(
                         input: Input(messageID: nil, text: pending.text), attachments: pending.images,
-                        gap: transcript.rows.isEmpty && transcript.queued.isEmpty ? 0 : 20)
+                        gap: rows.isEmpty && transcript.queued.isEmpty ? 0 : 20)
                 }
             }
             .textSelection(.enabled)
@@ -338,45 +330,42 @@ struct TranscriptView: View {
             .frame(maxWidth: 800, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .id(scrollID)
 #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
 #endif
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollPosition($position, anchor: .bottom)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(follow.holdsBottom ? .bottom : nil, for: .sizeChanges)
-        .onAppear {
-            // On iPhone the view appears again when Files is popped, and
-            // keeps the place the user left it at.
-            if !appeared {
-                appeared = true
-                returnToBottom()
-            }
-        }
         .onChange(of: acting) { old, new in
             if !new.isSubset(of: old) { returnToBottom() }
         }
-        .onChange(of: reloading) { _, reloading in
-            if !reloading && follow.holdsBottom {
-                scrollID += 1
-                returnToBottom()
-            }
-        }
         .onChange(of: returns) { returnToBottom() }
+        .onChange(of: follow.holdsBottom) { _, holds in
+            if holds { window.release() } else { window.hold(of: rows.count) }
+        }
         .preference(key: TranscriptAway.self, value: follow.state == .away)
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
-            follow.moved(from: old, to: new)
+            let scrolls = follow.moved(from: old, to: new)
+            if scrolls {
+                position.scrollTo(edge: .bottom)
+            } else if window.extending && new.height != old.height {
+                window.extended()
+                position.scrollTo(y: new.top + new.height - old.height)
+            }
         }
         .onScrollPhaseChange { old, new, context in
             if new.byUser && !old.byUser {
                 follow.began()
             } else if new == .idle {
-                if follow.ended(gap: bottomGap(context.geometry)) { returnToBottom() }
+                if follow.ended(gap: bottomGap(context.geometry)) {
+                    returnToBottom()
+                } else if place(context.geometry).upperHalf {
+                    window.extend(of: rows.count)
+                }
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if follow.state == .away {
+            if follow.rests {
                 Button(action: returnToBottom) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.title)
@@ -395,9 +384,11 @@ struct TranscriptView: View {
         Double(geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY)
     }
 
-    // place is where the view rests, for Follow.
+    // place is where the view rests.
     private func place(_ geometry: ScrollGeometry) -> Follow.Place {
-        Follow.Place(gap: bottomGap(geometry), atTop: geometry.contentOffset.y + geometry.contentInsets.top <= 1)
+        Follow.Place(
+            gap: bottomGap(geometry), top: Double(geometry.contentOffset.y + geometry.contentInsets.top),
+            height: Double(geometry.contentSize.height))
     }
 
     // returnToBottom follows again and scrolls to the bottom edge.
@@ -419,8 +410,8 @@ struct TranscriptView: View {
     }
 }
 
-// TranscriptAway is whether the shown transcript rests above its bottom, and
-// false while none shows.
+// TranscriptAway is whether a scroll left the shown transcript above its
+// bottom, and false while none shows.
 struct TranscriptAway: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }

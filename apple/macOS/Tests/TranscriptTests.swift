@@ -97,6 +97,20 @@ final class TranscriptTests: OxUITestCase {
         expectExists(app.text("You said: from elsewhere"), "the transcript follows updates")
     }
 
+    // A transcript that fits the view follows the output that outgrows it.
+    func testFollowsOutputThatOutgrowsTheView() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]), selecting: 0)
+        expectExists(app.text("You said: Hello."))
+        send("mixed 4")
+        expectExists(app.staticTexts["Short 12."], "the reply streams", timeout: 30)
+        expectAtNewest()
+        waitForTurn()
+        expectExists(app.staticTexts["Heading 15"])
+        expectAtNewest()
+    }
+
     func testJumpsBackToTheBottom() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
@@ -127,6 +141,28 @@ final class TranscriptTests: OxUITestCase {
         expectGone(app.buttons["Scroll to Bottom"], "clicking the prompt returns to the bottom")
         expectExists(settings, "at the bottom, the composer shows its settings again")
         expectExists(app.buttons["attach"])
+    }
+
+    // A transcript longer than its window lays out its newest rows.
+    // Scrolling up brings in the earlier ones above the rows in view, which
+    // stay in place, and following again lays out the newest rows alone.
+    func testScrollingUpBringsInEarlierRows() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long 220")]), selecting: 0)
+        expectExists(app.staticTexts["Line 220."], "the transcript opens at its bottom")
+        expectAtNewest()
+        let first = app.staticTexts["Line 1."]
+        XCTAssertFalse(first.exists, "the earliest rows are not laid out")
+        let transcript = app.scrollViews.containing(.any, identifier: "row-reply").firstMatch
+        try scrollUpInSteps(transcript, until: first) {
+            transcript.scroll(byDeltaX: 0, deltaY: 300)
+        }
+        let jump = app.buttons["Scroll to Bottom"]
+        jump.click()
+        expectGone(jump)
+        expectAtNewest()
+        expectGone(first, "following again lays out the newest rows alone")
     }
 
     func testStaysAtTheNewestRowAsRowsMeasureShorter() throws {

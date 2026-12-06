@@ -64,9 +64,11 @@ final class ComposerTests: OxUITestCase {
         expectGone(skill, "choosing a skill closes the menu")
     }
 
+    // A context menu opens once Ox is idle, which it is while a turn works
+    // without output.
     func testAPromptSentWhileWorkingIsPending() throws {
         try launchSession()
-        send("slow")
+        send("quiet")
         expect(app.action, "label == 'Stop'")
         send("after that")
         let pending = app.rows("pending").firstMatch
@@ -94,11 +96,11 @@ final class ComposerTests: OxUITestCase {
 
     func testStopFromTheButtonsMenu() throws {
         try launchSession()
-        send("slow")
+        send("quiet")
         type("half typed")
         expect(app.action, "label == 'Send'")
         contextMenu(app.action, "Stop")
-        expectExists(app.text("Working 1."))
+        expectExists(app.text("Working 0."))
         expect(app.prompt, "value == 'half typed'")
         expectExists(app.rows("error").firstMatch.text("Interrupted"))
         submit()

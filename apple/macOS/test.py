@@ -206,10 +206,12 @@ class Script:
     - "shells <word>...": one shell call per word, all in one response, each running "echo <word>".
     - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds, or that many,
       for Stop and prompts sent while working.
+    - "quiet": a reply of "Working 0." and then 60 seconds without output, for a turn that works while Ox
+      is idle.
     - "mixed <n>": n rounds of a short line, a long paragraph, a code block, and a heading with a list,
       streamed over a few seconds per round, for rows of different heights.
     - "markdown": a reply with a heading, a list, code, and a link.
-    - "long": a reply of 80 numbered lines.
+    - "long" or "long <n>": a reply of 80 numbered lines, or that many.
     - "wide": a reply of 30 paragraphs of about 60 words, whose height depends on the transcript's width.
     - "fail": a refusal, so the turn fails.
     - "child <title>": starts a child session with that title.
@@ -246,13 +248,15 @@ class Script:
             return [("call", "shell", {"command": f"echo {word}"}) for word in rest.split()]
         if verb == "slow" and (not rest or rest.isdigit()):
             return [("slow", int(rest or 60))]
+        if command == "quiet":
+            return [("quiet",)]
         if verb == "mixed" and rest.isdigit():
             return [("mixed", int(rest))]
         if command == "markdown":
             return [("text", "# Heading\n\n- first item\n- second item\n\n```\ncode block\n```\n\n"
                              "[a link](https://example.com)")]
-        if command == "long":
-            return [("text", "\n\n".join(f"Line {i}." for i in range(1, 81)))]
+        if verb == "long" and (not rest or rest.isdigit()):
+            return [("text", "\n\n".join(f"Line {i}." for i in range(1, int(rest or 80) + 1)))]
         if command == "wide":
             words = " ".join(f"word{j}" for j in range(1, 60))
             return [("text", "\n\n".join(f"Paragraph {i}: {words}." for i in range(1, 31)))]
@@ -363,6 +367,9 @@ class Handler(BaseHTTPRequestHandler):
                     for i in range(step[1] * 2):
                         event(dict(content=f"Working {i}.\n\n"))
                         time.sleep(0.5)
+                elif kind == "quiet":
+                    event(dict(content="Working 0.\n\n"))
+                    time.sleep(60)
                 elif kind == "mixed":
                     words = " ".join(f"word{j}" for j in range(1, 90))
                     code = "\n".join(f"let value{j} = {j}" for j in range(1, 14))

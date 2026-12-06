@@ -128,6 +128,55 @@ extension OxUITestCase {
     func elements(_ snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
         [snapshot] + snapshot.children.flatMap(elements)
     }
+
+    // numberedLines is the "long" reply's laid out lines in snapshot, each
+    // with its frame.
+    func numberedLines(_ snapshot: XCUIElementSnapshot) -> [(text: String, frame: CGRect)] {
+        elements(snapshot).filter { $0.elementType == .staticText }.compactMap { element in
+            let text = element.label.isEmpty ? element.value as? String ?? "" : element.label
+            return text.hasPrefix("Line ") ? (text, element.frame) : nil
+        }
+    }
+
+    // scrollUpInSteps scrolls transcript up with step, which moves it the
+    // same distance each time, until first, the "long" reply's first line, is
+    // laid out, and one step more. It checks that every step moves the lines
+    // already laid out that same distance, so the step that brings in earlier
+    // rows leaves the rows in view in place. Each step's distance comes from
+    // two snapshots, so rows that arrive between steps count.
+    func scrollUpInSteps(
+        _ transcript: XCUIElement, until first: XCUIElement, step: () -> Void,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let middle = transcript.frame.midY
+        func nearest(_ lines: [(text: String, frame: CGRect)]) throws -> (text: String, frame: CGRect) {
+            try XCTUnwrap(
+                lines.min { abs($0.frame.minY - middle) < abs($1.frame.minY - middle) },
+                "the transcript shows numbered lines", file: file, line: line)
+        }
+        var tracked = try nearest(numberedLines(app.snapshot()))
+        var moves: [CGFloat] = []
+        var arrived = false
+        for _ in 0..<40 where !arrived {
+            arrived = first.exists
+            step()
+            let lines = numberedLines(try app.snapshot())
+            let now = try XCTUnwrap(
+                lines.first { $0.text == tracked.text }, "\(tracked.text) stays laid out", file: file, line: line)
+            moves.append(now.frame.minY - tracked.frame.minY)
+            tracked = try nearest(lines)
+        }
+        XCTAssertTrue(arrived, "scrolling up lays out the first line", file: file, line: line)
+        // The first step also takes the view from its bottom.
+        let steady = moves.dropFirst()
+        let usual = try XCTUnwrap(steady.first, "the transcript scrolls more than one step", file: file, line: line)
+        XCTAssertGreaterThan(usual, 50, "a step scrolls up", file: file, line: line)
+        for move in steady {
+            XCTAssertEqual(
+                move, usual, accuracy: 4, "every step moves the lines in view the same distance", file: file,
+                line: line)
+        }
+    }
 }
 
 // colorQuestion takes one color, and sizesQuestion any of two sizes.
