@@ -20,6 +20,7 @@ processes, so everything outside the app goes through this server.
 """
 
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -448,6 +449,14 @@ def main():
     parser.add_argument("--serve", action="store_true", help="only serve fixtures, for running the tests from Xcode")
     parser.add_argument("--no-build", action="store_true", help="use the existing build")
     args = parser.parse_args()
+    # Every Mac run shares OxUITest.app, its bundle ID, and the pointer and
+    # keyboard, so one runs at a time. The lock ends with the process.
+    lock = open(Path(tempfile.gettempdir()) / "ox-mac-ui-tests.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Waiting for another Mac UI test run to finish.", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
     if not args.no_build:
         build_test_app()
     # Leftover test apps from an interrupted run would block XCUITest's launch.
