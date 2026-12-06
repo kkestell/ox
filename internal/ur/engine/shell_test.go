@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// runShell runs command in a temporary workspace, which it returns.
-func runShell(t *testing.T, ctx context.Context, arguments string) (outcome, string) {
+// startTestShell starts command in a temporary workspace, which it returns.
+func startTestShell(t *testing.T, ctx context.Context, arguments string) (*shell, string) {
 	t.Helper()
 	c, err := parseShell(arguments)
 	if err != nil {
@@ -24,6 +24,13 @@ func runShell(t *testing.T, ctx context.Context, arguments string) (outcome, str
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sh, workspace
+}
+
+// runShell runs command in a temporary workspace, which it returns.
+func runShell(t *testing.T, ctx context.Context, arguments string) (outcome, string) {
+	t.Helper()
+	sh, workspace := startTestShell(t, ctx, arguments)
 	return sh.wait(), workspace
 }
 
@@ -85,7 +92,9 @@ func TestShellTimeout(t *testing.T) {
 	if !o.isError || !strings.HasPrefix(o.text, "Timed out after 1 seconds\n") {
 		t.Errorf("outcome %+v", o)
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	// Under cmd.WaitDelay past the timeout: the kill reached the background
+	// child holding the output pipe.
+	if elapsed := time.Since(start); elapsed > time.Second+700*time.Millisecond {
 		t.Errorf("a 1-second timeout took %s", elapsed)
 	}
 	gone(t, filepath.Join(workspace, "child"))
@@ -93,13 +102,25 @@ func TestShellTimeout(t *testing.T) {
 
 func TestShellCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(200*time.Millisecond, cancel)
-	start := time.Now()
-	_, workspace := runShell(t, ctx, `{"command":"sleep 60 & echo $! > child; sleep 60"}`)
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("a canceled command took %s", elapsed)
+	sh, workspace := startTestShell(t, ctx, `{"command":"sleep 60 & echo $! > child; sleep 60"}`)
+	child := filepath.Join(workspace, "child")
+	deadline := time.Now().Add(5 * time.Second)
+	// The redirect creates the file before echo writes the child's PID.
+	for data, _ := os.ReadFile(child); !strings.HasSuffix(string(data), "\n"); data, _ = os.ReadFile(child) {
+		if time.Now().After(deadline) {
+			t.Fatal("the command did not start its background child")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	gone(t, filepath.Join(workspace, "child"))
+	canceled := time.Now()
+	cancel()
+	sh.wait()
+	// Under cmd.WaitDelay past the cancel: the kill reached the background
+	// child holding the output pipe.
+	if elapsed := time.Since(canceled); elapsed > 700*time.Millisecond {
+		t.Errorf("a canceled command took %s after the cancel", elapsed)
+	}
+	gone(t, child)
 }
 
 // A bash that exits on its own after its deadline passed, while a background

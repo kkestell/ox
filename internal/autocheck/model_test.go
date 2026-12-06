@@ -121,11 +121,22 @@ func TestDeciderGivesUpOnSilence(t *testing.T) {
 	}))
 	defer server.Close()
 	defer close(release)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	runs, err := Decider{URL: server.URL, Key: key("k")}.Runs(ctx, situation)
-	if runs || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("a silent model: runs %v, %v", runs, err)
+	type result struct {
+		runs bool
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		runs, err := Decider{URL: server.URL, Key: key("k"), Timeout: 50 * time.Millisecond}.Runs(context.Background(), situation)
+		done <- result{runs, err}
+	}()
+	select {
+	case r := <-done:
+		if r.runs || !errors.Is(r.err, context.DeadlineExceeded) {
+			t.Fatalf("a silent model: runs %v, %v", r.runs, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Runs waited past its Timeout for a silent model")
 	}
 }
 

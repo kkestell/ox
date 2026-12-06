@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -701,7 +700,7 @@ func TestUnexpectedExitIsReported(t *testing.T) {
 }
 
 // Stop ends the agent at once, even when Claude ignores SIGTERM: Ox kills it
-// in the background, and children.WaitAll waits for that.
+// in the background.
 func TestStopKillsClaudeIgnoringSIGTERM(t *testing.T) {
 	saved := killAfter
 	killAfter = 500 * time.Millisecond
@@ -721,29 +720,11 @@ func TestStopKillsClaudeIgnoringSIGTERM(t *testing.T) {
 	}
 	select {
 	case <-a.Reaped():
-		t.Fatal("Reaped closed while Claude was running")
-	default:
-	}
-	select {
-	case <-a.Reaped():
 	case <-time.After(5 * time.Second):
 		t.Fatal("Reaped stayed open past the kill of a Claude that ignores SIGTERM")
 	}
 	if err := cmd.Process.Signal(syscall.Signal(0)); err == nil {
 		t.Fatal("Reaped closed while Claude was running")
-	}
-	waited := make(chan struct{})
-	go func() {
-		children.WaitAll()
-		close(waited)
-	}()
-	select {
-	case <-waited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("WaitAll waited past the kill of a Claude that ignores SIGTERM")
-	}
-	if err := cmd.Process.Signal(syscall.Signal(0)); err == nil {
-		t.Fatal("WaitAll returned while Claude was running")
 	}
 }
 
