@@ -207,7 +207,7 @@ func (a *Agent) update(u agent.Update, images []wire.Image) error {
 	case agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult:
 		a.publish(u)
 	case agent.UpdateApproval:
-		a.approvals.Ask(u.RequestID, u.Request)
+		a.approvals.Ask(agent.Approval{RequestID: u.RequestID, ToolName: u.ToolName, Request: u.Request})
 	case agent.UpdateApprovalCancelled:
 		a.approvals.Cancel(u.RequestID)
 	default:
@@ -245,16 +245,18 @@ func (a *Agent) Send(input agent.Input) error {
 
 // Approve answers a pending call's approval. Allow runs the call as the model
 // wrote it; deny tells the model the user's message.
-func (a *Agent) Approve(requestID string, raw json.RawMessage) error {
-	var response struct {
-		Behavior string `json:"behavior"`
-		Message  string `json:"message"`
-	}
-	if json.Unmarshal(raw, &response) != nil || (response.Behavior != "allow" && response.Behavior != "deny") {
-		return errors.New("response must be an allow or deny permission response")
+func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
+	command := wire.Command{Type: wire.CommandApprove, RequestID: requestID}
+	switch r := response.(type) {
+	case agent.Allow:
+		command.Behavior = "allow"
+	case agent.Deny:
+		command.Behavior, command.Message = "deny", r.Message
+	default:
+		return fmt.Errorf("approval response %T", response)
 	}
 	return a.approvals.Answer(requestID, func() error {
-		return a.stdin.Encode(wire.Command{Type: wire.CommandApprove, RequestID: requestID, Behavior: response.Behavior, Message: response.Message})
+		return a.stdin.Encode(command)
 	})
 }
 

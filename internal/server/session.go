@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -153,7 +152,7 @@ func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
 }
 
 // approve answers a pending approval. A parked session has none.
-func (sess *session) approve(requestID string, response json.RawMessage) error {
+func (sess *session) approve(requestID string, response agent.ApprovalResponse) error {
 	a := sess.agent()
 	if a == nil {
 		return agent.ErrApprovalNotFound

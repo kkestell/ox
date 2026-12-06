@@ -30,10 +30,10 @@ func TestApprovalRouting(t *testing.T) {
 		t.Fatalf("approval did not reach the prompt client intact: %+v", *updates)
 	}
 	*updates = nil
-	if pending := a.Snapshot().Approvals; len(pending) != 1 || !bytes.Equal(pending[0].Request, request) {
-		t.Fatalf("the snapshot does not hold the approval's request: %+v", pending)
+	if pending := a.Snapshot().Approvals; len(pending) != 1 || !bytes.Equal(pending[0].Request, request) || pending[0].ToolName != "Example" {
+		t.Fatalf("the snapshot does not hold the approval's request and tool: %+v", pending)
 	}
-	response := json.RawMessage(`{"behavior":"allow","updatedInput":{"number":9007199254740993},"extra":"preserved"}`)
+	response := agent.Allow{UpdatedInput: json.RawMessage(`{"number":9007199254740993}`)}
 	if err := a.Approve("request", response); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestApprovalRouting(t *testing.T) {
 	if err := json.Unmarshal(input.Bytes(), &wire); err != nil {
 		t.Fatal(err)
 	}
-	if wire.Type != "control_response" || wire.Response.Subtype != "success" || wire.Response.RequestID != "request" || !bytes.Equal(wire.Response.Response, response) {
+	if wire.Type != "control_response" || wire.Response.Subtype != "success" || wire.Response.RequestID != "request" || string(wire.Response.Response) != `{"behavior":"allow","updatedInput":{"number":9007199254740993}}` {
 		t.Fatalf("answer changed in transit: %s", input)
 	}
 	if err := a.Approve("request", response); !errors.Is(err, agent.ErrApprovalNotFound) {
@@ -177,7 +177,7 @@ func TestAutoApproval(t *testing.T) {
 		if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
 			t.Fatalf("%s did not wait for the user in auto: %+v, %s", request, *updates, input)
 		}
-		if err := a.Approve("asks", json.RawMessage(`{"behavior":"deny","message":"no"}`)); err != nil {
+		if err := a.Approve("asks", agent.Deny{Message: "no"}); err != nil {
 			t.Fatal(err)
 		}
 		state(t, a, "running")
@@ -216,7 +216,7 @@ func TestAutoApproval(t *testing.T) {
 		if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
 			t.Fatalf("a command with a %s did not wait for the user: %+v, %s", name, *updates, input)
 		}
-		if err := a.Approve("high", json.RawMessage(`{"behavior":"deny","message":"no"}`)); err != nil {
+		if err := a.Approve("high", agent.Deny{Message: "no"}); err != nil {
 			t.Fatal(err)
 		}
 		state(t, a, "running")
@@ -275,7 +275,7 @@ func TestApprovalCancellation(t *testing.T) {
 			if len(got) < 3 || got[2] != kind("approval_cancelled", id, "") || len(withdrawn) != 1 || withdrawn[0].RequestID != "request" {
 				t.Fatalf("approval not withdrawn before the terminal update: %+v", *updates)
 			}
-			if err := a.Approve("request", json.RawMessage(`{"behavior":"allow"}`)); !errors.Is(err, agent.ErrApprovalNotFound) || input.Len() != 0 {
+			if err := a.Approve("request", agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) || input.Len() != 0 {
 				t.Fatalf("late answer accepted: %v, %s", err, input)
 			}
 		})
@@ -289,7 +289,7 @@ func TestApprovalSurvivesResult(t *testing.T) {
 	if pending := a.Snapshot().Approvals; len(pending) != 1 || pending[0].RequestID != "background" {
 		t.Fatalf("result withdrew a background approval: %+v", *updates)
 	}
-	if err := a.Approve("background", json.RawMessage(`{"behavior":"allow"}`)); err != nil {
+	if err := a.Approve("background", agent.Allow{}); err != nil {
 		t.Fatalf("background approval could not be answered after a result: %v", err)
 	}
 	var wire struct {
@@ -314,7 +314,7 @@ func TestApprovalWithoutPrompt(t *testing.T) {
 	if a.Parkable() {
 		t.Fatal("a pending approval left the agent parkable")
 	}
-	if err := a.Approve("scheduled", json.RawMessage(`{"behavior":"allow"}`)); err != nil {
+	if err := a.Approve("scheduled", agent.Allow{}); err != nil {
 		t.Fatalf("approval in a turn Claude started could not be answered: %v", err)
 	}
 	if !bytes.Contains(input.Bytes(), []byte(`"request_id":"scheduled"`)) {
@@ -331,7 +331,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken p
 func TestFailedAnswerLeavesApprovalPending(t *testing.T) {
 	a, updates := agentWriting(failingWriter{}, make(chan agent.Event), nil)
 	output(t, a, `{"type":"control_request","request_id":"request","request":{"subtype":"can_use_tool"}}`)
-	if err := a.Approve("request", json.RawMessage(`{"behavior":"allow"}`)); err == nil {
+	if err := a.Approve("request", agent.Allow{}); err == nil {
 		t.Fatal("a failed write was reported as answered")
 	}
 	if len(a.Snapshot().Approvals) != 1 {

@@ -270,7 +270,7 @@ func (e *engine) ask(p pending, input any, allow func() error) {
 	e.turn.step = s
 	e.state(agent.StateRequiresAction)
 	request, _ := json.Marshal(map[string]any{"tool_name": p.call.Function.Name, "input": input, "tool_use_id": p.call.ID}) // strings and valid JSON always marshal
-	e.publish(agent.Update{Type: agent.UpdateApproval, RequestID: s.requestID, Request: request})
+	e.publish(agent.Update{Type: agent.UpdateApproval, RequestID: s.requestID, ToolName: p.call.Function.Name, Request: request})
 }
 
 // judge asks the decision model about command, p's call's arguments, on its

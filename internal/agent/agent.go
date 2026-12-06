@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -38,7 +40,7 @@ type Agent interface {
 	// documents when it writes the input to its process.
 	Send(input Input) error
 	// Approve answers a pending approval, or returns ErrApprovalNotFound.
-	Approve(requestID string, response json.RawMessage) error
+	Approve(requestID string, response ApprovalResponse) error
 	// Interrupt stops the running turn and drops every input the harness has
 	// not taken, each with prompt_cancelled marked Interrupted. The turn's end
 	// arrives as updates; an idle agent has no turn to stop. Interrupt calls
@@ -355,5 +357,66 @@ func (i *Image) UnmarshalJSON(data []byte) error {
 
 type Approval struct {
 	RequestID string          `json:"request_id"`
+	ToolName  string          `json:"-"`
 	Request   json.RawMessage `json:"request"`
+}
+
+// ApprovalResponse is the user's answer to an approval: Allow or Deny. Each
+// encodes as the protocol's response.
+type ApprovalResponse interface{ approvalResponse() }
+
+// Allow runs the call with UpdatedInput, a JSON object, or with the input as
+// the model wrote it when UpdatedInput is nil.
+type Allow struct{ UpdatedInput json.RawMessage }
+
+// Deny answers the call with the user's message.
+type Deny struct{ Message string }
+
+func (Allow) approvalResponse() {}
+func (Deny) approvalResponse()  {}
+
+func (a Allow) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Behavior     string          `json:"behavior"`
+		UpdatedInput json.RawMessage `json:"updatedInput,omitempty"`
+	}{"allow", a.UpdatedInput})
+}
+
+func (d Deny) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Behavior string `json:"behavior"`
+		Message  string `json:"message"`
+	}{"deny", d.Message})
+}
+
+// ParseApprovalResponse reads one JSON object holding behavior allow with an
+// optional object updatedInput, or behavior deny with an optional string
+// message, and nothing else.
+func ParseApprovalResponse(raw json.RawMessage) (ApprovalResponse, error) {
+	invalid := errors.New("response must be an allow or deny permission response")
+	var response struct {
+		Behavior     string          `json:"behavior"`
+		UpdatedInput json.RawMessage `json:"updatedInput"`
+		Message      json.RawMessage `json:"message"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&response) != nil {
+		return nil, invalid
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, invalid
+	}
+	switch {
+	case response.Behavior == "allow" && response.Message == nil &&
+		(response.UpdatedInput == nil || response.UpdatedInput[0] == '{'):
+		return Allow{response.UpdatedInput}, nil
+	case response.Behavior == "deny" && response.UpdatedInput == nil:
+		var deny Deny
+		if response.Message != nil && (response.Message[0] != '"' || json.Unmarshal(response.Message, &deny.Message) != nil) {
+			return nil, invalid
+		}
+		return deny, nil
+	}
+	return nil, invalid
 }

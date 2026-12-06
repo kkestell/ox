@@ -1574,8 +1574,9 @@ func TestResumeTokenKeptWhenNotStored(t *testing.T) {
 	}
 }
 
-// An approval reaches every client and a reloaded snapshot, takes one answer,
-// which reaches the harness untouched, and is refused once answered.
+// An approval reaches every client and a reloaded snapshot, refuses an answer
+// that is not an allow or deny response, takes one answer, which reaches the
+// harness as sent, and is refused once answered.
 func TestApprovalAnsweredOnce(t *testing.T) {
 	s := fakeServer(t, openStore(t), 0)
 	c, other := connect(t, s), connect(t, s)
@@ -1585,26 +1586,37 @@ func TestApprovalAnsweredOnce(t *testing.T) {
 		return c.request("session/approve", map[string]any{"session_id": id, "request_id": requestID, "response": json.RawMessage(response)})
 	}
 
-	if parked := approve("none", `{}`); parked.Error == nil || parked.Error.Code != approvalNotPending {
-		t.Fatalf("a parked session took an answer: %+v", parked.Error)
+	if idle := approve("none", `{}`); idle.Error == nil || idle.Error.Code != -32602 {
+		t.Fatalf("an invalid answer was taken: %+v", idle.Error)
 	}
-	if parked := c.request("session/interrupt", map[string]string{"session_id": id}); parked.Error != nil {
-		t.Fatalf("a parked session refused an interrupt: %+v", parked.Error)
+	if idle := approve("none", `{"behavior":"allow"}`); idle.Error == nil || idle.Error.Code != approvalNotPending {
+		t.Fatalf("an idle session took an answer: %+v", idle.Error)
+	}
+	if idle := c.request("session/interrupt", map[string]string{"session_id": id}); idle.Error != nil {
+		t.Fatalf("an idle session refused an interrupt: %+v", idle.Error)
 	}
 	c.call("session/send", map[string]string{"session_id": id, "text": `approve Bash {"command":"ls"}`})
 	asked := c.update(id, "approval")
 	if seen := other.update(id, "approval"); seen.RequestID != asked.RequestID {
 		t.Fatalf("another client saw a different approval: %+v", seen)
 	}
-	var snapshot struct {
-		State     string           `json:"state"`
-		Approvals []agent.Approval `json:"approvals"`
+	held := func() {
+		t.Helper()
+		var snapshot struct {
+			State     string           `json:"state"`
+			Approvals []agent.Approval `json:"approvals"`
+		}
+		json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
+		if snapshot.State != "requires_action" || len(snapshot.Approvals) != 1 || snapshot.Approvals[0].RequestID != asked.RequestID ||
+			!strings.Contains(string(snapshot.Approvals[0].Request), `"input":{"command":"ls"}`) {
+			t.Fatalf("the snapshot does not hold the approval: %+v", snapshot)
+		}
 	}
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
-	if snapshot.State != "requires_action" || len(snapshot.Approvals) != 1 || snapshot.Approvals[0].RequestID != asked.RequestID ||
-		!strings.Contains(string(snapshot.Approvals[0].Request), `"input":{"command":"ls"}`) {
-		t.Fatalf("the snapshot does not hold the approval: %+v", snapshot)
+	held()
+	if r := approve(asked.RequestID, `{"behavior":"allow","interrupt":true}`); r.Error == nil || r.Error.Code != -32602 {
+		t.Fatalf("an invalid answer was taken: %+v", r.Error)
 	}
+	held()
 
 	response := `{"behavior":"allow","updatedInput":{"n":9007199254740993}}`
 	if r := approve(asked.RequestID, response); r.Error != nil {

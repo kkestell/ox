@@ -14,7 +14,7 @@ func TestApprovalsDropAWithdrawnJudgment(t *testing.T) {
 	events := make(chan Event)
 	approvals := NewApprovals(tr, events, make(chan struct{}))
 	cancelled := make(chan struct{})
-	approvals.Judge("r", json.RawMessage(`{}`), func() { t.Error("a withdrawn call was allowed") }, func(ctx context.Context) (bool, error) {
+	approvals.Judge(Approval{RequestID: "r", Request: json.RawMessage(`{}`)}, func() { t.Error("a withdrawn call was allowed") }, func(ctx context.Context) (bool, error) {
 		<-ctx.Done()
 		close(cancelled)
 		return true, nil

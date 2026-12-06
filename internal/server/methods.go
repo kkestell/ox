@@ -636,8 +636,13 @@ func (s *Server) approveSession(reply replyFunc, id, params json.RawMessage) {
 		reply(invalidParams(id, "session_id, request_id, and response are required"))
 		return
 	}
+	response, err := agent.ParseApprovalResponse(input.Response)
+	if err != nil {
+		reply(invalidParams(id, err.Error()))
+		return
+	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		replyEmpty(reply, id)(sess.approve(input.RequestID, input.Response))
+		replyEmpty(reply, id)(sess.approve(input.RequestID, response))
 	})
 }
 

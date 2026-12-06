@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -123,11 +122,7 @@ func stateLine(snapshot agent.Snapshot) string {
 		state = "waiting for approval"
 		names := make([]string, len(snapshot.Approvals))
 		for i, a := range snapshot.Approvals {
-			var request struct {
-				ToolName string `json:"tool_name"`
-			}
-			json.Unmarshal(a.Request, &request)
-			names[i] = request.ToolName
+			names[i] = a.ToolName
 		}
 		if len(names) > 0 {
 			state += ": " + strings.Join(names, ", ")

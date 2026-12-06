@@ -518,11 +518,13 @@ succeeds. See
 
 ### `session/approve`
 
-Requires `session_id`, `request_id`, and a `response` object whose `behavior` is
-`"allow"` or `"deny"`. The response payload is forwarded to the harness.
+Requires `session_id`, `request_id`, and a `response`: `{"behavior":"allow"}`
+with an optional object `updatedInput`, or `{"behavior":"deny"}` with an
+optional string `message`. Any other shape or field returns `-32602`, whether
+the session is running or parked.
 
 ```json
-{"jsonrpc":"2.0","id":7,"method":"session/approve","params":{"session_id":"session-id","request_id":"claude-request-id","response":{"behavior":"allow","updatedInput":{"command":"echo hello"},"toolUseID":"toolu_example"}}}
+{"jsonrpc":"2.0","id":7,"method":"session/approve","params":{"session_id":"session-id","request_id":"claude-request-id","response":{"behavior":"allow","updatedInput":{"command":"echo hello"}}}}
 ```
 
 ```json
@@ -532,14 +534,9 @@ Requires `session_id`, `request_id`, and a `response` object whose `behavior` is
 For rejection, use `{"behavior":"deny","message":"Reason for rejection"}` as
 `response`.
 
-Ur and Pi read `behavior` and `message`. Allow runs the call as the model wrote
-it; deny answers the call with the message, and the turn goes on.
-
-The Claude harness checks the response shape and preserves its fields. When
-supplied, `updatedInput` must be an object and `updatedPermissions` must be an
-array; a running session returns `-32000` for an invalid shape. See
-[Claude's permission responses](harnesses/claude-code.md#5-permissions-and-questions)
-for permission changes, interrupts, and `AskUserQuestion` answers.
+Claude gets an allow as given, and a deny with its `message`, empty when
+omitted. Ur and Pi read `behavior` and `message`. Allow runs the call as the
+model wrote it; deny answers the call with the message, and the turn goes on.
 
 A successful RPC consumes the pending request; a duplicate or late answer is
 rejected. Success confirms forwarding to the harness, not tool execution.
