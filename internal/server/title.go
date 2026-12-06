@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/store"
 )
 
 const titleRunes = 48
@@ -69,12 +70,13 @@ func (sess *session) broadcastLabelLocked() {
 }
 
 // setFirstPrompt labels the session with prompt's first line and, while the
-// session has no title, holds prompt's start to title it from. The caller
-// holds Server.mu or has not published the session.
-func (sess *session) setFirstPrompt(prompt string) {
-	sess.firstLine = firstLine(prompt)
-	if sess.title == "" && sess.firstLine != "" {
-		sess.titlePrompt, _ = firstRunes(prompt, titleInputRunes)
+// session has no title and no turn has ended since prompt, holds prompt's
+// start to title it from. The caller holds Server.mu or has not published the
+// session.
+func (sess *session) setFirstPrompt(prompt store.UserPrompt) {
+	sess.firstLine = firstLine(prompt.Text)
+	if sess.title == "" && sess.firstLine != "" && !prompt.Answered {
+		sess.titlePrompt, _ = firstRunes(prompt.Text, titleInputRunes)
 	}
 }
 
@@ -88,7 +90,7 @@ func (sess *session) labelFrom(prompt string) {
 	if sess.firstLine != "" || sess.title != "" || firstLine(prompt) == "" {
 		return
 	}
-	sess.setFirstPrompt(prompt)
+	sess.setFirstPrompt(store.UserPrompt{Text: prompt})
 	sess.broadcastLabelLocked()
 }
 

@@ -87,8 +87,8 @@ type session struct {
 
 // newSession builds a stored session, whose goroutine its caller starts.
 // prompt is the first prompt the user sent a top-level session whose first
-// line is not blank, or "".
-func (s *Server) newSession(record *store.Session, workspace, prompt string) *session {
+// line is not blank, or the zero UserPrompt.
+func (s *Server) newSession(record *store.Session, workspace string, prompt store.UserPrompt) *session {
 	sess := &session{
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, createdAt: record.CreatedAt,
 		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, title: record.Title,

@@ -381,23 +381,36 @@ func (s *Store) LastEvent(sessionID string) ([]byte, error) {
 	return []byte(data), err
 }
 
-// UserPrompts yields the text of each prompt event the user sent the session,
-// which has no sender or reports, oldest first; a prompt of images alone has text "".
-// The caller makes no other store call until it stops.
-func (s *Store) UserPrompts(sessionID string) iter.Seq2[string, error] {
-	return queryEach[string](s.db, `SELECT coalesce(json_extract(data, '$.text'), '') FROM events WHERE session_id = ?
-		AND json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
-		AND json_extract(data, '$.reports') IS NULL ORDER BY id`, sessionID)
+// UserPrompt is a prompt event the user sent a session.
+type UserPrompt struct {
+	Text string // "" for a prompt of images alone
+	// Answered is set when a result event follows the prompt.
+	Answered bool
+}
+
+// UserPrompts yields each prompt event the user sent the session, which has
+// no sender or reports, oldest first. The caller makes no other store call
+// until it stops.
+func (s *Store) UserPrompts(sessionID string) iter.Seq2[UserPrompt, error] {
+	scan := func(rows *sql.Rows, p *UserPrompt) error { return rows.Scan(&p.Text, &p.Answered) }
+	return queryEach(s.db, scan, `SELECT coalesce(json_extract(p.data, '$.text'), ''),
+		EXISTS (SELECT 1 FROM events r WHERE r.session_id = p.session_id AND r.id > p.id
+			AND json_extract(r.data, '$.type') = 'result')
+		FROM events p WHERE p.session_id = ?
+		AND json_extract(p.data, '$.type') = 'prompt' AND json_extract(p.data, '$.from') IS NULL
+		AND json_extract(p.data, '$.reports') IS NULL ORDER BY p.id`, sessionID)
 }
 
 // LatestEvents yields the data of the session's events of eventType, newest
 // first. The caller makes no other store call until it stops.
 func (s *Store) LatestEvents(sessionID, eventType string) iter.Seq2[[]byte, error] {
-	return queryEach[[]byte](s.db, `SELECT data FROM events WHERE session_id = ?
+	scan := func(rows *sql.Rows, data *[]byte) error { return rows.Scan(data) }
+	return queryEach(s.db, scan, `SELECT data FROM events WHERE session_id = ?
 		AND json_extract(data, '$.type') = ? ORDER BY id DESC`, sessionID, eventType)
 }
 
-func queryEach[T string | []byte](db *sql.DB, query string, args ...any) iter.Seq2[T, error] {
+// queryEach yields each row of query, read by scan.
+func queryEach[T any](db *sql.DB, scan func(*sql.Rows, *T) error, query string, args ...any) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		var zero T
 		rows, err := db.Query(query, args...)
@@ -408,7 +421,7 @@ func queryEach[T string | []byte](db *sql.DB, query string, args ...any) iter.Se
 		defer rows.Close()
 		for rows.Next() {
 			var value T
-			if err := rows.Scan(&value); err != nil {
+			if err := scan(rows, &value); err != nil {
 				yield(zero, err)
 				return
 			}
