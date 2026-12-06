@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -144,5 +146,78 @@ func TestActionText(t *testing.T) {
 		if got != c.want || kept != c.kept {
 			t.Errorf("ActionText(%s, %s) = %q, %v; want %q, %v", c.tool, c.input, got, kept, c.want, c.kept)
 		}
+	}
+}
+
+// newestFirst yields s in order, then err when it is not nil.
+func newestFirst[T any](s []T, err error) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		for _, v := range s {
+			if !yield(v, nil) {
+				return
+			}
+		}
+		if err != nil {
+			var zero T
+			yield(zero, err)
+		}
+	}
+}
+
+func TestRecent(t *testing.T) {
+	bash := func(id, command string) ToolCall {
+		return ToolCall{ID: id, Tool: "Bash", Input: json.RawMessage(fmt.Sprintf(`{"command":%q}`, command))}
+	}
+	unread := errors.New("read past the window")
+	messages := newestFirst([]string{"", "fourth", "third", "", "second"}, unread)
+	calls := []ToolCall{
+		bash("7", "after"),
+		{ID: "judged", Tool: "Bash", Input: json.RawMessage(`{"command":"judged"}`)},
+		bash("6", "six"),
+		{ID: "r", Tool: "Read", Input: json.RawMessage(`{"file_path":"x"}`)},
+		bash("5", "five"),
+		bash("4", "four"),
+		bash("3", "three"),
+		bash("2", "two"),
+	}
+
+	gotMessages, gotActions, err := Recent(messages, newestFirst(calls, unread), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"second", "third", "fourth"}; !slices.Equal(gotMessages, want) {
+		t.Errorf("messages = %q, want %q", gotMessages, want)
+	}
+	if want := []string{"Bash: two", "Bash: three", "Bash: four", "Bash: five", "Bash: six"}; !slices.Equal(gotActions, want) {
+		t.Errorf("actions = %q, want %q", gotActions, want)
+	}
+
+	_, gotActions, err = Recent(messages, newestFirst(calls, nil), "unrecorded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Bash: four", "Bash: five", "Bash: six", "Bash: judged", "Bash: after"}; !slices.Equal(gotActions, want) {
+		t.Errorf("actions for an unrecorded call = %q, want %q", gotActions, want)
+	}
+
+	late := []ToolCall{
+		bash("n6", "n6"), bash("n5", "n5"), bash("n4", "n4"), bash("n3", "n3"), bash("n2", "n2"), bash("n1", "n1"),
+		{ID: "judged", Tool: "Bash", Input: json.RawMessage(`{"command":"judged"}`)},
+		bash("0", "before"),
+	}
+	_, gotActions, err = Recent(messages, newestFirst(late, nil), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Bash: before"}; !slices.Equal(gotActions, want) {
+		t.Errorf("actions for a call behind six newer ones = %q, want %q", gotActions, want)
+	}
+
+	broken := errors.New("broken")
+	if _, _, err := Recent(newestFirst([]string{"only"}, broken), newestFirst(calls, nil), "judged"); !errors.Is(err, broken) {
+		t.Errorf("a messages error before the window fills: %v, want %v", err, broken)
+	}
+	if _, _, err := Recent(messages, newestFirst(calls[:4], broken), "judged"); !errors.Is(err, broken) {
+		t.Errorf("a calls error before the window fills: %v, want %v", err, broken)
 	}
 }

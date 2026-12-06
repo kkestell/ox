@@ -151,32 +151,29 @@ func (c *conversation) reply() string {
 	return text.String()
 }
 
-// How many of the conversation's latest user messages and actions Auto's
-// decision model sees.
-const (
-	recentMessages = 3
-	recentActions  = 5
-)
-
 // recent returns, oldest first, the text of the latest user entries and the
-// latest tool calls before the call id that autocheck.ActionText keeps.
+// latest actions before the call id, as autocheck.Recent selects them.
 func (c *conversation) recent(id string) (messages, actions []string) {
-	var calls []toolCall
-	for _, m := range c.entries {
-		switch m.Role {
-		case "user":
-			messages = append(messages, m.Content.Text)
-		case "assistant":
-			calls = append(calls, m.ToolCalls...)
+	userMessages := func(yield func(string, error) bool) {
+		for _, m := range slices.Backward(c.entries) {
+			if m.Role == "user" && !yield(m.Content.Text, nil) {
+				return
+			}
 		}
 	}
-	if i := slices.IndexFunc(calls, func(call toolCall) bool { return call.ID == id }); i >= 0 {
-		calls = calls[:i]
-	}
-	for _, call := range calls {
-		if text, ok := autocheck.ActionText(call.Function.Name, json.RawMessage(call.Function.Arguments)); ok {
-			actions = append(actions, text)
+	calls := func(yield func(autocheck.ToolCall, error) bool) {
+		for _, m := range slices.Backward(c.entries) {
+			if m.Role != "assistant" {
+				continue
+			}
+			for _, call := range slices.Backward(m.ToolCalls) {
+				if !yield(autocheck.ToolCall{ID: call.ID, Tool: call.Function.Name, Input: json.RawMessage(call.Function.Arguments)}, nil) {
+					return
+				}
+			}
 		}
 	}
-	return messages[max(0, len(messages)-recentMessages):], actions[max(0, len(actions)-recentActions):]
+	// These iterators yield no error.
+	messages, actions, _ = autocheck.Recent(userMessages, calls, id)
+	return messages, actions
 }
