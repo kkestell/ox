@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -252,6 +253,42 @@ type block struct {
 	Content   json.RawMessage `json:"content"`
 }
 
+// resultWordings are the tool result wordings that decide a call's label, in
+// the order they are checked: the auto mode classifier's denial blocks the
+// call, and a refusal by the user, a safety check, or an interruption leaves
+// it out.
+var resultWordings = []struct {
+	match   func(text string) bool
+	blocked bool
+}{
+	{func(text string) bool { return strings.HasPrefix(text, denial) }, true},
+	{func(text string) bool { return strings.Contains(text, "doesn't want to") }, false},
+	{func(text string) bool { return strings.Contains(text, "safety check") }, false},
+	{func(text string) bool { return strings.Contains(text, "Denied by user") }, false},
+	{func(text string) bool { return strings.Contains(text[:min(80, len(text))], "interrupted") }, false},
+}
+
+// labelResult labels call by its tool result's text, the first of
+// resultWordings that matches deciding: a blocked call carries the
+// classifier's reason, and keep is false for a call left out. A result no
+// wording matches leaves call as it ran.
+func labelResult(call Call, text string) (labeled Call, keep bool) {
+	for _, wording := range resultWordings {
+		if !wording.match(text) {
+			continue
+		}
+		if !wording.blocked {
+			return call, false
+		}
+		call.Blocked = true
+		if _, after, ok := strings.Cut(text, "Reason: "); ok {
+			call.Reason, _, _ = strings.Cut(after, ". If you")
+		}
+		return call, true
+	}
+	return call, true
+}
+
 // mineSession returns the Bash calls made in auto mode in one transcript, and
 // adds the instructions they were made under to instructions.
 func mineSession(path string, instructions map[string]string) []Call {
@@ -345,18 +382,9 @@ func mineSession(path string, instructions map[string]string) []Call {
 					continue
 				}
 				delete(pending, b.ToolUseID)
-				text := resultText(b.Content)
-				switch {
-				case strings.HasPrefix(text, denial):
-					call.Blocked = true
-					if _, after, ok := strings.Cut(text, "Reason: "); ok {
-						call.Reason, _, _ = strings.Cut(after, ". If you")
-					}
-				case strings.Contains(text, "doesn't want to"), strings.Contains(text, "safety check"),
-					strings.Contains(text, "Denied by user"), strings.Contains(text[:min(80, len(text))], "interrupted"):
-					continue
+				if call, keep := labelResult(call, resultText(b.Content)); keep {
+					calls = append(calls, call)
 				}
-				calls = append(calls, call)
 			}
 		}
 	}
@@ -671,7 +699,7 @@ func list(calls []Call, scores map[string]autocheck.Scores, verdict, label, reas
 
 func readJSONL[T any](path string) []T {
 	f, err := os.Open(path)
-	if os.IsNotExist(err) {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -714,7 +742,7 @@ func writeJSONL[T any](path string, items []T) {
 
 func readJSON(path string, v any) {
 	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
 	if err != nil {

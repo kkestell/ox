@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -23,6 +24,32 @@ var (
 const Style = "Lead with the big idea up front. " +
 	"Use crisp, deadpan, military-efficient delivery. " +
 	"Use dry wit with complete emotional neutrality."
+
+// KillAfter is how long a harness process has to exit once asked before it
+// is killed.
+const KillAfter = 10 * time.Second
+
+// StartupLimit bounds how long a harness process has to answer at startup.
+const StartupLimit = time.Minute
+
+// LostConversation tells the user that harness's next prompt starts a new
+// conversation. The prompt that found the conversation gone is dropped, so
+// the user decides whether to send it without the earlier context.
+func LostConversation(harness string) string {
+	return harness + " could not resume the earlier conversation; the next prompt starts a new one without its context"
+}
+
+// Ancestors is the directories from / down to dir, the order in which a
+// harness loads instruction files.
+func Ancestors(dir string) []string {
+	var dirs []string
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		dirs = append([]string{d}, dirs...)
+		if d == filepath.Dir(d) {
+			return dirs
+		}
+	}
+}
 
 // Agent runs one harness instance. The session goroutine owns all method
 // calls and runs the Options callbacks during those calls.

@@ -11,6 +11,14 @@ skill holding its `SKILL.md`. `oxd` leaves the skills directory to the user.
 Claude sessions run each as `/ox:<name>`, and
 [`skill/list`](protocol.md#skilllist) lists their names.
 
+The checkout's `skills/` holds Ox's orchestration skills; linking each into the
+skills directory installs them:
+
+```sh
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills"
+ln -s "$PWD"/skills/* "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills/"
+```
+
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process
 [fake harness](architecture.md#the-fake-agent) the UI tests run. Each lists at

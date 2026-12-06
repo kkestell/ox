@@ -194,42 +194,8 @@ struct QuestionFormView: View {
                     Text(question.text).font(.headline)
                 }
                 LimitedScroll(limit: 300) {
-                    VStack(spacing: 2) {
-                        ForEach(question.options.indices, id: \.self) { j in
-                            let option = question.options[j]
-                            let on = answer.labels.contains(option.label)
-                            OptionRow(on: on) {
-                                change { $0.pick(option.label, on: !on, question: question, at: page) }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label)
-                                    if let description = option.description {
-                                        Text(description).font(.callout).foregroundStyle(.secondary)
-                                    }
-                                    if let preview = option.preview {
-                                        MarkdownView(blocks: parseMarkdown(preview)).padding(.top, 4)
-                                    }
-                                }
-                            }
-                            .accessibilityIdentifier("option-\(option.label)")
-                        }
-                        HStack(spacing: 8) {
-                            TextField(
-                                "Other",
-                                text: Binding(
-                                    get: { answer.text },
-                                    set: { text in change { $0.setText(text, question: question, at: page) } })
-                            )
-                            .textFieldStyle(.plain)
-                            .accessibilityIdentifier("question-other")
-                            .onSubmit(advance)
-                            Check(on: answer.other) {
-                                change { $0.setOther(!answer.other, question: question, at: page) }
-                            }
-                            .accessibilityLabel("Other")
-                        }
-                        .optionRow(on: answer.other)
-                    }
+                    QuestionOptionsView(
+                        question: question, answer: answer, page: page, change: change, advance: advance)
                 }
             }
         } buttons: {
@@ -268,6 +234,56 @@ struct QuestionFormView: View {
             .controlSize(cardButtonSize)
             .keyboardShortcut(.defaultAction)
             .disabled(last ? !draft.allAnswered(questions) : !draft.currentAnswered(questions))
+    }
+}
+
+// QuestionOptionsView is a question's options, each a row that checks when
+// chosen, and the Other row's field and checkmark beneath them. Submitting
+// Other advances the form.
+private struct QuestionOptionsView: View {
+    let question: Question
+    let answer: QuestionAnswer
+    let page: Int
+    let change: ((inout FormDraft) -> Void) -> Void
+    let advance: () -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(question.options.indices, id: \.self) { j in
+                let option = question.options[j]
+                let on = answer.labels.contains(option.label)
+                OptionRow(on: on) {
+                    change { $0.pick(option.label, on: !on, question: question, at: page) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(option.label)
+                        if let description = option.description {
+                            Text(description).font(.callout).foregroundStyle(.secondary)
+                        }
+                        if let preview = option.preview {
+                            MarkdownView(blocks: parseMarkdown(preview)).padding(.top, 4)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("option-\(option.label)")
+            }
+            HStack(spacing: 8) {
+                TextField(
+                    "Other",
+                    text: Binding(
+                        get: { answer.text },
+                        set: { text in change { $0.setText(text, question: question, at: page) } })
+                )
+                .textFieldStyle(.plain)
+                .accessibilityIdentifier("question-other")
+                .onSubmit(advance)
+                Check(on: answer.other) {
+                    change { $0.setOther(!answer.other, question: question, at: page) }
+                }
+                .accessibilityLabel("Other")
+            }
+            .optionRow(on: answer.other)
+        }
     }
 }
 

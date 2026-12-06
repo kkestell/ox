@@ -114,8 +114,8 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 		output []agent.Event
 		reason string
 	}{
-		"error result": {[]agent.Event{gone, exit}, lostConversation},
-		"error result before initialize response": {[]agent.Event{gone, initialized}, lostConversation},
+		"error result": {[]agent.Event{gone, exit}, agent.LostConversation("Claude")},
+		"error result before initialize response": {[]agent.Event{gone, initialized}, agent.LostConversation("Claude")},
 		"other error result": {[]agent.Event{
 			message{Type: "result", Subtype: "error_during_execution", IsError: true, Errors: []string{"API Error: Connection refused"}}, exit,
 		}, "API Error: Connection refused"},
@@ -123,7 +123,7 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 		"plain text after error result": {[]agent.Event{gone, plainText("Not logged in"), exit}, "Not logged in"},
 		"startup timeout after plain text": {[]agent.Event{plainText("Not logged in · Please run /login"), startupTimeout{time.Minute}, terminated},
 			"no startup response within 1m0s\nNot logged in · Please run /login\nstuck"},
-		"startup timeout after lost conversation": {[]agent.Event{gone, startupTimeout{time.Minute}, terminated}, lostConversation},
+		"startup timeout after lost conversation": {[]agent.Event{gone, startupTimeout{time.Minute}, terminated}, agent.LostConversation("Claude")},
 		"initialize response after startup timeout": {[]agent.Event{startupTimeout{time.Minute}, initialized, terminated},
 			"no startup response within 1m0s\nstuck"},
 		"stderr":    {[]agent.Event{process.Exit{Err: exit.Err, Stderr: "error: bad option"}}, "error: bad option"},
@@ -138,7 +138,7 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 				a.Handle(e)
 			}
 			log.dropped(t, a, id, c.reason)
-			lost := c.reason == lostConversation
+			lost := c.reason == agent.LostConversation("Claude")
 			if lost != (len(log.tokens) == 1 && log.tokens[0] == "") || !lost && len(log.tokens) != 0 {
 				t.Fatalf("only Claude's documented result gives up the conversation: %q", log.tokens)
 			}

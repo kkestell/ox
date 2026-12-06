@@ -39,11 +39,10 @@ func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
-	var exit *exec.ExitError
-	switch {
-	case errors.As(err, &exit):
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return "", &gitError{step, strings.TrimSpace(stderr.String()), exit.ExitCode()}
-	case err != nil:
+	}
+	if err != nil {
 		return "", fmt.Errorf("%s: %w", step, err)
 	}
 	return stdout.String(), nil

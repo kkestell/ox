@@ -320,6 +320,17 @@ public enum SessionState: String, Sendable, Decodable {
     case idle
     case background
     case parked
+
+    // isWorking is whether the session runs a turn or waits on an approval.
+    public var isWorking: Bool {
+        switch self {
+        case .running, .requiresAction: true
+        case .idle, .background, .parked: false
+        }
+    }
+
+    // isQuiet is whether the session is idle, background, or parked.
+    public var isQuiet: Bool { !isWorking }
 }
 
 // Update is a session update, or a history entry, with what the app shows.

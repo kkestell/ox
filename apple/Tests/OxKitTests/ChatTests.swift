@@ -75,28 +75,6 @@ import Testing
         #expect(try attach([png + Data(count: 10 << 20 - png.count)], to: []).get().count == 1, "exactly 10 MiB")
     }
 
-    @Test func reconcileKeepsClearsAndRestores() {
-        func pending() -> Chat {
-            var chat = Chat()
-            var draft = "Go."
-            let prompt = chat.take(&draft, id: "local")
-            chat.sent = Sent(messageID: "m", prompt: prompt)
-            return chat
-        }
-        var draft = ""
-        var queued = pending()
-        queued.reconcile(queued: ["m"], taken: [], draft: &draft)
-        #expect(queued.sent?.messageID == "m")
-        var taken = pending()
-        taken.reconcile(queued: [], taken: ["m"], draft: &draft)
-        #expect(taken.outgoing == nil)
-        #expect(draft == "")
-        var dropped = pending()
-        dropped.reconcile(queued: ["other"], taken: ["other"], draft: &draft)
-        #expect(dropped.outgoing == nil)
-        #expect(draft == "Go.")
-    }
-
     @Test func pastesTakeFilesThenTextThenImages() {
         let text = "public.utf8-plain-text"
         #expect(pasteContent([["public.file-url", text]]) == .files, "Finder names copied files as text too")

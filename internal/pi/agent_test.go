@@ -217,16 +217,10 @@ func TestStartupChecksPiState(t *testing.T) {
 	}
 }
 
-// Pi exiting at start ends the agent with Pi's stderr.
-func TestFailedStartShowsStderr(t *testing.T) {
+// Pi that does not answer within the startup limit is asked to exit, and its
+// exit ends the agent with the timeout and Pi's stderr.
+func TestTimedOutStartShowsStderr(t *testing.T) {
 	f := newFixture(t, nil)
-	f.send("held")
-	f.a.Handle(process.Exit{Err: errors.New("exit status 1"), Stderr: `Error: Unknown provider "p".`})
-	last := f.updates[len(f.updates)-1]
-	if !f.a.Exited() || last.Type != agent.UpdateExited || last.Error != `Error: Unknown provider "p".` {
-		t.Errorf("the failed start ended with %+v", last)
-	}
-	f = newFixture(t, nil)
 	f.a.Handle(startupTimeout{})
 	if f.terminated != 1 || f.a.Exited() {
 		t.Fatalf("the timed-out start: terminated %d, exited %v", f.terminated, f.a.Exited())

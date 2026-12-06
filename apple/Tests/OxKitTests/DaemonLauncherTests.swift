@@ -26,13 +26,19 @@ private final class Scratch {
     }
 }
 
-// waitUntil waits for condition, which the main queue makes true, for at
-// most a minute: the login shell reads the user's profile first.
+// pollUntil checks condition, which the main queue makes true, every 10 ms
+// and fails the test after a minute: the login shell reads the user's profile
+// first. Neither DaemonLauncher's state nor a process's exit is observable, so
+// the shared waitUntil cannot wait on them.
 @MainActor
-private func waitUntil(_ condition: () -> Bool) async {
+private func pollUntil(
+    sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool
+) async throws {
     let deadline = ContinuousClock.now + .seconds(60)
-    while !condition(), ContinuousClock.now < deadline {
-        try? await Task.sleep(for: .milliseconds(10))
+    while !condition() {
+        try #require(ContinuousClock.now < deadline, "the condition did not hold within a minute",
+            sourceLocation: sourceLocation)
+        try await Task.sleep(for: .milliseconds(10))
     }
 }
 
@@ -56,7 +62,7 @@ private func waitUntil(_ condition: () -> Bool) async {
             Issue.record("the launcher did not start oxd: \(launcher.state)")
             return
         }
-        await waitUntil { if case .failed = launcher.state { true } else { false } }
+        try await pollUntil { if case .failed = launcher.state { true } else { false } }
 
         let output = try String(contentsOfFile: log, encoding: .utf8)
         #expect(output.contains("args: -menu-bar -socket=\(socket)\n"))
@@ -82,7 +88,7 @@ private func waitUntil(_ condition: () -> Bool) async {
         FileManager.default.createFile(atPath: log, contents: Data("an earlier run's line\n".utf8))
         let launcher = DaemonLauncher()
         launcher.start(oxd: oxd, socket: scratch.path + "/oxd.sock", log: log, shell: "/bin/sh")
-        await waitUntil { if case .failed = launcher.state { true } else { false } }
+        try await pollUntil { if case .failed = launcher.state { true } else { false } }
         #expect(launcher.state == .failed("oxd exited with status 4"))
     }
 
@@ -122,7 +128,7 @@ private func waitUntil(_ condition: () -> Bool) async {
 
         kill(pid, SIGKILL)
         // The process is gone once the launcher has reaped it.
-        await waitUntil { kill(pid, 0) != 0 && errno == ESRCH }
+        try await pollUntil { kill(pid, 0) != 0 && errno == ESRCH }
         #expect(kill(pid, 0) != 0)
         listener.close()
         // A socket file left behind refuses the connection.

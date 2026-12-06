@@ -1,9 +1,12 @@
 import Foundation
 
 extension Skill {
-    // command is the draft that runs the skill: /ox:<name> and a space for
-    // its arguments.
-    public var command: String { "/ox:\(name) " }
+    // slashCommand is how Claude names the skill: /ox:<name>.
+    public var slashCommand: String { "/ox:\(name)" }
+
+    // command is the draft that runs the skill: its slash command and a space
+    // for its arguments.
+    public var command: String { slashCommand + " " }
 }
 
 // slashToken is what follows the slash while the whole draft is a slash and
@@ -20,7 +23,6 @@ func slashToken(_ draft: String) -> Substring? {
 public func matchingSkills(draft: String, skills: [Skill]) -> [Skill] {
     guard let token = slashToken(draft)?.lowercased() else { return [] }
     return skills.filter {
-        let name = $0.name.lowercased()
-        return name.hasPrefix(token) || "ox:\(name)".hasPrefix(token)
+        $0.name.lowercased().hasPrefix(token) || $0.slashCommand.dropFirst().lowercased().hasPrefix(token)
     }
 }
