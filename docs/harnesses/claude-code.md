@@ -611,8 +611,15 @@ text, all questions in one response:
 - Multi-select: chosen labels in option order, then free text, joined with `",
   "` (matches Anthropic's `ask-user-question-previews` demo).
 - Omit unanswered questions.
-- Resulting tool result: `Your questions have been answered: "Which
-  color?"="Red". You can now continue with these answers in mind.`
+- Resulting tool result, from the answered questions' `"<question>"="<answer>"`
+  pairs joined with `", "`:
+  - every answer an option label, or for multi-select every part a label: `Your
+    questions have been answered: "Which color?"="Red". You can now continue
+    with these answers in mind.`
+  - any free text: `The user answered: "Which color?"="Teal". Read the answers
+    carefully — they may request clarification, changes, or that you not proceed
+    — and follow what they actually say.`
+  - no answers: `The user did not answer the questions.`
 - Deny when the user declines or the input cannot be shown.
 - `--disallowedTools AskUserQuestion` makes Claude ask in plain text instead,
   for hosts without a form UI.

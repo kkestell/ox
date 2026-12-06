@@ -89,6 +89,14 @@ handler that returns `{block: true, reason}` makes the call's
 `tool_execution_end` an error whose text is the reason, and the run goes on.
 Fire-and-forget requests such as `setStatus` and `notify` expect no answer.
 
+## Tools
+
+`pi.registerTool` takes `parameters` as plain JSON Schema. Pi validates a call's
+arguments against it before `tool_call`. A `tool_call` handler that changes
+`event.input` in place changes what the tool runs with, unvalidated. Across
+extensions, the first registration of a tool name wins, silently, and extensions
+passed with `-e` load before the user's.
+
 ## Interrupt
 
 `abort` alone takes the first queued steer into the aborted turn and leaves the

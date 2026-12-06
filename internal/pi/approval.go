@@ -43,7 +43,8 @@ func (a *Agent) dialog(r record) {
 }
 
 // toolCall routes the call Ox's extension asks about in the dialog id with
-// autocheck.Route. Ox's approved tools and Pi's read-only tools are approved.
+// autocheck.Route. Ox's approved tools and Pi's read-only tools are approved,
+// and AskUserQuestion is a question.
 func (a *Agent) toolCall(id, request string) {
 	var call struct {
 		ToolName  string          `json:"tool_name"`
@@ -60,6 +61,8 @@ func (a *Agent) toolCall(id, request string) {
 	approval := agent.Approval{RequestID: id, ToolName: call.ToolName, Request: json.RawMessage(request)}
 	route := autocheck.Other
 	switch {
+	case call.ToolName == "AskUserQuestion":
+		route = autocheck.Question
 	case a.approved[call.ToolName]:
 		route = autocheck.Approved
 	case strings.HasPrefix(call.ToolName, a.oxToolPrefix):
@@ -116,8 +119,9 @@ func (a *Agent) judge(approval agent.Approval, toolUseID string, action autochec
 	})
 }
 
-// Approve answers a pending call. Allow runs it as the model wrote it; deny
-// tells the model the user's message, and the run goes on.
+// Approve answers a pending call. Allow runs it with the response's
+// updatedInput, or as the model wrote it; deny tells the model the user's
+// message, and the run goes on.
 func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
 	value, _ := json.Marshal(response) // Allow and Deny always marshal
 	err := a.approvals.Answer(requestID, func() error {

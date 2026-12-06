@@ -34,16 +34,14 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		return
 	}
 	approval := agent.Approval{RequestID: requestID, ToolName: tool.ToolName, Request: request}
-	if tool.RequiresUserInteraction {
-		a.approvals.Ask(approval)
-		return
-	}
 	var shell struct {
 		Command     string `json:"command"`
 		Description string `json:"description"`
 	}
 	call := autocheck.Other
 	switch {
+	case tool.RequiresUserInteraction:
+		call = autocheck.Question
 	// --allowedTools pre-approves the Ox tools that run without asking, so an
 	// Ox tool that reaches here is one that asks.
 	case strings.HasPrefix(tool.ToolName, a.oxToolPrefix):
