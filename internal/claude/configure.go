@@ -88,7 +88,7 @@ func (a *Agent) controlTimedOut(requestID string) {
 	if !ok || requestID != c.requestID {
 		return
 	}
-	a.proc.Terminate(killAfter)
+	a.proc.Terminate(a.killAfter)
 	a.phase = timedOut{c.done, c.fail(agent.ErrExited)}
 }
 

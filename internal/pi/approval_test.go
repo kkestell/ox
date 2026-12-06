@@ -4,14 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
+	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -116,40 +113,10 @@ func TestApprovalRouting(t *testing.T) {
 	}
 }
 
-// decisions is a stand-in Decisions API that scores every question p, or
-// holds each request until it is cancelled when hold is set.
-type decisions struct {
-	mu   sync.Mutex
-	p    float64
-	hold bool
-}
-
-func (d *decisions) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Questions map[string]json.RawMessage `json:"questions"`
-	}
-	json.NewDecoder(r.Body).Decode(&body)
-	d.mu.Lock()
-	p, hold := d.p, d.hold
-	d.mu.Unlock()
-	if hold {
-		<-r.Context().Done()
-		return
-	}
-	answers := map[string]any{}
-	for name := range body.Questions {
-		answers[name] = map[string]float64{"noul": p}
-	}
-	json.NewEncoder(w).Encode(map[string]any{"answers": answers})
-}
-
 // judging puts f's agent in Auto with model as its decision model.
-func judging(t *testing.T, model *decisions) *fixture {
+func judging(t *testing.T, model *autochecktest.Decisions) *fixture {
 	t.Helper()
-	server := httptest.NewServer(model)
-	t.Cleanup(server.Close)
-	decider := autocheck.Decider{URL: server.URL, Key: func() (string, error) { return "sk-or-test", nil }}
-	f := newDecidingFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto }, decider)
+	f := newDecidingFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto }, model.Decider())
 	f.running()
 	return f
 }
@@ -164,7 +131,7 @@ func (f *fixture) next() {
 // low score runs it, a high one asks the user. An interrupt withdraws a
 // judgment and answers its dialog.
 func TestAutoJudgesShellCommands(t *testing.T) {
-	f := judging(t, &decisions{p: 0.01})
+	f := judging(t, autochecktest.New(t, 0.01))
 	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
 	if f.allowed("push") || f.asked("push") || f.a.Idle() {
 		t.Fatal("a judged command was answered before the model")
@@ -174,14 +141,16 @@ func TestAutoJudgesShellCommands(t *testing.T) {
 		t.Error("a cleared command did not run")
 	}
 
-	f = judging(t, &decisions{p: 0.99})
+	f = judging(t, autochecktest.New(t, 0.99))
 	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
 	f.next()
 	if !f.asked("push") {
 		t.Error("a risky command did not ask")
 	}
 
-	f = judging(t, &decisions{hold: true})
+	held := autochecktest.New(t, 0)
+	held.Hold()
+	f = judging(t, held)
 	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
 	f.a.Interrupt(func(error) {})
 	commands := f.written()

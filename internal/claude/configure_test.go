@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -37,7 +38,7 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 	updates := new(recorder)
 	a := newAgent(newWriter(input), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
 		OnUpdate: updates.record, OnConfigured: func(s agent.Settings) { applied = append(applied, s) },
-	})
+	}, autocheck.Decider{}, testKill)
 	a.Handle(initialized)
 	*updates = nil
 	decoder := json.NewDecoder(input)
@@ -73,7 +74,7 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 			if err := a.Send(held); err != nil {
 				t.Fatalf("prompt refused during configuration: %v", err)
 			}
-			if len(*updates) != 2 || (*updates)[0].Type != "prompt_queued" || (*updates)[0].MessageID != held.MessageID || (*updates)[1].State != "running" {
+			if !slices.Equal(kinds(*updates), []string{kind("prompt_queued", held.MessageID, ""), kind("state", held.MessageID, "running")}) {
 				t.Fatalf("a prompt sent during configuration was not published: %+v", *updates)
 			}
 			state(t, a, "idle")
@@ -166,11 +167,8 @@ func TestConfigureFailure(t *testing.T) {
 				}
 			case "exited":
 				a.Handle(process.Exit{})
-				if len(*updates) != 2 || !cancelled((*updates)[:1], []string{id}) || (*updates)[1].Type != "exited" || input.Len() != 0 {
-					t.Fatalf("the exit did not drop the held prompt and end alone: %+v, %q", *updates, input)
-				}
-				if (*updates)[1].MessageID != id {
-					t.Fatalf("the exit names %q, not the held prompt", (*updates)[1].MessageID)
+				if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", id, ""), kind("exited", id, "")}) || input.Len() != 0 {
+					t.Fatalf("the exit did not drop the held prompt and end alone, naming it: %+v, %q", *updates, input)
 				}
 			}
 			err = <-result
@@ -231,7 +229,7 @@ func TestConfigurationKeepsReportedState(t *testing.T) {
 	}
 	input.Reset()
 	state(t, a, "idle")
-	if len(*updates) != 1 || (*updates)[0].State != "idle" || !a.Parkable() {
+	if !slices.Equal(kinds(*updates), []string{kind("state", "", "idle")}) || !a.Parkable() {
 		t.Fatalf("Claude's idle did not release the agent: %+v", *updates)
 	}
 	if !stop.answered || stop.err != nil || stop.after != 1 {
@@ -247,7 +245,7 @@ func TestPartialConfigurationReportsAppliedSettings(t *testing.T) {
 	var applied []agent.Settings
 	a := newAgent(newWriter(input), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
 		OnUpdate: func(agent.Update) {}, OnConfigured: func(s agent.Settings) { applied = append(applied, s) },
-	})
+	}, autocheck.Decider{}, testKill)
 	a.Handle(initialized)
 	result := make(chan error, 1)
 	a.Configure(agent.SettingsPatch{Model: new("sonnet"), Effort: new("high")}, replyTo(result))
@@ -346,7 +344,7 @@ func TestPermissionModeNeedsNoControl(t *testing.T) {
 		Settings:     agent.Settings{Model: "haiku", Effort: "low", PermissionMode: agent.Manual},
 		OnUpdate:     func(agent.Update) {},
 		OnConfigured: func(s agent.Settings) { applied = append(applied, s) },
-	})
+	}, autocheck.Decider{}, testKill)
 	a.Handle(initialized)
 	input.Reset()
 

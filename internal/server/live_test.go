@@ -490,7 +490,8 @@ func liveResumeAfterStop(l *live) {
 			}
 		}
 	}
-	first, err := claude.Start(options, "claude", false, "", noKey)
+	h := claude.Harness("claude", false, "", noKey)
+	first, err := h.Start(options)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -502,7 +503,7 @@ func liveResumeAfterStop(l *live) {
 	exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
 	resumed := conversation
 	options.Resume = resumed
-	second, err := claude.Start(options, "claude", false, "", noKey)
+	second, err := h.Start(options)
 	if err != nil {
 		l.t.Fatal(err)
 	}

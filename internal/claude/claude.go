@@ -147,8 +147,8 @@ func launchEnv(cmd *exec.Cmd) []string {
 // returns the effort levels Claude takes with each model, under both the
 // model's alias and the model it resolves to. A model without effort maps to
 // no levels. Claude answers initialize and exits at the end of its input.
-func discoverModels(command string) (map[string][]string, error) {
-	ctx, cancel := context.WithTimeoutCause(context.Background(), startupLimit, fmt.Errorf("timed out after %v", startupLimit))
+func discoverModels(command string, startup time.Duration) (map[string][]string, error) {
+	ctx, cancel := context.WithTimeoutCause(context.Background(), startup, fmt.Errorf("timed out after %v", startup))
 	defer cancel()
 	initialize := `{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}` + "\n"
 	return runOnce(ctx, command, initialize, "model list", readModels,
@@ -218,11 +218,11 @@ func checkEfforts(models func() (map[string][]string, error)) func(model string,
 // startup failure.
 type plainText string
 
-// killAfter is how long Claude has to exit once asked before it is killed.
-var killAfter = 10 * time.Second
-
-// startupLimit is how long Claude has to answer initialize.
-var startupLimit = time.Minute
+// limits are how long Claude has to respond before Ox gives up on it.
+type limits struct {
+	startup time.Duration // to answer initialize, at start and for the model list
+	kill    time.Duration // to exit once asked, before it is killed
+}
 
 // writer writes messages to Claude's stdin. It is not safe for concurrent use.
 type writer struct {

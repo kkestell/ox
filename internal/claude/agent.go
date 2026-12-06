@@ -53,10 +53,13 @@ type timedOut struct {
 	err  error
 }
 
-// startTimedOut holds the agent after Claude did not answer initialize in
-// time: Ox gave up on the start and asked the process to exit, and the exit
-// ends the start.
-type startTimedOut struct{ start *starting }
+// startTimedOut holds the agent after Claude did not answer initialize
+// within limit: Ox gave up on the start and asked the process to exit, and
+// the exit ends the start.
+type startTimedOut struct {
+	start *starting
+	limit time.Duration
+}
 
 func (available) isPhase()     {}
 func (exited) isPhase()        {}
@@ -92,13 +95,14 @@ type Agent struct {
 	workspace        string
 	oxToolPrefix     string // begins the names of Ox's MCP tools
 	decider          autocheck.Decider
+	killAfter        time.Duration // how long the process has to exit once asked, before it is killed
 	recent           func(toolUseID string) (messages, actions []string, err error)
 }
 
 type controlTimeout struct{ requestID string }
 
-// startupTimeout fires when Claude has had startupLimit to answer initialize.
-type startupTimeout struct{}
+// startupTimeout fires when Claude has had limit to answer initialize.
+type startupTimeout struct{ limit time.Duration }
 
 // initializeRequest is Claude's handshake. It declares Stop to receive
 // pending schedules at the end of each completed turn.
@@ -109,12 +113,12 @@ const initializeRequest = `{"subtype":"initialize","hooks":{"Stop":[{"hookCallba
 // the user decides whether to send it without the earlier context.
 const lostConversation = "Claude could not resume the earlier conversation; the next prompt starts a new one without its context"
 
-// Start launches Claude by running command and returns the agent starting,
+// start launches Claude by running command and returns the agent starting,
 // before Claude has answered initialize. With thinkingSummaries, Claude
 // streams a summary of its thinking. A plugin that is not empty is a plugin
 // directory Claude loads. In Auto, decider judges the shell commands
-// autocheck.Check does not clear.
-func Start(options agent.Options, command string, thinkingSummaries bool, plugin string, decider autocheck.Decider) (agent.Agent, error) {
+// autocheck.Check does not clear. Claude has l.startup to answer initialize.
+func start(options agent.Options, command string, thinkingSummaries bool, plugin string, decider autocheck.Decider, l limits) (agent.Agent, error) {
 	sessionID, resume := options.Resume, options.Resume != ""
 	if !resume {
 		sessionID = newUUID()
@@ -124,26 +128,28 @@ func Start(options agent.Options, command string, thinkingSummaries bool, plugin
 	if err != nil {
 		return nil, err
 	}
-	a := newAgent(input, events, done, proc, options)
-	a.decider = decider
+	a := newAgent(input, events, done, proc, options, decider, l.kill)
 	// A failed write means Claude has exited or is exiting; its exit ends
 	// the start.
 	if err := input.Control("initialize", json.RawMessage(initializeRequest)); err != nil {
 		a.onError(fmt.Errorf("initialize Claude: %w", err))
 	}
-	a.after(startupLimit, startupTimeout{})
+	a.after(l.startup, startupTimeout{l.startup})
 	return a, nil
 }
 
 // newAgent is the agent of the running process proc, starting, whose output
-// arrives on events until done is closed and whose input is input.
-func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options) *Agent {
+// arrives on events until done is closed and whose input is input. In Auto,
+// decider judges the shell commands autocheck.Check does not clear. The
+// process has killAfter to exit once asked before it is killed.
+func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options, decider autocheck.Decider, killAfter time.Duration) *Agent {
 	a := &Agent{
 		proc: proc, input: input, events: events, done: done,
 		phase:    &starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
 		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(), recent: options.Recent,
+		decider: decider, killAfter: killAfter,
 	}
 	if options.Resume != "" {
 		// --resume restores only the jobs of main-thread CronCreate calls.
@@ -183,8 +189,8 @@ func (a *Agent) Handle(event agent.Event) {
 	case startupTimeout:
 		// The exit ends the start, with Claude's stderr tail in its reason.
 		if s, ok := a.phase.(*starting); ok {
-			a.proc.Terminate(killAfter)
-			a.phase = startTimedOut{s}
+			a.proc.Terminate(a.killAfter)
+			a.phase = startTimedOut{s, e.limit}
 		}
 	}
 }
@@ -380,7 +386,7 @@ func (a *Agent) startupOutput(s *starting, m message) bool {
 
 // giveUp asks the process to exit and ends a start that failed with reason.
 func (a *Agent) giveUp(s *starting, reason string) {
-	a.proc.Terminate(killAfter)
+	a.proc.Terminate(a.killAfter)
 	a.startFailed(s, reason)
 }
 
@@ -400,7 +406,7 @@ func (a *Agent) exit(exit process.Exit) {
 	case *starting:
 		a.startFailed(p, cmp.Or(p.reason, exit.Stderr, exitReason(exit)))
 	case startTimedOut:
-		a.startFailed(p.start, joinReasons("no startup response within one minute", p.start.reason, exit.Stderr))
+		a.startFailed(p.start, joinReasons(fmt.Sprintf("no startup response within %v", p.limit), p.start.reason, exit.Stderr))
 	case timedOut:
 		// Ox asked the process to exit.
 		a.end("")
@@ -425,7 +431,7 @@ func exitReason(exit process.Exit) string {
 // Stop asks Claude to exit and ends the agent at once. The process exits,
 // or is killed, in the background.
 func (a *Agent) Stop() {
-	a.proc.Terminate(killAfter)
+	a.proc.Terminate(a.killAfter)
 	reason := ""
 	if _, prompting := a.phase.(*prompting); prompting {
 		reason = "Claude was stopped"

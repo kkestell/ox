@@ -39,7 +39,7 @@ func (l *startLog) options() agent.Options {
 // does not.
 func TestModelOutputMakesConversationResumable(t *testing.T) {
 	log := new(startLog)
-	a := newAgent(newWriter(io.Discard), make(chan agent.Event), make(chan struct{}), nil, log.options())
+	a := newAgent(newWriter(io.Discard), make(chan agent.Event), make(chan struct{}), nil, log.options(), autocheck.Decider{}, testKill)
 	a.Handle(initialized)
 	output(t, a, `{"type":"system","subtype":"init","session_id":"c1"}`)
 	if len(log.tokens) != 0 {
@@ -65,7 +65,7 @@ func failingStart(t *testing.T) (*Agent, string, *startLog) {
 	}
 	t.Cleanup(func() { cmd.Process.Kill() })
 	log := new(startLog)
-	a := newAgent(newWriter(io.Discard), events, done, proc, log.options())
+	a := newAgent(newWriter(io.Discard), events, done, proc, log.options(), autocheck.Decider{}, testKill)
 	id, err := sendTestPrompt(a, "hello")
 	if err != nil {
 		t.Fatal(err)
@@ -121,11 +121,11 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 		}, "API Error: Connection refused"},
 		"plain text":                    {[]agent.Event{plainText(missing), exit}, missing},
 		"plain text after error result": {[]agent.Event{gone, plainText("Not logged in"), exit}, "Not logged in"},
-		"startup timeout after plain text": {[]agent.Event{plainText("Not logged in · Please run /login"), startupTimeout{}, terminated},
-			"no startup response within one minute\nNot logged in · Please run /login\nstuck"},
-		"startup timeout after lost conversation": {[]agent.Event{gone, startupTimeout{}, terminated}, lostConversation},
-		"initialize response after startup timeout": {[]agent.Event{startupTimeout{}, initialized, terminated},
-			"no startup response within one minute\nstuck"},
+		"startup timeout after plain text": {[]agent.Event{plainText("Not logged in · Please run /login"), startupTimeout{time.Minute}, terminated},
+			"no startup response within 1m0s\nNot logged in · Please run /login\nstuck"},
+		"startup timeout after lost conversation": {[]agent.Event{gone, startupTimeout{time.Minute}, terminated}, lostConversation},
+		"initialize response after startup timeout": {[]agent.Event{startupTimeout{time.Minute}, initialized, terminated},
+			"no startup response within 1m0s\nstuck"},
 		"stderr":    {[]agent.Event{process.Exit{Err: exit.Err, Stderr: "error: bad option"}}, "error: bad option"},
 		"no reason": {[]agent.Event{exit}, "Claude exited: exit status 1"},
 		"refused initialize": {[]agent.Event{
@@ -158,7 +158,7 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = t.TempDir()
-			a, err := Start(options, "claude", false, "", autocheck.Decider{})
+			a, err := start(options, "claude", false, "", autocheck.Decider{}, limits{startup: time.Minute, kill: testKill})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,15 +179,12 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 // A start that Claude neither answers nor fails ends after the startup
 // limit, once its process has exited, with Claude's stderr in the reason.
 func TestStartupLimit(t *testing.T) {
-	saved := startupLimit
-	startupLimit = 200 * time.Millisecond
-	t.Cleanup(func() { startupLimit = saved })
 	written := filepath.Join(t.TempDir(), "written")
 	script(t, "#!/bin/sh\necho 'stuck on login' >&2\ntouch "+written+"\nexec sleep 60\n")
 	log := new(startLog)
 	options := log.options()
 	options.Workspace = t.TempDir()
-	a, err := Start(options, "claude", false, "", autocheck.Decider{})
+	a, err := start(options, "claude", false, "", autocheck.Decider{}, limits{startup: 200 * time.Millisecond, kill: testKill})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +204,7 @@ func TestStartupLimit(t *testing.T) {
 		}
 	}
 	handleUntilEnded(t, a, 5*time.Second)
-	log.dropped(t, a, id, "no startup response within one minute\nstuck on login")
+	log.dropped(t, a, id, "no startup response within 200ms\nstuck on login")
 }
 
 // A child that inherits Claude's stdout keeps the pipe open after Claude
@@ -347,7 +344,7 @@ func TestStartupFailureOnStderr(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = workspace
-			a, err := Start(options, "claude", false, "", autocheck.Decider{})
+			a, err := start(options, "claude", false, "", autocheck.Decider{}, limits{startup: time.Minute, kill: testKill})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -521,7 +518,7 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		if k < 0 || k+1 >= len(args) {
 			t.Fatalf("resume %v: no --append-system-prompt in %q", resume, args)
 		}
-		for _, want := range []string{"Lead with the big idea up front.", "You are Ox session `ox-session` in `" + workspace + "`", mcp.Instructions} {
+		for _, want := range []string{agent.Style, "You are Ox session `ox-session` in `" + workspace + "`", mcp.Instructions} {
 			if !strings.Contains(args[k+1], want) {
 				t.Errorf("resume %v: instructions lack %q: %s", resume, want, args[k+1])
 			}
@@ -607,17 +604,16 @@ func TestClaudeModelList(t *testing.T) {
 		"missing":       {"", "executable file not found"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			l := limits{startup: time.Minute, kill: testKill}
 			if name == "stuck" {
-				saved := startupLimit
-				startupLimit = 200 * time.Millisecond
-				t.Cleanup(func() { startupLimit = saved })
+				l.startup = 200 * time.Millisecond
 			}
 			if c.script == "" {
 				t.Setenv("PATH", t.TempDir())
 			} else {
 				script(t, c.script)
 			}
-			err := Harness("claude", false, "", autocheck.Decider{}).CheckEfforts("opus", nil)
+			err := harness("claude", false, "", autocheck.Decider{}, l).CheckEfforts("opus", nil)
 			if err == nil || !strings.Contains(err.Error(), c.reason) {
 				t.Errorf("discovery failure = %v, want it to name %q", err, c.reason)
 			}

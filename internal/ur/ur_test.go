@@ -13,7 +13,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,9 +29,12 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
+	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/ur/engine"
+	"github.com/kkestell/ox/internal/ur/urtest"
 )
 
 // TestMain runs a stand-in MCP forwarder, or ur itself, when a test starts
@@ -103,17 +105,17 @@ func standInForwarder() {
 }
 
 // urHarness is the harness with this test binary as ur, given testKey.
-func urHarness(t *testing.T, endpoint, dir string, providers map[string][]string) agent.Harness {
+func urHarness(t *testing.T, endpoint, decisions, dir string, providers map[string][]string) agent.Harness {
 	t.Helper()
-	return keyedHarness(t, endpoint, dir, providers, testKey)
+	return keyedHarness(t, endpoint, decisions, dir, providers, testKey)
 }
 
-// keyedHarness is the harness with this test binary as ur, reading its key
-// from key.
-func keyedHarness(t *testing.T, endpoint, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
+// keyedHarness is the harness with this test binary as ur, asking the
+// Decisions API at decisions and reading its key from key.
+func keyedHarness(t *testing.T, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
 	t.Helper()
 	t.Setenv("OX_UR_MAIN", "1")
-	return Harness(os.Args[0], endpoint, endpoint+"/decisions", dir, providers, key)
+	return Harness(os.Args[0], endpoint, decisions, dir, providers, key)
 }
 
 func testKey() (string, error) { return "test-key", nil }
@@ -163,12 +165,7 @@ type run struct {
 	configured []agent.Settings
 	tokens     []string // every token OnResumable received
 	requests   chan recorded
-	// The stand-in Decisions API at /decisions scores every question score,
-	// or holds each request until it is cancelled while hold is set, and
-	// records each request's state in judged.
-	score  atomic.Uint64 // math.Float64bits
-	hold   atomic.Bool
-	judged chan map[string]any
+	decisions  *autochecktest.Decisions // the decision model, scoring 0.01 until a test sets it
 }
 
 // handler answers the nth request, counting from 0.
@@ -182,40 +179,21 @@ func start(t *testing.T, settings agent.Settings, providers map[string][]string,
 // startMCP starts a run whose agent has mcp as Ox's MCP server.
 func startMCP(t *testing.T, settings agent.Settings, providers map[string][]string, mcp agent.MCPServer, handle handler) *run {
 	t.Helper()
-	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16), judged: make(chan map[string]any, 16)}
-	r.score.Store(math.Float64bits(0.01))
+	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16), decisions: autochecktest.New(t, 0.01)}
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		data, _ := io.ReadAll(req.Body)
 		var body map[string]any
 		json.Unmarshal(data, &body)
-		if req.URL.Path == "/decisions" {
-			r.decide(w, req, body)
-			return
-		}
 		r.requests <- recorded{req.Header.Get("Authorization"), body}
 		handle(w, req, int(count.Add(1))-1)
 	}))
 	t.Cleanup(server.Close)
-	r.harness = urHarness(t, server.URL, r.dir, providers)
+	r.harness = urHarness(t, server.URL, r.decisions.URL, r.dir, providers)
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}
 	return r
-}
-
-// decide answers a request to the stand-in Decisions API.
-func (r *run) decide(w http.ResponseWriter, req *http.Request, body map[string]any) {
-	r.judged <- body["state"].(map[string]any)
-	if r.hold.Load() {
-		<-req.Context().Done()
-		return
-	}
-	answers := map[string]any{}
-	for name := range body["questions"].(map[string]any) {
-		answers[name] = map[string]float64{"noul": math.Float64frombits(r.score.Load())}
-	}
-	json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 }
 
 // launch starts the run's agent with the latest settings, resuming the
@@ -867,7 +845,7 @@ func TestAsk(t *testing.T) {
 		sse(w, "A ", "title")
 	}))
 	t.Cleanup(server.Close)
-	h := urHarness(t, server.URL, t.TempDir(), map[string][]string{model: {"a/x", "b/y"}})
+	h := urHarness(t, server.URL, "http://unused", t.TempDir(), map[string][]string{model: {"a/x", "b/y"}})
 
 	reply, err := h.Ask(t.Context(), model, "low", "Write a title.", "the prompt")
 	if err != nil || reply != "A title" {
@@ -920,14 +898,14 @@ func TestAsk(t *testing.T) {
 // Start and Ask refuse with no key, returning ErrNoKey as it is, and wrap
 // any other error from the key's source.
 func TestWithoutKey(t *testing.T) {
-	noKey := keyedHarness(t, "http://unused", t.TempDir(), nil, func() (string, error) { return "", openrouter.ErrNoKey })
+	noKey := keyedHarness(t, "http://unused", "http://unused", t.TempDir(), nil, func() (string, error) { return "", openrouter.ErrNoKey })
 	if _, err := noKey.Start(agent.Options{}); !errors.Is(err, openrouter.ErrNoKey) || err.Error() != openrouter.ErrNoKey.Error() {
 		t.Errorf("Start without a key: %v", err)
 	}
 	if _, err := noKey.Ask(t.Context(), model, "", "i", "t"); !errors.Is(err, openrouter.ErrNoKey) || err.Error() != openrouter.ErrNoKey.Error() {
 		t.Errorf("Ask without a key: %v", err)
 	}
-	broken := keyedHarness(t, "http://unused", t.TempDir(), nil, func() (string, error) { return "", errors.New("denied") })
+	broken := keyedHarness(t, "http://unused", "http://unused", t.TempDir(), nil, func() (string, error) { return "", errors.New("denied") })
 	want := "read the OpenRouter API key: denied"
 	if _, err := broken.Start(agent.Options{}); err == nil || err.Error() != want {
 		t.Errorf("Start with a failing key source: %v", err)
@@ -1410,21 +1388,6 @@ func messagesOf(body map[string]any, system bool) []map[string]any {
 	return ms
 }
 
-// waitFile waits for the command to write file.
-func waitFile(t *testing.T, file string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if data, err := os.ReadFile(file); err == nil && strings.HasSuffix(string(data), "\n") {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s was never written", file)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func TestShellApproved(t *testing.T) {
 	r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
@@ -1569,8 +1532,8 @@ func TestShellYOLO(t *testing.T) {
 	if !slices.Equal(results, []string{"call_1"}) {
 		t.Errorf("tool results for %q, not call_1", results)
 	}
-	if len(r.judged) != 0 {
-		t.Errorf("yolo asked the decision model %d times", len(r.judged))
+	if len(r.decisions.Requests) != 0 {
+		t.Errorf("yolo asked the decision model %d times", len(r.decisions.Requests))
 	}
 }
 
@@ -1656,14 +1619,14 @@ func TestShellAutoJudges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r.score.Store(math.Float64bits(0.9))
+	r.decisions.Score(0.9)
 	r.send("p1", "clean up")
 	if result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }); result.ToolUseID != "call_1" || result.Result.Text != "Exit code: 0\n\nhi\n" {
 		t.Errorf("echo hi did not run at once: %+v", result)
 	}
 	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	if !strings.Contains(string(approval.Request), `"sudo ls"`) || len(r.judged) != 0 {
-		t.Fatalf("sudo ls did not ask without the model: %s, %d judged", approval.Request, len(r.judged))
+	if !strings.Contains(string(approval.Request), `"sudo ls"`) || len(r.decisions.Requests) != 0 {
+		t.Fatalf("sudo ls did not ask without the model: %s, %d judged", approval.Request, len(r.decisions.Requests))
 	}
 	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"no"}`)); err != nil {
 		t.Fatal(err)
@@ -1674,17 +1637,17 @@ func TestShellAutoJudges(t *testing.T) {
 	if !strings.Contains(string(approval.Request), `"rm notes.txt"`) || r.agent.Snapshot().State != agent.StateRequiresAction {
 		t.Errorf("rm notes.txt did not wait for approval: %s, %+v", approval.Request, r.agent.Snapshot())
 	}
-	state := <-r.judged
-	if !strings.Contains(fmt.Sprint(state["agent_instructions"]), "Keep notes.txt.") ||
-		fmt.Sprint(state["recent_user_messages"]) != "[clean up]" ||
-		fmt.Sprint(state["recent_agent_actions"]) != "[shell: echo hi shell: sudo ls]" ||
-		fmt.Sprint(state["action_to_judge"]) != "map[command:rm notes.txt tool:shell]" || state["working_directory"] != r.workspace {
+	state := r.decisions.Asked(t).State
+	if !strings.Contains(state.Instructions, "Keep notes.txt.") ||
+		!slices.Equal(state.UserMessages, []string{"clean up"}) ||
+		!slices.Equal(state.RecentActions, []string{"shell: echo hi", "shell: sudo ls"}) ||
+		state.Action != (autocheck.Action{Tool: "shell", Command: "rm notes.txt"}) || state.Dir != r.workspace {
 		t.Errorf("the model was not shown the situation: %v", state)
 	}
 	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); err != nil {
 		t.Errorf("rm notes.txt ran before its approval: %v", err)
 	}
-	r.score.Store(math.Float64bits(0.01))
+	r.decisions.Score(0.01)
 	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"keep it"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -1713,11 +1676,11 @@ func TestShellAutoInterruptWhileJudging(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.workspace, "notes.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r.hold.Store(true)
+	r.decisions.Hold()
 	r.send("p1", "clean up")
 	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
 	select {
-	case <-r.judged:
+	case <-r.decisions.Requests:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the model was not asked")
 	}
@@ -1858,13 +1821,13 @@ func TestShellInterrupt(t *testing.T) {
 		})
 		r.send("p1", "go")
 		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-		waitFile(t, filepath.Join(r.workspace, "child"))
+		urtest.WaitFile(t, filepath.Join(r.workspace, "child"))
 		r.updates = nil
 		interrupt(t, r)
 		if got := kinds(r.updates); !slices.Equal(got, []string{"result p1", "state p1 idle"}) {
 			t.Fatalf("interrupt published %q", got)
 		}
-		gone(t, filepath.Join(r.workspace, "child"))
+		urtest.Gone(t, filepath.Join(r.workspace, "child"))
 		r.request()
 		// The killed command's outcome is dropped.
 		r.send("p2", "next")
@@ -1896,7 +1859,7 @@ func TestShellStop(t *testing.T) {
 		})
 		r.send("p1", "go")
 		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-		waitFile(t, filepath.Join(r.workspace, "child"))
+		urtest.WaitFile(t, filepath.Join(r.workspace, "child"))
 		// children.WaitAll, which oxd calls as it stops, waits for the command.
 		waited := make(chan struct{})
 		go func() {
@@ -1918,7 +1881,7 @@ func TestShellStop(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Error("children.WaitAll did not return once Stop ended the command")
 		}
-		gone(t, filepath.Join(r.workspace, "child"))
+		urtest.Gone(t, filepath.Join(r.workspace, "child"))
 		r.request()
 		if err := r.launch(r.tokens[0]); err != nil {
 			t.Fatal(err)
@@ -1972,7 +1935,7 @@ func TestShellReaped(t *testing.T) {
 	})
 	r.send("p1", "go")
 	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-	waitFile(t, escaped)
+	urtest.WaitFile(t, escaped)
 	interrupt(t, r)
 	r.agent.Stop()
 	reaped := r.agent.Reaped()
@@ -2032,29 +1995,6 @@ func TestShellInputBetweenSteps(t *testing.T) {
 	}
 }
 
-// gone fails the test unless the process whose PID the file holds ends.
-func gone(t *testing.T, file string) {
-	t.Helper()
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A killed child is reaped by init once its parent shell is gone; give it
-	// a moment.
-	deadline := time.Now().Add(2 * time.Second)
-	for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		if time.Now().After(deadline) {
-			syscall.Kill(pid, syscall.SIGKILL)
-			t.Fatalf("background child %d still runs", pid)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 // KillAll, which oxd runs on a second stop signal, ends ur, which first ends
 // its command's whole process group. KillAll refuses later processes for the
 // rest of the process, so the test runs in its own.
@@ -2074,14 +2014,14 @@ func TestKillAllEndsCommands(t *testing.T) {
 	r.send("p1", "go")
 	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
 	child := filepath.Join(r.workspace, "child")
-	waitFile(t, child)
+	urtest.WaitFile(t, child)
 	children.KillAll()
 	select {
 	case <-r.agent.Reaped():
 	case <-time.After(3 * time.Second):
 		t.Fatal("KillAll left ur running")
 	}
-	gone(t, child)
+	urtest.Gone(t, child)
 }
 
 // A ur that exits on its own, or breaks the protocol, ends the agent with the
@@ -2162,7 +2102,7 @@ func TestRelativeConversationDirectory(t *testing.T) {
 	t.Cleanup(server.Close)
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	r := &run{t: t, harness: urHarness(t, server.URL, "urdata", nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+	r := &run{t: t, harness: urHarness(t, server.URL, "http://unused", "urdata", nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}
@@ -2378,7 +2318,7 @@ func TestOxTools(t *testing.T) {
 		})
 		r.send("p1", "hi")
 		r.idle()
-		waitFile(t, pidFile)
+		urtest.WaitFile(t, pidFile)
 		r.agent.Stop()
 		select {
 		case <-r.agent.Reaped():
