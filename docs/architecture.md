@@ -464,9 +464,9 @@ stateDiagram-v2
 - **Parking:** `Parkable` is derived from phase, state, pending approvals and
   judgments, and
   [Claude's reports of background work](harnesses/claude-code.md#8-background-work-and-schedules).
-  `CronCreate` or `ScheduleWakeup` calls, or a resumed history with a
-  `CronCreate` call, set `mayHaveSchedules`; a Stop hook carrying a schedule
-  list settles it.
+  `CronCreate` or `ScheduleWakeup` calls set `mayHaveSchedules`, as does a
+  resume when `Options.Called` reports that the history records a `CronCreate`
+  call; a Stop hook carrying a schedule list settles it.
 
 ### The Ur agent
 

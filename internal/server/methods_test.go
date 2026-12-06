@@ -2306,19 +2306,19 @@ func TestModelChangeKeepsCurrentEffort(t *testing.T) {
 	}
 }
 
-// A start tells the harness whether the session's history records any CronCreate calls.
-func TestStartPassesRecordedCronCreated(t *testing.T) {
+// A start lets the harness ask whether the session's history records a call of a tool.
+func TestStartPassesToolCalls(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
 	storeParked(t, st, dir, &store.Session{ID: "s", Harness: "fake"}, &store.Session{ID: "other", Harness: "fake"})
 	for _, id := range []string{"s", "other"} {
 		for _, data := range []string{
-			`{"type":"prompt","message_id":"p","text":"schedule"}`,
-			`{"type":"tool_use","tool_use_id":"t1","tool_name":"CronCreate"}`,
+			`{"type":"prompt","message_id":"p","text":"write"}`,
+			`{"type":"tool_use","tool_use_id":"t1","tool_name":"Write"}`,
 			`{"type":"tool_use","tool_use_id":"t2","tool_name":"Bash"}`,
-			`{"type":"tool_use","tool_use_id":"t3","tool_name":"CronCreate"}`,
+			`{"type":"tool_use","tool_use_id":"t3","tool_name":"Write"}`,
 		} {
-			if id == "other" && strings.Contains(data, "CronCreate") {
+			if id == "other" && strings.Contains(data, "Write") {
 				continue
 			}
 			if _, err := st.AddEvent(id, store.Event{CreatedAt: time.Now(), Data: []byte(data)}); err != nil {
@@ -2326,9 +2326,18 @@ func TestStartPassesRecordedCronCreated(t *testing.T) {
 			}
 		}
 	}
-	started := make(chan bool, 1)
+	type calls struct{ write, bash bool }
+	started := make(chan calls, 1)
 	start := func(o agent.Options) (agent.Agent, error) {
-		started <- o.CronCreated
+		write, err := o.Called("Write")
+		if err != nil {
+			return nil, err
+		}
+		bash, err := o.Called("Bash")
+		if err != nil {
+			return nil, err
+		}
+		started <- calls{write, bash}
 		return fake.Start(o)
 	}
 	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
@@ -2337,10 +2346,10 @@ func TestStartPassesRecordedCronCreated(t *testing.T) {
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	for id, want := range map[string]bool{"s": true, "other": false} {
+	for id, want := range map[string]calls{"s": {write: true, bash: true}, "other": {write: false, bash: true}} {
 		c.call("session/send", map[string]string{"session_id": id, "text": "hello"})
 		if got := <-started; got != want {
-			t.Fatalf("session %s started with CronCreated %t, want %t", id, got, want)
+			t.Fatalf("session %s reported calls %+v, want %+v", id, got, want)
 		}
 	}
 }

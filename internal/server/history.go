@@ -84,6 +84,11 @@ func (h *history) entries() ([]agent.Update, error) {
 	return updates, nil
 }
 
+// called reports whether the history records a call of the named tool.
+func (h *history) called(toolName string) (bool, error) {
+	return h.store.ToolCalled(h.sessionID, toolName)
+}
+
 // recent returns, oldest first, the latest messages the session took, with a
 // message from another session under its heading, and the latest actions
 // before the tool call toolUseID, as autocheck.Recent selects them. A call the

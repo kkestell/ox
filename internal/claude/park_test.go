@@ -84,7 +84,7 @@ func TestTurnWithoutStopHookKeepsSchedules(t *testing.T) {
 func TestResumeHoldsSchedulesOnlyAfterCronCreate(t *testing.T) {
 	resumed := func(toolNames ...string) *Agent {
 		a := newAgent(newWriter(new(bytes.Buffer)), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
-			Resume: "conversation", CronCreated: slices.Contains(toolNames, "CronCreate"),
+			Resume: "conversation", Called: func(n string) (bool, error) { return slices.Contains(toolNames, n), nil },
 			OnUpdate: func(agent.Update) {}, OnConfigured: func(agent.Settings) {}, OnError: func(err error) { panic(err) },
 		})
 		a.Handle(initialized)
