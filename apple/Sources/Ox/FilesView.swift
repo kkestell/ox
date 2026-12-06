@@ -2,27 +2,35 @@ import OxKit
 import SwiftUI
 
 // FileTreeView is the selected session's directory as an outline of folders
-// that expand in place and files that open. It lists the directory again
-// each time it appears and when the selection changes. On the Mac, clicking
-// a file shows it in the detail; on iPhone, tapping one pushes it.
+// that expand in place and files that open, colored by their Git status,
+// under its branch and the lines its changes add and remove. It lists the
+// directory again each time it appears, when the selection changes, and, while
+// shown, after each of the session's tool results and turns. On the Mac,
+// clicking a file shows it in the detail; on iPhone, tapping one pushes it.
 struct FileTreeView: View {
     let store: Store
 
     var body: some View {
+        list
+            .task(id: store.selection) { store.refreshFiles() }
+            .onAppear { store.showingFileTree = true }
+            .onDisappear { store.showingFileTree = false }
+    }
+
+    @ViewBuilder private var list: some View {
 #if os(macOS)
         List(selection: selection) { rows }
             .listStyle(.sidebar)
-            .task(id: store.selection) { store.refreshFiles() }
 #else
         List { rows }
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
-            .task(id: store.selection) { store.refreshFiles() }
 #endif
     }
 
     @ViewBuilder private var rows: some View {
         if store.selection != nil {
+            ChangesSummary(changes: store.changes)
             FolderRows(store: store, path: "")
         }
     }
@@ -54,6 +62,7 @@ private struct FolderRows: View {
         case .value(let entries):
             ForEach(entries, id: \.rowID) { entry in
                 let child = path.isEmpty ? entry.name : path + "/" + entry.name
+                let status = statuses[child]
                 if entry.folder {
                     DisclosureGroup(isExpanded: expanded(child)) {
                         FolderRows(store: store, path: child)
@@ -61,28 +70,34 @@ private struct FolderRows: View {
 #if os(macOS)
                         // Clicking anywhere on a folder's row opens or
                         // closes it, as its disclosure arrow does.
-                        EntryLabel(name: entry.name, systemImage: "folder")
+                        EntryLabel(name: entry.name, systemImage: "folder", status: status)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture { expanded(child).wrappedValue.toggle() }
                             .accessibilityIdentifier("folder-\(child)")
 #else
-                        EntryLabel(name: entry.name, systemImage: "folder")
+                        EntryLabel(name: entry.name, systemImage: "folder", status: status)
 #endif
                     }
                 } else {
 #if os(macOS)
-                    EntryLabel(name: entry.name, systemImage: "doc")
+                    EntryLabel(name: entry.name, systemImage: "doc", status: status)
                         .accessibilityIdentifier("file-\(child)")
                         .tag(child)
 #else
                     NavigationLink(value: FileRoute.file(child)) {
-                        EntryLabel(name: entry.name, systemImage: "doc")
+                        EntryLabel(name: entry.name, systemImage: "doc", status: status)
                     }
 #endif
                 }
             }
         }
+    }
+
+    // statuses are the Git statuses of the session's changed files and the
+    // folders above them.
+    private var statuses: [String: FileStatus] {
+        if case .value(let changes) = store.changes { changes.statuses } else { [:] }
     }
 
     private func expanded(_ path: String) -> Binding<Bool> {
@@ -101,18 +116,63 @@ extension FolderEntry {
     fileprivate var rowID: RowID { RowID(name: name) }
 }
 
-// EntryLabel is a file's or folder's name with its icon in the secondary
-// color.
+// EntryLabel is a file's or folder's name, in its Git status's color, with
+// its icon in the secondary color.
 private struct EntryLabel: View {
     let name: String
     let systemImage: String
+    let status: FileStatus?
 
     var body: some View {
         Label {
             Text(name)
+                .foregroundStyle(color)
         } icon: {
             Image(systemName: systemImage)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var color: Color {
+        switch status {
+        case nil: .primary
+        case .added: .green
+        case .modified: .orange
+        case .deleted: .red
+        }
+    }
+}
+
+// ChangesSummary is the first row of the file tree: the session's branch and
+// the lines its changes add and remove, or why they could not be listed. It
+// is absent until the first listing arrives. It has no tag, so the Mac's list
+// cannot select it.
+private struct ChangesSummary: View {
+    let changes: Loaded<GitChanges>?
+
+    var body: some View {
+        switch changes {
+        case nil:
+            EmptyView()
+        case .failed(let message):
+            Text(message)
+                .foregroundStyle(.secondary)
+        case .value(let changes):
+            HStack {
+                if let branch = changes.branch {
+                    Label(branch, systemImage: "arrow.triangle.branch")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Text("+\(changes.added)")
+                    .foregroundStyle(.green)
+                Text("\u{2212}\(changes.removed)")
+                    .foregroundStyle(.red)
+            }
+            .font(.callout)
+            .monospacedDigit()
+            .accessibilityIdentifier("changes-summary")
         }
     }
 }

@@ -42,6 +42,7 @@ public enum Request: Sendable {
     // session's directory, empty for the directory itself.
     case sessionListFolder(String, path: String)
     case sessionReadFile(String, path: String)
+    case sessionListChanges(String)
 
     var kind: ReplyKind {
         switch self {
@@ -56,6 +57,7 @@ public enum Request: Sendable {
         case .sessionImage: .image
         case .sessionListFolder: .folder
         case .sessionReadFile: .file
+        case .sessionListChanges: .changes
         case .sessionSend: .sent
         case .workspaceCreate: .workspace
         case .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceRemove,
@@ -125,6 +127,8 @@ public enum Request: Sendable {
             (method, params) = ("session/list_folder", ["session_id": .string(sessionID), "path": .string(path)])
         case .sessionReadFile(let sessionID, let path):
             (method, params) = ("session/read_file", ["session_id": .string(sessionID), "path": .string(path)])
+        case .sessionListChanges(let sessionID):
+            (method, params) = ("session/list_changes", ["session_id": .string(sessionID)])
         }
         var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
         line.append(0x0A)
@@ -240,6 +244,7 @@ public enum ReplyKind: Sendable {
     case image
     case folder
     case file
+    case changes
     // done is the reply of a request with no result to read.
     case done
 }
@@ -268,6 +273,9 @@ public enum Reply: Sendable {
     case folder([FolderEntry])
     // file is session/read_file's answer: the file's text.
     case file(String)
+    // changes is session/list_changes's answer: the directory's branch and
+    // changed files.
+    case changes(Changes)
     case done
     case failure(String)
     // unsavedWork is oxd's refusal to remove a worktree holding work the
@@ -458,6 +466,41 @@ public struct FolderEntry: Sendable, Equatable, Decodable {
         self.name = name
         self.folder = folder
     }
+}
+
+// Changes is a session's directory's changes from where its branch left the
+// workspace's branch: its branch, nil when HEAD is detached, and its changed
+// files in no order.
+public struct Changes: Sendable, Equatable, Decodable {
+    public let branch: String?
+    public let files: [ChangedFile]
+
+    public init(branch: String?, files: [ChangedFile]) {
+        self.branch = branch
+        self.files = files
+    }
+}
+
+// ChangedFile is a changed file, by slash-separated path relative to the
+// session's directory, and the lines its change adds and removes.
+public struct ChangedFile: Sendable, Equatable, Decodable {
+    public let path: String
+    public let status: FileStatus
+    public let added: Int
+    public let removed: Int
+
+    public init(path: String, status: FileStatus, added: Int, removed: Int) {
+        self.path = path
+        self.status = status
+        self.added = added
+        self.removed = removed
+    }
+}
+
+public enum FileStatus: String, Sendable, Decodable {
+    case added
+    case modified
+    case deleted
 }
 
 public struct Workspace: Sendable, Equatable, Identifiable {
@@ -784,6 +827,8 @@ private struct Line: Decodable {
                 inbound = .reply(id, .folder(try c.decode(FolderResult.self, forKey: .result).entries))
             case .file:
                 inbound = .reply(id, .file(try c.decode(FileResult.self, forKey: .result).text))
+            case .changes:
+                inbound = .reply(id, .changes(try c.decode(Changes.self, forKey: .result)))
             }
         } catch {
             inbound = .reply(id, .failure("could not read the reply: \(error)"))

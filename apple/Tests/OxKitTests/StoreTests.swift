@@ -29,6 +29,17 @@ private func changes(_ read: () -> Void) -> Changes {
     return result
 }
 
+// fileReply answers a file tree request: an empty folder, or the changes
+// listed in files on branch.
+private func fileReply(
+    _ request: (id: Int, method: String, params: [String: Any]), branch: String = "main", files: [[String: Any]] = []
+) -> String {
+    if request.method == "session/list_changes" {
+        return reply(request.id, ["branch": branch, "files": files])
+    }
+    return reply(request.id, ["entries": [Any]()])
+}
+
 // The drop handler must request its data synchronously, even though the
 // providers can deliver later. These providers finish when the test tells them.
 private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable {
@@ -770,16 +781,22 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let root = try await h.peer.request()
         #expect(root.method == "session/list_folder")
         #expect(root.params as? [String: String] == ["session_id": pinned, "path": ""])
-        h.store.refreshFiles()
-        try await h.peer.write(reply(root.id, ["entries": [
-            ["name": "b.txt", "folder": false], ["name": "src", "folder": true], ["name": "a10.txt", "folder": false],
-            ["name": "a9.txt", "folder": false],
-        ]]))
-        try await waitUntil { h.store.folders[""] != nil }
+        let changes = try await h.peer.request()
+        #expect(changes.method == "session/list_changes")
+        #expect(changes.params as? [String: String] == ["session_id": pinned])
+        try await h.peer.write([
+            reply(root.id, ["entries": [
+                ["name": "b.txt", "folder": false], ["name": "src", "folder": true], ["name": "a10.txt", "folder": false],
+                ["name": "a9.txt", "folder": false],
+            ]]),
+            refuse(changes.id, "not a git repository"),
+        ])
+        try await waitUntil { h.store.folders[""] != nil && h.store.changes != nil }
         #expect(h.store.folders[""] == .value([
             FolderEntry(name: "src", folder: true), FolderEntry(name: "a9.txt", folder: false),
             FolderEntry(name: "a10.txt", folder: false), FolderEntry(name: "b.txt", folder: false),
-        ]), "a second refresh while the first is in flight sends nothing")
+        ]))
+        #expect(h.store.changes == .failed("not a git repository"))
 
         h.store.setExpanded("src", true)
         let src = try await h.peer.request()
@@ -788,12 +805,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.store.folders["src"] != nil }
         #expect(h.store.folders["src"] == .failed("permission denied"))
 
-        // A refresh lists the directory and each expanded folder again.
+        // A refresh lists the directory, each expanded folder, and the
+        // changes again.
         h.store.refreshFiles()
-        let refreshed = [try await h.peer.request(), try await h.peer.request()]
-        #expect(Set(refreshed.map { $0.params["path"] as! String }) == ["", "src"])
-        try await h.peer.write(refreshed.map { reply($0.id, ["entries": []]) })
-        try await waitUntil { h.store.folders["src"] == .value([]) }
+        let refreshed = try await h.peer.requests(3)
+        #expect(Set(refreshed.map { $0.params["path"] as? String }) == ["", "src", nil])
+        try await h.peer.write(refreshed.map { fileReply($0) })
+        try await waitUntil { h.store.folders["src"] == .value([]) && h.store.changes != .failed("not a git repository") }
 
         h.store.showFile("b.txt")
         let read = try await h.peer.request()
@@ -828,7 +846,115 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // Selecting another session drops the files.
         h.store.select(top)
-        #expect(h.store.folders.isEmpty && h.store.expanded.isEmpty && h.store.openFile == nil)
+        #expect(h.store.folders.isEmpty && h.store.expanded.isEmpty && h.store.openFile == nil && h.store.changes == nil)
+    }
+
+    // Refreshes asked for while a listing is in flight send it once more when
+    // it settles, and changes equal to those shown are not assigned again.
+    @Test func fileRefreshesCoalesce() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        h.store.showingFileTree = true
+        h.store.refreshFiles()
+        let first = try await h.peer.requests(2)
+        h.store.refreshFiles()
+        h.store.refreshFiles()
+        h.store.refreshFiles()
+        let files: [[String: Any]] = [
+            ["path": "src/a.go", "status": "added", "added": 3, "removed": 0],
+            ["path": "src/b.go", "status": "modified", "added": 1, "removed": 1],
+        ]
+        try await h.peer.write(first.map { fileReply($0, branch: "ox/x", files: files) })
+        let second = try await h.peer.requests(2)
+        let methods: Set<String> = ["session/list_folder", "session/list_changes"]
+        #expect(Set(second.map { $0.method }) == methods)
+        try await waitUntil { h.store.changes != nil }
+        let shown = h.store.changes
+        if case .value(let changes) = shown {
+            #expect(changes.branch == "ox/x" && changes.added == 4 && changes.removed == 1)
+            #expect(changes.statuses == ["src/a.go": .added, "src/b.go": .modified, "src": .modified])
+        } else {
+            Issue.record("changes are \(String(describing: shown))")
+        }
+
+        // The follow-ups' identical replies change nothing the views observe.
+        let store: Store = h.store
+        let observed = changes {
+            _ = store.changes
+            _ = store.folders
+        }
+        try await h.peer.write(second.map { fileReply($0, branch: "ox/x", files: files) })
+        h.store.refreshFiles()
+        let third = try await h.peer.requests(2)
+        #expect(Set(third.map { $0.method }) == methods, "the follow-ups settled, so a refresh sends anew")
+        #expect(!observed.changed)
+    }
+
+    // One changes listing runs at a time, across sessions: one asked for
+    // while another session's is in flight is sent once that settles, and the
+    // settled one's reply is ignored.
+    @Test func oneChangesListingRunsAtATime() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        h.store.showingFileTree = true
+        h.store.refreshFiles()
+        let first = try await h.peer.requests(2)
+        let listing = try #require(first.first { $0.method == "session/list_changes" })
+        #expect(listing.params["session_id"] as? String == pinned)
+
+        h.store.select(top)
+        h.store.refreshFiles()
+        let next = try await h.peer.requests(2)
+        #expect(Set(next.map { $0.method }) == ["session/get", "session/list_folder"])
+        try await h.peer.write(fileReply(listing, files: [["path": "a", "status": "added", "added": 1, "removed": 0]]))
+        let current = try await h.peer.request()
+        #expect(current.method == "session/list_changes")
+        #expect(current.params["session_id"] as? String == top)
+        #expect(h.store.changes == nil, "the other session's listing is ignored")
+    }
+
+    // While the file tree is hidden, a refresh asked for in flight, and one
+    // the lost connection cut off, are not sent; a file read still is.
+    @Test func aHiddenTreeSendsNoFollowUps() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        h.store.refreshFiles()
+        let first = try await h.peer.requests(2)
+        h.store.refreshFiles()
+        try await h.peer.write(first.map { fileReply($0) })
+        try await waitUntil { h.store.folders[""] != nil && h.store.changes != nil }
+        h.store.showFile("a.txt")
+        #expect(try await h.peer.request().method == "session/read_file", "no follow-up listing was sent")
+
+        h.store.refreshFiles()
+        _ = try await h.peer.requests(2)
+        try await h.reconnect()
+        let resent = try await h.peer.requests(4)
+        #expect(Set(resent.map { $0.method }) == ["workspace/list", "harness/list", "session/get", "session/read_file"])
+    }
+
+    // While the file tree is shown, the selected session's tool results and
+    // the end of its running turn refresh it.
+    @Test func fileTreeRefreshesAfterToolResults() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        h.store.showingFileTree = true
+        try await h.peer.write(update(pinned, ["type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false]]))
+        let afterTool = try await h.peer.requests(2)
+        let methods: Set<String> = ["session/list_folder", "session/list_changes"]
+        #expect(Set(afterTool.map { $0.method }) == methods)
+        try await h.peer.write(afterTool.map { fileReply($0) })
+
+        // A turn starting refreshes nothing; its end does.
+        try await h.peer.write(update(pinned, ["type": "state", "state": "running"]))
+        try await waitUntil { h.session[pinned]?.state == .running }
+        try await h.peer.write(update(pinned, ["type": "state", "state": "idle"]))
+        let afterTurn = try await h.peer.requests(2)
+        #expect(Set(afterTurn.map { $0.method }) == methods)
     }
 
     // A keystroke changes only the draft, so the views that read the
