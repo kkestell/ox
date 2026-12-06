@@ -82,11 +82,9 @@ func (sess *session) deliverFirst(input agent.Input) {
 	images, err := sess.storeImages(input.Images)
 	if err == nil {
 		input.Images = images
-		err = sess.startForInput()
-	}
-	if err == nil {
-		if err = sess.agent.Send(input); err != nil {
-			sess.agent.Stop()
+		var a agent.Agent
+		if a, err = sess.start(); err == nil {
+			err = a.Send(input)
 		}
 	}
 	if err == nil {
@@ -97,9 +95,7 @@ func (sess *session) deliverFirst(input agent.Input) {
 	dropped.Time = time.Now()
 	sess.update(dropped)
 	sess.update(agent.Update{Type: agent.UpdateExited, Error: err.Error(), Time: dropped.Time})
-	if sess.agent != nil {
-		sess.parked()
-	}
+	sess.stop()
 }
 
 // admitSessionLocked checks a top-level session's creation and returns its
@@ -203,20 +199,14 @@ func (s *Server) launch(w *workspace, record *store.Session, first func(*session
 	return sess, nil
 }
 
-// discardUnpublished stops the agent of a session that was never published
-// and waits for its processes to exit, so its directory can be removed, then
-// deletes its stored row. The session then ends as run would end it, so work
-// it started, such as titling, stops, and a post to it reports false.
+// discardUnpublished ends a session that was never published, whose agent
+// stops and whose processes exit first, so its directory can be removed, then
+// deletes its stored row.
 func (s *Server) discardUnpublished(sess *session) {
-	if sess.agent != nil {
-		sess.agent.Stop()
-		<-sess.agent.Reaped()
-	}
+	sess.discard()
 	if err := s.store.DeleteSession(sess.id); err != nil {
 		log.Printf("session %s: delete unpublished session: %v", sess.id, err)
 	}
-	sess.cancel()
-	close(sess.done)
 }
 
 // checkChildLocked reports why parent may not have a child named name now, in
@@ -247,7 +237,7 @@ func (s *Server) checkStarterLocked(caller *session) error {
 	if caller.archived {
 		return errArchived
 	}
-	if caller.deleting != nil {
+	if caller.deleting() {
 		return errDeleting
 	}
 	return nil

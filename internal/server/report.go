@@ -46,7 +46,7 @@ func (sess *session) report(update agent.Update) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	recipient := s.reportsToLocked(sess)
-	if recipient == nil || sess.deleting != nil {
+	if recipient == nil || sess.deleting() {
 		return
 	}
 	sess.reports = append(sess.reports, agent.Report{From: sess.id, FromLabel: sess.labelLocked(), Text: text})
@@ -69,7 +69,7 @@ func (s *Server) reportsToLocked(sess *session) *session {
 func (s *Server) reportersLocked(sess *session) []*session {
 	var reporters []*session
 	for _, other := range s.sessions {
-		if other.reportsTo() == sess.id && other.deleting == nil {
+		if other.reportsTo() == sess.id && !other.deleting() {
 			reporters = append(reporters, other)
 		}
 	}
@@ -84,7 +84,7 @@ func (s *Server) reportersLocked(sess *session) []*session {
 // reporters' reports, all guarded by Server.mu, and every change to one of
 // them calls familyChangedLocked. The caller holds Server.mu.
 func (s *Server) readyLocked(sess *session) (reporters []*session, ready bool) {
-	if s.closed || sess.archived || sess.deleting != nil {
+	if s.closed || sess.archived || sess.deleting() {
 		return nil, false
 	}
 	switch sess.state {

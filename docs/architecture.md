@@ -142,13 +142,13 @@ Session state is split strictly between `Server.mu` and per-session goroutines.
 Each connection handles incoming requests on separate goroutines, and each
 connection writes through its own queue.
 
-| Owner             | Owns                                                                                                                                                                                         | Access rule                                                                                                                                                                                                                                                                                                         |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, `deleting` (written only by the session goroutine), and shutdown flag.         | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
-| Session goroutine | Settings, resume token, history, the read position and latest finished turn, active agent, park timer, and `exiting`.                                                                        | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
-| `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore. | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
-| Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                          | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
-| Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                            | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
+| Owner             | Owns                                                                                                                                                                                                           | Access rule                                                                                                                                                                                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, each session's phase in `session.life` (written only by the session's owner), and shutdown flag. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while posting to a session, launching a harness, running git, or handing input to an agent. `Server.connsMu`, which guards the connection set, is taken after it.                 |
+| Session goroutine | Settings, resume token, history, the read position and latest finished turn, and, in `session.life`, the running agent, its park timer, and `retired`.                                                         | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not. |
+| `worktreeGit`     | Ox's git commands that read or change a repository's worktree registrations: each creation's checkout after its `rev-parse` calls, each discard, each check, each removal, and each restore.                   | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                     |
+| Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                                            | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                       |
+| Pin and Unpin     | Pinned flags (under `Server.mu`).                                                                                                                                                                              | Look up the session, refuse a child, set the flag, and queue the response in one critical section without posting to a goroutine.                                                                                                                                                                                   |
 
 Synchronous waits between session goroutines flow in one direction only, so
 cycles cannot happen:
@@ -173,6 +173,15 @@ The [protocol](protocol.md#workspaces-and-sessions) states the session
 lifecycle. Its owners:
 
 - **Startup:** `oxd` loads stored workspaces and sessions, all parked.
+- **Phase:** `session.life`, in `server/lifecycle.go`, holds where a session is
+  between creation and its end: `phaseParked`, `phaseRunning` with the agent and
+  its park timer, `phaseDeleting` with the delete's reply, or `phaseEnded`. A
+  session is built parked, and every later read or change of `life` is a method
+  in that file. `enterLocked` is the one writer of the phase, under `Server.mu`,
+  and at the end of a delete re-checks report delivery for the session and the
+  session it reports to. The session's owner, its builder until its goroutine
+  starts, reads the phase without the lock; any other goroutine holds
+  `Server.mu` and reads only which phase it is.
 - **Resume tokens:** The session goroutine holds the harness's conversation
   token, saves it on `OnResumable`, and passes it on later starts.
 - **Persistence order:** Workspace and session membership changes are stored
@@ -204,26 +213,29 @@ lifecycle. Its owners:
 
 1. Archive runs on the target session's goroutine and walks descendants
    breadth-first.
-2. It posts a hold operation to each descendant (ancestor before children, so no
-   new children can be created on a held parent). Each member reports whether it
-   is parked or its agent is idle, which the harness answers from its own state,
-   counting a configuration in progress as busy, then waits.
+2. `holdFamily`, in `server/hold.go`, posts a hold operation to each descendant
+   (ancestor before children, so no new children can be created on a held
+   parent). Each member reports whether it is parked or its agent is idle, which
+   the harness answers from its own state, counting a configuration in progress
+   as busy, then waits.
 3. If every member is free and, without `discard_changes`, a top-level session's
-   worktree holds no work its removal would lose, archive stores and sets the
-   archived flags under `Server.mu`, stops its own agent, and releases the
-   descendants to stop theirs. Each released descendant hands back a copy of its
-   `exiting`. Otherwise it releases them unchanged.
-4. For a top-level worktree session, archive waits on every `Reaped` channel in
-   the family's `exiting`, then removes the worktree with the same checks, which
-   `discard_changes` skips. The goroutine stays busy until the removal ends, and
-   every unarchive in the family goes through it, since a descendant's is
-   refused while its parent is archived, so no member starts in the folder while
-   it is removed.
+   worktree holds no work its removal would lose, `markArchived` stores and sets
+   the archived flags under `Server.mu`. The hold's `release` then stops the
+   target's agent and releases the descendants to stop theirs, and each released
+   descendant hands back a copy of its `retired`. Otherwise `release` releases
+   them unchanged.
+4. For a top-level worktree session, `removeArchivedWorktree` waits on every
+   `Reaped` channel in the family's `retired`, then removes the worktree with
+   the same checks, which `discard_changes` skips. The goroutine stays busy
+   until the removal ends, and every unarchive in the family goes through it,
+   since a descendant's is refused while its parent is archived, so no member
+   starts in the folder while it is removed.
 5. Archive replies once every member has stopped and any removal has ended.
 6. Two concurrent archives in the same family cannot deadlock because holds
    travel strictly from ancestor to descendant.
 
-`startForInput` owns the start checks shared by prompts and messages.
+`session.start` owns the start checks shared by prompts and messages, and is the
+one place that refuses to start an archived session.
 
 ### Child sessions and reports
 
@@ -315,12 +327,12 @@ flowchart LR
   destroy["destroy on session goroutine"]
   check["Check worktree for unsaved work"]
   refused["Reply refusal (session unchanged)"]
-  stop["Set session.deleting, stop agent"]
-  wait["Delete goroutine waits on exiting Reaped channels"]
+  stop["Enter phaseDeleting, stop agent"]
+  wait["Delete goroutine waits on retired Reaped channels"]
   gitrm["Remove git worktree"]
   done["Post outcome back to session goroutine"]
-  ok["Delete row and unpublish"]
-  fail["Clear deleting, deliver held reports, reply error (remains parked)"]
+  ok["Delete row, unpublish, enter phaseEnded"]
+  fail["Enter phaseParked, deliver held reports, reply error"]
 
   destroy --> check --> stop --> wait --> gitrm --> done
   check -- "unsaved work" --> refused
@@ -329,8 +341,9 @@ flowchart LR
 ```
 
 `Agent.Reaped` closes once every process the agent started has exited and been
-reaped. Every dropped agent passes through `session.parked`, which appends its
-`Reaped` channel to `session.exiting` and prunes closed ones.
+reaped. Every agent a session's goroutine drops passes through `session.retire`,
+which appends its `Reaped` channel to `session.life`'s `retired` and prunes
+closed ones.
 
 ## Agents
 
