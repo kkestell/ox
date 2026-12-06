@@ -58,7 +58,7 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 		record.Worktree = filepath.Join(worktrees, record.ID)
 		record.Directory = filepath.Join(record.Worktree, prefix)
 	}
-	sess, err := s.storeSession(w, record, prompt)
+	sess, err := s.storeSession(w, record, store.UserPrompt{Text: prompt})
 	if err != nil {
 		return err
 	}
@@ -111,10 +111,10 @@ func (s *Server) admitSessionLocked(workspaceID string, record *store.Session) (
 }
 
 // storeSession stores the session record describes in w and builds it,
-// unpublished, labeled and titled from prompt, or "". Its creation time is set
-// here, just before it is published or launched, so the list and the store
-// order sessions alike.
-func (s *Server) storeSession(w *workspace, record *store.Session, prompt string) (*session, error) {
+// unpublished, labeled and titled from prompt, which may be zero. Its
+// creation time is set here, just before it is published or launched, so the
+// list and the store order sessions alike.
+func (s *Server) storeSession(w *workspace, record *store.Session, prompt store.UserPrompt) (*session, error) {
 	record.CreatedAt = time.Now()
 	if err := s.store.AddSession(w.id, record); err != nil {
 		log.Printf("session %s: store session: %v", record.ID, err)
@@ -179,7 +179,7 @@ func (s *Server) addChild(parent *session, record *store.Session, physical, text
 // published, so the caller owns it until it publishes it or discards it with
 // discardUnpublished. A failure leaves no agent or stored row.
 func (s *Server) launch(w *workspace, record *store.Session, first func(*session) error) (*session, error) {
-	sess, err := s.storeSession(w, record, "")
+	sess, err := s.storeSession(w, record, store.UserPrompt{})
 	if err != nil {
 		return nil, err
 	}

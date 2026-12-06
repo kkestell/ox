@@ -1078,10 +1078,26 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("titling asked %d runes, not the first %d of the long prompt and its reply", utf8.RuneCountInString(titling.text), titleInputRunes)
 	}
 	titling.reply <- reply{err: errors.New("titling failed")}
+	idle(c, long)
+
+	t.Log("after a restart, a session whose first turn has ended is titled from it no more")
+	s.Close()
+	s, err = newServer(st, cfg, 0, harnesses, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c = connect(t, s)
+	c.call("session/send", map[string]string{"session_id": long, "text": "again"})
+	idle(c, long)
 
 	t.Log("a session destroyed while it is titled is labeled no more")
 	doomed, _ := create("Doomed")
-	titling = nextAsk()
+	// The long session's turn after the restart asked nothing, so this is
+	// the next request.
+	if titling = nextAsk(); titling.text != titlingText("Doomed", "You said: Doomed") {
+		t.Fatalf("titling asked %q, not for the doomed session", titling.text)
+	}
 	idle(c, doomed)
 	c.call("session/destroy", map[string]string{"session_id": doomed})
 	select {
