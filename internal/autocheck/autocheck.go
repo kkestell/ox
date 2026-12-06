@@ -759,7 +759,11 @@ func goRule(args []*syntax.Word) (Verdict, string) {
 	return Judge, "go " + words[0]
 }
 
-var makeTargets = set("all build test lint check fmt format vet docs e2e live metrics build-go test-go test-kit test-live lint-go format-go format-docs measure-go")
+var makeTarget = regexp.MustCompile(`^(all|build|test|lint|check|fmt|format|vet|docs|measure)(-[a-z0-9-]+)?$`)
+
+func makeTargetRuns(target string) bool {
+	return makeTarget.MatchString(target) && !strings.HasSuffix(target, "-ui") && !strings.HasSuffix(target, "-live")
+}
 
 func makeRule(args []*syntax.Word) (Verdict, string) {
 	targets := 0
@@ -771,7 +775,7 @@ func makeRule(args []*syntax.Word) (Verdict, string) {
 		case v == "-C" || v == "-f" || v == "-j":
 			i++
 		case strings.HasPrefix(v, "-") || strings.Contains(v, "="):
-		case makeTargets[v]:
+		case makeTargetRuns(v):
 			targets++
 		default:
 			return Judge, "make " + v
