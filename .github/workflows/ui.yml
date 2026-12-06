@@ -1,11 +1,22 @@
 name: UI tests
 
-# The UI tests take over a Mac's screen and take about half an hour, so they
-# run when started from the Actions tab or with `gh workflow run ui.yml`. Each
-# platform's run stops at its first failing test, and the matrix's fail-fast
-# then cancels the other platform's.
+# The UI tests take about half an hour and need a Mac's screen, so they run
+# outside the merge gate: on each push to main, on pull requests that change
+# Ox.app, and when started by hand. A failed run on main opens a bug issue
+# titled "UI tests fail on main", or comments on the open one.
 on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - apple/**
+      - scripts/iphone.py
+      - .github/workflows/ui.yml
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ui:
@@ -13,6 +24,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - platform: mac
@@ -20,7 +32,7 @@ jobs:
             result: apple/build/mac-ui-tests.xcresult
           - platform: ios
             build: apple/build/ios-tests
-            result: apple/build/ios-tests/Logs/Test/*.xcresult
+            result: apple/build/ios-tests.xcresult
     permissions:
       contents: read
       actions: write
@@ -34,8 +46,8 @@ jobs:
         with:
           go-version-file: go.mod
       # SwiftPM's packages and builds, and the UI test bundle's build. Each
-      # run starts from the newest and saves its own, passing or failing, so
-      # builds are incremental; the older one is then deleted.
+      # run starts from main's newest; main saves its own, passing or failing,
+      # and the older one is then deleted.
       - id: cache
         uses: actions/cache/restore@v6
         with:
@@ -50,12 +62,53 @@ jobs:
         with:
           name: ${{ matrix.platform }}-ui-tests.xcresult
           path: ${{ matrix.result }}
-      - if: always()
+      - if: failure()
+        shell: bash
+        run: |
+          {
+            echo "${{ matrix.platform }}:"
+            xcrun xcresulttool get test-results summary --path ${{ matrix.result }} |
+              jq -r '.testFailures | if length > 0 then .[] | "- `\(.testIdentifierString)`" else "- the run failed outside a test; see its log" end' ||
+              echo "- the run failed outside a test; see its log"
+          } > failed-${{ matrix.platform }}.md
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-${{ matrix.platform }}
+          path: failed-${{ matrix.platform }}.md
+      - if: always() && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
           path: |
             apple/.build
             ${{ matrix.build }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - if: always()
+      - if: always() && github.ref == 'refs/heads/main'
         run: .github/prune-caches.sh ${{ matrix.platform }}-ui- ${{ steps.cache.outputs.cache-primary-key }}
+
+  report:
+    needs: ui
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: UI tests fail on main
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: failed-*
+          merge-multiple: true
+      - run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "[Run $GITHUB_RUN_ID]($run) of $GITHUB_SHA failed."
+            echo
+            cat failed-*.md 2>/dev/null || echo "The run failed outside a test; see its log."
+          } > body.md
+          issue=$(gh issue list --state open --label bug --limit 1000 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | first | .number // empty')
+          if [ -n "$issue" ]; then gh issue comment "$issue" --body-file body.md
+          else gh issue create --title "$TITLE" --label bug --body-file body.md; fi
