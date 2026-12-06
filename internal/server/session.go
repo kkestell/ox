@@ -65,9 +65,6 @@ type session struct {
 	// read it, never above finished. Written only by run, under the lock, so
 	// run reads them without it.
 	finished, read int64
-	// deleting answers the delete in progress, nil when none is. Written
-	// only by run, under the lock, so run reads it without the lock.
-	deleting func(error)
 
 	// reports are the reports of this session's turns and exit that its
 	// recipient has not taken, oldest first. Guarded by Server.mu, beside the
@@ -79,12 +76,10 @@ type session struct {
 	settings    agent.Settings
 	resumeToken string
 	history     history
-	agent       agent.Agent // nil while parked
-	parkTimer   *time.Timer // armed while the agent is parkable
-	ended       bool
-	// exiting holds the Reaped channels of dropped agents whose processes
-	// may still be running, so a delete waits for them.
-	exiting []<-chan struct{}
+
+	// The session's agent and where the session is between creation and its
+	// end, read and written through the methods in lifecycle.go.
+	life life
 }
 
 // newSession builds a stored session, whose goroutine its caller starts.
@@ -100,46 +95,10 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 		settings:    agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode},
 		resumeToken: record.ResumeToken,
 		history:     history{store: s.store, sessionID: record.ID},
+		life:        life{phase: phaseParked{}},
 	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
 	return sess
-}
-
-func (sess *session) run() {
-	defer close(sess.done)
-	defer sess.cancel()
-	for !sess.ended {
-		var events <-chan agent.Event
-		if sess.agent != nil {
-			events = sess.agent.Events()
-		}
-		var park <-chan time.Time
-		if sess.parkTimer != nil {
-			park = sess.parkTimer.C
-		}
-		select {
-		case op := <-sess.ops:
-			op()
-		case event := <-events:
-			sess.agent.Handle(event)
-			if sess.agent.Exited() {
-				sess.parked()
-			}
-		case <-park:
-			sess.parkTimer = nil
-			sess.stop()
-		}
-		sess.armPark()
-	}
-}
-
-// snapshot is the agent's snapshot, or a parked one with no approvals or
-// inputs while the session is parked.
-func (sess *session) snapshot() agent.Snapshot {
-	if sess.agent == nil {
-		return agent.Snapshot{State: agent.StateParked, Approvals: []agent.Approval{}, Queued: []agent.Input{}}
-	}
-	return sess.agent.Snapshot()
 }
 
 // sendPrompt refuses a user prompt while any input waits for the agent to
@@ -150,7 +109,8 @@ func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 	if len(sess.snapshot().Queued) != 0 {
 		return "", agent.ErrBusy
 	}
-	if err := sess.startForInput(); err != nil {
+	a, err := sess.start()
+	if err != nil {
 		return "", err
 	}
 	images, err := sess.storeImages(prompt.images)
@@ -159,7 +119,7 @@ func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 		return "", err
 	}
 	input := agent.Input{MessageID: newID(), Text: prompt.text, Images: images, Content: prompt.text}
-	if err := sess.agent.Send(input); err != nil {
+	if err := a.Send(input); err != nil {
 		sess.deleteImages(input.Images)
 		return "", err
 	}
@@ -186,19 +146,21 @@ func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
 
 // approve answers a pending approval. A parked session has none.
 func (sess *session) approve(requestID string, response json.RawMessage) error {
-	if sess.agent == nil {
+	a := sess.agent()
+	if a == nil {
 		return agent.ErrApprovalNotFound
 	}
-	return sess.agent.Approve(requestID, response)
+	return a.Approve(requestID, response)
 }
 
 // interrupt stops the agent's turn. A parked session has none to stop.
 func (sess *session) interrupt(done func(error)) {
-	if sess.agent == nil {
+	a := sess.agent()
+	if a == nil {
 		done(nil)
 		return
 	}
-	sess.agent.Interrupt(done)
+	a.Interrupt(done)
 }
 
 // configure applies patch to the session's settings. A model alone takes the
@@ -221,7 +183,8 @@ func (sess *session) configure(patch agent.SettingsPatch, done func(error)) {
 			return
 		}
 	}
-	if sess.agent == nil {
+	a := sess.agent()
+	if a == nil {
 		if sess.isArchived() {
 			done(errArchived)
 			return
@@ -230,7 +193,7 @@ func (sess *session) configure(patch agent.SettingsPatch, done func(error)) {
 		done(nil)
 		return
 	}
-	sess.agent.Configure(patch, func(err error) {
+	a.Configure(patch, func(err error) {
 		if errors.Is(err, agent.ErrExited) {
 			// Retain any changes the harness made in the meantime.
 			sess.adopt(patch.Apply(sess.settings))
@@ -257,11 +220,12 @@ func (sess *session) deleteImages(images []agent.Image) {
 // acceptMessage hands a message to the agent, which queues it behind every
 // input it has not taken.
 func (sess *session) acceptMessage(message agent.Input) error {
-	if err := sess.startForInput(); err != nil {
+	a, err := sess.start()
+	if err != nil {
 		return err
 	}
 	message.MessageID = newID()
-	return sess.agent.Send(message)
+	return a.Send(message)
 }
 
 // post runs op on the session's goroutine. It reports false once the session
@@ -273,73 +237,6 @@ func (sess *session) post(op func()) bool {
 	case <-sess.done:
 		return false
 	}
-}
-
-// armPark starts the park timer when the agent becomes parkable and stops it
-// when the agent stops being parkable, so the full period restarts each time.
-func (sess *session) armPark() {
-	parkable := sess.agent != nil && sess.server.parkAfter > 0 && sess.agent.Parkable()
-	switch {
-	case !parkable && sess.parkTimer != nil:
-		sess.parkTimer.Stop()
-		sess.parkTimer = nil
-	case parkable && sess.parkTimer == nil:
-		sess.parkTimer = time.NewTimer(sess.server.parkAfter)
-	}
-}
-
-var (
-	errArchived = errors.New("session is archived")
-	errDeleting = errors.New("session is being deleted")
-)
-
-// startForInput starts a parked session for an input, unless it is archived.
-// The sender receives the error of a harness that cannot be launched; a start
-// that fails later ends the agent, which drops its inputs and reports why.
-func (sess *session) startForInput() error {
-	if sess.agent != nil {
-		return nil
-	}
-	if sess.isArchived() {
-		return errArchived
-	}
-	return sess.start()
-}
-
-func (sess *session) start() error {
-	if sess.deleting != nil {
-		return errDeleting
-	}
-	directory, err := sess.runDirectory()
-	if err != nil {
-		return err
-	}
-	cronCreated, err := sess.server.store.CronCreated(sess.id)
-	if err != nil {
-		log.Printf("session %s: read history: %v", sess.id, err)
-	}
-	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
-		SessionID:   sess.id,
-		Workspace:   directory,
-		Resume:      sess.resumeToken,
-		CronCreated: cronCreated,
-		Recent:      sess.history.recent,
-		Settings:    sess.settings,
-		MCP: agent.MCPServer{
-			Command:  sess.server.mcp.Forwarder,
-			Env:      map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id},
-			Approved: approvedTools(),
-		},
-		OnUpdate:     sess.update,
-		OnResumable:  sess.markResumable,
-		OnConfigured: sess.adopt,
-		OnError:      func(err error) { log.Printf("session %s: %v", sess.id, err) },
-	})
-	if err != nil {
-		return err
-	}
-	sess.agent = a
-	return nil
 }
 
 // runDirectory is where the harness runs: the session's directory, which
@@ -362,125 +259,6 @@ func (sess *session) runDirectory() (string, error) {
 		return "", fmt.Errorf("session directory %s no longer exists", sess.directory)
 	}
 	return sess.directory, nil
-}
-
-// stop ends the agent at once; its process exits in the background.
-func (sess *session) stop() {
-	if sess.agent != nil {
-		sess.agent.Stop()
-		sess.parked()
-	}
-}
-
-// parked drops the agent that has ended, keeping what tells when its
-// processes have exited, and tells every client.
-func (sess *session) parked() {
-	sess.exiting = slices.DeleteFunc(sess.exiting, func(reaped <-chan struct{}) bool {
-		select {
-		case <-reaped:
-			return true
-		default:
-			return false
-		}
-	})
-	sess.exiting = append(sess.exiting, sess.agent.Reaped())
-	sess.agent = nil
-	sess.update(agent.Update{Type: agent.UpdateParked, Time: time.Now()})
-}
-
-// destroy puts the session into deleting and stops the agent, then waits off
-// the goroutine for every process the session started to exit and removes
-// its worktree, so the goroutine keeps answering meanwhile. finishDelete
-// takes the outcome back on the goroutine and replies. destroy refuses while
-// the session has children; a child is created only on its parent's
-// goroutine, which refuses while deleting, so none appears before the delete
-// finishes. It refuses a worktree holding work its removal would lose before
-// it stops anything; work written after that check is refused by the
-// removal, with the agent stopped. Nothing starts the agent while it waits,
-// since only the goroutine starts it and it refuses while deleting. While
-// deleting, the session makes no report, its untaken reports wait, and
-// reports to it wait.
-func (sess *session) destroy(reply func(error)) {
-	if sess.deleting != nil {
-		reply(errDeleting)
-		return
-	}
-	s := sess.server
-	s.mu.Lock()
-	hasChildren := len(s.children(sess)) > 0
-	s.mu.Unlock()
-	if hasChildren {
-		reply(errors.New("session has child sessions"))
-		return
-	}
-	if sess.worktree != "" {
-		if err := unsavedRefusal(sess.worktree); err != nil {
-			reply(err)
-			return
-		}
-	}
-	s.mu.Lock()
-	// The session is deleting before it stops, so its stop makes no report
-	// and delivers none to it.
-	sess.deleting = reply
-	s.mu.Unlock()
-	// The process stops first, so it records nothing after the events are gone.
-	sess.stop()
-	exiting := sess.exiting
-	sess.exiting = nil
-	id, workspace, worktree := sess.id, sess.workspace, sess.worktree
-	go func() {
-		for _, reaped := range exiting {
-			<-reaped
-		}
-		var err error
-		if worktree != "" {
-			err = deleteWorktree(id, workspace, worktree)
-		}
-		if !sess.post(func() { sess.finishDelete(err) }) {
-			reply(errShuttingDown)
-		}
-	}()
-}
-
-// finishDelete ends the delete in progress: it deletes the session and
-// removes it from every client, dropping its untaken reports, or, when that
-// fails, leaves the session parked and listed, with its reports and the
-// reports to it delivered as if no delete had been tried. Either way it
-// replies.
-func (sess *session) finishDelete(err error) {
-	reply := sess.deleting
-	if err == nil {
-		if err = sess.server.store.DeleteSession(sess.id); err != nil {
-			log.Printf("session %s: delete: %v", sess.id, err)
-		}
-	}
-	s := sess.server
-	if err != nil {
-		s.mu.Lock()
-		sess.deleting = nil
-		s.familyChangedLocked(s.reportsToLocked(sess))
-		s.familyChangedLocked(sess)
-		s.mu.Unlock()
-		reply(err)
-		return
-	}
-	s.mu.Lock()
-	delete(s.sessions, sess.id)
-	for _, w := range s.workspaces {
-		w.sessions = slices.DeleteFunc(w.sessions, func(other *session) bool { return other == sess })
-	}
-	s.broadcast("session/destroyed", struct {
-		SessionID string `json:"session_id"`
-	}{sess.id})
-	s.mu.Unlock()
-	sess.ended = true
-	reply(nil)
-}
-
-func (sess *session) end() {
-	sess.stop()
-	sess.ended = true
 }
 
 // update records an update and, for a member session, tells every client.

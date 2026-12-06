@@ -132,7 +132,7 @@ func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, fold
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		if sess.deleting != nil {
+		if sess.deleting() {
 			reply(failure(id, errDeleting))
 			return
 		}

@@ -3,45 +3,9 @@ package server
 import (
 	"errors"
 	"log"
-	"slices"
 
 	"github.com/kkestell/ox/internal/agent"
 )
-
-// free reports whether the session is parked or its agent is idle.
-func (sess *session) free() bool {
-	return sess.agent == nil || sess.agent.Idle()
-}
-
-// held is a session whose goroutine waits in hold until it is released.
-type held struct {
-	// free is whether the session was free when held.
-	free    bool
-	release chan<- bool
-	// exiting receives, once the session has handled its release, including
-	// any stop, the Reaped channels of its agents whose processes may still be
-	// running.
-	exiting <-chan []<-chan struct{}
-}
-
-// hold holds the session's goroutine until it is released through the result.
-// Released with true, the session stops its agent before it goes on. hold
-// reports false once the session has ended.
-func (sess *session) hold() (held, bool) {
-	free := make(chan bool)
-	release := make(chan bool, 1)
-	exiting := make(chan []<-chan struct{}, 1)
-	if !sess.post(func() {
-		free <- sess.free()
-		if <-release {
-			sess.stop()
-		}
-		exiting <- slices.Clone(sess.exiting)
-	}) {
-		return held{}, false
-	}
-	return held{<-free, release, exiting}, true
-}
 
 // archive archives sess and every session beneath it, once each is free, and
 // stops their agents. A top-level session's worktree is then removed, once
@@ -50,58 +14,44 @@ func (sess *session) hold() (held, bool) {
 // work written after that check leaves the family archived and the worktree
 // in place, with the reason as the error. It runs on sess's goroutine, which
 // stays busy until the removal ends, so an unarchive, which runs there too,
-// cannot start a member in the folder meanwhile.
-//
-// It walks the family breadth-first, holding each descendant's goroutine
-// before it reads that descendant's children, and holds them all while it
-// checks them and sets their flags, so none starts in between. A child is
-// created only on its parent's goroutine, so the children read while their
-// parent is running this or held are all of them. An archive posts only from
-// an ancestor to its descendants, so two in one family cannot wait on each
-// other.
+// cannot start a member in the folder meanwhile. The family is held while it
+// is checked and its flags are set, so no member starts in between.
 func (sess *session) archive(discardChanges bool) error {
-	s := sess.server
-	members, holds := []*session{sess}, []held{}
-	for i := 0; i < len(members); i++ {
-		s.mu.Lock()
-		children := s.children(members[i])
-		s.mu.Unlock()
-		for _, c := range children {
-			if h, ok := c.hold(); ok {
-				members, holds = append(members, c), append(holds, h)
-			}
-		}
-	}
-	err := func() error {
-		if !sess.free() || slices.ContainsFunc(holds, func(h held) bool { return !h.free }) {
-			return agent.ErrBusy
-		}
-		// Only a top-level session has a worktree. A failed check, such as
-		// for a repository that was moved, comes back from the removal, after
-		// the family is archived.
-		if sess.worktree != "" && !discardChanges {
-			if err := unsavedRefusal(sess.worktree); err != nil {
-				return err
-			}
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.setArchivedLocked(members, true)
-	}()
-	if err == nil {
-		sess.stop()
-	}
-	for _, h := range holds {
-		h.release <- err == nil
-	}
-	exiting := slices.Clone(sess.exiting)
-	for _, h := range holds {
-		exiting = append(exiting, <-h.exiting...)
-	}
+	family := sess.holdFamily()
+	err := sess.markArchived(family, discardChanges)
+	retired := family.release(err == nil)
 	if err != nil || sess.worktree == "" {
 		return err
 	}
-	for _, reaped := range exiting {
+	return sess.removeArchivedWorktree(retired, discardChanges)
+}
+
+// markArchived archives the held family, once every member is free and,
+// without discardChanges, sess's worktree holds no work its removal would
+// lose. It stores and sets the members' flags and tells every client.
+func (sess *session) markArchived(family familyHold, discardChanges bool) error {
+	if !family.free() {
+		return agent.ErrBusy
+	}
+	// Only a top-level session has a worktree. A failed check, such as for a
+	// repository that was moved, comes back from the removal, after the
+	// family is archived.
+	if sess.worktree != "" && !discardChanges {
+		if err := unsavedRefusal(sess.worktree); err != nil {
+			return err
+		}
+	}
+	s := sess.server
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setArchivedLocked(family.members, true)
+}
+
+// removeArchivedWorktree removes the archived session's worktree, once the
+// family's processes behind retired have exited and the worktree's branch is
+// recorded.
+func (sess *session) removeArchivedWorktree(retired []<-chan struct{}, discardChanges bool) error {
+	for _, reaped := range retired {
 		<-reaped
 	}
 	if err := sess.recordWorktreeBranch(); err != nil {
