@@ -9,7 +9,6 @@ returns the proxy's address as endpoint.
 """
 
 import argparse
-from contextlib import contextmanager
 import importlib.util
 import os
 from pathlib import Path
@@ -27,7 +26,8 @@ import time
 import zlib
 
 APPLE = Path(__file__).resolve().parents[1]
-DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+sys.path.insert(0, str(APPLE.parent / "scripts"))
+import iphone
 
 spec = importlib.util.spec_from_file_location("mac_test", APPLE / "macOS" / "test.py")
 mac = importlib.util.module_from_spec(spec)
@@ -124,21 +124,6 @@ def add_photo(udid):
         subprocess.run(["xcrun", "simctl", "addmedia", udid, str(photo)], check=True)
 
 
-@contextmanager
-def simulator():
-    """Creates an iPhone simulator on the newest iOS runtime and deletes it afterward."""
-    name = f"Ox Test {secrets.token_hex(3)}"
-    created = subprocess.run(["xcrun", "simctl", "create", name, DEVICE_TYPE],
-                             capture_output=True, text=True, check=True)
-    udid = created.stdout.strip()
-    try:
-        add_photo(udid)
-        yield udid
-    finally:
-        subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
-        subprocess.run(["xcrun", "simctl", "delete", udid], check=True)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="tests to run, as Class or Class/testName")
@@ -157,7 +142,8 @@ def main():
     if shutil.which("claude"):
         env["TEST_RUNNER_OX_CLAUDE"] = "1"
     try:
-        with simulator() as simulator_id:
+        with iphone.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
+            add_photo(simulator_id)
             code = mac.run_tests([
                 "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
                 "-destination", f"platform=iOS Simulator,id={simulator_id}",

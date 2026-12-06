@@ -108,11 +108,6 @@ type startupTimeout struct{ limit time.Duration }
 // pending schedules at the end of each completed turn.
 const initializeRequest = `{"subtype":"initialize","hooks":{"Stop":[{"hookCallbackIds":["stop"]}]}}`
 
-// lostConversation tells the user that the next prompt starts a new
-// conversation. The prompt that found the conversation gone is dropped, so
-// the user decides whether to send it without the earlier context.
-const lostConversation = "Claude could not resume the earlier conversation; the next prompt starts a new one without its context"
-
 // start launches Claude by running command and returns the agent starting,
 // before Claude has answered initialize. With thinkingSummaries, Claude
 // streams a summary of its thinking. A plugin that is not empty is a plugin
@@ -396,7 +391,7 @@ func (a *Agent) startFailed(s *starting, reason string) {
 	if s.noConversation {
 		a.onError(fmt.Errorf("resume conversation: %s", s.reason))
 		a.onResumable("")
-		reason = lostConversation
+		reason = agent.LostConversation("Claude")
 	}
 	a.end(reason)
 }

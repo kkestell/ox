@@ -20,13 +20,21 @@ func TestDeliveryEndsWithTheAgent(t *testing.T) {
 		deliverOutput(captured, events, done)
 		close(returned)
 	}()
-	captured <- "a line"
+	deadline := time.After(5 * time.Second)
+	send := func(event agent.Event) {
+		select {
+		case captured <- event:
+		case <-deadline:
+			t.Fatal("delivery stopped reading the process's output")
+		}
+	}
+	send("a line")
 	close(done)
-	captured <- Exit{}
+	send(Exit{})
 	close(captured)
 	select {
 	case <-returned:
-	case <-time.After(5 * time.Second):
+	case <-deadline:
 		t.Fatal("delivery waited for an agent that has ended")
 	}
 }

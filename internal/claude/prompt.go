@@ -20,7 +20,7 @@ import (
 // it starts. In Auto, its agents ask decider about the shell commands
 // autocheck.Check judges.
 func Harness(command string, thinkingSummaries bool, plugin string, decider autocheck.Decider) agent.Harness {
-	return harness(command, thinkingSummaries, plugin, decider, limits{startup: time.Minute, kill: 10 * time.Second})
+	return harness(command, thinkingSummaries, plugin, decider, limits{startup: agent.StartupLimit, kill: agent.KillAfter})
 }
 
 // harness is Harness with its agents and model list held to l.

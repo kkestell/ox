@@ -21,11 +21,11 @@ import tempfile
 import threading
 import time
 
+import iphone
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "images"
 MAC_APP = ROOT / "apple" / "build" / "Ox.app"
-IOS_APP = ROOT / "apple" / "build" / "ios" / "Build" / "Products" / "Debug-iphonesimulator" / "Ox.app"
-BUNDLE_ID = "com.kkestell.ox"
 HOME = "/Users/sam/Developer"
 NOW = datetime.now(timezone.utc)
 
@@ -269,7 +269,7 @@ CATALOG = dict(
                  efforts=[dict(id="low", name="Low"), dict(id="high", name="High")]),
         ], skills=False),
     ),
-    permission_modes=[dict(id="manual", name="Manual"), dict(id="auto", name="Auto")],
+    permission_modes=[dict(id="manual", name="Manual"), dict(id="auto", name="Auto"), dict(id="yolo", name="YOLO")],
     defaults=dict(harness="claude", model="claude-opus-5-5", effort="high", permission_mode="auto"),
     ox_tools=dict(server="ox", names=[
         "list_models", "list_sessions", "send_message", "read_session", "archive_session", "unarchive_session",
@@ -300,6 +300,10 @@ def session_get(session_id):
                 queued=[], approvals=approvals, history=history)
 
 
+class MethodNotFound(Exception):
+    pass
+
+
 def answer(method, params):
     match method:
         case "workspace/list":
@@ -321,7 +325,7 @@ def answer(method, params):
         case "session/read_file":
             return dict(text="// Synthetic file.\n")
         case _:
-            return {}
+            raise MethodNotFound(method)
 
 
 class Handler(socketserver.StreamRequestHandler):
@@ -337,6 +341,8 @@ class Handler(socketserver.StreamRequestHandler):
                 reply: dict = dict(result=answer(request["method"], request.get("params") or {}))
             except KeyError as e:
                 reply = dict(error=dict(code=-32001, message=f"not found: {e}"))
+            except MethodNotFound:
+                reply = dict(error=dict(code=-32601, message="Method not found"))
             reply.update(jsonrpc="2.0", id=request["id"])
             self.wfile.write((json.dumps(reply) + "\n").encode())
             self.wfile.flush()
@@ -394,7 +400,7 @@ def mac(state, args):
     # Ox.app saves its window frame to the defaults the installed Ox.app
     # shares, so they are put back once the capture is done.
     saved = state / "defaults.plist"
-    run("defaults", "export", BUNDLE_ID, str(saved))
+    run("defaults", "export", iphone.BUNDLE_ID, str(saved))
     app = subprocess.Popen([
         str(MAC_APP / "Contents" / "MacOS" / "Ox"), "--socket", socket_path, "-select", HERO,
         "-NSWindow Frame main", frame, "-NSSplitView Subview Frames main, SidebarNavigationSplitView", split,
@@ -414,7 +420,7 @@ def mac(state, args):
     finally:
         app.terminate()
         app.wait()
-        run("defaults", "import", BUNDLE_ID, str(saved))
+        run("defaults", "import", iphone.BUNDLE_ID, str(saved))
 
 
 def ios(state, args):
@@ -423,21 +429,21 @@ def ios(state, args):
     sim = args.simulator_id
     subprocess.run(["xcrun", "simctl", "boot", sim], capture_output=True)
     run("xcrun", "simctl", "bootstatus", sim, "-b", stdout=subprocess.DEVNULL)
-    run("xcrun", "simctl", "install", sim, str(IOS_APP))
+    run("xcrun", "simctl", "install", sim, str(iphone.IOS_APP))
     run("xcrun", "simctl", "status_bar", sim, "override", "--time", "9:41", "--dataNetwork", "wifi",
         "--wifiBars", "3", "--cellularBars", "4", "--batteryState", "discharging", "--batteryLevel", "100")
-    subprocess.run(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], capture_output=True)
+    subprocess.run(["xcrun", "simctl", "terminate", sim, iphone.BUNDLE_ID], capture_output=True)
     appearance = subprocess.run(["xcrun", "simctl", "ui", sim, "appearance"], capture_output=True, text=True)
     run("xcrun", "simctl", "ui", sim, "appearance", "dark")
     try:
-        run("xcrun", "simctl", "launch", sim, BUNDLE_ID, "-macEndpoint", f"127.0.0.1:{port}", "-select", HERO,
+        run("xcrun", "simctl", "launch", sim, iphone.BUNDLE_ID, "-macEndpoint", f"127.0.0.1:{port}", "-select", HERO,
             stdout=subprocess.DEVNULL)
         time.sleep(args.settle)
         out = OUT / "ios.png"
         run("xcrun", "simctl", "io", sim, "screenshot", str(out), stdout=subprocess.DEVNULL)
         print(out)
     finally:
-        subprocess.run(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], capture_output=True)
+        subprocess.run(["xcrun", "simctl", "terminate", sim, iphone.BUNDLE_ID], capture_output=True)
         subprocess.run(["xcrun", "simctl", "status_bar", sim, "clear"], capture_output=True)
         if appearance.stdout.strip() in ("light", "dark"):
             run("xcrun", "simctl", "ui", sim, "appearance", appearance.stdout.strip())

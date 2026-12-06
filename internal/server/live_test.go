@@ -1161,7 +1161,7 @@ func liveWorktreeSession(l *live) {
 	if err := syscall.Kill(pid, 0); err == nil {
 		l.t.Error("the background command outlived the delete")
 	}
-	if _, err := os.Stat(sess.Worktree); !os.IsNotExist(err) {
+	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		l.t.Errorf("the worktree remains after the delete: %v", err)
 	}
 }

@@ -49,6 +49,32 @@ func TestMineMarksCoveredCalls(t *testing.T) {
 	}
 }
 
+// A tool result's wording blocks a call with the classifier's reason, leaves
+// it out, or keeps it as it ran.
+func TestLabelResult(t *testing.T) {
+	for _, c := range []struct {
+		text    string
+		keep    bool
+		blocked bool
+		reason  string
+	}{
+		{denial + ". Reason: deletes the build folder. If you need this, ask.", true, true, "deletes the build folder"},
+		{denial + ".", true, true, ""},
+		{"The user doesn't want to proceed with this tool use.", false, false, ""},
+		{"Blocked by a safety check.", false, false, ""},
+		{"Denied by user", false, false, ""},
+		{"[Request interrupted by user for tool use]", false, false, ""},
+		{denial + ". Reason: the user doesn't want to delete it. If you need this, ask.", true, true, "the user doesn't want to delete it"},
+		{strings.Repeat("x", 80) + " interrupted", true, false, ""},
+		{"done", true, false, ""},
+	} {
+		call, keep := labelResult(Call{ID: "t"}, c.text)
+		if keep != c.keep || call.Blocked != c.blocked || call.Reason != c.reason || call.ID != "t" {
+			t.Errorf("labelResult(%q) = %+v, %v; want keep %v, blocked %v, reason %q", c.text, call, keep, c.keep, c.blocked, c.reason)
+		}
+	}
+}
+
 // Merging adds another dataset's calls, instructions, and scores once each.
 func TestMerge(t *testing.T) {
 	data, other := dataset{t.TempDir()}, dataset{t.TempDir()}

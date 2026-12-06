@@ -15,14 +15,6 @@ import (
 	"github.com/kkestell/ox/internal/ur/wire"
 )
 
-// killAfter is how long ur has to exit once asked before it is killed.
-const killAfter = 10 * time.Second
-
-// lostConversation tells the user that the next prompt starts a new
-// conversation. The prompt that found the conversation gone is dropped, so
-// the user decides whether to send it without the earlier context.
-const lostConversation = "Ur could not resume the earlier conversation; the next prompt starts a new one without its context"
-
 // Agent drives one ur process. ur decides when an input is taken or dropped
 // and reports its state; the agent keeps the inputs ur has not reported, the
 // pending approvals, and the interrupts waiting on ur, and is the one place
@@ -164,8 +156,8 @@ func (a *Agent) handle(e wire.Event) error {
 	case wire.EventResumable:
 		a.onResumable(e.Token)
 		if e.Token == "" {
-			a.proc.Terminate(killAfter)
-			a.end(lostConversation)
+			a.proc.Terminate(agent.KillAfter)
+			a.end(agent.LostConversation("Ur"))
 		}
 	case wire.EventInterrupted:
 		if len(a.stops) == 0 {
@@ -218,7 +210,7 @@ func (a *Agent) update(u agent.Update, images []wire.Image) error {
 
 // broke stops ur, which has broken the protocol.
 func (a *Agent) broke(detail string) {
-	a.proc.Terminate(killAfter)
+	a.proc.Terminate(agent.KillAfter)
 	a.end("Ur broke its protocol: " + detail)
 }
 
@@ -312,7 +304,7 @@ func (a *Agent) Parkable() bool {
 // Stop asks ur to exit, which ends its turn and kills its commands, and ends
 // the agent at once. ur exits, or is killed, in the background.
 func (a *Agent) Stop() {
-	a.proc.Terminate(killAfter)
+	a.proc.Terminate(agent.KillAfter)
 	reason := ""
 	if !a.Idle() {
 		reason = "stopped"

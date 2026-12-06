@@ -146,13 +146,7 @@ func instructions(dir string) string {
 		agentDir = filepath.Join(home, ".pi", "agent")
 	}
 	dirs := []string{agentDir}
-	var path []string
-	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		path = append([]string{d}, path...)
-		if d == filepath.Dir(d) {
-			break
-		}
-	}
+	path := agent.Ancestors(dir)
 	var b strings.Builder
 	for _, d := range append(dirs, path...) {
 		for _, name := range contextFiles {

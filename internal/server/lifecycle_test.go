@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -1001,7 +1002,7 @@ func (l *lifecycle) snapshot() lifecycleSnapshot {
 		listed[id] = listedSession{sess.Archived, sess.State}
 	}
 	entries, err := os.ReadDir(l.worktrees)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		l.t.Fatal(err)
 	}
 	return lifecycleSnapshot{listed, l.stored(), l.git(), len(entries), maps.Clone(l.pending)}
