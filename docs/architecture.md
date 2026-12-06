@@ -572,11 +572,11 @@ The Mac Swift package build and the iOS Xcode target use the same `OxKit`
 library and SwiftUI session views. `OxKit` holds the wire types, the connection,
 the store, the sidebar tree, the new-session drafts and their folder, the
 transcript, the approval drafts, Markdown chunking, and the transcript's
-scroll-follow rule. Mac-specific code handles flags, daemon launch, AppKit
-editing and image selection, and notifications. The iPhone scene owns its saved
-endpoint and the store for that endpoint. It keeps that store across foreground
-and background transitions so the existing drafts and selection stay with their
-Mac.
+scroll-follow rule and window of rows. Mac-specific code handles flags, daemon
+launch, AppKit editing and image selection, and notifications. The iPhone scene
+owns its saved endpoint and the store for that endpoint. It keeps that store
+across foreground and background transitions so the existing drafts and
+selection stay with their Mac.
 
 ### One ordered stream
 
@@ -683,10 +683,19 @@ from top to bottom for Previous and Next Session from the same two functions,
 and `Store` keeps the group of the row the user chose, from which `selectedRow`
 picks the one row the sidebar highlights. `Transcript` is built by one reducer
 from both the `session/get` history and the live stream, so both give the same
-rows. A row is the unit the view lays out lazily: a prompt or reply is one row
-per Markdown chunk, split where a chunk parses on its own as it does within the
+rows. A row is the unit the view lays out: a prompt or reply is one row per
+Markdown chunk, split where a chunk parses on its own as it does within the
 whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
 renders.
+
+The transcript view lays out every row in its `Window`, so the scroll view's
+content has its exact height. `Follow` decides whether the view follows its
+bottom, and while it does, every change of the content or of the view's size
+that leaves the view off its bottom scrolls it there. While the view follows its
+bottom, the window is the newest 200 rows. Away from the bottom, the window's
+first row holds, and a scroll that ends in the upper half of the content extends
+the window 200 rows earlier; the view then scrolls by the height those rows add,
+so the rows in view stay in place.
 
 `oxd` answers requests concurrently, so the catalog can arrive after a
 transcript or an approval. A tool row keeps the harness's tool name and a

@@ -101,8 +101,8 @@ struct StoredImagesView: View {
     }
 }
 
-// StoredImageView is one image oxd stores, loaded when it first shows. A
-// click opens it whole.
+// StoredImageView is one image oxd stores, loaded when it first scrolls into
+// view. A click opens it whole.
 struct StoredImageView: View {
     @Environment(Store.self) private var store
     let id: String
@@ -130,7 +130,9 @@ struct StoredImageView: View {
                     .accessibilityLabel("Loading \(label)")
             }
         }
-        .onAppear { store.loadImage(id) }
+        .onScrollVisibilityChange(threshold: 0.01) { visible in
+            if visible { store.loadImage(id) }
+        }
     }
 }
 
