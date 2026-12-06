@@ -43,21 +43,22 @@ struct AttachmentsView: View {
 
 // Thumbnail is an attached image, cropped to a square that follows the text
 // size. It decodes in the background and shows a plain square until the
-// image is ready. It compares by the attachment's id, so a change elsewhere
-// in the composer leaves it be.
+// image is ready, or in its place when the data is not an image. It compares
+// by the attachment's id, so a change elsewhere in the composer leaves it be.
 struct Thumbnail: View, Equatable {
     let attachment: Attachment
     @ScaledMetric private var side: CGFloat = 56
     @Environment(\.displayScale) private var scale
-    @State private var shown: DisplayImage?
+    @State private var decode = ImageDecode.loading
 
     nonisolated static func == (a: Thumbnail, b: Thumbnail) -> Bool { a.attachment == b.attachment }
 
     var body: some View {
         Group {
-            if let shown = shown ?? cachedImage(key) {
+            switch decode.state(for: key) {
+            case .loaded(let shown, _):
                 shown.image.resizable().scaledToFill()
-            } else {
+            case .loading, .failed:
                 Color.secondary
             }
         }
@@ -69,9 +70,12 @@ struct Thumbnail: View, Equatable {
             // The shorter side fills the square, so it decodes at the
             // square's size.
             let pixels = side * scale
-            shown = await displayImage(attachment.data, key: key) {
+            let result = await displayImage(attachment.data, key: key) {
                 pixels * $0.longer / max(1, min($0.width, $0.height))
             }
+            // A decode runs to the end, so a key change can finish it after
+            // the new key's task.
+            if !Task.isCancelled { decode = result }
         }
     }
 
@@ -144,31 +148,31 @@ private struct LoadedImage: View, Equatable {
     let id: String
     let data: Data
     @Environment(\.displayScale) private var scale
-    @State private var shown: DisplayImage?
-    @State private var failed = false
+    @State private var decode = ImageDecode.loading
 
     nonisolated static func == (a: LoadedImage, b: LoadedImage) -> Bool { a.id == b.id }
 
     var body: some View {
         Group {
-            if let shown = shown ?? cachedImage(key) {
+            switch decode.state(for: key) {
+            case .loaded(let shown, _):
                 let size = fitted(shown.size, in: Self.bound)
                 shown.image
                     .resizable()
                     .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
-            } else if failed {
+            case .failed:
                 Label("can't show this image", systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-            } else {
+            case .loading:
                 ProgressView().controlSize(.small).frame(width: 56, height: 56)
             }
         }
         .task(id: key) {
             let (scale, bound) = (scale, Self.bound)
-            shown = await displayImage(data, key: key) { fitted($0, in: bound).longer * scale }
-            failed = shown == nil
+            let result = await displayImage(data, key: key) { fitted($0, in: bound).longer * scale }
+            if !Task.isCancelled { decode = result }
         }
     }
 
@@ -200,21 +204,40 @@ private final class DisplayImage: Sendable {
 }()
 
 // cachedImage is the image displayImage decoded for key, if the cache still
-// holds it, so a view shows it on its first pass.
+// holds it.
 @MainActor
 private func cachedImage(_ key: String) -> DisplayImage? {
     displayImages.object(forKey: key as NSString)
 }
 
+// ImageDecode is a view's decode of its image. A result holds the key it was
+// decoded for, since the key changes with the display scale or text size.
+private enum ImageDecode {
+    case loading
+    case loaded(DisplayImage, key: String)
+    case failed(key: String)
+
+    // state is this decode as it stands for key: its result for key, or else
+    // the image the cache holds for key, so a view shows it on its first pass.
+    @MainActor
+    func state(for key: String) -> ImageDecode {
+        switch self {
+        case .loaded(_, key: key), .failed(key: key):
+            self
+        case .loading, .loaded, .failed:
+            cachedImage(key).map { .loaded($0, key: key) } ?? .loading
+        }
+    }
+}
+
 // displayImage decodes data once for each key, in the background, so a large
-// image shown small takes only the memory it shows at. It is nil when data is
-// not an image.
+// image shown small takes only the memory it shows at.
 @MainActor
-private func displayImage(_ data: Data, key: String, pixels: @Sendable (CGSize) -> CGFloat) async -> DisplayImage? {
-    if let cached = cachedImage(key) { return cached }
-    guard let shown = await decodeImage(data, pixels: pixels) else { return nil }
+private func displayImage(_ data: Data, key: String, pixels: @Sendable (CGSize) -> CGFloat) async -> ImageDecode {
+    if let cached = cachedImage(key) { return .loaded(cached, key: key) }
+    guard let shown = await decodeImage(data, pixels: pixels) else { return .failed(key: key) }
     displayImages.setObject(shown, forKey: key as NSString, cost: shown.bytes)
-    return shown
+    return .loaded(shown, key: key)
 }
 
 // decodeImage decodes data away from the main actor, its longer side at most
