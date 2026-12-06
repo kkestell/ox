@@ -369,33 +369,49 @@ func sendMessage(s *Server, caller *session, arguments json.RawMessage, respond 
 	respond(fmt.Sprintf("Message queued for %s.", recipient.id), nil)
 }
 
+// newSessionArguments are the arguments every session-creating tool takes.
+type newSessionArguments struct {
+	Title   string `json:"title"`
+	Message string `json:"message"`
+	Harness string `json:"harness"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort"`
+}
+
+// check trims Title and refuses a bad title or a blank message. startedRecord
+// fills in Harness, Model, and Effort from the caller's settings and checks
+// them against the configuration.
+func (a *newSessionArguments) check() error {
+	title, err := checkTitle(a.Title)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(a.Message) == "" {
+		return errors.New("message is required")
+	}
+	a.Title = title
+	return nil
+}
+
 var childName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // createSession starts a child of the caller and hands it its first message.
 func createSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
-		Name    string `json:"name"`
-		Title   string `json:"title"`
-		Message string `json:"message"`
-		Harness string `json:"harness"`
-		Model   string `json:"model"`
-		Effort  string `json:"effort"`
-		Dir     string `json:"dir"`
+		newSessionArguments
+		Name string `json:"name"`
+		Dir  string `json:"dir"`
 	}
 	if err := json.Unmarshal(arguments, &input); err != nil {
 		respond("", errors.New("invalid arguments"))
 		return
 	}
-	title, titleErr := checkTitle(input.Title)
-	switch {
-	case !childName.MatchString(input.Name):
+	if !childName.MatchString(input.Name) {
 		respond("", errors.New("name must be lowercase letters, digits, and hyphens, starting with a letter or digit"))
 		return
-	case titleErr != nil:
-		respond("", titleErr)
-		return
-	case strings.TrimSpace(input.Message) == "":
-		respond("", errors.New("message is required"))
+	}
+	if err := input.check(); err != nil {
+		respond("", err)
 		return
 	}
 	// Kept as given, as workspace/create keeps its path. Its physical form
@@ -431,7 +447,7 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, respon
 			respond("", err)
 			return
 		}
-		record.Child = &store.Child{ParentID: caller.id, Name: input.Name, Title: title}
+		record.Child = &store.Child{ParentID: caller.id, Name: input.Name, Title: input.Title}
 		record.Directory = directory
 		if err := s.addChild(caller, record, physical, input.Message); err != nil {
 			respond("", err)
@@ -446,59 +462,33 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, respon
 }
 
 // createTopLevelSession starts a top-level session for a top-level caller and
-// hands it its first message. The call goroutine checks the
-// arguments and finds the workspace. The caller's goroutine, which owns its
-// settings, checks that the caller may start a session and resolves the new
-// session's settings. The call goroutine then creates the session as
+// hands it its first message. The call goroutine checks the arguments and
+// finds the workspace with targetWorkspace. The caller's goroutine, which owns
+// its settings, checks that the caller may start a session and resolves the
+// new session's settings. The call goroutine then creates the session as
 // session/create does, worktree and all, handing it the first message before
 // it is published.
 func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
-		Title     string `json:"title"`
-		Message   string `json:"message"`
+		newSessionArguments
 		Workspace string `json:"workspace"`
 		Worktree  *bool  `json:"worktree"`
-		Harness   string `json:"harness"`
-		Model     string `json:"model"`
-		Effort    string `json:"effort"`
 	}
 	if err := json.Unmarshal(arguments, &input); err != nil {
 		respond("", errors.New("invalid arguments"))
 		return
 	}
-	title, err := checkTitle(input.Title)
-	switch {
-	case caller.child != nil:
+	if caller.child != nil {
 		respond("", errors.New("a child session cannot start top-level sessions"))
 		return
-	case err != nil:
+	}
+	if err := input.check(); err != nil {
 		respond("", err)
 		return
-	case strings.TrimSpace(input.Message) == "":
-		respond("", errors.New("message is required"))
-		return
 	}
-	var info os.FileInfo
-	if input.Workspace != "" {
-		if info, err = os.Stat(input.Workspace); err != nil || !filepath.IsAbs(input.Workspace) || !info.IsDir() {
-			respond("", errNotWorkspace)
-			return
-		}
-	}
-	s.mu.Lock()
-	// The caller is a member while its tool call is answered, until its
-	// delete finishes.
-	w := s.workspaceOf(caller)
-	if info != nil {
-		w = s.workspaceAtLocked(info)
-	}
-	s.mu.Unlock()
-	switch {
-	case w == nil && info == nil:
-		respond("", errSessionNotFound)
-		return
-	case w == nil:
-		respond("", errNotWorkspace)
+	w, err := s.targetWorkspace(caller, input.Workspace)
+	if err != nil {
+		respond("", err)
 		return
 	}
 
@@ -529,7 +519,7 @@ func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage
 		return
 	}
 	record := a.record
-	record.Title = title
+	record.Title = input.Title
 	first := func(sess *session) agent.Input {
 		message := messageInput(caller, a.label, sess, input.Message)
 		message.MessageID = newID()
@@ -545,6 +535,35 @@ func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage
 }
 
 var errNotWorkspace = errors.New("workspace must be the path of an Ox workspace")
+
+// targetWorkspace is the workspace at path, or the caller's own workspace when
+// path is empty. It refuses with errNotWorkspace a path that is not an
+// absolute path to a workspace's directory, and with errSessionNotFound an
+// empty path when the caller belongs to no workspace.
+func (s *Server) targetWorkspace(caller *session, path string) (*workspace, error) {
+	var info os.FileInfo
+	if path != "" {
+		var err error
+		if info, err = os.Stat(path); err != nil || !filepath.IsAbs(path) || !info.IsDir() {
+			return nil, errNotWorkspace
+		}
+	}
+	s.mu.Lock()
+	// The caller is a member while its tool call is answered, until its
+	// delete finishes.
+	w := s.workspaceOf(caller)
+	if info != nil {
+		w = s.workspaceAtLocked(info)
+	}
+	s.mu.Unlock()
+	switch {
+	case w == nil && info == nil:
+		return nil, errSessionNotFound
+	case w == nil:
+		return nil, errNotWorkspace
+	}
+	return w, nil
+}
 
 // readSession renders a page of another session's history, newest last, on
 // the target's goroutine, so the page and its closing state agree. It starts
@@ -602,17 +621,6 @@ var (
 	errFamilyBusy        = errors.New("the session or one beneath it is busy; archive it after its turn ends")
 )
 
-// sessionIDArgument is a tool's session_id argument, or errSessionIDRequired.
-func sessionIDArgument(arguments json.RawMessage) (string, error) {
-	var input struct {
-		SessionID string `json:"session_id"`
-	}
-	if err := json.Unmarshal(arguments, &input); err != nil || strings.TrimSpace(input.SessionID) == "" {
-		return "", errSessionIDRequired
-	}
-	return input.SessionID, nil
-}
-
 // childOfLocked is the session with id when it is a child of caller, the only
 // session caller may message or archive. A child's parent is fixed at
 // creation, so the check needs no post. The caller holds s.mu.
@@ -627,61 +635,55 @@ func (s *Server) childOfLocked(caller *session, id string) (*session, error) {
 	return target, nil
 }
 
-// archiveSessionTool archives a child of the caller, with
-// every session beneath it, on the target's goroutine, as session/archive
-// does. The archive holds only the target's family, never the caller.
-func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
-	id, err := sessionIDArgument(arguments)
-	if err != nil {
-		respond("", err)
+// onChild runs run on the goroutine of the caller's child named by the
+// session_id argument, or responds why it cannot.
+func (s *Server) onChild(caller *session, arguments json.RawMessage, respond func(string, error), run func(target *session)) {
+	var input struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(arguments, &input); err != nil || strings.TrimSpace(input.SessionID) == "" {
+		respond("", errSessionIDRequired)
 		return
 	}
 	s.mu.Lock()
-	target, err := s.childOfLocked(caller, id)
+	target, err := s.childOfLocked(caller, input.SessionID)
 	s.mu.Unlock()
 	if err != nil {
 		respond("", err)
 		return
 	}
-	if !target.post(func() {
+	if !target.post(func() { run(target) }) {
+		respond("", errSessionNotFound)
+	}
+}
+
+// archiveSessionTool archives a child of the caller, with
+// every session beneath it, on the target's goroutine, as session/archive
+// does. The archive holds only the target's family, never the caller.
+func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
+	s.onChild(caller, arguments, respond, func(target *session) {
 		switch err := target.archive(false); {
 		case errors.Is(err, agent.ErrBusy):
 			respond("", errFamilyBusy)
 		case err != nil:
 			respond("", err)
 		default:
-			respond(fmt.Sprintf("Archived %s.", id), nil)
+			respond(fmt.Sprintf("Archived %s.", target.id), nil)
 		}
-	}) {
-		respond("", errSessionNotFound)
-	}
+	})
 }
 
 // unarchiveSessionTool unarchives a child of the caller, with
 // every session beneath it, on the target's goroutine under s.mu, as
 // session/unarchive does.
 func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
-	id, err := sessionIDArgument(arguments)
-	if err != nil {
-		respond("", err)
-		return
-	}
-	s.mu.Lock()
-	target, err := s.childOfLocked(caller, id)
-	s.mu.Unlock()
-	if err != nil {
-		respond("", err)
-		return
-	}
-	if !target.post(func() {
+	s.onChild(caller, arguments, respond, func(target *session) {
 		target.unarchive(func(err error) {
 			if err != nil {
 				respond("", err)
 				return
 			}
-			respond(fmt.Sprintf("Unarchived %s.", id), nil)
+			respond(fmt.Sprintf("Unarchived %s.", target.id), nil)
 		})
-	}) {
-		respond("", errSessionNotFound)
-	}
+	})
 }

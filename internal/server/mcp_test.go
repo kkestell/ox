@@ -330,7 +330,7 @@ func TestCreateSession(t *testing.T) {
 	}
 
 	t.Log("a child takes its parent's settings and directory and hears from it first")
-	worker := createChild(map[string]string{"name": "worker", "title": "Worker", "message": "hello child"})
+	worker := createChild(map[string]string{"name": "worker", "title": " Worker ", "message": "hello child"})
 	if want := (created{SessionID: worker.SessionID, Name: "worker", Harness: "fake",
 		Model: "m", Effort: "high", PermissionMode: "manual", Directory: dir}); worker != want {
 		t.Fatalf("create_session returned %+v, not %+v", worker, want)
@@ -1514,7 +1514,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("by default the session runs in a new worktree, with the creator's permission mode, and hears from it first")
-	first := start(fromCreator, map[string]any{"title": "Fix the retry", "message": "go fix", "model": "n"})
+	first := start(fromCreator, map[string]any{"title": " Fix the retry ", "message": "go fix", "model": "n"})
 	if first.Worktree == "" || first.Directory != first.Worktree || !strings.HasPrefix(first.Worktree, mustEval(t, worktrees)) {
 		t.Fatalf("create_top_level_session returned %+v", first)
 	}
