@@ -55,9 +55,11 @@ type configured struct {
 	done     func(error)
 }
 
-// Ask echoes text, as the fake harness echoes prompts.
+// Ask echoes text after its first line, the tag that opens the prompt a
+// session is titled from, as the fake harness echoes prompts.
 func Ask(ctx context.Context, model, effort, instructions, text string) (string, error) {
-	return text, nil
+	_, rest, _ := strings.Cut(text, "\n")
+	return rest, nil
 }
 
 func Start(options agent.Options) (agent.Agent, error) {

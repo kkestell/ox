@@ -910,7 +910,8 @@ func TestConfigurationTakenButNotStored(t *testing.T) {
 
 // A top-level session is labeled with the first line of the first prompt the
 // user sent it, shortened, from its creation when its first prompt has one,
-// until the titling model's title replaces it. A
+// until the titling model's title replaces it. The titling model reads that
+// prompt and the reply of the turn that next ends, unless the turn failed. A
 // session is titled once, and its title survives a restart.
 func TestSessionLabel(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
@@ -995,6 +996,10 @@ func TestSessionLabel(t *testing.T) {
 	idle := func(c *client, id string) {
 		c.idle(id)
 	}
+	// titlingText is what the titling model reads for message and reply.
+	titlingText := func(message, reply string) string {
+		return "<message>\n" + message + "\n</message>\n\n<reply>\n" + reply + "\n</reply>"
+	}
 
 	// A no-break space is blank to Go and not to SQLite's trim.
 	b, label := create("\u00a0", pngBase64(16))
@@ -1006,14 +1011,14 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("an image-only prompt labeled B: %s", got)
 	}
 
-	t.Log("the first prompt labels A with its first line at creation, then its title")
+	t.Log("the first prompt labels A with its first line at creation, then its title from the prompt and the turn's reply")
 	first := "\u0085\nActual title\nmore"
 	a, label := create(first)
 	if label != "Actual title" {
 		t.Fatalf("session/created labeled A %q", label)
 	}
 	titling := nextAsk()
-	if titling.text != first || titling.instructions != titleInstructions || titling.model != "titler" || titling.effort != "low" {
+	if titling.text != titlingText(first, "You said: "+first) || titling.instructions != titleInstructions || titling.model != "titler" || titling.effort != "low" {
 		t.Fatalf("titling asked %+v", titling)
 	}
 	titling.reply <- reply{text: "\"Generated title\"\nextra"}
@@ -1030,6 +1035,10 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("a later prompt relabeled A %q", got)
 	}
 
+	t.Log("a restart during the first turn keeps the first prompt to title the session from")
+	restarted, _ := create("wait 60000")
+	c.update(restarted, agent.UpdatePrompt)
+
 	t.Log("a restart labels A with its stored title, and titles it no more")
 	s.Close()
 	s, err = newServer(st, cfg, 0, harnesses, MCP{})
@@ -1043,6 +1052,18 @@ func TestSessionLabel(t *testing.T) {
 	}
 	c.call("session/send", map[string]string{"session_id": a, "text": "third"})
 	idle(c, a)
+	c.call("session/send", map[string]string{"session_id": restarted, "text": "hi"})
+	if titling := nextAsk(); titling.text != titlingText("wait 60000", "You said: hi") {
+		t.Fatalf("after a restart, titling asked %q", titling.text)
+	}
+
+	t.Log("a failed first turn titles its session from the prompt alone")
+	interrupted, _ := create("wait 60000")
+	c.update(interrupted, agent.UpdatePrompt)
+	c.call("session/interrupt", map[string]string{"session_id": interrupted})
+	if titling := nextAsk(); titling.text != "<message>\nwait 60000\n</message>" {
+		t.Fatalf("an interrupted turn asked titling %q", titling.text)
+	}
 
 	t.Log("a long first line is shortened, titling reads its start, and a failed title leaves it")
 	line := strings.Repeat("é", titleInputRunes+10)
@@ -1053,8 +1074,8 @@ func TestSessionLabel(t *testing.T) {
 	// The image-only prompt and A's later prompts asked nothing, so this is
 	// the next request.
 	titling = nextAsk()
-	if titling.text != strings.Repeat("é", titleInputRunes) {
-		t.Fatalf("titling asked %d runes, not the long prompt's first %d", utf8.RuneCountInString(titling.text), titleInputRunes)
+	if reply, _ := firstRunes("You said: "+line, titleInputRunes); titling.text != titlingText(strings.Repeat("é", titleInputRunes), reply) {
+		t.Fatalf("titling asked %d runes, not the first %d of the long prompt and its reply", utf8.RuneCountInString(titling.text), titleInputRunes)
 	}
 	titling.reply <- reply{err: errors.New("titling failed")}
 
@@ -1814,7 +1835,7 @@ func newMessaging(t *testing.T) *messaging {
 	cfg.Titling = config.Titling{Harness: "titler"}
 	titler := agent.Harness{Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 		asked <- text
-		return text, nil
+		return fake.Ask(ctx, model, effort, instructions, text)
 	}}
 	st, dir := openStore(t), t.TempDir()
 	a, b, cs, d := "session-a", "session-b", "session-c", "session-d"
@@ -1957,10 +1978,10 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 	ms := newMessaging(t)
 	c, fromA, a, b, cs, dir := ms.c, ms.fromA, ms.a, ms.b, ms.cs, ms.dir
 
-	t.Log("the user's first prompt titles a top-level session")
+	t.Log("the user's first prompt and its turn's reply title a top-level session")
 	select {
 	case got := <-ms.asked:
-		if got != "first from A\nmore" {
+		if got != "<message>\nfirst from A\nmore\n</message>\n\n<reply>\nYou said: first from A\nmore\n</reply>" {
 			t.Fatalf("titling asked %q", got)
 		}
 	case <-time.After(5 * time.Second):

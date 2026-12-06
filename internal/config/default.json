@@ -131,8 +131,8 @@
     "permission_mode": "manual"
   },
   "titling": {
-    "harness": "claude",
-    "model": "claude-haiku-5-5",
+    "harness": "ur",
+    "model": "z-ai/glm-5.3-flash",
     "effort": "low"
   },
   "max_child_depth": 2,

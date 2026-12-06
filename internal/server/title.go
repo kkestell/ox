@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kkestell/ox/internal/agent"
 )
 
 const titleRunes = 48
@@ -66,45 +68,73 @@ func (sess *session) broadcastLabelLocked() {
 	}{sess.id, sess.labelLocked()})
 }
 
+// setFirstPrompt labels the session with prompt's first line and, while the
+// session has no title, holds prompt's start to title it from. The caller
+// holds Server.mu or has not published the session.
+func (sess *session) setFirstPrompt(prompt string) {
+	sess.firstLine = firstLine(prompt)
+	if sess.title == "" && sess.firstLine != "" {
+		sess.titlePrompt, _ = firstRunes(prompt, titleInputRunes)
+	}
+}
+
 // labelFrom labels a top-level session with the first prompt the user sent it
-// whose first line is not blank, tells every client, and starts titling it.
-// Later prompts, and any prompt to a session that already has a title, leave
-// the label as it is.
+// whose first line is not blank, and tells every client. Later prompts, and
+// any prompt to a session that already has a title, leave the label as it is.
 func (sess *session) labelFrom(prompt string) {
-	line := firstLine(prompt)
 	s := sess.server
 	s.mu.Lock()
-	if sess.firstLine != "" || sess.title != "" || line == "" {
-		s.mu.Unlock()
+	defer s.mu.Unlock()
+	if sess.firstLine != "" || sess.title != "" || firstLine(prompt) == "" {
 		return
 	}
-	sess.firstLine = line
+	sess.setFirstPrompt(prompt)
 	sess.broadcastLabelLocked()
-	s.mu.Unlock()
-	go sess.generateTitle(prompt)
+}
+
+// titleAfter starts titling a session that holds its first prompt from that
+// prompt and result, the end of a turn: from the turn's reply too, unless the
+// turn failed.
+func (sess *session) titleAfter(result agent.Result) {
+	if sess.titlePrompt == "" {
+		return
+	}
+	text := "<message>\n" + sess.titlePrompt + "\n</message>"
+	if !result.IsError && strings.TrimSpace(result.Text) != "" {
+		reply, _ := firstRunes(result.Text, titleInputRunes)
+		text += "\n\n<reply>\n" + reply + "\n</reply>"
+	}
+	sess.titlePrompt = ""
+	go sess.generateTitle(text)
 }
 
 // titleInstructions is the system prompt the titling model writes a title
 // with.
-var titleInstructions = fmt.Sprintf("Write a title of at most %d characters for a coding session that begins with the user's message. "+
-	"Reply with the title alone, in plain text, without quotes or a trailing period.", titleRunes)
+var titleInstructions = fmt.Sprintf("Write a title of at most %d characters for a coding session. "+
+	"The user's first message is inside <message> tags, and the agent's reply to it, when there is one, inside <reply> tags. "+
+	"The title names what the user asked for. Use the reply only to work out what the message refers to; "+
+	"leave out results, answers, commit hashes, and PR numbers the user didn't mention. "+
+	"Reply with the title alone, in plain text, without quotes, a label, or a trailing period.", titleTargetRunes)
 
 const (
-	// titleInputRunes is how much of the first prompt the titling model reads.
+	// titleTargetRunes is the length the titling model is asked for, below
+	// titleRunes because models overshoot a stated length.
+	titleTargetRunes = 40
+	// titleInputRunes is how much of the first prompt, and of its turn's
+	// reply, the titling model reads.
 	titleInputRunes = 4000
 	// titleLimit is how long titling may take.
 	titleLimit = time.Minute
 )
 
-// generateTitle asks the titling model for a title from prompt and hands it
-// to the session. It runs on its own goroutine and touches no session state.
-// It gives up when the session ends.
-func (sess *session) generateTitle(prompt string) {
-	prompt, _ = firstRunes(prompt, titleInputRunes)
+// generateTitle asks the titling model for a title from text and hands it to
+// the session. It runs on its own goroutine and touches no session state. It
+// gives up when the session ends.
+func (sess *session) generateTitle(text string) {
 	ctx, cancel := context.WithTimeout(sess.ctx, titleLimit)
 	defer cancel()
 	titling := sess.server.config.Titling
-	reply, err := sess.server.ask(ctx, titling.Model, titling.Effort, titleInstructions, prompt)
+	reply, err := sess.server.ask(ctx, titling.Model, titling.Effort, titleInstructions, text)
 	title := cleanTitle(reply)
 	switch {
 	case err != nil:

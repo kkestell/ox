@@ -151,8 +151,10 @@ func startOxd(t *testing.T) (socket string, p *client, sessionID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The built-in configuration titles with Claude; this one echoes.
-	harnesses := map[string]agent.Harness{cfg.Titling.Harness: {Start: fake.Start, Ask: fake.Ask}}
+	// The fake harness runs and titles sessions in place of the built-in
+	// configuration's harnesses.
+	echo := agent.Harness{Start: fake.Start, Ask: fake.Ask}
+	harnesses := map[string]agent.Harness{cfg.Defaults.Harness: echo, cfg.Titling.Harness: echo}
 	s, err := server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)

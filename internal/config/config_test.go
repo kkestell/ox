@@ -127,7 +127,7 @@ func TestTitling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("built-in configuration: %v", err)
 	}
-	if cfg.Titling != (Titling{Harness: "claude", Model: "claude-haiku-5-5", Effort: "low"}) {
+	if cfg.Titling != (Titling{Harness: "ur", Model: "z-ai/glm-5.3-flash", Effort: "low"}) {
 		t.Errorf("built-in titling = %+v", cfg.Titling)
 	}
 	const fields = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}]}},` +
