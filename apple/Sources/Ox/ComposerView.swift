@@ -64,7 +64,6 @@ struct ComposerView<Settings: View>: View {
                     SkillMenu(skills: skills, highlighted: min(highlighted, max(skills.count - 1, 0))) {
                         store.chooseSkill(session, $0)
                     }
-                    .accessibilityIdentifier("skill-menu")
                     .glassEffectUnion(id: "composer", namespace: glass)
                     box
                         .glassEffectUnion(id: "composer", namespace: glass)
@@ -104,7 +103,6 @@ struct ComposerView<Settings: View>: View {
                             if archived {
                                 Button("Unarchive") { store.unarchive(session) }
                                     .buttonStyle(.glassProminent)
-                                    .accessibilityIdentifier("unarchive")
                                     .disabled(!store.canUnarchive(session))
                             }
                         }
@@ -116,7 +114,6 @@ struct ComposerView<Settings: View>: View {
                 HStack(spacing: 12) {
                     if store.canAttach(session) {
                         AttachButton(beginAttachment: { store.beginAttachment(session) })
-                            .accessibilityIdentifier("attach")
                             .font(.title3)
                             .foregroundStyle(.primary)
                     }

@@ -38,7 +38,6 @@ struct DetailView: View {
                                 Label("Back", systemImage: "chevron.left")
                             }
                             .help("Back")
-                            .accessibilityIdentifier("file-back")
                             .keyboardShortcut("[", modifiers: .command)
                         }
                     }
@@ -345,12 +344,10 @@ struct TranscriptView: View {
         }
         .preference(key: TranscriptAway.self, value: follow.state == .away)
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
-            let scrolls = follow.moved(from: old, to: new)
-            if scrolls {
+            if follow.moved(from: old, to: new) {
                 position.scrollTo(edge: .bottom)
-            } else if window.extending && new.height != old.height {
-                window.extended()
-                position.scrollTo(y: new.top + new.height - old.height)
+            } else if let top = window.laidOut(from: old, to: new) {
+                position.scrollTo(y: top)
             }
         }
         .onScrollPhaseChange { old, new, context in
@@ -359,8 +356,8 @@ struct TranscriptView: View {
             } else if new == .idle {
                 if follow.ended(gap: bottomGap(context.geometry)) {
                     returnToBottom()
-                } else if place(context.geometry).upperHalf {
-                    window.extend(of: rows.count)
+                } else {
+                    window.ended(at: place(context.geometry), of: rows.count)
                 }
             }
         }

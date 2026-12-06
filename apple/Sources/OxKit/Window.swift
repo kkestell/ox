@@ -2,16 +2,16 @@
 // lays out every row in it, so its content has its exact height. While the
 // view follows its bottom, the window is the newest step rows. Away from the
 // bottom its first row holds, so rows that arrive below move nothing, and
-// each scroll that ends in the upper half of the window's rows extends it
-// step rows earlier.
+// ended(at:of:) extends it step rows earlier for each scroll that ends in the
+// upper half of its rows. Once the view lays out those rows, laidOut(from:to:)
+// gives the offset that keeps the rows in view in place.
 public struct Window: Sendable, Equatable {
     public static let step = 200
 
     // held is the first row laid out while the view rests above its bottom.
     private var held: Int?
     // extending is whether rows have joined the window's top and the view has
-    // not laid them out yet. Once it has, it scrolls by the height they add,
-    // so the rows in view stay where they are.
+    // not laid them out yet.
     public private(set) var extending = false
 
     public init() {}
@@ -32,17 +32,27 @@ public struct Window: Sendable, Equatable {
         extending = false
     }
 
-    // extend records a scroll ending in the upper half of the window's rows,
-    // away from the bottom, with count rows.
-    public mutating func extend(of count: Int) {
+    // ended records a scroll ending away from the bottom at place, with count
+    // rows. One that ends in the upper half of the window's rows extends it
+    // step rows earlier.
+    public mutating func ended(at place: Follow.Place, of count: Int) {
+        if place.upperHalf { extend(of: count) }
+    }
+
+    // laidOut records the view's content moving from old to new, and returns
+    // the offset to scroll to when the change lays out the rows extend added:
+    // the new offset moved down by the height they add, so the rows in view
+    // stay in place.
+    public mutating func laidOut(from old: Follow.Place, to new: Follow.Place) -> Double? {
+        guard extending, new.height != old.height else { return nil }
+        extending = false
+        return new.top + new.height - old.height
+    }
+
+    private mutating func extend(of count: Int) {
         let start = start(of: count)
         guard start > 0, !extending else { return }
         held = max(0, start - Self.step)
         extending = true
-    }
-
-    // extended records the view laying out the rows extend added.
-    public mutating func extended() {
-        extending = false
     }
 }

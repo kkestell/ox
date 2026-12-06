@@ -565,9 +565,8 @@ The agent's phase is one value:
 ### The Fake agent
 
 `internal/fake` implements the same `Agent` interface in process for server
-tests, and for Ox.app's UI tests through `oxd -fake`; its
-[test prompts](../internal/fake/fake.go) drive approvals, background work,
-running turns, and image results.
+tests; its [test prompts](../internal/fake/fake.go) drive approvals, background
+work, running turns, and image results.
 
 ## SwiftUI client
 
@@ -696,9 +695,10 @@ content has its exact height. `Follow` decides whether the view follows its
 bottom, and while it does, every change of the content or of the view's size
 that leaves the view off its bottom scrolls it there. While the view follows its
 bottom, the window is the newest 200 rows. Away from the bottom, the window's
-first row holds, and a scroll that ends in the upper half of the content extends
-the window 200 rows earlier; the view then scrolls by the height those rows add,
-so the rows in view stay in place.
+first row holds. `Window` extends it 200 rows earlier when a scroll ends in the
+upper half of the content, and once the view lays those rows out, it gives the
+offset that moves the view down by the height they add, so the rows in view stay
+in place.
 
 `oxd` answers requests concurrently, so the catalog can arrive after a
 transcript or an approval. A tool row keeps the harness's tool name and a

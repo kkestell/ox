@@ -74,7 +74,6 @@ struct SkillMenu: View {
                 Button { choose(skill) } label: { row(skill, highlighted: index == menu.highlighted) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(index == menu.highlighted ? .isSelected : [])
-                    .accessibilityIdentifier("skill-\(skill.name)")
                     .id(skill.name)
             }
         }

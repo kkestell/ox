@@ -1,24 +1,16 @@
 import Foundation
 
-// Spec describes the oxd a test starts: its workspaces, sessions, and skills.
+// Spec describes the oxd a test starts: its workspaces and sessions.
 // apple/test_support.py builds it, for both UI test runners.
 struct Spec: Encodable {
     var workspaces: [WorkspaceSpec] = []
     var sessions: [SessionSpec] = []
-    var skills: [SkillSpec] = []
     var claude = false
-    // iphone turns on oxd's iPhone connection, on a port of its own.
-    var iphone = false
 }
 
 struct WorkspaceSpec: Encodable {
     var name: String
     var files: [String: String] = [:]
-    // git is "commit" for a repository with one commit, "empty" for one with
-    // none, or nil for a plain folder.
-    var git: String?
-    // unregistered makes the folder without adding it to oxd.
-    var unregistered = false
 }
 
 struct SessionSpec: Encodable {
@@ -26,32 +18,16 @@ struct SessionSpec: Encodable {
     // prompt is the session's first prompt, and the session waits for its
     // turn and title.
     var prompt: String
-    var pinned = false
-    var archived = false
-    // worktree creates the session in a worktree of its git workspace, and
-    // dirty leaves an untracked file in that worktree.
-    var worktree = false
-    var dirty = false
-    // harness is the harness the session runs: "ur", against the stand-in
-    // model, or "fake", internal/fake, whose prompts fake.go documents.
-    var harness = "ur"
-}
-
-struct SkillSpec: Encodable {
-    var name: String
-    var description: String
 }
 
 // Fixture is one disposable oxd, served by test_support.py.
 struct Fixture: Decodable {
     struct Workspace: Decodable {
         let id: String
-        let path: String
     }
 
     struct Session: Decodable {
         let id: String
-        let label: String
     }
 
     let id: String
@@ -99,19 +75,6 @@ struct Fixture: Decodable {
             }
         }
         return sessions
-    }
-
-    // settings is the session's session/get result.
-    func settings(_ id: String) throws -> [String: Any] {
-        try call("session/get", ["session_id": id]) as? [String: Any] ?? [:]
-    }
-
-    // toolResults are the texts of the session's tool results, oldest first.
-    func toolResults(_ id: String) throws -> [String] {
-        let history = try settings(id)["history"] as? [[String: Any]] ?? []
-        return history.filter { $0["type"] as? String == "tool_result" }.compactMap {
-            ($0["result"] as? [String: Any])?["text"] as? String
-        }
     }
 
     private static func request(_ method: String, _ path: String, body: Data? = nil) throws -> Data {

@@ -35,33 +35,101 @@ class OxUITestCase: XCTestCase {
         super.record(issue)
     }
 
-    // attach keeps a screenshot of the app.
-    func attach(_ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
+    func activate(_ element: XCUIElement) {
+        element.tap()
+    }
+
+    // showSidebar goes back from the session to the sidebar.
+    func showSidebar() {
+        back()
+    }
+
+    // scrollTranscript swipes the transcript down, which scrolls it up.
+    // Partway, it drags slowly and holds before it lifts, which scrolls by
+    // the drag's length, under a third of the view.
+    func scrollTranscript(partway: Bool = false) {
+        guard partway else { return app.transcript.swipeDown() }
+        let from = app.transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        let to = app.transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+        from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+
+    // settleComposer does nothing: a scroll on the iPhone moves the
+    // transcript while the composer changes size.
+    func settleComposer() {}
+
+    // expectAtNewest waits until the transcript rests at its newest row: no
+    // Scroll to Bottom button shows, and the lowest row ends at most 48
+    // points above the prompt. The resting gap is about 32 points, and a view
+    // past the end leaves about 50 more. Each measurement comes from one
+    // snapshot, so rows that move while it is taken cannot skew it.
+    func expectAtNewest(file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date.now.addingTimeInterval(10)
+        var reading = "no snapshot"
+        while true {
+            if let all = try? elements(app.snapshot()),
+               let prompt = all.first(where: { $0.identifier == "prompt" }),
+               let bottom = all.filter({ $0.identifier.hasPrefix("row-") }).map(\.frame.maxY).max() {
+                let jump = all.contains { $0.elementType == .button && $0.label == "Scroll to Bottom" }
+                let gap = prompt.frame.minY - bottom
+                if !jump && gap >= 0 && gap <= 48 { return }
+                reading = "button \(jump), \(gap) points above the prompt"
+            }
+            guard Date.now < deadline else {
+                return XCTFail("the transcript rests at its newest row: \(reading)", file: file, line: line)
+            }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
+        }
+    }
+
+    // midScreenText returns the label and top of the text whose top lies
+    // nearest the middle of the screen. The stand-in streams numbered
+    // paragraphs, so one always lies there.
+    func midScreenText() throws -> (String, CGFloat) {
+        let snapshot = try app.snapshot()
+        let screen = snapshot.frame
+        let nearest = try XCTUnwrap(texts(snapshot).filter { !$0.label.isEmpty }.min {
+            abs($0.frame.minY - screen.midY) < abs($1.frame.minY - screen.midY)
+        }, "the transcript shows texts")
+        XCTAssertLessThan(abs(nearest.frame.minY - screen.midY), screen.height / 4, "a text lies mid-screen")
+        return (nearest.label, nearest.frame.minY)
+    }
+
+    // texts is the transcript's texts in snapshot.
+    func texts(_ snapshot: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        let rows = elements(snapshot).filter { $0.identifier.hasPrefix("row-") }
+        return rows.flatMap(elements).filter { $0.elementType == .staticText }
+    }
+
+    // requireClaude skips a test that needs Claude Code where it isn't
+    // installed, since oxd reads Claude's models when it starts.
+    func requireClaude() throws {
+        if ProcessInfo.processInfo.environment["OX_CLAUDE"] == nil {
+            throw XCTSkip("Claude Code isn't installed")
+        }
+    }
+
+    // onScreen waits for the first element query matches that is on screen.
+    func onScreen(
+        _ query: XCUIElementQuery, _ message: String = "", timeout: TimeInterval = 10,
+        file: StaticString = #filePath, line: UInt = #line
+    ) -> XCUIElement {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        repeat {
+            if let shown = query.allElementsBoundByIndex.first(where: \.isHittable) { return shown }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
+        } while Date.now < deadline
+        XCTFail("\(message) \(query)", file: file, line: line)
+        return query.firstMatch
     }
 
     // contextMenu long-presses element and chooses item.
     func contextMenu(_ element: XCUIElement, _ item: String) {
-        let entry = openContextMenu(element, item)
-        XCTAssertTrue(entry.isEnabled, "\(item) is enabled")
-        entry.tap()
-    }
-
-    // openContextMenu long-presses element and returns its menu's item.
-    func openContextMenu(_ element: XCUIElement, _ item: String) -> XCUIElement {
         expectExists(element)
         element.press(forDuration: 1)
-        return onScreen(app.buttons.matching(named(item)), "the context menu has \(item)")
-    }
-
-    // tapOutside closes the open menu or popover, such as a confirmation
-    // dialog, which iOS shows without a Cancel button, with a tap near the
-    // top of the screen.
-    func tapOutside() {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        let entry = onScreen(app.buttons.matching(named(item)), "the context menu has \(item)")
+        XCTAssertTrue(entry.isEnabled, "\(item) is enabled")
+        entry.tap()
     }
 
     // choose opens the composer's settings menu and picks item from its
@@ -79,27 +147,6 @@ class OxUITestCase: XCTestCase {
         expect(app.buttons["composer-settings"], "label CONTAINS %@", model, file: file, line: line)
     }
 
-    // pick opens the menu identifier names and chooses item from it.
-    func pick(_ identifier: String, _ item: String) {
-        let menu = app.buttons[identifier]
-        expectExists(menu)
-        menu.tap()
-        onScreen(app.buttons.matching(named(item)), "the menu has \(item)").tap()
-    }
-
-    // addWorkspace enters path in the open Add Workspace prompt and adds it.
-    func addWorkspace(_ path: String) {
-        let dialog = app.alerts["Add Workspace"]
-        let folder = dialog.textFields.firstMatch
-        expectExists(folder, "the path prompt opens")
-        folder.tap()
-        folder.typeText(path)
-        let add = dialog.buttons["Add"]
-        expect(add, "enabled == true")
-        add.tap()
-        expectGone(dialog)
-    }
-
     // back taps the navigation bar's back button.
     func back() {
         let button = app.navigationBars.buttons["BackButton"]
@@ -107,7 +154,7 @@ class OxUITestCase: XCTestCase {
         button.tap()
     }
 
-    // title waits until the navigation bar shows title.
+    // expectTitle waits until the navigation bar shows title.
     func expectTitle(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         expectExists(app.navigationBars[title], "the title is \(title)", file: file, line: line)
     }
@@ -125,16 +172,26 @@ class OxUITestCase: XCTestCase {
         expect(app.action, "label == 'Send' AND enabled == true")
         app.action.tap()
     }
+}
 
-    // paste chooses Paste from the prompt's edit menu.
-    func paste() {
-        expectExists(app.prompt)
-        app.prompt.press(forDuration: 1)
-        onScreen(app.menuItems.matching(named("Paste")), "the edit menu offers Paste").tap()
+// named matches an element whose identifier, title, or label is name, as
+// subscripting a query does.
+func named(_ name: String) -> NSPredicate {
+    NSPredicate(format: "identifier == %@ OR title == %@ OR label == %@", name, name, name)
+}
+
+// The iPhone app's elements beyond the ones both platforms share.
+extension XCUIApplication {
+    // session(labeled:) is the sidebar row whose session has label.
+    func session(labeled label: String) -> XCUIElement {
+        descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'session-' AND label == %@", label)).firstMatch
     }
 
-    // section is the sidebar's switch to one of its sections, by title.
-    func section(_ title: String) -> XCUIElement {
-        app.segmentedControls["sidebar-section"].buttons[title]
+    // draft(labeled:) is the sidebar row of the draft whose prompt starts
+    // with label.
+    func draft(labeled label: String) -> XCUIElement {
+        descendants(matching: .any).matching(NSPredicate(format: "identifier == 'draft' AND label == %@", label))
+            .firstMatch
     }
 }

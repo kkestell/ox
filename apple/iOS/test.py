@@ -16,13 +16,10 @@ import secrets
 import shutil
 import signal
 import socket
-import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-import zlib
 
 APPLE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APPLE))
@@ -105,22 +102,6 @@ class PhoneDaemon(test_support.Fixture):
         super().close()
 
 
-def add_photo(udid):
-    """Boots the simulator and puts one photo in its library, for the tests that attach from it."""
-    def chunk(kind, data):
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
-
-    rows = b"".join(b"\0" + b"\xff\0\0" * 32 for _ in range(32))
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, 2, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
-    with tempfile.TemporaryDirectory() as folder:
-        photo = Path(folder) / "photo.png"
-        photo.write_bytes(png)
-        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], capture_output=True, check=True)
-        subprocess.run(["xcrun", "simctl", "addmedia", udid, str(photo)], check=True)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="tests to run, as Class or Class/testName")
@@ -138,7 +119,6 @@ def main():
                 env["TEST_RUNNER_OX_CLAUDE"] = "1"
             shutil.rmtree(result, ignore_errors=True)
             with iphone.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
-                add_photo(simulator_id)
                 code = subprocess.run([
                     "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
                     "-destination", f"platform=iOS Simulator,id={simulator_id}",

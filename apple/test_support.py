@@ -9,9 +9,6 @@ The UI test runners serve the tests over HTTP on 127.0.0.1:
 - POST /v1/chat/completions stands in for OpenRouter. Each Ur turn posts there,
   and the reply follows the turn's last prompt (see Script).
 
-A session runs Ur unless its spec names the fake harness, internal/fake, whose
-prompts are documented in internal/fake/fake.go.
-
 The UI test runner is sandboxed and cannot reach a Unix socket or start
 processes, so everything outside the app goes through this server.
 """
@@ -146,26 +143,14 @@ class Fixture(Oxd):
     """A fixture's oxd, built from its spec, running Ur against the stand-in model at endpoint."""
 
     def __init__(self, endpoint):
-        super().__init__(REPO / "bin" / "oxd", "oxui.", lambda root: [f"-ur-endpoint={endpoint}", "-fake"])
+        super().__init__(REPO / "bin" / "oxd", "oxui.", lambda root: [f"-ur-endpoint={endpoint}"])
 
     def setup(self, spec):
         settings = config(MODELS)
-        if any(s.get("harness") == "fake" for s in spec.get("sessions", [])):
-            settings["harnesses"]["fake"] = {"models": MODELS[:1]}
         if spec.get("claude"):
             settings["harnesses"]["claude"] = {"command": "claude", "models": [dict(id="haiku", name="Haiku")]}
-        if spec.get("iphone"):
-            with socket.socket() as reserved:
-                reserved.bind(("127.0.0.1", 0))
-                settings["iphone_port"] = reserved.getsockname()[1]
         settings.update(spec.get("config", {}))
         self.write_config(settings)
-        skills = self.root / "xdg-config" / "ox" / "skills"
-        for skill in spec.get("skills", []):
-            folder = skills / skill["name"]
-            folder.mkdir(parents=True)
-            front = [f"name: {skill['name']}", f"description: {skill['description']}"]
-            (folder / "SKILL.md").write_text("---\n" + "\n".join(front) + "\n---\n\nDo it.\n")
         self.start()
         self.workspaces = {}
         for workspace in spec.get("workspaces", []):
@@ -175,39 +160,20 @@ class Fixture(Oxd):
                 file = path / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(text)
-            git = workspace.get("git")
-            if git:
-                steps = [["init", "-q", "-b", "main"]]
-                if git != "empty":
-                    steps += [["add", "-A"], ["-c", "user.name=Ox", "-c", "user.email=ox@example.com",
-                                              "commit", "-q", "--allow-empty", "-m", "Start"]]
-                for args in steps:
-                    subprocess.run(["git", *args], cwd=path, check=True)
-            if workspace.get("unregistered"):
-                self.workspaces[workspace["name"]] = dict(id="", path=str(path))
-                continue
             created = rpc(self.socket, "workspace/create", path=str(path))
-            self.workspaces[workspace["name"]] = dict(id=created["workspace_id"], path=str(path))
+            self.workspaces[workspace["name"]] = dict(id=created["workspace_id"])
         self.sessions = [self.add_session(s) for s in spec.get("sessions", [])]
 
     def add_session(self, want):
         workspace = self.workspaces[want["workspace"]]
-        created = rpc(self.socket, "session/create", workspace_id=workspace["id"],
-                      harness=want.get("harness", "ur"), model=want.get("model", "test-model"), effort="",
-                      permission_mode=want.get("permission_mode", "manual"), worktree=want.get("worktree", False),
-                      text=want["prompt"])
+        created = rpc(self.socket, "session/create", workspace_id=workspace["id"], harness="ur",
+                      model="test-model", effort="", permission_mode="manual", worktree=False, text=want["prompt"])
         id = created["session_id"]
         # oxd titles a session once its first turn ends, so one whose first
         # turn waits on the user keeps its first prompt's line as its label.
-        if self.wait_idle(id) == "idle" and want.get("title_wait", True):
+        if self.wait_idle(id) == "idle":
             wait_until(lambda: self.label(id) != id[:8] and self.label(id).startswith("Titled"), "the title")
-        if want.get("dirty"):
-            (Path(self.listing()[id]["directory"]) / "untracked.txt").write_text("work\n")
-        if want.get("pinned"):
-            rpc(self.socket, "session/pin", session_id=id)
-        if want.get("archived"):
-            rpc(self.socket, "session/archive", session_id=id)
-        return dict(id=id, label=self.label(id), workspace=want["workspace"])
+        return dict(id=id, workspace=want["workspace"])
 
     def listing(self):
         return {s["session_id"]: s for w in rpc(self.socket, "workspace/list")["workspaces"] for s in w["sessions"]}
@@ -231,19 +197,14 @@ class Script:
 
     - "reason <text>": reasoning, then a reply.
     - "shell <command>": a shell call; the next request, with its result, gets a reply.
-    - "shells <word>...": one shell call per word, all in one response, each running "echo <word>".
-    - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds, or that many,
-      for Stop and prompts sent while working.
+    - "slow": a reply of numbered paragraphs streamed over 60 seconds, for Stop and prompts sent while
+      working.
     - "quiet": a reply of "Working 0." and then 60 seconds without output, for a turn that works while Ox
       is idle.
     - "mixed <n>": n rounds of a short line, a long paragraph, a code block, and a heading with a list,
       streamed over a few seconds per round, for rows of different heights.
-    - "markdown": a reply with a heading, a list, code, and a link.
     - "long" or "long <n>": a reply of 80 numbered lines, or that many.
     - "wide": a reply of 30 paragraphs of about 60 words, whose height depends on the transcript's width.
-    - "fail": a refusal, so the turn fails.
-    - "child <title>": starts a child session with that title.
-    - "message <session ID> <text>": sends that session a message.
     - anything else: "You said: <prompt>".
     A request without tools is a title request, answered "Titled <first words of its <message>>".
     """
@@ -265,36 +226,22 @@ class Script:
         if last["role"] == "tool":
             return [("text", "Finished: " + cls.text(last)[:60])]
         prompt = cls.text(last).strip()
-        # A message or report arrives wrapped; its own text is the last line.
-        command = prompt.splitlines()[-1].strip() if prompt else ""
-        verb, _, rest = command.partition(" ")
+        verb, _, rest = prompt.partition(" ")
         if verb == "reason":
             return [("reasoning", f"Thinking about {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
             return [("call", "shell", {"command": rest})]
-        if verb == "shells":
-            return [("call", "shell", {"command": f"echo {word}"}) for word in rest.split()]
-        if verb == "slow" and (not rest or rest.isdigit()):
-            return [("slow", int(rest or 60))]
-        if command == "quiet":
+        if prompt == "slow":
+            return [("slow", 60)]
+        if prompt == "quiet":
             return [("quiet",)]
         if verb == "mixed" and rest.isdigit():
             return [("mixed", int(rest))]
-        if command == "markdown":
-            return [("text", "# Heading\n\n- first item\n- second item\n\n```\ncode block\n```\n\n"
-                             "[a link](https://example.com)")]
         if verb == "long" and (not rest or rest.isdigit()):
             return [("text", "\n\n".join(f"Line {i}." for i in range(1, int(rest or 80) + 1)))]
-        if command == "wide":
+        if prompt == "wide":
             words = " ".join(f"word{j}" for j in range(1, 60))
             return [("text", "\n\n".join(f"Paragraph {i}: {words}." for i in range(1, 31)))]
-        if command == "fail":
-            return [("refuse", "stand-in refused the request")]
-        if verb == "child":
-            return [("call", "create_session", {"name": "child", "title": rest, "message": "hello from your parent"})]
-        if verb == "message":
-            to, _, text = rest.partition(" ")
-            return [("call", "send_message", {"to": to, "text": text})]
         return [("text", "You said: " + prompt)]
 
 
@@ -360,8 +307,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def complete(self, body):
         steps = Script.reply(body)
-        if steps[0][0] == "refuse":
-            return self.send_json(dict(error=dict(message=steps[0][1])), 400)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
