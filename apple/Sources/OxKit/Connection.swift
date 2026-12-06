@@ -5,8 +5,8 @@ import Synchronization
 
 private let logger = Logger(subsystem: "com.kkestell.ox", category: "connection")
 
-// Connection is one ordered stream to oxd. It owns the request IDs and the
-// JSON-RPC decoding, and reads and writes on its own task, off the main
+// Connection is one ordered stream to oxd. It owns the request IDs, each
+// pending request's reply decoder, and the JSON-RPC decoding, and reads and writes on its own task, off the main
 // actor. batches delivers what it reads, in order, and ends with .closed
 // when the stream ends, or without it once the connection is cancelled.
 public final class Connection: Sendable {
@@ -24,7 +24,7 @@ public final class Connection: Sendable {
         io = Task.detached {
             let reason = await withTaskGroup(of: String?.self) { group -> String? in
                 group.addTask { await Connection.read(network, ledger, into: delivered) }
-                group.addTask { await Connection.write(network, requests) }
+                group.addTask { await Connection.write(network, ledger, requests) }
                 for await reason in group {
                     if let reason {
                         group.cancelAll()
@@ -52,11 +52,11 @@ public final class Connection: Sendable {
         outgoing.finish()
     }
 
-    // send records the reply kind and queues the request for the writer, so
-    // the reader can decode the reply however soon oxd answers.
+    // send takes the next request ID and queues the request for the writer,
+    // which encodes it off the main actor.
     @discardableResult
     public func send(_ request: Request) -> RequestID {
-        let id = ledger.record(request.kind)
+        let id = ledger.next()
         outgoing.yield((request, id))
         return id
     }
@@ -140,14 +140,17 @@ public final class Connection: Sendable {
         }
     }
 
-    // write sends each queued request in order. It returns why a send failed,
-    // or nil once cancelled.
+    // write sends each queued request in order, recording its reply decoder
+    // first, so the reader can decode the reply however soon oxd answers. It
+    // returns why a send failed, or nil once cancelled.
     private static func write(
-        _ network: NetworkConnection<TCP>, _ requests: AsyncStream<(Request, RequestID)>
+        _ network: NetworkConnection<TCP>, _ ledger: Ledger, _ requests: AsyncStream<(Request, RequestID)>
     ) async -> String? {
         for await (request, id) in requests {
+            let definition = request.definition
+            ledger.record(id, definition.reply)
             do {
-                try await network.send(request.line(id: id))
+                try await network.send(definition.line(id: id))
             } catch {
                 return Task.isCancelled ? nil : error.localizedDescription
             }
@@ -156,27 +159,30 @@ public final class Connection: Sendable {
     }
 }
 
-// Ledger is a connection's request IDs and the reply kind of each request
+// Ledger is a connection's request IDs and the reply decoder of each request
 // not yet answered.
 private final class Ledger: Sendable {
     private struct State {
         var nextID = 1
-        var kinds: [Int: ReplyKind] = [:]
+        var decoders: [Int: ReplyDecoder] = [:]
     }
 
     private let state = Mutex(State())
 
-    func record(_ kind: ReplyKind) -> RequestID {
+    func next() -> RequestID {
         state.withLock { state in
             let id = RequestID(value: state.nextID)
             state.nextID += 1
-            state.kinds[id.value] = kind
             return id
         }
     }
 
-    func take(_ id: RequestID) -> ReplyKind? {
-        state.withLock { $0.kinds.removeValue(forKey: id.value) }
+    func record(_ id: RequestID, _ reply: @escaping ReplyDecoder) {
+        state.withLock { $0.decoders[id.value] = reply }
+    }
+
+    func take(_ id: RequestID) -> ReplyDecoder? {
+        state.withLock { $0.decoders.removeValue(forKey: id.value) }
     }
 }
 

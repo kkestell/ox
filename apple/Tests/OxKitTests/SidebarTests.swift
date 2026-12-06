@@ -34,7 +34,7 @@ private func listing(_ sessions: [Session]) -> Listing {
 @Suite struct SidebarTests {
     @Test func listingFixture() throws {
         guard case .reply(_, .listing(let listing))? = try decodeLine(
-            Data(try fixture("list.jsonl")[0].utf8), kinds: { _ in .workspaceList })
+            Data(try fixture("list.jsonl")[0].utf8), replies: { _ in Request.workspaceList.definition.reply })
         else {
             Issue.record("no listing")
             return
@@ -139,7 +139,7 @@ private func listing(_ sessions: [Session]) -> Listing {
     }
 
     @Test func draftsLeadTheirWorkspaceNewestFirstInWorkspacesAndActive() {
-        let defaults = Catalog.Defaults(harness: "claude", model: "m", effort: "", permissionMode: "manual")
+        let defaults = Catalog.Defaults(harness: "claude", settings: Settings(model: "m", permissionMode: "manual"))
         func draft(_ id: String, in workspace: String) -> NewSession {
             NewSession(id: id, form: NewSessionForm(workspaceID: workspace, defaults: defaults))
         }

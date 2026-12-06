@@ -3,8 +3,9 @@ import Testing
 import UniformTypeIdentifiers
 @testable import OxKit
 
-private func decode(_ line: String, kind: ReplyKind? = nil) throws -> Inbound? {
-    try decodeLine(Data(line.utf8), kinds: { _ in kind })
+private func decode(_ line: String, answering request: Request? = nil) throws -> Inbound? {
+    let reply = request?.definition.reply
+    return try decodeLine(Data(line.utf8), replies: { _ in reply })
 }
 
 private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
@@ -16,8 +17,12 @@ private func toolUse(_ name: String, _ input: [String: Any]) throws -> Update {
 
 private struct Failure: Error {}
 
+private let creation = Creation(
+    workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
+    worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
+
 private func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
-    let object = try json(String(decoding: request.line(id: RequestID(value: 7)), as: UTF8.self))
+    let object = try json(String(decoding: request.definition.line(id: RequestID(value: 7)), as: UTF8.self))
     #expect(object["id"] as? Int == 7)
     return (object["method"] as! String, object["params"] as! [String: AnyHashable])
 }
@@ -93,7 +98,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func listingReplyDecodes() throws {
-        let inbound = try decode(fixture("list.jsonl")[0], kind: .workspaceList)
+        let inbound = try decode(fixture("list.jsonl")[0], answering: .workspaceList)
         guard case .reply(let id, .listing(let listing))? = inbound else {
             Issue.record("decoded as \(String(describing: inbound))")
             return
@@ -124,7 +129,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         sessions[0]["unread"] = 42
         workspaces[0]["sessions"] = sessions
         result["workspaces"] = workspaces
-        guard case .reply(_, .listing(let listing))? = try decode(reply(1, result), kind: .workspaceList) else {
+        guard case .reply(_, .listing(let listing))? = try decode(reply(1, result), answering: .workspaceList) else {
             Issue.record("not a listing")
             return
         }
@@ -153,7 +158,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func snapshotReplyDecodes() throws {
-        let inbound = try decode(fixture("get.jsonl")[0], kind: .sessionGet)
+        let inbound = try decode(fixture("get.jsonl")[0], answering: .sessionGet("s"))
         guard case .reply(_, .transcript(let transcript))? = inbound else {
             Issue.record("decoded as \(String(describing: inbound))")
             return
@@ -164,7 +169,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func creationReplyDecodes() throws {
-        guard case .reply(_, .created(let session, let message))? = try decode(fixture("create.jsonl")[0], kind: .created)
+        guard case .reply(_, .created(let session, let message))? = try decode(fixture("create.jsonl")[0], answering: .sessionCreate(creation))
         else {
             Issue.record("not a creation reply")
             return
@@ -174,7 +179,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func catalogReplyDecodes() throws {
-        guard case .reply(_, .catalog(let catalog))? = try decode(fixture("harness.jsonl")[0], kind: .harnessList) else {
+        guard case .reply(_, .catalog(let catalog))? = try decode(fixture("harness.jsonl")[0], answering: .harnessList) else {
             Issue.record("not a catalog")
             return
         }
@@ -186,24 +191,24 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto"), Option(id: "yolo", name: "YOLO"),
         ])
         #expect(catalog.defaults == Catalog.Defaults(
-            harness: "claude", model: "claude-haiku-5-5", effort: "low", permissionMode: "manual"))
+            harness: "claude", settings: Settings(model: "claude-haiku-5-5", effort: "low", permissionMode: "manual")))
     }
 
     @Test func decodesSkillList() throws {
         let result: [String: Any] = ["skills": [
             ["name": "echo", "description": "Echo the arguments.", "argument_hint": "<text>"], ["name": "plain"],
         ]]
-        guard case .reply(_, .skills(let skills))? = try decode(reply(1, result), kind: .skillList) else {
+        guard case .reply(_, .skills(let skills))? = try decode(reply(1, result), answering: .skillList) else {
             Issue.record("not a skill list")
             return
         }
         #expect(skills == [Skill(name: "echo", description: "Echo the arguments.", argumentHint: "<text>"), Skill(name: "plain")])
-        let object = try json(String(decoding: Request.skillList.line(id: RequestID(value: 7)), as: UTF8.self))
+        let object = try json(String(decoding: Request.skillList.definition.line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(object["method"] as? String == "skill/list")
     }
 
     @Test func decodesIPhoneAddresses() throws {
-        let object = try json(String(decoding: Request.iphoneAddresses.line(id: RequestID(value: 7)), as: UTF8.self))
+        let object = try json(String(decoding: Request.iphoneAddresses.definition.line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(object["method"] as? String == "iphone/addresses")
         #expect((object["params"] as? [String: Any])?.isEmpty == true)
         for (result, want) in [
@@ -211,7 +216,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
              IPhoneListener(port: 8765, addresses: ["100.101.102.103", "fd7a:115c:a1e0::1"])),
             (["addresses": [String]()], IPhoneListener(port: nil, addresses: [])),
         ] {
-            guard case .reply(_, .iphone(let listener))? = try decode(reply(1, result), kind: .iphoneAddresses) else {
+            guard case .reply(_, .iphone(let listener))? = try decode(reply(1, result), answering: .iphoneAddresses) else {
                 Issue.record("not an iPhone listener")
                 return
             }
@@ -224,7 +229,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(try encoded(.openRouterSet("k")) == ("openrouter/set", ["key": "k"]))
         #expect(try encoded(.openRouterClear) == ("openrouter/clear", [:]))
         for keySet in [true, false] {
-            guard case .reply(_, .openRouter(let decoded))? = try decode(reply(1, ["key_set": keySet]), kind: .openRouter) else {
+            guard case .reply(_, .openRouter(let decoded))? = try decode(reply(1, ["key_set": keySet]), answering: .openRouterGet) else {
                 Issue.record("not an openrouter/get reply")
                 return
             }
@@ -232,22 +237,55 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
     }
 
-    @Test func sentCreatedAndRepositoryRepliesDecode() throws {
-        guard case .reply(_, .sent(messageID: "m"))? = try decode(reply(3, ["message_id": "m"]), kind: .sent),
-            case .reply(_, .created(sessionID: "s", messageID: "m"))? = try decode(reply(3, ["session_id": "s", "message_id": "m"]), kind: .created),
-            case .reply(_, .repository(true))? = try decode(reply(3, ["repository": true]), kind: .repository),
-            case .reply(_, .repository(false))? = try decode(reply(3, ["repository": false]), kind: .repository),
-            case .reply(_, .image(Data([1, 2, 3]), .png))? = try decode(
-                reply(3, ["mime_type": "image/png", "data": "AQID"]), kind: .image)
-        else {
-            Issue.record("a reply decoded wrong")
-            return
+    @Test func resultRepliesDecode() throws {
+        // expect records an issue naming the request when its reply to result
+        // does not match.
+        func expect(_ request: Request, _ result: [String: Any], _ matches: (Reply) -> Bool) throws {
+            let inbound = try decode(reply(3, result), answering: request)
+            guard case .reply(_, let decoded)? = inbound, matches(decoded) else {
+                Issue.record("\(request.definition.method) decoded as \(String(describing: inbound))")
+                return
+            }
+        }
+        try expect(.sessionSend("s", text: "", images: []), ["message_id": "m"]) {
+            if case .sent(messageID: "m") = $0 { true } else { false }
+        }
+        try expect(.sessionCreate(creation), ["session_id": "s", "message_id": "m"]) {
+            if case .created(sessionID: "s", messageID: "m") = $0 { true } else { false }
+        }
+        for repository in [true, false] {
+            try expect(.workspaceGet("w"), ["repository": repository]) {
+                if case .repository(repository) = $0 { true } else { false }
+            }
+        }
+        try expect(.sessionImage("s", imageID: "i"), ["mime_type": "image/png", "data": "AQID"]) {
+            if case .image(Data([1, 2, 3]), .png) = $0 { true } else { false }
+        }
+        try expect(
+            .sessionListFolder("s", path: ""), ["entries": [["name": "a", "folder": true], ["name": "b.txt", "folder": false]]]
+        ) {
+            if case .folder([FolderEntry(name: "a", folder: true), FolderEntry(name: "b.txt", folder: false)]) = $0 { true } else { false }
+        }
+        try expect(.sessionReadFile("s", path: "a"), ["text": "Hello.\n"]) {
+            if case .file("Hello.\n") = $0 { true } else { false }
+        }
+        try expect(
+            .sessionListChanges("s"), ["branch": "b", "files": [["path": "a", "status": "modified", "added": 2, "removed": 1]]]
+        ) {
+            if case .changes(Changes(branch: "b", files: [ChangedFile(path: "a", status: .modified, added: 2, removed: 1)])) = $0 {
+                true
+            } else {
+                false
+            }
+        }
+        try expect(.workspaceCreate(path: "/w"), ["workspace_id": "w"]) {
+            if case .workspace("w") = $0 { true } else { false }
         }
     }
 
     @Test(arguments: ["nonsense", "image/x-undeclared", "text/plain"])
     func anImageOfAnotherTypeFails(mimeType: String) throws {
-        guard case .reply(_, .failure)? = try decode(reply(3, ["mime_type": mimeType, "data": "AQID"]), kind: .image) else {
+        guard case .reply(_, .failure)? = try decode(reply(3, ["mime_type": mimeType, "data": "AQID"]), answering: .sessionImage("s", imageID: "i")) else {
             Issue.record("an image of type \(mimeType) decoded")
             return
         }
@@ -271,7 +309,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(send.params == ["session_id": "s", "text": "Hi."], "no images, no images field")
         let withImages = try json(String(
             decoding: Request.sessionSend("s", text: "", images: [Data([1, 2, 3]), Data([4])])
-                .line(id: RequestID(value: 7)), as: UTF8.self))
+                .definition.line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(withImages["params"] as? [String: AnyHashable] == [
             "session_id": "s", "text": "", "images": ["AQID", "BA=="],
         ])
@@ -298,9 +336,6 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(
             try encoded(.sessionMarkRead("s", through: 4_000_000_001))
                 == ("session/mark_read", ["session_id": "s", "through": 4_000_000_001]))
-        let creation = Creation(
-            workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
-            worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
         #expect(try encoded(.sessionCreate(creation)) == ("session/create", [
             "workspace_id": "w", "harness": "claude", "model": "m", "permission_mode": "manual",
             "text": "Hello.",
@@ -350,7 +385,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func snapshotApprovalsDecode() throws {
-        guard case .reply(_, .transcript(let transcript))? = try decode(fixture("approvals.jsonl")[3], kind: .sessionGet)
+        guard case .reply(_, .transcript(let transcript))? = try decode(fixture("approvals.jsonl")[3], answering: .sessionGet("s"))
         else {
             Issue.record("not a transcript")
             return
@@ -361,7 +396,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
 
     @Test func sessionApproveEncodesItsResponse() throws {
         func encoded(_ response: ApprovalResponse) throws -> [String: Any] {
-            let line = String(decoding: Request.sessionApprove("s", requestID: "r", response).line(id: RequestID(value: 7)), as: UTF8.self)
+            let line = String(decoding: Request.sessionApprove("s", requestID: "r", response).definition.line(id: RequestID(value: 7)), as: UTF8.self)
             let object = try json(line)
             #expect(object["method"] as? String == "session/approve")
             let params = object["params"] as! [String: Any]
@@ -371,7 +406,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
         let input: [String: JSONValue] = ["command": .string("echo hi"), "big": .number(Decimal(string: "12345678901234567890")!)]
         let allow = Request.sessionApprove("s", requestID: "r", .allow(updatedInput: .object(input)))
-        #expect(String(decoding: allow.line(id: RequestID(value: 7)), as: UTF8.self).contains("12345678901234567890"))
+        #expect(String(decoding: allow.definition.line(id: RequestID(value: 7)), as: UTF8.self).contains("12345678901234567890"))
         let response = try encoded(.allow(updatedInput: .object(input)))
         #expect(response["behavior"] as? String == "allow")
         #expect((response["updatedInput"] as! [String: Any])["command"] as? String == "echo hi")
@@ -397,31 +432,31 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func emptyResultDecodesAsDone() throws {
-        guard case .reply(_, .done)? = try decode(reply(3, [String: Any]()), kind: .done) else {
+        guard case .reply(_, .done)? = try decode(reply(3, [String: Any]()), answering: .sessionInterrupt("s")) else {
             Issue.record("not done")
             return
         }
     }
 
-    @Test func errorsFailEveryKind() throws {
-        for kind in [ReplyKind.done, .harnessList, .workspaceList, .sessionGet, .image] {
+    @Test func errorsFailEveryRequest() throws {
+        for request in [Request.sessionInterrupt("s"), .harnessList, .workspaceList, .sessionGet("s"), .sessionImage("s", imageID: "i")] {
             let inbound = try decode(
-                line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "refused"]]), kind: kind)
+                line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32602, "message": "refused"]]), answering: request)
             guard case .reply(_, .failure("refused"))? = inbound else {
-                Issue.record("\(kind) decoded as \(String(describing: inbound))")
+                Issue.record("\(request.definition.method) decoded as \(String(describing: inbound))")
                 return
             }
         }
     }
 
-    @Test func replyWithoutRecordedKindIsSkipped() throws {
-        #expect(try decode(fixture("list.jsonl")[0], kind: nil) == nil)
+    @Test func replyToNoRecordedRequestIsSkipped() throws {
+        #expect(try decode(fixture("list.jsonl")[0], answering: nil) == nil)
     }
 
     @Test func unsavedWorkErrorDecodesAsUnsavedWork() throws {
         let inbound = try decode(
             line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32004, "message": "worktree has uncommitted changes"]]),
-            kind: .done)
+            answering: .sessionInterrupt("s"))
         guard case .reply(_, .unsavedWork(let reason))? = inbound else {
             Issue.record("decoded as \(String(describing: inbound))")
             return

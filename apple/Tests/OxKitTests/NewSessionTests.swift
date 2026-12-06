@@ -15,7 +15,7 @@ private let catalog = Catalog(
         ]),
     ],
     permissionModes: [Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto")],
-    defaults: Catalog.Defaults(harness: "claude", model: "haiku", effort: "high", permissionMode: "manual"))
+    defaults: Catalog.Defaults(harness: "claude", settings: Settings(model: "haiku", effort: "high", permissionMode: "manual")))
 
 @Suite struct NewSessionTests {
     @Test func choosingAModelKeepsAnOfferedEffort() {

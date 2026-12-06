@@ -50,9 +50,9 @@ public struct NewSessionForm: Sendable, Equatable, Codable {
     public init(workspaceID: String, defaults: Catalog.Defaults) {
         self.workspaceID = workspaceID
         harness = defaults.harness
-        model = defaults.model
-        effort = defaults.effort
-        permissionMode = defaults.permissionMode
+        model = defaults.settings.model
+        effort = defaults.settings.effort
+        permissionMode = defaults.settings.permissionMode
     }
 
     // choose picks a harness's model. The effort stays when the new model

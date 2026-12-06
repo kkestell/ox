@@ -585,14 +585,16 @@ lets the app rely on the snapshot rules of
 events are queued under `Server.mu` with the listing, so the same rule holds for
 them.
 
-- **`Connection`** owns the ordered byte stream, request IDs, and pending reply
-  kinds. It is a Network framework `NetworkConnection` to oxd's Unix socket on
-  the Mac or to its TCP address on iPhone; `dial` returns it once it is ready,
-  and fails after 10 seconds. `send` records the request's reply kind and queues
-  it. One task off the main actor writes queued requests in order and reads,
-  frames, and decodes lines into `Inbound` batches, which it delivers in order
-  on the connection's `batches` stream. End of stream or any transport error
-  ends `batches` with `.closed`; a cancelled connection ends it without one.
+- **`Connection`** owns the ordered byte stream, request IDs, and each pending
+  request's reply decoder. It is a Network framework `NetworkConnection` to
+  oxd's Unix socket on the Mac or to its TCP address on iPhone; `dial` returns
+  it once it is ready, and fails after 10 seconds. `send` takes the next request
+  ID and queues the request; the writer records the request's reply decoder
+  before writing it. One task off the main actor writes queued requests in order
+  and reads, frames, and decodes lines into `Inbound` batches, which it delivers
+  in order on the connection's `batches` stream. End of stream or any transport
+  error ends `batches` with `.closed`; a cancelled connection ends it without
+  one.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session drafts, the sidebar actions in flight, the
