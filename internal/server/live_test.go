@@ -59,13 +59,13 @@ func allow(r liveRequest) any {
 	return map[string]any{"behavior": "allow", "updatedInput": r.Input}
 }
 
-// denyBash allows every call but Bash, which it denies with an interrupt and
-// records in denied.
-func denyBash(denied *bool) func(liveRequest) any {
+// interruptBash allows every call but Bash, which it records in denied and
+// answers with nil, which interrupts the turn.
+func interruptBash(denied *bool) func(liveRequest) any {
 	return func(r liveRequest) any {
 		if r.ToolName == "Bash" {
 			*denied = true
-			return map[string]any{"behavior": "deny", "message": "no", "interrupt": true}
+			return nil
 		}
 		return allow(r)
 	}
@@ -74,7 +74,7 @@ func denyBash(denied *bool) func(liveRequest) any {
 // refuse fails the section for any call that asks for approval.
 func (l *live) refuse(r liveRequest) any {
 	l.t.Errorf("%s asked for approval", r.ToolName)
-	return map[string]any{"behavior": "deny", "message": "no", "interrupt": true}
+	return map[string]any{"behavior": "deny", "message": "no"}
 }
 
 // firstPrompt is the prompt createLive starts each session with.
@@ -113,8 +113,9 @@ func (l *live) create(mode string) string {
 	return id
 }
 
-// turn sends text to session id, answers each approval with answer, and
-// returns the tools Claude called once the session is idle.
+// turn sends text to session id, answers each approval with answer, or
+// interrupts the turn where answer returns nil, and returns the tools Claude
+// called once the session is idle.
 func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 	l.t.Helper()
 	l.c.forget(id)
@@ -130,7 +131,11 @@ func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 		case "approval":
 			var r liveRequest
 			json.Unmarshal(u.Request, &r)
-			l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": answer(r)})
+			if response := answer(r); response != nil {
+				l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": response})
+			} else {
+				l.c.call("session/interrupt", map[string]string{"session_id": id})
+			}
 		default:
 			return tools
 		}
@@ -1214,12 +1219,12 @@ func liveParking(l *live) {
 	var denied bool
 	failed := l.create("manual")
 	tools := l.turn(failed, "Step 1: load and call the CronCreate tool with cron '*/30 * * * *' and prompt 'say hi'. "+
-		"Step 2: only after CronCreate succeeds, run the Bash command `touch marker.txt`. Do both steps.", denyBash(&denied))
+		"Step 2: only after CronCreate succeeds, run the Bash command `touch marker.txt`. Do both steps.", interruptBash(&denied))
 	if !slices.Contains(tools, "CronCreate") || !slices.Contains(tools, "Bash") {
 		l.t.Fatalf("Haiku did not call CronCreate and then Bash (%v); run again", tools)
 	}
 	if !denied {
-		l.t.Fatal("Bash did not ask for approval; no interrupting denial was sent")
+		l.t.Fatal("Bash did not ask for approval; the turn was not interrupted")
 	}
 	completed := l.create("manual")
 	tools = l.turn(completed, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
@@ -1255,12 +1260,12 @@ func liveRestoredSchedules(l *live) {
 	l.turn(control, "Reply with just the word ok.", allow)
 	l.restart(2 * time.Second)
 
-	// Deny the first tool on resume so Claude sends no Stop schedule report.
+	// Interrupt the first tool on resume so Claude sends no Stop schedule report.
 	for _, id := range []string{scheduled, unscheduled} {
 		var denied bool
-		l.turn(id, "Run the Bash command `touch resumed.txt` now.", denyBash(&denied))
+		l.turn(id, "Run the Bash command `touch resumed.txt` now.", interruptBash(&denied))
 		if !denied {
-			l.t.Fatal("the first turn on resume did not reach an interrupting denial")
+			l.t.Fatal("the first turn on resume was not interrupted at its approval")
 		}
 	}
 	l.turn(control, "Reply with just the word ok.", allow)

@@ -3,7 +3,6 @@ package pi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,6 +57,7 @@ func (a *Agent) toolCall(id, request string) {
 	var shell struct {
 		Command string `json:"command"`
 	}
+	approval := agent.Approval{RequestID: id, ToolName: call.ToolName, Request: json.RawMessage(request)}
 	route := autocheck.Other
 	switch {
 	case a.approved[call.ToolName]:
@@ -72,9 +72,9 @@ func (a *Agent) toolCall(id, request string) {
 	case autocheck.Run:
 		a.allow(id)
 	case autocheck.Ask:
-		a.approvals.Ask(id, json.RawMessage(request))
+		a.approvals.Ask(approval)
 	case autocheck.Judge:
-		a.judge(id, json.RawMessage(request), call.ToolUseID, autocheck.Action{Tool: call.ToolName, Command: shell.Command})
+		a.judge(approval, call.ToolUseID, autocheck.Action{Tool: call.ToolName, Command: shell.Command})
 	}
 }
 
@@ -100,15 +100,15 @@ func (a *Agent) cancelDialog(id string) {
 // instruction files Pi loads for the session, read on the model's goroutine,
 // and its latest messages and actions before the call toolUseID. A history
 // that cannot be read sends the command to the user.
-func (a *Agent) judge(id string, request json.RawMessage, toolUseID string, action autocheck.Action) {
+func (a *Agent) judge(approval agent.Approval, toolUseID string, action autocheck.Action) {
 	messages, actions, err := a.recent(toolUseID)
 	if err != nil {
 		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
-		a.approvals.Ask(id, request)
+		a.approvals.Ask(approval)
 		return
 	}
 	decider, workspace := a.decider, a.workspace
-	a.approvals.Judge(id, request, func() { a.allow(id) }, func(ctx context.Context) (bool, error) {
+	a.approvals.Judge(approval, func() { a.allow(approval.RequestID) }, func(ctx context.Context) (bool, error) {
 		return decider.Runs(ctx, autocheck.Situation{
 			Instructions: instructions(workspace), Dir: workspace,
 			UserMessages: messages, RecentActions: actions, Action: action,
@@ -118,15 +118,8 @@ func (a *Agent) judge(id string, request json.RawMessage, toolUseID string, acti
 
 // Approve answers a pending call. Allow runs it as the model wrote it; deny
 // tells the model the user's message, and the run goes on.
-func (a *Agent) Approve(requestID string, raw json.RawMessage) error {
-	var response struct {
-		Behavior string `json:"behavior"`
-		Message  string `json:"message"`
-	}
-	if json.Unmarshal(raw, &response) != nil || (response.Behavior != "allow" && response.Behavior != "deny") {
-		return errors.New("response must be an allow or deny permission response")
-	}
-	value, _ := json.Marshal(response) // strings always marshal
+func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
+	value, _ := json.Marshal(response) // Allow and Deny always marshal
 	err := a.approvals.Answer(requestID, func() error {
 		if err := a.stdin.Encode(map[string]any{"type": "extension_ui_response", "id": requestID, "value": string(value)}); err != nil {
 			return fmt.Errorf("answer Pi: %w", err)

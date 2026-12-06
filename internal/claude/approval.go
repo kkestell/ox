@@ -3,10 +3,10 @@ package claude
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck"
 )
 
@@ -33,8 +33,9 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		}
 		return
 	}
+	approval := agent.Approval{RequestID: requestID, ToolName: tool.ToolName, Request: request}
 	if tool.RequiresUserInteraction {
-		a.approvals.Ask(requestID, request)
+		a.approvals.Ask(approval)
 		return
 	}
 	var shell struct {
@@ -55,9 +56,9 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 	case autocheck.Run:
 		a.allow(requestID, tool.Input)
 	case autocheck.Ask:
-		a.approvals.Ask(requestID, request)
+		a.approvals.Ask(approval)
 	case autocheck.Judge:
-		a.judge(requestID, request, tool.Input, tool.ToolUseID, autocheck.Action{Tool: tool.ToolName, Command: shell.Command, Description: shell.Description})
+		a.judge(approval, tool.Input, tool.ToolUseID, autocheck.Action{Tool: tool.ToolName, Command: shell.Command, Description: shell.Description})
 	}
 }
 
@@ -78,15 +79,15 @@ func (a *Agent) allow(requestID string, input json.RawMessage) {
 // session's instruction files, read on the model's goroutine, and its latest
 // messages and actions before the call toolUseID. A history that cannot be
 // read sends the command to the user.
-func (a *Agent) judge(requestID string, request, input json.RawMessage, toolUseID string, action autocheck.Action) {
+func (a *Agent) judge(approval agent.Approval, input json.RawMessage, toolUseID string, action autocheck.Action) {
 	messages, actions, err := a.recent(toolUseID)
 	if err != nil {
 		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
-		a.approvals.Ask(requestID, request)
+		a.approvals.Ask(approval)
 		return
 	}
 	decider, workspace := a.decider, a.workspace
-	a.approvals.Judge(requestID, request, func() { a.allow(requestID, input) }, func(ctx context.Context) (bool, error) {
+	a.approvals.Judge(approval, func() { a.allow(approval.RequestID, input) }, func(ctx context.Context) (bool, error) {
 		return decider.Runs(ctx, autocheck.Situation{
 			Instructions: instructions(workspace), Dir: workspace,
 			UserMessages: messages, RecentActions: actions, Action: action,
@@ -96,30 +97,12 @@ func (a *Agent) judge(requestID string, request, input json.RawMessage, toolUseI
 
 // Approve answers a pending request. A failed write leaves the approval
 // pending until Claude exits, which withdraws it.
-func (a *Agent) Approve(requestID string, response json.RawMessage) error {
-	if !validApprovalResponse(response) {
-		return errors.New("response must be an allow or deny permission response")
-	}
+func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
+	encoded, _ := json.Marshal(response) // Allow and Deny always marshal
 	return a.approvals.Answer(requestID, func() error {
-		if err := a.input.Respond(requestID, response); err != nil {
+		if err := a.input.Respond(requestID, json.RawMessage(encoded)); err != nil {
 			return fmt.Errorf("answer Claude: %w", err)
 		}
 		return nil
 	})
-}
-
-func validApprovalResponse(raw json.RawMessage) bool {
-	var response struct {
-		Behavior           string          `json:"behavior"`
-		UpdatedInput       json.RawMessage `json:"updatedInput"`
-		UpdatedPermissions json.RawMessage `json:"updatedPermissions"`
-		Message            string          `json:"message"`
-		Interrupt          bool            `json:"interrupt"`
-		ToolUseID          string          `json:"toolUseID"`
-	}
-	if json.Unmarshal(raw, &response) != nil || (response.Behavior != "allow" && response.Behavior != "deny") {
-		return false
-	}
-	return (len(response.UpdatedInput) == 0 || response.UpdatedInput[0] == '{') &&
-		(len(response.UpdatedPermissions) == 0 || response.UpdatedPermissions[0] == '[')
 }

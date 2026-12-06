@@ -1424,7 +1424,7 @@ func TestShellApproved(t *testing.T) {
 	}
 	snapshot := r.agent.Snapshot()
 	if snapshot.State != agent.StateRequiresAction || len(snapshot.Approvals) != 1 ||
-		snapshot.Approvals[0].RequestID != approval.RequestID ||
+		snapshot.Approvals[0].RequestID != approval.RequestID || snapshot.Approvals[0].ToolName != "shell" ||
 		!bytes.Equal(snapshot.Approvals[0].Request, approval.Request) {
 		t.Errorf("snapshot while asking: %+v", snapshot)
 	}
@@ -1437,21 +1437,18 @@ func TestShellApproved(t *testing.T) {
 	if !errors.Is(configured, agent.ErrBusy) {
 		t.Errorf("Configure while asking: %v", configured)
 	}
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"maybe"}`)); err == nil || errors.Is(err, agent.ErrApprovalNotFound) {
-		t.Errorf("Approve with a malformed response: %v", err)
-	}
-	if err := r.agent.Approve("other", json.RawMessage(`{"behavior":"allow"}`)); !errors.Is(err, agent.ErrApprovalNotFound) {
+	if err := r.agent.Approve("other", agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
 		t.Errorf("Approve with another ID: %v", err)
 	}
 
 	r.updates = nil
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"allow","updatedInput":{"command":"echo hi"}}`)); err != nil {
+	if err := r.agent.Approve(approval.RequestID, agent.Allow{UpdatedInput: json.RawMessage(`{"command":"echo hi"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := kinds(r.updates); !slices.Equal(got, []string{"approval_answered p1"}) {
 		t.Errorf("Approve published %q", got)
 	}
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"allow"}`)); !errors.Is(err, agent.ErrApprovalNotFound) {
+	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
 		t.Errorf("a second Approve: %v", err)
 	}
 	result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult })
@@ -1491,7 +1488,7 @@ func TestShellDenied(t *testing.T) {
 	})
 	r.send("p1", "touch it")
 	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"not now"}`)); err != nil {
+	if err := r.agent.Approve(approval.RequestID, agent.Deny{Message: "not now"}); err != nil {
 		t.Fatal(err)
 	}
 	denied := "The user denied this command: not now"
@@ -1628,7 +1625,7 @@ func TestShellAutoJudges(t *testing.T) {
 	if !strings.Contains(string(approval.Request), `"sudo ls"`) || len(r.decisions.Requests) != 0 {
 		t.Fatalf("sudo ls did not ask without the model: %s, %d judged", approval.Request, len(r.decisions.Requests))
 	}
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"no"}`)); err != nil {
+	if err := r.agent.Approve(approval.RequestID, agent.Deny{Message: "no"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1648,7 +1645,7 @@ func TestShellAutoJudges(t *testing.T) {
 		t.Errorf("rm notes.txt ran before its approval: %v", err)
 	}
 	r.decisions.Score(0.01)
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"deny","message":"keep it"}`)); err != nil {
+	if err := r.agent.Approve(approval.RequestID, agent.Deny{Message: "keep it"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1793,7 +1790,7 @@ func TestShellInterrupt(t *testing.T) {
 		if snapshot := r.agent.Snapshot(); len(snapshot.Approvals) != 0 {
 			t.Errorf("approvals after the interrupt: %+v", snapshot.Approvals)
 		}
-		if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"allow"}`)); !errors.Is(err, agent.ErrApprovalNotFound) {
+		if err := r.agent.Approve(approval.RequestID, agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
 			t.Errorf("Approve after the interrupt: %v", err)
 		}
 		r.updates = nil
@@ -1965,7 +1962,7 @@ func TestShellInputBetweenSteps(t *testing.T) {
 	r.send("p1", "go")
 	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
 	r.send("p2", "also this")
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"allow"}`)); err != nil {
+	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
 		t.Fatal(err)
 	}
 	var order []string
@@ -2127,7 +2124,7 @@ func TestAnswerCrossesInterrupt(t *testing.T) {
 	r.updates = nil
 	answered := false
 	r.agent.Interrupt(func(error) { answered = true })
-	if err := r.agent.Approve(approval.RequestID, json.RawMessage(`{"behavior":"allow"}`)); err != nil {
+	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
 		t.Fatal(err)
 	}
 	for timeout := time.After(5 * time.Second); !answered; {
@@ -2235,11 +2232,12 @@ func TestOxTools(t *testing.T) {
 				if json.Unmarshal(approval.Request, &request) != nil || request.ToolName != "echo" || string(request.Input) != `{"text":"`+text+`"}` || request.ToolUseID != "call_1" {
 					t.Errorf("approval request %s", approval.Request)
 				}
-				response, want := `{"behavior":"allow"}`, outcomeText{"hi", false}
+				var response agent.ApprovalResponse = agent.Allow{}
+				want := outcomeText{"hi", false}
 				if !allow {
-					response, want = `{"behavior":"deny","message":"no"}`, outcomeText{"The user denied this call: no", true}
+					response, want = agent.Deny{Message: "no"}, outcomeText{"The user denied this call: no", true}
 				}
-				if err := r.agent.Approve(approval.RequestID, json.RawMessage(response)); err != nil {
+				if err := r.agent.Approve(approval.RequestID, response); err != nil {
 					t.Fatal(err)
 				}
 				result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }).Result

@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 )
 
@@ -59,17 +58,18 @@ func (a *Approvals) Empty() bool {
 
 // Ask publishes a call as an approval for the user and reports
 // requires_action.
-func (a *Approvals) Ask(requestID string, request json.RawMessage) {
+func (a *Approvals) Ask(p Approval) {
 	a.tracker.Report(StateRequiresAction, "")
-	a.pending = append(a.pending, Approval{RequestID: requestID, Request: request})
-	a.tracker.publish(Update{Type: UpdateApproval, RequestID: requestID, Request: request})
+	a.pending = append(a.pending, p)
+	a.tracker.publish(Update{Type: UpdateApproval, RequestID: p.RequestID, Request: p.Request})
 }
 
 // Judge asks the decision model whether the call runs, by calling runs on its
 // own goroutine. Judged then calls allow, or asks the user.
-func (a *Approvals) Judge(requestID string, request json.RawMessage, allow func(), runs func(context.Context) (bool, error)) {
+func (a *Approvals) Judge(p Approval, allow func(), runs func(context.Context) (bool, error)) {
 	ctx, cancel := context.WithCancel(context.Background())
-	a.judging = append(a.judging, judgment{Approval{requestID, request}, allow, cancel})
+	a.judging = append(a.judging, judgment{p, allow, cancel})
+	requestID := p.RequestID
 	events, done := a.events, a.done
 	go func() {
 		ok, err := runs(ctx)
@@ -95,7 +95,7 @@ func (a *Approvals) Judged(j Judged) error {
 		p.allow()
 		return nil
 	}
-	a.Ask(p.RequestID, p.Request)
+	a.Ask(p.Approval)
 	return j.err
 }
 

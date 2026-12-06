@@ -288,20 +288,21 @@ func (a *Agent) ask(tool string, input json.RawMessage) {
 	a.tool = rand.Text()
 	a.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: a.tool, ToolName: tool, Input: input})
 	request, _ := json.Marshal(map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": a.tool})
-	a.approval = &agent.Approval{RequestID: rand.Text(), Request: request}
+	a.approval = &agent.Approval{RequestID: rand.Text(), ToolName: tool, Request: request}
 	a.publish(agent.Update{Type: agent.UpdateApproval, RequestID: a.approval.RequestID, Request: request})
 	a.tracker.Report(agent.StateRequiresAction, "")
 }
 
 // Approve answers the pending approval. The tool call's result is the
 // response, so it shows what reached the harness.
-func (a *Agent) Approve(requestID string, response json.RawMessage) error {
+func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
 	if a.approval == nil || a.approval.RequestID != requestID {
 		return agent.ErrApprovalNotFound
 	}
 	a.approval = nil
+	encoded, _ := json.Marshal(response) // Allow and Deny always marshal
 	a.publish(agent.Update{Type: agent.UpdateApprovalAnswered, RequestID: requestID})
-	a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: a.tool, Result: &agent.Result{Text: string(response)}})
+	a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: a.tool, Result: &agent.Result{Text: string(encoded)}})
 	a.tracker.Report(agent.StateRunning, "")
 	a.after(step, tick{a.turn})
 	return nil

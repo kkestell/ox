@@ -170,7 +170,10 @@ func TestApprove(t *testing.T) {
 	f.running()
 	f.feed(toolCall("x", "bash", `{"command":"make"}`))
 	f.kinds()
-	if err := f.a.Approve("x", json.RawMessage(`{"behavior":"deny","message":"not now","interrupt":true}`)); err != nil {
+	if pending := f.a.Snapshot().Approvals; len(pending) != 1 || pending[0].ToolName != "bash" {
+		t.Errorf("the snapshot's approvals %+v", pending)
+	}
+	if err := f.a.Approve("x", agent.Deny{Message: "not now"}); err != nil {
 		t.Fatal(err)
 	}
 	c := f.one("extension_ui_response")
@@ -178,12 +181,8 @@ func TestApprove(t *testing.T) {
 		t.Errorf("the answer %+v", c)
 	}
 	f.wantKinds("approval_answered a", "state running a")
-	if err := f.a.Approve("x", json.RawMessage(`{"behavior":"allow"}`)); !errors.Is(err, agent.ErrApprovalNotFound) {
+	if err := f.a.Approve("x", agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
 		t.Errorf("a second answer: %v", err)
-	}
-	f.feed(toolCall("y", "edit", `{}`))
-	if err := f.a.Approve("y", json.RawMessage(`{"behavior":"maybe"}`)); err == nil {
-		t.Error("an invalid answer was taken")
 	}
 }
 
