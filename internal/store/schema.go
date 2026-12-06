@@ -1,0 +1,89 @@
+package store
+
+import "database/sql"
+
+const schema = `
+CREATE TABLE IF NOT EXISTS workspaces (
+	id         TEXT PRIMARY KEY,
+	path       TEXT NOT NULL UNIQUE,
+	created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+	id              TEXT PRIMARY KEY,
+	workspace_id    TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+	harness         TEXT NOT NULL,
+	model           TEXT NOT NULL,
+	effort          TEXT NOT NULL,
+	permission_mode TEXT NOT NULL,
+	resume_token    TEXT NOT NULL,
+	created_at      TEXT NOT NULL,
+	directory       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+	id         INTEGER PRIMARY KEY,
+	session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+	created_at TEXT NOT NULL,
+	data       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS children (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	parent_id  TEXT NOT NULL REFERENCES sessions,
+	name       TEXT NOT NULL,
+	title      TEXT NOT NULL,
+	UNIQUE (parent_id, name)
+);
+DROP TABLE IF EXISTS creators;
+CREATE TABLE IF NOT EXISTS archived (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS pinned (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS titles (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	title      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS worktrees (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	worktree   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS worktree_branches (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	branch     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS images (
+	id         TEXT PRIMARY KEY,
+	session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+	mime_type  TEXT NOT NULL,
+	data       BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_session ON events (session_id, id);
+CREATE INDEX IF NOT EXISTS images_session ON images (session_id);
+`
+
+// readsSchema stores how far the user has read each session.
+const readsSchema = `
+CREATE TABLE reads (
+	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+	position   INTEGER NOT NULL
+);
+`
+
+// migrate creates the tables a database lacks. A database that predates read
+// positions has each of its sessions start out read, through its latest event.
+func migrate(db *sql.DB) error {
+	return withTx(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(schema); err != nil {
+			return err
+		}
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reads')`).Scan(&exists); err != nil || exists {
+			return err
+		}
+		if _, err := tx.Exec(readsSchema); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO reads (session_id, position) SELECT session_id, max(id) FROM events GROUP BY session_id`)
+		return err
+	})
+}

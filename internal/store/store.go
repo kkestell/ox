@@ -79,73 +79,6 @@ type Event struct {
 	Data      []byte
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS workspaces (
-	id         TEXT PRIMARY KEY,
-	path       TEXT NOT NULL UNIQUE,
-	created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sessions (
-	id              TEXT PRIMARY KEY,
-	workspace_id    TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
-	harness         TEXT NOT NULL,
-	model           TEXT NOT NULL,
-	effort          TEXT NOT NULL,
-	permission_mode TEXT NOT NULL,
-	resume_token    TEXT NOT NULL,
-	created_at      TEXT NOT NULL,
-	directory       TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS events (
-	id         INTEGER PRIMARY KEY,
-	session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
-	created_at TEXT NOT NULL,
-	data       TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS children (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	parent_id  TEXT NOT NULL REFERENCES sessions,
-	name       TEXT NOT NULL,
-	title      TEXT NOT NULL,
-	UNIQUE (parent_id, name)
-);
-DROP TABLE IF EXISTS creators;
-CREATE TABLE IF NOT EXISTS archived (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS pinned (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS titles (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	title      TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS worktrees (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	worktree   TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS worktree_branches (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	branch     TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS images (
-	id         TEXT PRIMARY KEY,
-	session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
-	mime_type  TEXT NOT NULL,
-	data       BLOB NOT NULL
-);
-CREATE INDEX IF NOT EXISTS events_session ON events (session_id, id);
-CREATE INDEX IF NOT EXISTS images_session ON images (session_id);
-`
-
-// readsSchema stores how far the user has read each session.
-const readsSchema = `
-CREATE TABLE reads (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	position   INTEGER NOT NULL
-);
-`
-
 // Store holds its database exclusively, through a lock on a file beside it,
 // from Open until Close.
 type Store struct {
@@ -198,25 +131,6 @@ func Open(path string) (*Store, error) {
 	return &Store{db, lock}, nil
 }
 
-// migrate creates the tables a database lacks. A database that predates read
-// positions has each of its sessions start out read, through its latest event.
-func migrate(db *sql.DB) error {
-	return withTx(db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(schema); err != nil {
-			return err
-		}
-		var exists bool
-		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reads')`).Scan(&exists); err != nil || exists {
-			return err
-		}
-		if _, err := tx.Exec(readsSchema); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`INSERT INTO reads (session_id, position) SELECT session_id, max(id) FROM events GROUP BY session_id`)
-		return err
-	})
-}
-
 // withTx runs f in a transaction that commits only when f returns nil.
 func withTx(db *sql.DB, f func(*sql.Tx) error) error {
 	tx, err := db.Begin()
@@ -246,37 +160,51 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 		byID[w.ID] = w
 	}
 
-	rows, err := s.db.Query(`SELECT s.id, s.workspace_id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
-			c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
-			p.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
-			coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id AND json_extract(e.data, '$.type') IN ('result', 'exited')), 0)
-		FROM sessions s LEFT JOIN children c ON c.session_id = s.id
-			LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
-			LEFT JOIN worktree_branches wb ON wb.session_id = s.id LEFT JOIN reads rd ON rd.session_id = s.id
-		ORDER BY s.created_at, s.rowid`)
+	rows, err := s.db.Query(sessionsQuery)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		r := &Session{}
-		var workspaceID, created string
-		var parentID, name, title sql.NullString
-		if err := rows.Scan(&r.ID, &workspaceID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
-			&parentID, &name, &title, &r.Archived, &r.Title, &r.Worktree,
-			&r.Pinned, &r.WorktreeBranch, &r.Read, &r.Finished); err != nil {
-			return nil, err
-		}
-		if parentID.Valid {
-			r.Child = &Child{ParentID: parentID.String, Name: name.String, Title: title.String}
-		}
-		if r.CreatedAt, err = parseTime(created); err != nil {
+		workspaceID, r, err := scanSession(rows)
+		if err != nil {
 			return nil, err
 		}
 		w := byID[workspaceID]
 		w.Sessions = append(w.Sessions, r)
 	}
 	return workspaces, rows.Err()
+}
+
+// sessionsQuery selects each session with its facts from the side tables, in
+// creation order, in the columns scanSession reads.
+const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
+		c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
+		p.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
+		coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id AND json_extract(e.data, '$.type') IN ('result', 'exited')), 0)
+	FROM sessions s LEFT JOIN children c ON c.session_id = s.id
+		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
+		LEFT JOIN worktree_branches wb ON wb.session_id = s.id LEFT JOIN reads rd ON rd.session_id = s.id
+	ORDER BY s.created_at, s.rowid`
+
+// scanSession decodes a row of sessionsQuery into its workspace's ID and its
+// session.
+func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
+	r = &Session{}
+	var created string
+	var parentID, name, title sql.NullString
+	if err := rows.Scan(&workspaceID, &r.ID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
+		&parentID, &name, &title, &r.Archived, &r.Title, &r.Worktree,
+		&r.Pinned, &r.WorktreeBranch, &r.Read, &r.Finished); err != nil {
+		return "", nil, err
+	}
+	if parentID.Valid {
+		r.Child = &Child{ParentID: parentID.String, Name: name.String, Title: title.String}
+	}
+	if r.CreatedAt, err = parseTime(created); err != nil {
+		return "", nil, err
+	}
+	return workspaceID, r, nil
 }
 
 // loadWorkspaces reads the workspaces without their sessions. It closes its

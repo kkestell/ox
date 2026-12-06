@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -174,23 +175,53 @@ func TestWorktrees(t *testing.T) {
 	}
 }
 
-// A session's generated title is read with it.
-func TestTitles(t *testing.T) {
+// Every field of a session reads back as it was stored and set.
+func TestSessionsReadBack(t *testing.T) {
 	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
-	for _, id := range []string{"titled", "untitled"} {
-		if err := st.AddSession("w", &Session{ID: id, Directory: "/w", CreatedAt: time.Now()}); err != nil {
+	created := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
+	full := &Session{ID: "full", Harness: "claude", Model: "opus", Effort: "high", PermissionMode: "plan", ResumeToken: "token",
+		Directory: "/t/x/sub", Worktree: "/t/x", Title: "Title", CreatedAt: created}
+	child := &Session{ID: "child", Directory: "/w", CreatedAt: created.Add(time.Second),
+		Child: &Child{ParentID: "full", Name: "worker", Title: "Worker"}}
+	titled := &Session{ID: "titled", Directory: "/w", CreatedAt: created.Add(2 * time.Second)}
+	bare := &Session{ID: "bare", Directory: "/w", CreatedAt: created.Add(3 * time.Second)}
+	for _, s := range []*Session{full, child, titled, bare} {
+		if err := st.AddSession("w", s); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := st.SetTitle("titled", "A title"); err != nil {
-		t.Fatal(err)
+	add := func(data string) int64 {
+		t.Helper()
+		position, err := st.AddEvent("full", Event{CreatedAt: created, Data: []byte(data)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return position
+	}
+	finished := add(`{"type":"result"}`)
+	read := add(`{"type":"parked"}`)
+	for _, err := range []error{
+		st.SetWorktreeBranch("full", "ox/x"),
+		st.SetArchived([]string{"full"}, true),
+		st.SetTitle("titled", "Generated"),
+		st.SetPinned("titled", true),
+		st.SetRead("full", read),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	workspaces, err := st.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sessions := workspaces[0].Sessions; len(sessions) != 2 || sessions[0].Title != "A title" || sessions[1].Title != "" {
-		t.Fatalf("Workspaces read %+v", sessions)
+	wantFull := *full
+	wantFull.WorktreeBranch, wantFull.Archived, wantFull.Read, wantFull.Finished = "ox/x", true, read, finished
+	wantTitled := *titled
+	wantTitled.Title, wantTitled.Pinned = "Generated", true
+	want := []*Session{&wantFull, child, &wantTitled, bare}
+	if got := workspaces[0].Sessions; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Workspaces read %+v, want %+v", got, want)
 	}
 }
 
