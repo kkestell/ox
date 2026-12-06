@@ -675,21 +675,21 @@ workspace, in oxd's order, and leaves out the targets of a delete or workspace
 removal in flight. Each workspace's current group also lists its drafts, newest
 first. `shownGroups` turns those into the workspace groups of the sidebar's
 Workspaces, Active, and Archived sections, where `activeSessions` keeps Active's
-pinned and active families; Workspaces and Active list each workspace's drafts
-above its sessions. `Selection` is what the detail shows, a session or a draft,
-and `SidebarRow` pairs one with the group its row shows in. `Store.section` is
-the section the sidebar shows, `Store.collapsed` holds the workspace groups the
-user closed, and `Store.toggledFamilies` the session rows whose children the
-user opened or closed against their section's default. `sidebarEntries` lays out
-a group's rows with their depth. `sidebarOrder` lists the shown section's rows
-from top to bottom for Previous and Next Session from the same two functions,
-and `Store` keeps the group of the row the user chose, from which `selectedRow`
-picks the one row the sidebar highlights. `Transcript` is built by one reducer
-from both the `session/get` history and the live stream, so both give the same
-rows. A row is the unit the view lays out: a prompt or reply is one row per
-Markdown chunk, split where a chunk parses on its own as it does within the
-whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
-renders.
+pinned and active families and Active leaves out workspaces with nothing to
+list; Workspaces and Active list each workspace's drafts above its sessions.
+`Selection` is what the detail shows, a session or a draft, and `SidebarRow`
+pairs one with the group its row shows in. `Store.section` is the section the
+sidebar shows, `Store.collapsed` holds the workspace groups the user closed, and
+`Store.toggledFamilies` the session rows whose children the user opened or
+closed against their section's default. `sidebarEntries` lays out a group's rows
+with their depth. `sidebarOrder` lists the shown section's rows from top to
+bottom for Previous and Next Session from the same two functions, and `Store`
+keeps the group of the row the user chose, from which `selectedRow` picks the
+one row the sidebar highlights. `Transcript` is built by one reducer from both
+the `session/get` history and the live stream, so both give the same rows. A row
+is the unit the view lays out: a prompt or reply is one row per Markdown chunk,
+split where a chunk parses on its own as it does within the whole text. Closed
+chunks are parsed once; the open reply's tail is parsed as it renders.
 
 The transcript view lays out every row in its `Window`, so the scroll view's
 content has its exact height. `Follow` decides whether the view follows its

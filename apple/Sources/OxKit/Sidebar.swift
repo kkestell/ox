@@ -187,7 +187,8 @@ public struct ShownGroup: Sendable, Identifiable {
 }
 
 // shownGroups is the workspace groups section shows, from top to bottom.
-// Workspaces and Active list each workspace's drafts.
+// Workspaces and Active list each workspace's drafts. Active shows only the
+// workspaces with a draft or a session it lists.
 public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> [ShownGroup] {
     switch section {
     case .workspaces:
@@ -199,7 +200,7 @@ public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> 
             ShownGroup(
                 group: .workspace($0.id), workspace: $0.workspace, drafts: $0.drafts,
                 sessions: activeSessions($0.sessions))
-        }
+        }.filter { !$0.drafts.isEmpty || !$0.sessions.isEmpty }
     case .archived:
         groups.archived.map {
             ShownGroup(group: .archivedWorkspace($0.id), workspace: $0.workspace, drafts: [], sessions: $0.sessions)

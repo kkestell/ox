@@ -138,6 +138,18 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(order(.archived, [.archivedWorkspace("w")]) == [])
     }
 
+    @Test func activeLeavesOutWorkspacesWithNothingToList() {
+        let defaults = Catalog.Defaults(harness: "claude", settings: Settings(model: "m", permissionMode: "manual"))
+        let sessions = listing([session("nap", .parked), session("run", .running, in: "v")])
+        func shown(_ drafts: [NewSession], in section: SidebarSection) -> [String] {
+            shownGroups(sessionGroups(sessions, drafts: drafts, hidden: []), in: section).map(\.workspace.id)
+        }
+        #expect(shown([], in: .workspaces) == ["v", "w"])
+        #expect(shown([], in: .active) == ["v"])
+        let draft = NewSession(id: "d", form: NewSessionForm(workspaceID: "w", defaults: defaults))
+        #expect(shown([draft], in: .active) == ["v", "w"], "a draft keeps its workspace shown")
+    }
+
     @Test func draftsLeadTheirWorkspaceNewestFirstInWorkspacesAndActive() {
         let defaults = Catalog.Defaults(harness: "claude", settings: Settings(model: "m", permissionMode: "manual"))
         func draft(_ id: String, in workspace: String) -> NewSession {

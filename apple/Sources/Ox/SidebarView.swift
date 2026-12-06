@@ -89,10 +89,11 @@ struct SidebarView: View {
     // emptySection says why the shown section lists nothing.
     private var emptySection: String? {
         guard store.listing != nil else { return nil }
-        let groups = store.sessionGroups
+        guard shownGroups(store.sessionGroups, in: store.section).isEmpty else { return nil }
         return switch store.section {
-        case .workspaces, .active: groups.workspaces.isEmpty ? "No Workspaces" : nil
-        case .archived: groups.archived.isEmpty ? "No Archived Sessions" : nil
+        case .workspaces: "No Workspaces"
+        case .active: "No Active Sessions"
+        case .archived: "No Archived Sessions"
         }
     }
 
@@ -472,16 +473,16 @@ struct SessionRow: View, Equatable {
         a.session == b.session && a.unread == b.unread && a.indent == b.indent && a.family == b.family
     }
 
-    // An unread session's blue dot sits in a column at the row's leading
-    // edge, ahead of the indent, and a pinned session's title is bold. The
-    // title and its chevron take the row's width up to the state icon, which
-    // takes space only when shown.
+    // The row's dot sits in a column at its leading edge, ahead of the
+    // indent, and a pinned session's title is bold. The title and its chevron
+    // take the row's width up to the state icon, which takes space only when
+    // shown.
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
                 // A ZStack, unlike a Group, keeps its width with no dot in it.
                 ZStack {
-                    if unread { UnreadDot() }
+                    if let dotColor { StatusDot(filled: true, color: dotColor) }
                 }
                 .frame(width: unreadColumn)
                 .accessibilityHidden(true)
@@ -518,17 +519,28 @@ struct SessionRow: View, Equatable {
         .accessibilityIdentifier("session-\(session.id)")
     }
 
-    // stateIcon shows a running session as a spinner, one waiting on the user
-    // as an exclamation mark, one with background work as a clock, and a
-    // parked one as the sleep symbol. An idle or archived session has none.
+    // dotColor marks a session waiting on the user orange, and an unread one
+    // blue.
+    private var dotColor: Color? {
+        if !session.archived, session.state == .requiresAction {
+            .orange
+        } else if unread {
+            .accentColor
+        } else {
+            nil
+        }
+    }
+
+    // stateIcon shows a running session as a spinner, one with background
+    // work as a clock, and a parked one as the sleep symbol. An idle, waiting,
+    // or archived session has none.
     @ViewBuilder private var stateIcon: some View {
         if !session.archived {
             switch session.state {
             case .running: ProgressView().controlSize(spinnerSize)
-            case .requiresAction: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-            case .background: Image(systemName: "clock").foregroundStyle(.green)
+            case .background: Image(systemName: "clock").foregroundStyle(.secondary)
             case .parked: Image(systemName: "sleep").foregroundStyle(.secondary)
-            case .idle: EmptyView()
+            case .idle, .requiresAction: EmptyView()
             }
         }
     }
@@ -578,23 +590,6 @@ private struct FadingText: View {
     }
 
     private let fadeWidth: CGFloat = 24
-}
-
-// UnreadDot marks an unread session with a blue dot that slowly fades and
-// returns, and holds still with Reduce Motion on.
-private struct UnreadDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
-    var body: some View {
-        StatusDot(filled: true, color: .accentColor)
-            .opacity(dim ? 0.35 : 1)
-            .scaleEffect(dim ? 0.85 : 1)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.6).repeatForever()) { dim = true }
-            }
-    }
 }
 
 #if os(macOS)
