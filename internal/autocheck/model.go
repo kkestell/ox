@@ -126,26 +126,31 @@ const (
 	DecisionsURL = "https://openrouter.ai/api/alpha/decisions"
 	Model        = "nace-ai/drex-max"
 	Threshold    = 0.48
-	Timeout      = 10 * time.Second
 )
 
 // Decider asks the decision model about commands Check judges. Key returns
-// the OpenRouter API key, or an error when there is none.
+// the OpenRouter API key, or an error when there is none. Timeout bounds each
+// request; zero means 10 seconds.
 type Decider struct {
-	URL string
-	Key func() (string, error)
+	URL     string
+	Key     func() (string, error)
+	Timeout time.Duration
 }
 
 // Runs reports whether the command in s runs without asking the user: the
 // model's combined score is below Threshold. Any failure, including a missing
-// key and a reply that takes longer than Timeout, returns false with the
+// key and a reply that takes longer than d's Timeout, returns false with the
 // error.
 func (d Decider) Runs(ctx context.Context, s Situation) (bool, error) {
 	key, err := d.Key()
 	if err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	timeout := d.Timeout
+	if timeout == 0 {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	scores, _, err := Score(ctx, d.URL, key, Model, s)
 	if err != nil {
