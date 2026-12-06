@@ -79,19 +79,14 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 // waits on the input, so one the session cannot take is recorded as dropped,
 // with the reason as the session's exit, and the session stays parked.
 func (sess *session) deliverFirst(input agent.Input) {
-	images, err := sess.storeImages(input.Images)
-	if err == nil {
-		input.Images = images
-		var a agent.Agent
-		if a, err = sess.start(); err == nil {
-			err = a.Send(input)
-		}
-	}
+	err := sess.deliver(input)
 	if err == nil {
 		return
 	}
 	log.Printf("session %s: first input: %v", sess.id, err)
 	dropped := input.Update(agent.UpdatePromptCancelled)
+	// A failed delivery leaves no image stored for the drop to name.
+	dropped.Images = nil
 	dropped.Time = time.Now()
 	sess.update(dropped)
 	sess.update(agent.Update{Type: agent.UpdateExited, Error: err.Error(), Time: dropped.Time})

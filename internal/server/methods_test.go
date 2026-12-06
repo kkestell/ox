@@ -599,6 +599,24 @@ func TestPromptImages(t *testing.T) {
 	}
 	png := pngBase64(16)
 
+	t.Log("a new session's first prompt with an image")
+	first := createFake(t, c, workspaceID, "look", map[string]any{"images": []string{png}})
+	firstPrompt := c.update(first, "prompt")
+	if len(firstPrompt.Images) != 1 {
+		t.Fatalf("a new session's first prompt carried %q, not one image ID", imageIDs(firstPrompt.Images))
+	}
+	type servedImage struct {
+		MimeType string `json:"mime_type"`
+		Data     string `json:"data"`
+	}
+	var served servedImage
+	json.Unmarshal(c.call("session/image", map[string]string{"session_id": first, "image_id": firstPrompt.Images[0].ID}), &served)
+	if served.MimeType != "image/png" || served.Data != png {
+		t.Fatalf("session/image returned %s with other data for the first prompt's image", served.MimeType)
+	}
+	c.idle(first)
+	c.forget(first)
+
 	t.Log("a prompt with text and an image")
 	c.call("session/send", map[string]any{"session_id": id, "text": "look", "images": []string{png}})
 	queued := c.update(id, "prompt_queued")
@@ -607,10 +625,7 @@ func TestPromptImages(t *testing.T) {
 		t.Fatalf("prompt_queued carried %q and prompt %q, not one image ID", imageIDs(queued.Images), imageIDs(prompt.Images))
 	}
 	imageID := prompt.Images[0].ID
-	var served struct {
-		MimeType string `json:"mime_type"`
-		Data     string `json:"data"`
-	}
+	served = servedImage{}
 	json.Unmarshal(c.call("session/image", map[string]string{"session_id": id, "image_id": imageID}), &served)
 	if served.MimeType != "image/png" || served.Data != png {
 		t.Fatalf("session/image returned %s with other data", served.MimeType)
