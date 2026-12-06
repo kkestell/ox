@@ -74,7 +74,6 @@ private struct FolderRows: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture { expanded(child).wrappedValue.toggle() }
-                            .accessibilityIdentifier("folder-\(child)")
 #else
                         EntryLabel(name: entry.name, systemImage: "folder", status: status)
 #endif
@@ -172,7 +171,6 @@ private struct ChangesSummary: View {
             }
             .font(.callout)
             .monospacedDigit()
-            .accessibilityIdentifier("changes-summary")
         }
     }
 }

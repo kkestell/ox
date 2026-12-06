@@ -38,52 +38,70 @@ class OxUITestCase: XCTestCase {
         super.record(issue)
     }
 
-    // menu chooses item from the menu bar's menu named title.
-    func menu(_ title: String, _ item: String) {
-        app.menuBars.menuBarItems[title].click()
-        let entry = app.menuBars.menuItems[item]
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "\(title) › \(item) exists")
-        entry.click()
+    func activate(_ element: XCUIElement) {
+        element.click()
     }
 
-    // contextMenu right-clicks element and chooses item.
-    func contextMenu(_ element: XCUIElement, _ item: String) {
-        let entry = openContextMenu(element, item)
-        XCTAssertTrue(entry.isEnabled, "\(item) is enabled")
-        entry.click()
+    // showSidebar does nothing: the sidebar always shows beside the session.
+    func showSidebar() {}
+
+    // scrollTranscript scrolls the transcript up, 600 points partway and
+    // 3000 otherwise.
+    func scrollTranscript(partway: Bool = false) {
+        app.transcript.scroll(byDeltaX: 0, deltaY: partway ? 600 : 3000)
     }
 
-    // openContextMenu right-clicks element and returns its menu's item. The
-    // menu bar's items match by title too, but only an open menu's are
-    // hittable.
-    func openContextMenu(_ element: XCUIElement, _ item: String) -> XCUIElement {
-        element.rightClick()
-        return onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", item)), "the context menu has \(item)")
+    // settleComposer waits until the composer rests at one row, as it does
+    // scrolled up: the prompt centered in a row the action button's height,
+    // with the button at its trailing end. A scroll that begins as the
+    // composer shrinks does not move the transcript, and the shrink brings
+    // their middles level only as it ends. The prompt's frame is its scroll
+    // view's, which the composer lays out; the text view inside it sizes to
+    // its text. Each reading comes from one snapshot.
+    func settleComposer(file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date.now.addingTimeInterval(10)
+        var reading = "no snapshot"
+        while true {
+            if let all = try? elements(app.snapshot()),
+               let prompt = all.first(where: {
+                   $0.elementType == .scrollView && $0.children.contains { $0.identifier == "prompt" }
+               }),
+               let action = all.first(where: { $0.identifier == "composer-action" }) {
+                if abs(prompt.frame.midY - action.frame.midY) <= 0.5 { return }
+                reading = "prompt middle \(prompt.frame.midY), action button middle \(action.frame.midY)"
+            }
+            guard Date.now < deadline else {
+                return XCTFail("the composer rests at one row: \(reading)", file: file, line: line)
+            }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
+        }
     }
 
-    // choose opens the composer's settings menu and picks item from its
-    // submenu. Return picks the item the pointer highlights; a click just
-    // after the submenu opens can leave the menu open with nothing picked.
-    func choose(_ submenu: String, _ item: String) {
-        let parts = app.menuButtons.matching(identifier: "composer-settings")
-        expectExists(parts.firstMatch)
-        parts.element(boundBy: parts.count - 1).click()
-        onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", submenu))).hover()
-        onScreen(app.menuItems.matching(NSPredicate(format: "title == %@", item))).hover()
-        app.typeKey(.return, modifierFlags: [])
-    }
+    // restingGap is how far the newest row ends above the prompt when the
+    // transcript rests at its bottom, measured on a long session.
+    private static let restingGap: CGFloat = 46
 
-    // clickInScroll clicks the center of an element inside a scroll view.
-    // XCUITest finds no hit point inside a scroll view, so a plain
-    // click tries to scroll the element into view and fails.
-    func clickInScroll(_ element: XCUIElement) {
-        expectExists(element)
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-    }
-
-    // paste presses Command-V in the focused prompt.
-    func paste() {
-        app.typeKey("v", modifierFlags: .command)
+    // expectAtNewest waits until the transcript rests at its newest row: no
+    // Scroll to Bottom button shows, and the lowest reply ends just above
+    // the prompt rather than past the end. Each measurement comes from one
+    // snapshot, so rows that move while it is taken cannot skew it.
+    func expectAtNewest(file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date.now.addingTimeInterval(10)
+        var reading = "no snapshot"
+        while true {
+            if let all = try? elements(app.snapshot()),
+               let prompt = all.first(where: { $0.identifier == "prompt" }),
+               let bottom = all.filter({ $0.identifier == "row-reply" }).map(\.frame.maxY).max() {
+                let jump = all.contains { $0.elementType == .button && $0.label == "Scroll to Bottom" }
+                let gap = prompt.frame.minY - bottom
+                if !jump && gap >= 0 && gap <= Self.restingGap + 16 { return }
+                reading = "button \(jump), \(gap) points above the prompt"
+            }
+            guard Date.now < deadline else {
+                return XCTFail("the transcript rests at its newest row: \(reading)", file: file, line: line)
+            }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
+        }
     }
 
     // type types text into the prompt, which has focus whenever the
@@ -97,23 +115,4 @@ class OxUITestCase: XCTestCase {
     func submit() {
         app.prompt.typeText("\r")
     }
-}
-
-// The Mac app's elements beyond the ones both platforms share.
-extension XCUIApplication {
-    // section is the sidebar's switch to one of its sections, by title.
-    func section(_ title: String) -> XCUIElement { radioButtons[title] }
-
-    // menuButton is the part of the menu button identifier names that shows
-    // title. A SwiftUI menu's label exposes each of its parts as a menu button.
-    func menuButton(_ identifier: String, _ title: String) -> XCUIElement {
-        menuButtons.matching(NSPredicate(format: "identifier == %@ AND title == %@", identifier, title)).firstMatch
-    }
-
-    var window: XCUIElement { windows.firstMatch }
-
-    // dialogButton matches a button of the sheet over the window: an alert's
-    // or the folder panel's. A Mac with a Touch Bar shows a second button of
-    // the same name there, which takes no click.
-    func dialogButton(_ name: String) -> XCUIElementQuery { sheets.buttons.matching(named(name)) }
 }

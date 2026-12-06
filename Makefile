@@ -71,14 +71,14 @@ test-kit:
 	cd apple && swift test
 
 # test-mac-ui runs the Mac UI tests, or the ones named in ONLY, such as
-# ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin. They drive the
-# screen and pointer while they run.
+# ONLY=TranscriptTests or ONLY=TranscriptTests/testJumpsBackToTheBottom. They
+# drive the screen and pointer while they run.
 test-mac-ui:
 	apple/macOS/test.py $(ONLY)
 
 # test-ios-ui runs the iPhone UI tests, or the ones named in ONLY, such as
-# ONLY=SidebarTests or ONLY=SidebarTests/testPinAndUnpin, on a disposable
-# simulator, each against a disposable oxd.
+# ONLY=TranscriptTests or ONLY=TranscriptTests/testJumpsBackToTheBottom, on a
+# disposable simulator, each against a disposable oxd.
 test-ios-ui:
 	apple/iOS/test.py $(ONLY)
 

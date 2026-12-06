@@ -1,6 +1,13 @@
 import Testing
 @testable import OxKit
 
+// upper and lower are where scrolls end: in the upper and the lower half of
+// the content. grown is upper once the view lays out the rows an extension
+// adds above it, in a frame whose offset has moved too.
+private let upper = Follow.Place(gap: 3000, top: 1000, height: 4700)
+private let lower = Follow.Place(gap: 700, top: 3300, height: 4700)
+private let grown = Follow.Place(gap: 7800, top: 1200, height: 9700)
+
 @Suite struct WindowTests {
     @Test func followingLaysOutTheNewestRows() {
         let window = Window()
@@ -32,7 +39,7 @@ import Testing
     @Test func extendingAddsEarlierRows() {
         var window = Window()
         window.hold(of: 1000)
-        window.extend(of: 1000)
+        window.ended(at: upper, of: 1000)
         #expect(window.start(of: 1000) == 600)
         #expect(window.extending)
     }
@@ -40,7 +47,7 @@ import Testing
     // A scroll can end before the view has recorded leaving its bottom.
     @Test func extendingHoldsAWindowThatFollowed() {
         var window = Window()
-        window.extend(of: 1000)
+        window.ended(at: upper, of: 1000)
         #expect(window.start(of: 1000) == 600)
         #expect(window.start(of: 1500) == 600)
     }
@@ -48,29 +55,29 @@ import Testing
     @Test func theWindowExtendsOnceUntilItsRowsAreLaidOut() {
         var window = Window()
         window.hold(of: 1000)
-        window.extend(of: 1000)
-        window.extend(of: 1000)
+        window.ended(at: upper, of: 1000)
+        window.ended(at: upper, of: 1000)
         #expect(window.start(of: 1000) == 600)
-        window.extended()
+        _ = window.laidOut(from: upper, to: grown)
         #expect(!window.extending)
-        window.extend(of: 1000)
+        window.ended(at: upper, of: 1000)
         #expect(window.start(of: 1000) == 400)
     }
 
     @Test func theWindowStopsAtTheFirstRow() {
         var window = Window()
         window.hold(of: 250)
-        window.extend(of: 250)
+        window.ended(at: upper, of: 250)
         #expect(window.start(of: 250) == 0)
-        window.extended()
-        window.extend(of: 250)
+        _ = window.laidOut(from: upper, to: grown)
+        window.ended(at: upper, of: 250)
         #expect(window.start(of: 250) == 0)
         #expect(!window.extending)
     }
 
     @Test func aTranscriptThatFitsTheWindowNeverExtends() {
         var window = Window()
-        window.extend(of: 80)
+        window.ended(at: upper, of: 80)
         #expect(window.start(of: 80) == 0)
         #expect(!window.extending)
     }
@@ -78,7 +85,7 @@ import Testing
     @Test func followingAgainReturnsToTheNewestRows() {
         var window = Window()
         window.hold(of: 1000)
-        window.extend(of: 1000)
+        window.ended(at: upper, of: 1000)
         window.release()
         #expect(window.start(of: 1200) == 1000)
         #expect(!window.extending)
@@ -89,5 +96,45 @@ import Testing
         window.hold(of: 1000)
         #expect(window.start(of: 300) == 100)
         #expect(window.start(of: 100) == 0)
+    }
+
+    @Test func aScrollEndingInTheLowerHalfLoadsNothing() {
+        var window = Window()
+        window.hold(of: 1000)
+        window.ended(at: lower, of: 1000)
+        #expect(window.start(of: 1000) == 800)
+        #expect(!window.extending)
+    }
+
+    @Test func layingOutEarlierRowsKeepsTheRowsInViewInPlace() {
+        var window = Window()
+        window.hold(of: 1000)
+        window.ended(at: upper, of: 1000)
+        #expect(window.laidOut(from: upper, to: grown) == 6200)
+        #expect(!window.extending)
+    }
+
+    @Test func growthAfterTheEarlierRowsAreLaidOutMovesNothing() {
+        var window = Window()
+        window.hold(of: 1000)
+        window.ended(at: upper, of: 1000)
+        _ = window.laidOut(from: upper, to: grown)
+        let more = Follow.Place(gap: 8200, top: 6200, height: 9900)
+        #expect(window.laidOut(from: grown, to: more) == nil)
+    }
+
+    @Test func aLayoutWithTheSameHeightWaitsForTheEarlierRows() {
+        var window = Window()
+        window.hold(of: 1000)
+        window.ended(at: upper, of: 1000)
+        let moved = Follow.Place(gap: 3100, top: 900, height: 4700)
+        #expect(window.laidOut(from: upper, to: moved) == nil)
+        #expect(window.extending)
+    }
+
+    @Test func aHeightChangeWhileNotExtendingMovesNothing() {
+        var window = Window()
+        #expect(window.laidOut(from: upper, to: grown) == nil)
+        #expect(!window.extending)
     }
 }

@@ -60,7 +60,6 @@ struct SidebarView: View {
                 .buttonStyle(.borderless)
                 .help("Add Workspace")
                 .accessibilityLabel("Add Workspace")
-                .accessibilityIdentifier("add-workspace")
                 .disabled(!store.canAddWorkspace)
                 ReconnectingLabel(store: store)
                 Spacer()
@@ -109,7 +108,6 @@ struct SidebarView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .accessibilityIdentifier("sidebar-section")
     }
 
     private func toggle(_ key: SidebarGroup) {
@@ -496,7 +494,6 @@ struct SessionRow: View, Equatable {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
-                        .accessibilityIdentifier("family-\(session.id)")
                     }
                 }
                 .padding(.leading, indent)
