@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -87,7 +89,7 @@ var secret = regexp.MustCompile(`(sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{2
 
 // redact removes credentials and clips s to n bytes.
 func redact(s string, n int) string {
-	return Clip(secret.ReplaceAllString(s, "[REDACTED]"), n)
+	return clip(secret.ReplaceAllString(s, "[REDACTED]"), n)
 }
 
 func (s Situation) redacted() Situation {
@@ -199,6 +201,59 @@ func Score(ctx context.Context, url, apiKey, model string, s Situation) (Scores,
 	return scores, out.Usage.Cost, nil
 }
 
+// ToolCall is a tool call as Recent reads it.
+type ToolCall struct {
+	ID    string
+	Tool  string
+	Input json.RawMessage
+}
+
+// How many of a session's latest user messages and actions the decision
+// model sees.
+const (
+	recentMessages = 3
+	recentActions  = 5
+)
+
+// Recent returns, oldest first, the latest recentMessages non-empty messages,
+// and the ActionText of the latest recentActions calls before the call id
+// that ActionText keeps. Both iterators yield newest first. If calls never
+// yields id, as for a subagent's call, Recent takes the latest calls. It reads
+// each iterator only as far as it needs and returns the first error either
+// one yields.
+func Recent(messages iter.Seq2[string, error], calls iter.Seq2[ToolCall, error], id string) (userMessages, actions []string, err error) {
+	for m, err := range messages {
+		if err != nil {
+			return nil, nil, err
+		}
+		if m == "" {
+			continue
+		}
+		if userMessages = append(userMessages, m); len(userMessages) == recentMessages {
+			break
+		}
+	}
+	found := false
+	for c, err := range calls {
+		if err != nil {
+			return nil, nil, err
+		}
+		if c.ID == id {
+			found, actions = true, nil
+			continue
+		}
+		if text, ok := ActionText(c.Tool, c.Input); ok && len(actions) < recentActions {
+			actions = append(actions, text)
+		}
+		if found && len(actions) == recentActions {
+			break
+		}
+	}
+	slices.Reverse(userMessages)
+	slices.Reverse(actions)
+	return userMessages, actions, nil
+}
+
 // readOnlyTools are tool calls that change nothing, left out of a situation's
 // recent actions.
 var readOnlyTools = map[string]bool{
@@ -222,11 +277,11 @@ func ActionText(tool string, input json.RawMessage) (string, bool) {
 	if json.Unmarshal(input, &shell) == nil && shell.Command != nil {
 		what = *shell.Command
 	}
-	return Clip(tool+": "+what, maxAction), true
+	return clip(tool+": "+what, maxAction), true
 }
 
-// Clip cuts s to n bytes, marking the cut.
-func Clip(s string, n int) string {
+// clip cuts s to n bytes, marking the cut.
+func clip(s string, n int) string {
 	if len(s) > n {
 		return s[:n] + " …[truncated]"
 	}

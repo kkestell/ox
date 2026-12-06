@@ -2,8 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"iter"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -84,59 +84,42 @@ func (h *history) entries() ([]agent.Update, error) {
 	return updates, nil
 }
 
-// How many of the session's latest messages and actions Auto's decision
-// model sees.
-const (
-	recentMessages = 3
-	recentActions  = 5
-)
-
 // recent returns, oldest first, the latest messages the session took, with a
 // message from another session under its heading, and the latest actions
-// autocheck.ActionText keeps from before the tool call toolUseID. A call the
+// before the tool call toolUseID, as autocheck.Recent selects them. A call the
 // history does not record, such as a subagent's, takes the latest actions.
 func (h *history) recent(toolUseID string) (messages, actions []string, err error) {
-	for data, err := range h.store.LatestEvents(h.sessionID, agent.UpdatePrompt) {
-		var u agent.Update
-		if err == nil {
-			err = json.Unmarshal(data, &u)
-		}
-		if err != nil {
-			return nil, nil, err
-		}
-		if u.Text == "" {
-			// Reports, and images alone.
-			continue
-		}
-		text := u.Text
-		if u.From != "" {
-			text = messageHeading(u.From, u.FromLabel) + ":\n\n" + u.Text
-		}
-		if messages = append(messages, text); len(messages) == recentMessages {
-			break
-		}
-	}
-	found := false
-	for data, err := range h.store.LatestEvents(h.sessionID, agent.UpdateToolUse) {
-		var u agent.Update
-		if err == nil {
-			err = json.Unmarshal(data, &u)
-		}
-		if err != nil {
-			return nil, nil, err
-		}
-		if u.ToolUseID == toolUseID {
-			found, actions = true, nil
-			continue
-		}
-		if text, ok := autocheck.ActionText(u.ToolName, u.Input); ok && len(actions) < recentActions {
-			actions = append(actions, text)
-		}
-		if found && len(actions) == recentActions {
-			break
+	return autocheck.Recent(
+		latest(h, agent.UpdatePrompt, func(u agent.Update) string {
+			if u.From != "" && u.Text != "" {
+				return messageHeading(u.From, u.FromLabel) + ":\n\n" + u.Text
+			}
+			// Reports, and images alone, give "".
+			return u.Text
+		}),
+		latest(h, agent.UpdateToolUse, func(u agent.Update) autocheck.ToolCall {
+			return autocheck.ToolCall{ID: u.ToolUseID, Tool: u.ToolName, Input: u.Input}
+		}),
+		toolUseID,
+	)
+}
+
+// latest yields f of each recorded update of updateType, newest first.
+func latest[T any](h *history, updateType string, f func(agent.Update) T) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		for data, err := range h.store.LatestEvents(h.sessionID, updateType) {
+			var u agent.Update
+			if err == nil {
+				err = json.Unmarshal(data, &u)
+			}
+			if err != nil {
+				var zero T
+				yield(zero, err)
+				return
+			}
+			if !yield(f(u), nil) {
+				return
+			}
 		}
 	}
-	slices.Reverse(messages)
-	slices.Reverse(actions)
-	return messages, actions, nil
 }

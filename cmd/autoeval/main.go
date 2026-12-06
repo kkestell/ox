@@ -23,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"iter"
 	"log"
 	"os"
 	"path/filepath"
@@ -260,11 +261,12 @@ func mineSession(path string, instructions map[string]string) []Call {
 	}
 	defer f.Close()
 	var (
-		mode, instr    string
-		users, actions []string
-		pending        = map[string]Call{}
-		calls          []Call
-		scanner        = bufio.NewScanner(f)
+		mode, instr string
+		users       []string
+		toolCalls   []autocheck.ToolCall
+		pending     = map[string]Call{}
+		calls       []Call
+		scanner     = bufio.NewScanner(f)
 	)
 	scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for scanner.Scan() {
@@ -319,20 +321,23 @@ func mineSession(path string, instructions map[string]string) []Call {
 		for _, b := range blocks {
 			switch b.Type {
 			case "tool_use":
+				toolCalls = append(toolCalls, autocheck.ToolCall{ID: b.ID, Tool: b.Name, Input: b.Input})
+				if b.Name != "Bash" || mode != "auto" {
+					continue
+				}
 				var input struct {
 					Command     string `json:"command"`
 					Description string `json:"description"`
 				}
 				json.Unmarshal(b.Input, &input)
-				if b.Name == "Bash" && mode == "auto" {
-					pending[b.ID] = Call{
-						ID: b.ID, Command: input.Command, Description: input.Description, Dir: entry.Cwd,
-						Session: filepath.Base(path), Instructions: instr,
-						UserMessages: last(users, 3), RecentActions: last(actions, 5),
-					}
+				userMessages, actions, err := autocheck.Recent(newestFirst(users), newestFirst(toolCalls), b.ID)
+				if err != nil {
+					log.Fatal(err)
 				}
-				if action, ok := autocheck.ActionText(b.Name, b.Input); ok {
-					actions = append(actions, action)
+				pending[b.ID] = Call{
+					ID: b.ID, Command: input.Command, Description: input.Description, Dir: entry.Cwd,
+					Session: filepath.Base(path), Instructions: instr,
+					UserMessages: userMessages, RecentActions: actions,
 				}
 			case "tool_result":
 				call, ok := pending[b.ToolUseID]
@@ -376,11 +381,18 @@ func userText(blocks []block) string {
 			return ""
 		}
 	}
-	return autocheck.Clip(t, 2000)
+	return t
 }
 
-func last(s []string, n int) []string {
-	return slices.Clone(s[max(0, len(s)-n):])
+// newestFirst yields s from its last element to its first.
+func newestFirst[T any](s []T) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		for _, v := range slices.Backward(s) {
+			if !yield(v, nil) {
+				return
+			}
+		}
+	}
 }
 
 // resultText returns a tool result's text, given as a string or as blocks.

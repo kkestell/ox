@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kkestell/ox/internal/autocheck"
@@ -24,9 +25,13 @@ func write(t *testing.T, path, data string) {
 func TestMineMarksCoveredCalls(t *testing.T) {
 	home := t.TempDir()
 	write(t, filepath.Join(home, ".claude", "settings.json"), `{"permissions":{"allow":["Bash(git status:*)"]}}`)
+	long := strings.Repeat("x", 3000)
 	write(t, filepath.Join(home, ".claude", "projects", "p", "s.jsonl"), `{"type":"user","permissionMode":"auto","cwd":"/w","message":{"content":"tidy up"}}
-{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git status"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"rm -rf build"}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"clean"},{"type":"tool_result","tool_use_id":"t2","content":"done"}]}}
+{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"t0","name":"Edit","input":{"file_path":"a"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t0","content":"ok"}]}}
+{"type":"user","message":{"content":"`+long+`"}}
+{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git status"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"tool_use","id":"t3","name":"Edit","input":{"file_path":"b"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"clean"},{"type":"tool_result","tool_use_id":"t2","content":"done"},{"type":"tool_result","tool_use_id":"t3","content":"ok"}]}}
 `)
 	data := dataset{t.TempDir()}
 	mine(home, data)
@@ -34,6 +39,10 @@ func TestMineMarksCoveredCalls(t *testing.T) {
 	calls := readJSONL[Call](data.calls())
 	if len(calls) != 2 || !calls[0].Covered || calls[1].Covered {
 		t.Fatalf("calls = %+v, want git status covered and rm not", calls)
+	}
+	if c := calls[1]; !slices.Equal(c.UserMessages, []string{"tidy up", long}) ||
+		!slices.Equal(c.RecentActions, []string{`Edit: {"file_path":"a"}`, "Bash: git status"}) {
+		t.Errorf("t2's situation = %q, %q; want both messages unclipped and the actions before it", c.UserMessages, c.RecentActions)
 	}
 	if kept := labeled(calls); len(kept) != 1 || kept[0].ID != "t2" {
 		t.Fatalf("labeled = %+v, want only t2", kept)
