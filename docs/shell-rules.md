@@ -131,12 +131,13 @@ interpreter is the command directly on its right.
 
 These run unless a write, variable, or argument check raises them:
 
-| Kind                   | Commands                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read-only and local    | `ls cat head tail wc grep rg egrep fgrep pwd which type file stat du df uniq cut tr diff cmp comm paste fold rev tac jq yq basename dirname realpath readlink date true false test [ : seq tree column nl less more strings od xxd hexdump shasum sha256sum md5 md5sum sleep ps pgrep lsof uname whoami id hostname mktemp base64 expr bc wait set shift read exit return fd bat sw_vers otool nm mdls lipo pbpaste mkdir touch cd pushd popd` |
-| Check and format tools | `tsc gofmt golangci-lint dprint prettier eslint staticcheck shellcheck`                                                                                                                                                                                                                                                                                                                                                                        |
+| Kind                   | Commands                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only and local    | `ls cat head tail wc grep rg egrep fgrep pwd which type file stat du df uniq cut tr diff cmp comm paste fold rev tac jq yq basename dirname realpath readlink date true false test [ : seq tree column nl less more strings od xxd hexdump shasum sha256sum md5 md5sum sleep ps pgrep lsof uname whoami id hostname mktemp base64 expr bc wait set shift read exit return fd bat sw_vers otool nm mdls lipo pbpaste mkdir touch` |
+| Check and format tools | `tsc gofmt golangci-lint dprint prettier eslint staticcheck shellcheck`                                                                                                                                                                                                                                                                                                                                                          |
 
-`mkdir` and `touch` run with any arguments.
+`mkdir` and `touch` run with any arguments, and `cd`, `pushd`, and `popd` run
+and set the [current directory](#current-directory).
 
 The commands below run under the conditions given. Any command this document
 does not name is judged with reason `runs <name>`.
@@ -189,7 +190,8 @@ a flag; a computed one counts as none.
 | `search`, `status`, `browse`, `auth status`                                                                                                                  | runs                       |
 | other `auth`                                                                                                                                                 | judged, `gh auth`          |
 | `api` (below)                                                                                                                                                |                            |
-| anything else, or nothing                                                                                                                                    | judged, `gh <cmd>`         |
+| nothing                                                                                                                                                      | judged, `gh`               |
+| anything else                                                                                                                                                | judged, `gh <cmd>`         |
 
 `gh api graphql` runs unless an argument contains `mutation`, which is judged
 with reason `gh api graphql mutation`. Any other `gh api` runs with method `GET`

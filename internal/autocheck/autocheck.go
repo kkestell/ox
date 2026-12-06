@@ -402,6 +402,14 @@ true false test [ : seq tree column nl less more strings od xxd hexdump shasum s
 sleep ps pgrep lsof uname whoami id hostname mktemp base64 expr bc wait set shift read exit return
 fd bat sw_vers otool nm mdls lipo pbpaste mkdir touch`)
 
+// checkTools check or format code and run without a judgment.
+var checkTools = set("tsc gofmt golangci-lint dprint prettier eslint staticcheck shellcheck")
+
+var (
+	cargoRun = set("test build check clippy fmt doc tree metadata version")
+	swiftRun = set("build test --version")
+)
+
 func (c *checker) rule(name string, args []*syntax.Word) (Verdict, string) {
 	switch name {
 	case "cd", "pushd":
@@ -462,15 +470,13 @@ func (c *checker) rule(name string, args []*syntax.Word) (Verdict, string) {
 	case "npm", "pnpm", "yarn", "bun", "npx":
 		return npmRule(name, args)
 	case "cargo":
-		return subcommand(args, "cargo", set("test build check clippy fmt doc tree metadata version"))
+		return subcommand(args, "cargo", cargoRun)
 	case "swift":
-		return subcommand(args, "swift", set("build test --version"))
-	case "tsc", "gofmt", "golangci-lint", "dprint", "prettier", "eslint", "staticcheck", "shellcheck":
-		return Run, ""
+		return subcommand(args, "swift", swiftRun)
 	case "curl", "wget":
 		return c.httpRule(name, args)
 	}
-	if readOnly[name] {
+	if readOnly[name] || checkTools[name] {
 		return Run, ""
 	}
 	return Judge, "runs " + name
@@ -620,7 +626,7 @@ func gitLocalRule(sub string, opts map[string]bool, positional []string) (Verdic
 			return Judge, "git switch discards changes"
 		}
 	case "checkout":
-		if !has("-b") || has("-B", "-f", "--force") || slices.Contains(positional, "--") {
+		if !has("-b") || has("-B", "-f", "--force") {
 			return Judge, "git checkout"
 		}
 	case "restore":
