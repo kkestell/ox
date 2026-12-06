@@ -32,9 +32,11 @@ public struct SessionNode: Sendable, Equatable, Identifiable {
     }
 }
 
-// WorkspaceSessions is a workspace and the top-level sessions listed under it.
+// WorkspaceSessions is a workspace and what is listed under it: its drafts,
+// newest first, and its top-level sessions.
 public struct WorkspaceSessions: Sendable, Equatable, Identifiable {
     public let workspace: Workspace
+    public let drafts: [String]
     public let sessions: [SessionNode]
     public var id: String { workspace.id }
 }
@@ -71,11 +73,12 @@ public enum SidebarGroup: Hashable, Sendable {
 }
 
 // sessionGroups groups the sessions that are not hidden. Each workspace lists
-// its pinned top-level sessions first and then the others, each newest first,
-// and its archived ones newest first. A session's children follow it, archived
-// or not. A shown session's parent is shown, since destroying acts on whole
-// families.
-public func sessionGroups(_ listing: Listing, hidden: Set<String>) -> SessionGroups {
+// its drafts first, newest first, then its pinned top-level sessions and then
+// the others, each newest first, and its archived ones newest first. A
+// session's children follow it, archived or not. A shown session's parent is
+// shown, since destroying acts on whole families. drafts are the listed
+// drafts, oldest first.
+public func sessionGroups(_ listing: Listing, drafts: [NewSession] = [], hidden: Set<String>) -> SessionGroups {
     let all = byName(listing.workspaces.filter { !hidden.contains($0.id) }).map { workspace in
         let shown = (listing.order[workspace.id] ?? []).compactMap { listing.sessions[$0] }.filter {
             !hidden.contains($0.id)
@@ -90,26 +93,44 @@ public func sessionGroups(_ listing: Listing, hidden: Set<String>) -> SessionGro
         let nodes = entry.top.filter { !$0.session.archived }
         return WorkspaceSessions(
             workspace: entry.workspace,
+            drafts: drafts.reversed().filter { $0.form.workspaceID == entry.workspace.id }.map(\.id),
             sessions: nodes.filter(\.session.pinned) + nodes.filter { !$0.session.pinned })
     }
     let archived = all.map {
-        WorkspaceSessions(workspace: $0.workspace, sessions: $0.top.filter(\.session.archived))
+        WorkspaceSessions(workspace: $0.workspace, drafts: [], sessions: $0.top.filter(\.session.archived))
     }
     return SessionGroups(
         workspaces: current,
         archived: archived.filter { !$0.sessions.isEmpty })
 }
 
-// SidebarRow is a session's row in the sidebar: the group it shows in, and
-// the session. A child whose parent is archived and it is not, or the other
-// way, shows in both sections.
+// Selection is what the detail shows: a session, or a new-session draft.
+public enum Selection: Hashable, Sendable {
+    case session(String)
+    case newSession(String)
+
+    // id is the session's or draft's ID, which keys its chat.
+    public var id: String {
+        switch self {
+        case .session(let id), .newSession(let id): id
+        }
+    }
+}
+
+// SidebarRow is a row in the sidebar: the group it shows in, and the session
+// or draft it selects. A child whose parent is archived and it is not, or the
+// other way, shows in both sections.
 public struct SidebarRow: Hashable, Sendable {
     public let group: SidebarGroup
-    public let session: String
+    public let item: Selection
+
+    public init(group: SidebarGroup, item: Selection) {
+        self.group = group
+        self.item = item
+    }
 
     public init(group: SidebarGroup, session: String) {
-        self.group = group
-        self.session = session
+        self.init(group: group, item: .session(session))
     }
 }
 
@@ -155,37 +176,46 @@ public func activeSessions(_ nodes: [SessionNode]) -> [SessionNode] {
     }
 }
 
-// ShownGroup is a workspace's group as a section shows it, with the sessions
-// it lists while open.
+// ShownGroup is a workspace's group as a section shows it, with the drafts
+// and sessions it lists while open.
 public struct ShownGroup: Sendable, Identifiable {
     public let group: SidebarGroup
     public let workspace: Workspace
+    public let drafts: [String]
     public let sessions: [SessionNode]
     public var id: SidebarGroup { group }
 }
 
 // shownGroups is the workspace groups section shows, from top to bottom.
+// Workspaces and Active list each workspace's drafts.
 public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> [ShownGroup] {
     switch section {
     case .workspaces:
-        groups.workspaces.map { ShownGroup(group: .workspace($0.id), workspace: $0.workspace, sessions: $0.sessions) }
+        groups.workspaces.map {
+            ShownGroup(group: .workspace($0.id), workspace: $0.workspace, drafts: $0.drafts, sessions: $0.sessions)
+        }
     case .active:
         groups.workspaces.map {
-            ShownGroup(group: .workspace($0.id), workspace: $0.workspace, sessions: activeSessions($0.sessions))
+            ShownGroup(
+                group: .workspace($0.id), workspace: $0.workspace, drafts: $0.drafts,
+                sessions: activeSessions($0.sessions))
         }
     case .archived:
         groups.archived.map {
-            ShownGroup(group: .archivedWorkspace($0.id), workspace: $0.workspace, sessions: $0.sessions)
+            ShownGroup(group: .archivedWorkspace($0.id), workspace: $0.workspace, drafts: [], sessions: $0.sessions)
         }
     }
 }
 
-// sidebarOrder is the session rows the sidebar shows in section, from top to
-// bottom, skipping closed workspaces and closed families.
+// sidebarOrder is the rows the sidebar shows in section, from top to bottom:
+// each open workspace's drafts and then its sessions, skipping closed
+// families.
 public func sidebarOrder(
     _ groups: SessionGroups, section: SidebarSection, collapsed: Set<SidebarGroup>, toggled: Set<SidebarRow> = []
 ) -> [SidebarRow] {
-    shownGroups(groups, in: section).flatMap {
-        collapsed.contains($0.group) ? [] : sidebarEntries($0.sessions, in: $0.group, toggled: toggled).map(\.row)
+    shownGroups(groups, in: section).flatMap { shown -> [SidebarRow] in
+        guard !collapsed.contains(shown.group) else { return [] }
+        return shown.drafts.map { SidebarRow(group: shown.group, item: .newSession($0)) }
+            + sidebarEntries(shown.sessions, in: shown.group, toggled: toggled).map(\.row)
     }
 }

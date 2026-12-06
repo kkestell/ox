@@ -170,6 +170,13 @@ extension XCUIApplication {
             .matching(NSPredicate(format: "identifier BEGINSWITH 'session-' AND label == %@", label)).firstMatch
     }
 
+    // draft(labeled:) is the sidebar row of the draft whose prompt starts
+    // with label.
+    func draft(labeled label: String) -> XCUIElement {
+        descendants(matching: .any).matching(NSPredicate(format: "identifier == 'draft' AND label == %@", label))
+            .firstMatch
+    }
+
     // workspace is a workspace's heading under Workspaces, by its ID or its
     // name.
     func workspace(_ id: String) -> XCUIElement { element("workspace-\(id)") }

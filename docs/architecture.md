@@ -554,12 +554,13 @@ running turns, and image results.
 
 The Mac Swift package build and the iOS Xcode target use the same `OxKit`
 library and SwiftUI session views. `OxKit` holds the wire types, the connection,
-the store, the sidebar tree, the new-session draft, the transcript, the approval
-drafts, Markdown chunking, and the transcript's scroll-follow rule. Mac-specific
-code handles flags, daemon launch, AppKit editing and image selection, and
-notifications. The iPhone scene owns its saved endpoint and the store for that
-endpoint. It keeps that store across foreground and background transitions so
-the existing drafts and selection stay with their Mac.
+the store, the sidebar tree, the new-session drafts and their folder, the
+transcript, the approval drafts, Markdown chunking, and the transcript's
+scroll-follow rule. Mac-specific code handles flags, daemon launch, AppKit
+editing and image selection, and notifications. The iPhone scene owns its saved
+endpoint and the store for that endpoint. It keeps that store across foreground
+and background transitions so the existing drafts and selection stay with their
+Mac.
 
 ### One ordered stream
 
@@ -581,21 +582,22 @@ them.
   ends `batches` with `.closed`; a cancelled connection ends it without one.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
-  session's chat, the new-session draft, the sidebar actions in flight, the
+  session's chat, the new-session drafts, the sidebar actions in flight, the
   `session/mark_read` requests in flight, the alert, the confirmation waiting on
   the user, the selected session's image loads, the image shown, and the
-  selected session's file tree and file shown. All of it is in memory and ends
-  with the app; the image loads, the image shown, the file tree, and the file
-  shown also end when the selection changes. One main-actor task per dial awaits
-  the connection and passes each of its batches to `Store.apply` in order. A
-  batch from a connection that is no longer the store's is ignored. A
+  selected session's file tree and file shown. The drafts whose prompt holds
+  more than whitespace or an image are also saved on disk; the rest is in memory
+  and ends with the app. The image loads, the image shown, the file tree, and
+  the file shown also end when the selection changes. One main-actor task per
+  dial awaits the connection and passes each of its batches to `Store.apply` in
+  order. A batch from a connection that is no longer the store's is ignored. A
   `workspace/list` reply replaces the listing, a `harness/list` reply the
   catalog, and a `skill/list` reply the skills, asked for each time a Claude
   draft becomes a slash token. While `session/get` is pending, the selected
   session's updates are dropped. The store records what each request in flight
   settles, and its reply, or the lost connection, goes to that one workflow. A
   request for state the store discards, such as the previous selection's
-  `session/get` or the draft's `workspace/get` for a workspace it left, is
+  `session/get` or a draft's `workspace/get` for a workspace it left, is
   forgotten, and its reply ignored. While the file tree is on screen, each of
   the selected session's tool results and the end of its running turn list its
   folders and `session/list_changes` again. A file request asked for while one
@@ -606,14 +608,14 @@ them.
   and the new selection's listing follows it.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
-  selection `session/get`, with the draft still waiting on it `workspace/get`,
-  `session/image` for each image load in flight, `session/read_file` for a file
-  read in flight, and, while the file tree is on screen, `session/list_folder`
-  or `session/list_changes` for each listing in flight; the previous transcript
-  stays shown until the reply replaces it. On iPhone the scene suspends the
-  store's connection and retry in the background and starts it in the
-  foreground. Suspending cancels the dial or connection task, and the link stays
-  down while a dial is in progress.
+  selected session `session/get`, with a selected draft still waiting on it
+  `workspace/get`, `session/image` for each image load in flight,
+  `session/read_file` for a file read in flight, and, while the file tree is on
+  screen, `session/list_folder` or `session/list_changes` for each listing in
+  flight; the previous transcript stays shown until the reply replaces it. On
+  iPhone the scene suspends the store's connection and retry in the background
+  and starts it in the foreground. Suspending cancels the dial or connection
+  task, and the link stays down while a dial is in progress.
 
 ### Starting oxd
 
@@ -649,20 +651,24 @@ and choose the first IPv4 address, else the first address, for the QR code.
 
 `sessionGroups` groups oxd's listing into current and archived sessions by
 workspace, in oxd's order, and leaves out the targets of a delete or workspace
-removal in flight. `shownGroups` turns those into the workspace groups of the
-sidebar's Workspaces, Active, and Archived sections, where `activeSessions`
-keeps Active's pinned and active families. `Store.section` is the section the
-sidebar shows, `Store.collapsed` holds the workspace groups the user closed, and
-`Store.toggledFamilies` the session rows whose children the user opened or
-closed against their section's default. `sidebarEntries` lays out a group's rows
-with their depth. `sidebarOrder` lists the shown section's rows from top to
-bottom for Previous and Next Session from the same two functions, and `Store`
-keeps the group of the row the user chose, from which `selectedRow` picks the
-one row the sidebar highlights. `Transcript` is built by one reducer from both
-the `session/get` history and the live stream, so both give the same rows. A row
-is the unit the view lays out lazily: a prompt or reply is one row per Markdown
-chunk, split where a chunk parses on its own as it does within the whole text.
-Closed chunks are parsed once; the open reply's tail is parsed as it renders.
+removal in flight. Each workspace's current group also lists its drafts, newest
+first. `shownGroups` turns those into the workspace groups of the sidebar's
+Workspaces, Active, and Archived sections, where `activeSessions` keeps Active's
+pinned and active families; Workspaces and Active list each workspace's drafts
+above its sessions. `Selection` is what the detail shows, a session or a draft,
+and `SidebarRow` pairs one with the group its row shows in. `Store.section` is
+the section the sidebar shows, `Store.collapsed` holds the workspace groups the
+user closed, and `Store.toggledFamilies` the session rows whose children the
+user opened or closed against their section's default. `sidebarEntries` lays out
+a group's rows with their depth. `sidebarOrder` lists the shown section's rows
+from top to bottom for Previous and Next Session from the same two functions,
+and `Store` keeps the group of the row the user chose, from which `selectedRow`
+picks the one row the sidebar highlights. `Transcript` is built by one reducer
+from both the `session/get` history and the live stream, so both give the same
+rows. A row is the unit the view lays out lazily: a prompt or reply is one row
+per Markdown chunk, split where a chunk parses on its own as it does within the
+whole text. Closed chunks are parsed once; the open reply's tail is parsed as it
+renders.
 
 ### Unread
 
@@ -684,9 +690,9 @@ the entry; the listing and events hold the position.
 and completed image attachments, its outgoing prompt, its one request in flight,
 the error the composer shows (that request's, or why images were not attached),
 and its approval drafts and answers. The unsent text is `Store.texts`. It lasts
-for the app's life and ends with `session/destroyed`; the new-session draft's
-chat ends with its workspace. The store sends only on the user's Send, Return,
-Stop, or settings change.
+for the app's life and ends with `session/destroyed`; a new-session draft's chat
+ends with the draft. The store sends only on the user's Send, Return, Stop, or
+settings change.
 
 - **One request per session.** `ChatRequest` is a send, a configuration, a Stop,
   or the draft's creation, so they exclude one another and oxd takes them in the
@@ -713,18 +719,35 @@ Stop, or settings change.
   photos and provider images off the main actor before the store applies the
   prompt's image size limit.
 
-`Store.newSession` is the new-session draft, from New Session until its session
-is created or its workspace is removed. It holds the form and whether the
-workspace is in a repository. `shownNewSession` derives when it shows: while
-nothing is selected, so selecting a session leaves the draft and New Session,
-which makes one only if there is none, shows it again. Its text, images, error,
-and creation live in the chat under `NewSession.chatKey`, so the composer works
-on it as on any session's. The form changes only through `editNewSession`, which
-does nothing while the creation is in flight, and the model only through
-`NewSessionForm.choose`, which keeps the effort valid for it. A new workspace
-takes a new [`workspace/get`](protocol.md#workspaceget); an answer about the old
-one no longer matches and is ignored. `create` sends a worktree only when the
-user chose one and oxd reported a repository.
+`Store.newSessions` are the new-session drafts, oldest first, each from New
+Session until its session is created, the user discards it, or its workspace is
+removed. Each holds its ID, its form, and whether its workspace is in a
+repository, asked with [`workspace/get`](protocol.md#workspaceget) when the
+draft shows. Its text, images, error, and creation live in the chat under its
+ID, which holds a `-` outside base58, so the composer works on it as on any
+session's. `Store.draftLabels` holds the sidebar title of each draft the sidebar
+lists: one whose prompt holds more than whitespace or an image, or is being
+created. The title is the prompt's first line that holds more than whitespace,
+trimmed, or New Session for images alone. New Session shows the selected draft
+while the sidebar does not list it, and otherwise starts a new one; selecting
+anything else ends a draft that holds nothing, with any image it is loading. The
+form changes only through `editNewSession`, which does nothing while the
+creation is in flight, and the model only through `NewSessionForm.choose`, which
+keeps the effort valid for it. A new workspace takes a new `workspace/get`; an
+answer about the old one no longer matches and is ignored. `create` sends a
+worktree only when the user chose one and oxd reported a repository. Discard
+Draft ends a draft while no creation is in flight.
+
+`DraftFolder` saves the drafts whose prompt holds more than whitespace or an
+image, after each change to them: `drafts.json` lists their IDs, forms, and text
+in order, and `images/` holds each image in a file named by its ID, so a
+keystroke rewrites only the list. A save that fails is logged and tried again on
+the next change. The store reads the folder when it starts, leaving out a draft
+whose prompt holds nothing, as when its only image is gone. Each oxd has its own
+folder, since a draft names one of its workspaces: on Mac, the
+[drafts folder](../README.md#files), or `drafts` beside the `--socket` socket;
+on iPhone, `drafts/<host>:<port>` in the app's Application Support folder, for
+the endpoint the store dials.
 
 The creation is the draft chat's request, `session/create` carrying the prompt.
 Send takes the prompt into the request, so the draft shows it at once, and it
@@ -732,7 +755,7 @@ settles as a send's does. The reply carries the session ID and the first
 prompt's message ID, moves the chat and its unsent text to that session, ends
 the draft, and selects the session if the draft is shown. A refusal or a lost
 connection returns the prompt to the draft with the error. `workspace/removed`
-for the draft's workspace, or a listing without it, ends the draft and its chat.
+for a draft's workspace, or a listing without it, ends the draft and its chat.
 
 ### Approvals
 
@@ -761,19 +784,19 @@ The Session menu and the buttons read the same rules in `Store`: `canSend`,
 `canStop`, `settingMenus` (choices, current value, and whether each setting can
 change), `front` (the top waiting approval), `canAllow` and `canAnswer` with
 `allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
-declines a question form. The menu acts on the selected session, or on the
-new-session draft while it shows, whose Send creates.
+declines a question form. The menu acts on the selected session or draft. A
+draft's Send creates, and its one action is Discard Draft.
 
 The context menus, the Session and File menus, the toolbar, and the detail's
 Unarchive button read the sidebar predicates in `Store`: `canArchive`,
 `canUnarchive`, `canPin`, `canDestroy`, `canRemoveWorkspace`, `canAddWorkspace`,
-`canNewSession`, and `canCreate`. Each reads the link, the listing, and
-`Store.actions`. `Store.actions` maps each sidebar request in flight to its
-target; only its reply or `.closed` removes it. A refusal or `.closed` raises
-the alert, except an archive's unsaved-work refusal (`Reply.unsavedWork`), which
-sets `Store.confirmation` to ask to archive anyway with `discard_changes`.
-Delete and Remove Workspace set `Store.confirmation` too, and `confirm` checks
-the rule again before it sends.
+`canNewSession`, `canCreate`, and `canDiscard`. Each reads the link, the
+listing, and `Store.actions`, or the draft's chat. `Store.actions` maps each
+sidebar request in flight to its target; only its reply or `.closed` removes it.
+A refusal or `.closed` raises the alert, except an archive's unsaved-work
+refusal (`Reply.unsavedWork`), which sets `Store.confirmation` to ask to archive
+anyway with `discard_changes`. Delete and Remove Workspace set
+`Store.confirmation` too, and `confirm` checks the rule again before it sends.
 
 ### Notifications
 

@@ -1,7 +1,7 @@
 import XCTest
 
-// The new-session draft: its defaults, its menus, and creating the session
-// with its first prompt.
+// New-session drafts: their defaults, their menus, creating the session with
+// the first prompt, and the drafts the sidebar keeps.
 final class NewSessionTests: OxUITestCase {
     func testCreatesASessionWithTheDefaults() throws {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
@@ -108,6 +108,33 @@ final class NewSessionTests: OxUITestCase {
         expectExists(app.text("You said: right here"))
         let session = try XCTUnwrap(try fixture.listing().values.first)
         XCTAssertEqual(session["directory"] as? String, path)
+    }
+
+    // A draft with a prompt leads its workspace in the sidebar, outlasts a
+    // relaunch, and goes when discarded.
+    func testDraftsAreListedKeptAndDiscarded() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
+        let session = app.session(fixture.sessions[0].id)
+        app.typeKey("n", modifierFlags: .command)
+        expect(app.window, "title == 'New Session'")
+        type("first idea")
+        let draft = app.draft(labeled: "first idea")
+        expectExists(draft, "typing lists the draft")
+        XCTAssertLessThan(draft.frame.minY, session.frame.minY, "the draft leads its workspace")
+        session.click()
+        expect(app.window, "title == 'Titled hello there friend'")
+        XCTAssertTrue(draft.exists, "leaving the draft keeps it")
+        app.terminate()
+        try open()
+        let kept = app.draft(labeled: "first idea")
+        expectExists(kept, "the draft outlasts a relaunch")
+        kept.click()
+        expect(app.prompt, "value == 'first idea'")
+        contextMenu(kept, "Discard Draft")
+        expectGone(kept)
+        expectGone(app.prompt, "the discarded draft's composer closes")
     }
 
     func testAFailedCreationKeepsThePrompt() throws {

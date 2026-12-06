@@ -41,7 +41,10 @@ private struct ConnectedView: View {
     let editConnection: () -> Void
 
     init(endpoint: MacEndpoint, editConnection: @escaping () -> Void) {
-        _store = State(initialValue: Store(host: endpoint.host, port: endpoint.port, retryDelay: .seconds(1)))
+        // Each Mac keeps its own drafts.
+        let drafts = DraftFolder(url: URL.applicationSupportDirectory.appending(path: "drafts/\(endpoint.address)"))
+        _store = State(
+            initialValue: Store(host: endpoint.host, port: endpoint.port, retryDelay: .seconds(1), drafts: drafts))
         self.editConnection = editConnection
     }
 

@@ -1,7 +1,7 @@
 import XCTest
 
-// The new-session draft: its defaults, its menus, and creating the session
-// with its first prompt.
+// New-session drafts: their defaults, their menus, creating the session with
+// the first prompt, and the drafts the sidebar keeps.
 final class NewSessionTests: OxUITestCase {
     func testCreatesASessionWithTheDefaults() throws {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
@@ -94,6 +94,31 @@ final class NewSessionTests: OxUITestCase {
         expectExists(app.text("You said: right here"))
         let session = try XCTUnwrap(try fixture.listing().values.first)
         XCTAssertEqual(session["directory"] as? String, path)
+    }
+
+    // A draft with a prompt leads its workspace in the sidebar, outlasts a
+    // relaunch, and goes when discarded.
+    func testDraftsAreListedKeptAndDiscarded() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
+        app.buttons["New Session"].tap()
+        expectTitle("New Session")
+        type("first idea")
+        back()
+        let draft = app.draft(labeled: "first idea")
+        expectExists(draft, "typing lists the draft")
+        XCTAssertLessThan(draft.frame.minY, app.session(fixture.sessions[0].id).frame.minY, "the draft leads its workspace")
+        app.terminate()
+        try open()
+        let kept = app.draft(labeled: "first idea")
+        expectExists(kept, "the draft outlasts a relaunch")
+        kept.tap()
+        expectTitle("New Session")
+        expect(app.prompt, "value == 'first idea'")
+        back()
+        contextMenu(kept, "Discard Draft")
+        expectGone(kept)
     }
 
     func testAFailedCreationKeepsThePrompt() throws {

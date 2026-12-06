@@ -128,10 +128,10 @@ private enum Pending: Equatable {
     case chat(String)
     case answer(String, approval: String)
     case markRead(MarkRead)
-    // repository and creation are the new-session draft's workspace/get and
-    // session/create.
-    case repository
-    case creation
+    // repository and creation are a new-session draft's workspace/get and
+    // session/create, by the draft's ID.
+    case repository(String)
+    case creation(String)
     case action(ListAction)
     case file(FileTarget)
     // changes is a session/list_changes for the session named, kept across a
@@ -233,7 +233,7 @@ public protocol Notifier {
 // the reply is pending and applies those after it. A workspace/list reply
 // replaces the listing whole, and a harness/list reply the catalog. Each
 // session has one chat holding its unsent text and its one request in flight;
-// the store sends only on the user's say. The new-session draft and each
+// the store sends only on the user's say. The new-session drafts and each
 // sidebar action in flight live here too.
 //
 // requests records what each request in flight settles. Its reply, or the
@@ -245,7 +245,7 @@ public protocol Notifier {
 public final class Store {
     public private(set) var link: Link = .down(error: nil)
     public private(set) var listing: Listing?
-    public private(set) var selection: String?
+    public private(set) var selection: Selection?
     // selectionGroup is the group of the sidebar row the user last chose,
     // which tells the selection's rows apart when it shows in two groups.
     private var selectionGroup: SidebarGroup?
@@ -283,8 +283,13 @@ public final class Store {
     public var frontmost = false {
         didSet { if frontmost != oldValue { markSeen() } }
     }
-    // newSession is the new-session draft, shown while nothing is selected.
-    public private(set) var newSession: NewSession?
+    // newSessions are the new-session drafts, oldest first.
+    public private(set) var newSessions: [NewSession] = []
+    // draftLabels are the sidebar titles of the drafts it lists: those whose
+    // prompt holds more than whitespace or an image, or is being created.
+    // Kept apart from texts, a keystroke redraws the sidebar only when a
+    // draft's title changes.
+    public private(set) var draftLabels: [String: String] = [:]
     // actions are the sidebar requests in flight. Like marking and
     // openRouterBusy, it is observed apart from requests, so a request
     // coming and going redraws only the views that show it.
@@ -338,18 +343,36 @@ public final class Store {
     // notified holds each notice posted and not yet withdrawn, and its
     // session.
     @ObservationIgnored private var notified: [NoticeKey: String] = [:]
+    // draftFolder keeps the drafts across launches, and saved is what it
+    // holds.
+    @ObservationIgnored private let draftFolder: DraftFolder?
+    @ObservationIgnored private var saved: [SavedDraft] = []
 
+    // init starts with the drafts draftFolder holds that still hold text or
+    // an image. Each asks whether its workspace is in a repository once it
+    // shows.
     public init(
         dial: @escaping @MainActor () async throws -> Connection, retryDelay: Duration,
-        notifier: (any Notifier)? = nil
+        notifier: (any Notifier)? = nil, drafts draftFolder: DraftFolder? = nil
     ) {
         self.dial = dial
         self.retryDelay = retryDelay
         self.notifier = notifier
+        self.draftFolder = draftFolder
+        saved = draftFolder?.load() ?? []
+        for draft in saved {
+            var chat = Chat()
+            chat.images = draft.images
+            guard chat.sendable(draft.text) else { continue }
+            newSessions.append(NewSession(id: draft.id, form: draft.form))
+            texts[draft.id] = draft.text
+            chats[draft.id] = chat
+            relabel(draft.id)
+        }
     }
 
-    public convenience init(host: String, port: UInt16, retryDelay: Duration) {
-        self.init(dial: { try await OxKit.dial(host: host, port: port) }, retryDelay: retryDelay)
+    public convenience init(host: String, port: UInt16, retryDelay: Duration, drafts: DraftFolder? = nil) {
+        self.init(dial: { try await OxKit.dial(host: host, port: port) }, retryDelay: retryDelay, drafts: drafts)
     }
 
     public func start() {
@@ -425,15 +448,15 @@ public final class Store {
         link = .up(connection)
         ask(.workspaceList, for: .listing)
         ask(.harnessList, for: .catalog)
-        if let draft = newSession, draft.repository == .unknown { askRepository(draft.form.workspaceID) }
+        if let draft = shownNewSession, draft.repository == .unknown { askRepository(draft.id) }
         for (id, image) in images where image.load == .loading {
-            ask(.sessionImage(selection!, imageID: id), for: .image(id))
+            ask(.sessionImage(selectedSession!, imageID: id), for: .image(id))
         }
         unsentFiles = unsentFiles.filter { showingFileTree || $0.isRead }
         for target in unsentFiles { fetch(target) }
-        if let selection {
-            transcript = .loading(selection, previous: transcript.shown?.transcript)
-            ask(.sessionGet(selection), for: .transcript)
+        if let selectedSession {
+            transcript = .loading(selectedSession, previous: transcript.shown?.transcript)
+            ask(.sessionGet(selectedSession), for: .transcript)
         }
     }
 
@@ -473,11 +496,11 @@ public final class Store {
         case .chat(let id): settleChat(id, outcome)
         case .answer(let id, let approval): settleAnswer(id, approval, outcome)
         case .markRead(let mark): settleMarkRead(mark, outcome)
-        case .repository: settleRepository(outcome)
-        case .creation: settleCreation(outcome)
+        case .repository(let id): settleRepository(id, outcome)
+        case .creation(let id): settleCreation(id, outcome)
         case .action(let action): settleAction(action, outcome)
         case .file(let target): settleFile(target, outcome)
-        case .changes(let session): settleFile(.changes, outcome, current: session == selection)
+        case .changes(let session): settleFile(.changes, outcome, current: session == selectedSession)
         case .image(let id): settleImage(id, outcome)
         }
     }
@@ -494,13 +517,27 @@ public final class Store {
         }
     }
 
+    // selectedSession is the selected session's ID, nil while a draft or
+    // nothing is selected.
+    public var selectedSession: String? {
+        if case .session(let id) = selection { id } else { nil }
+    }
+
     // select selects a session, or none, and loads its transcript, showing
-    // previous until it loads. The previous session's transcript, images,
-    // and files are dropped, with their requests, except a changes listing in
-    // flight, which runs to its end and whose reply is ignored.
+    // previous until it loads.
     public func select(_ id: String?, previous: Transcript? = nil) {
-        guard id != selection else { return }
-        selection = id
+        select(item: id.map(Selection.session), previous: previous)
+    }
+
+    // select(item:) selects a session or draft, or none. The previous
+    // session's transcript, images, and files are dropped, with their
+    // requests, except a changes listing in flight, which runs to its end and
+    // whose reply is ignored, and a draft left with nothing in it ends, with any image it
+    // is loading. A shown draft whose repository is unknown asks about it.
+    private func select(item: Selection?, previous: Transcript? = nil) {
+        guard item != selection else { return }
+        let left = selection
+        selection = item
         selectionGroup = nil
         images = [:]
         dismissImage()
@@ -517,12 +554,19 @@ public final class Store {
             default: false
             }
         }
-        guard let id else {
-            transcript = .none
-            return
+        if case .newSession(let id) = left, draftLabels[id] == nil {
+            dropNewSession(id)
         }
-        transcript = .loading(id, previous: previous)
-        ask(.sessionGet(id), for: .transcript)
+        switch item {
+        case .session(let id):
+            transcript = .loading(id, previous: previous)
+            ask(.sessionGet(id), for: .transcript)
+        case .newSession(let id):
+            transcript = .none
+            if newSession(id)?.repository == .unknown { askRepository(id) }
+        case nil:
+            transcript = .none
+        }
     }
 
     // settleTranscript shows the selected session's loaded transcript, and
@@ -551,9 +595,10 @@ public final class Store {
         }
     }
 
-    // select(row) selects the session of a sidebar row, and that row.
+    // select(row) selects the session or draft of a sidebar row, and that
+    // row.
     public func select(row: SidebarRow?) {
-        select(row?.session)
+        select(item: row?.item)
         selectionGroup = row?.group
     }
 
@@ -564,9 +609,9 @@ public final class Store {
     public var selectedRow: SidebarRow? {
         guard let selection else { return nil }
         let rows = sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
-        let chosen = selectionGroup.map { SidebarRow(group: $0, session: selection) }
+        let chosen = selectionGroup.map { SidebarRow(group: $0, item: selection) }
         if let chosen, rows.contains(chosen) { return chosen }
-        return rows.first { $0.session == selection } ?? chosen
+        return rows.first { $0.item == selection } ?? chosen
     }
 
     public func toggleCollapsed(_ group: SidebarGroup) {
@@ -592,7 +637,8 @@ public final class Store {
     // sessionGroups is what the sidebar lists.
     public var sessionGroups: SessionGroups {
         guard let listing else { return .empty }
-        return OxKit.sessionGroups(listing, hidden: hidden)
+        return OxKit.sessionGroups(
+            listing, drafts: newSessions.filter { draftLabels[$0.id] != nil }, hidden: hidden)
     }
 
     // sidebarNeighbor is the shown row beside the selected one, or the first
@@ -623,6 +669,7 @@ public final class Store {
     public func setDraft(_ id: String, _ text: String) {
         let opening = slashToken(draft(id)) == nil && slashToken(text) != nil
         texts[id] = text
+        draftChanged(id)
         if opening, !asking(.skills), offersSkills(id) { ask(.skillList, for: .skills) }
     }
 
@@ -708,8 +755,7 @@ public final class Store {
     }
 
     private func offersSkills(_ id: String) -> Bool {
-        let harness = id == NewSession.chatKey ? newSession?.form.harness : session(id)?.harness
-        return harness == "claude"
+        (newSession(id)?.form.harness ?? session(id)?.harness) == "claude"
     }
 
     // sendable is whether the session's draft holds more than whitespace or
@@ -723,7 +769,7 @@ public final class Store {
     // Start the load in the receiving chat. If the draft moves, its chat
     // brings the load with it. Discarding the chat also discards its loads.
     public func beginAttachment(_ id: String) -> AttachmentCompletion {
-        guard (id == NewSession.chatKey && newSession != nil) || session(id) != nil else { return { _ in } }
+        guard newSession(id) != nil || session(id) != nil else { return { _ in } }
         let load = UUID()
         chats[id, default: Chat()].imageLoads.insert(load)
         return { [weak self] result in
@@ -741,6 +787,7 @@ public final class Store {
         case .success(let images):
             chats[id, default: Chat()].images = images
             chats[id]!.error = nil
+            draftChanged(id)
         case .failure(let error):
             chats[id, default: Chat()].error = error.message
         }
@@ -749,6 +796,7 @@ public final class Store {
     // detach removes an image from the session's draft.
     public func detach(_ id: String, _ image: String) {
         chats[id]?.images.removeAll { $0.id == image }
+        draftChanged(id)
     }
 
     private func session(_ id: String) -> Session? { listing?.sessions[id] }
@@ -769,9 +817,9 @@ public final class Store {
 
     // canSend is whether a prompt can go: nothing is in flight, the harness
     // has taken every input before it, and no approval takes the draft's
-    // place. The new-session draft sends by creating its session.
+    // place. A new-session draft sends by creating its session.
     public func canSend(_ id: String) -> Bool {
-        if id == NewSession.chatKey { return canCreate }
+        if newSession(id) != nil { return canCreate(id) }
         guard let (live, _) = free(id), front(id) == nil else { return false }
         let chat = chat(id)
         return live.queued.isEmpty && chat.sendable(draft(id)) && !chat.isLoadingImages
@@ -834,7 +882,7 @@ public final class Store {
 
     // send takes the draft out of the composer and sends it as a prompt.
     public func send(_ id: String) {
-        if id == NewSession.chatKey { return create() }
+        if newSession(id) != nil { return create(id) }
         guard canSend(id) else { return }
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
         dispatch(id, .send(prompt), prompt.request(id))
@@ -966,9 +1014,9 @@ public final class Store {
     // on the next connection.
     public func loadImage(_ id: String) {
         let image = image(id)
-        guard let selection, image.load == nil else { return }
+        guard let selectedSession, image.load == nil else { return }
         image.load = .loading
-        ask(.sessionImage(selection, imageID: id), for: .image(id))
+        ask(.sessionImage(selectedSession, imageID: id), for: .image(id))
     }
 
     // settleImage shows a loaded or refused image. A load the lost connection
@@ -1038,7 +1086,7 @@ public final class Store {
 
     // showFile reads a file of the selected session's and shows it.
     public func showFile(_ path: String) {
-        guard selection != nil else { return }
+        guard selectedSession != nil else { return }
         if openFile != path {
             closeFile()
             openFile = path
@@ -1059,7 +1107,7 @@ public final class Store {
     // two. One session/list_changes runs at a time, whichever session it
     // lists. While the link is down, it is sent on the next connection.
     private func fetch(_ target: FileTarget) {
-        guard let selection else { return }
+        guard let selectedSession else { return }
         let inFlight = switch target {
         case .changes: requests.values.contains { if case .changes = $0 { true } else { false } }
         default: asking(.file(target))
@@ -1069,9 +1117,9 @@ public final class Store {
             return
         }
         let sent = switch target {
-        case .folder(let path): ask(.sessionListFolder(selection, path: path), for: .file(target))
-        case .file(let path): ask(.sessionReadFile(selection, path: path), for: .file(target))
-        case .changes: ask(.sessionListChanges(selection), for: .changes(selection))
+        case .folder(let path): ask(.sessionListFolder(selectedSession, path: path), for: .file(target))
+        case .file(let path): ask(.sessionReadFile(selectedSession, path: path), for: .file(target))
+        case .changes: ask(.sessionListChanges(selectedSession), for: .changes(selectedSession))
         }
         if sent { unsentFiles.remove(target) } else { unsentFiles.insert(target) }
     }
@@ -1112,78 +1160,90 @@ public final class Store {
 
     // MARK: New session
 
-    // The new-session draft is newSession, its form and whether its
-    // workspace is in a repository, and the chat under NewSession.chatKey,
-    // its text, images, error, and creation. It asks oxd two things:
-    // workspace/get, settled by settleRepository, and session/create, settled
-    // by settleCreation. It ends when its session is created or its workspace
-    // is gone.
+    // Each new-session draft is a NewSession, its form and whether its
+    // workspace is in a repository, and the chat under its ID, its text,
+    // images, error, and creation. It asks oxd two things: workspace/get,
+    // settled by settleRepository, and session/create, settled by
+    // settleCreation. It ends when its session is created, the user discards
+    // it, its workspace is gone, or the selection leaves it with nothing in
+    // it. The drafts the sidebar lists are saved in draftFolder.
 
-    // shownNewSession is the new-session draft while it is shown: nothing is
-    // selected.
-    public var shownNewSession: NewSession? { selection == nil ? newSession : nil }
+    // newSession is the draft with the ID.
+    public func newSession(_ id: String) -> NewSession? {
+        newSessions.first { $0.id == id }
+    }
 
-    // creatingNewSession is whether the draft's creation is in flight.
-    public var creatingNewSession: Bool {
-        guard newSession != nil, case .create = chats[NewSession.chatKey]?.request else { return false }
+    // shownNewSession is the selected draft.
+    public var shownNewSession: NewSession? {
+        if case .newSession(let id) = selection { newSession(id) } else { nil }
+    }
+
+    // creating is whether the draft's creation is in flight.
+    public func creating(_ id: String) -> Bool {
+        guard newSession(id) != nil, case .create = chats[id]?.request else { return false }
         return true
     }
 
-    // canNewSession is whether the draft can show: the catalog is loaded and a
+    // canNewSession is whether a draft can show: the catalog is loaded and a
     // workspace is shown.
     public var canNewSession: Bool {
         catalog != nil && !shownWorkspaces.isEmpty
     }
 
-    // openNewSession shows the draft. Without one, it starts one in workspace,
-    // or else in the selected session's, or else the first, and asks oxd
-    // whether it is in a repository. A kept draft moves to workspace when one
-    // is given.
+    // openNewSession shows an empty draft. The selected draft serves while
+    // the sidebar does not list it, moving to workspace when one is given.
+    // Otherwise a new draft starts in workspace, or else in the selected
+    // draft's or session's, or else the first.
     public func openNewSession(workspace: String? = nil) {
         guard canNewSession, let catalog else { return }
         let shown = shownWorkspaces
-        if var form = newSession?.form {
+        if let draft = shownNewSession, draftLabels[draft.id] == nil {
             if let workspace, shown.contains(where: { $0.id == workspace }) {
+                var form = draft.form
                 form.workspaceID = workspace
-                editNewSession(form)
+                editNewSession(draft.id, form)
             }
-        } else {
-            let wanted = workspace ?? selection.flatMap { session($0)?.workspaceID }
-            let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
-            newSession = NewSession(form: NewSessionForm(workspaceID: id, defaults: catalog.defaults), repository: .unknown)
-            askRepository(id)
+            return
         }
-        select(nil)
+        let wanted = workspace ?? shownNewSession?.form.workspaceID
+            ?? selectedSession.flatMap { session($0)?.workspaceID }
+        let id = shown.first { $0.id == wanted }?.id ?? shown[0].id
+        let draft = NewSession(form: NewSessionForm(workspaceID: id, defaults: catalog.defaults))
+        newSessions.append(draft)
+        select(item: .newSession(draft.id))
     }
 
     // editNewSession replaces the draft's form while no creation is in
     // flight. A new workspace takes a new question about its repository.
-    public func editNewSession(_ form: NewSessionForm) {
-        guard var draft = newSession, !creatingNewSession else { return }
-        if form.workspaceID != draft.form.workspaceID {
-            draft.repository = .unknown
-            askRepository(form.workspaceID)
+    public func editNewSession(_ id: String, _ form: NewSessionForm) {
+        guard let index = newSessions.firstIndex(where: { $0.id == id }), !creating(id) else { return }
+        let moved = form.workspaceID != newSessions[index].form.workspaceID
+        newSessions[index].form = form
+        if moved {
+            newSessions[index].repository = .unknown
+            askRepository(id)
         }
-        draft.form = form
-        newSession = draft
+        saveDrafts()
     }
 
     // askRepository asks whether the draft's workspace is in a repository,
     // forgetting the question about the workspace it left. While the link is
     // down, connected asks.
-    private func askRepository(_ workspaceID: String) {
-        forget { $0 == .repository }
-        ask(.workspaceGet(workspaceID), for: .repository)
+    private func askRepository(_ id: String) {
+        guard let draft = newSession(id) else { return }
+        forget { $0 == .repository(id) }
+        ask(.workspaceGet(draft.form.workspaceID), for: .repository(id))
     }
 
     // settleRepository records whether the draft's workspace is in a
     // repository. When oxd cannot say, as for a workspace removed meanwhile,
     // the session runs in the workspace directory. A question the lost
     // connection cut off stays unknown, to be asked on the next.
-    private func settleRepository(_ outcome: Outcome) {
+    private func settleRepository(_ id: String, _ outcome: Outcome) {
+        guard let index = newSessions.firstIndex(where: { $0.id == id }) else { return }
         switch outcome {
-        case .reply(.repository(let repository)): newSession?.repository = .known(repository)
-        case .reply: newSession?.repository = .known(false)
+        case .reply(.repository(let repository)): newSessions[index].repository = .known(repository)
+        case .reply: newSessions[index].repository = .known(false)
         case .lost: break
         }
     }
@@ -1191,27 +1251,27 @@ public final class Store {
     // canCreate is whether the draft can create its session: the link is up,
     // the repository is known, the draft holds text or images, and nothing is
     // in flight in its chat.
-    public var canCreate: Bool {
-        guard connection != nil, let draft = newSession, case .known = draft.repository else { return false }
-        let chat = chat(NewSession.chatKey)
-        return chat.request == nil && chat.sendable(self.draft(NewSession.chatKey)) && !chat.isLoadingImages
+    public func canCreate(_ id: String) -> Bool {
+        guard connection != nil, let draft = newSession(id), case .known = draft.repository else { return false }
+        let chat = chat(id)
+        return chat.request == nil && chat.sendable(self.draft(id)) && !chat.isLoadingImages
     }
 
     // create takes the draft's prompt and sends it in session/create with its
     // settings, and a worktree only when the user chose one in a repository.
-    public func create() {
-        guard canCreate, let draft = newSession else { return }
-        let key = NewSession.chatKey
+    public func create(_ id: String) {
+        guard canCreate(id), let draft = newSession(id) else { return }
         let form = draft.form
-        let prompt = chats[key, default: Chat()].take(&texts[key, default: ""])
+        let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
         ask(
             .sessionCreate(
                 Creation(
                     workspaceID: form.workspaceID, harness: form.harness, model: form.model, effort: form.effort,
                     permissionMode: form.permissionMode, worktree: form.worktree && draft.offersWorktree, prompt: prompt)),
-            for: .creation)
-        chats[key]!.request = .create(prompt)
-        chats[key]!.error = nil
+            for: .creation(id))
+        chats[id]!.request = .create(prompt)
+        chats[id]!.error = nil
+        draftChanged(id)
     }
 
     // settleCreation settles the draft's creation. A new session takes the
@@ -1219,21 +1279,21 @@ public final class Store {
     // The draft ends, and the session is selected only if the draft is shown.
     // A refusal, or the lost connection, returns the prompt to the draft with
     // the error.
-    private func settleCreation(_ outcome: Outcome) {
-        let key = NewSession.chatKey
-        guard case .create(let prompt) = chats[key]?.request else { return }
-        chats[key]!.request = nil
+    private func settleCreation(_ id: String, _ outcome: Outcome) {
+        guard case .create(let prompt) = chats[id]?.request else { return }
+        chats[id]!.request = nil
         func fail(_ message: String) {
-            chats[key]!.restore(prompt, to: &texts[key, default: ""])
-            chats[key]!.error = message
+            chats[id]!.restore(prompt, to: &texts[id, default: ""])
+            chats[id]!.error = message
+            draftChanged(id)
         }
         switch outcome {
         case .reply(.created(let sessionID, let messageID)):
-            chats[sessionID] = chats.removeValue(forKey: key)
-            texts[sessionID] = texts.removeValue(forKey: key)
+            chats[sessionID] = chats.removeValue(forKey: id)
+            texts[sessionID] = texts.removeValue(forKey: id)
             chats[sessionID]!.sent = Sent(messageID: messageID, prompt: prompt)
-            let shown = shownNewSession != nil
-            newSession = nil
+            let shown = selection == .newSession(id)
+            dropNewSession(id)
             // The empty transcript keeps the pending prompt and the composer
             // in view until session/get answers.
             if shown { select(sessionID, previous: Transcript()) }
@@ -1243,14 +1303,70 @@ public final class Store {
         }
     }
 
-    // dropNewSession ends the draft, its chat, and its requests, as its
-    // workspace is gone.
-    private func dropNewSession() {
-        guard newSession != nil else { return }
-        forget { $0 == .repository || $0 == .creation }
-        chats.removeValue(forKey: NewSession.chatKey)
-        texts.removeValue(forKey: NewSession.chatKey)
-        newSession = nil
+    // canDiscard is whether the user can discard the draft: no creation is in
+    // flight.
+    public func canDiscard(_ id: String) -> Bool {
+        newSession(id) != nil && !creating(id)
+    }
+
+    // discard ends the draft, its text, and its images.
+    public func discard(_ id: String) {
+        if canDiscard(id) { dropNewSession(id) }
+    }
+
+    // dropNewSession ends the draft, its chat, and its requests. A selected
+    // draft leaves nothing selected.
+    private func dropNewSession(_ id: String) {
+        guard newSessions.contains(where: { $0.id == id }) else { return }
+        forget { $0 == .repository(id) || $0 == .creation(id) }
+        newSessions.removeAll { $0.id == id }
+        chats.removeValue(forKey: id)
+        texts.removeValue(forKey: id)
+        draftLabels.removeValue(forKey: id)
+        if selection == .newSession(id) { select(item: nil) }
+        saveDrafts()
+    }
+
+    // draftChanged lists or unlists the draft by what it now holds, and saves
+    // the drafts. A session's ID changes nothing.
+    private func draftChanged(_ id: String) {
+        guard newSession(id) != nil else { return }
+        relabel(id)
+        saveDrafts()
+    }
+
+    // relabel sets the draft's sidebar title from its prompt, or the prompt
+    // being created, or unlists the draft when it holds neither.
+    private func relabel(_ id: String) {
+        let chat = chat(id)
+        let text = draft(id)
+        let label: String? =
+            if chat.sendable(text) {
+                draftLabel(text)
+            } else if case .create(let prompt) = chat.request {
+                draftLabel(prompt.text)
+            } else {
+                nil
+            }
+        if draftLabels[id] != label { draftLabels[id] = label }
+    }
+
+    // saveDrafts saves each draft whose prompt holds more than whitespace or
+    // an image, when that set changed since the last save.
+    private func saveDrafts() {
+        guard let draftFolder else { return }
+        let drafts = newSessions.compactMap { draft -> SavedDraft? in
+            let chat = chat(draft.id)
+            let text = self.draft(draft.id)
+            return chat.sendable(text) ? SavedDraft(id: draft.id, form: draft.form, text: text, images: chat.images) : nil
+        }
+        guard drafts != saved else { return }
+        do {
+            try draftFolder.save(drafts)
+            saved = drafts
+        } catch {
+            logger.error("save drafts: \(error, privacy: .public)")
+        }
     }
 
     // MARK: Sidebar actions
@@ -1326,9 +1442,10 @@ public final class Store {
         case (.archive(let session), .reply(.unsavedWork(let reason))):
             confirmation = .archive(session, reason: reason)
         case (.addWorkspace, .reply(.workspace(let workspaceID))):
-            if var form = shownNewSession?.form {
+            if let draft = shownNewSession {
+                var form = draft.form
                 form.workspaceID = workspaceID
-                editNewSession(form)
+                editNewSession(draft.id, form)
             }
         case (_, .reply(.failure(let message))), (_, .reply(.unsavedWork(let message))):
             failure = message
@@ -1412,10 +1529,10 @@ public final class Store {
         for inbound in batch {
             switch inbound {
             case .update(let id, let update):
-                if showingFileTree, id == selection, changesFiles(update, from: session(id)?.state) { refreshFiles() }
+                if showingFileTree, id == selectedSession, changesFiles(update, from: session(id)?.state) { refreshFiles() }
                 applyToListing(id, update)
                 applyToChat(id, update)
-                guard id == selection else { continue }
+                guard id == selectedSession else { continue }
                 if held == nil, case .live(let liveID, let live) = transcript {
                     transcript = .none
                     held = (liveID, live)
@@ -1457,7 +1574,7 @@ public final class Store {
     // is looking at its session in the key window.
     private func notify(_ id: String, _ approval: Approval) {
         guard let notifier, let session = session(id), !session.archived, notified[.approval(approval.id)] == nil,
-            !(selection == id && frontmost)
+            !(selectedSession == id && frontmost)
         else { return }
         notified[.approval(approval.id)] = id
         notifier.post(
@@ -1495,7 +1612,7 @@ public final class Store {
     // turn's updates precede its unread event and a session/get reply includes
     // every update before it.
     private func markSeen() {
-        guard frontmost, case .live(let id, _) = transcript, selection == id, let position = session(id)?.unread
+        guard frontmost, case .live(let id, _) = transcript, selectedSession == id, let position = session(id)?.unread
         else { return }
         let mark = MarkRead(session: id, through: position)
         guard !marking.contains(mark) else { return }
@@ -1545,8 +1662,8 @@ public final class Store {
                 case .turn: new.sessions[session]?.unread == nil
                 }
             }
-            if let draft = newSession, new.order[draft.form.workspaceID] == nil {
-                dropNewSession()
+            for draft in newSessions where new.order[draft.form.workspaceID] == nil {
+                dropNewSession(draft.id)
             }
             markSeen()
         case .reply(.failure(let message)): logger.error("workspace/list: \(message, privacy: .public)")
@@ -1569,7 +1686,7 @@ public final class Store {
             listing!.workspaces.append(workspace)
             listing!.order[workspace.id] = []
         case .workspaceRemoved(let id):
-            if newSession?.form.workspaceID == id { dropNewSession() }
+            for draft in newSessions where draft.form.workspaceID == id { dropNewSession(draft.id) }
             listing!.workspaces.removeAll { $0.id == id }
             for session in listing!.order.removeValue(forKey: id) ?? [] {
                 listing!.sessions.removeValue(forKey: session)
@@ -1594,7 +1711,7 @@ public final class Store {
             if let session = listing!.sessions.removeValue(forKey: id) {
                 listing!.order[session.workspaceID]?.removeAll { $0 == id }
             }
-            if selection == id { select(nil) }
+            if selectedSession == id { select(nil) }
         case .sessionArchived(let id, let archived):
             listing!.sessions[id]?.archived = archived
         case .sessionPinned(let id, let pinned):

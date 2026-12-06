@@ -20,9 +20,12 @@ are available on either device.
 | Claude's plugin   | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)             | `-plugin`    |
 | Pi's extension    | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)           | `-pi`        |
 | `oxd` log         | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)            |              |
+| Drafts            | `$XDG_STATE_HOME/ox/drafts/` (`~/.local/state/ox/drafts/`)            |              |
 
 The `oxd` log is Ox.app's: the output of each `oxd` it starts, appended
-across runs.
+across runs. The drafts folder holds Ox.app's unsent new-session drafts for the
+`oxd` at the default socket; with `--socket`, Ox.app keeps them in `drafts`
+beside that socket.
 
 ## Development
 

@@ -4,8 +4,8 @@ import SwiftUI
 
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
-// prompt, and a stored image the user opens shows in Quick Look. With nothing
-// selected, it shows the new-session draft if there is one. The Files button
+// prompt, and a stored image the user opens shows in Quick Look. With a
+// new-session draft selected, it shows the draft. The Files button
 // shows the session's file tree: on the Mac in the inspector, with the file
 // opened from it in place of the transcript, and on iPhone pushed over the
 // session, with the file opened from it pushed over the tree. While the
@@ -130,7 +130,7 @@ struct DetailView: View {
     }
 
     private var session: Session? {
-        store.selection.flatMap { store.listing?.sessions[$0] }
+        store.selectedSession.flatMap { store.listing?.sessions[$0] }
     }
 
     // composing is whether a transcript shows or loads, which the composer
@@ -173,7 +173,7 @@ struct DetailView: View {
     }
 }
 
-// DraftView is the new-session draft: an empty transcript that shows the prompt
+// DraftView is a new-session draft: an empty transcript that shows the prompt
 // being created, titled New Session, and the composer with the new session's
 // settings, under rows that choose its workspace and worktree. Images dropped
 // on it attach to the draft's prompt.
@@ -186,22 +186,22 @@ private struct DraftView: View {
         VStack(spacing: 0) {
             TranscriptView(
                 transcript: Transcript(), reloading: false,
-                pending: store.chat(NewSession.chatKey).pendingPrompt(queued: []), awaiting: [],
-                acting: store.chat(NewSession.chatKey).acting)
+                pending: store.chat(draft.id).pendingPrompt(queued: []), awaiting: [],
+                acting: store.chat(draft.id).acting)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
                 }
                 .safeAreaBar(edge: .bottom) {
-                    ComposerView(store: store, session: NewSession.chatKey) {
+                    ComposerView(store: store, session: draft.id) {
                         NewSessionMenus(store: store, draft: draft, catalog: catalog)
                     }
-                    // A new identity gives the editor focus each time the
-                    // draft appears.
-                    .id(NewSession.chatKey)
+                    // Each draft gets its own editor, which takes focus each
+                    // time the draft appears.
+                    .id(draft.id)
                 }
             StatusLine {}
         }
-        .droppingImages { store.beginAttachment(NewSession.chatKey) }
+        .droppingImages { store.beginAttachment(draft.id) }
         .sessionTitle("New Session")
     }
 }
@@ -247,7 +247,7 @@ private struct DraftRows: View {
             }
         }
         .settingsMenuStyle()
-        .disabled(store.creatingNewSession)
+        .disabled(store.creating(draft.id))
         .padding(.top, 12)
         .frame(maxWidth: 800, alignment: .leading)
         .frame(maxWidth: .infinity)

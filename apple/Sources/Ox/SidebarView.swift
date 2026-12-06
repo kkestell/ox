@@ -4,8 +4,9 @@ import SwiftUI
 // SidebarView lists top-level sessions in one of three sections, which a
 // segmented control in the toolbar switches between: every workspace's by
 // name, only the active and pinned ones, and the archived ones by workspace.
-// Each workspace and session has a menu of actions, and the bottom bar adds a
-// workspace.
+// Workspaces and Active list each workspace's drafts above its sessions. Each
+// workspace, draft, and session has a menu of actions, and the bottom bar adds
+// a workspace.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
@@ -42,8 +43,13 @@ struct SidebarView: View {
         .scrollContentBackground(.hidden)
 #if os(macOS)
         .contextMenu(forSelectionType: SidebarRow.self) { rows in
-            if rows.count == 1, let id = rows.first?.session, store.listing?.sessions[id] != nil {
-                SessionActions(store: store, session: id, inContextMenu: true)
+            if rows.count == 1, let item = rows.first?.item {
+                switch item {
+                case .session(let id):
+                    if store.listing?.sessions[id] != nil { SessionActions(store: store, session: id, inContextMenu: true) }
+                case .newSession(let id):
+                    DraftActions(store: store, draft: id)
+                }
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -114,10 +120,10 @@ struct SidebarView: View {
         }
     }
 
-    // workspaceGroup lists a workspace as a group of its sessions, which the
-    // user opens and closes under Workspaces and Active together and under
-    // Archived apart from them. Its heading has a chevron when it lists any
-    // session, and outside Archived it has its menu.
+    // workspaceGroup lists a workspace as a group of its drafts and sessions,
+    // which the user opens and closes under Workspaces and Active together and
+    // under Archived apart from them. Its heading has a chevron when it lists
+    // any draft or session, and outside Archived it has its menu.
     @ViewBuilder private func workspaceGroup(_ group: ShownGroup) -> some View {
         let archived = group.group == .archivedWorkspace(group.workspace.id)
         let open = !store.collapsed.contains(group.group)
@@ -125,7 +131,7 @@ struct SidebarView: View {
         // from the one above.
         Section {
             GroupHeading(
-                open: group.sessions.isEmpty ? nil : open,
+                open: group.drafts.isEmpty && group.sessions.isEmpty ? nil : open,
                 identifier: archived ? "archived-workspace-\(group.workspace.id)" : "workspace-\(group.workspace.id)",
                 toggle: { toggle(group.group) }
             ) {
@@ -138,7 +144,15 @@ struct SidebarView: View {
                     WorkspaceMenu(store: store, workspace: group.workspace.id, openNewSession: openNewSession)
                 }
             }
-            if open { sessionRows(group.sessions, in: group.group) }
+            if open {
+                ForEach(group.drafts, id: \.self) { draft in
+                    if let label = store.draftLabels[draft] {
+                        SidebarDraftRow(
+                            store: store, row: SidebarRow(group: group.group, item: .newSession(draft)), label: label)
+                    }
+                }
+                sessionRows(group.sessions, in: group.group)
+            }
         }
     }
 
@@ -244,6 +258,17 @@ struct SessionActions: View {
         }
         Divider()
         ActionButton("Delete…", on: session, can: store.canDestroy, act: store.askToDestroy)
+    }
+}
+
+// DraftActions are a new-session draft's actions, in its context menu and in
+// the Session menu.
+struct DraftActions: View {
+    let store: Store
+    let draft: String
+
+    var body: some View {
+        ActionButton("Discard Draft", on: draft, can: store.canDiscard, act: store.discard)
     }
 }
 
@@ -372,6 +397,43 @@ struct SidebarSessionRow: View {
 #else
     private let childIndent: CGFloat = 24
 #endif
+}
+
+// SidebarDraftRow is a new-session draft's row: the draft icon, as Mail marks
+// its Drafts mailbox, in the column of unread dots, and the first line of the
+// draft's prompt in line with the session titles.
+private struct SidebarDraftRow: View {
+    let store: Store
+    let row: SidebarRow
+    let label: String
+
+    var body: some View {
+#if os(macOS)
+        content
+            .tag(row)
+            .sidebarRow()
+#else
+        NavigationLink(value: row) { content }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .contextMenu { DraftActions(store: store, draft: row.item.id) }
+            .tag(row)
+            .sidebarRow()
+            .listRowInsets(.vertical, 0)
+#endif
+    }
+
+    private var content: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc").font(.caption).foregroundStyle(.secondary)
+                .frame(width: unreadColumn)
+            FadingText(text: label)
+            Spacer(minLength: trailingColumn)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("Draft")
+        .accessibilityIdentifier("draft")
+    }
 }
 
 // trailingColumn is the width of a row's state icon and of a heading's

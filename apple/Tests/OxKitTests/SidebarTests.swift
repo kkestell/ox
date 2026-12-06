@@ -124,7 +124,7 @@ private func listing(_ sessions: [Session]) -> Listing {
             session("nap1", .parked, parent: "nap"), session("v1", in: "v"),
         ]), hidden: [])
         func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [String] {
-            sidebarOrder(groups, section: section, collapsed: collapsed).map { "\($0.group):\($0.session)" }
+            sidebarOrder(groups, section: section, collapsed: collapsed).map { "\($0.group):\($0.item.id)" }
         }
         let v = ["workspace(\"v\"):v1"]
         let w = ["workspace(\"w\"):nap", "workspace(\"w\"):nap1", "workspace(\"w\"):run", "workspace(\"w\"):idle"]
@@ -138,13 +138,32 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(order(.archived, [.archivedWorkspace("w")]) == [])
     }
 
+    @Test func draftsLeadTheirWorkspaceNewestFirstInWorkspacesAndActive() {
+        let defaults = Catalog.Defaults(harness: "claude", model: "m", effort: "", permissionMode: "manual")
+        func draft(_ id: String, in workspace: String) -> NewSession {
+            NewSession(id: id, form: NewSessionForm(workspaceID: workspace, defaults: defaults))
+        }
+        let groups = sessionGroups(
+            listing([session("p", pinned: true), session("nap", .parked), session("old", archived: true)]),
+            drafts: [draft("d1", in: "w"), draft("d2", in: "v"), draft("d3", in: "w")], hidden: [])
+        #expect(groups.workspaces.map(\.drafts) == [["d2"], ["d3", "d1"]])
+        #expect(groups.archived.map(\.drafts) == [[]])
+        func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [Selection] {
+            sidebarOrder(groups, section: section, collapsed: collapsed).map(\.item)
+        }
+        #expect(order(.workspaces) == [.newSession("d2"), .newSession("d3"), .newSession("d1"), .session("p"), .session("nap")])
+        #expect(order(.active) == [.newSession("d2"), .newSession("d3"), .newSession("d1"), .session("p")])
+        #expect(order(.archived) == [.session("old")])
+        #expect(order(.workspaces, [.workspace("w")]) == [.newSession("d2")], "a closed workspace hides its drafts")
+    }
+
     @Test func familiesOpenInWorkspacesAndCloseInArchivedUntilToggled() {
         let groups = sessionGroups(listing([
             session("p"), session("c", parent: "p"),
             session("old", archived: true), session("old1", parent: "old", archived: true),
         ]), hidden: [])
         func order(_ section: SidebarSection, _ toggled: Set<SidebarRow> = []) -> [String] {
-            sidebarOrder(groups, section: section, collapsed: [], toggled: toggled).map(\.session)
+            sidebarOrder(groups, section: section, collapsed: [], toggled: toggled).map(\.item.id)
         }
         let p = SidebarRow(group: .workspace("w"), session: "p")
         let old = SidebarRow(group: .archivedWorkspace("w"), session: "old")
