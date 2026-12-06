@@ -101,7 +101,7 @@ private func texts(_ values: [Inbound]) -> [String] {
         #expect(texts(values) == ["a", "b"])
     }
 
-    @Test func replyDecodesByTheKindRecordedAtSend() async throws {
+    @Test func replyDecodesByTheRequestItAnswers() async throws {
         var reader = try await Reader.unix()
         let list = reader.connection.send(.workspaceList)
         let get = reader.connection.send(.sessionGet("s"))

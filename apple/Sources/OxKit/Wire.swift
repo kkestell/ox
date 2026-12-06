@@ -8,7 +8,8 @@ public struct RequestID: Hashable, Sendable {
     public let value: Int
 }
 
-// Request is a request the app sends: each one's reply is decoded by its kind.
+// Request is a request the app sends. Its definition gives its method, its
+// params, and how its reply is read.
 public enum Request: Sendable {
     case workspaceList
     case harnessList
@@ -44,103 +45,120 @@ public enum Request: Sendable {
     case sessionReadFile(String, path: String)
     case sessionListChanges(String)
 
-    var kind: ReplyKind {
-        switch self {
-        case .workspaceList: .workspaceList
-        case .harnessList: .harnessList
-        case .skillList: .skillList
-        case .iphoneAddresses: .iphoneAddresses
-        case .openRouterGet: .openRouter
-        case .sessionGet: .sessionGet
-        case .workspaceGet: .repository
-        case .sessionCreate: .created
-        case .sessionImage: .image
-        case .sessionListFolder: .folder
-        case .sessionReadFile: .file
-        case .sessionListChanges: .changes
-        case .sessionSend: .sent
-        case .workspaceCreate: .workspace
-        case .sessionConfigure, .sessionInterrupt, .sessionApprove, .workspaceRemove,
-            .sessionArchive, .sessionUnarchive, .sessionPin, .sessionUnpin, .sessionMarkRead, .sessionDestroy, .openRouterSet, .openRouterClear:
-            .done
+    // Definition is a request as the wire carries it: its method, its params,
+    // and the decoder of its reply's result.
+    struct Definition: Sendable {
+        let method: String
+        let params: [String: JSONValue]
+        let reply: ReplyDecoder
+
+        func line(id: RequestID) -> Data {
+            var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
+            line.append(0x0A)
+            return line
+        }
+
+        private struct Envelope: Encodable {
+            let jsonrpc = "2.0"
+            let id: Int
+            let method: String
+            let params: [String: JSONValue]
         }
     }
 
-    func line(id: RequestID) -> Data {
-        let method: String
-        let params: [String: JSONValue]
+    var definition: Definition {
+        let done: ReplyDecoder = { _ in .done }
         switch self {
         case .workspaceList:
-            (method, params) = ("workspace/list", [:])
+            return Definition(method: "workspace/list", params: [:]) { .listing(try ListingResult(from: $0).listing) }
         case .harnessList:
-            (method, params) = ("harness/list", [:])
+            return Definition(method: "harness/list", params: [:]) { .catalog(try Catalog(from: $0)) }
         case .skillList:
-            (method, params) = ("skill/list", [:])
+            return Definition(method: "skill/list", params: [:]) { .skills(try field($0, "skills")) }
         case .iphoneAddresses:
-            (method, params) = ("iphone/addresses", [:])
+            return Definition(method: "iphone/addresses", params: [:]) { .iphone(try IPhoneListener(from: $0)) }
         case .openRouterGet:
-            (method, params) = ("openrouter/get", [:])
+            return Definition(method: "openrouter/get", params: [:]) { .openRouter(try field($0, "key_set")) }
         case .openRouterSet(let key):
-            (method, params) = ("openrouter/set", ["key": .string(key)])
+            return Definition(method: "openrouter/set", params: ["key": .string(key)], reply: done)
         case .openRouterClear:
-            (method, params) = ("openrouter/clear", [:])
+            return Definition(method: "openrouter/clear", params: [:], reply: done)
         case .sessionGet(let sessionID):
-            (method, params) = ("session/get", ["session_id": .string(sessionID)])
+            return Definition(method: "session/get", params: ["session_id": .string(sessionID)]) {
+                .transcript(Transcript(snapshot: try Snapshot(from: $0)))
+            }
         case .sessionSend(let sessionID, let text, let images):
-            var send = promptParams(text: text, images: images)
-            send["session_id"] = .string(sessionID)
-            (method, params) = ("session/send", send)
+            var params = promptParams(text: text, images: images)
+            params["session_id"] = .string(sessionID)
+            return Definition(method: "session/send", params: params) { .sent(messageID: try field($0, "message_id")) }
         case .sessionConfigure(let sessionID, let patch):
-            (method, params) = ("session/configure", ["session_id": .string(sessionID), patch.field.rawValue: .string(patch.value)])
+            return Definition(
+                method: "session/configure", params: ["session_id": .string(sessionID), patch.field.rawValue: .string(patch.value)],
+                reply: done)
         case .sessionInterrupt(let sessionID):
-            (method, params) = ("session/interrupt", ["session_id": .string(sessionID)])
+            return Definition(method: "session/interrupt", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionApprove(let sessionID, let requestID, let response):
-            (method, params) = (
-                "session/approve",
-                ["session_id": .string(sessionID), "request_id": .string(requestID), "response": response.value]
-            )
+            return Definition(
+                method: "session/approve",
+                params: ["session_id": .string(sessionID), "request_id": .string(requestID), "response": response.value],
+                reply: done)
         case .workspaceCreate(let path):
-            (method, params) = ("workspace/create", ["path": .string(path)])
+            return Definition(method: "workspace/create", params: ["path": .string(path)]) {
+                .workspace(try field($0, "workspace_id"))
+            }
         case .workspaceRemove(let workspaceID):
-            (method, params) = ("workspace/remove", ["workspace_id": .string(workspaceID)])
+            return Definition(method: "workspace/remove", params: ["workspace_id": .string(workspaceID)], reply: done)
         case .workspaceGet(let workspaceID):
-            (method, params) = ("workspace/get", ["workspace_id": .string(workspaceID)])
+            return Definition(method: "workspace/get", params: ["workspace_id": .string(workspaceID)]) {
+                .repository(try field($0, "repository"))
+            }
         case .sessionCreate(let creation):
-            (method, params) = ("session/create", creation.params)
+            return Definition(method: "session/create", params: creation.params) {
+                .created(sessionID: try field($0, "session_id"), messageID: try field($0, "message_id"))
+            }
         case .sessionArchive(let sessionID, let discardChanges):
-            var archive: [String: JSONValue] = ["session_id": .string(sessionID)]
-            if discardChanges { archive["discard_changes"] = .bool(true) }
-            (method, params) = ("session/archive", archive)
+            var params: [String: JSONValue] = ["session_id": .string(sessionID)]
+            if discardChanges { params["discard_changes"] = .bool(true) }
+            return Definition(method: "session/archive", params: params, reply: done)
         case .sessionUnarchive(let sessionID):
-            (method, params) = ("session/unarchive", ["session_id": .string(sessionID)])
+            return Definition(method: "session/unarchive", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionPin(let sessionID):
-            (method, params) = ("session/pin", ["session_id": .string(sessionID)])
+            return Definition(method: "session/pin", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionUnpin(let sessionID):
-            (method, params) = ("session/unpin", ["session_id": .string(sessionID)])
+            return Definition(method: "session/unpin", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionMarkRead(let sessionID, let through):
-            (method, params) = ("session/mark_read", ["session_id": .string(sessionID), "through": .number(Decimal(through))])
+            return Definition(
+                method: "session/mark_read", params: ["session_id": .string(sessionID), "through": .number(Decimal(through))],
+                reply: done)
         case .sessionDestroy(let sessionID):
-            (method, params) = ("session/destroy", ["session_id": .string(sessionID)])
+            return Definition(method: "session/destroy", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionImage(let sessionID, let imageID):
-            (method, params) = ("session/image", ["session_id": .string(sessionID), "image_id": .string(imageID)])
+            return Definition(method: "session/image", params: ["session_id": .string(sessionID), "image_id": .string(imageID)]) {
+                let result = try ImageResult(from: $0)
+                return .image(result.data, result.type)
+            }
         case .sessionListFolder(let sessionID, let path):
-            (method, params) = ("session/list_folder", ["session_id": .string(sessionID), "path": .string(path)])
+            return Definition(method: "session/list_folder", params: ["session_id": .string(sessionID), "path": .string(path)]) {
+                .folder(try field($0, "entries"))
+            }
         case .sessionReadFile(let sessionID, let path):
-            (method, params) = ("session/read_file", ["session_id": .string(sessionID), "path": .string(path)])
+            return Definition(method: "session/read_file", params: ["session_id": .string(sessionID), "path": .string(path)]) {
+                .file(try field($0, "text"))
+            }
         case .sessionListChanges(let sessionID):
-            (method, params) = ("session/list_changes", ["session_id": .string(sessionID)])
+            return Definition(method: "session/list_changes", params: ["session_id": .string(sessionID)]) {
+                .changes(try Changes(from: $0))
+            }
         }
-        var line = try! JSONEncoder().encode(Envelope(id: id.value, method: method, params: params))
-        line.append(0x0A)
-        return line
     }
+}
 
-    private struct Envelope: Encodable {
-        let jsonrpc = "2.0"
-        let id: Int
-        let method: String
-        let params: [String: JSONValue]
-    }
+// ReplyDecoder reads a request's reply from a decoder at the reply's result.
+typealias ReplyDecoder = @Sendable (any Decoder) throws -> Reply
+
+// field decodes the result's field named key.
+func field<T: Decodable>(_ decoder: any Decoder, _ key: String) throws -> T {
+    try decoder.container(keyedBy: AnyKey.self).decode(T.self, forKey: AnyKey(stringValue: key))
 }
 
 // promptParams are a prompt's fields as session/send and session/create take
@@ -228,25 +246,6 @@ public struct Approval: Sendable, Equatable, Identifiable, Decodable {
         input = call.input
         toolUseID = call.toolUseID
     }
-}
-
-public enum ReplyKind: Sendable {
-    case workspaceList
-    case harnessList
-    case skillList
-    case iphoneAddresses
-    case openRouter
-    case sessionGet
-    case sent
-    case created
-    case repository
-    case workspace
-    case image
-    case folder
-    case file
-    case changes
-    // done is the reply of a request with no result to read.
-    case done
 }
 
 // Reply is a request's result, decoded by the connection's reader.
@@ -657,32 +656,21 @@ public struct Catalog: Sendable, Equatable, Decodable {
         }
     }
 
-    // Defaults are the configured harness, model, effort, and permission mode
-    // of a new session. The effort is empty for a model without effort levels.
+    // Defaults are the configured harness and settings of a new session.
     public struct Defaults: Sendable, Equatable, Decodable {
         public let harness: String
-        public let model: String
-        public let effort: String
-        public let permissionMode: String
+        public let settings: Settings
 
-        public init(harness: String, model: String, effort: String, permissionMode: String) {
+        public init(harness: String, settings: Settings) {
             self.harness = harness
-            self.model = model
-            self.effort = effort
-            self.permissionMode = permissionMode
+            self.settings = settings
         }
 
-        enum CodingKeys: String, CodingKey {
-            case harness, model, effort
-            case permissionMode = "permission_mode"
-        }
+        enum CodingKeys: String, CodingKey { case harness }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            harness = try c.decode(String.self, forKey: .harness)
-            model = try c.decode(String.self, forKey: .model)
-            effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? ""
-            permissionMode = try c.decode(String.self, forKey: .permissionMode)
+            harness = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .harness)
+            settings = try Settings(from: decoder)
         }
     }
 
@@ -756,21 +744,21 @@ public struct Snapshot: Sendable, Decodable {
     }
 }
 
-// decodeLine decodes one line from oxd. kinds takes the kind of the request a
-// reply answers out of the connection's record. It returns nil for a line the
-// app does not read, and throws for a line that is not JSON-RPC.
-func decodeLine(_ line: Data, kinds: @escaping @Sendable (RequestID) -> ReplyKind?) throws -> Inbound? {
+// decodeLine decodes one line from oxd. replies takes the decoder of the
+// request a reply answers out of the connection's record. It returns nil for
+// a line the app does not read, and throws for a line that is not JSON-RPC.
+func decodeLine(_ line: Data, replies: @escaping @Sendable (RequestID) -> ReplyDecoder?) throws -> Inbound? {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
-    decoder.userInfo[kindsKey] = KindLookup(take: kinds)
+    decoder.userInfo[repliesKey] = ReplyLookup(take: replies)
     return try decoder.decode(Line.self, from: line).inbound
 }
 
-private let kindsKey = CodingUserInfoKey(rawValue: "kinds")!
+private let repliesKey = CodingUserInfoKey(rawValue: "replies")!
 
-private final class KindLookup: Sendable {
-    let take: @Sendable (RequestID) -> ReplyKind?
-    init(take: @escaping @Sendable (RequestID) -> ReplyKind?) { self.take = take }
+private final class ReplyLookup: Sendable {
+    let take: @Sendable (RequestID) -> ReplyDecoder?
+    init(take: @escaping @Sendable (RequestID) -> ReplyDecoder?) { self.take = take }
 }
 
 private struct Line: Decodable {
@@ -787,7 +775,7 @@ private struct Line: Decodable {
             return
         }
         let id = RequestID(value: try c.decode(Int.self, forKey: .id))
-        guard let kind = (decoder.userInfo[kindsKey] as? KindLookup)?.take(id) else {
+        guard let decode = (decoder.userInfo[repliesKey] as? ReplyLookup)?.take(id) else {
             inbound = nil
             return
         }
@@ -796,40 +784,7 @@ private struct Line: Decodable {
             return
         }
         do {
-            switch kind {
-            case .workspaceList:
-                inbound = .reply(id, .listing(try c.decode(ListingResult.self, forKey: .result).listing))
-            case .harnessList:
-                inbound = .reply(id, .catalog(try c.decode(Catalog.self, forKey: .result)))
-            case .skillList:
-                inbound = .reply(id, .skills(try c.decode(SkillsResult.self, forKey: .result).skills))
-            case .iphoneAddresses:
-                inbound = .reply(id, .iphone(try c.decode(IPhoneListener.self, forKey: .result)))
-            case .openRouter:
-                inbound = .reply(id, .openRouter(try c.decode(OpenRouterResult.self, forKey: .result).keySet))
-            case .done:
-                inbound = .reply(id, .done)
-            case .sessionGet:
-                inbound = .reply(id, .transcript(Transcript(snapshot: try c.decode(Snapshot.self, forKey: .result))))
-            case .sent:
-                inbound = .reply(id, .sent(messageID: try c.decode(SentResult.self, forKey: .result).messageID))
-            case .created:
-                let result = try c.decode(CreatedResult.self, forKey: .result)
-                inbound = .reply(id, .created(sessionID: result.sessionID, messageID: result.messageID))
-            case .repository:
-                inbound = .reply(id, .repository(try c.decode(RepositoryResult.self, forKey: .result).repository))
-            case .workspace:
-                inbound = .reply(id, .workspace(try c.decode(WorkspaceID.self, forKey: .result).workspaceID))
-            case .image:
-                let result = try c.decode(ImageResult.self, forKey: .result)
-                inbound = .reply(id, .image(result.data, result.type))
-            case .folder:
-                inbound = .reply(id, .folder(try c.decode(FolderResult.self, forKey: .result).entries))
-            case .file:
-                inbound = .reply(id, .file(try c.decode(FileResult.self, forKey: .result).text))
-            case .changes:
-                inbound = .reply(id, .changes(try c.decode(Changes.self, forKey: .result)))
-            }
+            inbound = .reply(id, try decode(c.superDecoder(forKey: .result)))
         } catch {
             inbound = .reply(id, .failure("could not read the reply: \(error)"))
         }
@@ -872,38 +827,6 @@ private struct Line: Decodable {
     }
 }
 
-private struct SkillsResult: Decodable {
-    let skills: [Skill]
-}
-
-private struct SentResult: Decodable {
-    let messageID: String
-    enum CodingKeys: String, CodingKey {
-        case messageID = "message_id"
-    }
-}
-
-private struct CreatedResult: Decodable {
-    let sessionID: String
-    let messageID: String
-    enum CodingKeys: String, CodingKey {
-        case sessionID = "session_id"
-        case messageID = "message_id"
-    }
-}
-
-private struct RepositoryResult: Decodable {
-    let repository: Bool
-}
-
-private struct OpenRouterResult: Decodable {
-    let keySet: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case keySet = "key_set"
-    }
-}
-
 // ImageResult is session/image's result; JSONDecoder reads its base64 data.
 // Its mime_type must name an image type the system declares.
 private struct ImageResult: Decodable {
@@ -921,14 +844,6 @@ private struct ImageResult: Decodable {
         }
         self.type = type
     }
-}
-
-private struct FolderResult: Decodable {
-    let entries: [FolderEntry]
-}
-
-private struct FileResult: Decodable {
-    let text: String
 }
 
 private struct SessionID: Decodable {

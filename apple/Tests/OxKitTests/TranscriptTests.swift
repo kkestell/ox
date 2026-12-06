@@ -6,7 +6,7 @@ import Testing
 // session is nil.
 private func updates(_ lines: [String], session: String? = nil) -> [Update] {
     lines.compactMap {
-        if case .update(let id, let update)? = try! decodeLine(Data($0.utf8), kinds: { _ in nil }),
+        if case .update(let id, let update)? = try! decodeLine(Data($0.utf8), replies: { _ in nil }),
             session == nil || id == session
         {
             return update
