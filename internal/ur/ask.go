@@ -1,13 +1,11 @@
 package ur
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/kkestell/ox/internal/children"
 )
@@ -25,20 +23,12 @@ func ask(ctx context.Context, command, endpoint string, providers map[string][]s
 	cmd.Dir = os.TempDir()
 	cmd.ExtraFiles = []*os.File{keyFile}
 	cmd.Stdin = strings.NewReader(text)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = time.Second
-	if err := children.Start(cmd, func() { cmd.Process.Kill() }); err != nil {
-		return "", err
+	out, stderr, err := children.Run(cmd)
+	if err == nil {
+		return out, nil
 	}
-	waitErr := cmd.Wait()
-	children.Done(cmd)
-	if waitErr == nil {
-		return stdout.String(), nil
+	if stderr != "" {
+		return "", errors.New(stderr)
 	}
-	if out := strings.TrimSpace(stderr.String()); out != "" {
-		return "", errors.New(out)
-	}
-	return "", waitErr
+	return "", err
 }
