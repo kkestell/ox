@@ -55,6 +55,10 @@ type session struct {
 	// The title the titling model wrote for a top-level session, empty
 	// before it has one. Written only by run.
 	title string
+	// titlePrompt is the start of the prompt firstLine came from, held while
+	// the session has no title until a turn ends and titling starts, empty
+	// otherwise. Owned by run.
+	titlePrompt string
 	// The state last published to clients. Written by whoever owns the
 	// session: its builder until run starts, then run, under Server.mu once
 	// the session is published.
@@ -82,12 +86,12 @@ type session struct {
 }
 
 // newSession builds a stored session, whose goroutine its caller starts.
-// firstLine is the first nonblank first line of the prompts the user sent it,
-// or "".
-func (s *Server) newSession(record *store.Session, workspace, firstLine string) *session {
+// prompt is the first prompt the user sent a top-level session whose first
+// line is not blank, or "".
+func (s *Server) newSession(record *store.Session, workspace, prompt string) *session {
 	sess := &session{
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, createdAt: record.CreatedAt,
-		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
+		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, title: record.Title,
 		state:       agent.StateParked,
 		finished:    record.Finished,
 		read:        record.Read,
@@ -97,6 +101,7 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 		life:        life{phase: phaseParked{}},
 	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
+	sess.setFirstPrompt(prompt)
 	return sess
 }
 
@@ -328,6 +333,8 @@ func (sess *session) update(update agent.Update) {
 		}
 	case update.Type == agent.UpdatePromptQueued && update.From == "" && update.Reports == nil && sess.child == nil:
 		sess.labelFrom(update.Text)
+	case update.Type == agent.UpdateResult:
+		sess.titleAfter(*update.Result)
 	}
 	sess.report(update)
 }

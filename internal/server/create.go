@@ -58,7 +58,7 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 		record.Worktree = filepath.Join(worktrees, record.ID)
 		record.Directory = filepath.Join(record.Worktree, prefix)
 	}
-	sess, err := s.storeSession(w, record, firstLine(prompt))
+	sess, err := s.storeSession(w, record, prompt)
 	if err != nil {
 		return err
 	}
@@ -66,12 +66,8 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	s.publishLocked(w, sess)
 	go sess.run()
 	// Posted under s.mu, so the first operation runs before the end Close
-	// posts. Nothing else can post to the session until s.mu is released,
-	// which is why the title, whose operation takes s.mu, starts after it.
+	// posts.
 	sess.post(func() { sess.deliverFirst(first(sess)) })
-	if sess.firstLine != "" {
-		go sess.generateTitle(prompt)
-	}
 	return nil
 }
 
@@ -115,16 +111,16 @@ func (s *Server) admitSessionLocked(workspaceID string, record *store.Session) (
 }
 
 // storeSession stores the session record describes in w and builds it,
-// unpublished, labeled with firstLine, or "". Its creation time is set here,
-// just before it is published or launched, so the list and the store order
-// sessions alike.
-func (s *Server) storeSession(w *workspace, record *store.Session, firstLine string) (*session, error) {
+// unpublished, labeled and titled from prompt, or "". Its creation time is set
+// here, just before it is published or launched, so the list and the store
+// order sessions alike.
+func (s *Server) storeSession(w *workspace, record *store.Session, prompt string) (*session, error) {
 	record.CreatedAt = time.Now()
 	if err := s.store.AddSession(w.id, record); err != nil {
 		log.Printf("session %s: store session: %v", record.ID, err)
 		return nil, err
 	}
-	return s.newSession(record, w.path, firstLine), nil
+	return s.newSession(record, w.path, prompt), nil
 }
 
 // publishLocked adds sess to w and to the sessions requests reach, and tells

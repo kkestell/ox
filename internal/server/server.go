@@ -93,7 +93,8 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 					if err != nil {
 						return nil, err
 					}
-					if first = firstLine(text); first != "" {
+					if firstLine(text) != "" {
+						first = text
 						break
 					}
 				}
