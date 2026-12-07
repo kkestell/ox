@@ -889,6 +889,13 @@ public final class Store {
         return live.usage
     }
 
+    // context is the shown session's context usage, nil until its harness
+    // reports one.
+    public func context(_ id: String) -> ContextUsage? {
+        guard case .live(id, let live) = transcript else { return nil }
+        return live.context
+    }
+
     // settingMenus are the session's model, effort, and permission mode menus.
     // Effort changes only with two or more efforts to choose from.
     public func settingMenus(_ id: String) -> [SettingMenu] {

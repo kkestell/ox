@@ -22,7 +22,7 @@ type history struct {
 // history position, or 0 when it is not kept or storing it failed.
 func (h *history) record(update agent.Update) int64 {
 	switch update.Type {
-	case agent.UpdatePrompt, agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdateParked, agent.UpdateUsage:
+	case agent.UpdatePrompt, agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdateParked, agent.UpdateUsage, agent.UpdateContext:
 		return h.append(update)
 	}
 	return 0

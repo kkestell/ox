@@ -78,6 +78,10 @@ type Agent struct {
 	// unreported is the session file of a new or forked conversation, until
 	// it is passed to OnResumable at the conversation's next message.
 	unreported string
+	// published is the context update this process last published, nil
+	// until its first. The first is published even when unknown, so it
+	// clears a figure an earlier process left in the history.
+	published *agent.Update
 
 	workspace    string
 	approved     map[string]bool // tools that run without asking
@@ -230,6 +234,7 @@ func (a *Agent) record(r record) {
 		a.compacting = true
 	case "compaction_end":
 		a.compacting = false
+		a.stats()
 		a.writeNext()
 	case "extension_ui_request":
 		a.dialog(r)
@@ -402,7 +407,39 @@ func (a *Agent) messageEnd(m message) {
 	}
 	if m.Role == "assistant" {
 		a.last = m
+		a.stats()
 	}
+}
+
+// stats asks Pi for its session stats, whose context usage the answer
+// publishes.
+func (a *Agent) stats() {
+	a.call(map[string]any{"type": "get_session_stats"}, a.statsAnswered)
+}
+
+// statsAnswered publishes the context usage Pi reports when it differs from
+// the last one this process published, or is the process's first.
+func (a *Agent) statsAnswered(r record) {
+	if !r.Success {
+		a.onError(fmt.Errorf("Pi refused get_session_stats: %s", r.Error))
+		return
+	}
+	var st stats
+	json.Unmarshal(r.Data, &st)
+	update := agent.ContextUpdate(st.context())
+	if a.published != nil && sameUsage(a.published.Context, update.Context) {
+		return
+	}
+	a.published = &update
+	a.publish(update)
+}
+
+// sameUsage reports whether a and b are the same figure, or both unknown.
+func sameUsage(a, b *agent.ContextUsage) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // settled ends Pi's run with the result of its last assistant message.
@@ -543,8 +580,12 @@ func (a *Agent) configured(p *configuring, r record) {
 		}
 		actual := agent.Settings{Model: st.model(), Effort: effort(st.ThinkingLevel, p.want.Effort), PermissionMode: a.settings.PermissionMode}
 		if actual != a.settings {
+			modelChanged := actual.Model != a.settings.Model
 			a.settings = actual
 			a.onConfigured(actual)
+			if modelChanged {
+				a.stats()
+			}
 		}
 	} else if p.err == nil {
 		p.err = fmt.Errorf("Pi refused get_state: %s", r.Error)

@@ -29,6 +29,7 @@ type Agent struct {
 	steps    []agent.Update      // the turn's updates still to publish, one per tick
 	reply    string              // the turn's reply, sent once its steps are published; empty keeps it running
 	usage    []agent.UsageWindow // reported after the turn's reply, when the input asked
+	context  *agent.ContextUsage // reported after the turn's reply, when the input asked
 	tool     string              // the ID of the tool call the prompt asked to approve
 	approval *agent.Approval     // pending until answered, interrupted, or stopped
 	config   *configured         // the configuration awaiting its tick
@@ -141,6 +142,10 @@ func (a *Agent) finish(result agent.Result) {
 		a.publish(agent.UsageUpdate(a.usage))
 		a.usage = nil
 	}
+	if a.context != nil {
+		a.publish(agent.ContextUpdate(a.context))
+		a.context = nil
+	}
 	if a.onResumable != nil {
 		a.onResumable(rand.Text())
 		a.onResumable = nil
@@ -168,8 +173,10 @@ func (a *Agent) Idle() bool {
 // long, an input "wait <milliseconds>" keeps the turn running that long before
 // the reply, an input "read image" calls Read on red.png, whose result is
 // RedPNG, before the reply, an input "think <text>" streams text as reasoning
-// before the reply, and an input "usage <percent> <percent>" reports those
-// percentages of the five-hour and weekly windows after the reply.
+// before the reply, an input "usage <percent> <percent>" reports those
+// percentages of the five-hour and weekly windows after the reply, and an
+// input "context <tokens> <window>" reports that context usage after the
+// reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -207,6 +214,7 @@ func (a *Agent) begin() {
 	}
 	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
 	a.usage = usageRequest(input.Content)
+	a.context = contextRequest(input.Content)
 	if d, ok := durationRequest("background", input.Content); ok {
 		a.tracker.SetTasks(a.tracker.Tasks() + 1)
 		a.after(d, taskEnded{})
@@ -280,6 +288,15 @@ func usageRequest(text string) []agent.UsageWindow {
 	}
 	resets := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	return []agent.UsageWindow{{IntervalSeconds: 5 * 60 * 60, UsedPercent: fiveHour, ResetsAt: resets}, {IntervalSeconds: 7 * 24 * 60 * 60, UsedPercent: weekly, ResetsAt: resets}}
+}
+
+// contextRequest reads a prompt of the form "context <tokens> <window>".
+func contextRequest(text string) *agent.ContextUsage {
+	var usage agent.ContextUsage
+	if n, _ := fmt.Sscanf(text, "context %d %d", &usage.Tokens, &usage.Window); n != 2 {
+		return nil
+	}
+	return &usage
 }
 
 // approvalRequest reads a prompt of the form "approve <tool> <input JSON>",

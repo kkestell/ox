@@ -163,6 +163,9 @@ public struct Transcript: Sendable {
     // usage is the subscription usage the latest turn reported, empty until
     // one does.
     public private(set) var usage: [UsageWindow] = []
+    // context is the context usage the harness last reported, nil until it
+    // reports one or once it no longer knows it.
+    public private(set) var context: ContextUsage?
     // taken holds the message_id of every prompt applied, which the chat reads
     // to tell a prompt its snapshot shows from one oxd dropped.
     public private(set) var taken: Set<String> = []
@@ -238,6 +241,8 @@ public struct Transcript: Sendable {
             approvals.removeAll { $0.id == id }
         case .usage(let windows):
             usage = windows
+        case .context(let usage):
+            context = usage
         case .state, .other:
             break
         }

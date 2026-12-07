@@ -35,6 +35,13 @@ written before the first one's response can overtake it.
 `thinkingLevel`, the `sessionFile`, and the `messageCount`. Pi writes the
 session file at the conversation's first `message_end`, the user message's.
 
+## Context usage
+
+`get_session_stats` answers with `contextUsage`: `tokens`, `contextWindow`, and
+`percent`, Pi's own estimate of the context in use. `contextUsage` is left out
+when Pi has no model or window, and `tokens` and `percent` are `null` after a
+compaction until the next assistant response reports usage.
+
 ## Context files
 
 Pi loads one instruction file from the agent directory (`PI_CODING_AGENT_DIR`,

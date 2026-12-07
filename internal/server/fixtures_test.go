@@ -144,7 +144,7 @@ func TestFixtures(t *testing.T) {
 	pinned, pinnedCreated := create("pinned", settings("claude", "claude-haiku-5-5", "max", "auto", "think List the files, then format a sample."))
 	idle(pinned)
 	title(pinned, "List and Format a Sample")
-	for _, text := range []string{"read image", "usage 9 10"} {
+	for _, text := range []string{"read image", "usage 9 10", "context 50000 200000"} {
 		c.call("session/send", map[string]string{"session_id": pinned, "text": text})
 		idle(pinned)
 	}

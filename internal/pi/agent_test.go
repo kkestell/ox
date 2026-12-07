@@ -125,6 +125,17 @@ func (f *fixture) one(kind string) command {
 	return commands[0]
 }
 
+// these returns the records written since the last call, which must be of
+// kinds, in order.
+func (f *fixture) these(kinds ...string) []command {
+	f.t.Helper()
+	commands := f.written()
+	if !slices.Equal(types(commands), kinds) {
+		f.t.Fatalf("the agent wrote %v, not %v", types(commands), kinds)
+	}
+	return commands
+}
+
 func response(id, command string, success bool, data string) string {
 	if data == "" {
 		data = "null"
@@ -305,7 +316,7 @@ func TestCompactionHoldsWriting(t *testing.T) {
 		t.Fatalf("the agent wrote %v during compaction", types(c))
 	}
 	f.feed(`{"type":"compaction_end","reason":"threshold","aborted":false,"willRetry":false}`)
-	f.one("prompt")
+	f.these("get_session_stats", "prompt")
 }
 
 // running starts a run with input a, which Pi has taken.
@@ -366,6 +377,65 @@ func TestTurnUpdates(t *testing.T) {
 	}
 }
 
+// Each assistant message asks Pi for its session stats, whose context usage
+// is published when it changes, and is published unknown after a compaction
+// until Pi reports it again.
+func TestContextIsPublished(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	stats := func(data string) {
+		f.t.Helper()
+		c := f.one("get_session_stats")
+		f.feed(response(c.ID, "get_session_stats", true, data))
+	}
+	contexts := func() []*agent.ContextUsage {
+		var c []*agent.ContextUsage
+		for _, u := range f.updates {
+			if u.Type == agent.UpdateContext {
+				c = append(c, u.Context)
+			}
+		}
+		f.updates = nil
+		return c
+	}
+	f.feed(assistantEnd("hi", "stop", ""))
+	stats(`{"contextUsage":{"tokens":60000,"contextWindow":200000,"percent":30}}`)
+	if c := contexts(); len(c) != 1 || c[0] == nil || *c[0] != (agent.ContextUsage{Tokens: 60000, Window: 200000}) {
+		t.Fatalf("the stats did not publish the context: %+v", c)
+	}
+	f.feed(assistantEnd("hi", "stop", ""))
+	stats(`{"contextUsage":{"tokens":60000,"contextWindow":200000,"percent":30}}`)
+	if c := contexts(); len(c) != 0 {
+		t.Fatalf("an unchanged figure was published: %+v", c)
+	}
+	f.feed(`{"type":"compaction_start","reason":"threshold"}`, `{"type":"compaction_end","reason":"threshold","aborted":false,"willRetry":false}`)
+	stats(`{"contextUsage":{"tokens":null,"contextWindow":200000,"percent":null}}`)
+	if c := contexts(); len(c) != 1 || c[0] != nil {
+		t.Fatalf("a compaction did not publish the context unknown: %+v", c)
+	}
+	f.feed(assistantEnd("hi", "stop", ""))
+	c := f.one("get_session_stats")
+	f.feed(response(c.ID, "get_session_stats", false, ""))
+	if len(f.errs) != 1 || len(contexts()) != 0 {
+		t.Fatalf("a refused call: errors %v", f.errs)
+	}
+}
+
+// A process's first stats answer is published even when unknown, so a resumed
+// session clears the figure an earlier process left; repeats are not.
+func TestFirstUnknownContextIsPublished(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	for range 2 {
+		f.feed(`{"type":"compaction_start","reason":"threshold"}`, `{"type":"compaction_end","reason":"threshold","aborted":false,"willRetry":false}`)
+		c := f.one("get_session_stats")
+		f.feed(response(c.ID, "get_session_stats", true, `{"contextUsage":{"tokens":null,"contextWindow":200000,"percent":null}}`))
+	}
+	if len(f.updates) != 1 || f.updates[0].Type != agent.UpdateContext || f.updates[0].Context != nil {
+		t.Fatalf("expected one bare context update: %+v", f.updates)
+	}
+}
+
 // An interrupt of an idle agent, or one whose inputs Pi has not been sent,
 // ends at once.
 func TestInterruptWithNothingSent(t *testing.T) {
@@ -421,7 +491,7 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 		t.Errorf("%d of 2 interrupts ended", stops)
 	}
 	f.wantKinds("prompt_queued d", "result a", "prompt_cancelled b")
-	if next := f.one("prompt"); next.Message != "d" {
+	if next := f.these("get_session_stats", "prompt")[1]; next.Message != "d" {
 		t.Errorf("after the interrupt the agent wrote %+v", next)
 	}
 	if f.updates = nil; f.a.Snapshot().State != agent.StateRunning {
@@ -499,7 +569,7 @@ func TestConfigure(t *testing.T) {
 	if want := (agent.Settings{Model: "q/n", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
 		t.Errorf("configured %+v", f.configured)
 	}
-	if next := f.one("prompt"); next.Message != "held" {
+	if next := f.these("get_session_stats", "prompt")[1]; next.Message != "held" {
 		t.Errorf("the held input was not written: %+v", next)
 	}
 
