@@ -2,7 +2,7 @@ import OxKit
 import SwiftUI
 
 // ContentView is the window: the sidebar and the detail, with the folder
-// panel, the confirmation dialog, and the alert. Its views find the store in
+// panel, the confirmation dialog, the Rename prompt, and the alert. Its views find the store in
 // the environment as well.
 struct ContentView: View {
     let store: Store
@@ -53,6 +53,12 @@ struct ContentView: View {
                 case .archive(_, let reason):
                     Text("The \(reason). Archiving deletes the worktree and this work. You can’t undo this action.")
                 }
+            }
+            .alert("Rename Session", isPresented: renamingShown) {
+                TextField("Title", text: Binding(get: { store.renaming?.title ?? "" }, set: { store.editRenaming($0) }))
+                Button("Rename") { store.rename() }
+                    .disabled(store.renaming?.canRename != true)
+                Button("Cancel", role: .cancel) { store.dismissRenaming() }
             }
             .alert(
                 store.failure ?? "",
@@ -134,6 +140,10 @@ struct ContentView: View {
 
     private var confirming: Binding<Bool> {
         Binding(get: { store.confirmation != nil }, set: { if !$0 { store.dismissConfirmation() } })
+    }
+
+    private var renamingShown: Binding<Bool> {
+        Binding(get: { store.renaming != nil }, set: { if !$0 { store.dismissRenaming() } })
     }
 
     private var confirmationTitle: String {

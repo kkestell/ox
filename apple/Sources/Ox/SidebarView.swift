@@ -233,8 +233,9 @@ private struct WorkspaceMenu: View {
 }
 
 // SessionActions are a session's actions, in its context menu and in the
-// Session menu: Pin or Unpin, Archive or Unarchive, and Delete. A context menu
-// lists only what applies to its session, so a child's leaves out Pin.
+// Session menu: Pin or Unpin, Rename, Archive or Unarchive, and Delete. A
+// context menu lists only what applies to its session, so a child's leaves out
+// Pin and Rename.
 struct SessionActions: View {
     let store: Store
     let session: String?
@@ -242,12 +243,13 @@ struct SessionActions: View {
 
     var body: some View {
         let current = session.flatMap { store.listing?.sessions[$0] }
-        if inContextMenu, current?.parentID != nil {
-            EmptyView()
-        } else if current?.pinned == true {
-            ActionButton("Unpin", on: session, can: store.canPin, act: store.unpin)
-        } else {
-            ActionButton("Pin", on: session, can: store.canPin, act: store.pin)
+        if !inContextMenu || current?.parentID == nil {
+            if current?.pinned == true {
+                ActionButton("Unpin", on: session, can: store.canPin, act: store.unpin)
+            } else {
+                ActionButton("Pin", on: session, can: store.canPin, act: store.pin)
+            }
+            ActionButton("Rename…", on: session, can: store.canRename, act: store.askToRename)
         }
         if current?.archived == true {
             ActionButton("Unarchive", on: session, can: store.canUnarchive, act: store.unarchive)

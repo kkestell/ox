@@ -741,6 +741,23 @@ succeed.
 {"jsonrpc":"2.0","id":12,"result":{}}
 ```
 
+### `session/rename`
+
+Requires `session_id` and `title`. Titles a top-level session with `title`,
+trimmed, announcing its new label with `session/labeled` before the response.
+The title lasts through daemon restarts. A generated title that arrives later
+replaces it. A child returns `-32000` `only a top-level session can be renamed`.
+A `title` blank, longer than 48 characters, or more than one line returns
+`-32602` `title must be one line of 1 to 48 characters`.
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"session/rename","params":{"session_id":"session-id","title":"Fix the sidebar"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":12,"result":{}}
+```
+
 ### `session/mark_read`
 
 Requires `session_id` and `through`, a positive history position, which a client
@@ -886,7 +903,7 @@ Every connection is told when workspaces and sessions come and go:
 | `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                                   | A workspace was registered.                                                                                                                                                                                                                                     |
 | `workspace/removed`  | `workspace_id`                                                                                                                                         | A workspace was removed.                                                                                                                                                                                                                                        |
 | `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, a child's `child`, and `unread` | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.                                                                                               |
-| `session/labeled`    | `session_id`, `label`                                                                                                                                  | A top-level session's label changed, to a line of its first prompt and, once a turn ends, to its generated title.                                                                                                                                               |
+| `session/labeled`    | `session_id`, `label`                                                                                                                                  | A top-level session's label changed, to a line of its first prompt, to its generated title, or to the title it was renamed to.                                                                                                                                  |
 | `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed                       | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the `model` and `effort` waiting for the turn to end. |
 | `session/destroyed`  | `session_id`                                                                                                                                           | A session was destroyed, after its last update.                                                                                                                                                                                                                 |
 | `session/archived`   | `session_id`                                                                                                                                           | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                                      |

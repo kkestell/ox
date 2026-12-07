@@ -8,9 +8,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/store"
 )
 
 const titleRunes = 48
@@ -45,7 +42,7 @@ func cleanTitle(reply string) string {
 }
 
 // labelLocked is the session's label: a child's title, or else the title it
-// was started with or its generated title, or else the first nonblank first
+// was started with, generated, or given by the user, or else the first nonblank first
 // line of the prompts the user sent it, or the start of its ID before it has
 // one. The caller holds Server.mu.
 func (sess *session) labelLocked() string {
@@ -69,74 +66,49 @@ func (sess *session) broadcastLabelLocked() {
 	}{sess.id, sess.labelLocked()})
 }
 
-// setFirstPrompt labels the session with prompt's first line and, while the
-// session has no title and no turn has ended since prompt, holds prompt's
-// start to title it from. The caller holds Server.mu or has not published the
-// session.
-func (sess *session) setFirstPrompt(prompt store.UserPrompt) {
-	sess.firstLine = firstLine(prompt.Text)
-	if sess.title == "" && sess.firstLine != "" && !prompt.Answered {
-		sess.titlePrompt, _ = firstRunes(prompt.Text, titleInputRunes)
-	}
-}
-
 // labelFrom labels a top-level session with the first prompt the user sent it
-// whose first line is not blank, and tells every client. Later prompts, and
-// any prompt to a session that already has a title, leave the label as it is.
+// whose first line is not blank, tells every client, and starts titling it.
+// Later prompts, and any prompt to a session that already has a title, leave
+// the label as it is.
 func (sess *session) labelFrom(prompt string) {
+	line := firstLine(prompt)
 	s := sess.server
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if sess.firstLine != "" || sess.title != "" || firstLine(prompt) == "" {
+	if sess.firstLine != "" || sess.title != "" || line == "" {
 		return
 	}
-	sess.setFirstPrompt(store.UserPrompt{Text: prompt})
+	sess.firstLine = line
 	sess.broadcastLabelLocked()
-}
-
-// titleAfter starts titling a session that holds its first prompt from that
-// prompt and result, the end of a turn: from the turn's reply too, unless the
-// turn failed.
-func (sess *session) titleAfter(result agent.Result) {
-	if sess.titlePrompt == "" {
-		return
-	}
-	text := "<message>\n" + sess.titlePrompt + "\n</message>"
-	if !result.IsError && strings.TrimSpace(result.Text) != "" {
-		reply, _ := firstRunes(result.Text, titleInputRunes)
-		text += "\n\n<reply>\n" + reply + "\n</reply>"
-	}
-	sess.titlePrompt = ""
-	go sess.generateTitle(text)
+	go sess.generateTitle(prompt)
 }
 
 // titleInstructions is the system prompt the titling model writes a title
 // with.
 var titleInstructions = fmt.Sprintf("Write a title of at most %d characters for a coding session. "+
-	"The user's first message is inside <message> tags, and the agent's reply to it, when there is one, inside <reply> tags. "+
-	"The title names what the user asked for. Use the reply only to work out what the message refers to; "+
-	"leave out results, answers, commit hashes, and PR numbers the user didn't mention. "+
+	"The user's first message is inside <message> tags. The title names what the user asked for. "+
 	"Reply with the title alone, in plain text, without quotes, a label, or a trailing period.", titleTargetRunes)
 
 const (
 	// titleTargetRunes is the length the titling model is asked for, below
 	// titleRunes because models overshoot a stated length.
 	titleTargetRunes = 40
-	// titleInputRunes is how much of the first prompt, and of its turn's
-	// reply, the titling model reads.
+	// titleInputRunes is how much of the first prompt the titling model reads.
 	titleInputRunes = 4000
 	// titleLimit is how long titling may take.
 	titleLimit = time.Minute
 )
 
-// generateTitle asks the titling model for a title from text and hands it to
-// the session. It runs on its own goroutine and touches no session state. It
+// generateTitle asks the titling model for a title from the start of prompt
+// and hands it to the session, replacing any title the user gave it
+// meanwhile. It runs on its own goroutine and touches no session state. It
 // gives up when the session ends.
-func (sess *session) generateTitle(text string) {
+func (sess *session) generateTitle(prompt string) {
+	prompt, _ = firstRunes(prompt, titleInputRunes)
 	ctx, cancel := context.WithTimeout(sess.ctx, titleLimit)
 	defer cancel()
 	titling := sess.server.config.Titling
-	reply, err := sess.server.ask(ctx, titling.Model, titling.Effort, titleInstructions, text)
+	reply, err := sess.server.ask(ctx, titling.Model, titling.Effort, titleInstructions, "<message>\n"+prompt+"\n</message>")
 	title := cleanTitle(reply)
 	switch {
 	case err != nil:
@@ -150,15 +122,22 @@ func (sess *session) generateTitle(text string) {
 	}
 }
 
-// setTitle labels the session with its generated title, kept even when
-// storing it fails, and tells every client.
+// setTitle labels the session with its generated title.
 func (sess *session) setTitle(title string) {
-	if err := sess.server.store.SetTitle(sess.id, title); err != nil {
-		log.Printf("session %s: store title: %v", sess.id, err)
-	}
 	s := sess.server
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	sess.setTitleLocked(title)
+}
+
+// setTitleLocked stores and sets the session's title, and tells every client.
+// The caller holds Server.mu.
+func (sess *session) setTitleLocked(title string) error {
+	if err := sess.server.store.SetTitle(sess.id, title); err != nil {
+		log.Printf("session %s: store title: %v", sess.id, err)
+		return err
+	}
 	sess.title = title
 	sess.broadcastLabelLocked()
+	return nil
 }

@@ -1020,8 +1020,7 @@ func TestConfigurationTakenButNotStored(t *testing.T) {
 
 // A top-level session is labeled with the first line of the first prompt the
 // user sent it, shortened, from its creation when its first prompt has one,
-// until the titling model's title replaces it. The titling model reads that
-// prompt and the reply of the turn that next ends, unless the turn failed. A
+// until the titling model's title, written from that prompt, replaces it. A
 // session is titled once, and its title survives a restart.
 func TestSessionLabel(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
@@ -1106,9 +1105,9 @@ func TestSessionLabel(t *testing.T) {
 	idle := func(c *client, id string) {
 		c.idle(id)
 	}
-	// titlingText is what the titling model reads for message and reply.
-	titlingText := func(message, reply string) string {
-		return "<message>\n" + message + "\n</message>\n\n<reply>\n" + reply + "\n</reply>"
+	// titlingText is what the titling model reads for message.
+	titlingText := func(message string) string {
+		return "<message>\n" + message + "\n</message>"
 	}
 
 	// A no-break space is blank to Go and not to SQLite's trim.
@@ -1121,14 +1120,14 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("an image-only prompt labeled B: %s", got)
 	}
 
-	t.Log("the first prompt labels A with its first line at creation, then its title from the prompt and the turn's reply")
+	t.Log("the first prompt labels A with its first line at creation, then its title from the prompt")
 	first := "\u0085\nActual title\nmore"
 	a, label := create(first)
 	if label != "Actual title" {
 		t.Fatalf("session/created labeled A %q", label)
 	}
 	titling := nextAsk()
-	if titling.text != titlingText(first, "You said: "+first) || titling.instructions != titleInstructions || titling.model != "titler" || titling.effort != "low" {
+	if titling.text != titlingText(first) || titling.instructions != titleInstructions || titling.model != "titler" || titling.effort != "low" {
 		t.Fatalf("titling asked %+v", titling)
 	}
 	titling.reply <- reply{text: "\"Generated title\"\nextra"}
@@ -1145,10 +1144,6 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("a later prompt relabeled A %q", got)
 	}
 
-	t.Log("a restart during the first turn keeps the first prompt to title the session from")
-	restarted, _ := create("wait 60000")
-	c.update(restarted, agent.UpdatePrompt)
-
 	t.Log("a restart labels A with its stored title, and titles it no more")
 	s.Close()
 	s, err = newServer(st, cfg, 0, harnesses, MCP{})
@@ -1162,17 +1157,18 @@ func TestSessionLabel(t *testing.T) {
 	}
 	c.call("session/send", map[string]string{"session_id": a, "text": "third"})
 	idle(c, a)
-	c.call("session/send", map[string]string{"session_id": restarted, "text": "hi"})
-	if titling := nextAsk(); titling.text != titlingText("wait 60000", "You said: hi") {
-		t.Fatalf("after a restart, titling asked %q", titling.text)
-	}
 
-	t.Log("a failed first turn titles its session from the prompt alone")
-	interrupted, _ := create("wait 60000")
-	c.update(interrupted, agent.UpdatePrompt)
-	c.call("session/interrupt", map[string]string{"session_id": interrupted})
-	if titling := nextAsk(); titling.text != "<message>\nwait 60000\n</message>" {
-		t.Fatalf("an interrupted turn asked titling %q", titling.text)
+	t.Log("a title arriving after the user renamed the session replaces the user's title, and a quoted title of the longest length keeps every character")
+	renamed, _ := create("Renamed early")
+	titling = nextAsk()
+	c.call("session/rename", map[string]string{"session_id": renamed, "title": "Mine"})
+	if got := labelOf(c, renamed); got != "Mine" {
+		t.Fatalf("the rename labeled the session %q", got)
+	}
+	full := "Generated title " + strings.Repeat("y", titleRunes-16)
+	titling.reply <- reply{text: `"` + full + `"`}
+	if got := labelOf(c, renamed); got != full {
+		t.Fatalf("the late title labeled the session %q", got)
 	}
 
 	t.Log("a long first line is shortened, titling reads its start, and a failed title leaves it")
@@ -1184,13 +1180,13 @@ func TestSessionLabel(t *testing.T) {
 	// The image-only prompt and A's later prompts asked nothing, so this is
 	// the next request.
 	titling = nextAsk()
-	if reply, _ := firstRunes("You said: "+line, titleInputRunes); titling.text != titlingText(strings.Repeat("é", titleInputRunes), reply) {
-		t.Fatalf("titling asked %d runes, not the first %d of the long prompt and its reply", utf8.RuneCountInString(titling.text), titleInputRunes)
+	if titling.text != titlingText(strings.Repeat("é", titleInputRunes)) {
+		t.Fatalf("titling asked %d runes, not the first %d of the long prompt", utf8.RuneCountInString(titling.text), titleInputRunes)
 	}
 	titling.reply <- reply{err: errors.New("titling failed")}
 	idle(c, long)
 
-	t.Log("after a restart, a session whose first turn has ended is titled from it no more")
+	t.Log("after a restart, a session whose titling failed is titled no more")
 	s.Close()
 	s, err = newServer(st, cfg, 0, harnesses, MCP{})
 	if err != nil {
@@ -1205,7 +1201,7 @@ func TestSessionLabel(t *testing.T) {
 	doomed, _ := create("Doomed")
 	// The long session's turn after the restart asked nothing, so this is
 	// the next request.
-	if titling = nextAsk(); titling.text != titlingText("Doomed", "You said: Doomed") {
+	if titling = nextAsk(); titling.text != titlingText("Doomed") {
 		t.Fatalf("titling asked %q, not for the doomed session", titling.text)
 	}
 	idle(c, doomed)
@@ -1219,21 +1215,16 @@ func TestSessionLabel(t *testing.T) {
 		t.Fatalf("a destroyed session was labeled %s", got)
 	}
 
-	t.Log("a later prompt labels a session its first prompt left unlabeled, and a prompt and title that could not be stored label B")
+	t.Log("a later prompt that could not be stored labels a session its first prompt left unlabeled, and titles it")
 	st.Close()
 	c.call("session/send", map[string]string{"session_id": b, "text": "Unsaved title"})
 	if got := labelOf(c, b); got != "Unsaved title" {
 		t.Fatalf("session/labeled labeled B %q", got)
 	}
-	// A quoted title of the longest length keeps every character.
-	full := "Unsaved generated title " + strings.Repeat("y", titleRunes-24)
-	nextAsk().reply <- reply{text: `"` + full + `"`}
-	if got := labelOf(c, b); got != full {
-		t.Fatalf("the unsaved title labeled B %q", got)
+	if titling = nextAsk(); titling.text != titlingText("Unsaved title") {
+		t.Fatalf("titling asked %q, not for B's later prompt", titling.text)
 	}
-	if got := listed(t, c, b).Label; got != full {
-		t.Fatalf("workspace/list labeled B %q", got)
-	}
+	titling.reply <- reply{err: errors.New("titling failed")}
 	if got := labels(c, long); got != nil {
 		t.Fatalf("a failed title labeled its session %s", got)
 	}
@@ -2135,10 +2126,10 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 	ms := newMessaging(t)
 	c, fromA, a, b, cs, dir := ms.c, ms.fromA, ms.a, ms.b, ms.cs, ms.dir
 
-	t.Log("the user's first prompt and its turn's reply title a top-level session")
+	t.Log("the user's first prompt titles a top-level session")
 	select {
 	case got := <-ms.asked:
-		if got != "<message>\nfirst from A\nmore\n</message>\n\n<reply>\nYou said: first from A\nmore\n</reply>" {
+		if got != "<message>\nfirst from A\nmore\n</message>" {
 			t.Fatalf("titling asked %q", got)
 		}
 	case <-time.After(5 * time.Second):
@@ -2615,6 +2606,87 @@ func TestPinning(t *testing.T) {
 	s.Close()
 	if got := pinnedIn(connect(t, fakeServer(t, st, 1))); !got[a] || got[p] || got[k] {
 		t.Fatalf("after a restart workspace/list pinned %v", got)
+	}
+}
+
+// A rename labels a top-level session with the trimmed title the user gave it
+// and survives a restart. A title that is not one line of 1 to 48 characters,
+// a child session, and a title that cannot be stored are refused.
+func TestRenaming(t *testing.T) {
+	st := openStore(t)
+	s := fakeServer(t, st, 1)
+	c := connect(t, s)
+	workspaceID := addWorkspace(t, c, t.TempDir())
+	labelOf := func(id string) string {
+		t.Helper()
+		m := c.next(func(m message) bool { return m.Method == "session/labeled" && m.sessionID() == id })
+		var params struct {
+			Label string `json:"label"`
+		}
+		json.Unmarshal(m.Params, &params)
+		return params.Label
+	}
+	refused := func(id, title, want string) {
+		t.Helper()
+		c.forget(id)
+		response := c.request("session/rename", map[string]string{"session_id": id, "title": title})
+		if response.Error == nil || response.Error.Message != want {
+			t.Fatalf("renaming to %q: %+v", title, response.Error)
+		}
+		for _, m := range c.received(id) {
+			if m.Method == "session/labeled" {
+				t.Fatalf("a refused rename sent %s", m.Params)
+			}
+		}
+	}
+
+	t.Log("a rename labels the session with the trimmed title")
+	a := createFake(t, c, workspaceID, "first", nil)
+	// The generated title arrives before the rename.
+	if got := labelOf(a); got != "first" {
+		t.Fatalf("titling labeled A %q", got)
+	}
+	c.call("session/rename", map[string]string{"session_id": a, "title": "  My title \t"})
+	if got := labelOf(a); got != "My title" {
+		t.Fatalf("the rename labeled A %q", got)
+	}
+	if got := listed(t, c, a).Label; got != "My title" {
+		t.Fatalf("workspace/list labeled A %q", got)
+	}
+
+	t.Log("a title that is not one line of 1 to 48 characters is refused")
+	invalid := "title must be one line of 1 to " + strconv.Itoa(titleRunes) + " characters"
+	for _, title := range []string{" ", strings.Repeat("x", titleRunes+1), "two\nlines"} {
+		refused(a, title, invalid)
+	}
+
+	t.Log("only a top-level session can be renamed")
+	p := createFake(t, c, workspaceID, "parent", nil)
+	c.idle(p)
+	k := attach(t, s, p).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	refused(k, "New name", "only a top-level session can be renamed")
+
+	t.Log("a rename survives a restart")
+	s.Close()
+	s = fakeServer(t, st, 1)
+	c = connect(t, s)
+	if got := listed(t, c, a).Label; got != "My title" {
+		t.Fatalf("after a restart A is labeled %q", got)
+	}
+
+	t.Log("a title that cannot be stored is refused and leaves the label")
+	st.Close()
+	c.forget(a)
+	if response := c.request("session/rename", map[string]string{"session_id": a, "title": "Unsaved"}); response.Error == nil {
+		t.Fatal("a rename that could not be stored succeeded")
+	}
+	for _, m := range c.received(a) {
+		if m.Method == "session/labeled" {
+			t.Fatalf("a rename that could not be stored sent %s", m.Params)
+		}
+	}
+	if got := listed(t, c, a).Label; got != "My title" {
+		t.Fatalf("a rename that could not be stored labeled A %q", got)
 	}
 }
 

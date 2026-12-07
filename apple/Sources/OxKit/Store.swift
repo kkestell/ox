@@ -180,13 +180,14 @@ public enum ListAction: Sendable, Hashable {
     case unarchive(String)
     case pin(String)
     case unpin(String)
+    case rename(String)
     case destroy(String)
     case addWorkspace
     case removeWorkspace(String)
 
     var target: String? {
         switch self {
-        case .archive(let id), .unarchive(let id), .pin(let id), .unpin(let id), .destroy(let id),
+        case .archive(let id), .unarchive(let id), .pin(let id), .unpin(let id), .rename(let id), .destroy(let id),
             .removeWorkspace(let id):
             id
         case .addWorkspace: nil
@@ -211,6 +212,16 @@ public enum Confirmation: Sendable, Equatable {
     // archive asks to archive the session anyway, discarding the work in its
     // worktree that oxd gave as the reason it refused.
     case archive(String, reason: String)
+}
+
+// Renaming is the Rename prompt: the session it renames and the title typed
+// in it.
+public struct Renaming: Sendable, Equatable {
+    public let session: String
+    public fileprivate(set) var title: String
+
+    // canRename is whether the title holds more than whitespace.
+    public var canRename: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 // Notifier shows a Notice outside the app, and takes it back.
@@ -292,6 +303,8 @@ public final class Store {
     public private(set) var failure: String?
     // confirmation is the question waiting on the user.
     public private(set) var confirmation: Confirmation?
+    // renaming is the Rename prompt, while it shows.
+    public private(set) var renaming: Renaming?
     // images are the selected session's stored images the transcript has
     // shown, by image ID, loaded on demand. Each is observed on its own.
     @ObservationIgnored private var images: [String: StoredImage] = [:]
@@ -1457,6 +1470,10 @@ public final class Store {
         return session.parentID == nil
     }
 
+    // canRename is whether the session can be renamed: it is top-level, as a
+    // session that can be pinned is.
+    public func canRename(_ id: String) -> Bool { canPin(id) }
+
     // canDestroy is whether the session has no child sessions.
     public func canDestroy(_ id: String) -> Bool {
         guard available(id), session(id) != nil else { return false }
@@ -1520,6 +1537,29 @@ public final class Store {
     // the new-session draft shows becomes the draft's workspace.
     public func addWorkspace(path: String) {
         if canAddWorkspace { act(.workspaceCreate(path: path), .addWorkspace) }
+    }
+
+    // askToRename opens the Rename prompt on the session's label.
+    public func askToRename(_ id: String) {
+        if canRename(id), let label = session(id)?.label { renaming = Renaming(session: id, title: label) }
+    }
+
+    public func editRenaming(_ title: String) {
+        renaming?.title = title
+    }
+
+    // rename closes the Rename prompt and sends its title, which oxd trims
+    // and checks, if the session can still be renamed.
+    public func rename() {
+        guard let prompt = renaming else { return }
+        renaming = nil
+        if prompt.canRename, canRename(prompt.session) {
+            act(.sessionRename(prompt.session, title: prompt.title), .rename(prompt.session))
+        }
+    }
+
+    public func dismissRenaming() {
+        renaming = nil
     }
 
     // askToDestroy asks the user to confirm deleting the session.

@@ -278,9 +278,10 @@ func (s *Store) SaveSession(r *Session) error {
 	return err
 }
 
-// SetTitle stores a top-level session's generated title.
+// SetTitle stores a top-level session's title, replacing any it had.
 func (s *Store) SetTitle(sessionID, title string) error {
-	_, err := s.db.Exec(`INSERT INTO titles (session_id, title) VALUES (?, ?)`, sessionID, title)
+	_, err := s.db.Exec(`INSERT INTO titles (session_id, title) VALUES (?, ?)
+		ON CONFLICT (session_id) DO UPDATE SET title = excluded.title`, sessionID, title)
 	return err
 }
 
@@ -381,24 +382,14 @@ func (s *Store) LastEvent(sessionID string) ([]byte, error) {
 	return []byte(data), err
 }
 
-// UserPrompt is a prompt event the user sent a session.
-type UserPrompt struct {
-	Text string // "" for a prompt of images alone
-	// Answered is set when a result event follows the prompt.
-	Answered bool
-}
-
-// UserPrompts yields each prompt event the user sent the session, which has
-// no sender or reports, oldest first. The caller makes no other store call
-// until it stops.
-func (s *Store) UserPrompts(sessionID string) iter.Seq2[UserPrompt, error] {
-	scan := func(rows *sql.Rows, p *UserPrompt) error { return rows.Scan(&p.Text, &p.Answered) }
-	return queryEach(s.db, scan, `SELECT coalesce(json_extract(p.data, '$.text'), ''),
-		EXISTS (SELECT 1 FROM events r WHERE r.session_id = p.session_id AND r.id > p.id
-			AND json_extract(r.data, '$.type') = 'result')
-		FROM events p WHERE p.session_id = ?
-		AND json_extract(p.data, '$.type') = 'prompt' AND json_extract(p.data, '$.from') IS NULL
-		AND json_extract(p.data, '$.reports') IS NULL ORDER BY p.id`, sessionID)
+// UserPrompts yields the text of each prompt event the user sent the session,
+// which has no sender or reports, oldest first, "" for a prompt of images
+// alone. The caller makes no other store call until it stops.
+func (s *Store) UserPrompts(sessionID string) iter.Seq2[string, error] {
+	scan := func(rows *sql.Rows, text *string) error { return rows.Scan(text) }
+	return queryEach(s.db, scan, `SELECT coalesce(json_extract(data, '$.text'), '') FROM events
+		WHERE session_id = ? AND json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
+		AND json_extract(data, '$.reports') IS NULL ORDER BY id`, sessionID)
 }
 
 // LatestEvents yields the data of the session's events of eventType, newest
