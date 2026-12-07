@@ -87,9 +87,7 @@ public struct Follow: Sendable, Equatable {
     // view's size waits for the scroll in progress. Held, the bottom coming
     // into view follows again. Away, a scroll toward the bottom or a change
     // of the content that brings the bottom into view follows again; a change
-    // of the view's size does not, since the composer shrinks while the view
-    // is away and uncovers the bottom of a view that rests just above it.
-    // None of Ox's own scrolls goes toward the top.
+    // of the view's size does not. None of Ox's own scrolls goes toward the top.
     public mutating func moved(from old: Place, to new: Place) -> Bool {
         let scrolled = abs(new.overflow - old.overflow) < 0.5
         let up = scrolled && new.top < old.top

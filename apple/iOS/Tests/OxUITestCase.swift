@@ -54,10 +54,6 @@ class OxUITestCase: XCTestCase {
         from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
     }
 
-    // settleComposer does nothing: a scroll on the iPhone moves the
-    // transcript while the composer changes size.
-    func settleComposer() {}
-
     // expectAtNewest waits until the transcript rests at its newest row: no
     // Scroll to Bottom button shows, and the lowest row ends at most 48
     // points above the prompt. The resting gap is about 32 points, and a view

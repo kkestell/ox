@@ -8,15 +8,9 @@ import SwiftUI
 // new-session draft selected, it shows the draft. The Files button shows the
 // session's file tree: on the Mac in the inspector, with the file opened from
 // it in place of the transcript, and on iPhone pushed over the session, with
-// the file opened from it pushed over the tree. While the transcript rests
-// above its bottom, the composer shrinks to one row, and a tap in its prompt
-// returns the transcript to the bottom.
+// the file opened from it pushed over the tree.
 struct DetailView: View {
     let store: Store
-    // away is whether the shown transcript rests above its bottom, and
-    // returns counts the composer's requests to return it there.
-    @State private var away = false
-    @State private var returns = 0
 #if os(macOS)
     // showingFiles is whether the inspector shows the file tree.
     private var showingFiles: Binding<Bool> {
@@ -111,7 +105,7 @@ struct DetailView: View {
             content
                 .safeAreaBar(edge: .bottom) {
                     if let session, composing {
-                        ComposerView(store: store, session: session.id, compact: away, expand: { returns += 1 }) {
+                        ComposerView(store: store, session: session.id) {
                             SettingsMenus(store: store, session: session.id, harness: session.harness)
                         }
                         // Each session gets its own editor, which takes focus
@@ -125,9 +119,6 @@ struct DetailView: View {
                 }
             }
         }
-        // One animation moves the composer, the bar it sits in, and the
-        // transcript's inset together.
-        .onPreferenceChange(TranscriptAway.self) { new in withAnimation(.smooth) { away = new } }
         .droppingImages(beginAttachment: dropAttachment)
         .quickLookPreview(Binding(get: { store.shownImage }, set: { if $0 == nil { store.dismissImage() } }))
         .sessionTitle(session?.label ?? "Ox")
@@ -158,7 +149,7 @@ struct DetailView: View {
             TranscriptView(
                 transcript: shown.transcript,
                 pending: store.chat(shown.id).pendingPrompt(queued: shown.transcript.queued), awaiting: awaiting,
-                acting: store.chat(shown.id).acting, oxTools: store.oxTools, returns: returns)
+                acting: store.chat(shown.id).acting, oxTools: store.oxTools)
                 .id(shown.id)
         } else {
             switch store.transcript {
@@ -283,11 +274,10 @@ private extension View {
 // bottom. While Follow follows, the view scrolls to its bottom whenever its
 // content or its size changes. Scrolling up, opening a disclosure, or jumping
 // to the top holds the view still, and it offers a button back to the bottom.
-// Sending a prompt, answering an approval, or a new return request returns it
-// to the bottom. A scroll that ends in the upper half of the content extends
-// the window to earlier rows, and the view scrolls by the height they add, so
-// the rows in view stay in place. It reports whether a scroll left it above its
-// bottom as TranscriptAway.
+// Sending a prompt or answering an approval returns it to the bottom. A scroll
+// that ends in the upper half of the content extends the window to earlier
+// rows, and the view scrolls by the height they add, so the rows in view stay
+// in place.
 struct TranscriptView: View {
     let transcript: Transcript
     // pending is the prompt on its way that oxd's queue does not show.
@@ -299,8 +289,6 @@ struct TranscriptView: View {
     let acting: Set<String>
     // oxTools name Ox's MCP tools, which tool rows show by label.
     let oxTools: OxTools
-    // returns counts requests to return to the bottom; each new count is one.
-    var returns = 0
     @State private var position = ScrollPosition()
     @State private var follow = Follow()
     @State private var window = Window()
@@ -343,11 +331,9 @@ struct TranscriptView: View {
         .onChange(of: acting) { old, new in
             if !new.isSubset(of: old) { returnToBottom() }
         }
-        .onChange(of: returns) { returnToBottom() }
         .onChange(of: follow.holdsBottom) { _, holds in
             if holds { window.release() } else { window.hold(of: rows.count) }
         }
-        .preference(key: TranscriptAway.self, value: follow.state == .away)
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
             if follow.moved(from: old, to: new) {
                 position.scrollTo(edge: .bottom)
@@ -410,13 +396,6 @@ struct TranscriptView: View {
             expanded.remove(id)
         }
     }
-}
-
-// TranscriptAway is whether a scroll left the shown transcript above its
-// bottom, and false while none shows.
-struct TranscriptAway: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 private extension Row.Kind {
