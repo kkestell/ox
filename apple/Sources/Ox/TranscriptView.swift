@@ -149,7 +149,12 @@ private struct SessionContent: View {
                 }
             if let session, composing {
                 StatusLine {
-                    if !session.archived { UsageLine(windows: store.usage(session.id)) }
+                    if !session.archived {
+                        HStack(spacing: 8) {
+                            UsageLine(windows: store.usage(session.id))
+                            if let context = store.context(session.id) { ContextRing(context: context) }
+                        }
+                    }
                 }
             }
         }

@@ -63,7 +63,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let loaded = Transcript(snapshot: snapshot)
         #expect(streamed.rows == loaded.rows)
         #expect(streamed.queued == loaded.queued)
-        #expect(kinds(loaded.rows) == ["input", "reasoning", "reply", "input", "tool", "reply", "input", "reply"])
+        #expect(kinds(loaded.rows) == ["input", "reasoning", "reply", "input", "tool", "reply", "input", "reply", "input", "reply"])
         #expect(tools(loaded.rows) == [.done])
         #expect(toolImages(loaded.rows) == [["image1"]])
 
@@ -271,6 +271,17 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let second = [UsageWindow(intervalSeconds: 18000, usedPercent: 2, resetsAt: epoch)]
         #expect(Transcript().usage.isEmpty)
         #expect(built([.usage(first), .textDelta("hi"), .usage(second)]).usage == second)
+    }
+
+    @Test func theLatestContextWins() {
+        let first = ContextUsage(tokens: 1000, window: 200000)
+        let second = ContextUsage(tokens: 2000, window: 200000)
+        #expect(Transcript().context == nil)
+        #expect(built([.context(first), .textDelta("hi"), .context(second)]).context == second)
+        #expect(built([.context(first), .context(nil)]).context == nil)
+        #expect(ContextUsage(tokens: 50000, window: 200000).fraction == 0.25)
+        #expect(ContextUsage(tokens: 300000, window: 200000).fraction == 1)
+        #expect(ContextUsage(tokens: -1, window: 200000).fraction == 0)
     }
 
     @Test func usageReadingsShowUseAndTimeToReset() {

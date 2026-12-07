@@ -56,6 +56,8 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                 case ("usage", .usage(let windows)):
                     #expect(windows.map(\.intervalSeconds) == [18000, 604800])
                     #expect(windows.map(\.usedPercent) == [9, 10])
+                case ("context", .context(let usage)):
+                    #expect(usage == ContextUsage(tokens: 50000, window: 200000))
                 case ("state", .state), ("result", .result(false, _)), ("parked", .parked):
                     break
                 default:
@@ -97,13 +99,24 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
     }
 
+    @Test func contextDecodes() throws {
+        let unknown = try decode(update("s", ["type": "context"]))
+        guard case .update(_, .context(nil))? = unknown else {
+            Issue.record("a bare context decoded as \(String(describing: unknown))")
+            return
+        }
+        #expect(throws: DecodingError.self) {
+            try decode(update("s", ["type": "context", "context": ["tokens": 1, "window": 0]]))
+        }
+    }
+
     @Test func listingReplyDecodes() throws {
         let inbound = try decode(fixture("list.jsonl")[0], answering: .workspaceList)
         guard case .reply(let id, .listing(let listing))? = inbound else {
             Issue.record("decoded as \(String(describing: inbound))")
             return
         }
-        #expect(id == RequestID(value: 12))
+        #expect(id == RequestID(value: 13))
         #expect(listing.workspaces.map(\.path) == ["/tmp/oxfixture"])
         let order = try #require(listing.order[listing.workspaces[0].id])
         #expect(order == ["top", "child", "grandchild", "pinned", "archived"])
@@ -163,9 +176,10 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             Issue.record("decoded as \(String(describing: inbound))")
             return
         }
-        #expect(transcript.rows.count == 8)
+        #expect(transcript.rows.count == 10)
         #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
-        #expect(transcript.taken == ["message1", "message2", "message3"])
+        #expect(transcript.taken == ["message1", "message2", "message3", "message4"])
+        #expect(transcript.context == ContextUsage(tokens: 50000, window: 200000))
     }
 
     @Test func creationReplyDecodes() throws {

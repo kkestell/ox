@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os/exec"
@@ -677,6 +678,44 @@ func TestUsageIsPublished(t *testing.T) {
 		if got.IntervalSeconds != w.IntervalSeconds || math.Abs(got.UsedPercent-w.UsedPercent) > 1e-9 || !got.ResetsAt.Equal(w.ResetsAt) {
 			t.Fatalf("window %d is %+v, want %+v", i, got, w)
 		}
+	}
+}
+
+// A main-thread assistant message's context is published once a result has
+// reported its model's window, and again each time it changes.
+func TestContextIsPublished(t *testing.T) {
+	a, _, updates, _ := promptingAgent(t)
+	assistant := func(id, model, parent string, input, read, created int) string {
+		return fmt.Sprintf(`{"type":"assistant","parent_tool_use_id":%q,"message":{"id":%q,"model":%q,"content":[],`+
+			`"usage":{"input_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"output_tokens":7}}}`,
+			parent, id, model, input, read, created)
+	}
+	contexts := func() []agent.ContextUsage {
+		var c []agent.ContextUsage
+		for _, u := range ofType(*updates, "context") {
+			c = append(c, *u.Context)
+		}
+		return c
+	}
+	output(t, a, assistant("m1", "claude-haiku-5-5", "", 10, 200, 30))
+	output(t, a, assistant("m0", "<synthetic>", "", 0, 0, 0))
+	if c := contexts(); len(c) != 0 {
+		t.Fatalf("context published before any window: %+v", c)
+	}
+	output(t, a, `{"type":"result","subtype":"success","result":"done","terminal_reason":"completed",`+
+		`"modelUsage":{"claude-haiku-5-5":{"contextWindow":1000000},"claude-sonnet-5-5":{"contextWindow":0}}}`)
+	if c := contexts(); !slices.Equal(c, []agent.ContextUsage{{Tokens: 240, Window: 1000000}}) {
+		t.Fatalf("the result did not publish the context: %+v", c)
+	}
+	output(t, a, assistant("m1", "claude-haiku-5-5", "", 10, 200, 30))
+	output(t, a, assistant("s1", "claude-haiku-5-5", "toolu_1", 5, 0, 0))
+	output(t, a, assistant("m2", "<synthetic>", "", 0, 0, 0))
+	if c := contexts(); len(c) != 1 {
+		t.Fatalf("a repeated, subagent, or synthetic line published: %+v", c)
+	}
+	output(t, a, assistant("m3", "claude-haiku-5-5", "", 20, 500, 0))
+	if c := contexts(); !slices.Equal(c, []agent.ContextUsage{{Tokens: 240, Window: 1000000}, {Tokens: 520, Window: 1000000}}) {
+		t.Fatalf("a later message did not publish at once: %+v", c)
 	}
 }
 

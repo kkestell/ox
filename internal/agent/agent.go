@@ -275,7 +275,8 @@ const (
 	UpdateApprovalCancelled = "approval_cancelled"
 	UpdateExited            = "exited"
 	UpdateParked            = "parked"
-	UpdateUsage             = "usage" // the harness's subscription usage, after a turn
+	UpdateUsage             = "usage"   // the harness's subscription usage, after a turn
+	UpdateContext           = "context" // the context in use and the model's context window
 )
 
 // Execution states, which state updates and snapshots carry.
@@ -304,6 +305,7 @@ type Update struct {
 	Images    []Image         `json:"images,omitempty"`  // the images of a prompt's lifecycle updates or a tool_result
 	Reports   []Report        `json:"reports,omitempty"` // the session reports of a reports input's lifecycle updates
 	Usage     []UsageWindow   `json:"usage,omitempty"`   // a usage update's windows, shortest first
+	Context   *ContextUsage   `json:"context,omitempty"` // a context update's figure; nil when the harness no longer knows it
 	Time      time.Time       `json:"time,omitzero"`     // when the agent published it
 	// Interrupted marks a prompt_cancelled update whose input an interrupt
 	// dropped, rather than the agent ending. Only the server reads it, as the
@@ -325,6 +327,20 @@ func UsageUpdate(windows []UsageWindow) Update {
 	windows = slices.Clone(windows)
 	slices.SortFunc(windows, func(a, b UsageWindow) int { return cmp.Compare(a.IntervalSeconds, b.IntervalSeconds) })
 	return Update{Type: UpdateUsage, Usage: windows}
+}
+
+// ContextUsage is the tokens in the model's context and the model's context
+// window, which is positive.
+type ContextUsage struct {
+	Tokens int64 `json:"tokens"`
+	Window int64 `json:"window"`
+}
+
+// ContextUpdate builds the context update for usage, or the update saying the
+// figure is unknown when usage is nil. Every harness builds its context
+// updates with it.
+func ContextUpdate(usage *ContextUsage) Update {
+	return Update{Type: UpdateContext, Context: usage}
 }
 
 type Result struct {

@@ -30,6 +30,7 @@ public final class LiveTranscript {
     public private(set) var settings: Settings
     public private(set) var pending: ModelEffort?
     public private(set) var usage: [UsageWindow]
+    public private(set) var context: ContextUsage?
     public var taken: Set<String> { model.taken }
 
     public init(_ model: Transcript = Transcript()) {
@@ -40,6 +41,7 @@ public final class LiveTranscript {
         settings = model.settings
         pending = model.pending
         usage = model.usage
+        context = model.context
     }
 
     func configure(_ settings: Settings, pending: ModelEffort?) {
@@ -65,5 +67,6 @@ public final class LiveTranscript {
         if queued != model.queued { queued = model.queued }
         if approvals != model.approvals { approvals = model.approvals }
         if usage != model.usage { usage = model.usage }
+        if context != model.context { context = model.context }
     }
 }

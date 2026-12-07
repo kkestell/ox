@@ -221,6 +221,22 @@ func (l *live) usage(id string) []agent.UsageWindow {
 	return windows
 }
 
+// contextIn returns the figure of the last context update in session id's
+// history, or nil when there is none.
+func contextIn(c *client, id string) *agent.ContextUsage {
+	var got struct {
+		History []agent.Update `json:"history"`
+	}
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
+	var usage *agent.ContextUsage
+	for _, u := range got.History {
+		if u.Type == agent.UpdateContext {
+			usage = u.Context
+		}
+	}
+	return usage
+}
+
 // listModels has session id list Ox's models without asking.
 func (l *live) listModels(id string) {
 	l.t.Helper()
@@ -562,6 +578,10 @@ func liveResumeAfterRestart(l *live) {
 		if w.IntervalSeconds <= 0 || !w.ResetsAt.After(time.Now()) {
 			l.t.Fatalf("unexpected usage window: %+v", w)
 		}
+	}
+	// The result reports the window, so the turn records its context.
+	if c := contextIn(l.c, cleared); c == nil || c.Tokens <= 0 || c.Window <= 0 {
+		l.t.Fatalf("the first turn recorded no context: %+v", c)
 	}
 	old := l.resumeToken(cleared)
 	l.turn(cleared, "/clear", allow)
@@ -1612,12 +1632,20 @@ func TestLivePi(t *testing.T) {
 	}
 
 	// In Manual, the shell command waits for the user, and runs once allowed.
-	asked, _ := turn("Use the bash tool to run `touch allowed.txt`, then reply with just the word done.", respond(`{"behavior":"allow"}`))
+	asked, firstUpdates := turn("Use the bash tool to run `touch allowed.txt`, then reply with just the word done.", respond(`{"behavior":"allow"}`))
 	if !slices.Contains(asked, "bash") {
 		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
 		t.Errorf("the allowed command did not run: %v", err)
+	}
+	// Pi's session stats answer after its assistant messages, so the turn
+	// records its context, perhaps after the turn ends.
+	if !slices.ContainsFunc(firstUpdates, func(u agent.Update) bool { return u.Type == agent.UpdateContext }) {
+		c.update(id, agent.UpdateContext)
+	}
+	if usage := contextIn(c, id); usage == nil || usage.Tokens <= 0 || usage.Window <= 0 {
+		t.Errorf("the turn recorded no context: %+v", usage)
 	}
 
 	// A denied call tells Pi why, and the turn goes on to its result.

@@ -317,6 +317,20 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.live?.rows.last?.kind == .replyTail((0..<40).map { "\($0) " }.joined()))
     }
 
+    @Test func contextReachesTheStoreAndABareOneClearsIt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let context = { (tokens: Int) -> [String: Any] in
+            ["type": "context", "message_id": "m", "context": ["tokens": tokens, "window": 200000]]
+        }
+        try await h.open(pinned, history: [prompt("Go."), context(1000)])
+        #expect(h.store.context(pinned) == ContextUsage(tokens: 1000, window: 200000))
+        try await h.peer.write(update(pinned, context(5000)))
+        try await waitUntil { h.store.context(pinned) == ContextUsage(tokens: 5000, window: 200000) }
+        try await h.peer.write(update(pinned, ["type": "context", "message_id": "m"]))
+        try await waitUntil { h.store.context(pinned) == nil }
+    }
+
     @Test func growingReplyInvalidatesOnlyItsRow() async throws {
         let h = try Harness()
         try await h.connect()
@@ -334,6 +348,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             _ = h.store.canSend(pinned)
             _ = h.store.canStop(pinned)
             _ = h.store.usage(pinned)
+            _ = h.store.context(pinned)
         }
         let earlier = changes { _ = first.value }
         let growing = changes { _ = tail.value }

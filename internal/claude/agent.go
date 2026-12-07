@@ -97,6 +97,14 @@ type Agent struct {
 	decider          autocheck.Decider
 	killAfter        time.Duration // how long the process has to exit once asked, before it is killed
 	recent           func(toolUseID string) (messages, actions []string, err error)
+	windows          map[string]int64 // each model's context window, from results
+	// latest is the model and context of the latest main-thread assistant
+	// message.
+	latest struct {
+		model  string
+		tokens int64
+	}
+	context agent.ContextUsage // the context update last published
 }
 
 type controlTimeout struct{ requestID string }
@@ -144,7 +152,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
 		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(), recent: options.Recent,
-		decider: decider, killAfter: killAfter,
+		decider: decider, killAfter: killAfter, windows: map[string]int64{},
 	}
 	if options.Resume != "" {
 		// --resume restores only the jobs of main-thread CronCreate calls.
@@ -272,6 +280,11 @@ func (a *Agent) systemMessage(m message) {
 }
 
 func (a *Agent) assistantMessage(m message) {
+	// A synthetic message, which Claude writes itself, used no context.
+	if m.ParentToolUseID == "" && m.Message.Model != "<synthetic>" {
+		a.latest.model, a.latest.tokens = m.Message.Model, m.contextTokens()
+		a.reportContext()
+	}
 	for _, use := range m.toolUses() {
 		switch use.Name {
 		case "CronCreate", "ScheduleWakeup":
@@ -313,6 +326,12 @@ func (a *Agent) streamEvent(m message) {
 }
 
 func (a *Agent) turnResult(m message) {
+	for model, u := range m.ModelUsage {
+		if u.ContextWindow > 0 {
+			a.windows[model] = u.ContextWindow
+		}
+	}
+	a.reportContext()
 	result := agent.Result{Text: m.Result, IsError: m.failed()}
 	if strings.HasPrefix(m.TerminalReason, "aborted") {
 		// errors[] holds only internal diagnostics for an interrupt.
@@ -333,6 +352,20 @@ func (a *Agent) turnResult(m message) {
 	// subagent's findings, is Claude's own.
 	if p, ok := a.phase.(*prompting); ok {
 		p.turn = ""
+	}
+}
+
+// reportContext publishes the latest main-thread assistant message's context
+// once its model's window is known and the figure has changed.
+func (a *Agent) reportContext() {
+	window, ok := a.windows[a.latest.model]
+	if !ok {
+		return
+	}
+	usage := agent.ContextUsage{Tokens: a.latest.tokens, Window: window}
+	if usage != a.context {
+		a.context = usage
+		a.publish(agent.ContextUpdate(&usage))
 	}
 }
 

@@ -228,6 +228,32 @@ struct StatusLine<Content: View>: View {
     }
 }
 
+// ContextRing is the share of the model's context window in use: a ring
+// that fills clockwise from the bottom.
+struct ContextRing: View {
+    let context: ContextUsage
+    @ScaledMetric(relativeTo: .caption) private var diameter: CGFloat = 11
+    @ScaledMetric(relativeTo: .caption) private var lineWidth: CGFloat = 2
+
+    var body: some View {
+        let summary = "\(Int((context.fraction * 100).rounded()))% of \(context.window.formatted()) tokens used"
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: lineWidth)
+            // A trim starts at 3 o'clock and runs clockwise; the turn starts
+            // it at 6 o'clock.
+            Circle()
+                .trim(from: 0, to: context.fraction)
+                .stroke(.secondary, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(90))
+        }
+        .frame(width: diameter, height: diameter)
+        .accessibilityElement()
+        .accessibilityLabel("Context")
+        .accessibilityValue(summary)
+        .help(summary)
+    }
+}
+
 // UsageLine is the session's subscription usage, one entry per limit,
 // refreshed each minute.
 struct UsageLine: View {

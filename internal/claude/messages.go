@@ -31,8 +31,20 @@ type message struct {
 		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
 	Message struct {
+		ID      string          `json:"id"`
+		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"` // a string or an array of blocks
+		Usage   struct {
+			InputTokens              int64 `json:"input_tokens"`
+			CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+			CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
 	} `json:"message"`
+	// ModelUsage is a result's per-model figures for the process, keyed by
+	// resolved model ID.
+	ModelUsage map[string]struct {
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
 	Event struct {
 		Type  string `json:"type"`
 		Delta struct {
@@ -57,6 +69,12 @@ func (m message) errorText() string {
 		return strings.Join(m.Errors, "\n")
 	}
 	return m.Subtype
+}
+
+// contextTokens is the context an assistant message's request used.
+func (m message) contextTokens() int64 {
+	u := m.Message.Usage
+	return u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 }
 
 // windowSeconds is the length of each rate_limit_event window Claude Code

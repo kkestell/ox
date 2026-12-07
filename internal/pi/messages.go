@@ -131,6 +131,25 @@ type state struct {
 	MessageCount  int    `json:"messageCount"`
 }
 
+// stats is get_session_stats's data. Pi leaves out contextUsage without a
+// model or window, and its tokens are null after a compaction until the next
+// assistant response.
+type stats struct {
+	ContextUsage *struct {
+		Tokens        *int64 `json:"tokens"`
+		ContextWindow int64  `json:"contextWindow"`
+	} `json:"contextUsage"`
+}
+
+// context is the context usage Pi reports, or nil when it reports none.
+func (s stats) context() *agent.ContextUsage {
+	u := s.ContextUsage
+	if u == nil || u.Tokens == nil || u.ContextWindow <= 0 {
+		return nil
+	}
+	return &agent.ContextUsage{Tokens: *u.Tokens, Window: u.ContextWindow}
+}
+
 // model is the state's model as Ox names it, provider/id.
 func (s state) model() string {
 	if s.Model == nil {

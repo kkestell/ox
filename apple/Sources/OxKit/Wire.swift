@@ -361,7 +361,36 @@ public enum Update: Sendable, Equatable {
     case parked
     // usage is the harness's subscription usage windows, shortest first.
     case usage([UsageWindow])
+    // context is the context in use against the model's window, or nil once
+    // the harness no longer knows it.
+    case context(ContextUsage?)
     case other
+}
+
+// ContextUsage is the tokens in the model's context and the model's context
+// window, which is positive.
+public struct ContextUsage: Sendable, Equatable, Decodable {
+    public let tokens: Int
+    public let window: Int
+
+    public init(tokens: Int, window: Int) {
+        self.tokens = tokens
+        self.window = window
+    }
+
+    enum CodingKeys: String, CodingKey { case tokens, window }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tokens = try c.decode(Int.self, forKey: .tokens)
+        window = try c.decode(Int.self, forKey: .window)
+        guard window > 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .window, in: c, debugDescription: "context window \(window) is not positive")
+        }
+    }
+
+    // fraction is the share of the window in use, from 0 to 1.
+    public var fraction: Double { min(max(Double(tokens) / Double(window), 0), 1) }
 }
 
 // UsageWindow is one subscription usage limit: its length, how much of it is
@@ -1059,7 +1088,7 @@ private struct UpdateParams: Decodable {
 
 extension Update: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case type, text, error, state, input, result, images, usage
+        case type, text, error, state, input, result, images, usage, context
         case requestID = "request_id"
         case messageID = "message_id"
         case toolUseID = "tool_use_id"
@@ -1115,6 +1144,8 @@ extension Update: Decodable {
             self = .parked
         case "usage":
             self = .usage(try c.decode([UsageWindow].self, forKey: .usage))
+        case "context":
+            self = .context(try c.decodeIfPresent(ContextUsage.self, forKey: .context))
         case "approval":
             self = .approval(try Approval(from: decoder))
         case "approval_answered", "approval_cancelled":
