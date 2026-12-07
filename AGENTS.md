@@ -86,12 +86,13 @@ it:
 
 - `README.md`: what Ox is, how to run and develop it, where its files live.
 - `AGENTS.md`: instructions for every agent.
-- `docs/architecture.md`: components, boundaries, state owners, cross-component
-  rules.
-- `docs/protocol.md`: the messages, methods, updates, and errors `oxd` serves.
 - `docs/configuration.md`: the configuration file and its startup checks.
-- `docs/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
-- `docs/harnesses/`: observed Claude Code and Pi behavior.
+- `docs/dev/architecture.md`: components, boundaries, state owners,
+  cross-component rules.
+- `docs/dev/protocol.md`: the messages, methods, updates, and errors `oxd`
+  serves.
+- `docs/dev/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
+- `docs/dev/harnesses/`: observed Claude Code and Pi behavior.
 
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`

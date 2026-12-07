@@ -232,7 +232,7 @@ public protocol Notifier {
 }
 
 // Store owns everything the app shows, and applies oxd's lines in the order
-// oxd sent them, on the main actor. docs/architecture.md's "SwiftUI client"
+// oxd sent them, on the main actor. docs/dev/architecture.md's "SwiftUI client"
 // section describes its workflows.
 //
 // requests records what each request in flight settles. Its reply, or the

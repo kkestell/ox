@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 // The types of oxd's protocol the app reads, decoded with the protocol's
-// snake_case names. See docs/protocol.md.
+// snake_case names. See docs/dev/protocol.md.
 
 public struct RequestID: Hashable, Sendable {
     public let value: Int

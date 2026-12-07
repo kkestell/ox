@@ -5,9 +5,9 @@ This reference describes the interface served by `oxd`. See
 
 ## Connection and messages
 
-Clients connect to `oxd`'s Unix [socket](../README.md#files) or, from a
+Clients connect to `oxd`'s Unix [socket](../../README.md#files) or, from a
 [paired](#iphone-pairing) iPhone, over TLS to the optional
-[iPhone port](configuration.md).
+[iPhone port](../configuration.md).
 
 Each message is one JSON object terminated by a newline. Requests use JSON-RPC
 `"2.0"`, a string, number, or null `id`, and a `method`. The envelope accepts an
@@ -44,21 +44,21 @@ A workspace is a directory. A session is a conversation with a harness in a
 workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
 `ur`, and `pi`; see [architecture](architecture.md#agents) for their
 implementations. The daemon stores workspaces, sessions, and session history in
-its [database](../README.md#files), and they outlive the daemon. Each workspace
-and session records when it was created, as `created_at`, an RFC 3339 timestamp.
-Each session has a `directory`, where its harness runs, fixed at creation: a
-top-level session's is its workspace's directory, or that directory's copy in
-its worktree. A top-level session created with [`worktree`](#sessioncreate) has
-a `worktree`, the physical path of the git worktree's root, fixed at creation; a
-session without one has no `worktree`. The worktree itself is made when the
-session starts.
+its [database](../../README.md#files), and they outlive the daemon. Each
+workspace and session records when it was created, as `created_at`, an RFC 3339
+timestamp. Each session has a `directory`, where its harness runs, fixed at
+creation: a top-level session's is its workspace's directory, or that
+directory's copy in its worktree. A top-level session created with
+[`worktree`](#sessioncreate) has a `worktree`, the physical path of the git
+worktree's root, fixed at creation; a session without one has no `worktree`. The
+worktree itself is made when the session starts.
 
 A child session is one another session started with [`create_session`](#tools).
 It has a `child` object, fixed at creation: `parent_id`, the session that
 started it; `name`, unique among that parent's children; and `title`, its label.
 A child belongs to its parent's workspace, whatever its directory. A session
 without `child` is top-level. Children nest at most
-[`max_child_depth`](configuration.md) levels below a top-level session.
+[`max_child_depth`](../configuration.md) levels below a top-level session.
 
 A top-level session may have been started by another session with
 [`create_top_level_session`](#tools). Ox keeps no link to the session that
@@ -74,7 +74,7 @@ conversation without the earlier context; the history keeps the earlier
 transcript. The session parks when the harness exits, including at daemon
 shutdown.
 
-The daemon parks a session after [`auto_park_minutes`](configuration.md) of
+The daemon parks a session after [`auto_park_minutes`](../configuration.md) of
 harness inactivity. See the [Claude agent](architecture.md#the-claude-agent) for
 how its harness tracks background work and schedules.
 
@@ -83,8 +83,8 @@ how its harness tracks background work and schedules.
 ### `harness/list`
 
 Returns `harnesses`, the configured harnesses, each with `models`, its models
-and effort levels as the [configuration file](configuration.md) lists them, and
-`skills`, whether its sessions run the user's [skills](#skilllist);
+and effort levels as the [configuration file](../configuration.md) lists them,
+and `skills`, whether its sessions run the user's [skills](#skilllist);
 `permission_modes`, the permission modes every harness takes, `manual`, `auto`,
 and `yolo`; `defaults`, the harness, model, effort, and permission mode a new
 session starts with; and `ox_tools`, Ox's [MCP tools](#mcp-methods): `server`,
@@ -94,8 +94,8 @@ without the harness's prefix. Claude and Pi name each tool
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
-The catalog reflects the [configuration checks](configuration.md) at startup. A
-stored session with settings its harness refuses fails to start, reporting the
+The catalog reflects the [configuration checks](../configuration.md) at startup.
+A stored session with settings its harness refuses fails to start, reporting the
 refusal in `exited`.
 
 ```json
@@ -110,8 +110,8 @@ refusal in `exited`.
 
 ### `skill/list`
 
-Returns `skills`, the user's [skills](configuration.md) sorted by `name`. Each
-has `name`, and `description` and `argument_hint` when its `SKILL.md`
+Returns `skills`, the user's [skills](../configuration.md) sorted by `name`.
+Each has `name`, and `description` and `argument_hint` when its `SKILL.md`
 frontmatter sets `description` and `argument-hint`. The daemon reads the
 directory on every request.
 
@@ -135,7 +135,7 @@ skills; any other failure to read it fails the request with `-32000`.
 ## iPhone pairing
 
 `oxd` keeps one pairing: a self-signed TLS certificate and a 32-byte secret,
-made together in the [pairing file](../README.md#files). The pairing code
+made together in the [pairing file](../../README.md#files). The pairing code
 carries both to the iPhone that scans it:
 
 ```
@@ -335,10 +335,10 @@ repository: `worktree directory <worktrees> is inside the repository at <path>`.
 The session's start makes the worktree with git, named for the session ID in the
 worktree directory, on a new branch `ox/<session ID>` from the workspace's
 `HEAD`, with git's hooks off; the worktree directory is in
-[Files](../README.md#files). The session's `directory` is the worktree's copy of
-the workspace's directory. A workspace directory that is not in the worktree, as
-one holding only untracked files, fails the start with `<path in the repository>
-is not in the worktree`, and the daemon makes no worktree or branch.
+[Files](../../README.md#files). The session's `directory` is the worktree's copy
+of the workspace's directory. A workspace directory that is not in the worktree,
+as one holding only untracked files, fails the start with `<path in the
+repository> is not in the worktree`, and the daemon makes no worktree or branch.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"session/create","params":{"workspace_id":"workspace-id","harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","text":"Explain this repository."}}

@@ -7,7 +7,7 @@ Ur, and Pi, creating its directory, and then read.
 The user's skills live in the [skills directory](../README.md#files), whatever
 `-config` chooses: one directory per skill holding its `SKILL.md`. `oxd` leaves
 the skills directory to the user. Claude sessions run each as `/ox:<name>`, and
-[`skill/list`](protocol.md#skilllist) lists their names.
+[`skill/list`](dev/protocol.md#skilllist) lists their names.
 
 The checkout's `skills/` holds Ox's orchestration skills; linking each into the
 skills directory installs them:
@@ -19,19 +19,19 @@ ln -s "$PWD"/skills/* "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills/"
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process
-[fake harness](architecture.md#the-fake-agent). Each lists at least one model,
-each with the effort levels it takes. Every choice has a nonempty `id`, unique
-within its list and passed to the harness, and a nonempty `name` to show. Ur
-takes the effort levels `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, and
-`none`, which it sends to OpenRouter as the reasoning effort. An Ur model may
-list `providers`, the OpenRouter providers that serve it, in order; its requests
-go to those alone. Claude's required `command` is the executable that runs
-Claude Code, a name looked up on `PATH` or an absolute path; the built-in
+[fake harness](dev/architecture.md#the-fake-agent). Each lists at least one
+model, each with the effort levels it takes. Every choice has a nonempty `id`,
+unique within its list and passed to the harness, and a nonempty `name` to show.
+Ur takes the effort levels `max`, `xhigh`, `high`, `medium`, `low`, `minimal`,
+and `none`, which it sends to OpenRouter as the reasoning effort. An Ur model
+may list `providers`, the OpenRouter providers that serve it, in order; its
+requests go to those alone. Claude's required `command` is the executable that
+runs Claude Code, a name looked up on `PATH` or an absolute path; the built-in
 configuration sets `claude`. Claude's optional `thinking_summaries`, `true` or
 `false`, sets whether Claude streams a summary of its thinking as
-[`reasoning_delta`](protocol.md#session-updates); it defaults to `false`, which
-the built-in configuration sets. A model with no effort levels omits `efforts`
-or lists none, and takes an empty `effort`.
+[`reasoning_delta`](dev/protocol.md#session-updates); it defaults to `false`,
+which the built-in configuration sets. A model with no effort levels omits
+`efforts` or lists none, and takes an empty `effort`.
 
 Pi's required `command` is the executable that runs Pi, a name looked up on
 `PATH` or an absolute path; the built-in configuration sets `pi`. A Pi model's
@@ -50,15 +50,15 @@ titles, each a configured choice, on a harness that can title sessions. The
 required `max_child_depth`, at least 1, is how many levels of child sessions a
 top-level session can have beneath it; the built-in configuration sets 2. The
 required `auto_park_minutes`, 0 or more, is how many minutes a session's harness
-stays unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0
+stays unused before `oxd` [parks](dev/protocol.md#workspaces-and-sessions) it; 0
 turns parking off, and the built-in configuration sets 5.
 
 The optional `iphone_port` is a TCP port from 1024 through 65535 for the iPhone
 connection. `oxd` listens on it on every network interface, so an iPhone reaches
 it over the local network or a VPN such as Tailscale, and serves it only to
-iPhones [paired](protocol.md#iphone-pairing) with the code in Ox.app's Settings.
-The built-in configuration omits it. When configured, `oxd` refuses to start if
-the port is already in use, or if it cannot read the
+iPhones [paired](dev/protocol.md#iphone-pairing) with the code in Ox.app's
+Settings. The built-in configuration omits it. When configured, `oxd` refuses to
+start if the port is already in use, or if it cannot read the
 [pairing file](../README.md#files) or make one where none exists. The macOS
 firewall, when on, asks whether `oxd` may accept incoming connections.
 
@@ -72,14 +72,14 @@ on a harness that takes none. When the configuration offers Claude, `oxd` runs
 Claude at startup to read its model list, and refuses to start when it cannot
 run Claude, when a Claude model is one Claude does not list, or when an effort
 level is one Claude does not list for that model; see
-[Claude's model list](harnesses/claude-code.md#initialize-first).
+[Claude's model list](dev/harnesses/claude-code.md#initialize-first).
 
 When the configuration offers Pi, `oxd` runs Pi at startup, with the user's Pi
 setup, to list the models Pi offers and the thinking levels of each configured
-one; see [Pi's startup check](harnesses/pi.md#models-and-thinking-levels). It
-leaves out each Pi model Pi does not list, or that lists an effort level Pi does
-not offer for it, and Pi entirely when it cannot run Pi or leaves out every Pi
-model, and logs each model it leaves out with the reason. It still refuses to
+one; see [Pi's startup check](dev/harnesses/pi.md#models-and-thinking-levels).
+It leaves out each Pi model Pi does not list, or that lists an effort level Pi
+does not offer for it, and Pi entirely when it cannot run Pi or leaves out every
+Pi model, and logs each model it leaves out with the reason. It still refuses to
 start when a default or titling choice names a model it left out.
 
 ```json

@@ -26,7 +26,7 @@ drive them.
 | Drafts            | `$XDG_STATE_HOME/ox/drafts/` (`~/.local/state/ox/drafts/`)            |              |
 
 The iPhone pairing is the certificate and secret an
-[iPhone pairs with](docs/protocol.md#iphone-pairing), which `oxd` makes when
+[iPhone pairs with](docs/dev/protocol.md#iphone-pairing), which `oxd` makes when
 `iphone_port` is first configured. The `oxd` log is Ox.app's: the output of each `oxd` it starts, appended
 across runs. The drafts folder holds Ox.app's unsent new-session drafts for the
 `oxd` at the default socket; with `--socket`, Ox.app keeps them in `drafts`
@@ -72,10 +72,10 @@ open -n -W apple/build/Ox.app --args --socket PATH -select ID
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — package layout, concurrency, and Ox.app structure
 - [docs/configuration.md](docs/configuration.md) — the configuration file
-- [docs/protocol.md](docs/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
-- [docs/shell-rules.md](docs/shell-rules.md) — the rules Auto checks shell commands against
-- [docs/harnesses/claude-code.md](docs/harnesses/claude-code.md) — observed Claude Code CLI behavior
-- [docs/harnesses/pi.md](docs/harnesses/pi.md) — observed Pi RPC behavior
+- [docs/dev/architecture.md](docs/dev/architecture.md) — package layout, concurrency, and Ox.app structure
+- [docs/dev/protocol.md](docs/dev/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
+- [docs/dev/shell-rules.md](docs/dev/shell-rules.md) — the rules Auto checks shell commands against
+- [docs/dev/harnesses/claude-code.md](docs/dev/harnesses/claude-code.md) — observed Claude Code CLI behavior
+- [docs/dev/harnesses/pi.md](docs/dev/harnesses/pi.md) — observed Pi RPC behavior
 - [AGENTS.md](AGENTS.md) — instructions for agents

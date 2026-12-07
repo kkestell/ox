@@ -1,6 +1,6 @@
 # Ox architecture
 
-Ox is four programs (see [Development](../README.md#development) for build
+Ox is four programs (see [Development](../../README.md#development) for build
 commands):
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
@@ -446,7 +446,8 @@ stateDiagram-v2
   registers `ox-mcp` as `ox` and pre-approves its tools (see
   [launch flags](harnesses/claude-code.md#persistent-session)). At daemon
   startup `claude.WritePlugin` writes a plugin manifest and a symlink to the
-  user's [skills directory](configuration.md), which each Claude process loads.
+  user's [skills directory](../configuration.md), which each Claude process
+  loads.
 - **Output reader:** One stdout reader runs from spawn to exit, draining the
   pipe into an independent delivery queue. Each JSON line and each other
   nonblank line (as plain text) is delivered before the exit event (which
@@ -497,7 +498,7 @@ the key from the same source for each command they judge.
 
 `oxd` starts one `ur` process per running Ur session, in the session's
 directory, with the session's settings as flags, and drives it with one JSON
-object per line each way ([`internal/ur/wire`](../internal/ur/wire/wire.go)):
+object per line each way ([`internal/ur/wire`](../../internal/ur/wire/wire.go)):
 `oxd` writes inputs, approval answers, interrupts, and settings, and `ur`
 reports each input it takes or drops, its state, transcript updates with a
 `tool_result`'s images beside the update, its resume token, each interrupt it
@@ -539,13 +540,13 @@ extension, and the session file to resume as flags, and drives it over
 [Pi's RPC protocol](harnesses/pi.md).
 
 `oxd` writes Ox's extension, embedded from
-[`internal/pi/ox.js`](../internal/pi/ox.js), at startup when the configuration
-offers Pi, replacing it by a rename. The extension registers Ox's MCP server
-from `OX_PI_MCP`, under the server's `name` there, removes the variable from the
-environment Pi's tools inherit, and forwards every tool call to `oxd` as an
-input dialog titled `ox:tool_call`, replacing a call's input with an allow's
-`updatedInput`. It also registers `AskUserQuestion`, whose result reports the
-answers an allow's `updatedInput` carries. It decides nothing:
+[`internal/pi/ox.js`](../../internal/pi/ox.js), at startup when the
+configuration offers Pi, replacing it by a rename. The extension registers Ox's
+MCP server from `OX_PI_MCP`, under the server's `name` there, removes the
+variable from the environment Pi's tools inherit, and forwards every tool call
+to `oxd` as an input dialog titled `ox:tool_call`, replacing a call's input with
+an allow's `updatedInput`. It also registers `AskUserQuestion`, whose result
+reports the answers an allow's `updatedInput` carries. It decides nothing:
 `internal/pi/approval.go` routes each call with `autocheck.Route`, `bash` being
 a shell call and `AskUserQuestion` a question. A judged command goes to
 `agent.Approvals`, whose goroutine reads the instruction files Pi loads and asks
@@ -574,14 +575,14 @@ The agent's phase is one value:
   chooses `--fork` when the recorded directory differs from the run directory;
   see [Pi's resume behavior](harnesses/pi.md#resume).
 - **Startup check:** `pi.Harness.CheckEfforts` reads Pi's catalog once, and
-  `cmd/oxd` applies the [configuration checks](configuration.md) through
+  `cmd/oxd` applies the [configuration checks](../configuration.md) through
   `config.Withhold`.
 
 ### The Fake agent
 
 `internal/fake` implements the same `Agent` interface in process for server
-tests; its [test prompts](../internal/fake/fake.go) drive approvals, background
-work, running turns, and image results.
+tests; its [test prompts](../../internal/fake/fake.go) drive approvals,
+background work, running turns, and image results.
 
 ## SwiftUI client
 
@@ -670,8 +671,8 @@ and `LSUIElement` make LaunchServices register `oxd` apart from Ox.app, so
 opening Ox.app launches Ox while `oxd` runs, and keep `oxd` out of the Dock.
 `ox-mcp` and `ur` sit beside `oxd` in the helper. `DaemonLauncher` spawns `oxd`
 with `POSIX_SPAWN_SETSID`, stdin on `/dev/null`, and stdout and stderr appended
-to the [`oxd` log](../README.md#files), so no pipe or process group ties `oxd`
-to the app. With `--socket`, the app only dials.
+to the [`oxd` log](../../README.md#files), so no pipe or process group ties
+`oxd` to the app. With `--socket`, the app only dials.
 
 `DaemonLauncher` owns the one process it starts and its state: `idle`,
 `starting(pid)`, or `failed(reason)`. Every Mac dial of the `Store` goes through
@@ -815,9 +816,9 @@ keystroke rewrites only the list. A save that fails is logged and tried again on
 the next change. The store reads the folder when it starts, leaving out a draft
 whose prompt holds nothing, as when its only image is gone. Each oxd has its own
 folder, since a draft names one of its workspaces: on Mac, the
-[drafts folder](../README.md#files), or `drafts` beside the `--socket` socket;
-on iPhone, a folder under `drafts` in the app's Application Support folder named
-for the pairing's fingerprint, whatever endpoint the store dials.
+[drafts folder](../../README.md#files), or `drafts` beside the `--socket`
+socket; on iPhone, a folder under `drafts` in the app's Application Support
+folder named for the pairing's fingerprint, whatever endpoint the store dials.
 
 The creation is the draft chat's request, `session/create` carrying the prompt.
 Send takes the prompt into the request, so the draft shows it at once, and it
