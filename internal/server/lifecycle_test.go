@@ -97,11 +97,10 @@ func TestArchive(t *testing.T) {
 
 	t.Log("a session is not archived while its configuration runs")
 	c.forget(b)
-	configure := c.send("session/configure", map[string]string{"session_id": b, "effort": "high"})
+	c.call("session/configure", map[string]string{"session_id": b, "effort": "high"})
 	<-configuring
 	refused(c.request("session/archive", map[string]string{"session_id": b}), sessionBusy, "session is busy")
-	if response := c.response(configure); response.Error != nil {
-		t.Fatalf("the configuration failed: %+v", response.Error)
+	for c.configured(b).Effort != "high" {
 	}
 	for _, m := range c.received(b) {
 		if m.Method == "session/archived" {
@@ -111,16 +110,13 @@ func TestArchive(t *testing.T) {
 
 	t.Log("a session with a prompt held through a configuration is not archived")
 	c.forget(b)
-	configure = c.send("session/configure", map[string]string{"session_id": b, "effort": "high"})
+	c.call("session/configure", map[string]string{"session_id": b, "effort": "low"})
 	<-configuring
 	var held struct {
 		MessageID string `json:"message_id"`
 	}
 	json.Unmarshal(c.call("session/send", map[string]string{"session_id": b, "text": "held"}), &held)
 	refused(c.request("session/archive", map[string]string{"session_id": b}), sessionBusy, "session is busy")
-	if response := c.response(configure); response.Error != nil {
-		t.Fatalf("the configuration failed: %+v", response.Error)
-	}
 	if taken := c.update(b, "prompt"); taken.MessageID != held.MessageID {
 		t.Fatalf("the configuration's end took %s, not the held prompt %s", taken.MessageID, held.MessageID)
 	}

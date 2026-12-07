@@ -78,11 +78,18 @@ type Agent interface {
 	// configuration in progress, though background tasks may run. The session
 	// is free to be archived only while its agent is idle.
 	Idle() bool
-	// Configure applies the changed fields and calls done with the outcome,
-	// now or from a later Handle. Already applied changes are reported through
-	// OnConfigured even if a later change fails. Configure reports ErrBusy unless
-	// idle, or ErrExited if the process exits first.
-	Configure(patch SettingsPatch, done func(error))
+	// SetPermissionMode sets the permission mode, in any state, and reports a
+	// change through OnConfigured once the harness uses it, now or from a
+	// later Handle. From then, the next tool call the harness routes uses it;
+	// a call already waiting on the user or the decision model keeps its
+	// routing. It returns the error of a failed write.
+	SetPermissionMode(mode PermissionMode) error
+	// Configure applies the model and effort, and calls done with the
+	// outcome, now or from a later Handle. It is called only while Idle.
+	// Already applied changes are reported through OnConfigured even if a
+	// later change fails. Configure reports ErrExited if the process exits
+	// first.
+	Configure(change ModelEffort, done func(error))
 	// Parkable reports that nothing is using the process, so stopping it
 	// loses no work.
 	Parkable() bool
@@ -146,8 +153,8 @@ type Options struct {
 	// an empty token when the harness no longer has the conversation to
 	// resume.
 	OnResumable func(token string)
-	// OnConfigured receives each settings change of a Configure as the
-	// harness applies it.
+	// OnConfigured receives each settings change of a Configure or
+	// SetPermissionMode as the harness applies it.
 	OnConfigured func(Settings)
 	// OnError receives failures that no call returns, for the session's log.
 	OnError func(error)
@@ -178,6 +185,22 @@ type Settings struct {
 	Model          string         `json:"model"`
 	Effort         string         `json:"effort"`
 	PermissionMode PermissionMode `json:"permission_mode"`
+}
+
+// ModelEffort is the part of Settings a harness applies between turns.
+type ModelEffort struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+func (s Settings) ModelEffort() ModelEffort {
+	return ModelEffort{Model: s.Model, Effort: s.Effort}
+}
+
+// With is s with change's model and effort.
+func (s Settings) With(change ModelEffort) Settings {
+	s.Model, s.Effort = change.Model, change.Effort
+	return s
 }
 
 // SettingsPatch names only the fields the request changes.

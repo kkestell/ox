@@ -9,7 +9,7 @@ const (
 	CommandInput     = "input"     // queue Input, and start a turn with it when none runs
 	CommandApprove   = "approve"   // answer the pending call named by RequestID
 	CommandInterrupt = "interrupt" // drop every untaken input and end the turn
-	CommandConfigure = "configure" // use Settings for the next request
+	CommandConfigure = "configure" // use Settings from the next tool call and request
 )
 
 // Event types, which ur writes.
@@ -20,6 +20,7 @@ const (
 	EventUpdate      = "update"      // an Update for the transcript, without its time or message ID
 	EventResumable   = "resumable"   // the conversation's token, or empty when it could not be resumed
 	EventInterrupted = "interrupted" // one interrupt has been carried out
+	EventConfigured  = "configured"  // one configure command's Settings are in use
 )
 
 // Command is a line oxd writes to ur.

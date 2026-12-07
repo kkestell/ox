@@ -27,13 +27,21 @@ type Agent struct {
 
 	tracker      *agent.Tracker // inputs written and not yet reported taken or dropped
 	approvals    *agent.Approvals
-	turn         string        // the ID of the latest input ur took into its running turn
-	stops        []func(error) // interrupts written and not yet carried out, oldest first
-	settings     agent.Settings
+	turn         string         // the ID of the latest input ur took into its running turn
+	stops        []func(error)  // interrupts written and not yet carried out, oldest first
+	settings     agent.Settings // the settings ur has acknowledged
+	configures   []configure    // configure commands written and not yet acknowledged, oldest first
 	exited       bool
 	onUpdate     func(agent.Update)
 	onResumable  func(string)
 	onConfigured func(agent.Settings)
+}
+
+// configure is a configure command's settings, and the Configure waiting on
+// it, or nil for a permission mode change.
+type configure struct {
+	settings agent.Settings
+	done     func(error)
 }
 
 // startAgent launches ur in the session's workspace.
@@ -159,6 +167,8 @@ func (a *Agent) handle(e wire.Event) error {
 			a.proc.Terminate(agent.KillAfter)
 			a.end(agent.LostConversation("Ur"))
 		}
+	case wire.EventConfigured:
+		return a.configured()
 	case wire.EventInterrupted:
 		if len(a.stops) == 0 {
 			return errors.New("interrupted without an interrupt")
@@ -266,33 +276,69 @@ func (a *Agent) Interrupt(done func(error)) {
 	a.stops = append(a.stops, done)
 }
 
-// Idle is the tracker's: ur has reported idle and holds no input, and ur
-// starts a turn only with an input.
+// Idle is the tracker's, while ur has acknowledged every configure command:
+// ur has reported idle and holds no input, and ur starts a turn only with an
+// input.
 func (a *Agent) Idle() bool {
-	return a.tracker.Idle()
+	return a.tracker.Idle() && len(a.configures) == 0
 }
 
-// Configure sends ur the changed settings, which it uses from the next
-// request. ur reads them before any later input.
-func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
+// SetPermissionMode sends ur the settings with mode, which ur uses from its
+// next tool call, and reports them once ur acknowledges them.
+func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
+	settings := a.latest()
+	if settings.PermissionMode == mode {
+		return nil
+	}
+	settings.PermissionMode = mode
+	return a.configure(settings, nil)
+}
+
+// Configure sends ur the settings with the model and effort, which it uses
+// from the next request, and calls done once ur acknowledges them.
+func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
+	if err := a.configure(a.latest().With(change), done); err != nil {
+		done(err)
+	}
+}
+
+// latest is the settings of the last configure command written, or else the
+// settings ur uses.
+func (a *Agent) latest() agent.Settings {
+	if n := len(a.configures); n > 0 {
+		return a.configures[n-1].settings
+	}
+	return a.settings
+}
+
+// configure writes settings to ur, which acknowledges them once in use.
+func (a *Agent) configure(settings agent.Settings, done func(error)) error {
 	if a.exited {
-		done(agent.ErrExited)
-		return
+		return agent.ErrExited
 	}
-	if !a.Idle() {
-		done(agent.ErrBusy)
-		return
+	if err := a.stdin.Encode(wire.Command{Type: wire.CommandConfigure, Settings: &settings}); err != nil {
+		return fmt.Errorf("configure Ur: %w", err)
 	}
-	settings := patch.Apply(a.settings)
-	if settings != a.settings {
-		if err := a.stdin.Encode(wire.Command{Type: wire.CommandConfigure, Settings: &settings}); err != nil {
-			done(err)
-			return
-		}
-		a.settings = settings
-		a.onConfigured(settings)
+	a.configures = append(a.configures, configure{settings, done})
+	return nil
+}
+
+// configured takes ur's acknowledgement of the oldest configure command
+// written, as ur carries out its commands in order.
+func (a *Agent) configured() error {
+	if len(a.configures) == 0 {
+		return errors.New("configured without a configure command")
 	}
-	done(nil)
+	c := a.configures[0]
+	a.configures = a.configures[1:]
+	if c.settings != a.settings {
+		a.settings = c.settings
+		a.onConfigured(c.settings)
+	}
+	if c.done != nil {
+		c.done(nil)
+	}
+	return nil
 }
 
 // Parkable is true while idle: the conversation file holds the whole
@@ -306,7 +352,7 @@ func (a *Agent) Parkable() bool {
 func (a *Agent) Stop() {
 	a.proc.Terminate(agent.KillAfter)
 	reason := ""
-	if !a.Idle() {
+	if !a.tracker.Idle() {
 		reason = "stopped"
 	}
 	a.end(reason)
@@ -326,6 +372,18 @@ func (a *Agent) end(reason string) {
 		stop(nil)
 	}
 	a.stops = nil
+	// An unacknowledged permission mode is kept for the next process; the
+	// session keeps an unacknowledged model and effort itself.
+	if mode := a.latest().PermissionMode; mode != a.settings.PermissionMode {
+		a.settings.PermissionMode = mode
+		a.onConfigured(a.settings)
+	}
+	for _, c := range a.configures {
+		if c.done != nil {
+			c.done(agent.ErrExited)
+		}
+	}
+	a.configures = nil
 	a.turn = ""
 	a.exited = true
 	close(a.done)

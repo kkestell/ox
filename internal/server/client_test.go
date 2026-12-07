@@ -263,6 +263,22 @@ func (c *client) updates(sessionID string) []agent.Update {
 }
 
 // idle waits for the session to report itself idle.
+// configuredParams are a session/configured notification's params.
+type configuredParams struct {
+	agent.Settings
+	Pending *agent.ModelEffort `json:"pending"`
+	Error   string             `json:"error"`
+}
+
+// configured returns the params of the next session/configured notification
+// for sessionID.
+func (c *client) configured(sessionID string) configuredParams {
+	c.t.Helper()
+	var params configuredParams
+	json.Unmarshal(c.next(func(m message) bool { return m.Method == "session/configured" && m.sessionID() == sessionID }).Params, &params)
+	return params
+}
+
 func (c *client) idle(sessionID string) {
 	c.t.Helper()
 	c.updateWhere(sessionID, func(u agent.Update) bool { return u.Type == agent.UpdateState && u.State == agent.StateIdle })

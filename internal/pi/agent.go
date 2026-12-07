@@ -485,24 +485,21 @@ func (a *Agent) Idle() bool {
 	return ok && a.tracker.Idle() && a.approvals.Empty()
 }
 
-// Configure applies a permission mode change at once, since Ox applies it.
-// A model or effort change is written to Pi, one command at a time, and read
-// back from Pi's state.
-func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
-	if _, ok := a.phase.(exited); ok {
-		done(agent.ErrExited)
-		return
-	}
-	if !a.Idle() {
-		done(agent.ErrBusy)
-		return
-	}
-	want := patch.Apply(a.settings)
-	if want.PermissionMode != a.settings.PermissionMode {
-		a.settings.PermissionMode = want.PermissionMode
+// SetPermissionMode takes effect at once: Ox routes each tool call by the
+// mode it holds then.
+func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
+	if mode != a.settings.PermissionMode {
+		a.settings.PermissionMode = mode
 		a.onConfigured(a.settings)
 	}
-	if want.Model == a.settings.Model && want.Effort == a.settings.Effort {
+	return nil
+}
+
+// Configure writes a model or effort change to Pi, one command at a time, and
+// reads it back from Pi's state.
+func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
+	want := a.settings.With(change)
+	if want == a.settings {
 		done(nil)
 		return
 	}

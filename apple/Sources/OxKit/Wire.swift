@@ -313,7 +313,9 @@ public enum Event: Sendable, Equatable {
     // unread turn.
     case sessionUnread(String, Int64)
     case sessionRead(String)
-    case sessionConfigured(String, Settings)
+    // sessionConfigured carries the settings the session uses, the model and
+    // effort change waiting to apply, if any, and the failure of a change.
+    case sessionConfigured(String, Settings, pending: ModelEffort?, error: String?)
 }
 
 public enum SessionState: String, Sendable, Decodable {
@@ -605,6 +607,26 @@ public struct Settings: Sendable, Equatable, Decodable {
     }
 }
 
+// ModelEffort is a model and effort change oxd has accepted and the harness
+// has not applied yet.
+public struct ModelEffort: Sendable, Equatable, Decodable {
+    public let model: String
+    public let effort: String
+
+    public init(model: String, effort: String) {
+        self.model = model
+        self.effort = effort
+    }
+
+    enum CodingKeys: String, CodingKey { case model, effort }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decode(String.self, forKey: .model)
+        effort = try c.decodeIfPresent(String.self, forKey: .effort) ?? ""
+    }
+}
+
 // SettingsPatch is the one setting a user changed. session/configure takes
 // only that field, and oxd applies it to the session's current settings.
 public struct SettingsPatch: Sendable, Equatable {
@@ -762,24 +784,28 @@ public struct Skill: Sendable, Equatable, Decodable {
 // Snapshot is session/get's result, with what the transcript reads.
 public struct Snapshot: Sendable, Decodable {
     public let settings: Settings
+    public let pending: ModelEffort?
     public let queued: [Input]
     public let history: [Update]
     public let approvals: [Approval]
 
     public init(
-        settings: Settings = Settings(), queued: [Input], history: [Update], approvals: [Approval] = []
+        settings: Settings = Settings(), pending: ModelEffort? = nil, queued: [Input], history: [Update],
+        approvals: [Approval] = []
     ) {
         self.settings = settings
+        self.pending = pending
         self.queued = queued
         self.history = history
         self.approvals = approvals
     }
 
-    enum CodingKeys: String, CodingKey { case queued, history, approvals }
+    enum CodingKeys: String, CodingKey { case pending, queued, history, approvals }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         settings = try Settings(from: decoder)
+        pending = try c.decodeIfPresent(ModelEffort.self, forKey: .pending)
         queued = try c.decode([Input].self, forKey: .queued)
         history = try c.decode([Update].self, forKey: .history)
         approvals = try c.decodeIfPresent([Approval].self, forKey: .approvals) ?? []
@@ -853,7 +879,7 @@ private struct Line: Decodable {
             return .event(.sessionDestroyed(try params(SessionID.self).sessionID))
         case "session/configured":
             let p = try params(ConfiguredParams.self)
-            return .event(.sessionConfigured(p.sessionID, p.settings))
+            return .event(.sessionConfigured(p.sessionID, p.settings, pending: p.pending, error: p.error))
         case "session/archived", "session/unarchived":
             return .event(.sessionArchived(try params(SessionID.self).sessionID, method == "session/archived"))
         case "session/pinned", "session/unpinned":
@@ -896,12 +922,20 @@ private struct SessionID: Decodable {
 private struct ConfiguredParams: Decodable {
     let sessionID: String
     let settings: Settings
+    let pending: ModelEffort?
+    let error: String?
 
-    enum CodingKeys: String, CodingKey { case sessionID = "session_id" }
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case pending, error
+    }
 
     init(from decoder: Decoder) throws {
-        sessionID = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .sessionID)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionID = try c.decode(String.self, forKey: .sessionID)
         settings = try Settings(from: decoder)
+        pending = try c.decodeIfPresent(ModelEffort.self, forKey: .pending)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
     }
 }
 

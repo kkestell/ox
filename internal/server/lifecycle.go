@@ -36,6 +36,30 @@ type phaseParked struct{}
 type phaseRunning struct {
 	agent     agent.Agent
 	parkTimer *time.Timer // armed while the agent is parkable
+	// choice is the latest model and effort the user chose, kept until the
+	// agent applies it or refuses it, or nil.
+	choice *agent.ModelEffort
+	// inflight is the model and effort handed to the agent's Configure, until
+	// it calls done, or nil.
+	inflight *agent.ModelEffort
+	// held is the input sent while a choice or a configuration waits, oldest
+	// first, which the agent gets once neither does, so it runs on the new
+	// settings.
+	held []agent.Input
+}
+
+// waiting reports that a model and effort choice or configuration waits.
+func (r *phaseRunning) waiting() bool {
+	return r.choice != nil || r.inflight != nil
+}
+
+// shown is the state the session publishes for the agent's state: running
+// while the session holds input, as for input the agent has not taken.
+func (r *phaseRunning) shown(state string) string {
+	if len(r.held) > 0 && (state == agent.StateIdle || state == agent.StateBackground) {
+		return agent.StateRunning
+	}
+	return state
 }
 
 // phaseDeleting holds a session from the start of its delete until the delete
@@ -86,10 +110,11 @@ func (sess *session) deleting() bool {
 	return ok
 }
 
-// free reports whether the session is parked or its agent is idle.
+// free reports whether the session is parked, or its agent is idle and it
+// holds no input.
 func (sess *session) free() bool {
-	a := sess.agent()
-	return a == nil || a.Idle()
+	r, ok := sess.life.phase.(*phaseRunning)
+	return !ok || r.agent.Idle() && len(r.held) == 0
 }
 
 // retiredProcesses is a copy of the Reaped channels of the session's dropped
@@ -134,18 +159,143 @@ func (sess *session) run() {
 		case <-park:
 			sess.stop()
 		}
+		sess.settle()
 		sess.armPark()
 	}
 }
 
-// snapshot is the agent's snapshot, or a parked one with no approvals or
-// inputs while the session is parked.
+// settle hands the user's model and effort choice to the agent once it is
+// idle and no configuration is in flight, and passes the agent the held input
+// once neither waits. It is the only caller of the agent's Configure.
+func (sess *session) settle() {
+	r, ok := sess.life.phase.(*phaseRunning)
+	if !ok {
+		return
+	}
+	if r.choice != nil && r.inflight == nil && r.agent.Idle() {
+		sess.configureAgent(r)
+	}
+	if !r.waiting() {
+		sess.release(r)
+	}
+}
+
+// release passes the held input to the agent in order. A failed send means
+// the process is exiting, so the rest is dropped.
+func (sess *session) release(r *phaseRunning) {
+	for len(r.held) > 0 {
+		if err := r.agent.Send(r.held[0]); err != nil {
+			log.Printf("session %s: send held input: %v", sess.id, err)
+			sess.dropHeld(r, false)
+			return
+		}
+		r.held = r.held[1:]
+	}
+}
+
+// dropHeld drops the held input with prompt_cancelled, marked Interrupted for
+// an interrupt.
+func (sess *session) dropHeld(r *phaseRunning, interrupted bool) {
+	held := r.held
+	r.held = nil
+	for _, input := range held {
+		dropped := input.Update(agent.UpdatePromptCancelled)
+		dropped.Interrupted = interrupted
+		dropped.Time = time.Now()
+		sess.update(dropped)
+	}
+}
+
+// showState publishes the session's state when it changes, naming messageID.
+func (sess *session) showState(r *phaseRunning, messageID string) {
+	if state := r.shown(r.agent.Snapshot().State); state != sess.state {
+		sess.update(agent.Update{MessageID: messageID, Type: agent.UpdateState, State: state, Time: time.Now()})
+	}
+}
+
+// fromAgent publishes an update of the session's agent. The session announced
+// held input when it took it, and is running while it holds input.
+func (sess *session) fromAgent(update agent.Update) {
+	if r, ok := sess.life.phase.(*phaseRunning); ok {
+		switch update.Type {
+		case agent.UpdatePromptQueued:
+			if slices.ContainsFunc(r.held, func(in agent.Input) bool { return in.MessageID == update.MessageID }) {
+				return
+			}
+		case agent.UpdateState:
+			if update.State = r.shown(update.State); update.State == sess.state {
+				return
+			}
+		}
+	}
+	sess.update(update)
+}
+
+// configureAgent hands the user's choice to the agent. A refusal drops the
+// choice only if the user has not chosen again since; a newer choice is
+// handed over next.
+func (sess *session) configureAgent(r *phaseRunning) {
+	change := *r.choice
+	r.inflight = &change
+	r.agent.Configure(change, func(err error) {
+		r.inflight = nil
+		if errors.Is(err, agent.ErrExited) {
+			// The agent's park folds the choice into the stored settings.
+			return
+		}
+		if err != nil {
+			// The session keeps the settings the harness reports.
+			log.Printf("session %s: configure: %v", sess.id, err)
+			if *r.choice == change {
+				r.choice = nil
+			}
+		}
+		sess.normalize()
+		if err != nil {
+			sess.announce(err)
+		}
+	})
+}
+
+// normalize drops a choice equal to the applied model and effort while no
+// configuration is in flight; while one is, the choice may still have to undo
+// it.
+func (sess *session) normalize() {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.inflight == nil && r.choice != nil && *r.choice == sess.settings.ModelEffort() {
+		r.choice = nil
+	}
+}
+
+// pending is the user's model and effort choice while it differs from the
+// applied one, or nil.
+func (sess *session) pending() *agent.ModelEffort {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.choice != nil && *r.choice != sess.settings.ModelEffort() {
+		return r.choice
+	}
+	return nil
+}
+
+// requested is the user's latest choice of settings: the applied settings
+// with the pending model and effort laid over them.
+func (sess *session) requested() agent.Settings {
+	if pending := sess.pending(); pending != nil {
+		return sess.settings.With(*pending)
+	}
+	return sess.settings
+}
+
+// snapshot is the agent's snapshot with the held input queued behind its
+// own, or a parked one with no approvals or inputs while the session is
+// parked.
 func (sess *session) snapshot() agent.Snapshot {
-	a := sess.agent()
-	if a == nil {
+	r, ok := sess.life.phase.(*phaseRunning)
+	if !ok {
 		return agent.Snapshot{State: agent.StateParked, Approvals: []agent.Approval{}, Queued: []agent.Input{}}
 	}
-	return a.Snapshot()
+	snapshot := r.agent.Snapshot()
+	snapshot.State = r.shown(snapshot.State)
+	snapshot.Queued = append(snapshot.Queued, r.held...)
+	return snapshot
 }
 
 // armPark starts the park timer when the agent becomes parkable and stops it
@@ -170,23 +320,23 @@ var (
 	errDeleting = errors.New("session is being deleted")
 )
 
-// start returns the session's running agent, starting a parked session for
-// an input, unless it is archived or being deleted. The sender receives the
-// error of a harness that cannot be launched; a start that fails later ends
-// the agent, which drops its inputs and reports why.
-func (sess *session) start() (agent.Agent, error) {
-	if a := sess.agent(); a != nil {
-		return a, nil
+// start starts a parked session for an input, unless it is archived or being
+// deleted. The sender receives the error of a harness that cannot be
+// launched; a start that fails later ends the agent, which drops its inputs
+// and reports why.
+func (sess *session) start() error {
+	if sess.agent() != nil {
+		return nil
 	}
 	if sess.isArchived() {
-		return nil, errArchived
+		return errArchived
 	}
 	if sess.deleting() {
-		return nil, errDeleting
+		return errDeleting
 	}
 	directory, err := sess.runDirectory()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
 		SessionID: sess.id,
@@ -202,16 +352,16 @@ func (sess *session) start() (agent.Agent, error) {
 			Instructions: sessionInstructions,
 			Approved:     approvedTools(),
 		},
-		OnUpdate:     sess.update,
+		OnUpdate:     sess.fromAgent,
 		OnResumable:  sess.markResumable,
 		OnConfigured: sess.adopt,
 		OnError:      func(err error) { log.Printf("session %s: %v", sess.id, err) },
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sess.enter(&phaseRunning{agent: a})
-	return a, nil
+	return nil
 }
 
 // stop ends the agent at once; its process exits in the background.
@@ -222,13 +372,25 @@ func (sess *session) stop() {
 	}
 }
 
-// park parks the session, whose agent has ended.
+// park parks the session, whose agent has ended. The user's choice goes into
+// the stored settings, which the next process starts with, and the held input
+// is dropped.
 func (sess *session) park(r *phaseRunning) {
 	if r.parkTimer != nil {
 		r.parkTimer.Stop()
 	}
 	sess.enter(phaseParked{})
+	sess.settleEnded(r)
 	sess.retire(r.agent)
+}
+
+// settleEnded stores the user's choice of an agent that has ended, which the
+// next process starts with, and drops the held input.
+func (sess *session) settleEnded(r *phaseRunning) {
+	if r.choice != nil {
+		sess.adopt(sess.settings.With(*r.choice))
+	}
+	sess.dropHeld(r, false)
 }
 
 // retire drops the agent that has ended, keeping what tells when its
@@ -287,6 +449,7 @@ func (sess *session) destroy(reply func(error)) {
 	// The process stops first, so it records nothing after the events are gone.
 	if running != nil {
 		running.agent.Stop()
+		sess.settleEnded(running)
 		sess.retire(running.agent)
 	}
 	retired := sess.takeRetired()

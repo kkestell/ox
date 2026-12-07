@@ -787,9 +787,8 @@ func TestInputWaitsForStartup(t *testing.T) {
 	if snapshot := a.Snapshot(); snapshot.State != "running" || !reflect.DeepEqual(snapshot.Queued, []agent.Input{held, second}) {
 		t.Fatalf("the snapshot does not report the held inputs: %+v", snapshot)
 	}
-	result := make(chan error, 1)
-	if a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result)); !errors.Is(<-result, agent.ErrBusy) {
-		t.Fatal("a configuration ran while Claude starts")
+	if a.Idle() {
+		t.Fatal("a starting agent is idle")
 	}
 	if a.Parkable() {
 		t.Fatal("a starting agent is parkable")
@@ -948,8 +947,7 @@ func TestTurnAfterPromptResultIsClaudes(t *testing.T) {
 	output(t, a, `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"found it"}}}`)
 	output(t, a, `{"type":"result","subtype":"success","result":"found it"}`)
 	output(t, a, `{"type":"result","subtype":"success","result":""}`)
-	result := make(chan error, 1)
-	if a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result)); !errors.Is(<-result, agent.ErrBusy) {
+	if a.Idle() {
 		t.Fatal("the prompt released the session before Claude was idle")
 	}
 	state(t, a, "idle")
@@ -981,8 +979,11 @@ func TestBackgroundTasksAfterTurn(t *testing.T) {
 		t.Fatalf("snapshot state %q, want background", got)
 	}
 
+	if !a.Idle() {
+		t.Fatal("an agent in background is not idle")
+	}
 	result := make(chan error, 1)
-	a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "haiku"}, replyTo(result))
 	acknowledge(t, a, controlRequestID(t, input), "success")
 	if err := <-result; err != nil {
 		t.Fatalf("configuration refused in background: %v", err)

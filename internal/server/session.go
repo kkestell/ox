@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -123,18 +122,33 @@ func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
 // it sees the input, and deleted when the send fails, so a failed delivery
 // leaves none stored.
 func (sess *session) deliver(input agent.Input) error {
-	a, err := sess.start()
-	if err != nil {
+	if err := sess.start(); err != nil {
 		return err
 	}
+	var err error
 	if input.Images, err = sess.storeImages(input.Images); err != nil {
 		log.Printf("session %s: store images: %v", sess.id, err)
 		return err
 	}
-	if err := a.Send(input); err != nil {
+	if err := sess.send(input); err != nil {
 		sess.deleteImages(input.Images)
 		return err
 	}
+	return nil
+}
+
+// send passes input to the running agent, or holds it while a model and
+// effort choice or configuration waits.
+func (sess *session) send(input agent.Input) error {
+	r := sess.life.phase.(*phaseRunning)
+	if !r.waiting() {
+		return r.agent.Send(input)
+	}
+	r.held = append(r.held, input)
+	queued := input.Update(agent.UpdatePromptQueued)
+	queued.Time = time.Now()
+	sess.update(queued)
+	sess.showState(r, input.MessageID)
 	return nil
 }
 
@@ -165,54 +179,63 @@ func (sess *session) approve(requestID string, response agent.ApprovalResponse) 
 	return a.Approve(requestID, response)
 }
 
-// interrupt stops the agent's turn. A parked session has none to stop.
+// interrupt drops the held input and stops the agent's turn. A parked
+// session has none to stop.
 func (sess *session) interrupt(done func(error)) {
-	a := sess.agent()
-	if a == nil {
+	r, ok := sess.life.phase.(*phaseRunning)
+	if !ok {
 		done(nil)
 		return
 	}
-	a.Interrupt(done)
+	if len(r.held) > 0 {
+		last := r.held[len(r.held)-1].MessageID
+		sess.dropHeld(r, true)
+		sess.showState(r, last)
+	}
+	r.agent.Interrupt(done)
 }
 
-// configure applies patch to the session's settings. A model alone takes the
-// session's current effort when the model offers it, so a client need not know
-// the effort. A parked session adopts the settings at once, unless it is
-// archived; a running one hands the patch to its agent.
-func (sess *session) configure(patch agent.SettingsPatch, done func(error)) {
+// configure applies patch to the user's latest choice of settings. A model
+// alone takes the chosen effort when the model offers it, so a client need not
+// know the effort. A parked session adopts the settings at once, unless it is
+// archived. A running one hands a permission mode to its agent, which applies
+// it at once, and keeps a model and effort pending until the agent is idle.
+func (sess *session) configure(patch agent.SettingsPatch) error {
 	harness := sess.server.config.Harnesses[sess.harness]
+	requested := sess.requested()
 	if patch.Model != nil && patch.Effort == nil {
-		if effort := harness.Effort(*patch.Model, sess.settings.Effort); effort != sess.settings.Effort {
+		if effort := harness.Effort(*patch.Model, requested.Effort); effort != requested.Effort {
 			patch.Effort = &effort
 		}
 	}
-	settings := patch.Apply(sess.settings)
+	settings := patch.Apply(requested)
 	// Only the model and effort the patch changes are checked, so a stored
 	// model the configuration no longer offers can stay.
 	if patch.Model != nil || patch.Effort != nil {
 		if err := harness.CheckModel(settings.Model, settings.Effort); err != nil {
-			done(&codedError{jsonrpc.InvalidParams, err.Error()})
-			return
+			return &codedError{jsonrpc.InvalidParams, err.Error()}
 		}
 	}
-	a := sess.agent()
-	if a == nil {
+	r, running := sess.life.phase.(*phaseRunning)
+	if !running {
 		if sess.isArchived() {
-			done(errArchived)
-			return
+			return errArchived
 		}
 		sess.adopt(settings)
-		done(nil)
-		return
+		return nil
 	}
-	a.Configure(patch, func(err error) {
-		if errors.Is(err, agent.ErrExited) {
-			// Retain any changes the harness made in the meantime.
-			sess.adopt(patch.Apply(sess.settings))
-			err = nil
+	if patch.PermissionMode != nil {
+		if err := r.agent.SetPermissionMode(*patch.PermissionMode); err != nil {
+			return err
 		}
-		done(err)
-	})
+	}
+	if patch.Model != nil || patch.Effort != nil {
+		choice := settings.ModelEffort()
+		r.choice = &choice
+		sess.normalize()
+		sess.announce(nil)
+	}
+	return nil
 }
 
 // deleteImages deletes the images of a prompt that was dropped or never sent.
@@ -229,15 +252,14 @@ func (sess *session) deleteImages(images []agent.Image) {
 	}
 }
 
-// acceptMessage hands a message to the agent, which queues it behind every
-// input it has not taken.
+// acceptMessage sends a message, which queues it behind every input the
+// agent has not taken.
 func (sess *session) acceptMessage(message agent.Input) error {
-	a, err := sess.start()
-	if err != nil {
+	if err := sess.start(); err != nil {
 		return err
 	}
 	message.MessageID = newID()
-	return a.Send(message)
+	return sess.send(message)
 }
 
 // post runs op on the session's goroutine. It reports false once the session
@@ -437,10 +459,23 @@ func (sess *session) adopt(settings agent.Settings) {
 	if err := sess.save(); err != nil {
 		log.Printf("session %s: store settings: %v", sess.id, err)
 	}
-	sess.server.broadcast("session/configured", struct {
+	sess.normalize()
+	sess.announce(nil)
+}
+
+// announce tells every client the settings the session uses, the model and
+// effort change pending, if any, and err, the failure of a pending change.
+func (sess *session) announce(err error) {
+	params := struct {
 		SessionID string `json:"session_id"`
 		agent.Settings
-	}{sess.id, settings})
+		Pending *agent.ModelEffort `json:"pending,omitempty"`
+		Error   string             `json:"error,omitempty"`
+	}{SessionID: sess.id, Settings: sess.settings, Pending: sess.pending()}
+	if err != nil {
+		params.Error = err.Error()
+	}
+	sess.server.broadcast("session/configured", params)
 }
 
 // markResumable keeps the token even when storing it fails, as adopt keeps

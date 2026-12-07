@@ -60,7 +60,8 @@ type approval struct {
 // interruption is an interrupt command.
 type interruption struct{}
 
-// configuration is a configure command's settings, for the next request.
+// configuration is a configure command's settings, for the next tool call and
+// request.
 type configuration struct{ agent.Settings }
 
 // inputEnded ends stdin, with the error that ended it, or nil at its end.
@@ -165,6 +166,7 @@ func (e *engine) handle(ev event) error {
 		e.interrupt()
 	case configuration:
 		e.settings = ev.Settings
+		e.emit(wire.Event{Type: wire.EventConfigured})
 	case delta:
 		return e.onDelta(ev)
 	case streamed:

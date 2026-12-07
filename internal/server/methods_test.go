@@ -861,9 +861,11 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("configuration took an effort the model does not offer: %+v", invalid.Error)
 	}
 	c.call("session/configure", map[string]string{"session_id": id, "effort": "high"})
-	configured := c.next(func(m message) bool { return m.Method == "session/configured" })
-	if !strings.Contains(string(configured.Params), `"model":"m","effort":"high","permission_mode":"auto"`) {
-		t.Fatalf("configuring effort changed other settings: %s", configured.Params)
+	if p := c.configured(id); p.Pending == nil || *p.Pending != (agent.ModelEffort{Model: "m", Effort: "high"}) {
+		t.Fatalf("the effort change was not pending: %+v", p)
+	}
+	if p := c.configured(id); p.Pending != nil || p.Settings != (agent.Settings{Model: "m", Effort: "high", PermissionMode: agent.Auto}) {
+		t.Fatalf("configuring effort changed other settings: %+v", p)
 	}
 
 	type got struct {
@@ -1249,8 +1251,8 @@ func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	}
 }
 
-// A process that exits during a configuration is replaced by one started with
-// the requested settings, so the configuration succeeds.
+// A process that exits while a model and effort change is pending is replaced
+// by one started with the change.
 func TestConfigurationOutlivesItsProcess(t *testing.T) {
 	dir := t.TempDir()
 	args, exit := filepath.Join(dir, "args"), filepath.Join(dir, "exit")
@@ -1289,30 +1291,29 @@ while [ ! -e '` + exit + `' ]; do sleep .02; done
 	id := created.ID
 	c.idle(id)
 
-	configure := c.send("session/configure", map[string]string{"session_id": id, "model": "new", "effort": "high"})
-	checkSettings := func(data []byte, want agent.Settings) {
+	c.call("session/configure", map[string]string{"session_id": id, "model": "new", "effort": "high"})
+	want := func(p configuredParams, settings agent.Settings, pending *agent.ModelEffort) {
 		t.Helper()
-		var got agent.Settings
-		if err := json.Unmarshal(data, &got); err != nil || got != want {
-			t.Fatalf("settings %+v, want %+v (%v)", got, want, err)
+		if p.Settings != settings || (p.Pending == nil) != (pending == nil) || pending != nil && *p.Pending != *pending {
+			t.Fatalf("settings %+v pending %+v, want %+v pending %+v", p.Settings, p.Pending, settings, pending)
 		}
 	}
-	nextConfigured := func() []byte {
-		return c.next(func(m message) bool { return m.Method == "session/configured" && m.sessionID() == id }).Params
-	}
+	change := &agent.ModelEffort{Model: "new", Effort: "high"}
+	want(c.configured(id), agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.Auto}, change)
 	beforeExit := agent.Settings{Model: "new", Effort: "low", PermissionMode: agent.Auto}
-	checkSettings(nextConfigured(), beforeExit)
-	checkSettings(c.call("session/get", map[string]string{"session_id": id}), beforeExit)
+	want(c.configured(id), beforeExit, change)
+	var got configuredParams
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
+	want(got, beforeExit, change)
 	if err := os.WriteFile(exit, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r := c.response(configure); r.Error != nil {
-		t.Fatalf("a configuration whose process exited failed: %+v", r.Error)
-	}
 	afterExit := agent.Settings{Model: "new", Effort: "high", PermissionMode: agent.Auto}
-	checkSettings(nextConfigured(), afterExit)
+	want(c.configured(id), afterExit, nil)
 	c.update(id, "parked")
-	checkSettings(c.call("session/get", map[string]string{"session_id": id}), afterExit)
+	got = configuredParams{}
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
+	want(got, afterExit, nil)
 	c.forget(id)
 	c.call("session/send", map[string]string{"session_id": id, "text": "again"})
 	c.update(id, "prompt")
@@ -1804,9 +1805,6 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 			if busy := c.request("session/send", map[string]string{"session_id": id, "text": "again"}); busy.Error == nil || busy.Error.Code != sessionBusy {
 				t.Fatalf("a second prompt was queued: %+v", busy.Error)
 			}
-			if busy := c.request("session/configure", map[string]string{"session_id": id, "model": "m"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-				t.Fatalf("a configuration ran while a prompt was untaken: %+v", busy.Error)
-			}
 			var snapshot struct {
 				Queued []agent.Input `json:"queued"`
 			}
@@ -1925,8 +1923,8 @@ type configuringAgent struct {
 	started chan<- struct{}
 }
 
-func (a configuringAgent) Configure(patch agent.SettingsPatch, done func(error)) {
-	a.Agent.Configure(patch, done)
+func (a configuringAgent) Configure(change agent.ModelEffort, done func(error)) {
+	a.Agent.Configure(change, done)
 	a.started <- struct{}{}
 }
 
@@ -1946,7 +1944,7 @@ type messaging struct {
 func newMessaging(t *testing.T) *messaging {
 	t.Helper()
 	cfg := &config.Config{Harnesses: map[string]config.Harness{
-		"fake":   {Models: []config.Model{{ID: "m"}}},
+		"fake":   {Models: []config.Model{{ID: "m"}, {ID: "n"}}},
 		"broken": {Models: []config.Model{{ID: "m"}}},
 	}, MaxChildDepth: 1}
 	configuring := make(chan struct{}, 1)
@@ -2082,17 +2080,16 @@ func (ms *messaging) notified(text string) {
 	}
 }
 
-// configureB sends B a configuration and returns its request's ID once the
-// configuration runs.
-func (ms *messaging) configureB() string {
+// configureB changes B's model to n and returns once B's agent is
+// configuring.
+func (ms *messaging) configureB() {
 	ms.t.Helper()
-	id := ms.c.send("session/configure", map[string]string{"session_id": ms.b, "model": "m"})
+	ms.c.call("session/configure", map[string]string{"session_id": ms.b, "model": "n"})
 	select {
 	case <-ms.configuring:
 	case <-expiry(ms.t):
 		ms.t.Fatal("the configuration did not start")
 	}
-	return id
 }
 
 // Claude in one session lists the others and sends its children messages,
@@ -2234,7 +2231,7 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 
 	t.Log("inputs sent during a configuration wait for it, in order")
 	c.forget(b)
-	configure := ms.configureB()
+	ms.configureB()
 	var prompt struct {
 		MessageID string `json:"message_id"`
 	}
@@ -2244,8 +2241,13 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 	}
 	fromA.tool("send_message", map[string]string{"to": b, "text": "during configuration"})
 	sent := c.update(b, "prompt_queued")
-	if first := c.next(func(m message) bool { return string(m.ID) == configure || isPrompt(m) }); string(first.ID) != configure || first.Error != nil {
-		t.Fatalf("an input was taken before the configuration succeeded: %+v", first)
+	applied := func(m message) bool {
+		var p configuredParams
+		json.Unmarshal(m.Params, &p)
+		return m.Method == "session/configured" && m.sessionID() == b && p.Pending == nil
+	}
+	if first := c.next(func(m message) bool { return applied(m) || isPrompt(m) }); !applied(first) {
+		t.Fatalf("an input was taken before the configuration applied: %+v", first)
 	}
 	for _, want := range []string{prompt.MessageID, sent.MessageID} {
 		if taken := c.update(b, "prompt"); taken.MessageID != want {
@@ -2264,7 +2266,7 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 
 	t.Log("Stop during a configuration drops the inputs sent during it")
 	c.forget(b)
-	configure := ms.configureB()
+	ms.configureB()
 	fromA.tool("send_message", map[string]string{"to": b, "text": "dropped during configuration"})
 	held := c.update(b, "prompt_queued")
 	c.forget(a)
@@ -2273,8 +2275,7 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 		t.Fatalf("Stop during a configuration did not drop the message: %+v", cancelled)
 	}
 	ms.notified("dropped during configuration")
-	if response := c.response(configure); response.Error != nil {
-		t.Fatalf("the configuration failed: %+v", response.Error)
+	for c.configured(b).Pending != nil {
 	}
 	c.call("session/get", map[string]string{"session_id": b})
 	for _, u := range c.updates(b) {
@@ -2464,9 +2465,14 @@ func TestModelChangeKeepsCurrentEffort(t *testing.T) {
 	workspaceID := addWorkspace(t, c1, t.TempDir())
 	id := createFake(t, c1, workspaceID, "first", map[string]any{"model": "a", "effort": "low", "permission_mode": "auto"})
 	c1.idle(id)
+	// The settings the user last chose: the pending change over the applied
+	// settings.
 	settings := func() string {
-		var got agent.Settings
+		var got configuredParams
 		json.Unmarshal(c1.call("session/get", map[string]string{"session_id": id}), &got)
+		if got.Pending != nil {
+			return got.Pending.Model + "/" + got.Pending.Effort
+		}
 		return got.Model + "/" + got.Effort
 	}
 
@@ -2717,4 +2723,391 @@ func TestUnread(t *testing.T) {
 	if got := unreadIn(c2, x); got == 0 {
 		t.Fatalf("after a restart the session whose turn exited is not unread")
 	}
+}
+
+// A permission mode change on a running session applies at once. A model and
+// effort change replies at once and stays pending until the turn ends, then
+// applies before any input sent after it. A later change replaces only the
+// fields it names, a change back to the applied settings cancels it, and a
+// refused change reports its error.
+func TestSettingsChangeDuringTurn(t *testing.T) {
+	efforts := []config.Option{{ID: "low"}, {ID: "high"}}
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m", Efforts: efforts}, {ID: "n", Efforts: efforts}, {ID: "refused", Efforts: efforts}},
+	}}, MaxChildDepth: 1}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "approve T {}", map[string]any{"effort": "low"})
+	asked := c.update(id, "approval")
+	approve := func(requestID string) {
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": requestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+	}
+	want := func(p configuredParams, settings agent.Settings, pending *agent.ModelEffort) {
+		t.Helper()
+		if p.Settings != settings || (p.Pending == nil) != (pending == nil) || pending != nil && *p.Pending != *pending {
+			t.Fatalf("settings %+v pending %+v, want %+v pending %+v", p.Settings, p.Pending, settings, pending)
+		}
+	}
+	configure := func(field, value string) {
+		c.call("session/configure", map[string]string{"session_id": id, field: value})
+	}
+
+	t.Log("a permission mode change applies at once")
+	configure("permission_mode", "yolo")
+	applied := agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.YOLO}
+	want(c.configured(id), applied, nil)
+
+	t.Log("a model change waits for the turn, and an effort change after it replaces only the effort")
+	configure("model", "n")
+	want(c.configured(id), applied, &agent.ModelEffort{Model: "n", Effort: "low"})
+	configure("effort", "high")
+	chosen := &agent.ModelEffort{Model: "n", Effort: "high"}
+	want(c.configured(id), applied, chosen)
+	var got configuredParams
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &got)
+	want(got, applied, chosen)
+
+	t.Log("a child takes its parent's chosen model and effort")
+	child := attach(t, s, id).child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"})
+	if child.Model != "n" || child.Effort != "high" {
+		t.Fatalf("the child took %s/%s, not n/high", child.Model, child.Effort)
+	}
+
+	t.Log("a prompt sent while the change waits is held until it applies")
+	var after struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "after"}), &after)
+	c.update(id, "prompt_queued")
+	c.forget(id)
+	approve(asked.RequestID)
+	isPrompt := func(m message) bool {
+		var u agent.Update
+		json.Unmarshal(m.Params, &u)
+		return m.Method == "session/update" && m.sessionID() == id && u.Type == "prompt"
+	}
+	first := c.next(func(m message) bool { return isPrompt(m) || m.Method == "session/configured" && m.sessionID() == id })
+	if first.Method != "session/configured" {
+		t.Fatalf("the held prompt was taken before the change applied: %s", first.Params)
+	}
+	got = configuredParams{}
+	json.Unmarshal(first.Params, &got)
+	applied = agent.Settings{Model: "n", Effort: "high", PermissionMode: agent.YOLO}
+	want(got, applied, nil)
+	if taken := c.update(id, "prompt"); taken.MessageID != after.MessageID {
+		t.Fatalf("the change's end took %s, not the held prompt %s", taken.MessageID, after.MessageID)
+	}
+	c.idle(id)
+
+	t.Log("a change back to the applied settings cancels it and releases held input")
+	c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
+	asked = c.update(id, "approval")
+	configure("model", "m")
+	want(c.configured(id), applied, &agent.ModelEffort{Model: "m", Effort: "high"})
+	var next struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "next"}), &next)
+	configure("model", "n")
+	want(c.configured(id), applied, nil)
+	c.forget(id)
+	approve(asked.RequestID)
+	if taken := c.update(id, "prompt"); taken.MessageID != next.MessageID {
+		t.Fatalf("took %s, not the released prompt %s", taken.MessageID, next.MessageID)
+	}
+	c.idle(id)
+	for _, m := range c.received(id) {
+		if m.Method == "session/configured" {
+			t.Fatalf("a cancelled change was applied: %s", m.Params)
+		}
+	}
+
+	t.Log("a refused change clears the pending change and reports why")
+	configure("model", "refused")
+	want(c.configured(id), applied, &agent.ModelEffort{Model: "refused", Effort: "high"})
+	if failed := c.configured(id); failed.Error == "" {
+		t.Fatalf("the refusal carried no error: %+v", failed)
+	} else {
+		want(failed, applied, nil)
+	}
+
+	t.Log("held input is queued for session/get and refuses another prompt; an interrupt drops it, ends the turn, and the change applies")
+	c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
+	c.update(id, "approval")
+	configure("effort", "low")
+	want(c.configured(id), applied, &agent.ModelEffort{Model: "n", Effort: "low"})
+	var held struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "held"}), &held)
+	if busy := c.request("session/send", map[string]string{"session_id": id, "text": "another"}); busy.Error == nil || busy.Error.Code != sessionBusy {
+		t.Fatalf("a second prompt was accepted beside held input: %+v", busy.Error)
+	}
+	var snapshot struct {
+		State  string        `json:"state"`
+		Queued []agent.Input `json:"queued"`
+	}
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
+	if snapshot.State != agent.StateRequiresAction || len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != held.MessageID {
+		t.Fatalf("session/get reported %+v, not the held input queued", snapshot)
+	}
+	c.forget(id)
+	c.call("session/interrupt", map[string]string{"session_id": id})
+	if dropped := c.update(id, "prompt_cancelled"); dropped.MessageID != held.MessageID {
+		t.Fatalf("the interrupt did not drop the held input: %+v", dropped)
+	}
+	applied.Effort = "low"
+	want(c.configured(id), applied, nil)
+	c.idle(id)
+	for _, u := range c.updates(id) {
+		if u.Type == agent.UpdatePrompt {
+			t.Fatalf("the dropped input was taken: %+v", u)
+		}
+	}
+
+	t.Log("a delete drops held input and stores the pending change, as a stop does")
+	c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
+	c.update(id, "approval")
+	configure("effort", "high")
+	want(c.configured(id), applied, &agent.ModelEffort{Model: "n", Effort: "high"})
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "held"}), &held)
+	c.call("session/destroy", map[string]string{"session_id": child.SessionID})
+	c.forget(id)
+	c.call("session/destroy", map[string]string{"session_id": id})
+	if dropped := c.update(id, "prompt_cancelled"); dropped.MessageID != held.MessageID {
+		t.Fatalf("the delete did not drop the held input: %+v", dropped)
+	}
+	applied.Effort = "high"
+	want(c.configured(id), applied, nil)
+}
+
+// refusingAgent refuses every configuration at once, as a harness whose
+// Configure finishes within the call can.
+type refusingAgent struct{ agent.Agent }
+
+func (refusingAgent) Configure(_ agent.ModelEffort, done func(error)) {
+	done(errors.New("refused at once"))
+}
+
+// A change refused within Configure releases the input held for it.
+func TestImmediateRefusalReleasesHeldInput(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {Models: []config.Model{{ID: "m"}, {ID: "n"}}}}}
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return refusingAgent{a}, err
+	}
+	// A titled session starts no titling, whose reply would wake its goroutine.
+	st := openStore(t)
+	titled := fakeSession("titled")
+	titled.Title = "Titled"
+	storeParked(t, st, t.TempDir(), titled)
+	s, err := newServer(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	id := titled.ID
+	c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
+	asked := c.update(id, "approval")
+	c.call("session/configure", map[string]string{"session_id": id, "model": "n"})
+	var held struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "held"}), &held)
+	c.forget(id)
+	c.call("session/approve", map[string]any{"session_id": id, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+	if p := c.configured(id); p.Error != "refused at once" || p.Pending != nil || p.Model != "m" {
+		t.Fatalf("the refusal was announced as %+v", p)
+	}
+	if taken := c.update(id, "prompt"); taken.MessageID != held.MessageID {
+		t.Fatalf("took %s, not the held prompt %s", taken.MessageID, held.MessageID)
+	}
+}
+
+// gatedAgent hands each Configure to the test, which finishes it on the
+// session's goroutine, so changes can be made while one is outstanding.
+type gatedAgent struct {
+	agent.Agent
+	configures chan<- gatedConfigure
+	gated      bool // a Configure waits on the test; used on the session's goroutine
+}
+
+// gatedConfigure is a Configure waiting on the test.
+type gatedConfigure struct {
+	agent  *gatedAgent
+	change agent.ModelEffort
+	done   func(error)
+}
+
+func (a *gatedAgent) Idle() bool { return !a.gated && a.Agent.Idle() }
+
+func (a *gatedAgent) Configure(change agent.ModelEffort, done func(error)) {
+	a.gated = true
+	a.configures <- gatedConfigure{a, change, func(err error) {
+		a.gated = false
+		done(err)
+	}}
+}
+
+// Changes made while a configuration is outstanding: a later choice replaces
+// the one in flight and applies after it, a permission mode applies at once
+// and survives the configuration, a change back to the applied settings
+// undoes the one in flight, and a refusal drops only the refused choice. Input
+// sent meanwhile is taken only once the last choice applies.
+func TestSettingsChangeDuringConfiguration(t *testing.T) {
+	efforts := []config.Option{{ID: "low"}, {ID: "high"}}
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m", Efforts: efforts}, {ID: "n", Efforts: efforts}, {ID: "o", Efforts: efforts}},
+	}}}
+	configures := make(chan gatedConfigure, 1)
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return &gatedAgent{Agent: a, configures: configures}, err
+	}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "approve T {}", map[string]any{"effort": "low"})
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.mu.Unlock()
+
+	want := func(p configuredParams, settings agent.Settings, pending *agent.ModelEffort) {
+		t.Helper()
+		if p.Settings != settings || (p.Pending == nil) != (pending == nil) || pending != nil && *p.Pending != *pending {
+			t.Fatalf("settings %+v pending %+v, want %+v pending %+v", p.Settings, p.Pending, settings, pending)
+		}
+	}
+	configure := func(field, value string) {
+		c.call("session/configure", map[string]string{"session_id": id, field: value})
+	}
+	// runTurn starts a turn that waits on an approval, chooses model, and
+	// ends the turn, which hands the choice to the agent.
+	runTurn := func(model string) {
+		t.Helper()
+		c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
+		asked := c.update(id, "approval")
+		configure("model", model)
+		c.configured(id)
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+	}
+	outstanding := func(change agent.ModelEffort) gatedConfigure {
+		t.Helper()
+		select {
+		case g := <-configures:
+			if g.change != change {
+				t.Fatalf("configured %+v, not %+v", g.change, change)
+			}
+			return g
+		case <-expiry(t):
+			t.Fatalf("no configuration of %+v", change)
+			return gatedConfigure{}
+		}
+	}
+	// finish has the harness apply g, then runs then on the session's
+	// goroutine before the harness reports it.
+	finish := func(g gatedConfigure, then func()) {
+		sess.post(func() {
+			g.agent.Agent.Configure(g.change, g.done)
+			then()
+		})
+	}
+	hold := func(text string) string {
+		t.Helper()
+		var sent struct {
+			MessageID string `json:"message_id"`
+		}
+		json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": text}), &sent)
+		c.updateWhere(id, func(u agent.Update) bool { return u.Type == agent.UpdatePromptQueued && u.MessageID == sent.MessageID })
+		// The agent is idle while it configures, and the held input keeps
+		// the session running.
+		if state := c.updateWhere(id, func(u agent.Update) bool { return u.Type == agent.UpdateState && u.MessageID == sent.MessageID }); state.State != agent.StateRunning {
+			t.Fatalf("holding input published %+v, not running", state)
+		}
+		return sent.MessageID
+	}
+	// appliedThenTaken checks that settings apply with nothing pending before
+	// the held input is taken.
+	appliedThenTaken := func(settings agent.Settings, held string) {
+		t.Helper()
+		taken := func(m message) bool {
+			var u agent.Update
+			json.Unmarshal(m.Params, &u)
+			return m.Method == "session/update" && m.sessionID() == id && u.Type == agent.UpdatePrompt && u.MessageID == held
+		}
+		first := c.next(func(m message) bool { return taken(m) || m.Method == "session/configured" && m.sessionID() == id })
+		if first.Method != "session/configured" {
+			t.Fatalf("the held input was taken before the choice applied: %s", first.Params)
+		}
+		var p configuredParams
+		json.Unmarshal(first.Params, &p)
+		want(p, settings, nil)
+		c.updateWhere(id, func(u agent.Update) bool {
+			return u.Type == agent.UpdateState && u.State == agent.StateIdle && u.MessageID == held
+		})
+		for _, u := range c.updates(id) {
+			if u.Type == agent.UpdatePromptQueued && u.MessageID == held {
+				t.Fatalf("the held input was announced again: %+v", u)
+			}
+		}
+		c.forget(id)
+	}
+	c.update(id, "approval")
+	c.call("session/interrupt", map[string]string{"session_id": id})
+	c.idle(id)
+	c.forget(id)
+
+	t.Log("a later choice replaces the one in flight, and a permission mode applies at once")
+	runTurn("n")
+	inflight := outstanding(agent.ModelEffort{Model: "n", Effort: "low"})
+	configure("effort", "high")
+	chosen := &agent.ModelEffort{Model: "n", Effort: "high"}
+	want(c.configured(id), agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.Manual}, chosen)
+	held := hold("after")
+	yolo := agent.YOLO
+	finish(inflight, func() {
+		if err := sess.configure(agent.SettingsPatch{PermissionMode: &yolo}); err != nil {
+			t.Error(err)
+		}
+	})
+	want(c.configured(id), agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.YOLO}, chosen)
+	want(c.configured(id), agent.Settings{Model: "n", Effort: "low", PermissionMode: agent.YOLO}, chosen)
+	finish(outstanding(*chosen), func() {})
+	applied := agent.Settings{Model: "n", Effort: "high", PermissionMode: agent.YOLO}
+	appliedThenTaken(applied, held)
+
+	t.Log("a change back to the applied settings undoes the one in flight")
+	runTurn("o")
+	inflight = outstanding(agent.ModelEffort{Model: "o", Effort: "high"})
+	configure("model", "n")
+	want(c.configured(id), applied, nil)
+	held = hold("back")
+	finish(inflight, func() {})
+	want(c.configured(id), agent.Settings{Model: "o", Effort: "high", PermissionMode: agent.YOLO}, &agent.ModelEffort{Model: "n", Effort: "high"})
+	finish(outstanding(agent.ModelEffort{Model: "n", Effort: "high"}), func() {})
+	appliedThenTaken(applied, held)
+
+	t.Log("a refusal of the choice in flight leaves a newer choice to apply")
+	runTurn("o")
+	inflight = outstanding(agent.ModelEffort{Model: "o", Effort: "high"})
+	configure("model", "m")
+	newer := &agent.ModelEffort{Model: "m", Effort: "high"}
+	want(c.configured(id), applied, newer)
+	held = hold("refused")
+	sess.post(func() { inflight.done(errors.New("refused")) })
+	refused := c.configured(id)
+	if refused.Error != "refused" {
+		t.Fatalf("the refusal was announced without its error: %+v", refused)
+	}
+	want(refused, applied, newer)
+	finish(outstanding(*newer), func() {})
+	appliedThenTaken(agent.Settings{Model: "m", Effort: "high", PermissionMode: agent.YOLO}, held)
 }

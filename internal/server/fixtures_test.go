@@ -40,8 +40,8 @@ var updateFixtures = flag.Bool("update", false, "rewrite OxKit's fixtures from w
 // session/get, and harness/list after the stream.
 // approvals.jsonl holds a shell call's approval and its answer, a question's
 // approval, and session/get while that question waits. configured.jsonl is a
-// permission mode change and its reversal. tools.jsonl is the reply to the
-// MCP server's tools/list.
+// permission mode change and its reversal, then an effort change pending and
+// applied. tools.jsonl is the reply to the MCP server's tools/list.
 func TestFixtures(t *testing.T) {
 	workspace, worktree := t.TempDir(), t.TempDir()
 	// A top-level session with a child and a grandchild in its worktree,
@@ -170,6 +170,8 @@ func TestFixtures(t *testing.T) {
 	c.call("session/configure", map[string]string{"session_id": pinned, "permission_mode": "manual"})
 	c.call("session/configure", map[string]string{"session_id": pinned, "permission_mode": "auto"})
 	c.await("session/configured", pinned, func(p map[string]any) bool { return p["permission_mode"] == "auto" })
+	c.call("session/configure", map[string]string{"session_id": pinned, "effort": "high"})
+	c.await("session/configured", pinned, func(p map[string]any) bool { return p["effort"] == "high" })
 	written["configured.jsonl"] = c.only("session/configured")
 
 	asker, _ := create("asker", settings("claude", "claude-sonnet-5-5", "low", "manual", `approve Bash {"command":"echo hi","big":12345678901234567890}`))

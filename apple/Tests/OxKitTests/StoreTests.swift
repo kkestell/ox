@@ -759,7 +759,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.peer.write(update(pinned, ["type": "state", "state": "running"]))
         try await waitUntil { h.session[pinned]?.state == .running }
         #expect(h.store.canStop(pinned))
-        #expect(!h.store.canConfigure(pinned))
+        #expect(h.store.canConfigure(pinned), "oxd takes a change while a turn runs")
         h.store.setDraft(pinned, "Queued.")
         #expect(h.store.canStop(pinned) && h.store.canSend(pinned), "a draft leaves the turn stoppable")
         let send = try await sentPrompt(h, "Queued.")
@@ -1628,13 +1628,63 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(menus[2].current == "auto")
     }
 
-    @Test func settingMenusHoldWhileATurnRuns() async throws {
+    @Test func settingMenusStayEnabledWhileATurnRuns() async throws {
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
         try await h.peer.write(update(pinned, ["type": "state", "state": "running"]))
         try await waitUntil { h.store.isWorking(pinned) }
-        #expect(h.store.settingMenus(pinned).allSatisfy { !$0.enabled })
+        let menus = h.store.settingMenus(pinned)
+        #expect(menus[0].enabled && menus[2].enabled)
+    }
+
+    @Test func aPendingChangeShowsTheChosenValueAndMarksItsMenus() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        try await h.peer.write(event("session/configured", [
+            "session_id": pinned, "model": "claude-haiku-5-5", "effort": "low", "permission_mode": "manual",
+            "pending": ["model": "claude-opus-5-5", "effort": "medium"],
+        ]))
+        try await waitUntil { h.live?.pending != nil }
+        #expect(h.store.settings(pinned) == Settings(model: "claude-opus-5-5", effort: "medium", permissionMode: "manual"))
+        #expect(h.live?.settings.model == "claude-haiku-5-5")
+        var menus = h.store.settingMenus(pinned)
+        #expect(menus.map(\.pending) == [true, true, false])
+        #expect(menus[0].current == "claude-opus-5-5")
+        try await h.peer.write(event("session/configured", [
+            "session_id": pinned, "model": "claude-opus-5-5", "effort": "medium", "permission_mode": "manual",
+        ]))
+        try await waitUntil { h.live?.pending == nil }
+        menus = h.store.settingMenus(pinned)
+        #expect(menus.map(\.pending) == [false, false, false])
+        #expect(h.store.settings(pinned) == Settings(model: "claude-opus-5-5", effort: "medium", permissionMode: "manual"))
+    }
+
+    @Test func aPendingChangeInTheSnapshotShowsTheChosenValue() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.select(pinned)
+        let get = try await h.peer.request()
+        var result = snapshot()
+        result["pending"] = ["model": "claude-haiku-5-5", "effort": "high"]
+        try await h.peer.write(reply(get.id, result))
+        try await waitUntil { h.live != nil }
+        #expect(h.store.settings(pinned)?.effort == "high")
+        #expect(h.store.settingMenus(pinned).map(\.pending) == [false, true, false])
+    }
+
+    @Test func aFailedChangeShowsItsError() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        try await h.peer.write(event("session/configured", [
+            "session_id": pinned, "model": "claude-haiku-5-5", "effort": "low", "permission_mode": "manual",
+            "error": "Claude refused control request (error): Unsupported model",
+        ]))
+        try await waitUntil { h.store.chat(pinned).error != nil }
+        #expect(h.store.chat(pinned).error == "Claude refused control request (error): Unsupported model")
+        #expect(h.store.settings(pinned)?.model == "claude-haiku-5-5")
     }
 
     @Test func frontIsTheFirstWaitingApproval() async throws {

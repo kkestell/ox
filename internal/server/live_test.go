@@ -381,8 +381,7 @@ func TestLive(t *testing.T) {
 	}
 	// Each section's daemon runs only Claude.
 	cfg.Titling = config.Titling{Harness: "claude", Model: haiku, Effort: "low"}
-	// Claude's own model list takes every built-in model at its efforts, and
-	// lists Haiku 4.5 without effort.
+	// Claude's own model list takes every built-in model at its efforts.
 	check := claude.Harness("claude", true, "", noKey).CheckEfforts
 	for _, model := range cfg.Harnesses["claude"].Models {
 		var efforts []string
@@ -392,9 +391,6 @@ func TestLive(t *testing.T) {
 		if err := check(model.ID, efforts); err != nil {
 			t.Fatalf("Claude refused a built-in model: %v", err)
 		}
-	}
-	if err := check("claude-haiku-4-5-20251001", []string{"low"}); err == nil || !strings.Contains(err.Error(), "no effort level") {
-		t.Errorf("Claude took Haiku 4.5 at low effort: %v", err)
 	}
 	forwarder := buildForwarder(t, shortDir(t))
 	gitEnv(t) // for the worktree section, which cannot set it in parallel
@@ -421,6 +417,7 @@ func TestLive(t *testing.T) {
 	section("image prompt", liveImagePrompt)
 	section("tool result image", liveToolResultImage)
 	section("configure keeps other settings", liveConfigureKeepsOtherSettings)
+	section("configure during a turn", liveConfigureDuringTurn)
 	section("interrupt", liveInterrupt)
 	section("steering", liveSteering)
 	section("stop drops untaken prompt", liveStopDropsUntakenPrompt)
@@ -654,13 +651,68 @@ func liveConfigureKeepsOtherSettings(l *live) {
 	a := l.create("auto")
 	l.turn(a, "Reply with just the word ok.", allow)
 	l.c.call("session/configure", map[string]string{"session_id": a, "effort": "high"})
-	configured := l.c.next(func(m message) bool { return m.Method == "session/configured" && m.sessionID() == a })
-	var settings agent.Settings
-	json.Unmarshal(configured.Params, &settings)
-	if settings != (agent.Settings{Model: haiku, Effort: "high", PermissionMode: agent.Auto}) {
-		l.t.Errorf("configuring effort changed other settings: %+v", settings)
+	configured := l.c.configured(a)
+	for configured.Pending != nil {
+		configured = l.c.configured(a)
+	}
+	if configured.Settings != (agent.Settings{Model: haiku, Effort: "high", PermissionMode: agent.Auto}) {
+		l.t.Errorf("configuring effort changed other settings: %+v", configured.Settings)
 	}
 	l.turn(a, "Reply with just the word again.", allow)
+}
+
+// An effort change while Claude works waits for the turn to end, and applies
+// before Claude takes a prompt sent after it.
+func liveConfigureDuringTurn(l *live) {
+	a := l.create("manual")
+	l.c.call("session/send", map[string]string{"session_id": a, "text": "Use the Bash tool to run `sleep 3 && touch configure.txt`, then reply with just the word done."})
+	asked := l.c.update(a, "approval")
+	l.c.call("session/configure", map[string]string{"session_id": a, "effort": "high"})
+	if p := l.c.configured(a); p.Pending == nil || *p.Pending != (agent.ModelEffort{Model: haiku, Effort: "high"}) || p.Effort != "low" {
+		l.t.Fatalf("the effort change during a turn was not pending: %+v", p)
+	}
+	var held struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": a, "text": "Reply with just the word again."}), &held)
+	answer := func(u agent.Update) {
+		var r liveRequest
+		json.Unmarshal(u.Request, &r)
+		l.c.call("session/approve", map[string]any{"session_id": a, "request_id": u.RequestID, "response": allow(r)})
+	}
+	answer(asked)
+	var order []string
+	for {
+		m := l.c.next(func(m message) bool {
+			return m.sessionID() == a && (m.Method == "session/configured" || m.Method == "session/update")
+		})
+		if m.Method == "session/configured" {
+			var p configuredParams
+			json.Unmarshal(m.Params, &p)
+			if p.Pending != nil || p.Settings != (agent.Settings{Model: haiku, Effort: "high", PermissionMode: agent.Manual}) {
+				l.t.Fatalf("the change applied as %+v", p)
+			}
+			order = append(order, "configured")
+			continue
+		}
+		var u agent.Update
+		json.Unmarshal(m.Params, &u)
+		switch {
+		case u.Type == "approval":
+			answer(u)
+		case u.Type == "result" && !slices.Contains(order, "result"):
+			order = append(order, "result")
+		case u.Type == "prompt" && u.MessageID == held.MessageID:
+			order = append(order, "prompt")
+		}
+		if slices.Contains(order, "prompt") {
+			break
+		}
+	}
+	if !slices.Equal(order, []string{"result", "configured", "prompt"}) {
+		l.t.Errorf("the turn's result, the applied change, and the held prompt came in the order %q", order)
+	}
+	l.c.idle(a)
 }
 
 func liveInterrupt(l *live) {

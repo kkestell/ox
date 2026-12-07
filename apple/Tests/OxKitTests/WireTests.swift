@@ -297,13 +297,31 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
 
     @Test func configuredDecodesToAnEvent() throws {
         let lines = try fixture("configured.jsonl")
-        #expect(lines.count == 2)
-        guard case .event(.sessionConfigured(let id, let settings))? = try decode(lines[1]) else {
+        #expect(lines.count == 4)
+        guard case .event(.sessionConfigured(let id, let settings, let pending, let error))? = try decode(lines[1]) else {
             Issue.record("not a configured event")
             return
         }
         #expect(id == (try json(lines[1])["params"] as! [String: Any])["session_id"] as? String)
         #expect(settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
+        #expect(pending == nil && error == nil)
+        guard case .event(.sessionConfigured(_, let waiting, let change, _))? = try decode(lines[2]) else {
+            Issue.record("not a configured event")
+            return
+        }
+        #expect(waiting.effort == "max")
+        #expect(change == ModelEffort(model: "claude-haiku-5-5", effort: "high"))
+    }
+
+    @Test func configuredCarriesAFailedChangesError() throws {
+        let line = event("session/configured", [
+            "session_id": "s", "model": "m", "effort": "low", "permission_mode": "manual", "error": "refused",
+        ])
+        guard case .event(.sessionConfigured("s", _, nil, let error))? = try decode(line) else {
+            Issue.record("not a configured event")
+            return
+        }
+        #expect(error == "refused")
     }
 
     @Test func requestsEncodeToTheirProtocolLines() throws {
