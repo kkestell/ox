@@ -37,7 +37,9 @@ extension OxUITestCase {
             ]), selecting: 0)
         expectExists(app.text("You said: first one here"))
         let running = fixture.sessions[1].id
-        try fixture.call("session/send", ["session_id": running, "text": "slow"])
+        // XCTest's snapshots and gestures can take much longer on CI than
+        // locally. Keep the reply streaming until the test tears down oxd.
+        try fixture.call("session/send", ["session_id": running, "text": "slow 180"])
         showSidebar()
         activate(app.session(running))
         expectExists(app.text("Working 0."), "the running session shows its output")

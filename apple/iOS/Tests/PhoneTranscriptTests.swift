@@ -12,10 +12,10 @@ final class PhoneTranscriptTests: OxUITestCase {
         let id = fixture.sessions[0].id
         expectExists(app.staticTexts["Line 80."])
         XCUIDevice.shared.press(.home)
-        try fixture.call("session/send", ["session_id": id, "text": "mixed 4"])
-        eventually("the turn ends", timeout: 60) { (try? fixture.listing()[id]?["state"] as? String) == "idle" }
+        try fixture.call("session/send", ["session_id": id, "text": "long 220"])
+        try fixture.waitIdle(id)
         app.activate()
-        expectExists(app.staticTexts["Heading 15"], "the newest output is laid out")
+        expectExists(app.staticTexts["Line 220."], "the newest output is laid out")
         expectAtNewest()
     }
 
