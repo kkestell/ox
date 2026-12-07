@@ -725,7 +725,9 @@ bottom, and while it does, every change of the content or of the view's size
 that leaves the view off its bottom scrolls it there. While the view follows its
 bottom, the window starts with the newest 12 rows on the Mac and 200 on the
 phone. It grows to cover at least one and a half viewports if there are more
-rows to show. Away from the bottom, the window's first row holds. `Window`
+rows to show. While filling, the first row holds as new rows arrive, until the
+window reaches that height. The fitted row count then defines the following
+window's capacity. Away from the bottom, the window's first row holds. `Window`
 extends it 200 rows earlier when a scroll ends in the upper half of the content,
 and once the view lays those rows out, it gives the offset that moves the view
 down by the height they add, so the rows in view stay in place.

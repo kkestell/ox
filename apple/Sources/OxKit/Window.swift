@@ -8,7 +8,13 @@
 public struct Window: Sendable, Equatable {
     public static let step = 200
     private let minimum: Int
-    private var followingCount: Int
+    private enum Following: Sendable, Equatable {
+        case sized(Int)
+        // Keep the first row while filling, even across a batch of new rows.
+        // Capacity is the count at the last fit, used to rebase on release.
+        case filling(start: Int, capacity: Int)
+    }
+    private var following: Following
 
     // held is the first row laid out while the view rests above its bottom.
     private var held: Int?
@@ -18,19 +24,32 @@ public struct Window: Sendable, Equatable {
 
     public init(minimum: Int = Self.step) {
         self.minimum = minimum
-        followingCount = minimum
+        following = .sized(minimum)
     }
 
     // start is the index of the first row laid out, of count rows.
     public func start(of count: Int) -> Int {
-        min(held ?? .max, max(0, count - followingCount))
+        let start: Int
+        switch following {
+        case .sized(let capacity): start = max(0, count - capacity)
+        case .filling(let first, let capacity): start = min(first, max(0, count - capacity))
+        }
+        return min(held ?? .max, start)
     }
 
     // fit keeps earlier rows reachable even on a tall display or in a run
     // of short rows. Reserve at least half a viewport above the bottom.
     public mutating func fit(height: Double, viewport: Double, of count: Int) {
-        guard held == nil, viewport > 0, count > followingCount, height < 1.5 * viewport else { return }
-        followingCount = min(count, followingCount + minimum)
+        guard held == nil, viewport > 0 else { return }
+        let start = start(of: count)
+        if height < 1.5 * viewport {
+            // Evicting a short row as another arrives can leave the content
+            // height unchanged, so there would be no new fit callback.
+            let first = max(0, start - minimum)
+            following = .filling(start: first, capacity: max(minimum, count - first))
+        } else if case .filling = following {
+            following = .sized(max(minimum, count - start))
+        }
     }
 
     // hold records the view leaving its bottom with count rows.
@@ -39,7 +58,10 @@ public struct Window: Sendable, Equatable {
     }
 
     // release records the view following its bottom again.
-    public mutating func release() {
+    public mutating func release(of count: Int) {
+        if case .filling(_, let capacity) = following {
+            following = .filling(start: max(0, count - capacity), capacity: capacity)
+        }
         held = nil
         extending = false
     }

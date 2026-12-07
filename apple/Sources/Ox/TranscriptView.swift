@@ -371,7 +371,7 @@ struct TranscriptView: View {
             if !new.isSubset(of: old) { returnToBottom() }
         }
         .onChange(of: follow.holdsBottom) { _, holds in
-            if holds { window.release() } else { window.hold(of: rows.count) }
+            if holds { window.release(of: rows.count) } else { window.hold(of: rows.count) }
         }
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
             if follow.holdsBottom {

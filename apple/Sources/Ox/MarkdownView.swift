@@ -47,10 +47,10 @@ struct BlockView: View {
             }
         case .table(let rows):
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                ForEach(rows.indices, id: \.self) { r in
+                ForEach(Array(rows.enumerated()), id: \.offset) { r, cells in
                     GridRow {
-                        ForEach(rows[r].indices, id: \.self) { c in
-                            Text(rows[r][c]).fontWeight(r == 0 ? .semibold : nil)
+                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                            Text(cell).fontWeight(r == 0 ? .semibold : nil)
                         }
                     }
                     if r == 0 { Divider() }
