@@ -220,9 +220,9 @@ func (a *Agent) record(r record) {
 			a.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: r.ToolCallID, ToolName: r.ToolName, Input: r.Args})
 		}
 	case "tool_execution_end":
-		// A call an interrupt stopped has no result, and Ox.app shows it
-		// stopped.
-		if _, stopping := a.phase.(*interrupting); r.ParentToolCallID == "" && !stopping {
+		// An interrupt ends each running call with an error result. A call
+		// an interrupt stopped has no result, and Ox.app shows it stopped.
+		if _, stopping := a.phase.(*interrupting); r.ParentToolCallID == "" && (!r.IsError || !stopping) {
 			text, images := r.toolResult()
 			a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: r.ToolCallID, Result: &agent.Result{Text: text, IsError: r.IsError}, Images: images})
 		}
@@ -414,9 +414,7 @@ func (a *Agent) settled(aborted bool) {
 	case a.last.StopReason == "error":
 		result = agent.Result{Text: cmp.Or(a.last.ErrorMessage, "Pi's request failed"), IsError: true}
 	}
-	if result.Text != "" {
-		a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
-	}
+	a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
 	a.last = message{}
 	a.running = false
 	a.approvals.Withdraw()

@@ -353,6 +353,7 @@ func TestTurnUpdates(t *testing.T) {
 		want    agent.Result
 	}{
 		"stop":    {[]string{assistantEnd("done", "stop", ""), settled}, agent.Result{Text: "done"}},
+		"empty":   {[]string{assistantEnd("", "stop", ""), settled}, agent.Result{}},
 		"error":   {[]string{assistantEnd("", "error", "429 rate limited"), settled}, agent.Result{Text: "429 rate limited", IsError: true}},
 		"aborted": {[]string{assistantEnd("part", "aborted", ""), abortSettled}, agent.Result{Text: "Interrupted", IsError: true}},
 	} {
@@ -425,6 +426,22 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	}
 	if f.updates = nil; f.a.Snapshot().State != agent.StateRunning {
 		t.Errorf("state %s while d waits", f.a.Snapshot().State)
+	}
+}
+
+// During an interrupt, a call that finishes on its own keeps its result, and a
+// call the interrupt stopped has none.
+func TestInterruptKeepsFinishedToolResults(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.a.Interrupt(func(error) {})
+	f.written()
+	f.feed(
+		`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"built"}]},"isError":false}`,
+		`{"type":"tool_execution_end","toolCallId":"t2","toolName":"bash","result":{"content":[{"type":"text","text":"The turn was stopped"}]},"isError":true}`,
+	)
+	if len(f.updates) != 1 || f.updates[0].Type != agent.UpdateToolResult || f.updates[0].ToolUseID != "t1" || f.updates[0].Result.Text != "built" {
+		t.Errorf("published %+v, want t1's result alone", f.updates)
 	}
 }
 
