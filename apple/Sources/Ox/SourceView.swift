@@ -54,7 +54,7 @@ struct SourceView: UIViewRepresentable {
         textView.isEditable = false
         textView.backgroundColor = .clear
         textView.font = .monospacedSystemFont(
-            ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+            ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
         textView.textColor = .label
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
         textView.text = text

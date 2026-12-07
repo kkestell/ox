@@ -18,7 +18,7 @@ struct CodeText: View {
                 Text(verbatim: code)
             }
         }
-        .font(.body.monospaced())
+        .font(.code)
         .task(id: code) {
             guard let config = language.flatMap(Syntax.configuration(for:)) else { return }
             let highlights = await Syntax.highlights(code, config)
@@ -33,4 +33,17 @@ struct CodeText: View {
             colored = (code, text)
         }
     }
+}
+
+// The code styles set code at the same size on both platforms: 13 points for
+// code blocks and files, and 12 for shell commands and their output, at the
+// default text size. The iPhone's text styles run larger than the Mac's.
+extension Font {
+#if os(iOS)
+    static let code = Font.footnote.monospaced()
+    static let smallCode = Font.caption.monospaced()
+#else
+    static let code = Font.body.monospaced()
+    static let smallCode = Font.callout.monospaced()
+#endif
 }
