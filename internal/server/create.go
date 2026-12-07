@@ -28,8 +28,9 @@ type created struct {
 // critical section under s.mu, it admits the creation, assigns the session's
 // ID and directory, stores it, has answer queue the request's answer, publishes
 // the session, starts its goroutine, and posts the session's first operation,
-// which starts it, making its worktree, and hands it first's input. prompt is
-// the user's prompt that labels and titles the session, or "".
+// which starts it, making its worktree, and hands it first's input, and starts
+// titling it. prompt is the user's prompt that labels and titles the session,
+// or "".
 func (s *Server) createTopLevel(workspaceID string, record *store.Session, worktree bool, prompt string, answer func(created), first func(*session) agent.Input) error {
 	var prefix, worktrees string
 	if worktree {
@@ -58,7 +59,7 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 		record.Worktree = filepath.Join(worktrees, record.ID)
 		record.Directory = filepath.Join(record.Worktree, prefix)
 	}
-	sess, err := s.storeSession(w, record, store.UserPrompt{Text: prompt})
+	sess, err := s.storeSession(w, record, firstLine(prompt))
 	if err != nil {
 		return err
 	}
@@ -68,6 +69,9 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	// Posted under s.mu, so the first operation runs before the end Close
 	// posts.
 	sess.post(func() { sess.deliverFirst(first(sess)) })
+	if sess.firstLine != "" {
+		go sess.generateTitle(prompt)
+	}
 	return nil
 }
 
@@ -111,16 +115,16 @@ func (s *Server) admitSessionLocked(workspaceID string, record *store.Session) (
 }
 
 // storeSession stores the session record describes in w and builds it,
-// unpublished, labeled and titled from prompt, which may be zero. Its
-// creation time is set here, just before it is published or launched, so the
-// list and the store order sessions alike.
-func (s *Server) storeSession(w *workspace, record *store.Session, prompt store.UserPrompt) (*session, error) {
+// unpublished, labeled with firstLine, or "". Its creation time is set here,
+// just before it is published or launched, so the list and the store order
+// sessions alike.
+func (s *Server) storeSession(w *workspace, record *store.Session, firstLine string) (*session, error) {
 	record.CreatedAt = time.Now()
 	if err := s.store.AddSession(w.id, record); err != nil {
 		log.Printf("session %s: store session: %v", record.ID, err)
 		return nil, err
 	}
-	return s.newSession(record, w.path, prompt), nil
+	return s.newSession(record, w.path, firstLine), nil
 }
 
 // publishLocked adds sess to w and to the sessions requests reach, and tells
@@ -179,7 +183,7 @@ func (s *Server) addChild(parent *session, record *store.Session, physical, text
 // published, so the caller owns it until it publishes it or discards it with
 // discardUnpublished. A failure leaves no agent or stored row.
 func (s *Server) launch(w *workspace, record *store.Session, first func(*session) error) (*session, error) {
-	sess, err := s.storeSession(w, record, store.UserPrompt{})
+	sess, err := s.storeSession(w, record, "")
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +238,8 @@ func (s *Server) checkStarterLocked(caller *session) error {
 	return nil
 }
 
-// checkTitle returns the title a session is started with, trimmed, or why it
-// is refused.
+// checkTitle returns the title a session is started with or renamed to,
+// trimmed, or why it is refused.
 func checkTitle(title string) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || utf8.RuneCountInString(title) > titleRunes || strings.ContainsAny(title, "\r\n") {

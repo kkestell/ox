@@ -354,6 +354,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(try encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
         #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
         #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
+        #expect(try encoded(.sessionRename("s", title: "T")) == ("session/rename", ["session_id": "s", "title": "T"]))
         #expect(try encoded(.sessionDestroy("s")) == ("session/destroy", ["session_id": "s"]))
         #expect(
             try encoded(.sessionMarkRead("s", through: 4_000_000_001))

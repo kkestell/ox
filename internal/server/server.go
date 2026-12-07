@@ -98,14 +98,13 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 	for _, w := range stored {
 		ws := &workspace{id: w.ID, path: w.Path, createdAt: w.CreatedAt}
 		for _, record := range w.Sessions {
-			var first store.UserPrompt
+			var first string
 			if record.Child == nil {
 				for prompt, err := range st.UserPrompts(record.ID) {
 					if err != nil {
 						return nil, err
 					}
-					if firstLine(prompt.Text) != "" {
-						first = prompt
+					if first = firstLine(prompt); first != "" {
 						break
 					}
 				}

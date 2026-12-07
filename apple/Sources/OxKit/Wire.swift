@@ -34,6 +34,7 @@ public enum Request: Sendable {
     case sessionUnarchive(String)
     case sessionPin(String)
     case sessionUnpin(String)
+    case sessionRename(String, title: String)
     // sessionMarkRead marks the session read through the history position
     // of its latest unread turn that the user has seen.
     case sessionMarkRead(String, through: Int64)
@@ -128,6 +129,9 @@ public enum Request: Sendable {
             return Definition(method: "session/pin", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionUnpin(let sessionID):
             return Definition(method: "session/unpin", params: ["session_id": .string(sessionID)], reply: done)
+        case .sessionRename(let sessionID, let title):
+            return Definition(
+                method: "session/rename", params: ["session_id": .string(sessionID), "title": .string(title)], reply: done)
         case .sessionMarkRead(let sessionID, let through):
             return Definition(
                 method: "session/mark_read", params: ["session_id": .string(sessionID), "through": .number(Decimal(through))],

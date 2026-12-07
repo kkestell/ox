@@ -129,6 +129,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.pinSession(reply, id, params, true)
 	case "session/unpin":
 		s.pinSession(reply, id, params, false)
+	case "session/rename":
+		s.renameSession(reply, id, params)
 	default:
 		reply(jsonrpc.Failure(id, jsonrpc.MethodNotFound, "Method not found"))
 	}
@@ -800,4 +802,37 @@ func (s *Server) setPinnedLocked(sessionID string, pinned bool) error {
 		SessionID string `json:"session_id"`
 	}{sess.id})
 	return nil
+}
+
+// renameSession titles a top-level session with the title the user gave it
+// and replies under s.mu, so the reply follows the broadcast it reflects and
+// precedes any later one.
+func (s *Server) renameSession(reply replyFunc, id, params json.RawMessage) {
+	var input struct {
+		SessionID string `json:"session_id"`
+		Title     string `json:"title"`
+	}
+	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
+		reply(invalidParams(id, "session_id is required"))
+		return
+	}
+	title, err := checkTitle(input.Title)
+	if err != nil {
+		reply(invalidParams(id, err.Error()))
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[input.SessionID]
+	switch {
+	case sess == nil:
+		err = errSessionNotFound
+	case sess.child != nil:
+		err = errors.New("only a top-level session can be renamed")
+	case s.closed:
+		err = errShuttingDown
+	default:
+		err = sess.setTitleLocked(title)
+	}
+	replyEmpty(reply, id)(err)
 }

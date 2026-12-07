@@ -2781,6 +2781,33 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.canDestroy("grandchild") && h.store.canDestroy("archived"))
     }
 
+    @Test func renamingSendsTheTitleTypedOverTheLabel() async throws {
+        let h = try Harness()
+        try await h.connect()
+        #expect(h.store.canRename(top) && !h.store.canRename("child"))
+        h.store.askToRename("child")
+        #expect(h.store.renaming == nil, "a child")
+        h.store.askToRename(top)
+        #expect(h.store.renaming?.session == top)
+        #expect(h.store.renaming?.title == h.session[top]?.label)
+        h.store.editRenaming(" \n")
+        #expect(h.store.renaming?.canRename == false)
+        h.store.rename()
+        #expect(h.store.renaming == nil)
+        #expect(h.store.actions.isEmpty, "a blank title is not sent")
+        h.store.askToRename(top)
+        h.store.editRenaming("New title")
+        h.store.rename()
+        #expect(h.store.renaming == nil)
+        let request = try await h.peer.request()
+        #expect(request.method == "session/rename")
+        #expect(request.params as? [String: String] == ["session_id": top, "title": "New title"])
+        #expect(!h.store.canRename(top), "busy")
+        try await h.peer.write(reply(request.id, [:]))
+        try await waitUntil { h.store.actions.isEmpty }
+        #expect(h.store.failure == nil)
+    }
+
     @Test func aWorkspaceWithAnArchivedSessionCannotBeRemoved() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [
