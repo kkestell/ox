@@ -153,7 +153,7 @@ final class TranscriptTests: OxUITestCase {
         let reasoning = app.buttons["Reasoning"]
         expectExists(reasoning)
         activate(reasoning)
-        expectExists(app.text("Thinking about deeply."))
+        expectExists(app.text("Weighing deeply."))
         XCTAssertFalse(app.buttons["Scroll to Bottom"].waitForExistence(timeout: 2),
                        "nothing lies below, so no way back shows")
     }

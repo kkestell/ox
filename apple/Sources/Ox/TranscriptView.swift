@@ -331,8 +331,8 @@ struct TranscriptView: View {
 #else
     @State private var window = Window()
 #endif
-    // expanded holds the ids of the reasoning rows and shell call rows the
-    // user opened, which stay open while their rows are outside the window.
+    // expanded holds the ids of the reasoning, shell call, and message rows
+    // the user opened, which stay open while their rows are outside the window.
     @State private var expanded: Set<Int> = []
 
     var body: some View {
@@ -432,7 +432,7 @@ struct TranscriptView: View {
         position.scrollTo(edge: .bottom)
     }
 
-    // setExpanded opens or closes a reasoning row or shell call row. Opening
+    // setExpanded opens or closes a reasoning, shell call, or message row. Opening
     // one holds the view still in the same update, so its content opens
     // below its header.
     private func setExpanded(_ id: Int, _ open: Bool) {
@@ -450,6 +450,7 @@ private extension Row.Kind {
     func accessibilityIdentifier(_ ox: OxTools) -> String {
         switch self {
         case .input: "row-input"
+        case .received: "row-received"
         case .inputImages: "row-input-images"
         case .reply, .replyTail: "row-reply"
         case .reasoning: "row-reasoning"
@@ -473,12 +474,12 @@ private extension ScrollPhase {
 
 // gap is the space above a row. A reply's chunks sit as far apart as the
 // blocks within a chunk, and a run of tool calls stays compact; a sent
-// message is a bubble, not part of the run. Any other change from one item to
+// message is not part of the run. Any other change from one item to
 // the next opens a wider gap, so separate items read as separate.
 private func gap(above row: Row, after previous: Row?, _ ox: OxTools) -> CGFloat {
     guard let previous, !row.isBlank else { return 0 }
     switch (previous.kind, row.kind) {
-    case (.input, .input(_, _, false)), (.input, .inputImages(_, false)): return 8
+    case (.input, .inputImages(_, false)), (.received, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
     case (.tool(let a), .tool(let b)) where a.sentMessage(ox) == nil && b.sentMessage(ox) == nil: return 6
     default: return 20
@@ -511,7 +512,7 @@ struct RowView: View, Equatable {
     // awaiting holds the tool calls whose approvals wait on the user. It is a
     // value, so == sees an approval arrive or end and a tool row re-renders.
     let awaiting: Set<String>
-    // expanded is whether a reasoning or shell call row is open, and
+    // expanded is whether a reasoning, shell call, or message row is open, and
     // setExpanded opens or closes it. Other rows ignore both. expanded is a
     // value, so == sees a toggle and the row re-renders.
     let expanded: Bool
@@ -530,14 +531,12 @@ struct RowView: View, Equatable {
 
     @ViewBuilder private var content: some View {
         switch row.kind {
-        case .input(let header, let chunk, _):
-            VStack(alignment: .leading, spacing: 6) {
-                if let header {
-                    Text("From \(header)").messageHeader()
-                }
-                MarkdownView(blocks: chunk)
-            }
-            .inputBubble(fromSession: header != nil)
+        case .input(let chunk):
+            MarkdownView(blocks: chunk).promptBubble()
+        case .received(let from, let text):
+            MessageView(
+                icon: RowIcon(symbol: "envelope").foregroundStyle(.secondary), header: "From: \(from)", text: text,
+                expanded: expanded, setExpanded: setExpanded)
         case .inputImages(let ids, _):
             StoredImagesView(ids: ids)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -548,41 +547,57 @@ struct RowView: View, Equatable {
                 MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):
+            // Reasoning of one line shows it whole, with nothing to open.
+            let reasoning = Excerpt(text)
+            let opens = !reasoning.rest.isEmpty
+            let line = HStack(alignment: .firstTextBaseline, spacing: 6) {
+                RowIcon(symbol: "brain")
+                Text(reasoning.first)
+                    .lineLimit(opens && !expanded ? 1 : nil)
+                    .truncationMode(.tail)
+                if opens { Chevron(open: expanded) }
+                Spacer(minLength: 0)
+            }
             VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    setExpanded(!expanded)
-                } label: {
-                    // The chevron takes a hidden status symbol's size and
-                    // baseline, so the label lines up with tool rows' names.
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark.circle").hidden().overlay {
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .rotationEffect(.degrees(expanded ? 90 : 0))
-                        }
-                        Text("Reasoning")
+                if opens {
+                    Button {
+                        setExpanded(!expanded)
+                    } label: {
+                        line.contentShape(Rectangle())
                     }
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.disclosure)
+                    .accessibilityLabel("Reasoning")
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                } else {
+                    line.accessibilityElement(children: .combine)
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded {
-                    MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        // The content shape keeps the selectable text's hit
-                        // region out of the disclosure header.
-                        .contentShape(Rectangle())
+                if expanded && opens {
+                    HStack(alignment: .top, spacing: 6) {
+                        RowIcon(symbol: "brain").hidden()
+                        MarkdownView(blocks: parseMarkdown(reasoning.rest))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // The content shape keeps the selectable text's
+                            // hit region out of the disclosure header.
+                            .contentShape(Rectangle())
+                    }
                 }
             }
+            .foregroundStyle(.secondary)
         case .tool(let tool):
             if let message = tool.sentMessage(oxTools) {
-                SentMessageView(tool: tool, message: message, awaiting: awaiting)
+                SentMessageView(
+                    tool: tool, message: message, oxTools: oxTools, awaiting: awaiting, expanded: expanded,
+                    setExpanded: setExpanded)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ToolView(
                         tool: tool, oxTools: oxTools, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
-                    if !tool.images.isEmpty { StoredImagesView(ids: tool.images) }
+                    if !tool.images.isEmpty {
+                        HStack(alignment: .top, spacing: 6) {
+                            RowIcon(symbol: tool.symbol(oxTools)).hidden()
+                            StoredImagesView(ids: tool.images)
+                        }
+                    }
                 }
             }
         case .error(let text):
@@ -592,9 +607,9 @@ struct RowView: View, Equatable {
     }
 }
 
-// ToolView is a tool call's row, its status icon followed by its name and
-// input summary. A shell call's row opens on a click to its command and
-// output.
+// ToolView is a tool call's row, its tool's symbol in its status's color
+// followed by its name and input summary. A shell call's row ends in a
+// chevron and opens on a click to its command and output.
 struct ToolView: View {
     let tool: Tool
     let oxTools: OxTools
@@ -608,12 +623,20 @@ struct ToolView: View {
                 Button {
                     setExpanded(!expanded)
                 } label: {
-                    line.contentShape(Rectangle())
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        line
+                        Chevron(open: expanded).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.disclosure)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if expanded {
-                    ShellView(shell: shell)
+                    HStack(alignment: .top, spacing: 6) {
+                        RowIcon(symbol: tool.symbol(oxTools)).hidden()
+                        ShellView(shell: shell)
+                    }
                 }
             }
         } else {
@@ -623,7 +646,7 @@ struct ToolView: View {
 
     private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            ToolStatusIcon(status: tool.status(awaiting: awaiting))
+            ToolStatusIcon(symbol: tool.symbol(oxTools), status: tool.status(awaiting: awaiting))
             Text(tool.label(oxTools)).fontWeight(.medium)
             Text(tool.summary(oxTools))
                 .font(.callout.monospaced())
@@ -648,7 +671,8 @@ private extension Tool.Status {
     }
 }
 
-// ShellView is a shell call's command and, once it returns, its output.
+// ShellView is a shell call's command and, once it returns, its output,
+// whose lines scroll sideways rather than wrap.
 private struct ShellView: View {
     let shell: Tool.Shell
 
@@ -658,9 +682,12 @@ private struct ShellView: View {
                 .padding(10)
             if let output = shell.output, !output.isEmpty {
                 Divider()
-                Text(output)
-                    .foregroundStyle(.secondary)
-                    .padding(10)
+                ScrollView(.horizontal) {
+                    Text(output)
+                        .fixedSize()
+                        .foregroundStyle(.secondary)
+                        .padding(10)
+                }
             }
         }
         .font(.smallCode)
@@ -688,28 +715,39 @@ private struct QueuedInput: Identifiable {
     }
 }
 
-// QueuedView is an input the harness has not taken yet, dimmed, with its
-// stored images, or for the prompt on its way, its attachments. gap is the
-// space above it, none at the top of the transcript, as for the input row it
-// becomes.
+// QueuedView is an input the harness has not taken yet, dimmed, drawn as
+// the rows it becomes: a message row for each message or report, or the
+// prompt's bubble with its stored images or, for the prompt on its way, its
+// attachments. gap is the space above it, none at the top of the transcript.
 struct QueuedView: View {
     let input: Input
     var attachments: [Attachment] = []
     let gap: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 20) {
             if let reports = input.reports {
                 ForEach(Array(reports.enumerated()), id: \.offset) { _, report in
-                    Text("From \(report.fromLabel)").messageHeader()
-                    MarkdownView(blocks: parseMarkdown(report.text))
+                    QueuedMessageView(from: report.fromLabel, text: report.text)
                 }
+            } else if let from = input.fromLabel {
+                QueuedMessageView(from: from, text: input.text)
             } else {
-                if let from = input.fromLabel {
-                    Text("From \(from)").messageHeader()
-                }
-                if !input.text.allSatisfy(\.isWhitespace) { MarkdownView(blocks: parseMarkdown(input.text)) }
+                prompt
             }
+            if input.fromLabel != nil || input.reports != nil, !input.images.isEmpty {
+                StoredImagesView(ids: input.images).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .opacity(0.5)
+        .padding(.top, gap)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("row-pending")
+    }
+
+    private var prompt: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !input.text.allSatisfy(\.isWhitespace) { MarkdownView(blocks: parseMarkdown(input.text)) }
             if !input.images.isEmpty { StoredImagesView(ids: input.images) }
             if !attachments.isEmpty {
                 HStack(spacing: 8) {
@@ -720,79 +758,155 @@ struct QueuedView: View {
                 }
             }
         }
-        .inputBubble(fromSession: input.reports != nil || input.fromLabel != nil)
-        .opacity(0.5)
-        .padding(.top, gap)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("row-pending")
+        .promptBubble()
     }
 }
 
-// ToolStatusIcon is a tool call's status as a dot, outlined once the call was
-// stopped.
+// QueuedMessageView is a queued message's row, which opens as a received
+// one does.
+private struct QueuedMessageView: View {
+    let from: String
+    let text: String
+    @State private var expanded = false
+
+    var body: some View {
+        MessageView(
+            icon: RowIcon(symbol: "envelope").foregroundStyle(.secondary), header: "From: \(from)", text: text,
+            expanded: expanded, setExpanded: { expanded = $0 })
+    }
+}
+
+// ToolStatusIcon is a spinner while a tool call runs, an error symbol once it
+// fails, and otherwise its symbol in its status's color.
 struct ToolStatusIcon: View {
+    let symbol: String
     let status: Tool.Status
 
     var body: some View {
-        let dot =
+        Group {
             switch status {
-            case .running: StatusDot(filled: true, color: .green)
-            case .waiting: StatusDot(filled: true, color: .orange)
-            case .done: StatusDot(filled: true, color: .gray)
-            case .failed: StatusDot(filled: true, color: .red)
-            case .stopped: StatusDot(filled: false, color: .gray)
+            case .running: RowIcon(symbol: symbol).hidden().overlay { ProgressView().controlSize(spinnerSize) }
+            case .waiting: RowIcon(symbol: symbol).foregroundStyle(.orange)
+            case .done: RowIcon(symbol: symbol).foregroundStyle(.secondary)
+            case .failed: RowIcon(symbol: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            case .stopped: RowIcon(symbol: symbol).foregroundStyle(.tertiary)
             }
-        // The dot takes a hidden symbol's size and baseline, so the name
-        // beside it lines up with the reasoning row's.
-        Image(systemName: "checkmark.circle").hidden().overlay { dot }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status.spoken)
     }
+
+#if os(macOS)
+    private let spinnerSize = ControlSize.small
+#else
+    private let spinnerSize = ControlSize.regular
+#endif
 }
 
-// SentMessageView is a message the session sent another session, drawn as
-// the messages it receives are, at the leading edge: the recipient, then the
-// text. The call's status shows beside the recipient until it is done.
+// RowIcon is the symbol that leads a tool or reasoning row. Every symbol
+// takes the box of the widest, so the names beside them line up.
+struct RowIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: "terminal").hidden().overlay { Image(systemName: symbol) }
+    }
+}
+
+// SentMessageView is a message the session sent another session, its
+// symbol in the call's status's color.
 struct SentMessageView: View {
     @Environment(Store.self) private var store
     let tool: Tool
     let message: Tool.Message
+    let oxTools: OxTools
     let awaiting: Set<String>
+    let expanded: Bool
+    let setExpanded: (Bool) -> Void
 
     var body: some View {
-        let status = tool.status(awaiting: awaiting)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if status != .done { ToolStatusIcon(status: status) }
-                Text("To \(store.listing?.sessions[message.to]?.label ?? message.to)").messageHeader()
-            }
-            MarkdownView(blocks: parseMarkdown(message.text))
-        }
-        .messageBubble(edge: .leading, fromSession: true)
+        MessageView(
+            icon: ToolStatusIcon(symbol: tool.symbol(oxTools), status: tool.status(awaiting: awaiting)),
+            header: "To: \(store.listing?.sessions[message.to]?.label ?? message.to)", text: message.text,
+            expanded: expanded, setExpanded: setExpanded)
     }
+}
+
+// MessageView is a message between sessions, laid out as a tool row: its
+// icon and header, then its text's first line below the header. A message of
+// more than one line has a chevron after its header and opens on a click to
+// its whole text.
+struct MessageView<Icon: View>: View {
+    let icon: Icon
+    let header: String
+    let text: String
+    let expanded: Bool
+    let setExpanded: (Bool) -> Void
+
+    var body: some View {
+        let excerpt = Excerpt(text)
+        let opens = !excerpt.rest.isEmpty
+        let summary = VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                icon
+                Text(header).fontWeight(.medium)
+                if opens { Chevron(open: expanded).foregroundStyle(.secondary) }
+            }
+            if !expanded {
+                indented(
+                    Text(excerpt.first).lineLimit(opens ? 1 : nil).truncationMode(.tail)
+                        .foregroundStyle(.secondary))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            if opens {
+                Button {
+                    setExpanded(!expanded)
+                } label: {
+                    summary.contentShape(Rectangle())
+                }
+                .buttonStyle(.disclosure)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            } else {
+                summary
+            }
+            if expanded && opens {
+                indented(
+                    MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
+                        // The content shape keeps the selectable text's hit
+                        // region out of the disclosure header.
+                        .contentShape(Rectangle()))
+            }
+        }
+    }
+
+    // indented sets content in line with the header, past the icon.
+    private func indented(_ content: some View) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            RowIcon(symbol: "envelope").hidden()
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// DisclosureStyle is the style of a row's header that opens and closes the
+// row: its label as drawn, with no change while pressed.
+struct DisclosureStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+extension ButtonStyle where Self == DisclosureStyle {
+    static var disclosure: DisclosureStyle { DisclosureStyle() }
 }
 
 extension View {
-    // messageHeader sets the line that names a message's sender or recipient.
-    func messageHeader() -> some View { font(.callout.weight(.semibold)).foregroundStyle(.secondary) }
-
-    // inputBubble draws the session's input as a filled bubble at the
-    // trailing edge: the user's prompt, or a message or report from a session.
-    func inputBubble(fromSession: Bool) -> some View {
-        messageBubble(edge: .trailing, fromSession: fromSession)
-    }
-
-    // messageBubble draws a message as a filled bubble at edge, tinted when
-    // it passes between sessions rather than coming from the user.
-    func messageBubble(edge: HorizontalEdge, fromSession: Bool) -> some View {
-        modifier(MessageBubble(edge: edge, fromSession: fromSession))
-    }
+    // promptBubble draws the user's prompt as a filled bubble at the trailing
+    // edge.
+    func promptBubble() -> some View { modifier(PromptBubble()) }
 }
 
-private struct MessageBubble: ViewModifier {
-    let edge: HorizontalEdge
-    let fromSession: Bool
-
+private struct PromptBubble: ViewModifier {
 #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var fraction: CGFloat { sizeClass == .compact ? 1 : 0.75 }
@@ -801,22 +915,19 @@ private struct MessageBubble: ViewModifier {
 #endif
 
     func body(content: Content) -> some View {
-        BubbleLayout(fraction: fraction, edge: edge) {
+        BubbleLayout(fraction: fraction) {
             content
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(
-                    fromSession ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(.fill.secondary),
-                    in: RoundedRectangle(cornerRadius: 18))
+                .background(.fill.secondary, in: RoundedRectangle(cornerRadius: 18))
         }
     }
 }
 
 // BubbleLayout fills the width it is offered and places its one subview at
-// edge, no wider than fraction of that width.
+// the trailing edge, no wider than fraction of that width.
 struct BubbleLayout: Layout {
     let fraction: CGFloat
-    let edge: HorizontalEdge
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let subview = subviews[0]
@@ -829,7 +940,6 @@ struct BubbleLayout: Layout {
         let subview = subviews[0]
         let offer = ProposedViewSize(width: bounds.width * fraction, height: nil)
         let size = subview.sizeThatFits(offer)
-        let x = edge == .leading ? bounds.minX : bounds.maxX - size.width
-        subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: offer)
+        subview.place(at: CGPoint(x: bounds.maxX - size.width, y: bounds.minY), proposal: offer)
     }
 }

@@ -59,6 +59,9 @@ public struct Tool: Sendable, Equatable {
     // label is the name the call's row shows.
     public func label(_ ox: OxTools) -> String { toolLabel(tool, ox) }
 
+    // symbol is the SF Symbol the call's row shows.
+    public func symbol(_ ox: OxTools) -> String { toolSymbol(tool, ox) }
+
     // summary is the first line of what the call acts on.
     public func summary(_ ox: OxTools) -> String { toolSummary(tool, input, ox) }
 
@@ -92,14 +95,35 @@ public struct Tool: Sendable, Equatable {
     }
 }
 
+// Excerpt is text split for a row that opens: its first nonblank line with
+// its inline Markdown, which the row shows closed, and the text after it.
+public struct Excerpt: Sendable, Equatable {
+    public let first: AttributedString
+    public let rest: String
+
+    public init(_ text: String) {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let i = lines.firstIndex(where: { !$0.allSatisfy(\.isWhitespace) }) else {
+            first = ""
+            rest = ""
+            return
+        }
+        let line = lines[i].trimmingCharacters(in: .whitespaces)
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        first = (try? AttributedString(markdown: line, options: options)) ?? AttributedString(line)
+        rest = lines[(i + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 // Row is one row of the transcript, the unit the view lays out. A long reply
 // is several rows, one per Markdown chunk.
 public struct Row: Sendable, Equatable, Identifiable {
     public enum Kind: Sendable, Equatable {
-        // input is a prompt's text, or one of its reports. first marks a
-        // prompt's first row, and header names the sender of a message or
-        // report.
-        case input(header: String?, chunk: MarkdownChunk, first: Bool)
+        // input is the user's prompt text.
+        case input(MarkdownChunk)
+        // received is a message or report from another session: its sender's
+        // label and its text.
+        case received(from: String, text: String)
         // inputImages are a prompt's image IDs, after its text. first marks a
         // prompt with blank text, whose images are its first row.
         case inputImages([String], first: Bool)
@@ -270,21 +294,18 @@ public struct Transcript: Sendable {
         }
     }
 
-    // appendInput adds a prompt's rows: a message is headed with its sender's
-    // label, and each session report with its own. A prompt's images follow
-    // its text, and a prompt of images with blank text shows only them.
+    // appendInput adds a prompt's rows: a received row for a message and for
+    // each session report, or the user's text. A prompt's images follow its
+    // text, and a prompt of images with blank text shows only them.
     private mutating func appendInput(_ input: Input) {
-        var first = true
+        let count = rows.count
         if let reports = input.reports {
-            for report in reports { appendInputText(report.text, header: report.fromLabel, first: &first) }
+            for report in reports { append(.received(from: report.fromLabel, text: report.text)) }
+        } else if let from = input.fromLabel {
+            append(.received(from: from, text: input.text))
         } else if input.images.isEmpty || !input.text.allSatisfy(\.isWhitespace) {
-            appendInputText(input.text, header: input.fromLabel, first: &first)
+            append(.input(parseMarkdown(input.text)))
         }
-        if !input.images.isEmpty { append(.inputImages(input.images, first: first)) }
-    }
-
-    private mutating func appendInputText(_ text: String, header: String?, first: inout Bool) {
-        append(.input(header: header, chunk: parseMarkdown(text), first: first))
-        first = false
+        if !input.images.isEmpty { append(.inputImages(input.images, first: rows.count == count)) }
     }
 }

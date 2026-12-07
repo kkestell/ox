@@ -53,13 +53,13 @@ final class PhoneTranscriptTests: OxUITestCase {
         waitForTurn()
         expectAtNewest()
         XCTAssertEqual(reasoning.value as? String, "Collapsed")
-        XCTAssertFalse(app.text("Thinking about deeply.").exists, "reasoning starts closed")
+        XCTAssertFalse(app.text("Weighing deeply.").exists, "reasoning starts closed")
         reasoning.tap()
         expect(reasoning, "value == 'Expanded'")
-        expectExists(app.text("Thinking about deeply."))
+        expectExists(app.text("Weighing deeply."))
         expectExists(app.buttons["Scroll to Bottom"], "opening the row holds the view still")
         reasoning.tap()
         expect(reasoning, "value == 'Collapsed'")
-        expectGone(app.text("Thinking about deeply."))
+        expectGone(app.text("Weighing deeply."))
     }
 }

@@ -33,6 +33,7 @@ private func kinds(_ rows: [Row]) -> [String] {
     rows.map {
         switch $0.kind {
         case .input: "input"
+        case .received: "received"
         case .inputImages: "images"
         case .reasoning: "reasoning"
         case .tool: "tool"
@@ -159,7 +160,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             .exited("claude exited: signal 9"),
         ])
         #expect(transcript.rows.map(\.kind) == [
-            .input(header: nil, chunk: [.paragraph(AttributedString("Go."))], first: true),
+            .input([.paragraph(AttributedString("Go."))]),
             .reply([.paragraph(AttributedString("Working"))]),
             .error("Interrupted"),
             .error("claude exited: signal 9"),
@@ -179,7 +180,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         #expect(transcript.queued == [b])
     }
 
-    @Test func messagesAndReportsHaveHeaders() {
+    @Test func messagesAndReportsAreReceivedRows() {
         let transcript = built([
             .prompt(Input(messageID: "m", text: "Hello.", fromLabel: "Planner")),
             .prompt(Input(messageID: "r", text: "", reports: [
@@ -188,16 +189,17 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
             ])),
             .prompt(Input(messageID: "a", text: "See.", images: ["i1", "i2"])),
             .prompt(Input(messageID: "b", text: " \n", images: ["i3"])),
+            .prompt(Input(messageID: "c", text: "Look.", fromLabel: "Planner", images: ["i4"])),
         ])
         #expect(transcript.rows.map(\.kind) == [
-            .input(header: "Planner", chunk: [.paragraph(AttributedString("Hello."))], first: true),
-            .input(
-                header: "Child", chunk: [.paragraph(AttributedString("Done.")), .heading(1, AttributedString("Notes"))],
-                first: true),
-            .input(header: "Other", chunk: [.paragraph(AttributedString("Failed."))], first: false),
-            .input(header: nil, chunk: [.paragraph(AttributedString("See."))], first: true),
+            .received(from: "Planner", text: "Hello."),
+            .received(from: "Child", text: "Done.\n\n# Notes\n"),
+            .received(from: "Other", text: "Failed."),
+            .input([.paragraph(AttributedString("See."))]),
             .inputImages(["i1", "i2"], first: false),
             .inputImages(["i3"], first: true),
+            .received(from: "Planner", text: "Look."),
+            .inputImages(["i4"], first: false),
         ])
     }
 
@@ -290,5 +292,16 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     func usagePaceComparesUseWithTimePassed(used: Double, pace: UsageWindow.Pace?) {
         let reading = UsageWindow(intervalSeconds: 18000, usedPercent: used, resetsAt: epoch + 9000).reading(at: epoch)
         #expect(reading == .current(percent: Int(used), pace: pace, left: "2h 30m"))
+    }
+
+    @Test(arguments: [
+        ("Plan the change.", "Plan the change.", ""),
+        ("\n  **Planning**  \n\nRead the file.\nThen edit it.\n", "Planning", "Read the file.\nThen edit it."),
+        (" \n", "", ""),
+    ])
+    func excerptSplitsAtTheFirstLine(text: String, first: String, rest: String) {
+        let excerpt = Excerpt(text)
+        #expect(String(excerpt.first.characters) == first)
+        #expect(excerpt.rest == rest)
     }
 }
