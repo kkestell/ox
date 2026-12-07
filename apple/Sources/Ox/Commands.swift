@@ -40,12 +40,13 @@ struct OxCommands: Commands {
                 SessionActions(store: store, session: id)
             }
             Divider()
+            let neighbors = store.sidebarNeighbors
             Button("Previous Session") { store.selectPrevious() }
                 .keyboardShortcut("[", modifiers: [.command, .shift])
-                .disabled(!store.canSelectPrevious)
+                .disabled(neighbors.previous == nil)
             Button("Next Session") { store.selectNext() }
                 .keyboardShortcut("]", modifiers: [.command, .shift])
-                .disabled(!store.canSelectNext)
+                .disabled(neighbors.next == nil)
         }
         SidebarCommands()
     }
