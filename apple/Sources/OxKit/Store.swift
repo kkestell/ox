@@ -603,8 +603,13 @@ public final class Store {
     // section stops showing stays selected, so on iPhone the session stays
     // open.
     public var selectedRow: SidebarRow? {
+        guard selection != nil else { return nil }
+        return selectedRow(in: shownOrder)
+    }
+
+    // selectedRow(in) is the selected row, given the rows the sidebar shows.
+    private func selectedRow(in rows: [SidebarRow]) -> SidebarRow? {
         guard let selection else { return nil }
-        let rows = sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
         let chosen = selectionGroup.map { SidebarRow(group: $0, item: selection) }
         if let chosen, rows.contains(chosen) { return chosen }
         return rows.first { $0.item == selection } ?? chosen
@@ -627,7 +632,7 @@ public final class Store {
 
     // shownWorkspaces are the workspaces not being removed, by name.
     public var shownWorkspaces: [Workspace] {
-        sessionGroups.workspaces.map(\.workspace)
+        listing.map { OxKit.shownWorkspaces($0, hidden: hidden) } ?? []
     }
 
     // sessionGroups is what the sidebar lists.
@@ -637,21 +642,24 @@ public final class Store {
             listing, drafts: newSessions.filter { draftLabels[$0.id] != nil }, hidden: hidden)
     }
 
-    // sidebarNeighbor is the shown row beside the selected one, or the first
-    // or last shown one when the selection is not shown.
-    private func sidebarNeighbor(forward: Bool) -> SidebarRow? {
-        let order = sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
-        guard let at = selectedRow.flatMap({ order.firstIndex(of: $0) }) else {
-            return forward ? order.first : order.last
-        }
-        let next = forward ? at + 1 : at - 1
-        return order.indices.contains(next) ? order[next] : nil
+    // shownOrder is the rows the sidebar shows, from top to bottom.
+    private var shownOrder: [SidebarRow] {
+        sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
     }
 
-    public var canSelectNext: Bool { sidebarNeighbor(forward: true) != nil }
-    public var canSelectPrevious: Bool { sidebarNeighbor(forward: false) != nil }
-    public func selectNext() { if let row = sidebarNeighbor(forward: true) { select(row: row) } }
-    public func selectPrevious() { if let row = sidebarNeighbor(forward: false) { select(row: row) } }
+    // sidebarNeighbors are the shown rows above and below the selected one,
+    // or the last and first shown ones when the selection is not shown.
+    public var sidebarNeighbors: (previous: SidebarRow?, next: SidebarRow?) {
+        let order = shownOrder
+        guard let at = selectedRow(in: order).flatMap({ order.firstIndex(of: $0) }) else {
+            return (order.last, order.first)
+        }
+        func row(_ index: Int) -> SidebarRow? { order.indices.contains(index) ? order[index] : nil }
+        return (row(at - 1), row(at + 1))
+    }
+
+    public func selectNext() { if let row = sidebarNeighbors.next { select(row: row) } }
+    public func selectPrevious() { if let row = sidebarNeighbors.previous { select(row: row) } }
 
     // chat is the session's chat.
     public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }

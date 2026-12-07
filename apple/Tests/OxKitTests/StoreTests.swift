@@ -1658,16 +1658,16 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(sidebarOrder(groups, section: .archived, collapsed: []) == [last])
         h.store.selectNext()
         #expect(h.store.selectedRow == listed[0], "no selection starts at the top")
-        #expect(!h.store.canSelectPrevious)
+        #expect(h.store.sidebarNeighbors.previous == nil)
         _ = try await h.peer.request()
         h.store.select(row: listed[3])
-        #expect(!h.store.canSelectNext, "next stops at the end of the section")
+        #expect(h.store.sidebarNeighbors.next == nil, "next stops at the end of the section")
         h.store.selectPrevious()
         #expect(h.store.selectedRow == listed[2])
         h.store.section = .archived
         h.store.selectNext()
         #expect(h.store.selectedSession == archived)
-        #expect(!h.store.canSelectNext && !h.store.canSelectPrevious)
+        #expect(h.store.sidebarNeighbors == (nil, nil))
     }
 
     @Test func aSelectedRowStaysSelectedFromWorkspacesToActive() async throws {
@@ -1704,6 +1704,18 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.select(top)
         h.store.selectPrevious()
         #expect(h.store.selectedSession == archived)
+    }
+
+    @Test func aChosenRowTheSectionDoesNotShowMovesToItsEnds() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let order = sidebarOrder(h.store.sessionGroups, section: .workspaces, collapsed: [])
+        let row = SidebarRow(group: .archivedWorkspace(workspace), session: "archived")
+        h.store.section = .archived
+        h.store.select(row: row)
+        h.store.section = .workspaces
+        #expect(h.store.selectedRow == row)
+        #expect(h.store.sidebarNeighbors == (order.last, order.first))
     }
 
     // MARK: Skills

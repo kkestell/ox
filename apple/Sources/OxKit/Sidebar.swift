@@ -72,6 +72,11 @@ public enum SidebarGroup: Hashable, Sendable {
     case archivedWorkspace(String)
 }
 
+// shownWorkspaces is the listing's workspaces that are not hidden, by name.
+public func shownWorkspaces(_ listing: Listing, hidden: Set<String>) -> [Workspace] {
+    byName(listing.workspaces.filter { !hidden.contains($0.id) })
+}
+
 // sessionGroups groups the sessions that are not hidden. Each workspace lists
 // its drafts first, newest first, then its pinned top-level sessions and then
 // the others, each newest first, and its archived ones newest first. A
@@ -79,7 +84,7 @@ public enum SidebarGroup: Hashable, Sendable {
 // shown, since destroying acts on whole families. drafts are the listed
 // drafts, oldest first.
 public func sessionGroups(_ listing: Listing, drafts: [NewSession] = [], hidden: Set<String>) -> SessionGroups {
-    let all = byName(listing.workspaces.filter { !hidden.contains($0.id) }).map { workspace in
+    let all = shownWorkspaces(listing, hidden: hidden).map { workspace in
         let shown = (listing.order[workspace.id] ?? []).compactMap { listing.sessions[$0] }.filter {
             !hidden.contains($0.id)
         }

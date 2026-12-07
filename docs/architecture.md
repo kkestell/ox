@@ -822,9 +822,10 @@ belongs to one session:
 The Session menu and the buttons read the same rules in `Store`: `canSend`,
 `canStop`, `settingMenus` (choices, current value, and whether each setting can
 change), `front` (the top waiting approval), `canAllow` and `canAnswer` with
-`allow` and `deny`, and `canSelectNext` and `canSelectPrevious`. Deny also
-declines a question form. The menu acts on the selected session or draft. A
-draft's Send creates, and its one action is Discard Draft.
+`allow` and `deny`, and `sidebarNeighbors` (the rows Previous Session and Next
+Session select). Deny also declines a question form. The menu acts on the
+selected session or draft. A draft's Send creates, and its one action is Discard
+Draft.
 
 The context menus, the Session and File menus, the toolbar, and the detail's
 Unarchive button read the sidebar predicates in `Store`: `canArchive`,
