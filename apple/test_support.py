@@ -5,6 +5,7 @@ The UI test runners serve the tests over HTTP on 127.0.0.1:
 - POST /oxd starts a disposable oxd from a fixture spec and returns its socket,
   workspaces, and sessions. DELETE /oxd/<id> stops it and removes its files.
 - POST /oxd/<id>/call sends one JSON-RPC request to that oxd.
+- POST /oxd/<id>/wait-idle waits for a session's turn to end on the host.
 - POST /oxd/<id>/stop and /oxd/<id>/start stop and restart that oxd.
 - POST /v1/chat/completions stands in for OpenRouter. Each Ur turn posts there,
   and the reply follows the turn's last prompt (see Script).
@@ -182,11 +183,20 @@ class Fixture(Oxd):
     def label(self, id):
         return self.listing()[id]["label"]
 
-    def wait_idle(self, id):
+    def wait_idle(self, id, timeout=30):
         # A session parks only when told to, so a turn that ended leaves it
         # idle, and one that asks for approval waits on the user.
-        return wait_until(lambda: (state := self.listing()[id]["state"]) in ("idle", "requires_action") and state,
-                          f"session {id} to go idle", 30)
+        state = None
+
+        def check():
+            nonlocal state
+            state = self.listing()[id]["state"]
+            return state if state in ("idle", "requires_action") else None
+
+        try:
+            return wait_until(check, f"session {id} to go idle", timeout)
+        except RuntimeError as error:
+            raise RuntimeError(f"{error} (last state: {state})") from error
 
     def describe(self, id):
         return dict(id=id, socket=str(self.socket), root=str(self.root), workspaces=self.workspaces,
@@ -198,8 +208,8 @@ class Script:
 
     - "reason <text>": reasoning, then a reply.
     - "shell <command>": a shell call; the next request, with its result, gets a reply.
-    - "slow": a reply of numbered paragraphs streamed over 60 seconds, for Stop and prompts sent while
-      working.
+    - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds by default,
+      for Stop and prompts sent while working.
     - "quiet": a reply of "Working 0." and then 60 seconds without output, for a turn that works while Ox
       is idle.
     - "mixed <n>": n rounds of a short line, a long paragraph, a code block, and a heading with a list,
@@ -232,8 +242,8 @@ class Script:
             return [("reasoning", f"Thinking about {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
             return [("call", "shell", {"command": rest})]
-        if prompt == "slow":
-            return [("slow", 60)]
+        if verb == "slow" and (not rest or rest.isdigit()):
+            return [("slow", int(rest or 60))]
         if prompt == "quiet":
             return [("quiet",)]
         if verb == "mixed" and rest.isdigit():
@@ -291,6 +301,10 @@ class Handler(BaseHTTPRequestHandler):
                 fixture = Handler.fixtures[parts[1]]
                 fixture.stop_process() if parts[2] == "stop" else fixture.start()
                 return self.send_json({})
+            if len(parts) == 3 and parts[0] == "oxd" and parts[2] == "wait-idle":
+                fixture = Handler.fixtures[parts[1]]
+                state = fixture.wait_idle(self.body()["session_id"], timeout=60)
+                return self.send_json(dict(state=state))
             if len(parts) == 3 and parts[0] == "oxd" and parts[2] == "call":
                 request = self.body()
                 result = rpc(Handler.fixtures[parts[1]].socket, request["method"], **request.get("params", {}))

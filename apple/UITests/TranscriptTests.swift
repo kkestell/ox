@@ -76,8 +76,8 @@ final class TranscriptTests: OxUITestCase {
         expectGone(jump)
         expectAtNewest()
 #if os(iOS)
-        // A tap on the status bar scrolls to the top.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 10)).tap()
+        // Tap the status-bar clock, away from the Dynamic Island.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 30)).tap()
         expectExists(jump, "the status-bar tap offers the way back")
         let first = app.rows("input").firstMatch
         eventually("the first row is in view") { first.isHittable }
@@ -87,6 +87,7 @@ final class TranscriptTests: OxUITestCase {
         expectGone(jump)
         expectAtNewest()
 #endif
+        expect(app.action, "label == 'Stop'")
     }
 
     func testKeepsItsPlaceAcrossAReconnect() throws {

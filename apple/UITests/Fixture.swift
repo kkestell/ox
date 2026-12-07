@@ -62,6 +62,15 @@ struct Fixture: Decodable {
         return (reply as? [String: Any])?["result"] as Any
     }
 
+    // waitIdle lets the host wait for the daemon, without polling from the
+    // simulator while the app is in the background.
+    func waitIdle(_ session: String) throws {
+        let body = try JSONSerialization.data(withJSONObject: ["session_id": session])
+        let reply = try JSONSerialization.jsonObject(with: Self.request("POST", "oxd/\(id)/wait-idle", body: body))
+        let state = (reply as? [String: Any])?["state"] as? String
+        guard state == "idle" else { throw FixtureError("session \(session) ended in state \(state ?? "unknown")") }
+    }
+
     // listing is each session's entry in workspace/list, with its
     // workspace's ID as workspace_id, by session ID.
     func listing() throws -> [String: [String: Any]] {
