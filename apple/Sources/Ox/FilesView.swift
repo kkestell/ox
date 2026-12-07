@@ -3,9 +3,10 @@ import SwiftUI
 
 // FileTreeView is the selected session's directory as an outline of folders
 // that expand in place and files that open, colored by their Git status,
-// under its branch and the lines its changes add and remove. Its container
+// headed by its branch and the lines its changes add and remove. Its container
 // tells the store when it is on screen, and the store lists it. On the Mac,
 // clicking a file shows it in the detail; on iPhone, tapping one pushes it.
+// Its rows are laid out as the sessions list's are.
 struct FileTreeView: View {
     let store: Store
 
@@ -15,6 +16,10 @@ struct FileTreeView: View {
             .listStyle(.sidebar)
 #else
         List { rows }
+            .listStyle(.sidebar)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .environment(\.defaultMinListRowHeight, 44)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
 #endif
@@ -22,8 +27,16 @@ struct FileTreeView: View {
 
     @ViewBuilder private var rows: some View {
         if store.selectedSession != nil {
+#if os(macOS)
             ChangesSummary(changes: store.changes)
-            FolderRows(store: store, path: "")
+            FolderRows(store: store, path: "", depth: 0)
+#else
+            Section {
+                FolderRows(store: store, path: "", depth: 0)
+            } header: {
+                ChangesSummary(changes: store.changes)
+            }
+#endif
         }
     }
 
@@ -36,54 +49,70 @@ struct FileTreeView: View {
 #endif
 }
 
-// FolderRows are the rows of one folder's entries, with a spinner until it is
-// listed.
+// FolderRows are the rows of one folder's entries, a step in from its own row
+// for each folder above it, with a spinner until it is listed. An open
+// folder's rows follow its own.
 private struct FolderRows: View {
     let store: Store
     let path: String
+    let depth: Int
 
     var body: some View {
+        Group { rows }
+#if os(iOS)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+#endif
+    }
+
+    @ViewBuilder private var rows: some View {
         switch store.folders[path] {
         case nil:
             ProgressView()
                 .controlSize(.small)
+                .padding(.leading, indent)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .failed(let message):
             Text(message)
                 .foregroundStyle(.secondary)
+                .padding(.leading, indent)
         case .value(let entries):
             ForEach(entries, id: \.rowID) { entry in
                 let child = path.isEmpty ? entry.name : path + "/" + entry.name
                 let status = statuses[child]
                 if entry.folder {
-                    DisclosureGroup(isExpanded: expanded(child)) {
-                        FolderRows(store: store, path: child)
-                    } label: {
-#if os(macOS)
-                        // Clicking anywhere on a folder's row opens or
-                        // closes it, as its disclosure arrow does.
-                        EntryLabel(name: entry.name, systemImage: "folder", status: status)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture { expanded(child).wrappedValue.toggle() }
-#else
-                        EntryLabel(name: entry.name, systemImage: "folder", status: status)
-#endif
+                    let open = store.expanded.contains(child)
+                    EntryLabel(name: entry.name, status: status, open: open)
+                        .padding(.leading, indent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityValue(open ? "Expanded" : "Collapsed")
+                        .accessibilityAction(.default) { toggle(child) }
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggle(child) }
+                    if open {
+                        FolderRows(store: store, path: child, depth: depth + 1)
                     }
                 } else {
 #if os(macOS)
-                    EntryLabel(name: entry.name, systemImage: "doc", status: status)
+                    EntryLabel(name: entry.name, status: status, open: nil)
+                        .padding(.leading, indent)
                         .accessibilityIdentifier("file-\(child)")
                         .tag(child)
 #else
                     NavigationLink(value: FileRoute.file(child)) {
-                        EntryLabel(name: entry.name, systemImage: "doc", status: status)
+                        EntryLabel(name: entry.name, status: status, open: nil)
+                            .padding(.leading, indent)
                     }
+                    .navigationLinkIndicatorVisibility(.hidden)
 #endif
                 }
             }
         }
     }
+
+    private var indent: CGFloat { CGFloat(depth) * childIndent }
 
     // statuses are the Git statuses of the session's changed files and the
     // folders above them.
@@ -91,8 +120,13 @@ private struct FolderRows: View {
         if case .value(let changes) = store.changes { changes.statuses } else { [:] }
     }
 
-    private func expanded(_ path: String) -> Binding<Bool> {
-        Binding(get: { store.expanded.contains(path) }, set: { store.setExpanded(path, $0) })
+    // toggle opens or closes a folder with the timing of the sessions list's
+    // groups.
+    private func toggle(_ path: String) {
+        let closing = store.expanded.contains(path)
+        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
+            store.setExpanded(path, !closing)
+        }
     }
 }
 
@@ -107,20 +141,28 @@ extension FolderEntry {
     fileprivate var rowID: RowID { RowID(name: name) }
 }
 
-// EntryLabel is a file's or folder's name, in its Git status's color, with
-// its icon in the secondary color.
+// EntryLabel is a file's or folder's name, in its Git status's color and
+// faded out where the row cuts it short, with its icon in the secondary
+// color. A folder's name is followed by the chevron that shows whether it is
+// open, as a session's is by its family's.
 private struct EntryLabel: View {
     let name: String
-    let systemImage: String
     let status: FileStatus?
+    // open is whether a folder shows its entries, or nil for a file.
+    let open: Bool?
 
     var body: some View {
-        Label {
-            Text(name)
-                .foregroundStyle(color)
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Label {
+                FadingText(text: name)
+                    .foregroundStyle(color)
+            } icon: {
+                Image(systemName: open == nil ? "doc" : "folder")
+                    .foregroundStyle(.secondary)
+            }
+            if let open {
+                Chevron(open: open)
+            }
         }
     }
 
@@ -134,10 +176,13 @@ private struct EntryLabel: View {
     }
 }
 
-// ChangesSummary is the first row of the file tree: the session's branch and
-// the lines its changes add and remove, or why they could not be listed. It
-// is absent until the first listing arrives. It has no tag, so the Mac's list
-// cannot select it.
+// ChangesSummary heads the file tree, styled as a workspace's name heading its
+// sessions: the session's branch and the lines its changes add and remove, or
+// why they could not be listed. It is absent until the first listing arrives.
+// On iPhone it is the section's header. On the Mac it is the first row, which
+// has no tag, so the list cannot select it: a Mac sidebar lays out a section
+// header past its row's trailing edge, and a row ends its counts where the
+// file rows' content ends.
 private struct ChangesSummary: View {
     let changes: Loaded<GitChanges>?
 
@@ -147,6 +192,7 @@ private struct ChangesSummary: View {
             EmptyView()
         case .failed(let message):
             Text(message)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         case .value(let changes):
             HStack {
@@ -154,6 +200,7 @@ private struct ChangesSummary: View {
                     Label(branch, systemImage: "arrow.triangle.branch")
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 Text("+\(changes.added)")
@@ -161,8 +208,9 @@ private struct ChangesSummary: View {
                 Text("\u{2212}\(changes.removed)")
                     .foregroundStyle(.red)
             }
-            .font(.callout)
+            .font(.subheadline.weight(.semibold))
             .monospacedDigit()
+            .textCase(nil)
         }
     }
 }
