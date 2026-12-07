@@ -264,7 +264,7 @@ func TestLoadWritesTheDefault(t *testing.T) {
 		}
 	}
 	pi := first.Harnesses["pi"]
-	if pi.Command != "pi" || len(pi.Models) != 4 || pi.Models[0].ID != "openai-codex/gpt-6.2-sol" {
+	if pi.Command != "pi" || len(pi.Models) != 4 || pi.Models[0].ID != "openai/gpt-6.2-sol" {
 		t.Errorf("the built-in configuration's Pi: %+v", pi)
 	}
 	second, err := Load(path)
