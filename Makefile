@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev build-go build-mac build-mac-release build-ios test-go test-kit test-live update-fixtures \
-	test-mac-ui test-ios-ui lint-go format-go format-docs measure-go install-mac install-iphone \
+	test-mac-ui test-ios-ui lint-go format-go format-docs measure install-mac install-iphone \
 	install-hooks screenshot-mac screenshot-ios
 
 # A recipe that fails leaves no target behind, such as a partial download.
@@ -109,8 +109,8 @@ install-mac: build-mac-release
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
 
-# measure-go prints size and complexity of every tracked Go file, as staged.
-measure-go:
+# measure prints size and complexity of every tracked Go and Swift file, as staged.
+measure:
 	@python3 scripts/metrics.py
 
 format-docs:

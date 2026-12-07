@@ -51,7 +51,7 @@ make test-ios-ui        # run the iPhone UI tests on a disposable simulator, eac
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
 make format-go          # gofmt
 make format-docs        # format docs/ with dprint
-make measure-go         # print size and complexity of every tracked Go file
+make measure            # print size and complexity of every tracked Go and Swift file
 make install-mac        # build the release Ox.app, check that it opens, and install it into /Applications
 make install-iphone     # build the iPhone app in Release and install it on a paired iPhone (IPHONE=udid)
 make install-hooks      # install the git pre-commit hook
