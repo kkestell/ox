@@ -493,19 +493,6 @@ private struct Shimmer: ViewModifier {
     }
 }
 
-// StatusDot is the small circle that shows a tool call's state, filled or
-// outlined in the state's color.
-struct StatusDot: View {
-    let filled: Bool
-    let color: Color
-
-    var body: some View {
-        Image(systemName: filled ? "circle.fill" : "circle")
-            .font(.system(size: 7, weight: .semibold))
-            .foregroundStyle(color)
-    }
-}
-
 // SessionRow is a session's row, with the chevron that shows or hides its
 // children when it has one.
 struct SessionRow: View, Equatable {

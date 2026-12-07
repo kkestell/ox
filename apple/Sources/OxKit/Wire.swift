@@ -1159,6 +1159,22 @@ func toolLabel(_ tool: String, _ ox: OxTools) -> String {
     return name.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
 }
 
+// toolSymbols are the SF Symbols of tool calls by their labels.
+private let toolSymbols = [
+    "Bash": "terminal", "Read": "doc.text", "Edit": "pencil", "Write": "square.and.pencil",
+    "Grep": "magnifyingglass", "Glob": "folder", "LS": "folder", "View": "photo",
+    "WebFetch": "globe", "WebSearch": "globe", "Skill": "sparkles", "AskUserQuestion": "questionmark.bubble",
+    "TodoWrite": "checklist",
+    "SendMessage": "paperplane", "ReadSession": "text.bubble", "ListSessions": "list.bullet",
+    "ListModels": "list.bullet", "CreateSession": "plus.bubble", "CreateTopLevelSession": "plus.bubble",
+    "ArchiveSession": "archivebox", "UnarchiveSession": "archivebox",
+]
+
+// toolSymbol is the SF Symbol a tool call's row shows, by the call's label.
+func toolSymbol(_ tool: String, _ ox: OxTools) -> String {
+    toolSymbols[toolLabel(tool, ox)] ?? "wrench.and.screwdriver"
+}
+
 // toolSummary is the first nonblank line of what a tool call acts on, cut to
 // 120 characters: from the tool's subject field, a known field, or else the
 // string fields by name, the first that has one. input holds the call's

@@ -543,6 +543,16 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(tool.detail(ox) == .none)
     }
 
+    // A tool's symbol follows its label, so Ur's and Pi's tools take Claude
+    // Code's, and a tool without one takes the generic symbol.
+    @Test(arguments: [
+        ("Read", "doc.text"), ("read", "doc.text"), ("mcp__ox__send_message", "paperplane"),
+        ("mcp__other__tool", "wrench.and.screwdriver"),
+    ])
+    func toolSymbols(name: String, symbol: String) throws {
+        #expect(try row(name, "{}").symbol(try decodedCatalog().oxTools) == symbol)
+    }
+
     @Test(arguments: [
         ("Bash", #"{"description":"List","command":"ls"}"#, "List"),
         ("Bash", #"{"description":" \n","command":"ls"}"#, "ls"),
@@ -555,6 +565,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         let tool = try row(name, input)
         let ox = try decodedCatalog().oxTools
         #expect(tool.label(ox) == "Bash")
+        #expect(tool.symbol(ox) == "terminal")
         #expect(tool.summary(ox) == summary)
         #expect(tool.detail(ox) == .shell(Tool.Shell(command: try #require(command as? String))))
     }

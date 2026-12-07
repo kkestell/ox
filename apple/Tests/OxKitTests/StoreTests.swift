@@ -263,7 +263,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             Issue.record("expected an updated transcript")
             return
         }
-        #expect(current.rows.first?.kind == .input(header: nil, chunk: [.paragraph(AttributedString("After."))], first: true))
+        #expect(current.rows.first?.kind == .input([.paragraph(AttributedString("After."))]))
         #expect(store.draft(pinned) == "Kept when the connection drops.")
         #expect(store.chat(pinned).error == "lost connection to oxd")
     }
@@ -300,7 +300,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
         try await waitUntil { h.session[pinned]?.label == "Marked" }
         #expect(h.live?.rows.map(\.kind) == [
-            .input(header: nil, chunk: [.paragraph(AttributedString("Go."))], first: true),
+            .input([.paragraph(AttributedString("Go."))]),
             .replyTail("AB"),
         ])
     }
@@ -365,7 +365,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
         try await waitUntil { h.session[pinned]?.label == "Marked" }
         #expect(h.live?.rows.map(\.kind) == [
-            .input(header: nil, chunk: [.paragraph(AttributedString("Go."))], first: true),
+            .input([.paragraph(AttributedString("Go."))]),
             .replyTail("AB"),
         ])
     }
@@ -421,7 +421,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.peer.write(reply(second.id, snapshot([prompt("Second.")])))
         try await waitUntil { h.live != nil }
         #expect(h.live?.rows.map(\.kind) == [
-            .input(header: nil, chunk: [.paragraph(AttributedString("Second."))], first: true)
+            .input([.paragraph(AttributedString("Second."))])
         ])
     }
 

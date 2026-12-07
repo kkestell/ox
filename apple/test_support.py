@@ -239,7 +239,7 @@ class Script:
         prompt = cls.text(last).strip()
         verb, _, rest = prompt.partition(" ")
         if verb == "reason":
-            return [("reasoning", f"Thinking about {rest}."), ("text", "Reasoned.")]
+            return [("reasoning", f"Thinking about {rest}.\nWeighing {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
             return [("call", "shell", {"command": rest})]
         if verb == "slow" and (not rest or rest.isdigit()):
