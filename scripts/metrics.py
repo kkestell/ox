@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Print size, cognitive complexity, and lint suppressions of every tracked Go
+"""Print size, complexity, and lint suppressions of every tracked Go and Swift
 file, as staged in the index, as markdown.
 
-Needs cloc and Go.
+Needs cloc, Go, and uv.
 """
 
+import csv
+import io
 import json
 import re
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePath
 
 COMPLEXITY_THRESHOLD = 15
 FILE_THRESHOLD = 500
 GOCOGNIT = "github.com/uudashr/gocognit/cmd/gocognit@v1.3.0"
+LIZARD = "lizard==1.26.1"
 SUPPRESSION = "nolint"
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,6 +37,20 @@ def go_complexity(snapshot, files):
     ]
 
 
+def swift_complexity(snapshot, files):
+    out = run("uvx", "--from", LIZARD, "lizard", "--languages", "swift", "--csv", *files, cwd=snapshot)
+    # Columns: NLOC, CCN, tokens, parameters, length, location, file, function, ...
+    return [(int(row[1]), row[7], f"{row[6]}:{row[9]}") for row in csv.reader(io.StringIO(out))]
+
+
+# Each language maps to its git pathspec, whether a path is a test, and its
+# complexity scorer.
+LANGUAGES = {
+    "Go": ("*.go", lambda p: p.endswith("_test.go"), go_complexity),
+    "Swift": ("*.swift", lambda p: any(part.endswith("Tests") for part in PurePath(p).parts), swift_complexity),
+}
+
+
 def table(header, rows):
     if not rows:
         return "None.\n"
@@ -44,62 +61,78 @@ def table(header, rows):
     return "\n".join(lines) + "\n"
 
 
+def complexity_rows(functions):
+    return [
+        (complexity, f"`{name}`", f"`{location}`")
+        for complexity, name, location in sorted(functions, key=lambda f: (-f[0], f[2]))
+        if complexity > COMPLEXITY_THRESHOLD
+    ]
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = Path(tmp)
         # Measure the index, so the numbers match the commit even when the
         # working tree has other changes.
         run("git", "checkout-index", "--all", f"--prefix={snapshot}/")
-        # Map each Go file to whether it is a test.
-        measured = {p: p.endswith("_test.go") for p in run("git", "ls-files", "*.go").splitlines()}
+        # Map each file to its language and whether it is a test.
+        measured = {
+            p: (language, is_test(p))
+            for language, (pathspec, is_test, _) in LANGUAGES.items()
+            for p in run("git", "ls-files", pathspec).splitlines()
+        }
 
         by_file = json.loads(run("cloc", "--quiet", "--json", "--by-file", "--skip-uniqueness", "--list-file=-",
                                  cwd=snapshot, input="\n".join(measured)))
-        size = {test: {"files": 0, "comment": 0, "code": 0} for test in (False, True)}
+        size = {language: {"files": 0, "comment": 0, "code": 0, "tests": 0} for language in LANGUAGES}
         suppressions = 0
-        for path, test in measured.items():
-            group = size[test]
-            group["files"] += 1
-            group["comment"] += by_file[path]["comment"]
-            group["code"] += by_file[path]["code"]
-            suppressions += (snapshot / path).read_text().count(SUPPRESSION)
+        for path, (language, test) in measured.items():
+            group = size[language]
+            if test:
+                group["tests"] += by_file[path]["code"]
+            else:
+                group["files"] += 1
+                group["comment"] += by_file[path]["comment"]
+                group["code"] += by_file[path]["code"]
+            if language == "Go":
+                suppressions += (snapshot / path).read_text().count(SUPPRESSION)
 
-        production = [p for p, test in measured.items() if not test]
-        functions = [
-            f for f in go_complexity(snapshot, production) if f[0] > COMPLEXITY_THRESHOLD
-        ]
+        functions = {
+            language: score(snapshot, [p for p, (l, test) in measured.items() if l == language and not test])
+            for language, (_, _, score) in LANGUAGES.items()
+        }
 
     size_rows = [
-        (f"{size[False]['files']:,}", f"{size[False]['comment']:,}",
-         f"{size[False]['code']:,}", f"{size[True]['code']:,}")
-    ]
-    complexity_rows = [
-        (complexity, f"`{name}`", f"`{location}`")
-        for complexity, name, location in sorted(functions, key=lambda f: (-f[0], f[2]))
+        (language, f"{s['files']:,}", f"{s['comment']:,}", f"{s['code']:,}", f"{s['tests']:,}")
+        for language, s in size.items()
     ]
     large_rows = [
         (f"{by_file[p]['code']:,}", f"`{p}`")
         for p in sorted(measured, key=lambda p: (-by_file[p]["code"], p))
-        if not measured[p] and by_file[p]["code"] > FILE_THRESHOLD
+        if not measured[p][1] and by_file[p]["code"] > FILE_THRESHOLD
     ]
     suppression_rows = [(f"`{SUPPRESSION}`", suppressions)]
 
     markdown = (
         "# Metrics\n\n"
-        "Printed by `make measure-go` from the files in the index.\n\n"
+        "Printed by `make measure` from the files in the index.\n\n"
         "## Size\n\n"
         "Lines counted by cloc. Files, Comment, and Code cover production files; Tests is the code in "
-        "`*_test.go`.\n\n"
-        + table(("Files", "Comment", "Code", "Tests"), size_rows)
-        + "\n## High complexity\n\n"
+        "`*_test.go` and under Swift `*Tests` directories.\n\n"
+        + table(("Language", "Files", "Comment", "Code", "Tests"), size_rows)
+        + "\n## Go complexity\n\n"
         f"Production functions with cognitive complexity over {COMPLEXITY_THRESHOLD}, "
         "scored by gocognit.\n\n"
-        + table(("Complexity", "Function", "Location"), complexity_rows)
+        + table(("Complexity", "Function", "Location"), complexity_rows(functions["Go"]))
+        + "\n## Swift complexity\n\n"
+        f"Production functions with cyclomatic complexity over {COMPLEXITY_THRESHOLD}, "
+        "scored by lizard.\n\n"
+        + table(("Complexity", "Function", "Location"), complexity_rows(functions["Swift"]))
         + "\n## Long files\n\n"
         f"Production files with over {FILE_THRESHOLD} lines of code.\n\n"
         + table(("Code", "File"), large_rows)
         + "\n## Lint suppressions\n\n"
-        "Comments that silence a linter, in production and test files.\n\n"
+        "Comments that silence a linter, in Go production and test files.\n\n"
         + table(("Comment", "Suppressions"), suppression_rows)
     )
     print(markdown, end="")
