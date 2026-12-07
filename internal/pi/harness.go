@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -89,8 +88,7 @@ func start(command, extension string, decider autocheck.Decider, options agent.O
 		cmd.Env = append(cmd.Env, "OX_PI_MCP="+string(mcp))
 	}
 	events, done := make(chan agent.Event), make(chan struct{})
-	// On SIGTERM Pi kills its tool processes before it exits.
-	proc, stdin, err := process.Start(cmd, "pi", options.SessionID, syscall.SIGTERM, parse, events, done)
+	proc, stdin, err := process.Start(cmd, "pi", options.SessionID, parse, events, done)
 	if err != nil {
 		return nil, err
 	}
