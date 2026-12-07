@@ -167,12 +167,16 @@ public final class Connection: Sendable {
             while true {
                 let (content, ended) = try await stream.receive()
                 let batch = frame.decode(content) { line in
+                    guard !refused else { return nil }
                     if let first = admit {
+                        guard line.count <= firstLineLimit else {
+                            refused = true
+                            return nil
+                        }
                         admit = nil
                         refused = !first(line)
                         return nil
                     }
-                    guard !refused else { return nil }
                     do {
                         return try decodeLine(line) { ledger.take($0) }
                     } catch {
@@ -298,7 +302,7 @@ final class Inbox: Sendable {
 private typealias Admit = @Sendable (Data?) -> Bool
 
 // firstLineLimit is the most bytes a stream that must open with a proof can
-// send short of its first line's end. oxd's proof is under 200.
+// send in its first line. oxd's proof is under 200.
 private let firstLineLimit = 4096
 
 // ByteStream is the bytes a Connection reads and writes, whichever protocols

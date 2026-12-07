@@ -208,11 +208,19 @@ func (f *File) Reset() (*Pairing, error) {
 	}
 	// The rename replaces the file whole, so a crash leaves the old pairing or
 	// the new one.
-	temporary := f.path + ".new"
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+	temporary, err := os.CreateTemp(filepath.Dir(f.path), filepath.Base(f.path)+".*")
+	if err != nil {
 		return nil, err
 	}
-	if err := os.Rename(temporary, f.path); err != nil {
+	defer os.Remove(temporary.Name())
+	_, err = temporary.Write(data)
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(temporary.Name(), f.path); err != nil {
 		return nil, err
 	}
 	f.current.Store(p)

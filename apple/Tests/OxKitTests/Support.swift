@@ -265,6 +265,8 @@ final class PairedListener: @unchecked Sendable {
         // An impostor's that sends 64 KB with no line's end and keeps the
         // stream open.
         case floods
+        // An impostor's that sends a 5,000-byte first line whole.
+        case overlong
         // The end of the stream.
         case closes
     }
@@ -368,6 +370,10 @@ final class PairedListener: @unchecked Sendable {
             reply["result"] = ["proof": proof.base64EncodedString()]
         case .floods:
             connection.send(content: Data(repeating: 0x78, count: 64 * 1024), completion: .contentProcessed { _ in })
+            close(relay)
+            return peer
+        case .overlong:
+            connection.send(content: Data(repeating: 0x78, count: 5000) + Data("\n".utf8), completion: .contentProcessed { _ in })
             close(relay)
             return peer
         case .closes:

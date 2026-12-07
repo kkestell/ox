@@ -120,6 +120,13 @@ private func delta(_ text: String) -> Inbound { .update("s", .textDelta(text)) }
         #expect(error?.description == "connection to oxd closed")
     }
 
+    @Test(.timeLimit(.minutes(1))) func dialGivesUpOnAWholeFirstLineLongerThanAProof() async throws {
+        let listener = try await PairedListener()
+        listener.answer = .overlong
+        let error = await #expect(throws: ConnectError.self) { _ = try await dial(listener.pairing) }
+        #expect(error?.description == "connection to oxd closed")
+    }
+
     // A port that does not speak TLS is no Mac to pair with again.
     @Test(.timeLimit(.minutes(1))) func dialReportsAPortThatIsNotOxdsAsAFailedConnection() async throws {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
