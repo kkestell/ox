@@ -305,6 +305,50 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         ])
     }
 
+    @Test func updatesReadAcrossManyWritesApplyInOrder() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [prompt("Go.")])
+        for i in 0..<40 {
+            try await h.peer.write(update(pinned, delta("\(i) ")))
+        }
+        try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
+        try await waitUntil { h.session[pinned]?.label == "Marked" }
+        #expect(h.live?.rows.last?.kind == .replyTail((0..<40).map { "\($0) " }.joined()))
+    }
+
+    @Test func aReplyWrittenAfterUpdatesAppliesAfterThem() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.select(pinned)
+        let request = try await h.peer.request()
+        try await h.peer.write(update(pinned, delta("A")))
+        try await h.peer.write(reply(request.id, snapshot([prompt("Go."), delta("A")])))
+        try await h.peer.write(update(pinned, delta("B")))
+        try await h.peer.write(event("session/labeled", ["session_id": pinned, "label": "Marked"]))
+        try await waitUntil { h.session[pinned]?.label == "Marked" }
+        #expect(h.live?.rows.map(\.kind) == [
+            .input(header: nil, chunk: [.paragraph(AttributedString("Go."))], first: true),
+            .replyTail("AB"),
+        ])
+    }
+
+    @Test func closedAppliesTheLinesBeforeIt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [prompt("Go.")])
+        guard case .up(let first) = h.store.link else {
+            Issue.record("link is \(h.store.link)")
+            return
+        }
+        try await h.peer.write(update(pinned, delta("A")))
+        try await h.peer.write(update(pinned, delta("B")))
+        h.peer.shut()
+        try await waitUntil { if case .up(let c) = h.store.link { c !== first } else { false } }
+        #expect(h.errorAtDial == [nil, "oxd closed the connection"])
+        #expect(h.store.transcript.shown?.transcript.rows.last?.kind == .replyTail("AB"))
+    }
+
     @Test func stateAfterTheListingReplyApplies() async throws {
         let h = try Harness()
         try await h.start()
