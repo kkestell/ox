@@ -264,6 +264,19 @@ func (r *run) until(done func(agent.Update) bool) agent.Update {
 	}
 }
 
+// handleUntil handles events until cond holds.
+func (r *run) handleUntil(what string, cond func() bool) {
+	r.t.Helper()
+	for timeout := time.After(5 * time.Second); !cond(); {
+		select {
+		case e := <-r.agent.Events():
+			r.agent.Handle(e)
+		case <-timeout:
+			r.t.Fatalf("timed out waiting until %s", what)
+		}
+	}
+}
+
 // turn handles events until the agent is idle, and returns every update
 // published until then.
 func (r *run) turn() []agent.Update {
@@ -779,43 +792,68 @@ func TestInputDuringTurnRunsNext(t *testing.T) {
 	}
 }
 
+// A permission mode set mid-turn is reported once ur acknowledges it, and
+// routes ur's next tool call. A model and effort change finishes once ur
+// acknowledges it, and applies to the next request.
 func TestConfigure(t *testing.T) {
 	release := make(chan struct{})
-	r := start(t, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, _ int) {
-		<-release
+	r := start(t, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+		if n == 0 {
+			<-release
+			sseCalls(w, "Running it.", call{"call_1", "shell", `{"command":"echo hi"}`})
+			return
+		}
 		sse(w, "ok")
 	})
 	r.send("p1", "hi")
-	other := "other/model"
-	high := "high"
-	var got error
-	r.agent.Configure(agent.SettingsPatch{Model: &other}, func(err error) { got = err })
-	if !errors.Is(got, agent.ErrBusy) {
-		t.Errorf("Configure while running: %v", got)
+	if err := r.agent.SetPermissionMode(agent.YOLO); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.configured) != 0 {
+		t.Errorf("OnConfigured got %+v before ur acknowledged the permission mode", r.configured)
+	}
+	r.handleUntil("ur acknowledged the permission mode", func() bool { return len(r.configured) > 0 })
+	if want := (agent.Settings{Model: model, Effort: "low", PermissionMode: agent.YOLO}); !slices.Equal(r.configured, []agent.Settings{want}) {
+		t.Errorf("OnConfigured got %+v, not %+v", r.configured, want)
 	}
 	close(release)
-	r.idle()
+	for _, u := range r.turn() {
+		if u.Type == agent.UpdateApproval {
+			t.Fatal("YOLO set mid-turn asked")
+		}
+	}
+	r.request()
 	r.request()
 
-	low := "low"
-	r.agent.Configure(agent.SettingsPatch{Effort: &low}, func(err error) { got = err })
-	if got != nil || len(r.configured) != 0 {
-		t.Errorf("Configure without a change: %v, OnConfigured got %+v", got, r.configured)
+	other, high := "other/model", "high"
+	done := false
+	r.agent.Configure(agent.ModelEffort{Model: other, Effort: high}, func(err error) {
+		if err != nil {
+			t.Errorf("Configure: %v", err)
+		}
+		done = true
+	})
+	if done || len(r.configured) != 1 || r.agent.Idle() {
+		t.Errorf("Configure finished before ur acknowledged it: done %v, OnConfigured got %+v, idle %v", done, r.configured, r.agent.Idle())
 	}
-	got = errors.New("not called")
-	r.agent.Configure(agent.SettingsPatch{Model: &other, Effort: &high}, func(err error) { got = err })
-	if got != nil {
-		t.Fatalf("Configure while idle: %v", got)
-	}
-	want := agent.Settings{Model: other, Effort: high, PermissionMode: agent.Manual}
-	if !slices.Equal(r.configured, []agent.Settings{want}) {
-		t.Errorf("OnConfigured got %+v, not %+v", r.configured, want)
+	r.handleUntil("ur acknowledged the model and effort", func() bool { return done })
+	if want := (agent.Settings{Model: other, Effort: high, PermissionMode: agent.YOLO}); !slices.Equal(r.configured[1:], []agent.Settings{want}) || !r.agent.Idle() {
+		t.Fatalf("OnConfigured got %+v, not %+v", r.configured[1:], want)
 	}
 	r.send("p2", "again")
 	r.idle()
 	body := r.request().body
 	if body["model"] != other || body["reasoning"].(map[string]any)["effort"] != high {
 		t.Errorf("the next request did not use the new settings: %v", body)
+	}
+
+	t.Log("a permission mode ur has not acknowledged is kept when ur stops")
+	if err := r.agent.SetPermissionMode(agent.Manual); err != nil {
+		t.Fatal(err)
+	}
+	r.agent.Stop()
+	if want := (agent.Settings{Model: other, Effort: high, PermissionMode: agent.Manual}); r.configured[len(r.configured)-1] != want {
+		t.Errorf("OnConfigured got %+v, not %+v", r.configured, want)
 	}
 }
 
@@ -1432,11 +1470,8 @@ func TestShellApproved(t *testing.T) {
 	if r.agent.Parkable() {
 		t.Error("parkable while asking")
 	}
-	var configured error
-	effort := "high"
-	r.agent.Configure(agent.SettingsPatch{Effort: &effort}, func(err error) { configured = err })
-	if !errors.Is(configured, agent.ErrBusy) {
-		t.Errorf("Configure while asking: %v", configured)
+	if r.agent.Idle() {
+		t.Error("idle while asking")
 	}
 	if err := r.agent.Approve("other", agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
 		t.Errorf("Approve with another ID: %v", err)

@@ -367,14 +367,14 @@ removed by hand, with the files `.worktreeinclude` lists, or, when the branch is
 gone too, on a new branch from `HEAD`; a failure to make it returns `-32000`
 with the reason. Any other session whose directory no longer exists returns
 `-32000` `session directory <directory> no longer exists`. Success means the
-prompt was written to the harness, or is held until it has started or a
-configuration has ended; its output and eventual result arrive through
-`session/update` notifications. A failed start drops the prompt with
-`prompt_cancelled` and reports why with `exited`. For Claude, a prompt whose
-first word is `/model` or `/effort` is refused with `-32602`, without starting a
-parked session. Use [`session/configure`](#sessionconfigure) to change those
-settings. An archived session refuses the prompt with `-32000` `session is
-archived`.
+prompt was given to the harness, or is held until it has started or a pending
+model or effort change has applied or failed; its output and eventual result
+arrive through `session/update` notifications. A failed start drops the prompt
+with `prompt_cancelled` and reports why with `exited`. For Claude, a prompt
+whose first word is `/model` or `/effort` is refused with `-32602`, without
+starting a parked session. Use [`session/configure`](#sessionconfigure) to
+change those settings. An archived session refuses the prompt with `-32000`
+`session is archived`.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"session/send","params":{"session_id":"session-id","text":"Explain this repository."}}
@@ -389,8 +389,8 @@ turn after the previous `result`. A successful send publishes `prompt_queued`
 until the harness takes the prompt (`prompt`) or it is dropped
 (`prompt_cancelled`). A send while any input is still queued, including a
 message from another session ([`send_message`](#tools)), returns `-32002`. A
-send while a configuration runs waits for it to end, and is written even when
-the harness refused the change.
+send while a model or effort change is pending is held until the change applies,
+and is given to the harness even when the harness refused the change.
 
 ### `session/image`
 
@@ -492,11 +492,11 @@ any other Git failure, with its reason. The startup and deletion rules of
 
 ### `session/get`
 
-Requires `session_id`. Returns the session's settings, its conversation so far,
-and its current state. The connection already receives the session's updates:
-those that arrive before the response are included in it, and those after it
-apply on top of it. A client loading a session ignores its updates until the
-response arrives.
+Requires `session_id`. Returns the session's settings, its pending model and
+effort change, its conversation so far, and its current state. The connection
+already receives the session's updates: those that arrive before the response
+are included in it, and those after it apply on top of it. A client loading a
+session ignores its updates until the response arrives.
 
 ```json
 {"jsonrpc":"2.0","id":5,"method":"session/get","params":{"session_id":"session-id"}}
@@ -509,6 +509,7 @@ response arrives.
 | Field                                | Meaning                                                                                                                                                                                                                                               |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`, `effort`, `permission_mode` | The settings the session now uses.                                                                                                                                                                                                                    |
+| `pending`                            | The `model` and `effort` the user chose that the harness has not applied yet, present only while a change is [pending](#sessionconfigure).                                                                                                            |
 | `state`                              | `parked`, or the execution state: `running`, `requires_action`, `idle`, or `background`. A prompt is `running` from the moment `session/send` accepts it.                                                                                             |
 | `approvals`                          | Pending approvals in the order they arrived, each with `request_id` and the harness's `request`, whether or not a prompt is active.                                                                                                                   |
 | `queued`                             | All inputs the harness has not taken, prompts and messages, oldest first. Each has `message_id` and `text`, with `images` for a prompt with images, `from` and `from_label` for a message, and `reports` for session reports. An empty queue is `[]`. |
@@ -527,13 +528,14 @@ the conversation. Deleting the session deletes its history.
 
 Requires `session_id` and at least one of `model`, `effort`, and
 `permission_mode`. Changes the settings given and keeps the others, preserving
-the conversation, and stores them for the session's later processes. A model
-given without an effort keeps the session's effort when the new model offers it,
-and otherwise takes the model's first effort level, or none for a model without
-effort levels. A changed model or effort must be configured choices, as at
-creation, checked as a pair, and a changed permission mode must be `manual`,
-`auto`, or `yolo`. A stored model the configuration no longer offers stays until
-it is changed.
+the conversation, and stores them for the session's later processes. A request
+applies to the settings the user last chose: the session's settings with any
+pending model and effort change laid over them. A model given without an effort
+keeps the chosen effort when the new model offers it, and otherwise takes the
+model's first effort level, or none for a model without effort levels. A changed
+model or effort must be configured choices, as at creation, checked as a pair,
+and a changed permission mode must be `manual`, `auto`, or `yolo`. A stored
+model the configuration no longer offers stays until it is changed.
 
 ```json
 {"jsonrpc":"2.0","id":6,"method":"session/configure","params":{"session_id":"session-id","effort":"high"}}
@@ -543,28 +545,38 @@ it is changed.
 {"jsonrpc":"2.0","id":6,"result":{}}
 ```
 
-A parked session adopts the changed settings for its next process; an archived
-one refuses them with `-32000` `session is archived`. A running session must be
-idle with no queued input. Configuration reserves it until completion; other
-configuration requests then return `-32002`, and inputs sent meanwhile wait for
-it.
+The session takes a change in any state, and the response returns as soon as the
+change is accepted. An archived session refuses it with `-32000` `session is
+archived`. A parked session adopts the changed settings at once, for its next
+process.
 
-On a running Ur process, the changes take effect from the next request. On a
-running Pi process, a permission mode change applies at once, and a model or
-effort change is read back from Pi, which fails the change when Pi selected
-another model or thinking level. On a running Claude process, a permission mode
-change applies at once, and Claude acknowledges changes to model and effort in
-that order. Each change the session adopts is stored and broadcast as
-`session/configured` when it happens. One request can produce several
-notifications before its response. If a change fails, earlier changes remain
-applied and later ones are skipped. The response is success or the harness's
-error; failed database writes are logged, not returned. Changes that could not
-be stored last until the daemon restarts.
+On a running session, a permission mode change applies at once, from the next
+tool call the harness routes; calls already waiting on the user or on Auto's
+decision model keep their routing. A model or effort change is pending until the
+harness has no turn, no approval waiting, and no input it was given before the
+change. While it is pending, `session/configured` carries it as `pending` beside
+the unchanged settings. Input sent meanwhile is held by `oxd`, queued with
+`prompt_queued`, and given to the harness once the change applies, so it runs on
+the new settings; input sent before the change runs on the old ones. A later
+change replaces the fields it names, and a change back to the settings in use
+cancels the pending change and releases held input at once. A change made while
+the harness applies an earlier one applies after it. An interrupt ends the turn,
+and the change then applies.
 
-A control Claude has not acknowledged after one minute stops the process. If it
-exits first, including by that stop, the session applies just the request's
-changed fields to its current settings for the next process and the request
-succeeds. See
+Once the turn ends, the harness applies the change. Ur acknowledges each change
+once it uses it, from its next tool call and request. Pi selects the model, then
+the thinking level, and reads both back, which fails the change when Pi selected
+another model or level. Claude acknowledges changes to model and effort in that
+order. Each change the session adopts is stored and broadcast as
+`session/configured`. A failure keeps the changes already applied, drops the
+failed change unless a later one replaced it, which then applies, and broadcasts
+`session/configured` with `error`. Held input is given to the harness once no
+change waits. Failed database writes are logged; changes that could not be
+stored last until the daemon restarts.
+
+A process that exits or stops while a change is pending leaves the change in the
+session's stored settings, and the next process starts with it. A control Claude
+has not acknowledged after one minute stops the process. See
 [Claude's model validation](harnesses/claude-code.md#initialize-first).
 
 ### `session/approve`
@@ -797,10 +809,9 @@ the session that dropped the message.
 
 `running` means the harness is working. `requires_action` means it is waiting
 for user action; read the approval notifications to obtain the requests. `idle`
-means the turn is over and the session can be configured. `background` is `idle`
-while background work Claude started, such as a background Bash command or a
-Monitor, still runs; when it ends, the session publishes `idle`, and Claude
-usually starts a turn of its own.
+means the turn is over. `background` is `idle` while background work Claude
+started, such as a background Bash command or a Monitor, still runs; when it
+ends, the session publishes `idle`, and Claude usually starts a turn of its own.
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"tool_use","tool_use_id":"toolu_example","tool_name":"Bash","input":{"command":"ls","description":"List files"},"time":"2026-11-18T19:53:51Z"}}
@@ -869,20 +880,20 @@ cancellation notifications precede the corresponding `idle` or `exited` update:
 
 Every connection is told when workspaces and sessions come and go:
 
-| Method               | `params`                                                                                                                                               | Meaning                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                                   | A workspace was registered.                                                                                                                                       |
-| `workspace/removed`  | `workspace_id`                                                                                                                                         | A workspace was removed.                                                                                                                                          |
-| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, a child's `child`, and `unread` | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow. |
-| `session/labeled`    | `session_id`, `label`                                                                                                                                  | A top-level session's label changed, to a line of its first prompt and, once a turn ends, to its generated title.                                                 |
-| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`                                                                                                     | A session's settings changed, by `session/configure` or by the harness acknowledging it; the fields are the settings the session now uses.                        |
-| `session/destroyed`  | `session_id`                                                                                                                                           | A session was destroyed, after its last update.                                                                                                                   |
-| `session/archived`   | `session_id`                                                                                                                                           | A session was archived, before the `parked` update that stops its process.                                                                                        |
-| `session/unarchived` | `session_id`                                                                                                                                           | A session was unarchived.                                                                                                                                         |
-| `session/pinned`     | `session_id`                                                                                                                                           | A top-level session was pinned.                                                                                                                                   |
-| `session/unpinned`   | `session_id`                                                                                                                                           | A top-level session was unpinned.                                                                                                                                 |
-| `session/unread`     | `session_id`, `unread`                                                                                                                                 | A turn ended in a session the user drives, after its `result` or `exited` update; `unread` is that turn's history position.                                       |
-| `session/read`       | `session_id`                                                                                                                                           | A session that was unread no longer is.                                                                                                                           |
+| Method               | `params`                                                                                                                                               | Meaning                                                                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                                                   | A workspace was registered.                                                                                                                                                                                                                                     |
+| `workspace/removed`  | `workspace_id`                                                                                                                                         | A workspace was removed.                                                                                                                                                                                                                                        |
+| `session/created`    | `session_id`, `workspace_id`, `label`, `harness`, `created_at`, `directory`, `state`, a worktree session's `worktree`, a child's `child`, and `unread` | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.                                                                                               |
+| `session/labeled`    | `session_id`, `label`                                                                                                                                  | A top-level session's label changed, to a line of its first prompt and, once a turn ends, to its generated title.                                                                                                                                               |
+| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed                       | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the `model` and `effort` waiting for the turn to end. |
+| `session/destroyed`  | `session_id`                                                                                                                                           | A session was destroyed, after its last update.                                                                                                                                                                                                                 |
+| `session/archived`   | `session_id`                                                                                                                                           | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                                      |
+| `session/unarchived` | `session_id`                                                                                                                                           | A session was unarchived.                                                                                                                                                                                                                                       |
+| `session/pinned`     | `session_id`                                                                                                                                           | A top-level session was pinned.                                                                                                                                                                                                                                 |
+| `session/unpinned`   | `session_id`                                                                                                                                           | A top-level session was unpinned.                                                                                                                                                                                                                               |
+| `session/unread`     | `session_id`, `unread`                                                                                                                                 | A turn ended in a session the user drives, after its `result` or `exited` update; `unread` is that turn's history position.                                                                                                                                     |
+| `session/read`       | `session_id`                                                                                                                                           | A session that was unread no longer is.                                                                                                                                                                                                                         |
 
 ```json
 {"jsonrpc":"2.0","method":"session/created","params":{"session_id":"session-id","workspace_id":"workspace-id","label":"session-","harness":"claude","created_at":"2026-11-18T19:53:48.416Z","directory":"/Users/kyle/src/ox","state":"parked"}}
@@ -1183,6 +1194,6 @@ underlying process or I/O errors.
 | `-32602` | Missing or invalid method parameters.                                                                                                                            |
 | `-32000` | Operation failed, such as a harness that cannot be launched, a process write failure, a database write failure, or an approval response the harness cannot take. |
 | `-32001` | Workspace, session, or image not found.                                                                                                                          |
-| `-32002` | Session is busy; a prompt or message is already queued, or a configuration cannot start yet.                                                                     |
+| `-32002` | Session is busy; a prompt or message is already queued, or a session to archive is working.                                                                      |
 | `-32003` | Approval request is no longer pending, including duplicate or cancelled answers.                                                                                 |
 | `-32004` | A worktree holds work its removal would lose.                                                                                                                    |

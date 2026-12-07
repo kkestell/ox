@@ -133,6 +133,9 @@ public struct Transcript: Sendable {
     // settings are the session's settings, which oxd sends with the snapshot
     // and in session/configured.
     public var settings = Settings()
+    // pending is the model and effort change oxd holds until the harness
+    // applies it between turns, sent beside settings.
+    public var pending: ModelEffort?
     // usage is the subscription usage the latest turn reported, empty until
     // one does.
     public private(set) var usage: [UsageWindow] = []
@@ -148,6 +151,7 @@ public struct Transcript: Sendable {
 
     public init(snapshot: Snapshot) {
         settings = snapshot.settings
+        pending = snapshot.pending
         for update in snapshot.history { apply(update) }
         queued = snapshot.queued
         approvals = snapshot.approvals

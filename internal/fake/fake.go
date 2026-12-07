@@ -51,8 +51,8 @@ type taskEnded struct{}
 // configured completes a configuration a tick after it starts, as Claude
 // acknowledges one after a delay.
 type configured struct {
-	settings agent.Settings
-	done     func(error)
+	change agent.ModelEffort
+	done   func(error)
 }
 
 // Ask echoes text after its first line, the tag that opens the prompt a
@@ -100,11 +100,15 @@ func (a *Agent) Handle(event agent.Event) {
 	switch e := event.(type) {
 	case *configured:
 		a.config = nil
-		if a.settings != e.settings {
-			a.settings = e.settings
-			a.onConfigured(a.settings)
+		if e.change.Model == refusedModel {
+			e.done(fmt.Errorf("the fake harness refused model %s", refusedModel))
+		} else {
+			if settings := a.settings.With(e.change); settings != a.settings {
+				a.settings = settings
+				a.onConfigured(settings)
+			}
+			e.done(nil)
 		}
-		e.done(nil)
 		if a.tracker.Len() > 0 {
 			a.begin()
 		}
@@ -171,6 +175,14 @@ func (a *Agent) Send(input agent.Input) error {
 	a.tracker.Accept(input)
 	if idle {
 		a.begin()
+	}
+	return nil
+}
+
+func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
+	if mode != a.settings.PermissionMode {
+		a.settings.PermissionMode = mode
+		a.onConfigured(a.settings)
 	}
 	return nil
 }
@@ -328,12 +340,13 @@ func (a *Agent) Interrupt(done func(error)) {
 	done(nil)
 }
 
-func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
-	if !a.Idle() {
-		done(agent.ErrBusy)
-		return
-	}
-	a.config = &configured{patch.Apply(a.settings), done}
+// refusedModel is the model the fake harness refuses to switch to.
+const refusedModel = "refused"
+
+// Configure applies the change a tick later, or fails then for the model
+// "refused".
+func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
+	a.config = &configured{change, done}
 	a.after(step, a.config)
 }
 

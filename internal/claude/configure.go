@@ -16,28 +16,29 @@ func (c *configuring) fail(err error) error {
 	return fmt.Errorf("configure Claude (%s): %w", c.requests[0].request["subtype"], err)
 }
 
-func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
-	if !a.Idle() {
-		done(agent.ErrBusy)
-		return
-	}
-	settings := patch.Apply(a.settings)
-	if settings.PermissionMode != a.settings.PermissionMode {
-		changed := a.settings
-		changed.PermissionMode = settings.PermissionMode
-		a.configured(changed)
-	}
+// SetPermissionMode takes effect at once: Ox routes each can_use_tool
+// request by the mode it holds then.
+func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
+	changed := a.settings
+	changed.PermissionMode = mode
+	a.configured(changed)
+	return nil
+}
+
+// Configure sends Claude a control request for each changed setting, one at a
+// time, each after Claude acknowledges the one before.
+func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
 	var requests []control
-	if settings.Model != a.settings.Model {
+	if change.Model != a.settings.Model {
 		requests = append(requests, control{
-			map[string]any{"subtype": "set_model", "model": settings.Model},
-			func(s *agent.Settings) { s.Model = settings.Model },
+			map[string]any{"subtype": "set_model", "model": change.Model},
+			func(s *agent.Settings) { s.Model = change.Model },
 		})
 	}
-	if settings.Effort != a.settings.Effort {
+	if change.Effort != a.settings.Effort {
 		requests = append(requests, control{
-			map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": effortLevel(settings.Effort)}},
-			func(s *agent.Settings) { s.Effort = settings.Effort },
+			map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": effortLevel(change.Effort)}},
+			func(s *agent.Settings) { s.Effort = change.Effort },
 		})
 	}
 	if len(requests) == 0 {

@@ -461,9 +461,8 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 func TestConfigure(t *testing.T) {
 	f := newFixture(t, nil)
 	f.ready()
-	model, effort := "q/n", "high"
 	err := errors.New("pending")
-	f.a.Configure(agent.SettingsPatch{Model: &model, Effort: &effort}, func(e error) { err = e })
+	f.a.Configure(agent.ModelEffort{Model: "q/n", Effort: "high"}, func(e error) { err = e })
 	c := f.one("set_model")
 	if c.Provider != "q" || c.ModelID != "n" {
 		t.Errorf("set_model %+v", c)
@@ -489,8 +488,7 @@ func TestConfigure(t *testing.T) {
 
 	f = newFixture(t, nil)
 	f.ready()
-	effort = "xhigh"
-	f.a.Configure(agent.SettingsPatch{Effort: &effort}, func(e error) { err = e })
+	f.a.Configure(agent.ModelEffort{Model: "p/m", Effort: "xhigh"}, func(e error) { err = e })
 	c = f.one("set_thinking_level")
 	f.feed(response(c.ID, "set_thinking_level", true, ""))
 	c = f.one("get_state")
@@ -501,14 +499,19 @@ func TestConfigure(t *testing.T) {
 	if want := (agent.Settings{Model: "p/m", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
 		t.Errorf("configured %+v", f.configured)
 	}
+}
 
-	f = newFixture(t, nil)
-	f.ready()
-	auto := agent.Auto
-	err = errors.New("pending")
-	f.a.Configure(agent.SettingsPatch{PermissionMode: &auto}, func(e error) { err = e })
-	if err != nil || len(f.written()) != 0 || len(f.configured) != 1 || f.configured[0].PermissionMode != agent.Auto {
-		t.Errorf("a permission mode change: %v, configured %+v", err, f.configured)
+// A permission mode set during a run applies to Pi's next tool call.
+func TestPermissionModeAppliesMidRun(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.a.SetPermissionMode(agent.YOLO)
+	if len(f.written()) != 0 || len(f.configured) != 1 || f.configured[0].PermissionMode != agent.YOLO {
+		t.Fatalf("a permission mode change wrote to Pi or was not reported: %+v", f.configured)
+	}
+	f.feed(toolCall("rm", "bash", `{"command":"rm -rf build"}`))
+	if !f.allowed("rm") {
+		t.Error("YOLO set mid-run did not allow the next call")
 	}
 }
 

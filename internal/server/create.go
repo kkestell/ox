@@ -249,7 +249,8 @@ func checkTitle(title string) (string, error) {
 // configuration. The session always takes the caller's permission mode. An
 // empty harness is the caller's; an empty model is the caller's, on the
 // caller's harness only; an empty effort is the caller's when the model
-// offers it, else the model's first.
+// offers it, else the model's first. The caller's settings are the ones its
+// user last chose.
 func (s *Server) startedRecord(caller *session, harnessName, model, effort string) (*store.Session, error) {
 	if harnessName == "" {
 		harnessName = caller.harness
@@ -258,19 +259,20 @@ func (s *Server) startedRecord(caller *session, harnessName, model, effort strin
 	if !offered {
 		return nil, fmt.Errorf("harness %q is not configured", harnessName)
 	}
+	settings := caller.requested()
 	if model == "" {
 		if harnessName != caller.harness {
 			return nil, errors.New("model is required with another harness")
 		}
-		model = caller.settings.Model
+		model = settings.Model
 	}
 	if effort == "" {
-		effort = harness.Effort(model, caller.settings.Effort)
+		effort = harness.Effort(model, settings.Effort)
 	}
 	if err := harness.CheckModel(model, effort); err != nil {
 		return nil, err
 	}
 	return &store.Session{
-		ID: newID(), Harness: harnessName, Model: model, Effort: effort, PermissionMode: caller.settings.PermissionMode,
+		ID: newID(), Harness: harnessName, Model: model, Effort: effort, PermissionMode: settings.PermissionMode,
 	}, nil
 }

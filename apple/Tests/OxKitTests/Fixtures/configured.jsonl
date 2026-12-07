@@ -1,2 +1,4 @@
 {"jsonrpc":"2.0","method":"session/configured","params":{"session_id":"pinned","model":"claude-haiku-5-5","effort":"max","permission_mode":"manual"}}
 {"jsonrpc":"2.0","method":"session/configured","params":{"session_id":"pinned","model":"claude-haiku-5-5","effort":"max","permission_mode":"auto"}}
+{"jsonrpc":"2.0","method":"session/configured","params":{"session_id":"pinned","model":"claude-haiku-5-5","effort":"max","permission_mode":"auto","pending":{"model":"claude-haiku-5-5","effort":"high"}}}
+{"jsonrpc":"2.0","method":"session/configured","params":{"session_id":"pinned","model":"claude-haiku-5-5","effort":"high","permission_mode":"auto"}}

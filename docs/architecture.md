@@ -195,6 +195,8 @@ lifecycle. Its owners:
   session it reports to. The session's owner, its builder until its goroutine
   starts, reads the phase without the lock; any other goroutine holds
   `Server.mu` and reads only which phase it is.
+- **Pending settings:** The session goroutine owns the user's pending model and
+  effort choice and the input held behind it. A parked session has neither.
 - **Resume tokens:** The session goroutine holds the harness's conversation
   token, saves it on `OnResumable`, and passes it on later starts.
 - **Persistence order:** Workspace and session membership changes are stored
@@ -228,9 +230,9 @@ lifecycle. Its owners:
    breadth-first.
 2. `holdFamily`, in `server/hold.go`, posts a hold operation to each descendant
    (ancestor before children, so no new children can be created on a held
-   parent). Each member reports whether it is parked or its agent is idle, which
-   the harness answers from its own state, counting a configuration in progress
-   as busy, then waits.
+   parent). Each member reports whether it is parked or its agent is idle with
+   no input held, which the harness answers from its own state, counting a
+   configuration in progress as busy, then waits.
 3. If every member is free and, without `discard_changes`, a top-level session's
    worktree holds no work its removal would lose, `markArchived` stores and sets
    the archived flags under `Server.mu`. The hold's `release` then stops the
@@ -498,8 +500,8 @@ directory, with the session's settings as flags, and drives it with one JSON
 object per line each way ([`internal/ur/wire`](../internal/ur/wire/wire.go)):
 `oxd` writes inputs, approval answers, interrupts, and settings, and `ur`
 reports each input it takes or drops, its state, transcript updates with a
-`tool_result`'s images beside the update, its resume token, and each interrupt
-it has carried out.
+`tool_result`'s images beside the update, its resume token, each interrupt it
+has carried out, and each `configure` it has applied.
 
 The `ur` process:
 

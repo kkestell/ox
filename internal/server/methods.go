@@ -536,10 +536,10 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 	}
 }
 
-// getSession returns a session's settings, history, queue, approvals, and
-// current state. Every connection already receives the session's updates;
-// those queued before the response are reflected in it, and those after it
-// are not.
+// getSession returns a session's settings, its pending model and effort
+// change, history, queue, approvals, and current state. Every connection
+// already receives the session's updates; those queued before the response
+// are reflected in it, and those after it are not.
 func (s *Server) getSession(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionID(reply, id, params, func(sess *session) {
 		history, err := sess.history.entries()
@@ -550,8 +550,9 @@ func (s *Server) getSession(reply replyFunc, id, params json.RawMessage) {
 		reply(jsonrpc.Success(id, struct {
 			agent.Snapshot
 			agent.Settings
-			History []agent.Update `json:"history"`
-		}{sess.snapshot(), sess.settings, history}))
+			Pending *agent.ModelEffort `json:"pending,omitempty"`
+			History []agent.Update     `json:"history"`
+		}{sess.snapshot(), sess.settings, sess.pending(), history}))
 	})
 }
 
@@ -709,7 +710,7 @@ func (s *Server) configureSession(reply replyFunc, id, params json.RawMessage) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		sess.configure(input.SettingsPatch, replyEmpty(reply, id))
+		replyEmpty(reply, id)(sess.configure(input.SettingsPatch))
 	})
 }
 

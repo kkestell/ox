@@ -42,17 +42,11 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 	a.Handle(initialized)
 	*updates = nil
 	decoder := json.NewDecoder(input)
-	patch := agent.SettingsPatch{Model: new("haiku"), Effort: new("low"), PermissionMode: new(agent.Auto)}
 	result := make(chan error, 1)
-	a.Configure(patch, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "haiku", Effort: "low"}, replyTo(result))
 	held := prompt("hello")
 
-	// The permission mode needs no acknowledgement, and is applied first.
-	expectedSettings := []agent.Settings{
-		{PermissionMode: agent.Auto},
-		{Model: "haiku", PermissionMode: agent.Auto},
-		{Model: "haiku", Effort: "low", PermissionMode: agent.Auto},
-	}
+	expectedSettings := []agent.Settings{{Model: "haiku"}, {Model: "haiku", Effort: "low"}}
 	for i, expected := range []map[string]any{
 		{"subtype": "set_model", "model": "haiku"},
 		{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}},
@@ -82,9 +76,8 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 				t.Fatal("Claude's idle during configuration released the held prompt")
 			}
 		}
-		overlapping := make(chan error, 1)
-		if a.Configure(patch, replyTo(overlapping)); !errors.Is(<-overlapping, agent.ErrBusy) {
-			t.Fatal("overlapping configuration accepted")
+		if a.Idle() {
+			t.Fatal("a configuring agent is idle")
 		}
 		acknowledge(t, a, "unrelated", "success")
 		select {
@@ -92,11 +85,11 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 			t.Fatalf("configuration finished before its acknowledgement: %v", err)
 		default:
 		}
-		if len(applied) != i+1 {
+		if len(applied) != i {
 			t.Fatalf("unacknowledged settings were reported: %+v", applied)
 		}
 		acknowledge(t, a, wire.RequestID, "success")
-		if !reflect.DeepEqual(applied, expectedSettings[:i+2]) {
+		if !reflect.DeepEqual(applied, expectedSettings[:i+1]) {
 			t.Fatalf("acknowledged settings were not reported: %+v", applied)
 		}
 	}
@@ -120,8 +113,8 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 func TestConfigureSendsOnlyChangedSettings(t *testing.T) {
 	a, input, _ := testAgent()
 	result := make(chan error, 1)
-	patch := agent.SettingsPatch{Effort: new("high")}
-	a.Configure(patch, replyTo(result))
+	change := agent.ModelEffort{Effort: "high"}
+	a.Configure(change, replyTo(result))
 	var wire struct {
 		RequestID string         `json:"request_id"`
 		Request   map[string]any `json:"request"`
@@ -137,7 +130,7 @@ func TestConfigureSendsOnlyChangedSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a.Configure(patch, replyTo(result))
+	a.Configure(change, replyTo(result))
 	if err := <-result; err != nil || input.Len() != 0 {
 		t.Fatalf("configuration without a change was sent to Claude: %v, %s", err, input)
 	}
@@ -151,7 +144,7 @@ func TestConfigureFailure(t *testing.T) {
 		t.Run(ending, func(t *testing.T) {
 			a, input, updates := testAgent()
 			result := make(chan error, 1)
-			a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result))
+			a.Configure(agent.ModelEffort{Model: "haiku"}, replyTo(result))
 			requestID := controlRequestID(t, input)
 			input.Reset()
 			id, err := sendTestPrompt(a, "hello")
@@ -187,7 +180,7 @@ func TestConfigureFailure(t *testing.T) {
 func TestInterruptDuringConfiguration(t *testing.T) {
 	a, input, updates := testAgent()
 	result := make(chan error, 1)
-	a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "haiku"}, replyTo(result))
 	requestID := controlRequestID(t, input)
 	input.Reset()
 	ids := sendHeld(t, a)
@@ -207,7 +200,7 @@ func TestInterruptDuringConfiguration(t *testing.T) {
 func TestConfigurationKeepsReportedState(t *testing.T) {
 	a, input, updates := testAgent()
 	result := make(chan error, 1)
-	a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "haiku"}, replyTo(result))
 	requestID := controlRequestID(t, input)
 	state(t, a, "running")
 	*updates = nil
@@ -221,8 +214,8 @@ func TestConfigurationKeepsReportedState(t *testing.T) {
 	if err := <-result; err != nil || len(*updates) != 0 || a.Snapshot().State != "running" || a.Parkable() || stop.answered {
 		t.Fatalf("the acknowledgement did not keep Claude's running state: %v, %+v, %+v, %+v", err, *updates, a.Snapshot(), stop)
 	}
-	if a.Configure(agent.SettingsPatch{Model: new("sonnet")}, replyTo(result)); !errors.Is(<-result, agent.ErrBusy) {
-		t.Fatal("a running agent accepted a configuration")
+	if a.Idle() {
+		t.Fatal("an agent running Claude's own turn is idle")
 	}
 	if again := interrupt(a, updates); again.answered || !strings.Contains(input.String(), `"subtype":"interrupt"`) {
 		t.Fatalf("an interrupt of the running agent wrote %q: %+v", input, again)
@@ -248,7 +241,7 @@ func TestPartialConfigurationReportsAppliedSettings(t *testing.T) {
 	}, autocheck.Decider{}, testKill)
 	a.Handle(initialized)
 	result := make(chan error, 1)
-	a.Configure(agent.SettingsPatch{Model: new("sonnet"), Effort: new("high")}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "sonnet", Effort: "high"}, replyTo(result))
 	acknowledge(t, a, controlRequestID(t, input), "success")
 	acknowledge(t, a, controlRequestID(t, input), "error")
 	if err := <-result; err == nil || !reflect.DeepEqual(applied, []agent.Settings{{Model: "sonnet"}}) {
@@ -261,7 +254,7 @@ func TestConfigureTimeoutStopsProcess(t *testing.T) {
 	var reported []agent.Settings
 	a.onConfigured = func(s agent.Settings) { reported = append(reported, s) }
 	result := make(chan error, 1)
-	a.Configure(agent.SettingsPatch{Model: new("haiku"), Effort: new("low")}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "haiku", Effort: "low"}, replyTo(result))
 	first := controlRequestID(t, input)
 	acknowledge(t, a, first, "success")
 	second := controlRequestID(t, input)
@@ -277,7 +270,7 @@ func TestConfigureTimeoutStopsProcess(t *testing.T) {
 		t.Fatal("a timeout for an acknowledged or unknown request stopped the configuration")
 	}
 
-	a.Configure(agent.SettingsPatch{Model: new("sonnet")}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "sonnet", Effort: "low"}, replyTo(result))
 	third := controlRequestID(t, input)
 	a.Handle(controlTimeout{third})
 	exit := <-a.Events()
@@ -304,7 +297,9 @@ func TestConfigureTimeoutStopsProcess(t *testing.T) {
 	}
 }
 
-func TestConfigureRequiresIdle(t *testing.T) {
+// Idle is false while a turn runs, an approval waits, or an input is
+// untaken.
+func TestBusyIsNotIdle(t *testing.T) {
 	for _, busy := range []string{"running", "approval", "prompt not taken", "prompt taken"} {
 		t.Run(busy, func(t *testing.T) {
 			a, _, _ := testAgent()
@@ -316,28 +311,42 @@ func TestConfigureRequiresIdle(t *testing.T) {
 			case "prompt taken":
 				a, _, _, _ = promptingAgent(t)
 			case "approval":
+				state(t, a, "running")
 				output(t, a, `{"type":"control_request","request_id":"request","request":{"subtype":"can_use_tool"}}`)
 			default:
 				state(t, a, busy)
 			}
-			result := make(chan error, 1)
-			a.Configure(agent.SettingsPatch{Model: new("haiku")}, replyTo(result))
-			select {
-			case err := <-result:
-				if !errors.Is(err, agent.ErrBusy) {
-					t.Fatalf("configuration accepted in %s: %v", busy, err)
-				}
-			default:
-				t.Fatalf("configuration accepted in %s", busy)
+			if a.Idle() {
+				t.Fatalf("the agent is idle with %s", busy)
 			}
 		})
 	}
 }
 
-// Claude always runs in its own manual mode, so a permission mode change is
-// the agent's alone: it writes no control request and is reported at once,
-// and a model change beside it sends only set_model.
-func TestPermissionModeNeedsNoControl(t *testing.T) {
+// A permission mode set mid-turn needs no control request, is reported at
+// once, and routes the next can_use_tool.
+func TestPermissionModeAppliesMidTurn(t *testing.T) {
+	a, input, updates, _ := promptingAgent(t)
+	var applied []agent.Settings
+	a.onConfigured = func(s agent.Settings) { applied = append(applied, s) }
+	a.SetPermissionMode(agent.YOLO)
+	if input.Len() != 0 || !reflect.DeepEqual(applied, []agent.Settings{{PermissionMode: agent.YOLO}}) {
+		t.Fatalf("a permission mode change wrote to Claude or was not reported: %q, %+v", input, applied)
+	}
+	a.SetPermissionMode(agent.YOLO)
+	if len(applied) != 1 {
+		t.Fatalf("an unchanged permission mode was reported: %+v", applied)
+	}
+	*updates = nil
+	output(t, a, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build"},"tool_use_id":"t1"}}`)
+	if len(ofType(*updates, "approval")) != 0 || !strings.Contains(input.String(), `"behavior":"allow"`) {
+		t.Fatalf("YOLO set mid-turn did not allow the next call: %+v, %q", *updates, input)
+	}
+}
+
+// Claude always runs in its own manual mode, so a model change sends only
+// set_model.
+func TestModelChangeSendsOnlySetModel(t *testing.T) {
 	input := new(bytes.Buffer)
 	var applied []agent.Settings
 	a := newAgent(newWriter(input), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
@@ -349,20 +358,7 @@ func TestPermissionModeNeedsNoControl(t *testing.T) {
 	input.Reset()
 
 	result := make(chan error, 1)
-	a.Configure(agent.SettingsPatch{PermissionMode: new(agent.Auto)}, replyTo(result))
-	select {
-	case err := <-result:
-		if err != nil || input.Len() != 0 {
-			t.Fatalf("a permission mode change wrote to Claude: %v, %s", err, input)
-		}
-	default:
-		t.Fatalf("a permission mode change waited on Claude: %s", input)
-	}
-	if want := []agent.Settings{{Model: "haiku", Effort: "low", PermissionMode: agent.Auto}}; !reflect.DeepEqual(applied, want) {
-		t.Fatalf("the permission mode change was reported as %+v", applied)
-	}
-
-	a.Configure(agent.SettingsPatch{Model: new("sonnet"), PermissionMode: new(agent.Manual)}, replyTo(result))
+	a.Configure(agent.ModelEffort{Model: "sonnet", Effort: "low"}, replyTo(result))
 	var wire struct {
 		RequestID string         `json:"request_id"`
 		Request   map[string]any `json:"request"`
@@ -371,15 +367,15 @@ func TestPermissionModeNeedsNoControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	if wire.Request["subtype"] != "set_model" {
-		t.Fatalf("a model and mode change did not send set_model: %+v", wire)
+		t.Fatalf("a model change did not send set_model: %+v", wire)
 	}
 	acknowledge(t, a, wire.RequestID, "success")
 	select {
 	case err := <-result:
-		if err != nil || input.Len() != 0 || len(applied) != 3 || applied[2] != (agent.Settings{Model: "sonnet", Effort: "low", PermissionMode: agent.Manual}) {
-			t.Fatalf("the model and mode change was reported as %v, %+v, %s", err, applied, input)
+		if err != nil || input.Len() != 0 || !reflect.DeepEqual(applied, []agent.Settings{{Model: "sonnet", Effort: "low", PermissionMode: agent.Manual}}) {
+			t.Fatalf("the model change was reported as %v, %+v, %s", err, applied, input)
 		}
 	default:
-		t.Fatalf("a model and mode change sent more than set_model: %s", input)
+		t.Fatalf("a model change sent more than set_model: %s", input)
 	}
 }

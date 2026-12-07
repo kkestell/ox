@@ -852,17 +852,22 @@ public final class Store {
         session(id)?.state.isWorking == true
     }
 
-    // canConfigure is whether a setting can change: oxd refuses one while a
-    // turn runs.
+    // canConfigure is whether a setting can change: oxd takes a change in any
+    // state, one request at a time.
     public func canConfigure(_ id: String) -> Bool {
-        free(id)?.session.state.isQuiet == true
+        free(id) != nil
     }
 
-    // settings are the settings the session shows: oxd's, with the change in
-    // flight laid over them.
+    // settings are the settings the session shows: oxd's, with its pending
+    // model and effort change and then the change in flight laid over them.
     public func settings(_ id: String) -> Settings? {
         guard case .live(id, let live) = transcript else { return nil }
-        return chat(id).pending?.applied(to: live.settings) ?? live.settings
+        var chosen = live.settings
+        if let pending = live.pending {
+            chosen.model = pending.model
+            chosen.effort = pending.effort
+        }
+        return chat(id).pending?.applied(to: chosen) ?? chosen
     }
 
     // usage is the shown session's subscription usage, empty until a turn
@@ -875,10 +880,19 @@ public final class Store {
     // settingMenus are the session's model, effort, and permission mode menus.
     // Effort changes only with two or more efforts to choose from.
     public func settingMenus(_ id: String) -> [SettingMenu] {
-        guard let session = session(id), let settings = settings(id), let catalog else { return [] }
+        guard case .live(id, let live) = transcript, let session = session(id), let settings = settings(id),
+            let catalog
+        else { return [] }
         let models = catalog.harnesses[session.harness]?.models ?? []
         let efforts = models.first { $0.id == settings.model }?.efforts ?? []
-        let pending = chat(id).pending?.field
+        // A field is pending while its change is in flight, or while oxd holds
+        // a change to it for the harness to apply.
+        var pending: Set<SettingsPatch.Field> = []
+        if let field = chat(id).pending?.field { pending.insert(field) }
+        if let change = live.pending {
+            if change.model != live.settings.model { pending.insert(.model) }
+            if change.effort != live.settings.effort { pending.insert(.effort) }
+        }
         let enabled = canConfigure(id)
         func menu(
             _ field: SettingsPatch.Field, _ title: String, _ choices: [Option], _ current: String, _ enabled: Bool
@@ -886,7 +900,7 @@ public final class Store {
             let shown = current.isEmpty || choices.contains { $0.id == current }
                 ? choices : choices + [Option(id: current, name: current)]
             return SettingMenu(
-                field: field, title: title, choices: shown, current: current, pending: pending == field,
+                field: field, title: title, choices: shown, current: current, pending: pending.contains(field),
                 enabled: enabled)
         }
         return [
@@ -1730,12 +1744,14 @@ public final class Store {
             listing!.order[session.workspaceID]!.append(session.id)
         case .sessionLabeled(let id, let label):
             listing!.sessions[id]?.label = label
-        case .sessionConfigured(let id, let settings):
+        case .sessionConfigured(let id, let settings, let pending, let error):
             if case .live(id, var live) = transcript {
                 transcript = .none
                 live.settings = settings
+                live.pending = pending
                 transcript = .live(id, live)
             }
+            if let error { chats[id, default: Chat()].error = error }
         case .sessionDestroyed(let id):
             chats.removeValue(forKey: id)
             texts.removeValue(forKey: id)
