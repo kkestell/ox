@@ -1845,7 +1845,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let last = SidebarRow(group: .archivedWorkspace(workspace), session: archived)
         let groups = h.store.sessionGroups
         #expect(h.store.section == .workspaces, "the sidebar opens on Workspaces")
-        #expect(sidebarOrder(groups, section: .workspaces, collapsed: []) == listed)
+        h.store.toggleFamily(listed[1])
+        h.store.toggleFamily(listed[2])
+        #expect(sidebarOrder(groups, section: .workspaces, collapsed: [], open: h.store.openFamilies) == listed)
         #expect(sidebarOrder(groups, section: .archived, collapsed: []) == [last])
         h.store.selectNext()
         #expect(h.store.selectedRow == listed[0], "no selection starts at the top")

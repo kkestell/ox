@@ -30,6 +30,12 @@ public struct SessionNode: Sendable, Equatable, Identifiable {
     public var active: Bool {
         (session.state != .parked && !session.archived) || children.contains(where: \.active)
     }
+
+    // waiting is whether the session or any session beneath it waits on the
+    // user.
+    public var waiting: Bool {
+        session.waitsOnUser || children.contains(where: \.waiting)
+    }
 }
 
 // WorkspaceSessions is a workspace and what is listed under it: its drafts,
@@ -54,7 +60,7 @@ public struct SessionGroups: Sendable, Equatable {
 // SidebarSection is the part of the session list the sidebar shows, one at a
 // time.
 public enum SidebarSection: String, CaseIterable, Hashable, Sendable {
-    case workspaces, active, archived
+    case active, workspaces, archived
 
     public var title: String {
         switch self {
@@ -109,6 +115,45 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = [], hidden:
         archived: archived.filter { !$0.sessions.isEmpty })
 }
 
+// SessionMark is what a session's row shows at its trailing edge.
+public enum SessionMark: Equatable, Sendable {
+    case waiting, running, unread, background, age
+
+    // calls is whether the mark calls for the user.
+    public var calls: Bool { self == .waiting || self == .unread }
+}
+
+// sessionMark is a session's mark: waiting on the user, running, unread, with
+// background work, or else its age. An archived session shows only whether it
+// is unread.
+public func sessionMark(_ session: Session, unread: Bool) -> SessionMark {
+    if session.archived { return unread ? .unread : .age }
+    return switch session.state {
+    case .requiresAction: .waiting
+    case .running: .running
+    case _ where unread: .unread
+    case .background: .background
+    case .idle, .parked: .age
+    }
+}
+
+// shortAge is the time from date to now in its largest whole unit, as a
+// session's row shows it: "now" under a minute, then minutes, hours, days,
+// weeks, and years, such as "2m", "4h", and "2d".
+public func shortAge(since date: Date, now: Date) -> String {
+    let minutes = Int(now.timeIntervalSince(date) / 60)
+    let hours = minutes / 60
+    let days = hours / 24
+    return switch minutes {
+    case ..<1: "now"
+    case ..<60: "\(minutes)m"
+    case ..<(24 * 60): "\(hours)h"
+    case ..<(7 * 24 * 60): "\(days)d"
+    case ..<(365 * 24 * 60): "\(days / 7)w"
+    default: "\(days / 365)y"
+    }
+}
+
 // Selection is what the detail shows: a session, or a new-session draft.
 public enum Selection: Hashable, Sendable {
     case session(String)
@@ -139,16 +184,6 @@ public struct SidebarRow: Hashable, Sendable {
     }
 }
 
-// familyOpen is whether a session's row shows the sessions beneath it: under
-// Workspaces and Active until the user closes it, and under Archived once the
-// user opens it.
-public func familyOpen(_ row: SidebarRow, toggled: Set<SidebarRow>) -> Bool {
-    switch row.group {
-    case .workspace: !toggled.contains(row)
-    case .archivedWorkspace: toggled.contains(row)
-    }
-}
-
 // SidebarEntry is a session's row as the sidebar shows it: its depth below
 // its top-level session, and whether it has sessions beneath it.
 public struct SidebarEntry: Sendable, Identifiable {
@@ -160,15 +195,17 @@ public struct SidebarEntry: Sendable, Identifiable {
 }
 
 // sidebarEntries is the rows of nodes in group, from top to bottom, each
-// session followed by the sessions beneath it while its family is open.
+// session followed by the sessions beneath it. A family is closed until the
+// user opens it, and a closed family still shows each session beneath it that
+// waits on the user, with the sessions between.
 public func sidebarEntries(
-    _ nodes: [SessionNode], in group: SidebarGroup, toggled: Set<SidebarRow>
+    _ nodes: [SessionNode], in group: SidebarGroup, open: Set<SidebarRow>
 ) -> [SidebarEntry] {
     func entries(_ node: SessionNode, depth: Int) -> [SidebarEntry] {
         let row = SidebarRow(group: group, session: node.session.id)
         let entry = SidebarEntry(row: row, session: node.session, hasChildren: !node.children.isEmpty, depth: depth)
-        guard familyOpen(row, toggled: toggled) else { return [entry] }
-        return [entry] + node.children.flatMap { entries($0, depth: depth + 1) }
+        let shown = open.contains(row) ? node.children : node.children.filter(\.waiting)
+        return [entry] + shown.flatMap { entries($0, depth: depth + 1) }
     }
     return nodes.flatMap { entries($0, depth: 0) }
 }
@@ -214,14 +251,14 @@ public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> 
 }
 
 // sidebarOrder is the rows the sidebar shows in section, from top to bottom:
-// each open workspace's drafts and then its sessions, skipping closed
-// families.
+// each open workspace's drafts and then its sessions as sidebarEntries shows
+// them.
 public func sidebarOrder(
-    _ groups: SessionGroups, section: SidebarSection, collapsed: Set<SidebarGroup>, toggled: Set<SidebarRow> = []
+    _ groups: SessionGroups, section: SidebarSection, collapsed: Set<SidebarGroup>, open: Set<SidebarRow> = []
 ) -> [SidebarRow] {
     shownGroups(groups, in: section).flatMap { shown -> [SidebarRow] in
         guard !collapsed.contains(shown.group) else { return [] }
         return shown.drafts.map { SidebarRow(group: shown.group, item: .newSession($0)) }
-            + sidebarEntries(shown.sessions, in: shown.group, toggled: toggled).map(\.row)
+            + sidebarEntries(shown.sessions, in: shown.group, open: open).map(\.row)
     }
 }

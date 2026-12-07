@@ -269,9 +269,8 @@ public final class Store {
     public var section: SidebarSection = .workspaces
     // collapsed are the workspaces the user closed in the sidebar.
     public private(set) var collapsed: Set<SidebarGroup> = []
-    // toggledFamilies are the session rows whose children the user showed or
-    // hid against familyOpen's default.
-    public private(set) var toggledFamilies: Set<SidebarRow> = []
+    // openFamilies are the session rows whose children the user showed.
+    public private(set) var openFamilies: Set<SidebarRow> = []
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
     // texts is each session's unsent text, apart from its chat, so a
@@ -636,7 +635,7 @@ public final class Store {
 
     // toggleFamily shows or hides the sessions beneath a session's row.
     public func toggleFamily(_ row: SidebarRow) {
-        if toggledFamilies.remove(row) == nil { toggledFamilies.insert(row) }
+        if openFamilies.remove(row) == nil { openFamilies.insert(row) }
     }
 
     // hidden are the workspaces and sessions the sidebar leaves out while
@@ -659,7 +658,7 @@ public final class Store {
 
     // shownOrder is the rows the sidebar shows, from top to bottom.
     private var shownOrder: [SidebarRow] {
-        sidebarOrder(sessionGroups, section: section, collapsed: collapsed, toggled: toggledFamilies)
+        sidebarOrder(sessionGroups, section: section, collapsed: collapsed, open: openFamilies)
     }
 
     // sidebarNeighbors are the shown rows above and below the selected one,

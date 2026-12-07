@@ -566,6 +566,10 @@ public struct Session: Sendable, Equatable, Identifiable {
         self.archived = archived
         self.pinned = pinned
     }
+
+    // waitsOnUser is whether the session asks the user a question or for an
+    // approval.
+    public var waitsOnUser: Bool { !archived && state == .requiresAction }
 }
 
 // Listing is workspace/list's result: the workspaces, their sessions, and

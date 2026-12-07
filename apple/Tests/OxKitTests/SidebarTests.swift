@@ -124,7 +124,9 @@ private func listing(_ sessions: [Session]) -> Listing {
             session("nap1", .parked, parent: "nap"), session("v1", in: "v"),
         ]), hidden: [])
         func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [String] {
-            sidebarOrder(groups, section: section, collapsed: collapsed).map { "\($0.group):\($0.item.id)" }
+            sidebarOrder(
+                groups, section: section, collapsed: collapsed, open: [SidebarRow(group: .workspace("w"), session: "nap")]
+            ).map { "\($0.group):\($0.item.id)" }
         }
         let v = ["workspace(\"v\"):v1"]
         let w = ["workspace(\"w\"):nap", "workspace(\"w\"):nap1", "workspace(\"w\"):run", "workspace(\"w\"):idle"]
@@ -169,21 +171,65 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(order(.workspaces, [.workspace("w")]) == [.newSession("d2")], "a closed workspace hides its drafts")
     }
 
-    @Test func familiesOpenInWorkspacesAndCloseInArchivedUntilToggled() {
+    @Test func familiesAreClosedUntilOpened() {
         let groups = sessionGroups(listing([
             session("p"), session("c", parent: "p"),
             session("old", archived: true), session("old1", parent: "old", archived: true),
         ]), hidden: [])
-        func order(_ section: SidebarSection, _ toggled: Set<SidebarRow> = []) -> [String] {
-            sidebarOrder(groups, section: section, collapsed: [], toggled: toggled).map(\.item.id)
+        func order(_ section: SidebarSection, _ open: Set<SidebarRow> = []) -> [String] {
+            sidebarOrder(groups, section: section, collapsed: [], open: open).map(\.item.id)
         }
         let p = SidebarRow(group: .workspace("w"), session: "p")
         let old = SidebarRow(group: .archivedWorkspace("w"), session: "old")
-        #expect(order(.workspaces) == ["p", "c"])
-        #expect(order(.workspaces, [p]) == ["p"])
+        #expect(order(.workspaces) == ["p"])
+        #expect(order(.workspaces, [p]) == ["p", "c"])
         #expect(order(.archived) == ["old"])
         #expect(order(.archived, [old]) == ["old", "old1"])
-        let entries = sidebarEntries(groups.workspaces[1].sessions, in: .workspace("w"), toggled: [])
+        let entries = sidebarEntries(groups.workspaces[1].sessions, in: .workspace("w"), open: [p])
         #expect(entries.map(\.hasChildren) == [true, false])
+    }
+
+    @Test func aClosedFamilyShowsThePathToEachSessionWaitingOnTheUser() {
+        let groups = sessionGroups(listing([
+            session("p"), session("c", parent: "p"), session("sibling", parent: "p"),
+            session("g", .requiresAction, parent: "c"), session("g2", parent: "c"),
+            session("q"), session("asks", .requiresAction, parent: "q", archived: true),
+        ]), hidden: [])
+        func order(_ open: Set<SidebarRow> = []) -> [String] {
+            sidebarOrder(groups, section: .workspaces, collapsed: [], open: open).map(\.item.id)
+        }
+        let p = SidebarRow(group: .workspace("w"), session: "p")
+        let c = SidebarRow(group: .workspace("w"), session: "c")
+        #expect(order() == ["q", "p", "c", "g"], "an archived session does not wait on the user")
+        #expect(order([p]) == ["q", "p", "c", "g", "sibling"])
+        #expect(order([p, c]) == ["q", "p", "c", "g", "g2", "sibling"])
+    }
+
+    @Test func aSessionsMarkPutsWaitingAndRunningAheadOfUnread() {
+        func mark(_ state: SessionState, unread: Bool = false, archived: Bool = false) -> SessionMark {
+            sessionMark(session("s", state, archived: archived), unread: unread)
+        }
+        #expect(mark(.requiresAction, unread: true) == .waiting)
+        #expect(mark(.running, unread: true) == .running)
+        #expect(mark(.background, unread: true) == .unread)
+        #expect(mark(.background) == .background)
+        #expect(mark(.idle, unread: true) == .unread)
+        #expect(mark(.idle) == .age)
+        #expect(mark(.parked) == .age)
+        #expect(mark(.requiresAction, archived: true) == .age, "an archived session shows no state")
+        #expect(mark(.running, unread: true, archived: true) == .unread)
+    }
+
+    @Test func shortAgeShowsTheLargestWholeUnit() {
+        let created = Date(timeIntervalSinceReferenceDate: 0)
+        func age(_ seconds: TimeInterval) -> String { shortAge(since: created, now: created + seconds) }
+        let minute: TimeInterval = 60, hour = 60 * minute, day = 24 * hour
+        #expect(age(59) == "now")
+        #expect(age(2 * minute) == "2m")
+        #expect(age(hour - 1) == "59m")
+        #expect(age(4 * hour + 30 * minute) == "4h")
+        #expect(age(2 * day + 23 * hour) == "2d")
+        #expect(age(15 * day) == "2w")
+        #expect(age(800 * day) == "2y")
     }
 }
