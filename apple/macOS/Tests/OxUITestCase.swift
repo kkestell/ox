@@ -51,32 +51,6 @@ class OxUITestCase: XCTestCase {
         app.transcript.scroll(byDeltaX: 0, deltaY: partway ? 600 : 3000)
     }
 
-    // settleComposer waits until the composer rests at one row, as it does
-    // scrolled up: the prompt centered in a row the action button's height,
-    // with the button at its trailing end. A scroll that begins as the
-    // composer shrinks does not move the transcript, and the shrink brings
-    // their middles level only as it ends. The prompt's frame is its scroll
-    // view's, which the composer lays out; the text view inside it sizes to
-    // its text. Each reading comes from one snapshot.
-    func settleComposer(file: StaticString = #filePath, line: UInt = #line) {
-        let deadline = Date.now.addingTimeInterval(10)
-        var reading = "no snapshot"
-        while true {
-            if let all = try? elements(app.snapshot()),
-               let prompt = all.first(where: {
-                   $0.elementType == .scrollView && $0.children.contains { $0.identifier == "prompt" }
-               }),
-               let action = all.first(where: { $0.identifier == "composer-action" }) {
-                if abs(prompt.frame.midY - action.frame.midY) <= 0.5 { return }
-                reading = "prompt middle \(prompt.frame.midY), action button middle \(action.frame.midY)"
-            }
-            guard Date.now < deadline else {
-                return XCTFail("the composer rests at one row: \(reading)", file: file, line: line)
-            }
-            RunLoop.current.run(until: .now.addingTimeInterval(0.1))
-        }
-    }
-
     // restingGap is how far the newest row ends above the prompt when the
     // transcript rests at its bottom, measured on a long session.
     private static let restingGap: CGFloat = 46

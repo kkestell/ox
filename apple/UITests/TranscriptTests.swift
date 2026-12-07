@@ -36,9 +36,6 @@ final class TranscriptTests: OxUITestCase {
     // A transcript longer than its window lays out its newest rows. Scrolling
     // up brings in the earlier ones, and following again lays out the newest
     // rows alone. WindowTests covers the rows in view holding their place.
-    // Each scroll after the first begins once the composer settles, since
-    // the first takes the transcript from its bottom and the composer
-    // changes size.
     func testScrollingUpBringsInEarlierRows() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
@@ -50,7 +47,6 @@ final class TranscriptTests: OxUITestCase {
         XCTAssertFalse(first.exists, "the earliest rows are not laid out")
         scrollUp()
         for _ in 0..<40 where !first.exists {
-            settleComposer()
             scrollTranscript()
         }
         expectExists(first, "scrolling up lays out the earliest rows")
