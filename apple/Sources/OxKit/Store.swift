@@ -316,9 +316,9 @@ public final class Store {
     // changes are the selected session's changes the file tree colors its
     // rows with, nil until they are listed.
     public private(set) var changes: Loaded<GitChanges>?
-    // showingFileTree is whether the file tree is on screen. While it is,
-    // the selected session's tool results and turn ends refresh it.
-    @ObservationIgnored public var showingFileTree = false
+    // showingFileTree is whether the file tree is on screen. The selected
+    // session's folders and changes are listed only while it is.
+    public private(set) var showingFileTree = false
 
     // requests are the requests in flight on the connection, by what each
     // settles.
@@ -448,7 +448,6 @@ public final class Store {
         for (id, image) in images where image.load == .loading {
             ask(.sessionImage(selectedSession!, imageID: id), for: .image(id))
         }
-        unsentFiles = unsentFiles.filter { showingFileTree || $0.isRead }
         for target in unsentFiles { fetch(target) }
         if let selectedSession {
             transcript = .loading(selectedSession, previous: transcript.shown?.transcript)
@@ -529,7 +528,8 @@ public final class Store {
     // session's transcript, images, and files are dropped, with their
     // requests, except a changes listing in flight, which runs to its end and
     // whose reply is ignored, and a draft left with nothing in it ends, with any image it
-    // is loading. A shown draft whose repository is unknown asks about it.
+    // is loading. A shown draft whose repository is unknown asks about it,
+    // and a shown file tree lists the selected session's.
     private func select(item: Selection?, previous: Transcript? = nil) {
         guard item != selection else { return }
         let left = selection
@@ -563,6 +563,7 @@ public final class Store {
         case nil:
             transcript = .none
         }
+        refreshFiles()
     }
 
     // settleTranscript shows the selected session's loaded transcript, and
@@ -1072,10 +1073,23 @@ public final class Store {
 
     // MARK: Files
 
+    // setFileTreeShown records whether the file tree is on screen. Coming on
+    // screen lists it; leaving drops the listings waiting to be sent.
+    public func setFileTreeShown(_ shown: Bool) {
+        guard shown != showingFileTree else { return }
+        showingFileTree = shown
+        if shown {
+            refreshFiles()
+        } else {
+            unsentFiles = unsentFiles.filter(\.isRead)
+            refetch = refetch.filter(\.isRead)
+        }
+    }
+
     // refreshFiles lists the selected session's directory, each expanded
     // folder, and its changes again, keeping what the tree shows until the
     // new listings arrive.
-    public func refreshFiles() {
+    private func refreshFiles() {
         fetch(.folder(""))
         for path in expanded { fetch(.folder(path)) }
         fetch(.changes)
@@ -1110,12 +1124,13 @@ public final class Store {
         refetch = refetch.filter { if case .file = $0 { false } else { true } }
     }
 
-    // fetch sends the request for target. One already in flight is sent
-    // once more when its reply arrives, so a burst of fetches sends at most
-    // two. One session/list_changes runs at a time, whichever session it
-    // lists. While the link is down, it is sent on the next connection.
+    // fetch sends the request for target, a listing only while the file
+    // tree is on screen. One already in flight is sent once more when its
+    // reply arrives, so a burst of fetches sends at most two. One
+    // session/list_changes runs at a time, whichever session it lists. While
+    // the link is down, it is sent on the next connection.
     private func fetch(_ target: FileTarget) {
-        guard let selectedSession else { return }
+        guard let selectedSession, showingFileTree || target.isRead else { return }
         let inFlight = switch target {
         case .changes: requests.values.contains { if case .changes = $0 { true } else { false } }
         default: asking(.file(target))
@@ -1133,18 +1148,17 @@ public final class Store {
     }
 
     // settleFile shows a listing, a file's text, or the changes, or why oxd
-    // refused it, unless it is for a session no longer selected, and sends a
-    // fetch asked for meanwhile; a listing's only while the tree is shown.
-    // Listings and changes equal to those shown are not assigned, so they
-    // redraw nothing. A request the lost connection cut off waits for the
-    // next.
+    // refused it, unless it is for a session no longer selected, and fetches
+    // what was asked for meanwhile. Listings and changes equal to those shown
+    // are not assigned, so they redraw nothing. A request the lost connection
+    // cut off is fetched again, which waits for the next connection.
     private func settleFile(_ target: FileTarget, _ outcome: Outcome, current: Bool = true) {
         let wanted = refetch.remove(target) != nil
         guard case .reply(let reply) = outcome else {
-            if current || wanted { unsentFiles.insert(target) }
+            if current || wanted { fetch(target) }
             return
         }
-        if wanted, showingFileTree || target.isRead { fetch(target) }
+        if wanted { fetch(target) }
         guard current else { return }
         switch (target, reply) {
         case (.changes, .changes(let new)):
@@ -1537,7 +1551,7 @@ public final class Store {
         for inbound in batch {
             switch inbound {
             case .update(let id, let update):
-                if showingFileTree, id == selectedSession, changesFiles(update, from: session(id)?.state) { refreshFiles() }
+                if id == selectedSession, changesFiles(update, from: session(id)?.state) { refreshFiles() }
                 applyToListing(id, update)
                 applyToChat(id, update)
                 guard id == selectedSession else { continue }
