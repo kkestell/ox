@@ -3,6 +3,8 @@ package server
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +18,7 @@ import (
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/pairing"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -25,10 +28,16 @@ type Server struct {
 	harnesses  map[string]agent.Harness
 	parkAfter  time.Duration
 	mcp        MCP
-	worktrees  string   // the absolute directory new worktrees are made in
-	skills     string   // the user's skills directory
-	tailscale  []net.IP // the Tailscale addresses the iPhone port listens on
+	worktrees  string // the absolute directory new worktrees are made in
+	skills     string // the user's skills directory
 	openrouter openrouter.Key
+	// pairing is what pairs iPhones with oxd, nil without an iPhone port. It
+	// is replaced, and a remote connection is checked against it and joins
+	// conns, while connsMu is held, so no connection outlives the pairing
+	// that admitted it.
+	pairing *pairing.File
+	// host is the name iPhones on the local network reach this Mac by.
+	host func() (string, error)
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
@@ -60,14 +69,15 @@ type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks sessions
 // after the time cfg sets. skill/list serves the skills in
-// skills, iphone/addresses reports tailscale, the Tailscale addresses the
-// iPhone port listens on, and the openrouter/ methods read and change key.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, tailscale []net.IP, key openrouter.Key) (*Server, error) {
+// skills, iPhones pair with iphone, which is nil when cfg sets no iPhone
+// port, and the openrouter/ methods read and change key.
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, iphone *pairing.File, key openrouter.Key) (*Server, error) {
 	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, skills, key)
 	if err != nil {
 		return nil, err
 	}
-	s.tailscale = tailscale
+	s.pairing = iphone
+	s.host = pairing.Host
 	return s, nil
 }
 
@@ -114,15 +124,24 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 
 // Serve accepts app and harness connections on the Unix socket.
 func (s *Server) Serve(listener net.Listener) error {
-	return s.serve(listener, false)
+	return s.serve(listener, nil)
 }
 
-// ServeRemote accepts app connections through the optional iPhone port.
+// ServeRemote accepts app connections through the optional iPhone port, each
+// over TLS from an iPhone that proves it is paired.
 func (s *Server) ServeRemote(listener net.Listener) error {
-	return s.serve(listener, true)
+	return s.serve(listener, s.pairing.TLS())
 }
 
-func (s *Server) serve(listener net.Listener, remote bool) error {
+// maxUnproven is how many connections on the iPhone port can be short of
+// proving they are paired at once.
+const maxUnproven = 16
+
+// serve accepts listener's connections, as iPhones' over TLS when iphone is
+// not nil. A connection on the iPhone port beyond maxUnproven is closed at
+// once, so strangers hold a bounded share of oxd's files.
+func (s *Server) serve(listener net.Listener, iphone *tls.Config) error {
+	unproven := make(chan struct{}, maxUnproven)
 	for {
 		c, err := listener.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -131,28 +150,44 @@ func (s *Server) serve(listener net.Listener, remote bool) error {
 		if err != nil {
 			return err
 		}
-		go s.serveConn(c, remote)
+		if iphone == nil {
+			go s.serveConn(c)
+			continue
+		}
+		select {
+		case unproven <- struct{}{}:
+			go s.serveIPhone(tls.Server(deadlineWriter{c}, iphone), func() { <-unproven })
+		default:
+			c.Close()
+		}
 	}
 }
 
-// serveConn handles each request on its own goroutine, so a slow session
-// holds up only the requests waiting for it.
-func (s *Server) serveConn(netConn net.Conn, remote bool) {
-	reader := bufio.NewReader(netConn)
-	var initial jsonrpc.Request
-	if remote {
-		var ok bool
-		initial, ok = readRemoteRequest(netConn, reader)
-		if !ok {
-			netConn.Close()
-			return
-		}
-	}
-
+// serveConn serves a client on the Unix socket.
+func (s *Server) serveConn(netConn net.Conn) {
 	c := newConn(netConn)
 	s.connsMu.Lock()
 	s.conns[c] = struct{}{}
 	s.connsMu.Unlock()
+	s.read(c, bufio.NewReader(netConn), true)
+}
+
+// serveIPhone serves an iPhone that proves it is paired, and calls decided
+// once it has or has not.
+func (s *Server) serveIPhone(netConn *tls.Conn, decided func()) {
+	reader := bufio.NewReader(netConn)
+	c := s.admit(netConn, reader)
+	decided()
+	if c != nil {
+		s.read(c, reader, false)
+	}
+}
+
+// read handles each request c sends on its own goroutine, so a slow session
+// holds up only the requests waiting for it, until c, which is in conns,
+// closes. canAttach is whether c's first line may be mcp/attach. An iPhone's
+// connection has no iphone/pairing or iphone/unpair.
+func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 	defer func() {
 		s.connsMu.Lock()
 		delete(s.conns, c)
@@ -160,12 +195,9 @@ func (s *Server) serveConn(netConn net.Conn, remote bool) {
 		c.close()
 	}()
 	reply := func(response *jsonrpc.Response) { c.queue(response) }
-	if len(initial.ID) != 0 {
-		go s.handle(reply, initial)
-	}
 
-	var mcpSession string // set by an mcp/attach first line on the Unix socket
-	for canAttach := !remote; ; canAttach = false {
+	var mcpSession string // set by an mcp/attach first line
+	for ; ; canAttach = false {
 		line, err := reader.ReadBytes('\n')
 		if err != nil {
 			if err != io.EOF {
@@ -188,6 +220,13 @@ func (s *Server) serveConn(netConn net.Conn, remote bool) {
 				continue
 			}
 		}
+		// The pairing is the Mac's to show and replace. An iPhone that could
+		// ask for it as it is unpaired would learn the code that replaces its
+		// own.
+		if c.remote && (request.Method == "iphone/pairing" || request.Method == "iphone/unpair") {
+			reply(jsonrpc.Failure(request.ID, jsonrpc.MethodNotFound, "Method not found"))
+			continue
+		}
 		if mcpSession != "" {
 			go s.handleMCP(reply, mcpSession, request)
 		} else {
@@ -196,18 +235,31 @@ func (s *Server) serveConn(netConn net.Conn, remote bool) {
 	}
 }
 
-// readRemoteRequest rejects streams such as HTTP before they can receive
-// notifications or put a valid Ox request after invalid lines.
-func readRemoteRequest(c net.Conn, reader *bufio.Reader) (jsonrpc.Request, bool) {
-	if c.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
-		return jsonrpc.Request{}, false
+// admit returns the connection of an iPhone that proves it is paired, with
+// oxd's own proof queued ahead of everything else it will receive. An iPhone
+// with the wrong proof is told so and closed; any other stream, such as
+// HTTP, is closed unanswered. Either returns nil.
+func (s *Server) admit(netConn *tls.Conn, reader *bufio.Reader) *conn {
+	id, proof, ok := pairing.Read(netConn, reader)
+	if !ok {
+		netConn.Close()
+		return nil
 	}
-	line, err := reader.ReadBytes('\n')
-	if err != nil {
-		return jsonrpc.Request{}, false
+	s.connsMu.Lock()
+	answer, paired := s.pairing.Current().Answer(netConn.ConnectionState(), proof)
+	if !paired {
+		s.connsMu.Unlock()
+		log.Printf("iphone: refused %s: not paired", netConn.RemoteAddr())
+		json.NewEncoder(netConn).Encode(jsonrpc.Failure(id, operationFailed, "not paired"))
+		netConn.Close()
+		return nil
 	}
-	request, invalid := jsonrpc.Parse(line)
-	return request, invalid == nil && c.SetReadDeadline(time.Time{}) == nil
+	c := newConn(netConn)
+	c.remote = true
+	c.queue(jsonrpc.Success(id, pairing.Proof{Proof: answer}))
+	s.conns[c] = struct{}{}
+	s.connsMu.Unlock()
+	return c
 }
 
 func (s *Server) Close() {

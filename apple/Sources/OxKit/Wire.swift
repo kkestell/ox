@@ -14,7 +14,8 @@ public enum Request: Sendable {
     case workspaceList
     case harnessList
     case skillList
-    case iphoneAddresses
+    case iphonePairing
+    case iphoneUnpair
     case openRouterGet
     case openRouterSet(String)
     case openRouterClear
@@ -74,8 +75,10 @@ public enum Request: Sendable {
             return Definition(method: "harness/list", params: [:]) { .catalog(try Catalog(from: $0)) }
         case .skillList:
             return Definition(method: "skill/list", params: [:]) { .skills(try field($0, "skills")) }
-        case .iphoneAddresses:
-            return Definition(method: "iphone/addresses", params: [:]) { .iphone(try IPhoneListener(from: $0)) }
+        case .iphonePairing:
+            return Definition(method: "iphone/pairing", params: [:]) { .iphone(try IPhonePairing(from: $0)) }
+        case .iphoneUnpair:
+            return Definition(method: "iphone/unpair", params: [:]) { .iphone(try IPhonePairing(from: $0)) }
         case .openRouterGet:
             return Definition(method: "openrouter/get", params: [:]) { .openRouter(try field($0, "key_set")) }
         case .openRouterSet(let key):
@@ -253,7 +256,7 @@ public enum Reply: Sendable {
     case transcript(Transcript)
     case catalog(Catalog)
     case skills([Skill])
-    case iphone(IPhoneListener)
+    case iphone(IPhonePairing)
     // openRouter is openrouter/get's answer: whether oxd has a key stored.
     case openRouter(Bool)
     // sent is session/send's success: the prompt's ID.

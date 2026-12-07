@@ -1,36 +1,80 @@
 #if os(iOS)
 import AVFoundation
 import OxKit
+import os
+import Security
 import SwiftUI
 import VisionKit
 
+private let logger = Logger(subsystem: "com.kkestell.ox", category: "pairing")
+
 @main
 struct OxPhoneApp: App {
-    @AppStorage("macEndpoint") private var savedEndpoint = ""
-    @State private var editingEndpoint = false
+    @State private var pairing = SavedPairing.load()
+    @State private var editingConnection = false
 
     var body: some Scene {
         WindowGroup {
-            let endpoint = MacEndpoint(savedEndpoint)
             Group {
-                if let endpoint {
-                    ConnectedView(endpoint: endpoint) { editingEndpoint = true }
-                        .id(endpoint)
+                if let pairing {
+                    ConnectedView(pairing: pairing) { editingConnection = true }
+                        .id(pairing)
                 } else {
                     ContentUnavailableView {
                         Label("Connect to Mac", systemImage: "desktopcomputer")
                     } description: {
-                        Text("Connect to the Mac running Ox on your Tailscale network.")
+                        Text("Scan the code in Ox Settings on your Mac.")
                     } actions: {
-                        Button("Set Up Connection") { editingEndpoint = true }
-                            .buttonStyle(.borderedProminent)
+                        if DataScannerViewController.isSupported {
+                            ScanButton(found: save).buttonStyle(.borderedProminent)
+                        }
                     }
                 }
             }
-            .sheet(isPresented: $editingEndpoint) {
-                EndpointEditor(endpoint: endpoint) { savedEndpoint = $0.address }
+            .sheet(isPresented: $editingConnection) {
+                if let pairing { ConnectionEditor(pairing: pairing, save: save) }
             }
         }
+    }
+
+    private func save(_ new: Pairing) {
+        SavedPairing.save(new)
+        pairing = new
+    }
+}
+
+// SavedPairing is the pairing the iPhone keeps, in a Keychain item that stays
+// on this device.
+private enum SavedPairing {
+    private static var item: [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.kkestell.ox", kSecAttrAccount: "pairing"]
+    }
+
+    // load returns the saved pairing. In a simulator, which has no camera to
+    // scan with, it is the pairing in the code the -pairing launch argument
+    // gives.
+    static func load() -> Pairing? {
+        #if targetEnvironment(simulator)
+        if let code = UserDefaults.standard.string(forKey: "pairing") { return Pairing(code: code) }
+        #endif
+        var found: CFTypeRef?
+        let query = item.merging([kSecReturnData: true]) { $1 }
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(Pairing.self, from: data)
+    }
+
+    static func save(_ pairing: Pairing) {
+        guard let data = try? JSONEncoder().encode(pairing) else { return }
+        var status = SecItemUpdate(item as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            let added = item.merging([
+                kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            ]) { $1 }
+            status = SecItemAdd(added as CFDictionary, nil)
+        }
+        if status != errSecSuccess { logger.error("the pairing was not saved: Keychain error \(status)") }
     }
 }
 
@@ -40,11 +84,11 @@ private struct ConnectedView: View {
     @State private var addingWorkspace = false
     let editConnection: () -> Void
 
-    init(endpoint: MacEndpoint, editConnection: @escaping () -> Void) {
-        // Each Mac keeps its own drafts.
-        let drafts = DraftFolder(url: URL.applicationSupportDirectory.appending(path: "drafts/\(endpoint.address)"))
-        _store = State(
-            initialValue: Store(host: endpoint.host, port: endpoint.port, retryDelay: .seconds(1), drafts: drafts))
+    init(pairing: Pairing, editConnection: @escaping () -> Void) {
+        // Each paired Mac keeps its own drafts, wherever the iPhone reaches
+        // it.
+        let drafts = DraftFolder(url: URL.applicationSupportDirectory.appending(path: "drafts/\(pairing.id)"))
+        _store = State(initialValue: Store(pairing: pairing, retryDelay: .seconds(1), drafts: drafts))
         self.editConnection = editConnection
     }
 
@@ -63,17 +107,19 @@ private struct ConnectedView: View {
     }
 }
 
-private struct EndpointEditor: View {
+// ConnectionEditor changes where the iPhone reaches the Mac it is paired
+// with, or pairs it again from a scanned code.
+private struct ConnectionEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var host: String
     @State private var port: String
-    @State private var scanning = false
-    @State private var cameraDenied = false
-    let save: (MacEndpoint) -> Void
+    let pairing: Pairing
+    let save: (Pairing) -> Void
 
-    init(endpoint: MacEndpoint?, save: @escaping (MacEndpoint) -> Void) {
-        _host = State(initialValue: endpoint?.host ?? "")
-        _port = State(initialValue: endpoint.map { String($0.port) } ?? "")
+    init(pairing: Pairing, save: @escaping (Pairing) -> Void) {
+        _host = State(initialValue: pairing.endpoint.host)
+        _port = State(initialValue: String(pairing.endpoint.port))
+        self.pairing = pairing
         self.save = save
     }
 
@@ -82,7 +128,7 @@ private struct EndpointEditor: View {
             Form {
                 Section {
                     LabeledContent("Mac") {
-                        TextField("Tailscale name or IP", text: $host)
+                        TextField("Name or IP", text: $host)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
@@ -94,13 +140,14 @@ private struct EndpointEditor: View {
                             .multilineTextAlignment(.trailing)
                     }
                 } footer: {
-                    Text("Scan the code in Ox Settings on your Mac, or enter its Tailscale address and iPhone port.")
+                    Text("The code gives the Mac's name on your local network. To connect over Tailscale, enter the Mac's Tailscale name or IP.")
                 }
                 if DataScannerViewController.isSupported {
                     Section {
-                        Button("Scan Code", systemImage: "qrcode.viewfinder") { Task { await scan() } }
-                    } footer: {
-                        if cameraDenied { Text("Allow camera access for Ox in Settings to scan.") }
+                        ScanButton { scanned in
+                            save(scanned)
+                            dismiss()
+                        }
                     }
                 }
             }
@@ -112,24 +159,49 @@ private struct EndpointEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Connect") {
-                        save(endpoint!)
+                        save(moved!)
                         dismiss()
                     }
-                    .disabled(endpoint == nil)
+                    .disabled(moved == nil)
                 }
-            }
-        }
-        .fullScreenCover(isPresented: $scanning) {
-            CodeScanner { scanned in
-                scanning = false
-                save(scanned)
-                dismiss()
             }
         }
     }
 
-    // scan asks for camera access when it is undecided, then shows the
-    // scanner, or says camera access is off.
+    // moved is the pairing at the entered host and port.
+    private var moved: Pairing? {
+        guard let endpoint = MacEndpoint(host: host, port: port) else { return nil }
+        var moved = pairing
+        moved.endpoint = endpoint
+        return moved
+    }
+}
+
+// ScanButton scans the code in Ox.app's Settings and reports the pairing it
+// holds. It asks for camera access when that is undecided, and says where to
+// allow it when it is off.
+private struct ScanButton: View {
+    @Environment(\.openURL) private var openURL
+    @State private var scanning = false
+    @State private var cameraDenied = false
+    let found: (Pairing) -> Void
+
+    var body: some View {
+        Button("Scan Code", systemImage: "qrcode.viewfinder") { Task { await scan() } }
+            .fullScreenCover(isPresented: $scanning) {
+                CodeScanner { scanned in
+                    scanning = false
+                    found(scanned)
+                }
+            }
+            .alert("Camera Access Is Off", isPresented: $cameraDenied) {
+                Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Allow camera access for Ox in Settings to scan the code.")
+            }
+    }
+
     private func scan() async {
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .video)
@@ -137,7 +209,5 @@ private struct EndpointEditor: View {
         cameraDenied = !DataScannerViewController.isAvailable
         scanning = !cameraDenied
     }
-
-    private var endpoint: MacEndpoint? { MacEndpoint(host: host, port: port) }
 }
 #endif

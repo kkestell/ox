@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,8 @@ import (
 	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/pairing"
+	"github.com/kkestell/ox/internal/pairing/pairingtest"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -53,16 +56,20 @@ func answer(s *Server, line string) *jsonrpc.Response {
 	return <-responses
 }
 
-func TestRemoteConnection(t *testing.T) {
-	st := openStore(t)
-	dir := t.TempDir()
-	storeParked(t, st, dir, &store.Session{ID: "remote-session", Harness: "fake"})
-	s, err := newServer(st, &config.Config{}, 0, nil, MCP{})
+// pairedServer serves st with an iPhone port: a pairing of its own, the name
+// mac.local, and a loopback listener whose address it returns.
+func pairedServer(t *testing.T, st *store.Store) (*Server, string) {
+	t.Helper()
+	port := uint16(8765)
+	s, err := newServer(st, &config.Config{IPhonePort: &port}, 0, nil, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-
+	if s.pairing, err = pairing.Open(filepath.Join(t.TempDir(), "pairing.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.host = func() (string, error) { return "mac.local", nil }
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -75,20 +82,52 @@ func TestRemoteConnection(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	dial := func() net.Conn {
-		t.Helper()
-		c, err := net.DialTimeout("tcp4", listener.Addr().String(), 5*time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
+	return s, listener.Addr().String()
+}
+
+// pairingCode reads the code result holds, as iphone/pairing and
+// iphone/unpair return it.
+func pairingCode(t *testing.T, result json.RawMessage) pairingtest.Code {
+	t.Helper()
+	var reply struct{ Code string }
+	if err := json.Unmarshal(result, &reply); err != nil {
+		t.Fatal(err)
+	}
+	code, err := pairingtest.Parse(reply.Code)
+	if err != nil {
+		t.Fatalf("%s: %v", result, err)
+	}
+	return code
+}
+
+// A paired iPhone works as a client on the Unix socket does, apart from
+// mcp/attach and the methods that show and replace the pairing.
+func TestRemoteConnection(t *testing.T) {
+	st := openStore(t)
+	storeParked(t, st, t.TempDir(), &store.Session{ID: "remote-session", Harness: "fake"})
+	s, address := pairedServer(t, st)
+	local := connect(t, s)
+	code := pairingCode(t, local.call("iphone/pairing", struct{}{}))
+	if code.Host != "mac.local:8765" {
+		t.Errorf("the code names %s, want mac.local:8765", code.Host)
 	}
 
-	remote := newClient(t, dial())
-	local := connect(t, s)
+	paired, err := pairingtest.Dial(address, code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := newClient(t, paired)
 	attach := remote.request("mcp/attach", map[string]string{"session_id": "remote-session"})
 	if attach.Error == nil || attach.Error.Code != jsonrpc.MethodNotFound {
 		t.Fatalf("remote mcp/attach = %+v", attach)
+	}
+	for _, method := range []string{"iphone/pairing", "iphone/unpair"} {
+		if refused := remote.request(method, struct{}{}); refused.Error == nil || refused.Error.Code != jsonrpc.MethodNotFound {
+			t.Fatalf("remote %s = %+v", method, refused)
+		}
+	}
+	if kept := pairingCode(t, local.call("iphone/pairing", struct{}{})); !bytes.Equal(kept.Secret, code.Secret) {
+		t.Fatal("an iPhone's iphone/unpair replaced the pairing")
 	}
 	got := remote.call("workspace/list", struct{}{})
 	if want := local.call("workspace/list", struct{}{}); !bytes.Equal(got, want) || !bytes.Contains(got, []byte(`"session_id":"remote-session"`)) {
@@ -101,17 +140,123 @@ func TestRemoteConnection(t *testing.T) {
 	if want := local.next(created).Params; !bytes.Equal(got, want) {
 		t.Fatalf("remote workspace update = %s, local update = %s", got, want)
 	}
+}
 
-	foreign := dial()
-	defer foreign.Close()
-	if err := foreign.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+// The iPhone port answers only an iPhone that proves it holds the secret: one
+// that does not is told it is not paired, and a stream that is not TLS
+// carrying iphone/authenticate first is closed with no answer.
+func TestRemoteConnectionNeedsThePairing(t *testing.T) {
+	s, address := pairedServer(t, openStore(t))
+	code := pairingCode(t, connect(t, s).call("iphone/pairing", struct{}{}))
+
+	stranger := code
+	stranger.Secret = bytes.Repeat([]byte{1}, len(code.Secret))
+	if _, err := pairingtest.Dial(address, stranger); !errors.Is(err, pairingtest.ErrNotPaired) || !strings.Contains(err.Error(), "not paired") {
+		t.Errorf("an iPhone with another secret got %v", err)
+	}
+
+	plain, err := net.DialTimeout("tcp4", address, 5*time.Second)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.WriteString(foreign, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"+`{"jsonrpc":"2.0","method":"workspace/list","id":1}`+"\n"); err != nil {
+	defer plain.Close()
+	if err := plain.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := foreign.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET) {
-		t.Fatalf("non-RPC stream remained connected: read %d bytes, %v", n, err)
+	request := `{"jsonrpc":"2.0","method":"workspace/list","id":1}` + "\n"
+	if _, err := io.WriteString(plain, request); err != nil {
+		t.Fatal(err)
+	}
+	// A TLS alert is all a stream that is not TLS gets back.
+	if answer, err := io.ReadAll(plain); err != nil && !errors.Is(err, syscall.ECONNRESET) || bytes.Contains(answer, []byte("jsonrpc")) {
+		t.Errorf("a plain request was answered %q, %v", answer, err)
+	}
+
+	unproven, err := tls.Dial("tcp4", address, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unproven.Close()
+	if err := unproven.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(unproven, request); err != nil {
+		t.Fatal(err)
+	}
+	if answer, err := io.ReadAll(unproven); len(answer) != 0 || err != nil && !errors.Is(err, syscall.ECONNRESET) {
+		t.Errorf("a request ahead of iphone/authenticate was answered %q, %v", answer, err)
+	}
+}
+
+// Connections that have not proved they are paired hold a bounded number of
+// oxd's files: one beyond maxUnproven is closed, even a paired iPhone's.
+func TestUnprovenConnectionsAreBounded(t *testing.T) {
+	s, address := pairedServer(t, openStore(t))
+	code := pairingCode(t, connect(t, s).call("iphone/pairing", struct{}{}))
+	for range maxUnproven {
+		silent, err := net.DialTimeout("tcp4", address, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer silent.Close()
+	}
+	if c, err := pairingtest.Dial(address, code); err == nil {
+		c.Close()
+		t.Error("oxd served a connection beyond its bound")
+	}
+}
+
+// iphone/unpair replaces the pairing: it closes every iPhone's connection,
+// refuses the old secret, and serves the code that pairs again.
+func TestUnpairDisconnectsIPhones(t *testing.T) {
+	s, address := pairedServer(t, openStore(t))
+	local := connect(t, s)
+	old := pairingCode(t, local.call("iphone/pairing", struct{}{}))
+	paired, err := pairingtest.Dial(address, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := newClient(t, paired)
+	remote.call("workspace/list", struct{}{})
+
+	replaced := pairingCode(t, local.call("iphone/unpair", struct{}{}))
+	if bytes.Equal(replaced.Secret, old.Secret) || bytes.Equal(replaced.Fingerprint, old.Fingerprint) {
+		t.Fatalf("iphone/unpair kept part of the pairing: %+v then %+v", old, replaced)
+	}
+	if now := pairingCode(t, local.call("iphone/pairing", struct{}{})); !bytes.Equal(now.Secret, replaced.Secret) {
+		t.Error("iphone/pairing does not serve the code iphone/unpair returned")
+	}
+	for range remote.messages {
+	}
+	// The old secret is refused even by an iPhone that learned the new
+	// certificate.
+	lost := replaced
+	lost.Secret = old.Secret
+	if _, err := pairingtest.Dial(address, lost); !errors.Is(err, pairingtest.ErrNotPaired) {
+		t.Errorf("the old secret got %v", err)
+	}
+	again, err := pairingtest.Dial(address, replaced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newClient(t, again).call("workspace/list", struct{}{})
+	local.call("workspace/list", struct{}{})
+}
+
+// Without an iPhone port, iphone/pairing serves no code and iphone/unpair
+// fails.
+func TestIPhonePairingWithoutAPort(t *testing.T) {
+	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	if got := c.call("iphone/pairing", struct{}{}); string(got) != `{}` {
+		t.Errorf("iphone/pairing gave %s, want {}", got)
+	}
+	if refused := c.request("iphone/unpair", struct{}{}); refused.Error == nil || refused.Error.Code != operationFailed {
+		t.Errorf("iphone/unpair = %+v", refused)
 	}
 }
 
@@ -214,43 +359,6 @@ func TestSkillListServesSkills(t *testing.T) {
 		}
 		if string(encoded) != want {
 			t.Errorf("skill/list from %s gave %s, want %s", dir, encoded, want)
-		}
-		s.Close()
-	}
-}
-
-// iphone/addresses serves the iPhone port and the Tailscale addresses it
-// listens on, in the order oxd bound them, and omits the port when none is
-// configured.
-func TestIPhoneAddressesServesListeners(t *testing.T) {
-	port := uint16(8765)
-	both := []net.IP{net.ParseIP("100.101.102.103"), net.ParseIP("fd7a:115c:a1e0::1")}
-	for name, test := range map[string]struct {
-		port      *uint16
-		tailscale []net.IP
-		want      string
-	}{
-		"port and addresses": {&port, both, `{"port":8765,"addresses":["100.101.102.103","fd7a:115c:a1e0::1"]}`},
-		"port only":          {&port, nil, `{"port":8765,"addresses":[]}`},
-		"no port":            {nil, both, `{"addresses":[]}`},
-	} {
-		cfg := &config.Config{IPhonePort: test.port, Titling: config.Titling{Harness: "titler"}}
-		harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.tailscale = test.tailscale
-		response := answer(s, `{"jsonrpc":"2.0","id":1,"method":"iphone/addresses"}`)
-		if response.Error != nil {
-			t.Fatal(response.Error)
-		}
-		encoded, err := json.Marshal(response.Result)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(encoded) != test.want {
-			t.Errorf("%s: iphone/addresses gave %s, want %s", name, encoded, test.want)
 		}
 		s.Close()
 	}

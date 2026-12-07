@@ -32,9 +32,9 @@ struct Fixture: Decodable {
 
     let id: String
     let socket: String
-    // endpoint is the host and port the iPhone app connects to, which only
-    // apple/iOS/test.py serves.
-    let endpoint: String?
+    // pairing is the code that pairs the iPhone app with the fixture's oxd,
+    // which only apple/iOS/test.py serves.
+    let pairing: String?
     let workspaces: [String: Workspace]
     let sessions: [Session]
 

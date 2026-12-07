@@ -1,5 +1,8 @@
+import CryptoKit
 import Foundation
+import Network
 import Observation
+import Security
 import Synchronization
 import Testing
 @testable import OxKit
@@ -233,36 +236,6 @@ final class UnixPeerListener: @unchecked Sendable {
     }
 }
 
-// TCPPeerListener accepts the same Peer used for Unix tests on a real
-// loopback TCP socket. The OS chooses the port so tests can run in parallel.
-final class TCPPeerListener: @unchecked Sendable {
-    private let fd: Int32
-    let port: UInt16
-
-    init() throws {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        try #require(fd >= 0)
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let listening = withUnsafeMutablePointer(to: &address) { address in
-            address.withMemoryRebound(to: sockaddr.self, capacity: 1) { addr in
-                bind(fd, addr, length) == 0 && getsockname(fd, addr, &length) == 0 && listen(fd, 2) == 0
-            }
-        }
-        if !listening { Darwin.close(fd) }
-        try #require(listening, "listen: \(String(cString: strerror(errno)))")
-        self.fd = fd
-        port = UInt16(bigEndian: address.sin_port)
-    }
-
-    deinit { Darwin.close(fd) }
-
-    func accept() async throws -> Peer { try await acceptPeer(fd) }
-}
-
 // acceptPeer accepts the next connection on listener within 5 seconds.
 private func acceptPeer(_ listener: Int32) async throws -> Peer {
     let socket = await blocking { () -> Int32? in
@@ -272,4 +245,231 @@ private func acceptPeer(_ listener: Int32) async throws -> Peer {
     let accepted = try #require(socket, "no connection reached the test listener")
     try #require(accepted >= 0)
     return Peer(fd: accepted)
+}
+
+// PairedListener stands in for oxd's iPhone port on loopback. It serves TLS
+// with the certificate in Fixtures/pairing.p12, a key pair made for these
+// tests, answers each connection's iphone/authenticate as answer says when
+// it arrives, and hands the test the connection's plain bytes as a Peer.
+final class PairedListener: @unchecked Sendable {
+    // Answer is how the listener answers iphone/authenticate.
+    enum Answer {
+        // oxd's: its proof for an iPhone that proves the secret, and a
+        // refusal for one that does not.
+        case checks
+        // An impostor's that serves oxd's certificate without the secret: a
+        // proof made with another.
+        case forges
+        // An impostor's that sends the iPhone's own proof back.
+        case reflects
+        // An impostor's that sends 64 KB with no line's end and keeps the
+        // stream open.
+        case floods
+        // An impostor's that sends a 5,000-byte first line whole.
+        case overlong
+        // The end of the stream.
+        case closes
+    }
+
+    let port: UInt16
+    // pairing is what an iPhone that scanned this listener's code holds.
+    let pairing: Pairing
+    var answer = Answer.checks
+    private let secret: SymmetricKey
+    private let listener: NWListener
+    private let answered: AsyncStream<Result<Peer, any Error>>
+    private let queue = DispatchQueue(label: "PairedListener")
+
+    init() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/pairing.p12")
+        var items: CFArray?
+        let options = [kSecImportExportPassphrase: "ox", kSecImportToMemoryOnly: true] as CFDictionary
+        try #require(SecPKCS12Import(try Data(contentsOf: url) as CFData, options, &items) == errSecSuccess)
+        let identity = try #require((items as? [[String: Any]])?.first?[kSecImportItemIdentity as String]) as! SecIdentity
+        var certificate: SecCertificate?
+        try #require(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
+        let fingerprint = Data(SHA256.hash(data: SecCertificateCopyData(try #require(certificate)) as Data))
+
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try #require(sec_identity_create(identity)))
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        let parameters = NWParameters(tls: tls)
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let (incoming, accepted) = AsyncStream.makeStream(of: NWConnection.self)
+        listener.newConnectionHandler = { accepted.yield($0) }
+        let (states, updates) = AsyncStream.makeStream(of: NWListener.State.self)
+        listener.stateUpdateHandler = { updates.yield($0) }
+        listener.start(queue: queue)
+        for await state in states {
+            if case .ready = state { break }
+            if case .failed(let error) = state { throw error }
+        }
+        self.listener = listener
+        let (answered, answers) = AsyncStream.makeStream(of: Result<Peer, any Error>.self)
+        self.answered = answered
+        port = try #require(listener.port).rawValue
+        secret = SymmetricKey(size: .bits256)
+        let code = "ox://127.0.0.1:\(port)?fingerprint=\(base64URL(fingerprint))"
+            + "&secret=\(base64URL(secret.withUnsafeBytes { Data($0) }))"
+        pairing = try #require(Pairing(code: code))
+        Task { [weak self] in
+            for await connection in incoming {
+                Task {
+                    do {
+                        guard let peer = try await self?.answer(connection) else { return }
+                        answers.yield(.success(peer))
+                    } catch {
+                        answers.yield(.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
+    deinit { listener.cancel() }
+
+    // accept returns the next answered connection, within 5 seconds.
+    func accept() async throws -> Peer {
+        try await within5Seconds { [answered] in
+            for await peer in answered { return try peer.get() }
+            throw CancellationError()
+        }
+    }
+
+    // answer answers connection's iphone/authenticate and returns its plain
+    // bytes as a Peer, which sees the stream end at once unless the iPhone
+    // was admitted.
+    private func answer(_ connection: NWConnection) async throws -> Peer {
+        let (states, updates) = AsyncStream.makeStream(of: NWConnection.State.self)
+        connection.stateUpdateHandler = { updates.yield($0) }
+        connection.start(queue: queue)
+        for await state in states {
+            if case .ready = state { break }
+            if case .failed(let error) = state { throw error }
+            if case .cancelled = state { throw CancellationError() }
+        }
+        var sockets: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0)
+        let (relay, peer) = (sockets[0], Peer(fd: sockets[1]))
+        let first = try await line(connection)
+        let request = try #require(try JSONSerialization.jsonObject(with: first.line) as? [String: Any])
+        #expect(request["method"] as? String == "iphone/authenticate")
+        let proof = Data(base64Encoded: (request["params"] as? [String: Any])?["proof"] as? String ?? "") ?? Data()
+        let admitted = HMAC<SHA256>.isValidAuthenticationCode(
+            proof, authenticating: try exported(connection, Pairing.iPhoneLabel), using: secret)
+        var reply: [String: Any] = ["jsonrpc": "2.0", "id": try #require(request["id"])]
+        switch answer {
+        case .checks where admitted:
+            reply["result"] = ["proof": try prove(connection, with: secret)]
+        case .checks:
+            reply["error"] = ["code": -32000, "message": "not paired"]
+        case .forges:
+            reply["result"] = ["proof": try prove(connection, with: SymmetricKey(size: .bits256))]
+        case .reflects:
+            reply["result"] = ["proof": proof.base64EncodedString()]
+        case .floods:
+            connection.send(content: Data(repeating: 0x78, count: 64 * 1024), completion: .contentProcessed { _ in })
+            close(relay)
+            return peer
+        case .overlong:
+            connection.send(content: Data(repeating: 0x78, count: 5000) + Data("\n".utf8), completion: .contentProcessed { _ in })
+            close(relay)
+            return peer
+        case .closes:
+            connection.cancel()
+            close(relay)
+            return peer
+        }
+        let line = try JSONSerialization.data(withJSONObject: reply) + [0x0A]
+        guard case .checks = answer, admitted else {
+            // The stream ends once the reply is sent.
+            connection.send(content: line, completion: .contentProcessed { _ in connection.cancel() })
+            close(relay)
+            return peer
+        }
+        connection.send(content: line, completion: .contentProcessed { _ in })
+        if !first.rest.isEmpty { _ = first.rest.withUnsafeBytes { write(relay, $0.baseAddress, $0.count) } }
+        // Each direction closes a descriptor of its own.
+        forward(connection, to: dup(relay))
+        // The Peer's shut or close ends the read, which closes the TLS
+        // connection.
+        Thread.detachNewThread {
+            var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+            while true {
+                let n = read(relay, &chunk, chunk.count)
+                guard n > 0 else { break }
+                connection.send(content: Data(chunk[..<n]), completion: .contentProcessed { _ in })
+            }
+            connection.cancel()
+            close(relay)
+        }
+        return peer
+    }
+
+    // forward writes what connection receives to socket until either ends,
+    // then closes socket.
+    private func forward(_ connection: NWConnection, to socket: Int32) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, complete, error in
+            if let data, !data.isEmpty {
+                _ = data.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
+            }
+            if complete || error != nil {
+                shutdown(socket, SHUT_RDWR)
+                close(socket)
+            } else {
+                self?.forward(connection, to: socket)
+            }
+        }
+    }
+
+    // line reads connection's first line and whatever arrived after it.
+    private func line(_ connection: NWConnection) async throws -> (line: Data, rest: Data) {
+        var buffer = Data()
+        while true {
+            if let newline = buffer.firstIndex(of: 0x0A) {
+                return (buffer[..<newline], buffer[buffer.index(after: newline)...])
+            }
+            buffer += try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, any Error>) in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, _, error in
+                    if let data, !data.isEmpty {
+                        continuation.resume(returning: data)
+                    } else {
+                        continuation.resume(throwing: error ?? NWError.posix(.ECONNRESET))
+                    }
+                }
+            }
+        }
+    }
+
+    private func prove(_ connection: NWConnection, with key: SymmetricKey) throws -> String {
+        Data(HMAC<SHA256>.authenticationCode(for: try exported(connection, Pairing.macLabel), using: key))
+            .base64EncodedString()
+    }
+
+    // exported is the keying material connection's TLS session exports under
+    // label.
+    private func exported(_ connection: NWConnection, _ label: String) throws -> Data {
+        let tls = try #require(connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata)
+        let material = sec_protocol_metadata_create_secret(tls.securityProtocolMetadata, label.utf8.count, label, 32)
+        return Data(try #require(material) as DispatchData)
+    }
+}
+
+// base64URL is data in unpadded URL-safe Base64, as a pairing code holds it.
+func base64URL(_ data: Data) -> String {
+    data.base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "")
+}
+
+// within5Seconds returns work's value, or throws when it takes longer.
+private func within5Seconds<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask(operation: work)
+        group.addTask {
+            try await Task.sleep(for: .seconds(5))
+            throw CancellationError()
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
+    }
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/pairing"
 	"github.com/kkestell/ox/internal/skills"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -85,8 +87,10 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		reply(jsonrpc.Success(id, s.catalog()))
 	case "skill/list":
 		s.listSkills(reply, id)
-	case "iphone/addresses":
-		s.iphoneAddresses(reply, id)
+	case "iphone/pairing":
+		s.getIPhonePairing(reply, id)
+	case "iphone/unpair":
+		s.unpairIPhones(reply, id)
 	case "openrouter/get":
 		s.getOpenRouterKey(reply, id)
 	case "openrouter/set":
@@ -140,24 +144,63 @@ func (s *Server) listSkills(reply replyFunc, id json.RawMessage) {
 	reply(jsonrpc.Success(id, map[string][]skills.Skill{"skills": list}))
 }
 
-// iphoneListener is what `iphone/addresses` serves: the iPhone port and the
-// Tailscale addresses it listens on.
-type iphoneListener struct {
-	Port      *uint16  `json:"port,omitempty"`
-	Addresses []string `json:"addresses"`
+// iphonePairing is what `iphone/pairing` and `iphone/unpair` serve: the code
+// an iPhone scans to pair, absent without an iPhone port.
+type iphonePairing struct {
+	Code string `json:"code,omitempty"`
 }
 
-// iphoneAddresses serves the configured iPhone port and the Tailscale
-// addresses oxd bound it on. Without a port there are no addresses.
-func (s *Server) iphoneAddresses(reply replyFunc, id json.RawMessage) {
-	listener := iphoneListener{Addresses: []string{}}
-	if s.config.IPhonePort != nil {
-		listener.Port = s.config.IPhonePort
-		for _, ip := range s.tailscale {
-			listener.Addresses = append(listener.Addresses, ip.String())
+// pairingCode is the code for p: this Mac's name on the local network, the
+// iPhone port, and p's fingerprint and secret.
+func (s *Server) pairingCode(p *pairing.Pairing) (iphonePairing, error) {
+	host, err := s.host()
+	if err != nil {
+		return iphonePairing{}, fmt.Errorf("read this Mac's local name: %w", err)
+	}
+	return iphonePairing{Code: p.Code(host, *s.config.IPhonePort)}, nil
+}
+
+// getIPhonePairing serves the code of the pairing in force.
+func (s *Server) getIPhonePairing(reply replyFunc, id json.RawMessage) {
+	if s.pairing == nil {
+		reply(jsonrpc.Success(id, iphonePairing{}))
+		return
+	}
+	code, err := s.pairingCode(s.pairing.Current())
+	if err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, code))
+}
+
+// unpairIPhones replaces the pairing and closes every iPhone's connection,
+// then serves the new code.
+func (s *Server) unpairIPhones(reply replyFunc, id json.RawMessage) {
+	if s.pairing == nil {
+		reply(failure(id, errors.New("iphone_port is not configured")))
+		return
+	}
+	s.connsMu.Lock()
+	p, err := s.pairing.Reset()
+	if err == nil {
+		for c := range s.conns {
+			if c.remote {
+				c.close()
+			}
 		}
 	}
-	reply(jsonrpc.Success(id, listener))
+	s.connsMu.Unlock()
+	if err != nil {
+		reply(failure(id, fmt.Errorf("replace the pairing: %w", err)))
+		return
+	}
+	code, err := s.pairingCode(p)
+	if err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, code))
 }
 
 // getOpenRouterKey serves whether an OpenRouter API key is stored, never the

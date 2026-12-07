@@ -2,9 +2,9 @@
 """Take hero screenshots of Ox.app on the Mac and on iPhone.
 
 A stand-in oxd serves a fixed set of workspaces, nested sessions in every
-state, and one long transcript, on a Unix socket for the Mac and a loopback
-TCP port for the iPhone Simulator. Each app opens on the hero session through
-its -select launch argument.
+state, and one long transcript, on a Unix socket for the Mac, which
+cmd/pairfront serves to the iPhone Simulator as oxd's iPhone port. Each app
+opens on the hero session through its -select launch argument.
 
     scripts/hero.py mac                  # docs/images/mac.png
     scripts/hero.py ios <simulator-id>   # docs/images/ios.png
@@ -12,9 +12,12 @@ its -select launch argument.
 """
 
 import argparse
+import contextlib
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
+import signal
 import socketserver
 import subprocess
 import tempfile
@@ -313,8 +316,8 @@ def answer(method, params):
         case "skill/list":
             return dict(skills=[dict(name="review", description="Review the current diff."),
                                 dict(name="release", description="Cut a release.", argument_hint="<version>")])
-        case "iphone/addresses":
-            return dict(addresses=[])
+        case "iphone/pairing":
+            return {}
         case "workspace/get":
             return dict(repository=True)
         case "session/get":
@@ -352,18 +355,27 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
-class TCPServer(socketserver.ThreadingTCPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-
-
 def serve(state):
-    """Starts the stand-in oxd and returns its socket path and TCP port."""
+    """Starts the stand-in oxd and returns its socket path."""
     path = str(state / "oxd.sock")
-    servers = [UnixServer(path, Handler), TCPServer(("127.0.0.1", 0), Handler)]
-    for server in servers:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-    return path, servers[1].server_address[1]
+    threading.Thread(target=UnixServer(path, Handler).serve_forever, daemon=True).start()
+    return path
+
+
+@contextlib.contextmanager
+def paired(socket_path):
+    """Serves the stand-in oxd at socket_path to the iPhone app and yields the pairing code that reaches it."""
+    front = subprocess.Popen(["go", "run", "./cmd/pairfront", socket_path], cwd=ROOT, stdout=subprocess.PIPE,
+                             text=True, start_new_session=True)
+    try:
+        code = front.stdout.readline().strip()
+        if not code:
+            raise RuntimeError("pairfront did not start")
+        yield code
+    finally:
+        # go run's child holds the port, so the signal goes to both.
+        os.killpg(front.pid, signal.SIGTERM)
+        front.wait()
 
 
 def run(*args, **kwargs):
@@ -392,7 +404,7 @@ def activate(pid):
 
 def mac(state, args):
     run("make", "build-mac", cwd=ROOT)
-    socket_path, _ = serve(state)
+    socket_path = serve(state)
     width, height = MAC_WINDOW
     frame = f"120 80 {width} {height} 0 0 {width + 240} {height + 160} "
     split = (f'("0.000000, 0.000000, {MAC_SIDEBAR}.000000, {height}.000000, NO, NO", '
@@ -425,7 +437,6 @@ def mac(state, args):
 
 def ios(state, args):
     run("make", "build-ios", cwd=ROOT)
-    _, port = serve(state)
     sim = args.simulator_id
     subprocess.run(["xcrun", "simctl", "boot", sim], capture_output=True)
     run("xcrun", "simctl", "bootstatus", sim, "-b", stdout=subprocess.DEVNULL)
@@ -436,12 +447,13 @@ def ios(state, args):
     appearance = subprocess.run(["xcrun", "simctl", "ui", sim, "appearance"], capture_output=True, text=True)
     run("xcrun", "simctl", "ui", sim, "appearance", "dark")
     try:
-        run("xcrun", "simctl", "launch", sim, iphone.BUNDLE_ID, "-macEndpoint", f"127.0.0.1:{port}", "-select", HERO,
-            stdout=subprocess.DEVNULL)
-        time.sleep(args.settle)
-        out = OUT / "ios.png"
-        run("xcrun", "simctl", "io", sim, "screenshot", str(out), stdout=subprocess.DEVNULL)
-        print(out)
+        with paired(serve(state)) as code:
+            run("xcrun", "simctl", "launch", sim, iphone.BUNDLE_ID, "-pairing", code, "-select", HERO,
+                stdout=subprocess.DEVNULL)
+            time.sleep(args.settle)
+            out = OUT / "ios.png"
+            run("xcrun", "simctl", "io", sim, "screenshot", str(out), stdout=subprocess.DEVNULL)
+            print(out)
     finally:
         subprocess.run(["xcrun", "simctl", "terminate", sim, iphone.BUNDLE_ID], capture_output=True)
         subprocess.run(["xcrun", "simctl", "status_bar", sim, "clear"], capture_output=True)
@@ -466,13 +478,14 @@ def main():
         elif args.command == "ios":
             ios(state, args)
         else:
-            socket_path, port = serve(state)
-            print(f"Ox.app: {MAC_APP}/Contents/MacOS/Ox --socket {socket_path} -select {HERO}")
-            print(f"iPhone: -macEndpoint 127.0.0.1:{port} -select {HERO}")
-            try:
-                threading.Event().wait()
-            except KeyboardInterrupt:
-                pass
+            socket_path = serve(state)
+            with paired(socket_path) as code:
+                print(f"Ox.app: {MAC_APP}/Contents/MacOS/Ox --socket {socket_path} -select {HERO}")
+                print(f"iPhone: -pairing '{code}' -select {HERO}")
+                try:
+                    threading.Event().wait()
+                except KeyboardInterrupt:
+                    pass
 
 
 if __name__ == "__main__":

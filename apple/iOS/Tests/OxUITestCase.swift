@@ -1,7 +1,7 @@
 import XCTest
 
 // OxUITestCase starts a disposable oxd for each test and launches Ox on the
-// simulator against it, through the fixture's iPhone endpoint. Both stop when
+// simulator against it, paired through the fixture's code. Both stop when
 // the test ends, pass or fail.
 @MainActor
 class OxUITestCase: XCTestCase {
@@ -11,9 +11,9 @@ class OxUITestCase: XCTestCase {
     // open launches Ox on the running fixture, as a relaunch does, on the
     // session select names or else the sidebar.
     func open(select: String? = nil) throws {
-        let endpoint = try XCTUnwrap(fixture.endpoint, "run apple/iOS/test.py")
+        let pairing = try XCTUnwrap(fixture.pairing, "run apple/iOS/test.py")
         let app = XCUIApplication()
-        app.launchArguments = ["-macEndpoint", endpoint]
+        app.launchArguments = ["-pairing", pairing]
         if let select { app.launchArguments += ["-select", select] }
         app.launch()
         self.app = app

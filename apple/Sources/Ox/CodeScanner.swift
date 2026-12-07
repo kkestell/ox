@@ -4,11 +4,11 @@ import SwiftUI
 import VisionKit
 
 // CodeScanner scans for the code Ox.app's Settings show, and reports the
-// endpoint it holds. Other codes are ignored and scanning continues.
+// pairing it holds. Other codes are ignored and scanning continues.
 struct CodeScanner: View {
     @Environment(\.dismiss) private var dismiss
     @State private var failure: String?
-    let found: (MacEndpoint) -> Void
+    let found: (Pairing) -> Void
 
     var body: some View {
         NavigationStack {
@@ -40,7 +40,7 @@ struct CodeScanner: View {
 // Scanner wraps a DataScannerViewController that recognizes QR codes. It
 // starts scanning once shown and reports an error from starting.
 private struct Scanner: UIViewControllerRepresentable {
-    let found: (MacEndpoint) -> Void
+    let found: (Pairing) -> Void
     let failed: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(found: found, failed: failed) }
@@ -58,11 +58,11 @@ private struct Scanner: UIViewControllerRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        let found: (MacEndpoint) -> Void
+        let found: (Pairing) -> Void
         let failed: (String) -> Void
         private var started = false
 
-        init(found: @escaping (MacEndpoint) -> Void, failed: @escaping (String) -> Void) {
+        init(found: @escaping (Pairing) -> Void, failed: @escaping (String) -> Void) {
             self.found = found
             self.failed = failed
         }
@@ -80,8 +80,8 @@ private struct Scanner: UIViewControllerRepresentable {
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) {
             for case .barcode(let barcode) in added {
-                if let payload = barcode.payloadStringValue, let endpoint = MacEndpoint(code: payload) {
-                    found(endpoint)
+                if let payload = barcode.payloadStringValue, let pairing = Pairing(code: payload) {
+                    found(pairing)
                     return
                 }
             }

@@ -64,9 +64,9 @@ private func delta(_ text: String) -> Inbound { .update("s", .textDelta(text)) }
         #expect(sizes.count < 50)
     }
 
-    @Test(.timeLimit(.minutes(1))) func tcpFramingOrdersRepliesAndUpdates() async throws {
-        let listener = try TCPPeerListener()
-        let reader = Reader(try await dial(host: "127.0.0.1", port: listener.port), peer: try await listener.accept())
+    @Test(.timeLimit(.minutes(1))) func pairedFramingOrdersRepliesAndUpdates() async throws {
+        let listener = try await PairedListener()
+        let reader = Reader(try await dial(listener.pairing), peer: try await listener.accept())
         let id = reader.connection.send(.workspaceList)
         let listRequest = try await reader.peer.request()
         #expect(listRequest.method == "workspace/list")
@@ -85,9 +85,87 @@ private func delta(_ text: String) -> Inbound { .update("s", .textDelta(text)) }
         #expect(texts(values) == ["two"])
         reader.peer.shut()
         guard case .closed? = await reader.next(1).values.last else {
-            Issue.record("the TCP connection did not close")
+            Issue.record("the paired connection did not close")
             return
         }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func dialRefusesAMacWithAnotherCertificate() async throws {
+        let listener = try await PairedListener()
+        let code = "ox://127.0.0.1:\(listener.port)?fingerprint=\(base64URL(Data(repeating: 7, count: 32)))"
+            + "&secret=\(base64URL(listener.pairing.secret))"
+        await #expect(throws: Unpaired.self) { _ = try await dial(try #require(Pairing(code: code))) }
+    }
+
+    // An impostor that serves the Mac's certificate still cannot prove the
+    // secret.
+    @Test(.timeLimit(.minutes(1))) func dialRefusesAMacThatCannotProveTheSecret() async throws {
+        let listener = try await PairedListener()
+        listener.answer = .forges
+        await #expect(throws: Unpaired.self) { _ = try await dial(listener.pairing) }
+    }
+
+    // The two proofs are made under different labels, so the iPhone's own
+    // proof does not pass as the Mac's.
+    @Test(.timeLimit(.minutes(1))) func dialRefusesAMacThatReturnsTheIPhonesProof() async throws {
+        let listener = try await PairedListener()
+        listener.answer = .reflects
+        await #expect(throws: Unpaired.self) { _ = try await dial(listener.pairing) }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func dialGivesUpOnAFirstLineLongerThanAProof() async throws {
+        let listener = try await PairedListener()
+        listener.answer = .floods
+        let error = await #expect(throws: ConnectError.self) { _ = try await dial(listener.pairing) }
+        #expect(error?.description == "connection to oxd closed")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func dialGivesUpOnAWholeFirstLineLongerThanAProof() async throws {
+        let listener = try await PairedListener()
+        listener.answer = .overlong
+        let error = await #expect(throws: ConnectError.self) { _ = try await dial(listener.pairing) }
+        #expect(error?.description == "connection to oxd closed")
+    }
+
+    // A port that does not speak TLS is no Mac to pair with again.
+    @Test(.timeLimit(.minutes(1))) func dialReportsAPortThatIsNotOxdsAsAFailedConnection() async throws {
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(listener) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        try withUnsafeMutablePointer(to: &address) { pointer in
+            try pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                try #require(bind(listener, $0, length) == 0 && listen(listener, 1) == 0)
+                try #require(getsockname(listener, $0, &length) == 0)
+            }
+        }
+        Thread.detachNewThread {
+            let accepted = accept(listener, nil, nil)
+            guard accepted >= 0 else { return }
+            let answer = Array("HTTP/1.1 400 Bad Request\r\n\r\n".utf8)
+            _ = write(accepted, answer, answer.count)
+            close(accepted)
+        }
+        let code = "ox://127.0.0.1:\(UInt16(bigEndian: address.sin_port))?fingerprint=\(base64URL(Data(count: 32)))"
+            + "&secret=\(base64URL(Data(count: 32)))"
+        await #expect(throws: ConnectError.self) { _ = try await dial(try #require(Pairing(code: code))) }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func dialReportsThatTheMacNoLongerPairsWithTheIPhone() async throws {
+        let listener = try await PairedListener()
+        let code = "ox://127.0.0.1:\(listener.port)?fingerprint=\(base64URL(listener.pairing.fingerprint))"
+            + "&secret=\(base64URL(Data(repeating: 7, count: 32)))"
+        await #expect(throws: Unpaired.self) { _ = try await dial(try #require(Pairing(code: code))) }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func dialFailsWhenTheStreamEndsBeforeTheMacsProof() async throws {
+        let listener = try await PairedListener()
+        listener.answer = .closes
+        let error = await #expect(throws: ConnectError.self) { _ = try await dial(listener.pairing) }
+        #expect(error?.description == "connection to oxd closed")
     }
 
     @Test func malformedLineIsSkipped() async throws {

@@ -5,9 +5,9 @@ This reference describes the interface served by `oxd`. See
 
 ## Connection and messages
 
-Clients connect to `oxd`'s Unix [socket](../README.md#files) or through the
-optional [iPhone port](configuration.md). The TCP stream closes unless its first
-line is a valid request that arrives within five seconds.
+Clients connect to `oxd`'s Unix [socket](../README.md#files) or, from a
+[paired](#iphone-pairing) iPhone, over TLS to the optional
+[iPhone port](configuration.md).
 
 Each message is one JSON object terminated by a newline. Requests use JSON-RPC
 `"2.0"`, a string, number, or null `id`, and a `method`. The envelope accepts an
@@ -18,15 +18,16 @@ requests return `-32600`.
 
 Clients must continuously read the socket: responses and notifications share the
 stream. Unix clients receive every notification for every session from
-connection time, and TCP clients from their first valid request. A connection
-attached with [`mcp/attach`](#mcp) stops receiving notifications. Notifications
-can arrive before the response to the request that caused them. Each session
-handles its requests one at a time, independently of other sessions. Requests
-sent without waiting for earlier responses can run in any order. The daemon
-buffers up to 1,024 messages per connection and closes a connection whose
-backlog is full. It gives each socket write five seconds. A timed-out write that
-sent bytes resumes at those bytes' end. A write that makes no progress within
-five seconds closes the connection.
+connection time, and iPhones from the reply to
+[`iphone/authenticate`](#iphoneauthenticate). A connection attached with
+[`mcp/attach`](#mcp) stops receiving notifications. Notifications can arrive
+before the response to the request that caused them. Each session handles its
+requests one at a time, independently of other sessions. Requests sent without
+waiting for earlier responses can run in any order. The daemon buffers up to
+1,024 messages per connection and closes a connection whose backlog is full. It
+gives each socket write five seconds. A timed-out write that sent bytes resumes
+at those bytes' end. A write that makes no progress within five seconds closes
+the connection.
 
 | Identifier       | Meaning                                                                                                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -131,22 +132,71 @@ skills; any other failure to read it fails the request with `-32000`.
 {"jsonrpc":"2.0","id":1,"result":{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"<text>"},{"name":"review"}]}}
 ```
 
-## iPhone methods
+## iPhone pairing
 
-### `iphone/addresses`
+`oxd` keeps one pairing: a self-signed TLS certificate and a 32-byte secret,
+made together in the [pairing file](../README.md#files). The pairing code
+carries both to the iPhone that scans it:
 
-Returns `port`, the configured `iphone_port`, omitted when none is configured;
-and `addresses`, the Mac's Tailscale addresses the iPhone port listens on, as
-read when `oxd` started, in the order `oxd` bound them. `addresses` is empty
-when no `iphone_port` is configured or the Mac had no Tailscale address.
+```
+ox://kyles-mac.local:8765?fingerprint=t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdrw&secret=tw3kTqf7DUuzw-t1jpenrWxjz0N4Xy7_dLZO1Ow9xtU
+```
+
+The host is the Mac's local hostname under `.local` and the port is the
+configured `iphone_port`. `fingerprint` is the SHA-256 of the certificate's DER
+and `secret` is the secret, each in unpadded URL-safe Base64.
+
+The iPhone port serves TLS 1.3 with that certificate, the `X25519MLKEM768` key
+exchange alone, and no session resumption. The iPhone accepts only the
+certificate whose fingerprint the code holds, whatever name it dialed. The
+certificate's key is ECDSA P-256, the signature Apple's TLS accepts, and the two
+sides also prove to each other that they hold the secret, so a forged
+certificate pairs with neither. A proof is the HMAC-SHA256, keyed with the
+secret, of the 32 bytes the TLS session exports
+([RFC 8446 §7.5](https://www.rfc-editor.org/rfc/rfc8446#section-7.5)) with no
+context under the sender's label: `EXPERIMENTAL-ox-iphone` for the iPhone and
+`EXPERIMENTAL-ox-mac` for `oxd`.
+
+### `iphone/authenticate`
+
+The first line an iPhone sends, with `proof`, its proof in Base64. `oxd` answers
+with its own `proof`, which the iPhone checks before it sends anything else:
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"iphone/addresses","params":{}}
+{"jsonrpc":"2.0","id":0,"method":"iphone/authenticate","params":{"proof":"Q5kOFnecTp/TTV4m6kLcOb5BHFgo0CmP7T1aze3pky4="}}
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"port":8765,"addresses":["100.101.102.103","fd7a:115c:a1e0::1"]}}
+{"jsonrpc":"2.0","id":0,"result":{"proof":"mB1xGZk0cVh2Wq7p3rJ9s8Yt6uN4oLd5eKf2aHc1bXw="}}
 ```
+
+A proof made without the secret returns `-32000` `not paired` and closes the
+connection. The connection closes unanswered when the TLS handshake and this
+request do not both arrive within five seconds, or when the first line is
+anything else or longer than 4096 bytes. `oxd` holds 16 connections that have
+not yet proved the secret and closes any beyond them. On a connection already
+open, the method returns `-32601`.
+
+### `iphone/pairing`
+
+Returns `code`, the pairing code, omitted when no `iphone_port` is configured.
+`iphone/pairing` and `iphone/unpair` are served on the Unix socket; an iPhone's
+connection returns `-32601` for both.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"iphone/pairing","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"code":"ox://kyles-mac.local:8765?fingerprint=t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdrw&secret=tw3kTqf7DUuzw-t1jpenrWxjz0N4Xy7_dLZO1Ow9xtU"}}
+```
+
+### `iphone/unpair`
+
+Replaces the pairing with a new certificate and secret, closes every iPhone's
+connection, and returns the new `code` as `iphone/pairing` does. An iPhone
+connects again once it scans that code. Without an `iphone_port` it returns
+`-32000` `iphone_port is not configured`.
 
 ## OpenRouter methods
 
