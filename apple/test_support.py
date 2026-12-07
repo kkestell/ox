@@ -108,7 +108,8 @@ class Oxd:
             self.process = subprocess.Popen([
                 str(self.binary), f"-config={root / 'config.json'}", f"-socket={self.socket}",
                 f"-db={root / 'ox.db'}", f"-ur={root / 'ur'}", f"-worktrees={root / 'worktrees'}",
-                f"-plugin={root / 'plugin'}", "-openrouter-key-env", *self.args,
+                f"-plugin={root / 'plugin'}", f"-pairing={root / 'pairing.json'}", "-openrouter-key-env",
+                *self.args,
             ], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
         def answers():

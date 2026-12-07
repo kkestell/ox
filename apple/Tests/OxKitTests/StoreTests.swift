@@ -222,9 +222,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct StoreTests {
-    @Test func tcpReconnectReadsFreshStateAndKeepsAnInterruptedSendAsADraft() async throws {
-        let listener = try TCPPeerListener()
-        let store = Store(host: "127.0.0.1", port: listener.port, retryDelay: .zero)
+    @Test func pairedReconnectReadsFreshStateAndKeepsAnInterruptedSendAsADraft() async throws {
+        let listener = try await PairedListener()
+        let store = Store(pairing: listener.pairing, retryDelay: .zero)
         store.start()
         defer { store.suspend() }
         try await waitUntil { if case .up = store.link { true } else { false } }
@@ -268,9 +268,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(store.chat(pinned).error == "lost connection to oxd")
     }
 
-    @Test func suspendingAnInProgressTCPConnectionLetsTheReplacementConnect() async throws {
-        let listener = try TCPPeerListener()
-        let store = Store(host: "127.0.0.1", port: listener.port, retryDelay: .zero)
+    @Test func suspendingAnInProgressPairedConnectionLetsTheReplacementConnect() async throws {
+        let listener = try await PairedListener()
+        let store = Store(pairing: listener.pairing, retryDelay: .zero)
         store.start()
         defer { store.suspend() }
         guard case .down(error: nil) = store.link else {
@@ -426,6 +426,22 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             Issue.record("link is \(store.link)")
             return
         }
+    }
+
+    // A failed dial is tried again, until the Mac answers that it does not
+    // pair with the iPhone.
+    @Test func aMacThatDoesNotPairWithTheIPhoneIsNotDialedAgain() async throws {
+        let dials = DialCount()
+        let store = Store(dial: {
+            dials.count += 1
+            if dials.count == 1 { throw ConnectError(description: "connection to oxd timed out") }
+            throw Unpaired()
+        }, retryDelay: .zero)
+        store.start()
+        try await waitUntil { if case .down(error: "\(Unpaired())"?) = store.link { true } else { false } }
+        #expect(dials.count == 2)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(dials.count == 2)
     }
 
     @Test func reconnectsAndReloads() async throws {
@@ -1870,7 +1886,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(try await h.peer.request().method == "skill/list")
     }
 
-    // MARK: iPhone listener
+    // MARK: iPhone pairing
 
     @Test func loadIPhoneAsksOnceAtATimeAndShowsTheReply() async throws {
         let h = try Harness()
@@ -1879,15 +1895,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.loadIPhone()
         h.store.loadIPhone()
         let first = try await h.peer.request()
-        #expect(first.method == "iphone/addresses")
-        try await h.peer.write(reply(first.id, ["port": 8765, "addresses": ["100.101.102.103"]]))
+        #expect(first.method == "iphone/pairing")
+        try await h.peer.write(reply(first.id, ["code": "ox://mac.local:8765"]))
         try await waitUntil { h.store.iphone != nil }
-        #expect(h.store.iphone == .value(IPhoneListener(port: 8765, addresses: ["100.101.102.103"])))
+        #expect(h.store.iphone == .value(IPhonePairing(code: "ox://mac.local:8765")))
 
         // The second call sent nothing, so the next request follows the first.
         h.store.loadIPhone()
         let second = try await h.peer.request()
-        #expect(second.method == "iphone/addresses")
+        #expect(second.method == "iphone/pairing")
         #expect(second.id == first.id + 1)
         try await h.peer.write(refuse(second.id, "Method not found", code: -32601))
         try await waitUntil { h.store.iphone == .failed("Method not found") }
@@ -1897,15 +1913,33 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.loadIPhone()
-        #expect(try await h.peer.request().method == "iphone/addresses")
+        #expect(try await h.peer.request().method == "iphone/pairing")
         try await h.reconnect()
         #expect(try await h.peer.request().method == "workspace/list")
         #expect(try await h.peer.request().method == "harness/list")
         h.store.loadIPhone()
         let request = try await h.peer.request()
-        #expect(request.method == "iphone/addresses")
-        try await h.peer.write(reply(request.id, ["addresses": [String]()]))
-        try await waitUntil { h.store.iphone == .value(IPhoneListener(port: nil, addresses: [])) }
+        #expect(request.method == "iphone/pairing")
+        try await h.peer.write(reply(request.id, [:]))
+        try await waitUntil { h.store.iphone == .value(IPhonePairing(code: nil)) }
+    }
+
+    @Test func unpairIPhonesShowsTheCodeThatReplacesTheOld() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.loadIPhone()
+        let load = try await h.peer.request()
+        try await h.peer.write(reply(load.id, ["code": "ox://mac.local:8765?secret=old"]))
+        try await waitUntil { h.store.iphone != nil }
+        h.store.unpairIPhones()
+        h.store.unpairIPhones()
+        let unpair = try await h.peer.request()
+        #expect(unpair.method == "iphone/unpair")
+        try await h.peer.write(reply(unpair.id, ["code": "ox://mac.local:8765?secret=new"]))
+        try await waitUntil { h.store.iphone == .value(IPhonePairing(code: "ox://mac.local:8765?secret=new")) }
+        // The second call sent nothing.
+        h.store.loadIPhone()
+        #expect(try await h.peer.request().id == unpair.id + 1)
     }
 
     // MARK: OpenRouter key

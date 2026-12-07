@@ -1,54 +1,46 @@
 import XCTest
 
-// Setting up and changing the connection to the Mac.
+// Changing where the iPhone reaches the Mac it is paired with.
 final class PhoneConnectionTests: OxUITestCase {
-    // The test launches the app without -macEndpoint, whose argument would
-    // override the connection the app saves. Its simulator starts with no
-    // saved connection, and no other test saves one.
-    func testSetsUpAndChangesTheConnection() throws {
+    func testChangesTheConnection() throws {
         continueAfterFailure = false
         let first = try Fixture.start(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
         self.fixture = first
         addTeardownBlock { @MainActor in first.stop() }
         let second = try Fixture.start(Spec(workspaces: [WorkspaceSpec(name: "beta")]))
         addTeardownBlock { @MainActor in second.stop() }
-        let current = try XCTUnwrap(first.endpoint, "run apple/iOS/test.py").split(separator: ":").map(String.init)
-        let next = try XCTUnwrap(second.endpoint).split(separator: ":").map(String.init)
-        let app = XCUIApplication()
-        app.launch()
-        self.app = app
-        addTeardownBlock { @MainActor in app.terminate() }
+        let current = try XCTUnwrap(URLComponents(string: try XCTUnwrap(first.pairing, "run apple/iOS/test.py")))
+        let other = try XCTUnwrap(URLComponents(string: try XCTUnwrap(second.pairing)))
+        let (currentHost, currentPort) = (try XCTUnwrap(current.host), String(try XCTUnwrap(current.port)))
+        try open()
         let alpha = app.workspace(try XCTUnwrap(first.workspaces["alpha"]).id)
-        let setUp = app.buttons["Set Up Connection"]
-        expectExists(setUp, "without a connection, the app asks for one")
-        setUp.tap()
-        let connect = app.buttons["Connect"]
-        expectExists(connect)
-        XCTAssertFalse(connect.isEnabled, "Connect waits for an address")
-        let host = app.textFields["Tailscale name or IP"]
-        host.tap()
-        host.typeText(current[0])
-        let port = app.textFields["Port"]
-        port.tap()
-        port.typeText(current[1])
-        XCTAssertTrue(connect.isEnabled)
-        connect.tap()
-        expectExists(alpha, "the sidebar lists the Mac's workspaces")
 
         app.buttons["Connection"].tap()
+        let connect = app.buttons["Connect"]
         expectExists(connect, "the toolbar opens the connection sheet")
-        expect(host, "value == %@", current[0])
-        expect(port, "value == %@", current[1])
+        let host = app.textFields["Name or IP"]
+        let port = app.textFields["Port"]
+        expect(host, "value == %@", currentHost)
+        expect(port, "value == %@", currentPort)
+        replace(port, with: "")
+        XCTAssertFalse(connect.isEnabled, "Connect waits for a port")
         app.buttons["Cancel"].tap()
         expectGone(connect)
         XCTAssertTrue(alpha.exists, "Cancel keeps the connection")
 
+        // The other Mac has a pairing of its own, so it turns this iPhone
+        // away.
         app.buttons["Connection"].tap()
-        replace(host, with: next[0])
-        replace(port, with: next[1])
+        replace(port, with: String(try XCTUnwrap(other.port)))
         connect.tap()
-        expectExists(app.workspace(try XCTUnwrap(second.workspaces["beta"]).id), "the sidebar lists the new Mac's workspaces")
-        expectGone(alpha, "the old Mac's workspaces leave")
+        let unpaired = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'not paired with the Mac'"))
+        expectExists(unpaired.firstMatch, "a Mac the iPhone is not paired with refuses it")
+        expectGone(alpha, "the first Mac's workspaces leave")
+
+        app.buttons["Connection"].tap()
+        replace(port, with: currentPort)
+        connect.tap()
+        expectExists(alpha, "the sidebar lists the paired Mac's workspaces again")
     }
 
     // replace swaps field's text for text. A tap at the field's trailing edge
@@ -57,6 +49,6 @@ final class PhoneConnectionTests: OxUITestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         let current = field.value as? String ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + text)
-        expect(field, "value == %@", text)
+        if !text.isEmpty { expect(field, "value == %@", text) }
     }
 }

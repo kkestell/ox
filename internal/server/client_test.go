@@ -81,7 +81,7 @@ type client struct {
 func connect(t *testing.T, s *Server) *client {
 	t.Helper()
 	serverSide, clientSide := net.Pipe()
-	go s.serveConn(serverSide, false)
+	go s.serveConn(serverSide)
 	return newClient(t, clientSide)
 }
 

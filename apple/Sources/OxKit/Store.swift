@@ -243,8 +243,9 @@ public final class Store {
     public var oxTools: OxTools { catalog?.oxTools ?? .none }
     // skills are the user's skills as of the last skill/list reply.
     public private(set) var skills: [Skill] = []
-    // iphone is oxd's iPhone listener as of the last iphone/addresses reply.
-    public private(set) var iphone: Loaded<IPhoneListener>?
+    // iphone is oxd's pairing code as of the last iphone/pairing or
+    // iphone/unpair reply.
+    public private(set) var iphone: Loaded<IPhonePairing>?
     // openRouterKey is whether oxd has an OpenRouter API key, as of the last
     // openrouter/get reply and the changes made since, and openRouterError
     // why oxd refused the last change, until the key's state is read again.
@@ -364,8 +365,8 @@ public final class Store {
         }
     }
 
-    public convenience init(host: String, port: UInt16, retryDelay: Duration, drafts: DraftFolder? = nil) {
-        self.init(dial: { try await OxKit.dial(host: host, port: port) }, retryDelay: retryDelay, drafts: drafts)
+    public convenience init(pairing: Pairing, retryDelay: Duration, drafts: DraftFolder? = nil) {
+        self.init(dial: { try await OxKit.dial(pairing) }, retryDelay: retryDelay, drafts: drafts)
     }
 
     public func start() {
@@ -402,7 +403,8 @@ public final class Store {
         }
     }
 
-    // failedToConnect shows why a dial failed and schedules the next.
+    // failedToConnect shows why a dial failed and schedules the next, unless
+    // the Mac does not pair with the iPhone, which no later dial changes.
     private func failedToConnect(_ error: any Error) {
         reader = nil
         #if os(macOS)
@@ -417,6 +419,7 @@ public final class Store {
         #else
         link = .down(error: "\(error)")
         #endif
+        if error is Unpaired { return }
         scheduleRetry()
     }
 
@@ -689,10 +692,17 @@ public final class Store {
         }
     }
 
-    // loadIPhone asks oxd for the iPhone listener when the link is up and no
+    // loadIPhone asks oxd for its pairing code when the link is up and no
     // request is pending.
     public func loadIPhone() {
-        if !asking(.iphone) { ask(.iphoneAddresses, for: .iphone) }
+        if !asking(.iphone) { ask(.iphonePairing, for: .iphone) }
+    }
+
+    // unpairIPhones has oxd replace its pairing, which disconnects every
+    // iPhone until it scans the new code, when the link is up and no request
+    // is pending.
+    public func unpairIPhones() {
+        if !asking(.iphone) { ask(.iphoneUnpair, for: .iphone) }
     }
 
     private func settleIPhone(_ outcome: Outcome) {

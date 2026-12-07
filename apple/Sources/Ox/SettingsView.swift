@@ -3,9 +3,9 @@ import OxKit
 import SwiftUI
 
 // SettingsView is the Settings window. Its iPhone tab shows the code Ox on
-// iPhone scans to connect to this Mac, and its OpenRouter tab saves or
-// removes the OpenRouter API key Ur uses. Each tab asks oxd for what it shows
-// whenever the link comes up while it is open.
+// iPhone scans to pair with this Mac and unpairs every iPhone, and its
+// OpenRouter tab saves or removes the OpenRouter API key Ur uses. Each tab
+// asks oxd for what it shows whenever the link comes up while it is open.
 struct SettingsView: View {
     let store: Store
 
@@ -27,15 +27,11 @@ struct SettingsView: View {
     private var isUp: Bool { store.link.isUp }
 
     private var iPhone: some View {
-        Reply(isUp: isUp, loaded: store.iphone) { listener in
-            if listener.port == nil {
-                Note("iPhone connections are off.", "Set `iphone_port` in Ox's configuration, then restart oxd.")
-            } else if let endpoint = listener.endpoint {
-                Pairing(endpoint: endpoint)
+        Reply(isUp: isUp, loaded: store.iphone) { pairing in
+            if let code = pairing.code {
+                PairingCode(code: code, address: pairing.address ?? "") { store.unpairIPhones() }
             } else {
-                Note(
-                    "No Tailscale address.",
-                    "oxd found no Tailscale address on this Mac when it started. Connect Tailscale, then restart oxd.")
+                Note("iPhone connections are off.", "Set `iphone_port` in Ox's configuration, then restart oxd.")
             }
         }
     }
@@ -161,27 +157,36 @@ private struct Note: View {
     }
 }
 
-// Pairing is the code for an endpoint, its address as text, and how to scan
-// it.
-private struct Pairing: View {
-    let endpoint: MacEndpoint
+// PairingCode is the code that pairs an iPhone with this Mac, the address it
+// sends the iPhone to, how to scan it, and the button that replaces it.
+private struct PairingCode: View {
+    let code: String
+    let address: String
+    let unpair: () -> Void
+    @State private var confirming = false
 
     var body: some View {
-        if let code = qrCode(endpoint.address) {
-            Image(decorative: code, scale: 1)
+        if let image = qrCode(code) {
+            Image(decorative: image, scale: 1)
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 200, height: 200)
                 .frame(maxWidth: .infinity)
                 .accessibilityElement()
-                .accessibilityLabel("QR code for \(endpoint.address)")
+                .accessibilityLabel("QR code for \(address)")
         }
-        LabeledContent("Address", value: endpoint.address)
+        LabeledContent("Address", value: address)
             .textSelection(.enabled)
-        Text("Scan this code from Connection in Ox on your iPhone.")
+        Text("Scan this code with Ox on your iPhone. Anyone who scans it can use Ox on this Mac.")
             .font(.callout)
             .foregroundStyle(.secondary)
+        Button("Unpair All iPhones…", role: .destructive) { confirming = true }
+            .confirmationDialog("Unpair all iPhones?", isPresented: $confirming) {
+                Button("Unpair", role: .destructive, action: unpair)
+            } message: {
+                Text("Every iPhone is disconnected and stays out until it scans the new code.")
+            }
     }
 }
 #endif

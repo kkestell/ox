@@ -13,6 +13,7 @@ import (
 // queue drained by a single writer, so agents never wait on a client.
 type conn struct {
 	net       net.Conn
+	remote    bool // an iPhone's, through the iPhone port
 	out       chan any
 	done      chan struct{}
 	closeOnce sync.Once
@@ -38,7 +39,7 @@ func (c *conn) queue(message any) {
 }
 
 func (c *conn) write() {
-	encoder := json.NewEncoder(deadlineWriter{conn: c.net})
+	encoder := json.NewEncoder(deadlineWriter{c.net})
 	for {
 		select {
 		case message := <-c.out:
@@ -61,17 +62,20 @@ func (c *conn) close() {
 
 const clientWriteTimeout = 5 * time.Second
 
+// deadlineWriter gives each write clientWriteTimeout to make progress. It
+// sits beneath an iPhone connection's TLS, which a timed-out write would
+// otherwise break for good.
 type deadlineWriter struct {
-	conn net.Conn
+	net.Conn
 }
 
 func (w deadlineWriter) Write(data []byte) (int, error) {
 	sent := 0
 	for {
-		if err := w.conn.SetWriteDeadline(time.Now().Add(clientWriteTimeout)); err != nil {
+		if err := w.SetWriteDeadline(time.Now().Add(clientWriteTimeout)); err != nil {
 			return sent, err
 		}
-		n, err := w.conn.Write(data[sent:])
+		n, err := w.Conn.Write(data[sent:])
 		sent += n
 		// A write can report partial progress along with a timeout. Keep
 		// writing that message ahead of the backlog while it makes progress.

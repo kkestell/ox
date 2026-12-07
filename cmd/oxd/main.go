@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/pairing"
 	"github.com/kkestell/ox/internal/paths"
 	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/server"
@@ -36,6 +38,7 @@ func main() {
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
+	pairingPath := flag.String("pairing", "", "override the iPhone pairing in the user state directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
 	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
@@ -49,6 +52,7 @@ func main() {
 	defaultPath(worktreesDir, paths.Worktrees)
 	defaultPath(pluginDir, paths.Plugin)
 	defaultPath(piPath, paths.Pi)
+	defaultPath(pairingPath, paths.Pairing)
 	// The forwarder runs in a session's workspace, so it needs an absolute
 	// socket path.
 	socket, err := absolute(*socketPath)
@@ -111,17 +115,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	tailscale := tailscaleAddresses()
-	iphone, err := listenIPhone(cfg.IPhonePort, tailscale)
+	iphone, err := listenIPhone(cfg.IPhonePort, *pairingPath)
 	if err != nil {
 		listener.Close()
 		log.Fatal(err)
 	}
-	if cfg.IPhonePort != nil && len(iphone) == 1 {
-		log.Printf("no Tailscale address on this Mac: the iPhone port listens on loopback only")
-	}
 	serve := func() error {
-		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, tailscale, key)
+		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve)
@@ -133,76 +133,47 @@ func main() {
 	}
 }
 
-// listenIPhone binds port on loopback, for clients on this Mac, and on each of
-// the Mac's Tailscale addresses, which only devices on the user's tailnet
-// reach. Port 0 binds one system-chosen port on every address.
-func listenIPhone(port *uint16, tailscale []net.IP) ([]net.Listener, error) {
+// iphoneListener is the iPhone port and the pairing iPhones connect to it
+// with.
+type iphoneListener struct {
+	net.Listener
+	pairing *pairing.File
+}
+
+// listenIPhone binds port on every interface, so an iPhone reaches it over
+// any network the Mac is on, and opens the pairing at path. Without a port it
+// returns nil.
+func listenIPhone(port *uint16, path string) (*iphoneListener, error) {
 	if port == nil {
 		return nil, nil
 	}
-	number := int(*port)
-	var listeners []net.Listener
-	for _, ip := range append([]net.IP{net.IPv4(127, 0, 0, 1)}, tailscale...) {
-		listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: ip, Port: number})
-		if err != nil {
-			for _, l := range listeners {
-				l.Close()
-			}
-			return nil, err
-		}
-		number = listener.Addr().(*net.TCPAddr).Port
-		listeners = append(listeners, listener)
-	}
-	return listeners, nil
-}
-
-// tailscaleAddresses are this Mac's Tailscale addresses, read from its
-// network interfaces when oxd starts.
-func tailscaleAddresses() []net.IP {
-	addresses, err := net.InterfaceAddrs()
+	file, err := pairing.Open(path)
 	if err != nil {
-		log.Printf("read network addresses: %v", err)
-		return nil
+		return nil, fmt.Errorf("open the iPhone pairing: %w", err)
 	}
-	var ips []net.IP
-	for _, address := range addresses {
-		if prefix, ok := address.(*net.IPNet); ok && isTailscale(prefix.IP) {
-			ips = append(ips, prefix.IP)
-		}
+	listener, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(int(*port))))
+	if err != nil {
+		return nil, err
 	}
-	return ips
+	return &iphoneListener{listener, file}, nil
 }
 
-// Tailscale assigns each device an IPv4 address in 100.64.0.0/10 and an IPv6
-// address in fd7a:115c:a1e0::/48.
-var tailscaleRanges = []*net.IPNet{
-	{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)},
-	{IP: net.ParseIP("fd7a:115c:a1e0::"), Mask: net.CIDRMask(48, 128)},
-}
-
-func isTailscale(ip net.IP) bool {
-	for _, r := range tailscaleRanges {
-		if r.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
-// run holds the listeners until every session has stopped and every child
-// process has exited. The database lock protects the history repair that
-// loading the server does.
-func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, tailscale []net.IP, key openrouter.Key) error {
+// run holds the listeners, iphone's when it is not nil, until every session
+// has stopped and every child process has exited. The database lock protects
+// the history repair that loading the server does.
+func run(listener net.Listener, iphone *iphoneListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, key openrouter.Key) error {
 	defer listener.Close()
-	for _, l := range iphone {
-		defer l.Close()
+	var paired *pairing.File
+	if iphone != nil {
+		defer iphone.Close()
+		paired = iphone.pairing
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills, tailscale, key)
+	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills, paired, key)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}
@@ -210,10 +181,10 @@ func run(listener net.Listener, iphone []net.Listener, dbPath string, cfg *confi
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	serving := make(chan error, 1+len(iphone))
+	serving := make(chan error, 2)
 	go func() { serving <- s.Serve(listener) }()
-	for _, l := range iphone {
-		go func() { serving <- s.ServeRemote(l) }()
+	if iphone != nil {
+		go func() { serving <- s.ServeRemote(iphone) }()
 	}
 	select {
 	case err = <-serving:

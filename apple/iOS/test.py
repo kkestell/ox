@@ -5,7 +5,7 @@ Serves the UI tests' fixtures (see apple/test_support.py), so each test
 starts its own oxd running Ur against the stand-in model. Each oxd also serves
 the iPhone connection, and the app reaches it through a proxy that delays each
 chunk 150 ms in each direction, as a phone on a network does. The fixture
-returns the proxy's address as endpoint.
+returns the oxd's pairing code, at the proxy's address, as pairing.
 """
 
 import argparse
@@ -95,7 +95,7 @@ class PhoneDaemon(test_support.Fixture):
 
     def describe(self, id):
         host, port = self.proxy.address
-        return dict(super().describe(id), endpoint=f"{host}:{port}")
+        return dict(super().describe(id), pairing=iphone.pairing(self.socket, host, port))
 
     def close(self):
         self.proxy.close()

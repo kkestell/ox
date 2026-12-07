@@ -35,6 +35,12 @@ func Database() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ox.db")
 }
 
+// Pairing is the file of the iPhone pairing oxd generates, beneath
+// $XDG_STATE_HOME or ~/.local/state.
+func Pairing() (string, error) {
+	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "pairing.json")
+}
+
 // Ur is the directory of Ur's conversation files, beneath $XDG_STATE_HOME or
 // ~/.local/state.
 func Ur() (string, error) {

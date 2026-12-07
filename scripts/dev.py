@@ -33,6 +33,7 @@ OXD_ARGS = [
     f"-ur={STATE / 'ur'}",
     f"-plugin={STATE / 'plugin'}",
     f"-pi={STATE / 'pi' / 'ox.js'}",
+    f"-pairing={STATE / 'pairing.json'}",
     f"-worktrees={Path(tempfile.gettempdir()) / 'ox-dev-worktrees'}",
     # make run-dev takes the OpenRouter API key from .env, not the Keychain.
     "-openrouter-key-env",
@@ -64,9 +65,9 @@ def main():
     build = "make build-go build-mac"
 
     # When the configuration sets iphone_port, the stack also runs the iPhone
-    # app in a new simulator device it deletes on exit, pointed at that port on
-    # loopback. oxd writes the built-in configuration, which omits the port,
-    # when the file does not exist yet.
+    # app in a new simulator device it deletes on exit, paired with oxd at
+    # that port on loopback. oxd writes the built-in configuration, which
+    # omits the port, when the file does not exist yet.
     port = json.loads(CONFIG.read_text()).get("iphone_port") if CONFIG.exists() else None
     device = iphone.simulator(f"Ox Dev ({CHECKOUT.name})") if port is not None else contextlib.nullcontext()
     with device as simulator:
@@ -81,7 +82,8 @@ def main():
                 f"xcrun simctl bootstatus {simulator} -b >/dev/null",
                 f"xcrun simctl install {simulator} {shlex.quote(str(iphone.IOS_APP))}",
                 f"exec xcrun simctl launch --console --terminate-running-process {simulator} {iphone.BUNDLE_ID}"
-                f" -macEndpoint 127.0.0.1:{port}",
+                f" -pairing \"$({shlex.quote(sys.executable)} {shlex.quote(iphone.__file__)} {shlex.quote(str(SOCKET))}"
+                " 127.0.0.1)\"",
             ])
             services.append(Service("iPhone app", "/bin/sh", ["-c", launch], starts=[str(iphone.IOS_APP / "Ox")],
                                     detached=True))

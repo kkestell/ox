@@ -54,9 +54,13 @@ stays unused before `oxd` [parks](protocol.md#workspaces-and-sessions) it; 0
 turns parking off, and the built-in configuration sets 5.
 
 The optional `iphone_port` is a TCP port from 1024 through 65535 for the iPhone
-connection. `oxd` listens on it at `127.0.0.1` and at each Tailscale address the
-Mac has when `oxd` starts. The built-in configuration omits it. When configured,
-`oxd` refuses to start if the port is already in use.
+connection. `oxd` listens on it on every network interface, so an iPhone reaches
+it over the local network or a VPN such as Tailscale, and serves it only to
+iPhones [paired](protocol.md#iphone-pairing) with the code in Ox.app's Settings.
+The built-in configuration omits it. When configured, `oxd` refuses to start if
+the port is already in use, or if it cannot read the
+[pairing file](../README.md#files) or make one where none exists. The macOS
+firewall, when on, asks whether `oxd` may accept incoming connections.
 
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness

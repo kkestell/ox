@@ -26,7 +26,7 @@ flowchart LR
   urfiles[("Ur JSONL files")]
 
   app -- "Unix socket (JSON-RPC 2.0)" --> oxd
-  phone -- "Tailnet TCP (JSON-RPC 2.0)" --> oxd
+  phone -- "TLS (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
   claude -- "MCP stdio" --> oxmcp
@@ -50,6 +50,7 @@ flowchart TD
   oxd["cmd/oxd"]
   urcmd["cmd/ur"]
   autoeval["cmd/autoeval"]
+  pairfront["cmd/pairfront"]
   paths["internal/paths"]
   config["internal/config"]
   store["internal/store"]
@@ -67,6 +68,7 @@ flowchart TD
   skills["internal/skills"]
   autocheck["internal/autocheck"]
   openrouter["internal/openrouter"]
+  pairing["internal/pairing"]
 
   oxd --> paths
   oxd --> config
@@ -79,6 +81,10 @@ flowchart TD
   oxd --> agent
   oxd --> autocheck
   oxd --> openrouter
+  oxd --> pairing
+  pairing --> jsonrpc
+  pairfront --> pairing
+  pairfront --> jsonrpc
   config --> agent
   store --> agent
   claude --> agent
@@ -111,31 +117,34 @@ flowchart TD
   server --> skills
   server --> autocheck
   server --> openrouter
+  server --> pairing
 ```
 
-| Package        | Owns                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cmd/ox-mcp`   | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                                                                                                                                                                                   |
-| `cmd/ur`       | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                                                                                                                                                                                   |
-| `cmd/autoeval` | Measuring `autocheck` against Bash calls mined from Claude Code's auto-mode transcripts.                                                                                                                                                                                                                                                                                     |
-| `cmd/oxd`      | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. With `-menu-bar`, it binds the socket, then shows a menu bar item on the main thread while it serves; Quit sends `oxd` SIGINT, the same stop signal. |
-| `paths`        | Resolving Ox's file locations.                                                                                                                                                                                                                                                                                                                                               |
-| `skills`       | Reading the user's skills directory as Claude names its skills.                                                                                                                                                                                                                                                                                                              |
-| `config`       | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
-| `server`       | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
-| `store`        | SQLite database of workspaces, sessions, `children`, `worktrees`, `worktree_branches`, `archived`, `pinned`, `titles`, `reads`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                               |
-| `jsonrpc`      | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                  |
-| `agent`        | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and prompt and config checks, options, and shared updates, snapshots, settings, and errors. The harnesses share its kill and startup limits and lost-conversation notice; Claude and Pi share its instruction-file directory walk.                                                                          |
-| `children`     | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                                                                                                                           |
-| `process`      | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                                                                                                                                                                     |
-| `claude`       | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                    |
-| `ur`           | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                                                                                                                                                                          |
-| `pi`           | The Pi harness: starting `pi --mode rpc` with Ox's extension, adapting Pi's RPC records to an `Agent`, routing its tool calls, checking its models at startup, and running `pi -p`.                                                                                                                                                                                          |
-| `ur/wire`      | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                                                                                                                                                                                 |
-| `autocheck`    | Each permission mode's routing of a tool call, Auto's bash rules that run, judge, or ask a shell command, and the decision model client for the commands they judge.                                                                                                                                                                                                         |
-| `ur/engine`    | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                                                                                                                                                                                   |
-| `openrouter`   | The OpenRouter API key's source: a Keychain item, or a key in memory.                                                                                                                                                                                                                                                                                                        |
-| `fake`         | In-process echo harness used by tests.                                                                                                                                                                                                                                                                                                                                       |
+| Package         | Owns                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cmd/ox-mcp`    | Bridging a harness's stdio MCP client to `oxd`'s socket for one session: attaching, then copying lines in both directions.                                                                                                                                                                                                                                                   |
+| `cmd/ur`        | Running the `ur` program, which `oxd` starts for each running Ur session and for each one-shot Ur request.                                                                                                                                                                                                                                                                   |
+| `cmd/autoeval`  | Measuring `autocheck` against Bash calls mined from Claude Code's auto-mode transcripts.                                                                                                                                                                                                                                                                                     |
+| `cmd/pairfront` | Serving a stand-in `oxd`'s Unix socket to the iPhone app as `oxd` serves its iPhone port, for `scripts/hero.py`.                                                                                                                                                                                                                                                             |
+| `cmd/oxd`       | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal kills `children` and exits at once. With `-menu-bar`, it binds the socket, then shows a menu bar item on the main thread while it serves; Quit sends `oxd` SIGINT, the same stop signal. |
+| `paths`         | Resolving Ox's file locations.                                                                                                                                                                                                                                                                                                                                               |
+| `skills`        | Reading the user's skills directory as Claude names its skills.                                                                                                                                                                                                                                                                                                              |
+| `config`        | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                 |
+| `server`        | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                           |
+| `store`         | SQLite database of workspaces, sessions, `children`, `worktrees`, `worktree_branches`, `archived`, `pinned`, `titles`, `reads`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                               |
+| `jsonrpc`       | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                  |
+| `agent`         | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and prompt and config checks, options, and shared updates, snapshots, settings, and errors. The harnesses share its kill and startup limits and lost-conversation notice; Claude and Pi share its instruction-file directory walk.                                                                          |
+| `children`      | The set of child processes `oxd` waits for on shutdown and kills on a second stop signal. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                                                                                                                           |
+| `process`       | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                                                                                                                                                                     |
+| `claude`        | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                    |
+| `ur`            | Ur's harness in `oxd`: starting `ur` and adapting its reports to an `Agent`, and running `ur -ask`.                                                                                                                                                                                                                                                                          |
+| `pi`            | The Pi harness: starting `pi --mode rpc` with Ox's extension, adapting Pi's RPC records to an `Agent`, routing its tool calls, checking its models at startup, and running `pi -p`.                                                                                                                                                                                          |
+| `ur/wire`       | The line protocol between `oxd` and `ur`: commands on `ur`'s stdin and events on its stdout.                                                                                                                                                                                                                                                                                 |
+| `autocheck`     | Each permission mode's routing of a tool call, Auto's bash rules that run, judge, or ask a shell command, and the decision model client for the commands they judge.                                                                                                                                                                                                         |
+| `ur/engine`     | The `ur` program: streaming chat completions, shell command execution, and JSONL conversation persistence.                                                                                                                                                                                                                                                                   |
+| `openrouter`    | The OpenRouter API key's source: a Keychain item, or a key in memory.                                                                                                                                                                                                                                                                                                        |
+| `pairing`       | The [iPhone pairing](protocol.md#iphone-pairing): making the certificate and secret, keeping them in the pairing file, the TLS configuration of the iPhone port, the pairing code, and the proofs.                                                                                                                                                                           |
+| `fake`          | In-process echo harness used by tests.                                                                                                                                                                                                                                                                                                                                       |
 
 ## Sessions
 
@@ -148,6 +157,7 @@ connection writes through its own queue.
 | Owner             | Owns                                                                                                                                                                                                           | Access rule                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Server.mu`       | Workspace and session membership, untaken reports, archived and pinned flags, each session's published state, each session's phase in `session.life` (written only by the session's owner), and shutdown flag. | Membership and archive changes and `workspace/list` queue messages under this lock so every connection sees one order. Never held while launching a harness, running git, or handing input to an agent, and held while posting to a session only for a new top-level session's first operation, which its just-started goroutine takes. `Server.connsMu`, which guards the connection set, is taken after it. |
+| `Server.connsMu`  | The open connections and the pairing in force.                                                                                                                                                                 | An iPhone's proof is checked and its connection added, and `iphone/unpair` replaces the pairing and closes the iPhones' connections, under this lock, so no connection outlives the pairing that admitted it.                                                                                                                                                                                                 |
 | Session goroutine | Settings, resume token, history, the read position and latest finished turn, and, in `session.life`, the running agent, its park timer, and `retired`.                                                         | Every request reading or changing this state (including archive) posts an operation here. Responses are queued from here—at once, on the finishing event for Claude config changes, or after all members stop for archive—so each response lands strictly after updates it reflects and before updates it does not.                                                                                           |
 | `worktreeGit`     | Ox's git commands on a session's worktree: each creation's checkout after its `rev-parse` calls, each discard, each check, each branch read, each removal, and each restore.                                   | Held for the git commands and file copies of one creation, discard, check, removal, or restore, so two `git worktree add`s in one repository never run at once. Process-wide, across repositories. Never held with `Server.mu`.                                                                                                                                                                               |
 | Unarchive         | Archived flags (under `Server.mu`).                                                                                                                                                                            | Posts to the target's goroutine, so it waits for an archive of the target in progress, then looks up the session, refuses a child with an archived parent, sets the flags across the family, and queues the response in one critical section.                                                                                                                                                                 |
@@ -579,9 +589,9 @@ the store, the sidebar tree, the new-session drafts and their folder, the
 transcript, the approval drafts, Markdown chunking, and the transcript's
 scroll-follow rule and window of rows. Mac-specific code handles flags, daemon
 launch, AppKit editing and image selection, and notifications. The iPhone scene
-owns its saved endpoint and the store for that endpoint. It keeps that store
-across foreground and background transitions so the existing drafts and
-selection stay with their Mac.
+owns its pairing, saved in a Keychain item that stays on the device, and the
+store for that pairing. It keeps that store across foreground and background
+transitions so the existing drafts and selection stay with their Mac.
 
 ### One ordered stream
 
@@ -595,15 +605,18 @@ them.
 
 - **`Connection`** owns the ordered byte stream, request IDs, and each pending
   request's reply decoder. It is a Network framework `NetworkConnection` to
-  oxd's Unix socket on the Mac or to its TCP address on iPhone; `dial` returns
-  it once it is ready, and fails after 10 seconds. `send` takes the next request
-  ID and queues the request; the writer records the request's reply decoder
-  before writing it. One task off the main actor writes queued requests in order
-  and reads, frames, and decodes `Inbound` lines, which it queues in order.
-  `next` returns every line queued since the last call, waiting for one when
-  none is queued. End of stream or any transport error queues `.closed` last;
-  cancelling ends the lines without `.closed`. Once the queue is empty after
-  either, `next` returns nil.
+  oxd's Unix socket on the Mac or, on iPhone, over TLS to the iPhone port of the
+  Mac it is [paired](protocol.md#iphone-pairing) with; `dial` returns it once it
+  is ready and, on iPhone, once both sides have proved they hold the secret, and
+  fails after 10 seconds. A Mac that serves another certificate, refuses the
+  iPhone's proof, or fails its own fails the dial with `Unpaired`, which the
+  store does not retry. `send` takes the next request ID and queues the request;
+  the writer records the request's reply decoder before writing it. One task off
+  the main actor writes queued requests in order and reads, frames, and decodes
+  `Inbound` lines, which it queues in order. `next` returns every line queued
+  since the last call, waiting for one when none is queued. End of stream or any
+  transport error queues `.closed` last; cancelling ends the lines without
+  `.closed`. Once the queue is empty after either, `next` returns nil.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session drafts, the sidebar actions in flight, the
@@ -670,9 +683,12 @@ A successful dial moves it to `idle`, after which an exit only reaps, and the
 so a dial and the exit never interleave. An app that quits first leaves the
 reaping to launchd.
 
-The iPhone dials the endpoint the user saved. Ox.app's Settings ask `oxd` for
-its optional listeners with [`iphone/addresses`](protocol.md#iphoneaddresses)
-and choose the first IPv4 address, else the first address, for the QR code.
+The iPhone pairs by scanning the code in Ox.app's Settings, which show
+[`iphone/pairing`](protocol.md#iphonepairing)'s code as a QR code and replace it
+with [`iphone/unpair`](protocol.md#iphoneunpair). The iPhone dials the code's
+host and port until the user enters another, such as the Mac's Tailscale name;
+the fingerprint and secret stay the scanned ones. Whatever launches Ox in a
+simulator passes the code as the `-pairing` launch argument instead.
 
 ### Sidebar and transcript
 
@@ -789,8 +805,8 @@ the next change. The store reads the folder when it starts, leaving out a draft
 whose prompt holds nothing, as when its only image is gone. Each oxd has its own
 folder, since a draft names one of its workspaces: on Mac, the
 [drafts folder](../README.md#files), or `drafts` beside the `--socket` socket;
-on iPhone, `drafts/<host>:<port>` in the app's Application Support folder, for
-the endpoint the store dials.
+on iPhone, a folder under `drafts` in the app's Application Support folder named
+for the pairing's fingerprint, whatever endpoint the store dials.
 
 The creation is the draft chat's request, `session/create` carrying the prompt.
 Send takes the prompt into the request, so the draft shows it at once, and it
