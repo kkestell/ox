@@ -324,8 +324,9 @@ func (a *Agent) turnResult(m message) {
 		a.publish(agent.Update{Type: agent.UpdateTextDelta, Text: result.Text})
 	}
 	a.streamedText = false
-	// Claude follows an automatic turn with an empty bookkeeping result.
-	if result.Text != "" || result.IsError {
+	// Claude follows an automatic turn with an empty bookkeeping result,
+	// which has no terminal_reason.
+	if result.Text != "" || result.IsError || m.TerminalReason != "" {
 		a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
 	}
 	// A later turn before idle, such as one reporting a background

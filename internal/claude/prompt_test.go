@@ -956,6 +956,22 @@ func TestTurnAfterPromptResultIsClaudes(t *testing.T) {
 	}
 }
 
+// A turn that ends with no text publishes its result. The bookkeeping result
+// that follows an automatic turn, which has no terminal_reason, is not
+// published.
+func TestEmptyTurnResultIsPublished(t *testing.T) {
+	a, _, updates, id := promptingAgent(t)
+	output(t, a, `{"type":"result","subtype":"success","result":"","terminal_reason":"completed"}`)
+	output(t, a, `{"type":"result","subtype":"success","result":""}`)
+	state(t, a, "idle")
+	if !slices.Equal(kinds(*updates), []string{kind("result", id, ""), kind("state", id, "idle")}) {
+		t.Fatalf("the empty turn did not publish one result: %+v", *updates)
+	}
+	if r := ofType(*updates, "result")[0].Result; r.Text != "" || r.IsError {
+		t.Fatalf("the empty turn's result is %+v", r)
+	}
+}
+
 // A turn that ends while a background task Claude started still runs leaves
 // the session in background, which is idle for settings, until the task ends.
 func TestBackgroundTasksAfterTurn(t *testing.T) {
