@@ -413,8 +413,8 @@ func TestRefusesToStartWithoutBinaries(t *testing.T) {
 }
 
 // The socket and the database each exclude a second daemon while oxd is
-// serving or still stopping. A second signal kills both running and
-// initializing children.
+// serving or still stopping. A second signal ends both running and
+// initializing children with SIGTERM.
 func TestDaemonOwnsSocketAndDatabaseUntilShutdown(t *testing.T) {
 	// t.TempDir is too long for a socket path on macOS.
 	dir, err := os.MkdirTemp("", "oxd")
@@ -426,9 +426,11 @@ func TestDaemonOwnsSocketAndDatabaseUntilShutdown(t *testing.T) {
 	if err := os.Mkdir(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	standIn := "#!/bin/sh\n" + listsModels + `trap '' TERM
+	// The stand-in exits on its second SIGTERM, so the first stop waits for it.
+	standIn := "#!/bin/sh\n" + listsModels + `trap 'if [ -n "$termed" ]; then kill $!; exit 143; fi; termed=1' TERM
+hold() { sleep 60 & while kill -0 $! 2>/dev/null; do wait $!; done; }
 case "$*" in
-  *--effort=high*) echo $$ > initializing; exec sleep 60;;
+  *--effort=high*) echo $$ > initializing; hold; exit;;
 esac
 echo $$ > running
 read line
@@ -436,7 +438,7 @@ printf '%s\n' '{"type":"control_response","response":{"subtype":"success","reque
 read line
 uuid=${line##*'"uuid":"'}; uuid=${uuid%%'"'*}
 printf '{"type":"command_lifecycle","state":"started","command_uuid":"%s"}\n' "$uuid"
-exec sleep 60
+hold
 `
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standIn), 0o755); err != nil {
 		t.Fatal(err)

@@ -111,10 +111,17 @@ func (sess *session) deleting() bool {
 }
 
 // free reports whether the session is parked, or its agent is idle and it
-// holds no input.
+// holds no input. A session being deleted is not free, since its delete holds
+// its processes' Reaped channels until they exit.
 func (sess *session) free() bool {
-	r, ok := sess.life.phase.(*phaseRunning)
-	return !ok || r.agent.Idle() && len(r.held) == 0
+	switch p := sess.life.phase.(type) {
+	case phaseParked:
+		return true
+	case *phaseRunning:
+		return p.agent.Idle() && len(p.held) == 0
+	default:
+		return false
+	}
 }
 
 // retiredProcesses is a copy of the Reaped channels of the session's dropped

@@ -36,9 +36,10 @@ type Exit struct {
 // Start starts cmd and delivers parse's event for each nonblank line of its
 // stdout, then its Exit, on events until done is closed. parse runs on the
 // reader goroutine. name, the program, and logID, the session's ID, name each
-// line of its stderr in the log. children.KillAll sends the process kill. The
-// returned writer is its stdin.
-func Start(cmd *exec.Cmd, name, logID string, kill syscall.Signal, parse func([]byte) agent.Event, events chan<- agent.Event, done <-chan struct{}) (*Process, io.WriteCloser, error) {
+// line of its stderr in the log. children.KillAll sends the process SIGTERM, on
+// which every harness ends its tool processes before it exits. The returned
+// writer is its stdin.
+func Start(cmd *exec.Cmd, name, logID string, parse func([]byte) agent.Event, events chan<- agent.Event, done <-chan struct{}) (*Process, io.WriteCloser, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, nil, err
@@ -61,7 +62,7 @@ func Start(cmd *exec.Cmd, name, logID string, kill syscall.Signal, parse func([]
 	}
 	cmd.Stdout = childStdout
 	cmd.Stderr = childStderr
-	err = children.Start(cmd, func() { cmd.Process.Signal(kill) })
+	err = children.Start(cmd, func() { cmd.Process.Signal(syscall.SIGTERM) })
 	childStdout.Close()
 	childStderr.Close()
 	if err != nil {
