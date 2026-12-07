@@ -18,7 +18,10 @@ struct DetailView: View {
     @State private var away = false
     @State private var returns = 0
 #if os(macOS)
-    @State private var showingFiles = false
+    // showingFiles is whether the inspector shows the file tree.
+    private var showingFiles: Binding<Bool> {
+        Binding(get: { store.showingFileTree }, set: { store.setFileTreeShown($0) })
+    }
 #else
     @State private var route: [FileRoute] = []
 #endif
@@ -47,7 +50,7 @@ struct DetailView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Toggle(isOn: $showingFiles) {
+                Toggle(isOn: showingFiles) {
                     Label("Files", systemImage: "folder")
                 }
                 .help("Files")
@@ -60,7 +63,7 @@ struct DetailView: View {
         // maximum keeps that minimum bounded, so the window's split views
         // settle when the sidebar or inspector opens or closes, the window
         // resizes, or the divider moves.
-        .inspector(isPresented: $showingFiles) {
+        .inspector(isPresented: showingFiles) {
             FileTreeView(store: store)
                 .inspectorColumnWidth(min: 200, ideal: 260, max: 400)
         }
@@ -84,7 +87,10 @@ struct DetailView: View {
             }
             .navigationDestination(for: FileRoute.self) { route in
                 switch route {
-                case .tree: FileTreeView(store: store)
+                case .tree:
+                    FileTreeView(store: store)
+                        .onAppear { store.setFileTreeShown(true) }
+                        .onDisappear { store.setFileTreeShown(false) }
                 case .file(let path): FileView(store: store, path: path)
                 }
             }

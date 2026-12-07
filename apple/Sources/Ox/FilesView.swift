@@ -3,21 +3,13 @@ import SwiftUI
 
 // FileTreeView is the selected session's directory as an outline of folders
 // that expand in place and files that open, colored by their Git status,
-// under its branch and the lines its changes add and remove. It lists the
-// directory again each time it appears, when the selection changes, and, while
-// shown, after each of the session's tool results and turns. On the Mac,
+// under its branch and the lines its changes add and remove. Its container
+// tells the store when it is on screen, and the store lists it. On the Mac,
 // clicking a file shows it in the detail; on iPhone, tapping one pushes it.
 struct FileTreeView: View {
     let store: Store
 
-    var body: some View {
-        list
-            .task(id: store.selectedSession) { store.refreshFiles() }
-            .onAppear { store.showingFileTree = true }
-            .onDisappear { store.showingFileTree = false }
-    }
-
-    @ViewBuilder private var list: some View {
+    @ViewBuilder var body: some View {
 #if os(macOS)
         List(selection: selection) { rows }
             .listStyle(.sidebar)

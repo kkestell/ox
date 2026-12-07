@@ -40,6 +40,11 @@ private func fileReply(
     return reply(request.id, ["entries": [Any]()])
 }
 
+// toolResult is a tool result of the session's, which may change its files.
+private func toolResult(_ session: String) -> String {
+    update(session, ["type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false]])
+}
+
 // The drop handler must request its data synchronously, even though the
 // providers can deliver later. These providers finish when the test tells them.
 private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable {
@@ -792,7 +797,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        h.store.refreshFiles()
+        h.store.setFileTreeShown(true)
         let root = try await h.peer.request()
         #expect(root.method == "session/list_folder")
         #expect(root.params as? [String: String] == ["session_id": pinned, "path": ""])
@@ -822,7 +827,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // A refresh lists the directory, each expanded folder, and the
         // changes again.
-        h.store.refreshFiles()
+        try await h.peer.write(toolResult(pinned))
         let refreshed = try await h.peer.requests(3)
         #expect(Set(refreshed.map { $0.params["path"] as? String }) == ["", "src", nil])
         try await h.peer.write(refreshed.map { fileReply($0) })
@@ -859,9 +864,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let again = try await h.peer.requests(4).first { $0.method == "session/read_file" }
         #expect(again?.params["path"] as? String == "b.txt")
 
-        // Selecting another session drops the files.
+        // Selecting another session drops the files, and the shown tree
+        // lists the new selection's.
         h.store.select(top)
         #expect(h.store.folders.isEmpty && h.store.expanded.isEmpty && h.store.openFile == nil && h.store.changes == nil)
+        let selected = try await h.peer.requests(3)
+        #expect(selected.map(\.method) == ["session/get", "session/list_folder", "session/list_changes"])
+        #expect(selected.allSatisfy { $0.params["session_id"] as? String == top })
     }
 
     // Refreshes asked for while a listing is in flight send it once more when
@@ -870,17 +879,15 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        h.store.showingFileTree = true
-        h.store.refreshFiles()
+        h.store.setFileTreeShown(true)
         let first = try await h.peer.requests(2)
-        h.store.refreshFiles()
-        h.store.refreshFiles()
-        h.store.refreshFiles()
         let files: [[String: Any]] = [
             ["path": "src/a.go", "status": "added", "added": 3, "removed": 0],
             ["path": "src/b.go", "status": "modified", "added": 1, "removed": 1],
         ]
-        try await h.peer.write(first.map { fileReply($0, branch: "ox/x", files: files) })
+        try await h.peer.write(
+            [toolResult(pinned), toolResult(pinned), toolResult(pinned)]
+                + first.map { fileReply($0, branch: "ox/x", files: files) })
         let second = try await h.peer.requests(2)
         let methods: Set<String> = ["session/list_folder", "session/list_changes"]
         #expect(Set(second.map { $0.method }) == methods)
@@ -899,8 +906,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             _ = store.changes
             _ = store.folders
         }
-        try await h.peer.write(second.map { fileReply($0, branch: "ox/x", files: files) })
-        h.store.refreshFiles()
+        try await h.peer.write(second.map { fileReply($0, branch: "ox/x", files: files) } + [toolResult(pinned)])
         let third = try await h.peer.requests(2)
         #expect(Set(third.map { $0.method }) == methods, "the follow-ups settled, so a refresh sends anew")
         #expect(!observed.changed)
@@ -913,14 +919,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        h.store.showingFileTree = true
-        h.store.refreshFiles()
+        h.store.setFileTreeShown(true)
         let first = try await h.peer.requests(2)
         let listing = try #require(first.first { $0.method == "session/list_changes" })
         #expect(listing.params["session_id"] as? String == pinned)
 
         h.store.select(top)
-        h.store.refreshFiles()
         let next = try await h.peer.requests(2)
         #expect(Set(next.map { $0.method }) == ["session/get", "session/list_folder"])
         try await h.peer.write(fileReply(listing, files: [["path": "a", "status": "added", "added": 1, "removed": 0]]))
@@ -930,25 +934,64 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.changes == nil, "the other session's listing is ignored")
     }
 
-    // While the file tree is hidden, a refresh asked for in flight, and one
-    // the lost connection cut off, are not sent; a file read still is.
+    // While the file tree is hidden, neither the selection, a tool result,
+    // nor a turn's end lists it; a file read is still sent. Coming on screen
+    // lists it.
+    @Test func aHiddenTreeListsNothing() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        try await h.peer.write([
+            toolResult(pinned), update(pinned, ["type": "state", "state": "running"]),
+            update(pinned, ["type": "state", "state": "idle"]),
+        ])
+        try await waitUntil { h.session[pinned]?.state == .idle }
+        h.store.showFile("a.txt")
+        #expect(try await h.peer.request().method == "session/read_file", "no listing was sent before the read")
+
+        h.store.setFileTreeShown(true)
+        let shown = try await h.peer.requests(2)
+        #expect(Set(shown.map { $0.method }) == ["session/list_folder", "session/list_changes"])
+    }
+
+    // Hiding the file tree drops a refresh asked for while its listings are
+    // in flight, and a reconnect sends none of them again; a file read is
+    // still sent.
     @Test func aHiddenTreeSendsNoFollowUps() async throws {
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        h.store.refreshFiles()
+        h.store.setFileTreeShown(true)
         let first = try await h.peer.requests(2)
-        h.store.refreshFiles()
+        try await h.peer.write([toolResult(pinned), event("session/labeled", ["session_id": top, "label": "Marked"])])
+        try await waitUntil { h.session[top]?.label == "Marked" }
+        h.store.setFileTreeShown(false)
         try await h.peer.write(first.map { fileReply($0) })
         try await waitUntil { h.store.folders[""] != nil && h.store.changes != nil }
         h.store.showFile("a.txt")
         #expect(try await h.peer.request().method == "session/read_file", "no follow-up listing was sent")
 
-        h.store.refreshFiles()
+        h.store.setFileTreeShown(true)
         _ = try await h.peer.requests(2)
+        h.store.setFileTreeShown(false)
         try await h.reconnect()
         let resent = try await h.peer.requests(4)
         #expect(Set(resent.map { $0.method }) == ["workspace/list", "harness/list", "session/get", "session/read_file"])
+    }
+
+    // A shown file tree's listings the lost connection cut off are sent on
+    // the next.
+    @Test func aShownTreeListsAgainAfterAReconnect() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [])
+        h.store.setFileTreeShown(true)
+        _ = try await h.peer.requests(2)
+        try await h.reconnect()
+        let resent = try await h.peer.requests(5)
+        #expect(
+            Set(resent.map { $0.method })
+                == ["workspace/list", "harness/list", "session/get", "session/list_folder", "session/list_changes"])
     }
 
     // While the file tree is shown, the selected session's tool results and
@@ -957,8 +1000,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [])
-        h.store.showingFileTree = true
-        try await h.peer.write(update(pinned, ["type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false]]))
+        h.store.setFileTreeShown(true)
+        try await h.peer.write(h.peer.requests(2).map { fileReply($0) })
+        try await h.peer.write(toolResult(pinned))
         let afterTool = try await h.peer.requests(2)
         let methods: Set<String> = ["session/list_folder", "session/list_changes"]
         #expect(Set(afterTool.map { $0.method }) == methods)
