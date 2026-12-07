@@ -12,39 +12,14 @@ struct SidebarView: View {
     let addWorkspace: () -> Void
     let openNewSession: (String?) -> Void
 
-#if os(macOS)
-    // top is the group at the top of the list, which the bar above it heads.
-    @State private var top = SidebarTop()
-#endif
-
     var body: some View {
         let groups = shownGroups(store.sessionGroups, in: store.section)
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
-            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-#if os(macOS)
-                // The bar heads the first group, which needs no heading of its
-                // own.
-                workspaceGroup(group, headed: index > 0)
-#else
-                workspaceGroup(group, headed: true)
-#endif
+            ForEach(groups, id: \.id) { group in
+                workspaceGroup(group)
             }
         }
         .listStyle(.sidebar)
-#if os(macOS)
-        // The bar heads the group at the top of the list, so the user always
-        // sees which workspace the rows there belong to. The list's rows blur
-        // and fade beneath it as they do beneath the toolbar.
-        .safeAreaBar(edge: .top) {
-            if let group = groups.indices.contains(top.group) ? groups[top.group] : groups.first {
-                groupHeading(group)
-                    .padding(.leading, 15)
-                    .padding(.trailing, 12)
-                    .padding(.vertical, 4)
-            }
-        }
-        .environment(\.sidebarTop, top)
-#endif
         .toolbar {
 #if os(macOS)
             ToolbarItem { sectionPicker }
@@ -57,7 +32,13 @@ struct SidebarView: View {
                 Text(empty).foregroundStyle(.secondary)
             }
         }
+        // The list starts 8 points below the toolbar. A Mac list takes its top
+        // inset from the safe area and ignores content margins.
+#if os(macOS)
+        .safeAreaPadding(.top, 8)
+#else
         .contentMargins(.top, 8, for: .scrollContent)
+#endif
 #if os(iOS)
         // Every row, parent or child, is the 44-point height of a standard
         // iOS list row, and sections sit as close as iOS sets them.
@@ -147,14 +128,10 @@ struct SidebarView: View {
 
     // workspaceGroup lists a workspace as a group of its drafts and sessions,
     // which the user opens and closes under Workspaces and Active together and
-    // under Archived apart from them. Each workspace is its own section, with
-    // its heading unless the bar above the list heads it.
-    @ViewBuilder private func workspaceGroup(_ group: ShownGroup, headed: Bool) -> some View {
-        if headed {
-            Section { groupRows(group) } header: { groupHeading(group) }
-        } else {
-            Section { groupRows(group) }
-        }
+    // under Archived apart from them. Each workspace is its own section, under
+    // its heading.
+    private func workspaceGroup(_ group: ShownGroup) -> some View {
+        Section { groupRows(group) } header: { groupHeading(group) }
     }
 
     @ViewBuilder private func groupRows(_ group: ShownGroup) -> some View {
@@ -347,6 +324,9 @@ private struct GroupHeading<Label: View>: View {
             if let open { Chevron(open: open).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
         }
+#if os(macOS)
+        .padding(.bottom, 4)
+#endif
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(open == nil ? [] : .isButton)
         .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
@@ -359,9 +339,9 @@ private struct GroupHeading<Label: View>: View {
     }
 }
 
-// Chevron points down while its group or family shows and right while it is
-// hidden.
-private struct Chevron: View {
+// Chevron points down while its group, family, or folder shows and right while
+// it is hidden.
+struct Chevron: View {
     let open: Bool
 
     var body: some View {
@@ -382,7 +362,7 @@ extension View {
     // sidebarRow draws a sidebar row with no background or separator.
     func sidebarRow() -> some View {
 #if os(macOS)
-        listRowBackground(Color.clear).background(SidebarTable())
+        listRowBackground(Color.clear).background(RefusesFirstResponder())
 #else
         listRowBackground(Color.clear).listRowSeparator(.hidden)
 #endif
@@ -425,14 +405,15 @@ struct SidebarSessionRow: View {
         ).equatable()
             .font(depth > 0 ? .callout : nil)
     }
-
-    // childIndent steps each child in from its parent.
-#if os(macOS)
-    private let childIndent: CGFloat = 20
-#else
-    private let childIndent: CGFloat = 24
-#endif
 }
+
+// childIndent steps each child session in from its parent, and each folder's
+// entries in from the folder.
+#if os(macOS)
+let childIndent: CGFloat = 20
+#else
+let childIndent: CGFloat = 24
+#endif
 
 // SidebarDraftRow is a new-session draft's row: the first line of the draft's
 // prompt in line with the session titles, and the draft icon, as Mail marks
@@ -624,7 +605,7 @@ struct SessionRow: View, Equatable {
 
 // FadingText sets text on one line, and fades its end out when the width it
 // is offered cuts it short.
-private struct FadingText: View {
+struct FadingText: View {
     let text: String
 
     var body: some View {
@@ -647,99 +628,26 @@ private struct FadingText: View {
 }
 
 #if os(macOS)
-// SidebarTop is the index of the shown group at the top of the sidebar's
-// list.
-@MainActor @Observable final class SidebarTop {
-    var group = 0
-}
-
-extension EnvironmentValues {
-    @Entry var sidebarTop: SidebarTop?
-}
-
-// SidebarTable sets up the table it sits in. The table refuses keyboard focus
-// when clicked: the sidebar is used with the pointer, and a table without
-// focus draws its selection gray rather than in the accent color. And its
-// TopGroup reports the group at its top to sidebarTop.
-private struct SidebarTable: NSViewRepresentable {
-    @Environment(\.sidebarTop) private var top
-
+// RefusesFirstResponder keeps the table it sits in from taking keyboard focus
+// when clicked. The sidebar is used with the pointer, and a table without
+// focus draws its selection gray rather than in the accent color.
+private struct RefusesFirstResponder: NSViewRepresentable {
     // Hidden, the view stays out of hit testing, which would otherwise find
     // it in place of the row's title.
-    func makeNSView(context: Context) -> Finder {
+    func makeNSView(context: Context) -> NSView {
         let view = Finder()
         view.isHidden = true
         return view
     }
-    func updateNSView(_ view: Finder, context: Context) {
-        guard view.top !== top else { return }
-        view.top = top
-        view.report()
-    }
+    func updateNSView(_ view: NSView, context: Context) {}
 
-    final class Finder: NSView {
-        weak var top: SidebarTop?
-
+    private final class Finder: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            report()
-        }
-
-        func report() {
             var view = superview
             while let current = view, !(current is NSTableView) { view = current.superview }
-            guard let table = view as? NSOutlineView else { return }
-            table.refusesFirstResponder = true
-            if let top { TopGroup.of(table).top = top }
+            (view as? NSTableView)?.refusesFirstResponder = true
         }
-    }
-}
-
-// TopGroup follows a sidebar table's scrolling and reports the index of the
-// group at its top: the number of group headings scrolled up to or past the
-// top of the visible rows. The first group has no heading in the list, only
-// an empty group row.
-@MainActor private final class TopGroup: NSObject {
-    weak var top: SidebarTop? {
-        didSet { if top !== oldValue { update() } }
-    }
-    private weak var table: NSOutlineView?
-    nonisolated(unsafe) private static var key = 0
-
-    static func of(_ table: NSOutlineView) -> TopGroup {
-        if let found = objc_getAssociatedObject(table, &key) as? TopGroup { return found }
-        let topGroup = TopGroup(table)
-        objc_setAssociatedObject(table, &key, topGroup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        return topGroup
-    }
-
-    private init(_ table: NSOutlineView) {
-        self.table = table
-        super.init()
-        table.postsFrameChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(update), name: NSView.frameDidChangeNotification, object: table)
-        if let clip = table.enclosingScrollView?.contentView {
-            clip.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(update), name: NSView.boundsDidChangeNotification, object: clip)
-        }
-    }
-
-    @objc private func update() {
-        guard let table, let clip = table.enclosingScrollView?.contentView else { return }
-        let edge = clip.bounds.minY + clip.contentInsets.top
-        var passed = 0
-        for row in 0..<table.numberOfRows {
-            let rect = table.rect(ofRow: row)
-            guard rect.minY <= edge + 1 else { break }
-            if rect.height > 0, let item = table.item(atRow: row),
-                table.delegate?.outlineView?(table, isGroupItem: item) == true
-            {
-                passed += 1
-            }
-        }
-        if let top, top.group != passed { top.group = passed }
     }
 }
 #endif
