@@ -157,19 +157,25 @@ public struct Transcript: Sendable {
         approvals = snapshot.approvals
     }
 
-    public mutating func apply(_ update: Update) {
+    // Returns the first row that may have changed. Most updates touch only
+    // the end; tool results can settle an earlier call.
+    @discardableResult
+    public mutating func apply(_ update: Update) -> Int {
+        let tail = max(0, rows.count - 1)
         switch update {
         case .prompt(let input):
             closeReply()
             appendInput(input)
             if let id = input.messageID { taken.insert(id) }
             queued.removeAll { $0.messageID == input.messageID }
+            return tail
         case .promptQueued(let input):
             queued.append(input)
         case .promptCancelled(let id):
             queued.removeAll { $0.messageID == id }
         case .textDelta(let text):
             appendReply(text)
+            return tail
         case .reasoningDelta(let text):
             closeReply()
             if case .reasoning(let reasoning)? = rows.last?.kind {
@@ -177,25 +183,31 @@ public struct Transcript: Sendable {
             } else {
                 append(.reasoning(text))
             }
+            return tail
         case .toolUse(let id, let tool, let input, let command):
             closeReply()
             let shell = command.map { Tool.Shell(command: $0) }
             append(.tool(Tool(id: id, tool: tool, input: input, outcome: .running, shell: shell)))
+            return tail
         case .toolResult(let id, let isError, let text, let images):
             updateTools(where: { $0.id == id }) { tool in
                 tool.outcome = isError ? .failed : .done
                 if !images.isEmpty { tool.images = images }
                 tool.shell?.output = text
             }
+            return 0
         case .result(let isError, let text):
             // A successful result's text already arrived as text_delta.
             end()
             if isError { append(.error(text)) }
+            return 0
         case .exited(let error):
             end()
             append(.error(error))
+            return 0
         case .parked:
             end()
+            return 0
         case .approval(let approval):
             if !approvals.contains(where: { $0.id == approval.id }) { approvals.append(approval) }
         case .approvalEnded(let id):
@@ -205,6 +217,7 @@ public struct Transcript: Sendable {
         case .state, .other:
             break
         }
+        return rows.count
     }
 
     // end closes the reply and stops the turn's running tools.

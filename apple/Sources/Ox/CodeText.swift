@@ -11,28 +11,34 @@ struct CodeText: View {
     @State private var colored: (code: String, text: AttributedString)?
 
     var body: some View {
-        Group {
-            if let colored, colored.code == code {
-                Text(colored.text)
-            } else {
-                Text(verbatim: code)
-            }
+        // Keep the selectable Text's identity as the code switches between
+        // plain and highlighted content, rather than replacing a view branch.
+        let text = if let colored, colored.code == code {
+            Text(colored.text)
+        } else {
+            Text(verbatim: code)
         }
-        .font(.code)
-        .task(id: code) {
-            guard let config = language.flatMap(Syntax.configuration(for:)) else { return }
-            let highlights = await Syntax.highlights(code, config)
-            guard !Task.isCancelled, !highlights.isEmpty else { return }
-            var text = AttributedString(code)
-            for highlight in highlights {
-                guard let color = Syntax.color(for: highlight.name),
-                    let range = Range(highlight.range, in: text)
-                else { continue }
-                text[range].foregroundColor = Color(color)
+        text.font(.code)
+            .task(id: code) {
+                guard let text = await highlightedText(code, language: language), !Task.isCancelled else { return }
+                colored = (code, text)
             }
-            colored = (code, text)
-        }
     }
+}
+
+@concurrent
+private func highlightedText(_ code: String, language: String?) async -> AttributedString? {
+    guard let config = language.flatMap(Syntax.configuration(for:)) else { return nil }
+    let highlights = await Syntax.highlights(code, config)
+    guard !Task.isCancelled, !highlights.isEmpty else { return nil }
+    var text = AttributedString(code)
+    for highlight in highlights {
+        guard let color = Syntax.color(for: highlight.name),
+            let range = Range(highlight.range, in: text)
+        else { continue }
+        text[range].foregroundColor = Color(color)
+    }
+    return text
 }
 
 // The code styles set code at the same size on both platforms: 13 points for

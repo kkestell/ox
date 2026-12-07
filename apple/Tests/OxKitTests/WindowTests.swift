@@ -16,6 +16,64 @@ private let grown = Follow.Place(gap: 7800, top: 1200, height: 9700)
         #expect(window.start(of: Window.step + 50) == 50)
     }
 
+    @Test func aSmallWindowExpandsUntilItHasRoomToScroll() {
+        var window = Window(minimum: 12)
+        #expect(window.start(of: 100) == 88)
+        window.fit(height: 400, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        window.fit(height: 1000, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        window.hold(of: 100)
+        window.fit(height: 400, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        window.ended(at: upper, of: 100)
+        #expect(window.start(of: 100) == 0)
+        window.release(of: 100)
+        #expect(window.start(of: 100) == 76)
+    }
+
+    @Test func anUnderfilledWindowKeepsItsFirstRowUntilItHasRoomToScroll() {
+        for minimum in [12, Window.step] {
+            var window = Window(minimum: minimum)
+            window.fit(height: 400, viewport: 600, of: minimum - 1)
+            #expect(window.start(of: minimum) == 0)
+            // An equal-height replacement would not report new geometry.
+            #expect(window.start(of: minimum + 1) == 0)
+            // Even a batch that crosses the former capacity keeps the row.
+            let count = minimum + 1000
+            #expect(window.start(of: count) == 0)
+            window.fit(height: 1000, viewport: 600, of: count)
+            #expect(window.start(of: count + 1) == 1)
+        }
+    }
+
+    @Test func anEnlargedUnderfilledWindowKeepsEarlierRowsAsMoreArrive() {
+        var window = Window(minimum: 12)
+        window.fit(height: 400, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        #expect(window.start(of: 101) == 76)
+        window.fit(height: 800, viewport: 600, of: 101)
+        #expect(window.start(of: 101) == 64)
+        window.fit(height: 1100, viewport: 600, of: 101)
+        #expect(window.start(of: 102) == 65)
+    }
+
+    @Test func releasingAnUnderfilledWindowKeepsItsCapacityNotItsHeldHistory() {
+        var window = Window(minimum: 12)
+        window.fit(height: 400, viewport: 600, of: 1000)
+        #expect(window.start(of: 1000) == 976)
+        window.hold(of: 1000)
+        window.ended(at: upper, of: 1000)
+        #expect(window.start(of: 1500) == 776)
+        window.fit(height: 10000, viewport: 600, of: 1500)
+        window.release(of: 1500)
+        #expect(window.start(of: 1500) == 1476)
+        #expect(!window.extending)
+        #expect(window.start(of: 1501) == 1476)
+        window.fit(height: 1000, viewport: 600, of: 1501)
+        #expect(window.start(of: 1502) == 1477)
+    }
+
     @Test func followingTheWindowMovesWithNewRows() {
         let window = Window()
         #expect(window.start(of: 1000) == 1000 - Window.step)
@@ -86,7 +144,7 @@ private let grown = Follow.Place(gap: 7800, top: 1200, height: 9700)
         var window = Window()
         window.hold(of: 1000)
         window.ended(at: upper, of: 1000)
-        window.release()
+        window.release(of: 1200)
         #expect(window.start(of: 1200) == 1000)
         #expect(!window.extending)
     }

@@ -16,14 +16,14 @@ public enum Link {
 // previous transcript, from before a reconnect, stays shown.
 public enum TranscriptLoad: Sendable {
     case none
-    case loading(String, previous: Transcript?)
+    case loading(String, previous: LiveTranscript?)
     case failed(String, String)
-    case live(String, Transcript)
+    case live(String, LiveTranscript)
 
     // shown is the transcript the detail shows: the live one, or while
     // loading the previous one, so one view shows the session across a
     // reload.
-    public var shown: (id: String, transcript: Transcript)? {
+    public var shown: (id: String, transcript: LiveTranscript)? {
         switch self {
         case .live(let id, let transcript), .loading(let id, let transcript?): (id, transcript)
         default: nil
@@ -556,7 +556,7 @@ public final class Store {
         }
         switch item {
         case .session(let id):
-            transcript = .loading(id, previous: previous)
+            transcript = .loading(id, previous: previous.map(LiveTranscript.init))
             ask(.sessionGet(id), for: .transcript)
         case .newSession(let id):
             transcript = .none
@@ -575,7 +575,7 @@ public final class Store {
         guard case .loading(let session, _) = transcript, case .reply(let reply) = outcome else { return }
         switch reply {
         case .transcript(let loaded):
-            transcript = .live(session, loaded)
+            transcript = .live(session, LiveTranscript(loaded))
             defer { markSeen() }
             let held = Set(loaded.approvals.map(\.id))
             if var chat = chats[session] {
@@ -824,7 +824,7 @@ public final class Store {
 
     // free is the session and its live transcript when the link is up, the
     // session is not archived, and no request of the session's is in flight.
-    private func free(_ id: String) -> (live: Transcript, session: Session)? {
+    private func free(_ id: String) -> (live: LiveTranscript, session: Session)? {
         guard connection != nil, case .live(id, let live) = transcript, let session = session(id), !session.archived,
             chat(id).request == nil
         else { return nil }
@@ -1558,17 +1558,14 @@ public final class Store {
         failure = nil
     }
 
-    // apply applies a batch read from connection. A batch from a connection
-    // that is no longer the store's is ignored. The live transcript is taken
-    // out while the batch's updates apply, so its rows change in place.
+    // Apply consecutive transcript updates together, before the next reply
+    // or event can read or replace the live transcript.
     func apply(_ batch: [Inbound], from connection: Connection) {
         guard self.connection === connection else { return }
-        var held: (id: String, transcript: Transcript)?
-        func putBack() {
-            if let live = held {
-                held = nil
-                transcript = .live(live.id, live.transcript)
-            }
+        var updates: [Update] = []
+        func flush() {
+            if !updates.isEmpty, case .live(_, let live) = transcript { live.apply(updates) }
+            updates.removeAll(keepingCapacity: true)
         }
         for inbound in batch {
             switch inbound {
@@ -1576,24 +1573,19 @@ public final class Store {
                 if id == selectedSession, changesFiles(update, from: session(id)?.state) { refreshFiles() }
                 applyToListing(id, update)
                 applyToChat(id, update)
-                guard id == selectedSession else { continue }
-                if held == nil, case .live(let liveID, let live) = transcript {
-                    transcript = .none
-                    held = (liveID, live)
-                }
-                held?.transcript.apply(update)
+                if id == selectedSession { updates.append(update) }
             case .reply(let id, let reply):
-                putBack()
+                flush()
                 settle(id, reply)
             case .event(let event):
-                putBack()
+                flush()
                 applyEvent(event)
             case .closed(let reason):
-                putBack()
+                flush()
                 disconnected(reason)
             }
         }
-        putBack()
+        flush()
     }
 
     // changesFiles is whether update may follow a change to the session's
@@ -1745,12 +1737,7 @@ public final class Store {
         case .sessionLabeled(let id, let label):
             listing!.sessions[id]?.label = label
         case .sessionConfigured(let id, let settings, let pending, let error):
-            if case .live(id, var live) = transcript {
-                transcript = .none
-                live.settings = settings
-                live.pending = pending
-                transcript = .live(id, live)
-            }
+            if case .live(id, let live) = transcript { live.configure(settings, pending: pending) }
             if let error { chats[id, default: Chat()].error = error }
         case .sessionDestroyed(let id):
             chats.removeValue(forKey: id)

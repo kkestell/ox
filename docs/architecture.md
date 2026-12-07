@@ -714,16 +714,23 @@ the `session/get` history and the live stream, so both give the same rows. A row
 is the unit the view lays out: a prompt or reply is one row per Markdown chunk,
 split where a chunk parses on its own as it does within the whole text. Closed
 chunks are parsed once; the open reply's tail is parsed as it renders.
+`LiveTranscript` projects the reducer onto observable row identities and
+independent metadata. A growing tail invalidates its row, not the row list,
+composer, or session menu. The Mac detail hosts its session content in a
+separate SwiftUI graph sized by the split view.
 
 The transcript view lays out every row in its `Window`, so the scroll view's
 content has its exact height. `Follow` decides whether the view follows its
 bottom, and while it does, every change of the content or of the view's size
 that leaves the view off its bottom scrolls it there. While the view follows its
-bottom, the window is the newest 200 rows. Away from the bottom, the window's
-first row holds. `Window` extends it 200 rows earlier when a scroll ends in the
-upper half of the content, and once the view lays those rows out, it gives the
-offset that moves the view down by the height they add, so the rows in view stay
-in place.
+bottom, the window starts with the newest 12 rows on the Mac and 200 on the
+phone. It grows to cover at least one and a half viewports if there are more
+rows to show. While filling, the first row holds as new rows arrive, until the
+window reaches that height. The fitted row count then defines the following
+window's capacity. Away from the bottom, the window's first row holds. `Window`
+extends it 200 rows earlier when a scroll ends in the upper half of the content,
+and once the view lays those rows out, it gives the offset that moves the view
+down by the height they add, so the rows in view stay in place.
 
 `oxd` answers requests concurrently, so the catalog can arrive after a
 transcript or an approval. A tool row keeps the harness's tool name and a
