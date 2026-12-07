@@ -9,10 +9,10 @@ import UIKit
 // that is Stop while the session works and the draft is blank, and Send
 // otherwise. While the session works, the button's long-press menu also stops it, as
 // Escape does while the prompt shows. A draft that is a slash token opens the
-// skill menu above the box. While an approval waits, its card takes the
-// prompt's place, the draft kept unseen, and the button is Stop. Compact, the
-// box is one row, the prompt and the button, and a tap in the prompt calls
-// expand.
+// skill menu above the box. While an approval waits, its card sits above the
+// prompt, which stays editable, and a prompt sent then queues behind the
+// approval. Compact, the box is the card, if any, over one row of the prompt
+// and the button, and a tap in the prompt calls expand.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
@@ -81,42 +81,37 @@ struct ComposerView<Settings: View>: View {
         .padding([.horizontal, .top], 12)
     }
 
-    // box is the glass box: the prompt, or a waiting approval's card, fills
-    // its top, over a row of the attach button and the settings. The attach
-    // button shows while images can attach. Compact, the row is gone and the
-    // prompt leaves room for the action button, which keeps to the box's
-    // bottom trailing corner, so it slides between the two layouts.
+    // box is the glass box: a waiting approval's card, then the prompt, over
+    // a row of the attach button and the settings. Compact, the row is gone
+    // and the prompt leaves room for the action button, which keeps to the
+    // box's bottom trailing corner, so it slides between the two layouts.
     // An archived session's box is dimmed and read-only, with Unarchive
     // over its prompt.
     private var box: some View {
         let approval = store.front(session)
         let archived = store.listing?.sessions[session]?.archived == true
         return VStack(alignment: .leading, spacing: 8) {
-            Group {
-                if let approval {
-                    PendingView(store: store, session: session, approval: approval)
-                } else {
-                    prompt
-                        .disabled(archived)
-                        .opacity(archived ? 0.5 : 1)
-                        .overlay {
-                            if archived {
-                                Button("Unarchive") { store.unarchive(session) }
-                                    .buttonStyle(.glassProminent)
-                                    .disabled(!store.canUnarchive(session))
-                            }
-                        }
-                }
+            if let approval {
+                PendingView(store: store, session: session, approval: approval)
+                Divider()
             }
-            .frame(minHeight: compact ? actionSize : nil)
-            .padding(.trailing, compact ? actionSize + 12 : 0)
+            prompt
+                .disabled(archived)
+                .opacity(archived ? 0.5 : 1)
+                .overlay {
+                    if archived {
+                        Button("Unarchive") { store.unarchive(session) }
+                            .buttonStyle(.glassProminent)
+                            .disabled(!store.canUnarchive(session))
+                    }
+                }
+                .frame(minHeight: compact ? actionSize : nil)
+                .padding(.trailing, compact ? actionSize + 12 : 0)
             if !compact {
                 HStack(spacing: 12) {
-                    if store.canAttach(session) {
-                        AttachButton(beginAttachment: { store.beginAttachment(session) })
-                            .font(.title3)
-                            .foregroundStyle(.primary)
-                    }
+                    AttachButton(beginAttachment: { store.beginAttachment(session) })
+                        .font(.title3)
+                        .foregroundStyle(.primary)
                     settings
                     Spacer(minLength: 0)
                 }
@@ -198,11 +193,11 @@ struct ComposerView<Settings: View>: View {
     }
 #endif
 
-    // actionButton is Stop while the session works and the draft is blank or
-    // an approval waits, and Send otherwise: a white glyph in an accent circle. While the session
+    // actionButton is Stop while the session works and the draft is blank,
+    // and Send otherwise: a white glyph in an accent circle. While the session
     // works, its long-press menu holds Stop.
     @ViewBuilder private var actionButton: some View {
-        let stopping = store.isWorking(session) && (store.front(session) != nil || !store.sendable(session))
+        let stopping = store.isWorking(session) && !store.sendable(session)
         Button {
             if stopping { store.interrupt(session) } else { store.send(session) }
         } label: {

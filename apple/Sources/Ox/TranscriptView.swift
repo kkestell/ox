@@ -98,8 +98,7 @@ struct DetailView: View {
 
     private var sessionView: some View {
         let session = session
-        let dropAttachment: (@MainActor () -> AttachmentCompletion)? = if let session, composing, !session.archived,
-            store.canAttach(session.id) {
+        let dropAttachment: (@MainActor () -> AttachmentCompletion)? = if let session, composing, !session.archived {
             { store.beginAttachment(session.id) }
         } else { nil }
         return VStack(spacing: 0) {

@@ -1545,7 +1545,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.front(pinned)?.id == "b")
     }
 
-    @Test func aWaitingApprovalHoldsTheDraft() async throws {
+    @Test func aPromptSendsWhileAnApprovalWaits() async throws {
         let h = try Harness()
         try await h.connect()
         try await h.open(top, history: [], approvals: [approvalFields("a")])
@@ -1554,10 +1554,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(list.method == "skill/list")
         try await h.peer.write(reply(list.id, ["skills": [["name": "echo"]]]))
         try await waitUntil { h.store.skills.count == 1 }
-        #expect(h.store.offeredSkills(top).isEmpty, "the card hides the draft and its menu")
-        #expect(!h.store.canSend(top), "the card takes the prompt's place")
-        #expect(!h.store.canAttach(top), "nor do images attach under it")
-        #expect(h.store.draft(top) == "/", "the draft waits under the card")
+        #expect(h.store.offeredSkills(top).map(\.name) == ["echo"])
+        h.store.setDraft(top, "Also check the tests.")
+        #expect(h.store.canSend(top))
+        h.store.send(top)
+        let send = try await h.peer.request()
+        #expect(send.method == "session/send")
+        #expect(send.params["text"] as? String == "Also check the tests.")
+        #expect(h.store.front(top)?.id == "a", "the approval still waits")
     }
 
     // Before the catalog arrives, an Ox tool's row shows its raw name and its

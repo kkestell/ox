@@ -1,8 +1,8 @@
 import OxKit
 import SwiftUI
 
-// PendingView is the session's oldest waiting approval, on a card in the
-// composer's box. It is a permission card or, for an
+// PendingView is the session's oldest waiting approval, on a card above the
+// prompt in the composer's box. It is a permission card or, for an
 // AskUserQuestion call, a form. Once it is answered or withdrawn, the next
 // waiting approval takes its place.
 struct PendingView: View {
@@ -155,8 +155,9 @@ struct PermissionCardView: View {
 // QuestionFormView answers an AskUserQuestion call one question at a time.
 // Options are rows that check when chosen, one at a time unless the question
 // takes several. Next waits for an answer to the shown question, and Submit,
-// on the last, allows with the answers; Decline denies. On iPhone the buttons
-// lead the row, as the permission card's do.
+// on the last, allows with the answers; Decline denies. Return belongs to the
+// prompt beneath the form, so it advances only from the Other field. On iPhone
+// the buttons lead the row, as the permission card's do.
 struct QuestionFormView: View {
     let store: Store
     let session: String
@@ -230,7 +231,9 @@ struct QuestionFormView: View {
         }
         Button(last ? "Submit" : "Next", action: advance)
             .controlSize(cardButtonSize)
-            .keyboardShortcut(.defaultAction)
+#if os(macOS)
+            .buttonStyle(.borderedProminent)
+#endif
             .disabled(last ? !draft.allAnswered(questions) : !draft.currentAnswered(questions))
     }
 }
