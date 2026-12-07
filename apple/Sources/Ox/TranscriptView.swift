@@ -97,6 +97,40 @@ struct DetailView: View {
     }
 
     private var sessionView: some View {
+#if os(macOS)
+        SessionHostingView(store: store)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(.container, edges: .top)
+            .sessionTitle(session?.label ?? "Ox")
+#else
+        SessionContent(store: store).sessionTitle(session?.label ?? "Ox")
+#endif
+    }
+
+    private var session: Session? {
+        store.selectedSession.flatMap { store.listing?.sessions[$0] }
+    }
+}
+
+#if os(macOS)
+// The split view assigns the detail its size. Keep the transcript's
+// content-driven layout and transactions out of the window's view graph.
+private struct SessionHostingView: NSViewRepresentable {
+    let store: Store
+
+    func makeNSView(context: Context) -> NSHostingView<SessionContent> {
+        let view = NSHostingView(rootView: SessionContent(store: store))
+        view.sizingOptions = []
+        return view
+    }
+
+    func updateNSView(_ view: NSHostingView<SessionContent>, context: Context) {}
+}
+#endif
+
+private struct SessionContent: View {
+    let store: Store
+    var body: some View {
         let session = session
         let dropAttachment: (@MainActor () -> AttachmentCompletion)? = if let session, composing, !session.archived {
             { store.beginAttachment(session.id) }
@@ -121,7 +155,7 @@ struct DetailView: View {
         }
         .droppingImages(beginAttachment: dropAttachment)
         .quickLookPreview(Binding(get: { store.shownImage }, set: { if $0 == nil { store.dismissImage() } }))
-        .sessionTitle(session?.label ?? "Ox")
+        .environment(store)
     }
 
     private var session: Session? {
@@ -176,11 +210,12 @@ private struct DraftView: View {
     let store: Store
     let draft: NewSession
     let catalog: Catalog
+    @State private var transcript = LiveTranscript()
 
     var body: some View {
         VStack(spacing: 0) {
             TranscriptView(
-                transcript: Transcript(),
+                transcript: transcript,
                 pending: store.chat(draft.id).pendingPrompt(queued: []), awaiting: [],
                 acting: store.chat(draft.id).acting, oxTools: store.oxTools)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -279,7 +314,7 @@ private extension View {
 // rows, and the view scrolls by the height they add, so the rows in view stay
 // in place.
 struct TranscriptView: View {
-    let transcript: Transcript
+    let transcript: LiveTranscript
     // pending is the prompt on its way that oxd's queue does not show.
     let pending: Outgoing?
     // awaiting holds the tool calls whose approvals wait on the user.
@@ -291,7 +326,11 @@ struct TranscriptView: View {
     let oxTools: OxTools
     @State private var position = ScrollPosition()
     @State private var follow = Follow()
+#if os(macOS)
+    @State private var window = Window(minimum: 12)
+#else
     @State private var window = Window()
+#endif
     // expanded holds the ids of the reasoning rows and shell call rows the
     // user opened, which stay open while their rows are outside the window.
     @State private var expanded: Set<Int> = []
@@ -302,11 +341,10 @@ struct TranscriptView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(zip(start..., rows[start...])), id: \.1.id) { i, row in
-                    RowView(
-                        row: row, gap: gap(above: row, after: i > 0 ? rows[i - 1] : nil, oxTools),
+                    ObservedRowView(
+                        row: row, previous: i > 0 ? rows[i - 1] : nil,
                         oxTools: oxTools, awaiting: awaiting, expanded: expanded.contains(row.id),
-                        setExpanded: { setExpanded(row.id, $0) }
-                    ).equatable()
+                        setExpanded: { setExpanded(row.id, $0) })
                 }
                 ForEach(QueuedInput.list(transcript.queued)) { queued in
                     QueuedView(input: queued.input, gap: rows.isEmpty && queued.place == 0 ? 0 : 20)
@@ -328,6 +366,7 @@ struct TranscriptView: View {
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollPosition($position, anchor: .bottom)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(follow.holdsBottom ? .bottom : nil, for: .sizeChanges)
         .onChange(of: acting) { old, new in
             if !new.isSubset(of: old) { returnToBottom() }
         }
@@ -335,9 +374,17 @@ struct TranscriptView: View {
             if holds { window.release() } else { window.hold(of: rows.count) }
         }
         .onScrollGeometryChange(for: Follow.Place.self, of: place) { old, new in
-            if follow.moved(from: old, to: new) {
+            if follow.holdsBottom {
+                var fitted = window
+                fitted.fit(height: new.height, viewport: new.height - new.gap - new.top, of: rows.count)
+                if fitted != window { window = fitted }
+            }
+            var next = follow
+            let bottom = next.moved(from: old, to: new)
+            if next != follow { follow = next }
+            if bottom {
                 position.scrollTo(edge: .bottom)
-            } else if let top = window.laidOut(from: old, to: new) {
+            } else if window.extending, let top = window.laidOut(from: old, to: new) {
                 position.scrollTo(y: top)
             }
         }
@@ -435,6 +482,23 @@ private func gap(above row: Row, after previous: Row?, _ ox: OxTools) -> CGFloat
     case (.reply, .reply), (.reply, .replyTail): return 10
     case (.tool(let a), .tool(let b)) where a.sentMessage(ox) == nil && b.sentMessage(ox) == nil: return 6
     default: return 20
+    }
+}
+
+// Read the observable row here, not in the transcript's ForEach. A text
+// delta does not rebuild the list, composer, or Session menu.
+private struct ObservedRowView: View {
+    let row: LiveRow
+    let previous: LiveRow?
+    let oxTools: OxTools
+    let awaiting: Set<String>
+    let expanded: Bool
+    let setExpanded: (Bool) -> Void
+
+    var body: some View {
+        RowView(row: row.value, gap: gap(above: row.value, after: previous?.value, oxTools),
+                oxTools: oxTools, awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
+            .equatable()
     }
 }
 

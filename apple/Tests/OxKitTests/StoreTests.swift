@@ -142,7 +142,7 @@ private final class Harness {
         try await waitUntil { if case .up(let c) = self.store.link { c !== first } else { false } }
     }
 
-    var live: Transcript? {
+    var live: LiveTranscript? {
         if case .live(_, let transcript) = store.transcript { transcript } else { nil }
     }
 
@@ -317,6 +317,43 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.live?.rows.last?.kind == .replyTail((0..<40).map { "\($0) " }.joined()))
     }
 
+    @Test func growingReplyInvalidatesOnlyItsRow() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open(pinned, history: [prompt("Go."), delta("A")])
+        let live = try #require(h.live)
+        let first = try #require(live.rows.first)
+        let tail = try #require(live.rows.last)
+        let detail = changes {
+            _ = h.store.transcript.shown
+            _ = live.rows
+            _ = live.queued
+            _ = h.store.chat(pinned)
+            _ = h.store.awaiting(pinned)
+            _ = h.store.settingMenus(pinned)
+            _ = h.store.canSend(pinned)
+            _ = h.store.canStop(pinned)
+            _ = h.store.usage(pinned)
+        }
+        let earlier = changes { _ = first.value }
+        let growing = changes { _ = tail.value }
+        try await h.peer.write(update(pinned, delta("B")))
+        try await waitUntil { tail.kind == .replyTail("AB") }
+        #expect(h.live === live)
+        #expect(live.rows.last === tail)
+        #expect(growing.changed)
+        #expect(!earlier.changed)
+        #expect(!detail.changed)
+
+        let list = changes { _ = live.rows }
+        try await h.peer.write(update(pinned, delta("\n\nNext\n")))
+        try await waitUntil { live.rows.count == 3 }
+        #expect(list.changed)
+        #expect(live.rows[1] === tail)
+        #expect(tail.kind == .reply([.paragraph(AttributedString("AB"))]))
+        #expect(live.rows.last?.kind == .replyTail("Next\n"))
+    }
+
     @Test func aReplyWrittenAfterUpdatesAppliesAfterThem() async throws {
         let h = try Harness()
         try await h.connect()
@@ -448,7 +485,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         try await h.open(pinned, history: [prompt("Before.")])
-        let before = h.live!.rows
+        let before = h.live!.rows.map(\.value)
         #expect(h.store.chat(pinned).acting.isEmpty)
         guard case .up(let first) = h.store.link else {
             Issue.record("link is \(h.store.link)")
@@ -468,7 +505,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             Issue.record("transcript is \(h.store.transcript)")
             return
         }
-        #expect(previous.rows == before)
+        #expect(previous.rows.map(\.value) == before)
         try await h.peer.write([
             reply(list.id, listingFixture),
             reply(catalog.id, catalogFixture),

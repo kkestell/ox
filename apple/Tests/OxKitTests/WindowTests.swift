@@ -16,6 +16,22 @@ private let grown = Follow.Place(gap: 7800, top: 1200, height: 9700)
         #expect(window.start(of: Window.step + 50) == 50)
     }
 
+    @Test func aSmallWindowExpandsUntilItHasRoomToScroll() {
+        var window = Window(minimum: 12)
+        #expect(window.start(of: 100) == 88)
+        window.fit(height: 400, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        window.fit(height: 1000, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        window.hold(of: 100)
+        window.fit(height: 400, viewport: 600, of: 100)
+        #expect(window.start(of: 100) == 76)
+        window.ended(at: upper, of: 100)
+        #expect(window.start(of: 100) == 0)
+        window.release()
+        #expect(window.start(of: 100) == 76)
+    }
+
     @Test func followingTheWindowMovesWithNewRows() {
         let window = Window()
         #expect(window.start(of: 1000) == 1000 - Window.step)
