@@ -620,7 +620,7 @@ private struct ShellView: View {
                     .padding(10)
             }
         }
-        .font(.callout.monospaced())
+        .font(.smallCode)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
