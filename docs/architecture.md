@@ -585,8 +585,8 @@ selection stay with their Mac.
 
 ### One ordered stream
 
-The app applies oxd's lines in the order oxd sent them, on the main actor, with
-nothing asynchronous between a reply and the line after it. That order is what
+The app applies oxd's lines in the order oxd sent them, on the main actor.
+Delivery groups lines without reordering or dropping any. That order is what
 lets the app rely on the snapshot rules of
 [`session/get`](protocol.md#sessionget) and
 [`workspace/list`](protocol.md#workspacelist). Membership, archive, and pin
@@ -599,10 +599,11 @@ them.
   it once it is ready, and fails after 10 seconds. `send` takes the next request
   ID and queues the request; the writer records the request's reply decoder
   before writing it. One task off the main actor writes queued requests in order
-  and reads, frames, and decodes lines into `Inbound` batches, which it delivers
-  in order on the connection's `batches` stream. End of stream or any transport
-  error ends `batches` with `.closed`; a cancelled connection ends it without
-  one.
+  and reads, frames, and decodes `Inbound` lines, which it queues in order.
+  `next` returns every line queued since the last call, waiting for one when
+  none is queued. End of stream or any transport error queues `.closed` last;
+  cancelling ends the lines without `.closed`. Once the queue is empty after
+  either, `next` returns nil.
 - **`Store`** is `@MainActor @Observable` and owns everything the views show:
   the link, the listing, the catalog, the selection, the transcript load, each
   session's chat, the new-session drafts, the sidebar actions in flight, the
@@ -612,23 +613,26 @@ them.
   The drafts whose prompt holds more than whitespace or an image are also saved
   on disk; the rest is in memory and ends with the app. The image loads, the
   image shown, the file tree, and the file shown also end when the selection
-  changes. One main-actor task per dial awaits the connection and passes each of
-  its batches to `Store.apply` in order. A batch from a connection that is no
-  longer the store's is ignored. A `workspace/list` reply replaces the listing,
-  a `harness/list` reply the catalog, and a `skill/list` reply the skills, asked
-  for each time a draft whose harness offers skills becomes a slash token. While
-  `session/get` is pending, the selected session's updates are dropped. The
-  store records what each request in flight settles, and its reply, or the lost
-  connection, goes to that one workflow. A request for state the store discards,
-  such as the previous selection's `session/get` or a draft's `workspace/get`
-  for a workspace it left, is forgotten, and its reply ignored. The file tree
-  lists its folders and `session/list_changes` only while it is on screen: when
-  it comes on screen, when the selection changes, and after each of the selected
-  session's tool results and the end of its running turn. A file request asked
-  for while one for the same target is in flight is sent once more when that one
-  settles, so a burst of refreshes sends at most two. One `session/list_changes`
-  is in flight at a time, across sessions: a selection change leaves it running
-  and ignores its reply, and the new selection's listing follows it.
+  changes. One main-actor task per dial awaits the connection. It then applies
+  everything `next` returns in one `Store.apply` call, in order, and waits 50 ms
+  before asking again, so a line arriving on a quiet connection applies at once
+  and a burst applies together at most once per 50 ms. Lines from a connection
+  that is no longer the store's are ignored. A `workspace/list` reply replaces
+  the listing, a `harness/list` reply the catalog, and a `skill/list` reply the
+  skills, asked for each time a draft whose harness offers skills becomes a
+  slash token. While `session/get` is pending, the selected session's updates
+  are dropped. The store records what each request in flight settles, and its
+  reply, or the lost connection, goes to that one workflow. A request for state
+  the store discards, such as the previous selection's `session/get` or a
+  draft's `workspace/get` for a workspace it left, is forgotten, and its reply
+  ignored. The file tree lists its folders and `session/list_changes` only while
+  it is on screen: when it comes on screen, when the selection changes, and
+  after each of the selected session's tool results and the end of its running
+  turn. A file request asked for while one for the same target is in flight is
+  sent once more when that one settles, so a burst of refreshes sends at most
+  two. One `session/list_changes` is in flight at a time, across sessions: a
+  selection change leaves it running and ignores its reply, and the new
+  selection's listing follows it.
 - **Reconnect.** After a failed dial or `.closed`, the store dials again after a
   second. Each new connection reissues `workspace/list`, `harness/list`, with a
   selected session `session/get`, with a selected draft still waiting on it

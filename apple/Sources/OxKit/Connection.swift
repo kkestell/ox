@@ -7,11 +7,11 @@ private let logger = Logger(subsystem: "com.kkestell.ox", category: "connection"
 
 // Connection is one ordered stream to oxd. It owns the request IDs, each
 // pending request's reply decoder, and the JSON-RPC decoding, and reads and
-// writes on its own task, off the main actor. batches delivers what it reads,
-// in order, and ends with .closed when the stream ends, or without it once the
-// connection is cancelled.
+// writes on its own task, off the main actor. next returns the lines read
+// since the last call, in order; the last is .closed when the stream ends,
+// and none follows once the connection is cancelled.
 public final class Connection: Sendable {
-    public let batches: AsyncStream<[Inbound]>
+    private let inbox: Inbox
     private let ledger: Ledger
     private let outgoing: AsyncStream<(Request, RequestID)>.Continuation
     // io runs the reader and the writer. It holds the network connection, so
@@ -21,10 +21,10 @@ public final class Connection: Sendable {
     private init(_ network: NetworkConnection<TCP>) {
         let ledger = Ledger()
         let (requests, outgoing) = AsyncStream.makeStream(of: (Request, RequestID).self)
-        let (batches, delivered) = AsyncStream.makeStream(of: [Inbound].self)
+        let inbox = Inbox()
         io = Task.detached {
             let reason = await withTaskGroup(of: String?.self) { group -> String? in
-                group.addTask { await Connection.read(network, ledger, into: delivered) }
+                group.addTask { await Connection.read(network, ledger, into: inbox) }
                 group.addTask { await Connection.write(network, ledger, requests) }
                 for await reason in group {
                     if let reason {
@@ -34,20 +34,25 @@ public final class Connection: Sendable {
                 }
                 return nil
             }
-            if let reason, !Task.isCancelled { delivered.yield([.closed(reason)]) }
-            delivered.finish()
+            if let reason, !Task.isCancelled { inbox.append([.closed(reason)]) }
+            inbox.finish()
             outgoing.finish()
         }
         self.ledger = ledger
         self.outgoing = outgoing
-        self.batches = batches
+        self.inbox = inbox
     }
 
     deinit {
         cancel()
     }
 
-    // batches ends without .closed.
+    // next returns every line read since the last call, in the order oxd sent
+    // them, waiting for one when none has arrived. After the last line it
+    // returns nil. One task calls next at a time.
+    public func next() async -> [Inbound]? { await inbox.take() }
+
+    // The connection's lines end without .closed.
     func cancel() {
         io.cancel()
         outgoing.finish()
@@ -115,10 +120,10 @@ public final class Connection: Sendable {
         case closed
     }
 
-    // read decodes what network receives into batches. It returns why the
+    // read decodes what network receives into inbox. It returns why the
     // stream ended, or nil once cancelled.
     private static func read(
-        _ network: NetworkConnection<TCP>, _ ledger: Ledger, into delivered: AsyncStream<[Inbound]>.Continuation
+        _ network: NetworkConnection<TCP>, _ ledger: Ledger, into inbox: Inbox
     ) async -> String? {
         var frame = LineFramer()
         do {
@@ -133,7 +138,7 @@ public final class Connection: Sendable {
                         return nil
                     }
                 }
-                if !batch.isEmpty { delivered.yield(batch) }
+                inbox.append(batch)
                 if metadata.endOfStream { return "oxd closed the connection" }
             }
         } catch {
@@ -157,6 +162,90 @@ public final class Connection: Sendable {
             }
         }
         return nil
+    }
+}
+
+// Inbox is the lines a connection read and its consumer has not taken, in
+// order. One task takes at a time.
+final class Inbox: Sendable {
+    private typealias Taker = CheckedContinuation<[Inbound]?, Never>
+
+    private enum State {
+        // open holds the lines not yet taken.
+        case open([Inbound])
+        // waiting is a take waiting for the next lines.
+        case waiting(Taker)
+        // finished holds the lines not yet taken once nothing more comes.
+        case finished([Inbound])
+    }
+
+    private let state = Mutex(State.open([]))
+
+    // append queues lines, or hands them to a take that is waiting. Lines
+    // appended after finish are dropped.
+    func append(_ lines: [Inbound]) {
+        guard !lines.isEmpty else { return }
+        let taker = state.withLock { state -> Taker? in
+            switch state {
+            case .open(var queued):
+                // The state lets go of the queue first, so appending to it
+                // does not copy it.
+                state = .open([])
+                queued += lines
+                state = .open(queued)
+                return nil
+            case .waiting(let taker):
+                state = .open([])
+                return taker
+            case .finished:
+                return nil
+            }
+        }
+        taker?.resume(returning: lines)
+    }
+
+    // finish ends the inbox: a take that is waiting gets nil, and later takes
+    // get what is still queued, then nil.
+    func finish() {
+        let taker = state.withLock { state -> Taker? in
+            switch state {
+            case .open(let queued):
+                state = .finished(queued)
+                return nil
+            case .waiting(let taker):
+                state = .finished([])
+                return taker
+            case .finished:
+                return nil
+            }
+        }
+        taker?.resume(returning: nil)
+    }
+
+    // take returns every line queued since the last take, waiting for one
+    // when none is queued, or nil once the inbox is finished and empty. It
+    // runs on its caller's executor.
+    nonisolated(nonsending) func take() async -> [Inbound]? {
+        await withCheckedContinuation { (taker: Taker) in
+            let taken: [Inbound]?? = state.withLock { state in
+                switch state {
+                case .open(let queued) where !queued.isEmpty:
+                    state = .open([])
+                    return .some(queued)
+                case .open:
+                    state = .waiting(taker)
+                    return .none
+                case .waiting:
+                    preconditionFailure("an inbox has one taker, and a take is already waiting")
+                case .finished(let queued) where !queued.isEmpty:
+                    state = .finished([])
+                    return .some(queued)
+                case .finished:
+                    return .some(nil)
+                }
+            }
+            if let taken { taker.resume(returning: taken) }
+        }
     }
 }
 

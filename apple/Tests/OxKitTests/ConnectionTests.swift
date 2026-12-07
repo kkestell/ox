@@ -2,12 +2,11 @@ import Foundation
 import Testing
 @testable import OxKit
 
-// Reader gathers a connection's batches, with the test's Peer on the other
+// Reader gathers a connection's lines, with the test's Peer on the other
 // end. It holds the listener the connection dialed.
 private struct Reader {
     let connection: Connection
     let peer: Peer
-    var batches: AsyncStream<[Inbound]>.AsyncIterator
     private var listener: UnixPeerListener?
 
     // unix dials a Unix socket the test listens on.
@@ -21,16 +20,15 @@ private struct Reader {
     init(_ connection: Connection, peer: Peer) {
         self.connection = connection
         self.peer = peer
-        batches = connection.batches.makeAsyncIterator()
     }
 
-    // next returns the next n values, across batches, and the batches' sizes.
-    mutating func next(_ n: Int) async -> (values: [Inbound], sizes: [Int]) {
+    // next returns the next n values, across takes, and the takes' sizes.
+    func next(_ n: Int) async -> (values: [Inbound], sizes: [Int]) {
         var values: [Inbound] = []
         var sizes: [Int] = []
-        while values.count < n, let batch = await batches.next() {
-            values += batch
-            sizes.append(batch.count)
+        while values.count < n, let lines = await connection.next() {
+            values += lines
+            sizes.append(lines.count)
         }
         return (values, sizes)
     }
@@ -40,9 +38,11 @@ private func texts(_ values: [Inbound]) -> [String] {
     values.compactMap { if case .update(_, .textDelta(let text)) = $0 { text } else { nil } }
 }
 
+private func delta(_ text: String) -> Inbound { .update("s", .textDelta(text)) }
+
 @Suite struct ConnectionTests {
     @Test func splitLinesArriveWhole() async throws {
-        var reader = try await Reader.unix()
+        let reader = try await Reader.unix()
         let first = update("s", ["type": "text_delta", "text": "one"])
         let second = update("s", ["type": "text_delta", "text": "two"])
         let cut = second.index(second.startIndex, offsetBy: 20)
@@ -55,8 +55,8 @@ private func texts(_ values: [Inbound]) -> [String] {
         #expect(texts(await reader.next(1).values) == ["two", "three"])
     }
 
-    @Test func manyLinesInOneWriteArriveInOrderInOneBatch() async throws {
-        var reader = try await Reader.unix()
+    @Test func manyLinesInOneWriteArriveInOrderInFewTakes() async throws {
+        let reader = try await Reader.unix()
         let lines = (0..<50).map { update("s", ["type": "text_delta", "text": "\($0)"]) }
         try await reader.peer.write(lines)
         let (values, sizes) = await reader.next(50)
@@ -66,7 +66,7 @@ private func texts(_ values: [Inbound]) -> [String] {
 
     @Test(.timeLimit(.minutes(1))) func tcpFramingOrdersRepliesAndUpdates() async throws {
         let listener = try TCPPeerListener()
-        var reader = Reader(try await dial(host: "127.0.0.1", port: listener.port), peer: try await listener.accept())
+        let reader = Reader(try await dial(host: "127.0.0.1", port: listener.port), peer: try await listener.accept())
         let id = reader.connection.send(.workspaceList)
         let listRequest = try await reader.peer.request()
         #expect(listRequest.method == "workspace/list")
@@ -91,7 +91,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func malformedLineIsSkipped() async throws {
-        var reader = try await Reader.unix()
+        let reader = try await Reader.unix()
         try await reader.peer.write([
             update("s", ["type": "text_delta", "text": "a"]),
             "not json",
@@ -102,7 +102,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func replyDecodesByTheRequestItAnswers() async throws {
-        var reader = try await Reader.unix()
+        let reader = try await Reader.unix()
         let list = reader.connection.send(.workspaceList)
         let get = reader.connection.send(.sessionGet("s"))
         let listRequest = try await reader.peer.request()
@@ -135,7 +135,7 @@ private func texts(_ values: [Inbound]) -> [String] {
     }
 
     @Test func closedIsLastAfterThePeerCloses() async throws {
-        var reader = try await Reader.unix()
+        let reader = try await Reader.unix()
         try await reader.peer.write(update("s", ["type": "parked"]))
         reader.peer.shut()
         let (values, _) = await reader.next(2)
@@ -149,7 +149,7 @@ private func texts(_ values: [Inbound]) -> [String] {
         // The test runner ignores SIGPIPE; the app does not.
         let ignored = signal(SIGPIPE, SIG_DFL)
         defer { signal(SIGPIPE, ignored) }
-        var reader = try await Reader.unix()
+        let reader = try await Reader.unix()
         reader.peer.close()
         reader.connection.send(.workspaceList)
         reader.connection.send(.workspaceList)
@@ -168,6 +168,45 @@ private func texts(_ values: [Inbound]) -> [String] {
         reader.connection.send(.workspaceList)
         #expect(try await reader.peer.request().method == "session/send")
         #expect(try await reader.peer.request().method == "workspace/list")
+    }
+
+    @Test func linesAppendedAcrossBatchesAreTakenTogetherInOrder() async {
+        let inbox = Inbox()
+        inbox.append([delta("a")])
+        inbox.append([delta("b"), delta("c")])
+        inbox.append([delta("d")])
+        #expect(texts(await inbox.take() ?? []) == ["a", "b", "c", "d"])
+    }
+
+    // The taking task runs on the main actor with the test, and take runs on
+    // its caller's executor, so one yield lets the take reach its wait.
+    @MainActor @Test func aTakeWaitsForTheNextAppend() async {
+        let inbox = Inbox()
+        let taken = Task { await inbox.take() }
+        await Task.yield()
+        inbox.append([delta("a")])
+        #expect(texts(await taken.value ?? []) == ["a"])
+    }
+
+    @Test func finishEndsTakesAfterTheQueuedLines() async {
+        let inbox = Inbox()
+        inbox.append([delta("a"), .closed("x")])
+        inbox.finish()
+        inbox.append([delta("late")])
+        let lines = await inbox.take() ?? []
+        guard lines.count == 2, case .update(_, .textDelta("a")) = lines[0], case .closed("x") = lines[1] else {
+            Issue.record("took \(lines)")
+            return
+        }
+        #expect(await inbox.take() == nil)
+    }
+
+    @MainActor @Test func finishWakesAWaitingTake() async {
+        let inbox = Inbox()
+        let taken = Task { await inbox.take() }
+        await Task.yield()
+        inbox.finish()
+        #expect(await taken.value == nil)
     }
 
     @Test func logPathIsBeneathTheStateDirectory() {

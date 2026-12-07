@@ -325,9 +325,12 @@ public final class Store {
     // flight, each sent once more when its reply arrives.
     @ObservationIgnored private var refetch: Set<FileTarget> = []
     @ObservationIgnored private let dial: @MainActor () async throws -> Connection
-    // reader dials and then applies the connection's batches; nil while no
+    // reader dials and then applies the connection's lines; nil while no
     // dial or connection is in progress.
     @ObservationIgnored private var reader: Task<Void, Never>?
+    // pace is how long reader waits after each apply before taking the
+    // lines read meanwhile, so a burst costs at most one view update per pace.
+    private static let pace: Duration = .milliseconds(50)
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let notifier: (any Notifier)?
     // notified holds each notice posted and not yet withdrawn, and its
@@ -374,8 +377,9 @@ public final class Store {
                 let connection = try await dial()
                 guard !Task.isCancelled else { return }
                 self?.connected(connection)
-                for await batch in connection.batches {
-                    self?.apply(batch, from: connection)
+                while let lines = await connection.next() {
+                    self?.apply(lines, from: connection)
+                    try await Task.sleep(for: Store.pace)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
