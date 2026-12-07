@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -75,8 +74,7 @@ func startAgent(command, endpoint, decisions, dir string, providers map[string][
 		events: make(chan agent.Event), done: make(chan struct{}), settings: options.Settings,
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured,
 	}
-	// On SIGTERM ur kills its commands' process groups before it exits.
-	proc, stdin, err := process.Start(cmd, "ur", options.SessionID, syscall.SIGTERM, parse, a.events, a.done)
+	proc, stdin, err := process.Start(cmd, "ur", options.SessionID, parse, a.events, a.done)
 	if err != nil {
 		return nil, err
 	}

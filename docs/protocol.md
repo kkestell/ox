@@ -678,8 +678,9 @@ Requires `session_id`. Archives the session and every session beneath it, and
 stops each one's process as parking does, with a `parked` update. Each archived
 session is announced with `session/archived`, and its process stopped with
 `parked`, before the response. A session in the family that is not `idle`,
-`background`, or `parked`, or whose configuration is in progress, returns
-`-32002` and archives none. Archiving an archived family succeeds.
+`background`, or `parked`, whose configuration is in progress, or that is being
+deleted returns `-32002` and archives none. Archiving an archived family
+succeeds.
 
 Archiving a top-level worktree session also removes its worktree, as
 [`session/destroy`](#sessiondestroy) does, keeping its branch; archiving a child

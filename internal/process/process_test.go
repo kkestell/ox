@@ -1,6 +1,7 @@
 package process
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -46,7 +47,7 @@ func TestTerminateKillsAProcessIgnoringSIGTERM(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "trap '' TERM; echo ready; exec sleep 60")
 	events, done := make(chan agent.Event), make(chan struct{})
 	parse := func(line []byte) agent.Event { return strings.TrimSpace(string(line)) }
-	p, stdin, err := Start(cmd, "test", "test-session", syscall.SIGKILL, parse, events, done)
+	p, stdin, err := Start(cmd, "test", "test-session", parse, events, done)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,5 +91,38 @@ func TestTerminateKillsAProcessIgnoringSIGTERM(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("WaitAll waited past the kill of a process that ignores SIGTERM")
+	}
+}
+
+// KillAll, which oxd runs on a second stop signal, sends a process SIGTERM, so
+// its harness can end its tool processes. KillAll refuses later processes for
+// the rest of the process, so the test runs in its own.
+func TestKillAllSendsSIGTERM(t *testing.T) {
+	if os.Getenv("OX_KILLALL_INNER") == "" {
+		inner := exec.Command(os.Args[0], "-test.run=^TestKillAllSendsSIGTERM$", "-test.v")
+		inner.Env = append(os.Environ(), "OX_KILLALL_INNER=1")
+		if out, err := inner.CombinedOutput(); err != nil {
+			t.Fatalf("inner run: %v\n%s", err, out)
+		}
+		return
+	}
+	cmd := exec.Command("sh", "-c", "trap 'kill $!; echo terminated; exit 0' TERM; echo ready; sleep 60 & wait")
+	events, done := make(chan agent.Event), make(chan struct{})
+	parse := func(line []byte) agent.Event { return strings.TrimSpace(string(line)) }
+	_, stdin, err := Start(cmd, "test", "test-session", parse, events, done)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		stdin.Close()
+		close(done)
+	})
+	if e := <-events; e != "ready" {
+		t.Fatalf("the process's first line was %+v", e)
+	}
+	children.KillAll()
+	if e := <-events; e != "terminated" {
+		t.Fatalf("after KillAll the process sent %+v, not its SIGTERM trap's line", e)
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -59,7 +58,7 @@ func failingStart(t *testing.T) (*Agent, string, *startLog) {
 	t.Helper()
 	cmd := exec.Command("sleep", "60")
 	events, done := make(chan agent.Event), make(chan struct{})
-	proc, _, err := process.Start(cmd, "claude", "ox-session", syscall.SIGKILL, parse, events, done)
+	proc, _, err := process.Start(cmd, "claude", "ox-session", parse, events, done)
 	if err != nil {
 		t.Fatal(err)
 	}

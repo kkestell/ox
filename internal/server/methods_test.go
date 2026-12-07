@@ -1917,6 +1917,42 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 	}
 }
 
+// A family is not archived while a member's delete waits for its processes to
+// exit.
+func TestArchiveRefusedWhileMemberDeletes(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m"}},
+	}}, MaxChildDepth: 1}
+	gate := make(chan struct{})
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return gatedReap{a, gate}, err
+	}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	parent := createFake(t, c, addWorkspace(t, c, t.TempDir()), "parent", nil)
+	c.idle(parent)
+	child := attach(t, s, parent).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	c.idle(child)
+	reportsTaken(t, c, parent, map[string]int{child: 1})
+
+	destroy := c.send("session/destroy", map[string]string{"session_id": child})
+	c.update(child, "parked")
+	refused := c.request("session/archive", map[string]string{"session_id": parent})
+	if refused.Error == nil || refused.Error.Code != sessionBusy {
+		t.Fatalf("archiving the parent of a session being deleted got %+v, not %d", refused.Error, sessionBusy)
+	}
+	close(gate)
+	if response := c.response(destroy); response.Error != nil {
+		t.Fatalf("deleting the child failed: %+v", response.Error)
+	}
+	c.call("session/archive", map[string]string{"session_id": parent})
+}
+
 // configuringAgent reports each configuration it starts on started.
 type configuringAgent struct {
 	agent.Agent
