@@ -273,11 +273,11 @@ func (sess *session) runDirectory() (string, error) {
 	return sess.directory, nil
 }
 
-// update records an update and, for a member session, tells every client.
-// Every update is broadcast under Server.mu, where membership is decided, and
-// a state or parked update as it sets the published state, so it and
-// workspace/list reach every connection in one order, and the session's
-// readiness for the reports sent to it is decided in the same critical section.
+// update records an update and, for a member session, broadcasts it under
+// Server.mu, where membership is decided. A state or parked update sets the
+// published state in the same critical section, so it and workspace/list
+// reach every connection in one order, and the session's readiness to take
+// the reports sent to it is decided there too.
 func (sess *session) update(update agent.Update) {
 	if update.Type == agent.UpdateToolResult {
 		images, err := sess.storeImages(update.Images)
@@ -444,7 +444,7 @@ func (sess *session) adopt(settings agent.Settings) {
 }
 
 // markResumable keeps the token even when storing it fails, as adopt keeps
-// settings: Claude has already started the conversation. An empty token,
+// settings: the harness has already started the conversation. An empty token,
 // for a conversation the harness no longer has, is kept the same way, since
 // resuming it can only fail again.
 func (sess *session) markResumable(token string) {

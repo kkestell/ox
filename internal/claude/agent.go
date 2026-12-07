@@ -112,7 +112,7 @@ const initializeRequest = `{"subtype":"initialize","hooks":{"Stop":[{"hookCallba
 // before Claude has answered initialize. With thinkingSummaries, Claude
 // streams a summary of its thinking. A plugin that is not empty is a plugin
 // directory Claude loads. In Auto, decider judges the shell commands
-// autocheck.Check does not clear. Claude has l.startup to answer initialize.
+// autocheck.Check judges. Claude has l.startup to answer initialize.
 func start(options agent.Options, command string, thinkingSummaries bool, plugin string, decider autocheck.Decider, l limits) (agent.Agent, error) {
 	sessionID, resume := options.Resume, options.Resume != ""
 	if !resume {
@@ -135,7 +135,7 @@ func start(options agent.Options, command string, thinkingSummaries bool, plugin
 
 // newAgent is the agent of the running process proc, starting, whose output
 // arrives on events until done is closed and whose input is input. In Auto,
-// decider judges the shell commands autocheck.Check does not clear. The
+// decider judges the shell commands autocheck.Check judges. The
 // process has killAfter to exit once asked before it is killed.
 func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options, decider autocheck.Decider, killAfter time.Duration) *Agent {
 	a := &Agent{

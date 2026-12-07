@@ -5,8 +5,8 @@ import XCTest
 // the steps each platform takes its own way, such as activate(_:), which
 // clicks on the Mac and taps on the iPhone.
 extension OxUITestCase {
-    // launch starts oxd from spec and opens Ox.app on it, on the session at
-    // index selecting in spec's sessions if given.
+    // launch starts oxd from spec and opens Ox.app on it, on spec's session
+    // at index selecting when given.
     @discardableResult
     func launch(_ spec: Spec, selecting index: Int? = nil) throws -> Fixture {
         continueAfterFailure = false

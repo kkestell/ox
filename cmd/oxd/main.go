@@ -64,7 +64,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Without ox-mcp, Claude would run with its ox server failed.
+	// Without ox-mcp, every harness would run with its ox server failed.
 	forwarder, err := findBeside("ox-mcp")
 	if err != nil {
 		log.Fatalf("ox-mcp not found beside oxd: %v", err)
@@ -338,8 +338,8 @@ func defaultPath(flag *string, path func() (string, error)) {
 }
 
 // absolute returns path made absolute with the working directory. It keeps
-// ".." so the filesystem resolves symlinks before it, as it does when ox and
-// ox-mcp dial the path.
+// ".." so the filesystem resolves symlinks before it, as it does when Ox.app
+// and ox-mcp dial the path.
 func absolute(path string) (string, error) {
 	if filepath.IsAbs(path) {
 		return path, nil

@@ -550,7 +550,8 @@ func (w *logWatch) Write(p []byte) (int, error) {
 }
 
 // A request OpenRouter turns away as rate-limited or with a server error, or
-// that fails before a response starts, is sent again, up to three times.
+// that fails before a response starts, is sent again, up to three times in
+// all.
 func TestRetry(t *testing.T) {
 	settings := agent.Settings{Model: model, PermissionMode: agent.Manual}
 
@@ -2093,7 +2094,8 @@ func TestSendToGoneUr(t *testing.T) {
 	}
 }
 
-// A relative conversation directory is oxd's, not the session's workspace.
+// A relative conversation directory is resolved against oxd's working
+// directory.
 func TestRelativeConversationDirectory(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { sse(w, "ok") }))
 	t.Cleanup(server.Close)
@@ -2154,8 +2156,7 @@ func toolNames(body map[string]any) []string {
 const sessionInstructions = "Reach the other sessions through `echo`."
 
 // standIn is Ox's MCP server as the stand-in forwarder, which writes its PID
-// to pidFile.
-// standIn is the stand-in forwarder, whose echo tool runs without asking.
+// to pidFile and whose echo tool runs without asking.
 func standIn(pidFile string) agent.MCPServer {
 	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Instructions: sessionInstructions, Approved: []string{"echo"}}
 }

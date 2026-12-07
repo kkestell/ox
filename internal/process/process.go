@@ -35,10 +35,9 @@ type Exit struct {
 
 // Start starts cmd and delivers parse's event for each nonblank line of its
 // stdout, then its Exit, on events until done is closed. parse runs on the
-// reader goroutine.
-// name, the program, and logID, the session's ID, name each line of its stderr
-// in the log. children.KillAll sends the process kill. The returned writer is
-// its stdin.
+// reader goroutine. name, the program, and logID, the session's ID, name each
+// line of its stderr in the log. children.KillAll sends the process kill. The
+// returned writer is its stdin.
 func Start(cmd *exec.Cmd, name, logID string, kill syscall.Signal, parse func([]byte) agent.Event, events chan<- agent.Event, done <-chan struct{}) (*Process, io.WriteCloser, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -121,9 +120,9 @@ func logStderr(stderr *os.File, name, logID string, tail chan<- string) {
 }
 
 // read drains the process's output, from spawn to exit, into the delivery
-// queue, marks the process reaped, and then records its exit. A
-// second after the process exits, the pipe reads stop even if an inherited
-// descriptor is open; delivery from the queue is independent of that limit.
+// queue, marks the process reaped, and then queues its Exit. A second after
+// the process exits, the pipe reads stop even if an inherited descriptor is
+// open; delivery from the queue is independent of that limit.
 func (p *Process) read(parse func([]byte) agent.Event, stderrTail <-chan string, captured chan<- agent.Event) {
 	defer close(captured)
 	waited := make(chan error, 1)

@@ -278,7 +278,7 @@ func TestDeleteSessionDeletesItsRows(t *testing.T) {
 	}
 }
 
-// A pin survives a reopen and goes with its session's unpin.
+// A pin survives a reopen, and an unpin removes it.
 func TestPinned(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ox.db")
 	st := openWorkspace(t, path)

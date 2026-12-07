@@ -5,9 +5,10 @@
 // The command is parsed as bash. It runs only when every command in its parse
 // tree, including pipelines, subshells, and command substitutions, is one the
 // rules know to be read-only or local to the session, and every file it
-// writes lies in the working directory or a temporary directory. A short list
-// of commands with no legitimate use goes to the user. Everything else,
-// including a command that does not parse, goes to the decision model.
+// writes lies in the working directory or a temporary directory. A command
+// that runs as root, runs downloaded code, or disables an agent's permission
+// checks goes to the user. Everything else, including a command that does not
+// parse, goes to the decision model.
 package autocheck
 
 import (

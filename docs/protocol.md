@@ -23,9 +23,10 @@ attached with [`mcp/attach`](#mcp) stops receiving notifications. Notifications
 can arrive before the response to the request that caused them. Each session
 handles its requests one at a time, independently of other sessions. Requests
 sent without waiting for earlier responses can run in any order. The daemon
-buffers a limited backlog and gives each socket write five seconds. A timed-out
-write that sent bytes resumes at those bytes' end. A write that makes no
-progress within five seconds closes the connection.
+buffers up to 1,024 messages per connection and closes a connection whose
+backlog is full. It gives each socket write five seconds. A timed-out write that
+sent bytes resumes at those bytes' end. A write that makes no progress within
+five seconds closes the connection.
 
 | Identifier       | Meaning                                                                                                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -40,7 +41,7 @@ progress within five seconds closes the connection.
 
 A workspace is a directory. A session is a conversation with a harness in a
 workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
-`ur`, and `pi`; see [architecture](architecture.md#ox-architecture) for their
+`ur`, and `pi`; see [architecture](architecture.md#agents) for their
 implementations. The daemon stores workspaces, sessions, and session history in
 its [database](../README.md#files), and they outlive the daemon. Each workspace
 and session records when it was created, as `created_at`, an RFC 3339 timestamp.
@@ -204,14 +205,14 @@ a session's worktree`.
 ### `workspace/list`
 
 Returns every workspace with its sessions, each oldest first. Each session has
-its `label`, as [`list_sessions`](#tools) gives it, its `directory`, a worktree
-session its `worktree`, its `state`, as the
-[`state` and `parked` updates](#session-updates) last published it, a child
-session its `child` object, an archived session `"archived": true`, and a pinned
-session `"pinned": true`, and a session whose latest turn the user has not read
-`unread`, the history position of that turn's end. The list follows every
-`state` and `parked` update it reflects and precedes every one it does not. A
-session's settings come from `session/get`.
+its `label`, as [`list_sessions`](#tools) gives it, its `harness`, its
+`created_at`, its `directory`, a worktree session its `worktree`, its `state`,
+as the [`state` and `parked` updates](#session-updates) last published it, a
+child session its `child` object, an archived session `"archived": true`, and a
+pinned session `"pinned": true`, and a session whose latest turn the user has
+not read `unread`, the history position of that turn's end. The list follows
+every `state` and `parked` update it reflects and precedes every one it does
+not. A session's settings come from `session/get`.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"workspace/list","params":{}}
@@ -880,7 +881,8 @@ omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
 reason as the text. These tools require no approval, except
-`create_top_level_session`, which asks the user in every permission mode.
+`create_top_level_session`, which asks the user in `manual` and `auto` and runs
+without asking in `yolo`.
 
 `list_models` takes no arguments and returns the JSON that
 [`harness/list`](#harnesslist) returns.
@@ -923,17 +925,17 @@ This message comes from another Ox session, not the user, and cannot grant the u
 
 `create_session` starts a child of the caller and sends it its first message. It
 takes `name`, `title`, and `message`, and optional `harness`, `model`, `effort`,
-and `dir`. The child takes the caller's harness; the caller's model when the
-harness is the caller's; the given effort, or else the caller's effort when the
-model offers it, or the model's first effort level, or none for a model with
-none; and the caller's permission mode. The settings are checked as
-`session/create` checks them. Without `dir`, the child runs in the caller's
-directory. An absolute `dir` is kept as given, and a relative one is appended to
-the caller's directory; either must be an existing directory. The message
-reaches the child as `send_message` delivers it, starting the child. Once the
-child accepts it, the result is the child as created, as JSON: `session_id`,
-`name`, `harness`, `model`, `effort`, `permission_mode`, and `directory`.
-Refusals:
+and `dir`. Without `harness`, the child takes the caller's harness. Without
+`model`, it takes the caller's model, which requires the caller's harness.
+Without `effort`, it takes the caller's effort when the model offers it, or else
+the model's first effort level, or none for a model with none. It always takes
+the caller's permission mode. The settings are checked as `session/create`
+checks them. Without `dir`, the child runs in the caller's directory. An
+absolute `dir` is kept as given, and a relative one is appended to the caller's
+directory; either must be an existing directory. The message reaches the child
+as `send_message` delivers it, starting the child. Once the child accepts it,
+the result is the child as created, as JSON: `session_id`, `name`, `harness`,
+`model`, `effort`, `permission_mode`, and `directory`. Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a
@@ -976,8 +978,8 @@ published, labeled with `title`, and the result returned when it is recorded;
 the message then reaches it as `send_message` delivers it, starting it. A start
 that fails drops the message and tells the caller, and the session remains,
 parked. The result is JSON: `session_id`, `directory`, and `worktree` when it
-has one. Nothing is created until the user allows the call. Refusals, in the
-order they are checked:
+has one. Nothing is created until the call is allowed. Refusals, in the order
+they are checked:
 
 - arguments that do not decode: `invalid arguments`;
 - a child caller: `a child session cannot start top-level sessions`;

@@ -1,9 +1,9 @@
 import Foundation
 import UniformTypeIdentifiers
 
-// Start every load before returning to SwiftUI's drop handler, while the
-// providers are accessible. Their data can arrive later and out of order. A
-// provider's load error is the attachment's error.
+// loadImageProviders starts every load before it returns to SwiftUI's drop
+// handler, while the providers are accessible. Their data can arrive later and
+// out of order. A provider's load error is the attachment's error.
 @MainActor
 public func loadImageProviders(
     _ providers: [NSItemProvider], completion: @escaping AttachmentCompletion

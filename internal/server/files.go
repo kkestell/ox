@@ -118,7 +118,8 @@ type fileParams struct {
 	Path      string `json:"path"`
 }
 
-// onSessionPath validates a file request and runs op on the session's goroutine
+// onSessionPath validates a file request and runs op on the session's
+// goroutine, after the first operation that makes a new session's worktree,
 // with its directory and the relative path. folder allows the empty path,
 // which names the directory itself.
 func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, folder bool, op func(dir, path string)) {
@@ -140,8 +141,7 @@ func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, fold
 	})
 }
 
-// listSessionFolder lists a folder in a session's directory, after its
-// startup operation and outside s.mu.
+// listSessionFolder lists a folder in a session's directory.
 func (s *Server) listSessionFolder(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionPath(reply, id, params, true, func(dir, path string) {
 		entries, err := listFolder(dir, path)
@@ -155,8 +155,7 @@ func (s *Server) listSessionFolder(reply replyFunc, id, params json.RawMessage) 
 	})
 }
 
-// readSessionFile returns the text of a file in a session's directory, after
-// its startup operation and outside s.mu.
+// readSessionFile returns the text of a file in a session's directory.
 func (s *Server) readSessionFile(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionPath(reply, id, params, false, func(dir, path string) {
 		text, err := readFile(dir, path)

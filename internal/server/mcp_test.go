@@ -599,10 +599,11 @@ func (a sendGateAgent) Send(input agent.Input) error {
 }
 
 // The launch and first message of a session another session starts, a child
-// or a top-level session, hold up no request to another session. The session
-// is published only once its agent holds its first message. A shutdown that
-// takes its snapshot during the launch or the first Send refuses the session
-// and leaves no trace.
+// or a top-level session, hold up no request to another session. A child is
+// published only once its agent holds its first message, and a shutdown
+// during its launch or first Send refuses it and leaves no trace. A
+// top-level session is published at admission, and a shutdown waits for its
+// start and keeps it.
 func TestStartHoldsUpNoOtherSession(t *testing.T) {
 	tools := []struct {
 		name      string
@@ -980,8 +981,9 @@ func TestArchiveTools(t *testing.T) {
 }
 
 // A session the user created starts a top-level session in a workspace, in a
-// new worktree unless told otherwise, labeled with its title, which reports to
-// it through restarts.
+// new worktree unless told otherwise, labeled with its title through
+// restarts. The started session is not its child and reports to no one; the
+// creator hears only of a dropped first message.
 func TestCreateTopLevelSession(t *testing.T) {
 	repo := gitRepo(t)
 	other := gitRepo(t)

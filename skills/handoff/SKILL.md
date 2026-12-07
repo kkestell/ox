@@ -67,5 +67,5 @@ session.
 
 Tell the user, in three lines: the successor's session ID and title, the path to
 `W/handoff.md`, and that the work continues there. Then stop working on the
-task. The successor's reports arrive here; on each, end your turn without
-acting.
+task. When the successor is this session's child, its reports arrive here; on
+each, end your turn without acting.

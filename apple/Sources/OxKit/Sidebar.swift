@@ -81,8 +81,8 @@ public func shownWorkspaces(_ listing: Listing, hidden: Set<String>) -> [Workspa
 // its drafts first, newest first, then its pinned top-level sessions and then
 // the others, each newest first, and its archived ones newest first. A
 // session's children follow it, archived or not. A shown session's parent is
-// shown, since destroying acts on whole families. drafts are the listed
-// drafts, oldest first.
+// shown, since only a session without children can be destroyed. drafts are
+// the listed drafts, oldest first.
 public func sessionGroups(_ listing: Listing, drafts: [NewSession] = [], hidden: Set<String>) -> SessionGroups {
     let all = shownWorkspaces(listing, hidden: hidden).map { workspace in
         let shown = (listing.order[workspace.id] ?? []).compactMap { listing.sessions[$0] }.filter {

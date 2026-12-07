@@ -24,8 +24,8 @@ struct PendingView: View {
 }
 
 // ApprovalCard is the card an approval shows on, in the composer's box: its
-// content above its buttons. A part of the content that can grow long scrolls in a
-// LimitedScroll, so the rest of the card stays in view.
+// content above its buttons. A part of the content that can grow long scrolls
+// in a LimitedScroll, so the rest of the card stays in view.
 private struct ApprovalCard<Content: View, Buttons: View>: View {
     @ViewBuilder let content: () -> Content
     @ViewBuilder let buttons: () -> Buttons
@@ -345,7 +345,6 @@ private extension Store {
     }
 }
 
-// cardButtonSize is the size of a card's buttons.
 #if os(macOS)
 private let cardButtonSize = ControlSize.large
 #else

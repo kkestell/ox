@@ -6,9 +6,10 @@ import Synchronization
 private let logger = Logger(subsystem: "com.kkestell.ox", category: "connection")
 
 // Connection is one ordered stream to oxd. It owns the request IDs, each
-// pending request's reply decoder, and the JSON-RPC decoding, and reads and writes on its own task, off the main
-// actor. batches delivers what it reads, in order, and ends with .closed
-// when the stream ends, or without it once the connection is cancelled.
+// pending request's reply decoder, and the JSON-RPC decoding, and reads and
+// writes on its own task, off the main actor. batches delivers what it reads,
+// in order, and ends with .closed when the stream ends, or without it once the
+// connection is cancelled.
 public final class Connection: Sendable {
     public let batches: AsyncStream<[Inbound]>
     private let ledger: Ledger
@@ -46,7 +47,7 @@ public final class Connection: Sendable {
         cancel()
     }
 
-    // cancel closes the connection. batches ends without .closed.
+    // batches ends without .closed.
     func cancel() {
         io.cancel()
         outgoing.finish()
@@ -191,7 +192,6 @@ public struct ConnectError: Error, CustomStringConvertible {
     public let description: String
 }
 
-// dial connects to oxd at host and port.
 public func dial(host: String, port: UInt16) async throws -> Connection {
     let network = NetworkConnection(
         to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(integerLiteral: port))
@@ -201,8 +201,9 @@ public func dial(host: String, port: UInt16) async throws -> Connection {
     return try await Connection.open(network) { ConnectError(description: $0.localizedDescription) }
 }
 
-// Only the connection's reader mutates this partial line. Bytes already
-// scanned for a newline are skipped if a line spans more than one read.
+// LineFramer splits received bytes into lines and holds the partial last line
+// for the connection's reader. Bytes already scanned for a newline are skipped
+// when a line spans more than one read.
 struct LineFramer {
     private var buffer: [UInt8] = []
 
@@ -240,7 +241,6 @@ public enum DialError: Error, CustomStringConvertible {
     }
 }
 
-// dial connects to oxd's Unix socket at path.
 public func dial(path: String) async throws -> Connection {
     guard path.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path) else {
         throw DialError.pathTooLong(path)

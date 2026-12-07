@@ -28,9 +28,9 @@ import (
 // Harness starts Pi agents by running command, the pi executable, with the
 // extension file extension loaded. It asks the user's Pi once, the first
 // time it checks a model, which of models, the configured model IDs, it runs
-// and at which thinking levels. Pi is optional: oxd leaves out a model Pi
-// refuses instead of refusing to start. In Auto, its agents ask decider about
-// the shell commands autocheck.Check judges.
+// and at which thinking levels. The harness is optional, so oxd leaves out a
+// model Pi refuses. In Auto, its agents ask decider about the shell commands
+// autocheck.Check judges.
 func Harness(command, extension string, models []string, decider autocheck.Decider) agent.Harness {
 	discovered := sync.OnceValues(func() (map[string]modelCheck, error) { return discover(command, models) })
 	return agent.Harness{

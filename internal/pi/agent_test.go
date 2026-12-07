@@ -537,8 +537,8 @@ func TestForkResumable(t *testing.T) {
 	}
 }
 
-// A resumed conversation that Pi no longer has ends the agent with the lost
-// conversation notice and returns the prompt.
+// A resumed conversation that Pi does not have ends the agent with the lost
+// conversation notice and cancels the held prompt. One Pi has resumes.
 func TestLostConversation(t *testing.T) {
 	f := newFixture(t, func(o *agent.Options) { o.Resume = "/sessions/gone.jsonl" })
 	f.send("held")

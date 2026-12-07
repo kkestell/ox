@@ -45,8 +45,8 @@ private func toolResult(_ session: String) -> String {
     update(session, ["type": "tool_result", "tool_use_id": "t", "result": ["text": "", "is_error": false]])
 }
 
-// The drop handler must request its data synchronously, even though the
-// providers can deliver later. These providers finish when the test tells them.
+// ControlledImageProvider takes a load request at once, as the drop handler
+// makes it, and delivers the data or an error when the test tells it.
 private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable {
     private var loaded: (@Sendable (Data?, (any Error)?) -> Void)?
     var started: Bool { loaded != nil }
@@ -1482,7 +1482,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // Sessions that are unread when the link comes back post nothing, and
         // a session read on another device withdraws its notice. An approval
-        // of a session that no longer requires action goes as before.
+        // of a session that no longer requires action withdraws its notice.
         try await h.reconnect()
         let listing = try editedListing {
             $0.map { (fields: [String: Any]) -> [String: Any] in
@@ -1955,8 +1955,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         return h.store.newSessions.first?.id ?? ""
     }
 
-    // openDraft starts the new-session draft in workspace, answers its workspace/get with
-    // repository, and types text.
+    // openDraft starts the new-session draft in workspace, answers its
+    // workspace/get with repository, and types text.
     private func openDraft(_ h: Harness, repository: Bool, text: String = "Go.") async throws {
         h.store.openNewSession(workspace: workspace)
         let probe = try await h.peer.request()

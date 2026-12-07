@@ -2,8 +2,8 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// Keep the original bytes of formats oxd accepts. Camera photos commonly
-// arrive as HEIC and need re-encoding. Decode and encode away from the UI.
+// importedImages keeps the bytes of formats oxd accepts and re-encodes the
+// rest, such as HEIC camera photos, as PNG or JPEG, off the main actor.
 public func importedImages(_ sources: [Data]) async -> Result<[Data], AttachError> {
     await Task.detached(priority: .userInitiated) {
         var images: [Data] = []

@@ -28,13 +28,13 @@ func (e *gitError) Error() string {
 	return e.step + ": " + e.stderr
 }
 
-// git runs git with args and stdin closed, and returns its stdout. A failure
-// is a *gitError naming step, unless git cannot be run at all.
+// git runs git with args and stdin closed, through gitCommand.
 func git(step string, args ...string) (string, error) {
 	return gitCommand(step, exec.Command("git", args...))
 }
 
-// gitCommand runs cmd, a git command, and returns its stdout, as git does.
+// gitCommand runs cmd, a git command, and returns its stdout. A failure is a
+// *gitError naming step, unless git cannot be run at all.
 func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -48,10 +48,11 @@ func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 	return stdout.String(), nil
 }
 
-// worktreeGit serializes Ox's git commands that read or change a
-// repository's worktree registrations. git worktree add reads every
-// registered worktree's admin files, and fails on one that a concurrent add
-// has registered but not yet written. It is never held with Server.mu.
+// worktreeGit serializes Ox's git commands on a session's worktree: making,
+// restoring, and removing it, and reading its branch and unsaved work. git
+// worktree add reads every registered worktree's admin files, and fails on
+// one that a concurrent add has registered but not yet written. It is never
+// held with Server.mu.
 var worktreeGit sync.Mutex
 
 // registration is a worktree as git records it: its physical path, and the
@@ -289,17 +290,17 @@ func checkout(workspace, root, branch string) error {
 	return nil
 }
 
-// Delete's and archive's refusals of a worktree that holds work its removal
-// would lose.
+// session/destroy's and archive's refusals of a worktree that holds work its
+// removal would lose.
 var (
 	errWorktreeChanges   = &codedError{worktreeUnsaved, "worktree has uncommitted changes"}
 	errWorktreeSubmodule = &codedError{worktreeUnsaved, "worktree has submodule commits that are not pushed"}
 	errWorktreeDetached  = &codedError{worktreeUnsaved, "worktree HEAD is not on a branch"}
 )
 
-// unsavedRefusal is Delete's and archive's refusal of the worktree at root
-// when it holds work its removal would lose, or nil. Any other failure of the
-// check comes back from the removal.
+// unsavedRefusal is session/destroy's and archive's refusal of the worktree
+// at root when it holds work its removal would lose, or nil. Any other
+// failure of the check comes back from the removal.
 func unsavedRefusal(root string) error {
 	if coded, ok := errors.AsType[*codedError](unsavedWork(root)); ok && coded.code == worktreeUnsaved {
 		return coded
@@ -414,7 +415,7 @@ func removeWorktree(sessionID, workspace, root string, discard bool) error {
 }
 
 // deleteWorktree removes the worktree at root of the session sessionID for
-// Delete, as removeWorktree does without discard. A worktree whose repository
+// session/destroy, as removeWorktree does without discard. A worktree whose repository
 // git can no longer reach, such as one that was moved, has its folder
 // removed, since git cannot check or remove it.
 func deleteWorktree(sessionID, workspace, root string) error {

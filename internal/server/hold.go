@@ -38,8 +38,7 @@ type familyHold struct {
 	holds   []held     // one per descendant, in members' order
 }
 
-// holdFamily holds every session beneath sess, each before its children are
-// read. It runs on sess's goroutine.
+// holdFamily holds every session beneath sess. It runs on sess's goroutine.
 //
 // It walks the family breadth-first, holding each descendant's goroutine
 // before it reads that descendant's children, and they stay held until the

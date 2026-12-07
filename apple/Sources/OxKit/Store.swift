@@ -150,7 +150,6 @@ public enum NoticeKey: Sendable, Hashable {
     case approval(String)
     case turn(String)
 
-    // identifier is the notification's identifier.
     public var identifier: String {
         switch self {
         case .approval(let id): "approval-\(id)"
@@ -222,13 +221,8 @@ public protocol Notifier {
 }
 
 // Store owns everything the app shows, and applies oxd's lines in the order
-// oxd sent them, on the main actor. A session/get reply includes every update
-// oxd sent before it, so the store drops the selected session's updates while
-// the reply is pending and applies those after it. A workspace/list reply
-// replaces the listing whole, and a harness/list reply the catalog. Each
-// session has one chat holding its unsent text and its one request in flight;
-// the store sends only on the user's say. The new-session drafts and each
-// sidebar action in flight live here too.
+// oxd sent them, on the main actor. docs/architecture.md's "SwiftUI client"
+// section describes its workflows.
 //
 // requests records what each request in flight settles. Its reply, or the
 // lost connection, goes to that workflow's settle method, which applies
@@ -527,9 +521,9 @@ public final class Store {
     // select(item:) selects a session or draft, or none. The previous
     // session's transcript, images, and files are dropped, with their
     // requests, except a changes listing in flight, which runs to its end and
-    // whose reply is ignored, and a draft left with nothing in it ends, with any image it
-    // is loading. A shown draft whose repository is unknown asks about it,
-    // and a shown file tree lists the selected session's.
+    // whose reply is ignored. A draft left with nothing in it ends, with any
+    // image it is loading. A shown draft whose repository is unknown asks
+    // about it, and a shown file tree lists the selected session's.
     private func select(item: Selection?, previous: Transcript? = nil) {
         guard item != selection else { return }
         let left = selection
@@ -662,7 +656,6 @@ public final class Store {
     public func selectNext() { if let row = sidebarNeighbors.next { select(row: row) } }
     public func selectPrevious() { if let row = sidebarNeighbors.previous { select(row: row) } }
 
-    // chat is the session's chat.
     public func chat(_ id: String) -> Chat { chats[id] ?? Chat() }
 
     // draft is the session's unsent text.
@@ -670,7 +663,7 @@ public final class Store {
 
     // setDraft changes the session's unsent text. A draft that becomes a
     // slash token asks for the skills, so the menu that opens reflects the
-    // skills directory now.
+    // skills directory as it is then.
     public func setDraft(_ id: String, _ text: String) {
         let opening = slashToken(draft(id)) == nil && slashToken(text) != nil
         texts[id] = text
@@ -774,8 +767,9 @@ public final class Store {
     // an image.
     public func sendable(_ id: String) -> Bool { chat(id).sendable(draft(id)) }
 
-    // Start the load in the receiving chat. If the draft moves, its chat
-    // brings the load with it. Discarding the chat also discards its loads.
+    // beginAttachment starts an image load in the session's chat and returns
+    // its completion. A draft that moves brings the load with its chat, and
+    // discarding the chat discards its loads.
     public func beginAttachment(_ id: String) -> AttachmentCompletion {
         guard newSession(id) != nil || session(id) != nil else { return { _ in } }
         let load = UUID()
@@ -915,9 +909,9 @@ public final class Store {
 
     // settleChat settles the session's request. A refused or lost send
     // returns its prompt to the draft; an accepted one is held under oxd's
-    // message ID until the harness takes or drops it, and is reconciled now
-    // with what the live transcript shows, as a prompt_cancelled may have
-    // come first.
+    // message ID until the harness takes or drops it, and is reconciled at
+    // once with what the live transcript shows, as a prompt_cancelled may
+    // have come first.
     private func settleChat(_ id: String, _ outcome: Outcome) {
         guard let request = chats[id]?.request else { return }
         chats[id]!.request = nil
@@ -1190,7 +1184,6 @@ public final class Store {
     // it, its workspace is gone, or the selection leaves it with nothing in
     // it. The drafts the sidebar lists are saved in draftFolder.
 
-    // newSession is the draft with the ID.
     public func newSession(_ id: String) -> NewSession? {
         newSessions.first { $0.id == id }
     }
@@ -1429,7 +1422,8 @@ public final class Store {
         return session.parentID.flatMap { self.session($0)?.archived } != true
     }
 
-    // canPin is whether the session is top-level, which pins and unpins.
+    // canPin is whether the session can be pinned or unpinned: it is
+    // top-level.
     public func canPin(_ id: String) -> Bool {
         guard available(id), let session = session(id) else { return false }
         return session.parentID == nil
@@ -1592,8 +1586,8 @@ public final class Store {
         }
     }
 
-    // notify posts a notice for an approval that arrived live, unless the user
-    // is looking at its session in the key window.
+    // notify posts a notice for an approval that arrived live, unless its
+    // session is selected and the app is in front.
     private func notify(_ id: String, _ approval: Approval) {
         guard let notifier, let session = session(id), !session.archived, notified[.approval(approval.id)] == nil,
             !(selectedSession == id && frontmost)

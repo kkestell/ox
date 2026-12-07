@@ -11,8 +11,8 @@ GOLANGCI_LINT_VERSION := 2.15.0
 GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
 # .env holds OPENROUTER_API_KEY, Ur's key under run-dev, test-live, and
-# tests. Only that key reaches oxd and tests.
-# It lives in the main checkout, which every worktree reads it from.
+# tests. Only that key reaches oxd and tests. It lives in the main checkout,
+# which every worktree reads it from.
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
 
@@ -38,7 +38,6 @@ restart-dev:
 build-go:
 	go build -race -buildvcs=false -o bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
-# test-go runs the linters and the Go tests.
 test-go: lint-go
 	go test -race ./...
 

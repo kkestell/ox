@@ -39,7 +39,6 @@ public enum ChatRequest: Sendable, Equatable {
 // A new-session draft's chat is keyed by the draft's ID, and moves to the
 // session's ID once oxd answers its creation.
 public struct Chat: Sendable, Equatable {
-    // images are the images attached to the draft.
     public internal(set) var images: [Attachment] = []
     // Each load belongs to this chat, even when a draft moves to a different
     // workspace or its first session is created.
@@ -62,8 +61,8 @@ public struct Chat: Sendable, Equatable {
         case accepted
     }
 
-    // Keep each answer hidden until oxd ends the approval or refuses the
-    // answer, or the connection drops.
+    // answering holds each sent answer, whose approval stays hidden, until
+    // oxd ends the approval or refuses the answer, or the connection drops.
     public internal(set) var answering: [String: ApprovalAnswer] = [:]
 
     // acting is the IDs of what the user sent and answered: the outgoing

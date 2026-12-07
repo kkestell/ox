@@ -53,9 +53,10 @@ type response struct {
 }
 
 // startForwarder starts server's forwarder for sessionID, with ur's
-// environment and the server's, and its stderr as ur's. It initializes the MCP connection and lists Ox's tools, one request
-// at a time, since oxd may answer concurrent requests in either order. A
-// forwarder that fails to start is ended.
+// environment and the server's, and its stderr as ur's. It initializes the
+// MCP connection and lists Ox's tools, one request at a time, since oxd may
+// answer concurrent requests in either order. A forwarder that fails to start
+// is ended.
 func startForwarder(server agent.MCPServer, sessionID string, stderr io.Writer) (*forwarder, error) {
 	cmd := exec.Command(server.Command)
 	cmd.Env = os.Environ()

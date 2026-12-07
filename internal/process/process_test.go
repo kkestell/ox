@@ -59,7 +59,8 @@ func TestTerminateKillsAProcessIgnoringSIGTERM(t *testing.T) {
 		t.Fatalf("the process's first line was %+v", e)
 	}
 
-	// WaitAll reports whether the process was still running when it returned.
+	// waited reports whether the process was still running when WaitAll
+	// returned.
 	waited := make(chan error, 1)
 	go func() {
 		children.WaitAll()
