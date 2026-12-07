@@ -19,7 +19,6 @@ public enum Request: Sendable {
     case openRouterSet(String)
     case openRouterClear
     case sessionGet(String)
-    // sessionSend's images are each image's bytes, sent as base64.
     case sessionSend(String, text: String, images: [Data])
     case sessionConfigure(String, SettingsPatch)
     case sessionInterrupt(String)
@@ -29,7 +28,7 @@ public enum Request: Sendable {
     case workspaceGet(String)
     case sessionCreate(Creation)
     // sessionArchive's discardChanges removes a worktree's folder without
-    // Delete's checks; it is sent only when true.
+    // session/destroy's checks; it is sent only when true.
     case sessionArchive(String, discardChanges: Bool)
     case sessionUnarchive(String)
     case sessionPin(String)
@@ -193,7 +192,7 @@ public struct Creation: Sendable, Equatable {
 }
 
 // ApprovalResponse is the answer to an approval: allow with the input to run
-// the tool with, or deny with the message Claude reads.
+// the tool with, or deny with the message the model reads.
 public enum ApprovalResponse: Sendable, Equatable {
     case allow(updatedInput: JSONValue)
     case deny(message: String)
@@ -329,7 +328,6 @@ public enum SessionState: String, Sendable, Decodable {
         }
     }
 
-    // isQuiet is whether the session is idle, background, or parked.
     public var isQuiet: Bool { !isWorking }
 }
 
@@ -393,8 +391,9 @@ public struct UsageWindow: Sendable, Equatable, Decodable {
     // name is the window's length, such as "5h" or "7d".
     public var name: String { compact(intervalSeconds, units: 1) }
 
-    // reading is the window at now. Use within 10 points of the time passed
-    // has no pace, and 25 points or more is very under or very over.
+    // reading is the window at now. Use within 10 points of the share of time
+    // passed has no pace, and use 25 points or more off it is very under or
+    // very over.
     public func reading(at now: Date) -> Reading {
         let left = Int(resetsAt.timeIntervalSince(now).rounded(.up))
         guard left > 0 else { return .reset }

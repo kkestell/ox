@@ -18,9 +18,10 @@ import (
 	"github.com/kkestell/ox/internal/store"
 )
 
-// newServer builds a server with New, with the system's temporary directory
-// for worktrees. A configuration that names no titling
-// harness titles sessions with a titler harness that echoes the prompt.
+// newServer builds a server with open, parking after parkAfter, with the
+// system's temporary directory for worktrees. A configuration that names no
+// titling harness titles sessions with a titler harness that echoes the
+// prompt.
 func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP) (*Server, error) {
 	if cfg.Titling.Harness == "" {
 		titled := *cfg

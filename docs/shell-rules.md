@@ -42,8 +42,8 @@ A wrapper is checked as the command it runs:
 | `env`                                               | leading flags and `NAME=value` assignments       |
 
 An `env` that sets a variable from [Variables](#variables), or that runs no
-command, is judged with reason `runs env`. `bash -c`, `sh -c`, and other
-interpreters are not wrappers: they are judged with reason `runs <name>`.
+command, is judged with reason `runs env`. Interpreters, such as `bash -c` and
+`sh -c`, are judged with reason `runs <name>`.
 
 ## Writes
 
@@ -87,7 +87,8 @@ The current directory starts as the working directory and follows `cd` and
 `pushd` in source order, subshells included. Each takes its last argument,
 joined to the current directory when relative. No argument, a computed one, `-`,
 or a path starting with `~` makes the current directory unknown, and so does
-`popd`. `git -C <dir>` sets it for that `git` command only.
+`popd`; once unknown, it stays unknown for the rest of the command. `git
+-C <dir>` sets it for that `git` command only.
 
 ## Variables
 
@@ -151,8 +152,8 @@ Leading flags before the subcommand are skipped, except:
   `git <flag>`.
 - A computed argument is judged with reason `git with a computed argument`.
 
-`git` alone runs. `--no-verify` anywhere is judged with reason `git
---no-verify`. Then, by subcommand:
+`git` alone runs. `--no-verify` anywhere after the subcommand is judged with
+reason `git --no-verify`. Then, by subcommand:
 
 | Subcommand                                                                                                                                                                                                                                                              | Result                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -244,11 +245,11 @@ skipped. Nothing left is judged with reason `<name>`.
 ### sed
 
 `sed` runs. `sed -i` edits files in place, and its files are write targets. It
-is recognized by `-i`, `--in-place`, or a short flag group containing `i`; a
-next argument that is empty or starts with `.` is the backup suffix. The script
-is the argument after `-e`, `--expression`, `-f`, or `--file`, or else the first
-non-flag argument; the rest are files. `sed -i` with no files is judged with
-reason `sed -i on no files`.
+is recognized by `-i`, `--in-place`, or a short flag group containing `i`. The
+argument after a lone `-i` is its backup suffix when it is empty or starts with
+`.`. The script is the argument after `-e`, `--expression`, `-f`, or `--file`,
+or else the first non-flag argument; the rest are files. `sed -i` with no files
+is judged with reason `sed -i on no files`.
 
 ### find
 

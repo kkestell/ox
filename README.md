@@ -1,8 +1,8 @@
 # Ox
 
-Ox puts all your coding agent work in one place. Every project, every harness,
-every model, in one native app for Mac and iPhone. Sessions run on the Mac and
-are available on either device.
+Ox runs coding agent sessions for every project, harness, and model in one
+native app for Mac and iPhone. Sessions run on the Mac, and either device can
+drive them.
 
 <p>
   <img src="docs/images/mac.png" alt="Ox on the Mac" height="480">
@@ -13,9 +13,11 @@ are available on either device.
 
 | File              | Default location                                                      | Flag         |
 | ----------------- | --------------------------------------------------------------------- | ------------ |
+| Configuration     | `$XDG_CONFIG_HOME/ox/config.json` (`~/.config/ox/config.json`)        | `-config`    |
+| Skills            | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                |              |
 | Database          | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                | `-db`        |
 | Ur conversations  | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                    | `-ur`        |
-| Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `oxd.sock` beside the database     | `-socket`    |
+| Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket` |
 | Session worktrees | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)       | `-worktrees` |
 | Claude's plugin   | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)             | `-plugin`    |
 | Pi's extension    | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)           | `-pi`        |
@@ -35,7 +37,7 @@ make run-dev            # run oxd and Ox.app built from this checkout, with stat
 make restart-dev        # rebuild and restart what changed in run-dev
 make build-go           # build the Go binaries into bin/
 make build-mac          # build the macOS app into apple/build/Ox.app
-make build-mac-release  # build Ox.app with oxd inside, into apple/build/Ox.app
+make build-mac-release  # build Ox.app with oxd, ox-mcp, and ur inside, into apple/build/Ox.app
 make build-ios          # build the iPhone app for Simulator
 make test-go            # run linters and Go tests (with -race)
 make test-kit           # run the tests of OxKit, the logic the Mac and iPhone apps share
@@ -70,6 +72,7 @@ open -n -W apple/build/Ox.app --args --socket PATH -select ID
 - [docs/architecture.md](docs/architecture.md) — package layout, concurrency, and Ox.app structure
 - [docs/configuration.md](docs/configuration.md) — the configuration file
 - [docs/protocol.md](docs/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
+- [docs/shell-rules.md](docs/shell-rules.md) — the rules Auto checks shell commands against
 - [docs/harnesses/claude-code.md](docs/harnesses/claude-code.md) — observed Claude Code CLI behavior
 - [docs/harnesses/pi.md](docs/harnesses/pi.md) — observed Pi RPC behavior
 - [AGENTS.md](AGENTS.md) — instructions for agents

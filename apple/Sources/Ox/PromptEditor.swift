@@ -13,8 +13,8 @@ enum MenuKey {
 // Shift+Return starts a line; a Return that an input method takes to end a
 // composition stays the input method's. menuKey sees Up, Down, Return, Tab,
 // and Escape first, and a key it takes does nothing else. Pasting or
-// dropping images, or files, attaches them instead of inserting them; text
-// and web links paste and drop as text. A click in it calls tapped.
+// dropping images, or files, attaches them; text and web links paste and
+// drop as text. A click in it calls tapped.
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let submit: () -> Void
@@ -174,8 +174,8 @@ func imageData(from pasteboard: NSPasteboard) -> Result<[Data], AttachError>? {
 #else
 import UIKit
 
-// UIKit handles multiline typing and text paste. Image paste attaches to the
-// prompt instead of putting an attachment into the text buffer. Escape on a
+// PromptEditor is the plain-text editor of a prompt. Pasting images without
+// text attaches them to the prompt; any other paste inserts text. Escape on a
 // hardware keyboard calls stop. A tap in it calls tapped.
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String

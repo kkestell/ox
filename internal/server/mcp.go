@@ -16,10 +16,10 @@ import (
 )
 
 // attach handles a connection's first request when it is an mcp/attach
-// request. It reports whether the request was one, and the session ID it attached to,
-// empty when the request was refused. An attached connection leaves s.conns
-// before the result is queued, so every notification it was ever sent is
-// ahead of the result.
+// request. It reports whether the request was one, and the session ID it
+// attached to, empty when the request was refused. An attached connection
+// leaves s.conns before the result is queued, so every notification it was
+// ever sent is ahead of the result.
 func (s *Server) attach(c *conn, reply replyFunc, request jsonrpc.Request) (string, bool) {
 	if request.Method != "mcp/attach" {
 		return "", false
@@ -144,8 +144,8 @@ type tool struct {
 	call        func(s *Server, caller *session, arguments json.RawMessage, respond func(text string, err error))
 }
 
-// tools is set in init: send_message can start a session, which gives
-// Claude the tools' names, so the table cannot initialize itself.
+// tools is set in init: its calls reach session start, which reads tools for
+// the approved tools' names, so the table cannot initialize itself.
 var tools []tool
 
 func init() {
@@ -466,8 +466,8 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, respon
 // finds the workspace with targetWorkspace. The caller's goroutine, which owns
 // its settings, checks that the caller may start a session and resolves the
 // new session's settings. The call goroutine then creates the session as
-// session/create does, worktree and all, handing it the first message before
-// it is published.
+// session/create does, worktree and all, and the session takes the first
+// message on its own goroutine once it is published.
 func createTopLevelSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	var input struct {
 		newSessionArguments
@@ -657,9 +657,9 @@ func (s *Server) onChild(caller *session, arguments json.RawMessage, respond fun
 	}
 }
 
-// archiveSessionTool archives a child of the caller, with
-// every session beneath it, on the target's goroutine, as session/archive
-// does. The archive holds only the target's family, never the caller.
+// archiveSessionTool archives a child of the caller, with every session
+// beneath it, on the target's goroutine, as session/archive does. The
+// archive holds only the target's family, never the caller.
 func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	s.onChild(caller, arguments, respond, func(target *session) {
 		switch err := target.archive(false); {
@@ -673,9 +673,9 @@ func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, r
 	})
 }
 
-// unarchiveSessionTool unarchives a child of the caller, with
-// every session beneath it, on the target's goroutine under s.mu, as
-// session/unarchive does.
+// unarchiveSessionTool unarchives a child of the caller, with every session
+// beneath it, on the target's goroutine under s.mu, as session/unarchive
+// does.
 func unarchiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	s.onChild(caller, arguments, respond, func(target *session) {
 		target.unarchive(func(err error) {

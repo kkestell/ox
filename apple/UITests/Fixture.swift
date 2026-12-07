@@ -1,7 +1,7 @@
 import Foundation
 
 // Spec describes the oxd a test starts: its workspaces and sessions.
-// apple/test_support.py builds it, for both UI test runners.
+// apple/test_support.py builds that oxd, for both UI test runners.
 struct Spec: Encodable {
     var workspaces: [WorkspaceSpec] = []
     var sessions: [SessionSpec] = []

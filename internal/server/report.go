@@ -64,8 +64,7 @@ func (s *Server) reportsToLocked(sess *session) *session {
 }
 
 // reportersLocked is the sessions that report to sess and are not being
-// deleted, oldest first: its children.
-// The caller holds Server.mu.
+// deleted, oldest first: its children. The caller holds Server.mu.
 func (s *Server) reportersLocked(sess *session) []*session {
 	var reporters []*session
 	for _, other := range s.sessions {
@@ -112,8 +111,8 @@ func (s *Server) familyChangedLocked(sess *session) {
 // deliverReports sends the session every untaken report sent to it as one
 // input, when they are ready. It runs on the session's goroutine, where
 // its published state is its current state, so the take is serialized with
-// its own archive, prompts, and starts. A ready session has no input
-// untaken, so messages already waiting go first.
+// its own archive, prompts, and starts. A session with untaken input is not
+// ready, so messages already waiting go first.
 func (sess *session) deliverReports() {
 	reports := sess.takeReports()
 	if len(reports) == 0 {

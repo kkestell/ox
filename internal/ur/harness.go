@@ -31,9 +31,9 @@ func checkEfforts(model string, efforts []string) error {
 
 // Harness starts agents that run command, the ur executable, posting to
 // endpoint, asking the Decisions API at decisions in Auto, and keeping their
-// conversations in dir, which is relative to oxd's working directory. An
-// empty endpoint or decisions leaves ur's own, OpenRouter's. providers maps a
-// model ID to the provider order its requests pin; a model without one routes
+// conversations in dir, resolved against oxd's working directory. An empty
+// endpoint or decisions leaves ur's own, OpenRouter's. providers maps a model
+// ID to the provider order its requests pin; a model without one routes
 // freely. key reads the OpenRouter API key each time ur starts.
 func Harness(command, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
 	return agent.Harness{

@@ -17,8 +17,8 @@ from stack import Service, Stack, connect
 
 # Every checkout's stack keeps its configuration, state, and socket under the
 # checkout's .state, so it runs beside other checkouts' stacks and the
-# installed Ox. The paths go by flag rather than XDG variables, so the Claude
-# sessions oxd starts, and their tools, keep the user's environment. Its
+# installed Ox. The paths go by flag rather than XDG variables, so the
+# harnesses oxd starts, and their tools, keep the user's environment. Its
 # session worktrees go outside every checkout, since oxd refuses a worktree
 # directory inside the repository. Ox.app given --socket dials only that
 # socket and never starts an oxd of its own.

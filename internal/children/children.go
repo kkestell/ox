@@ -42,8 +42,9 @@ func Start(cmd *exec.Cmd, kill func()) error {
 
 // Run starts cmd, adds it to the set, waits for it, and removes it once
 // reaped. Its kill is cmd.Process.Kill, and Wait gives up on cmd's I/O a
-// second after cmd exits or its context ends. It returns cmd's stdout, its stderr trimmed of
-// surrounding space, and the error from starting or waiting for cmd.
+// second after cmd exits or its context ends. It returns cmd's stdout, its
+// stderr trimmed of surrounding space, and the error from starting or waiting
+// for cmd.
 func Run(cmd *exec.Cmd) (stdout, stderr string, err error) {
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out

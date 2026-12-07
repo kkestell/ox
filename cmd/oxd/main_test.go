@@ -84,7 +84,7 @@ func TestIsTailscale(t *testing.T) {
 }
 
 // A ".." after a symlink names the symlink target's parent, which is where
-// ox and ox-mcp find the socket when they dial the path.
+// Ox.app and ox-mcp find the socket when they dial the path.
 func TestSocketPathResolvesLinksBeforeDotDot(t *testing.T) {
 	// t.TempDir is too long for a socket path on macOS.
 	dir, err := os.MkdirTemp("", "oxd")
@@ -496,10 +496,9 @@ exec sleep 60
 		t.Fatal(err)
 	}
 	// The stand-in Claude never starts the forwarder, and no session runs Ur;
-	// oxd only needs them there. The stand-in gh keeps oxd's startup fetch
-	// from running the user's own, and the stand-in pi, which cannot run,
-	// keeps Pi out of the configuration oxd serves.
-	for _, name := range []string{"ox-mcp", "ur", "gh", "pi"} {
+	// oxd only needs them there. The stand-in pi, which cannot run, keeps Pi
+	// out of the configuration oxd serves.
+	for _, name := range []string{"ox-mcp", "ur", "pi"} {
 		if err := os.WriteFile(filepath.Join(bin, name), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}

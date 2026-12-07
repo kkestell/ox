@@ -517,7 +517,7 @@ struct SessionRow: View, Equatable {
     }
 
     // dotColor marks a session waiting on the user orange, and an unread one
-    // blue.
+    // in the accent color.
     private var dotColor: Color? {
         if !session.archived, session.state == .requiresAction {
             .orange

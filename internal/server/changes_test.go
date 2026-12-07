@@ -168,7 +168,7 @@ func TestListChangesInWorkspace(t *testing.T) {
 }
 
 // A repository with no commits lists every file as added; a directory outside
-// a repository has no changes to list.
+// a repository fails with errNotRepository.
 func TestListChangesWithoutHistory(t *testing.T) {
 	gitEnv(t)
 	fresh := t.TempDir()

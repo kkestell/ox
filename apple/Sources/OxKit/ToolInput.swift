@@ -1,6 +1,6 @@
 import Foundation
 
-// Question is one question of an AskUserQuestion call, Claude's payload.
+// Question is one question of an AskUserQuestion call.
 public struct Question: Sendable, Equatable {
     public struct Choice: Sendable, Equatable {
         public let label: String

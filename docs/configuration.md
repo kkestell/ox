@@ -1,14 +1,12 @@
 # Configuration
 
-`oxd` reads `ox/config.json` beneath `$XDG_CONFIG_HOME`, or beneath `~/.config`
-when that is unset; `-config /absolute/path/to/config.json` chooses a different
-file. A missing file is written with the built-in catalog of Claude Code, Ur,
-and Pi, creating its directory, and then read.
+`oxd` reads the [configuration file](../README.md#files), or the file `-config
+PATH` names. A missing file is written with the built-in catalog of Claude Code,
+Ur, and Pi, creating its directory, and then read.
 
-The user's skills live in `ox/skills` beneath `$XDG_CONFIG_HOME`, or beneath
-`~/.config` when that is unset, whatever `-config` chooses: one directory per
-skill holding its `SKILL.md`. `oxd` leaves the skills directory to the user.
-Claude sessions run each as `/ox:<name>`, and
+The user's skills live in the [skills directory](../README.md#files), whatever
+`-config` chooses: one directory per skill holding its `SKILL.md`. `oxd` leaves
+the skills directory to the user. Claude sessions run each as `/ox:<name>`, and
 [`skill/list`](protocol.md#skilllist) lists their names.
 
 The checkout's `skills/` holds Ox's orchestration skills; linking each into the
@@ -63,12 +61,13 @@ Mac has when `oxd` starts. The built-in configuration omits it. When configured,
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness
 lists no models, when a default or titling choice is not configured, when Claude
-or Pi lacks `command`, when Ur sets `command`, when a harness other than Claude
-turns `thinking_summaries` on, or when a model lists `providers` on a harness
-that takes none. When the configuration offers Claude, `oxd` runs Claude at
-startup to read its model list, and refuses to start when it cannot run Claude,
-when a Claude model is one Claude does not list, or when an effort level is one
-Claude does not list for that model; see
+or Pi lacks `command`, when Ur sets `command`, when a `command` is a relative
+path, when a harness other than Claude turns `thinking_summaries` on, when an Ur
+model lists an effort level Ur does not take, or when a model lists `providers`
+on a harness that takes none. When the configuration offers Claude, `oxd` runs
+Claude at startup to read its model list, and refuses to start when it cannot
+run Claude, when a Claude model is one Claude does not list, or when an effort
+level is one Claude does not list for that model; see
 [Claude's model list](harnesses/claude-code.md#initialize-first).
 
 When the configuration offers Pi, `oxd` runs Pi at startup, with the user's Pi

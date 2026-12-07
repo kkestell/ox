@@ -295,8 +295,8 @@ func (a *Agent) Configure(patch agent.SettingsPatch, done func(error)) {
 	done(nil)
 }
 
-// Parkable is true while idle: the file holds the whole conversation, and no
-// command outlives its turn.
+// Parkable is true while idle: the conversation file holds the whole
+// conversation, and no command outlives its turn.
 func (a *Agent) Parkable() bool {
 	return a.Idle()
 }

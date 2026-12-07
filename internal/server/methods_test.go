@@ -2179,8 +2179,9 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 	}
 }
 
-// A read leaves a parked session parked. A message or read to any session but
-// a child that can be launched is refused, and reaches no one.
+// A read leaves a parked session parked. A message to any session but a child
+// that can be launched is refused, as is a read of the reader itself or of no
+// session, and neither reaches anyone.
 func TestSendMessageRefusals(t *testing.T) {
 	ms := newMessaging(t)
 	c, fromA, fromB, a, b, cs, d := ms.c, ms.fromA, ms.fromB, ms.a, ms.b, ms.cs, ms.d

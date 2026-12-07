@@ -26,7 +26,7 @@ type judgment struct {
 	cancel context.CancelFunc
 }
 
-// Judged is the decision model's answer about the call RequestID: whether it
+// Judged is the decision model's answer about the call requestID: whether it
 // runs, or the error that kept the model from answering. The harness passes it
 // to Approvals.Judged.
 type Judged struct {

@@ -33,8 +33,8 @@ const Endpoint = "https://openrouter.ai/api/v1/chat/completions"
 //
 // reads Commands on stdin and writes Events on stdout until stdin ends or
 // SIGTERM. In Auto it asks the Decisions API at -decisions about the shell
-// commands autocheck.Check judges. With -mcp, an agent.MCPServer as JSON, it starts the forwarder
-// and offers Ox's tools as session -session-id. Ask mode:
+// commands autocheck.Check judges. With -mcp, an agent.MCPServer as JSON, it
+// starts the forwarder and offers Ox's tools as session -session-id. Ask mode:
 //
 //	ur -ask -model <id> [-effort <e>] -instructions <text> [-providers <json>] [-endpoint <url>]
 //

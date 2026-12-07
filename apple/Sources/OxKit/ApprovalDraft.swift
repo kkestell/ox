@@ -74,8 +74,8 @@ public struct FormDraft: Sendable, Equatable {
 }
 
 // ApprovalDraft is an approval's unsent answer: the reply typed on a
-// permission card, or a form's answers. Deny with a reply denies with it as
-// Claude's message.
+// permission card, or a form's answers. Deny with a reply sends the reply as
+// the message the model reads.
 public struct ApprovalDraft: Sendable, Equatable {
     public var reply: String
     public var form: FormDraft

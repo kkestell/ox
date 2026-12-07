@@ -246,9 +246,10 @@ func checkTitle(title string) (string, error) {
 
 // startedRecord resolves the harness and settings of a session the caller
 // starts, on the caller's goroutine, and checks them against the
-// configuration. The session takes the caller's harness and permission mode,
-// the caller's model on the caller's harness, and the caller's effort when
-// its model offers it.
+// configuration. The session always takes the caller's permission mode. An
+// empty harness is the caller's; an empty model is the caller's, on the
+// caller's harness only; an empty effort is the caller's when the model
+// offers it, else the model's first.
 func (s *Server) startedRecord(caller *session, harnessName, model, effort string) (*store.Session, error) {
 	if harnessName == "" {
 		harnessName = caller.harness

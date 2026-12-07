@@ -29,7 +29,7 @@ type Agent struct {
 	steps    []agent.Update      // the turn's updates still to publish, one per tick
 	reply    string              // the turn's reply, sent once its steps are published; empty keeps it running
 	usage    []agent.UsageWindow // reported after the turn's reply, when the input asked
-	tool     string              // the tool call the prompt asked to approve
+	tool     string              // the ID of the tool call the prompt asked to approve
 	approval *agent.Approval     // pending until answered, interrupted, or stopped
 	config   *configured         // the configuration awaiting its tick
 	exited   bool

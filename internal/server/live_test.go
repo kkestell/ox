@@ -1171,6 +1171,7 @@ func liveWorktreeSession(l *live) {
 func liveChildReports(l *live) {
 	// A child's final reply reaches its parent as a report. Haiku may add
 	// turns of its own, so the case checks only the reports of its child.
+
 	// child has a new parent start a child with message and returns both.
 	child := func(name, message string) (string, string) {
 		l.t.Helper()

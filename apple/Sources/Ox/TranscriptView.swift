@@ -5,12 +5,12 @@ import SwiftUI
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
 // prompt, and a stored image the user opens shows in Quick Look. With a
-// new-session draft selected, it shows the draft. The Files button
-// shows the session's file tree: on the Mac in the inspector, with the file
-// opened from it in place of the transcript, and on iPhone pushed over the
-// session, with the file opened from it pushed over the tree. While the
-// transcript rests above its bottom, the composer shrinks to one row, and a tap
-// in its prompt returns the transcript to the bottom.
+// new-session draft selected, it shows the draft. The Files button shows the
+// session's file tree: on the Mac in the inspector, with the file opened from
+// it in place of the transcript, and on iPhone pushed over the session, with
+// the file opened from it pushed over the tree. While the transcript rests
+// above its bottom, the composer shrinks to one row, and a tap in its prompt
+// returns the transcript to the bottom.
 struct DetailView: View {
     let store: Store
     // away is whether the shown transcript rests above its bottom, and
@@ -527,7 +527,8 @@ struct RowView: View, Equatable {
                 if expanded {
                     MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        // Keep selectable text's hit region out of the disclosure header.
+                        // The content shape keeps the selectable text's hit
+                        // region out of the disclosure header.
                         .contentShape(Rectangle())
                 }
             }

@@ -7,12 +7,12 @@ import UIKit
 // ComposerView is the box under the transcript: the prompt and its attached
 // images over a row of the attach button, the settings menu, and one button
 // that is Stop while the session works and the draft is blank, and Send
-// otherwise. While the session works, the button's long-press menu also stops it, as
-// Escape does while the prompt shows. A draft that is a slash token opens the
-// skill menu above the box. While an approval waits, its card sits above the
-// prompt, which stays editable, and a prompt sent then queues behind the
-// approval. Compact, the box is the card, if any, over one row of the prompt
-// and the button, and a tap in the prompt calls expand.
+// otherwise. While the session works, the button's long-press menu also stops
+// it, as Escape does while the prompt shows. A draft that is a slash token
+// opens the skill menu above the box. While an approval waits, its card sits
+// above the prompt, which stays editable, and a prompt sent then queues behind
+// the approval. Compact, the box is the card, if any, over one row of the
+// prompt and the button, and a tap in the prompt calls expand.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String

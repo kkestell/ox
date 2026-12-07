@@ -71,8 +71,8 @@ func cut(text string, n int) string {
 	return text
 }
 
-// renderEntry renders a history update as one transcript entry; tool results
-// and parking are not shown.
+// renderEntry renders a history update as one transcript entry, or reports
+// false for an update the transcript leaves out, such as a tool result.
 func renderEntry(u agent.Update, failed map[string]bool) (string, bool) {
 	when := u.Time.Local().Format(timeLayout)
 	switch u.Type {
