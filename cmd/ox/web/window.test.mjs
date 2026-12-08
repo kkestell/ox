@@ -45,7 +45,7 @@ test("Rename takes a title with more than whitespace", () => {
 
 test("the title names the file, draft, or session shown", () => {
   assert.equal(title({ kind: "none" }, undefined), "Ox");
-  assert.equal(title({ kind: "draft", workspaceId: "w" }, undefined), "New Session");
+  assert.equal(title({ kind: "draft", id: "w" }, undefined), "New Session");
   assert.equal(title(sessionRoute("s"), "Fix it"), "Fix it");
   assert.equal(title(sessionRoute("s"), undefined), "Ox");
   assert.equal(title({ kind: "session", id: "s", view: { kind: "file", path: "a/b/c.go" } }, "Fix it"), "c.go");

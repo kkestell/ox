@@ -22,7 +22,7 @@ export function Detail(props: { model: WindowModel; file?: string }) {
       <Match when={props.model.draft()} keyed>
         {(draft) => (
           <main>
-            <NewSessionView draft={draft} />
+            <NewSessionView draft={draft} onAddWorkspace={props.model.addWorkspace} />
           </main>
         )}
       </Match>

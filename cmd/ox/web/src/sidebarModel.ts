@@ -321,7 +321,7 @@ export function shortAge(created: number, now: number): string {
 // that holds more than whitespace.
 export function draftLabel(text: string): string {
   const line = text
-    .split(/\r?\n|\r/)
+    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
     .map((l) => l.trim())
     .find((l) => l !== "");
   return line ?? "New Session";

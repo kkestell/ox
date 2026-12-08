@@ -34,6 +34,15 @@ The page shows the session in its address, so a link or a reload opens the same
 session. When the connection to `ox` drops, the page reconnects on its own; when
 `ox` has stopped, it asks you to reload.
 
+### Composer shortcuts
+
+On a hardware keyboard, Return sends and Shift-Return inserts a newline. On a
+touch screen, Return inserts a newline. The browser keeps Command-N and
+Command-D, so Ox uses Shift-Command-O for a new session and Shift-Command-Return
+to deny a permission request or decline a question. Command-Return allows a
+permission request, Shift-Command-D sends in a session, and Command-period or
+Escape in the message editor stops the session.
+
 ## 2. Reach it over Tailscale
 
 `ox` has no sign-in, so it serves only `localhost` and your tailnet: anyone who

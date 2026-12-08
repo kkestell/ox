@@ -76,19 +76,30 @@ export async function addWorkspace(page: Page, path: string) {
   await expect(workspaceSection(page, path)).toBeVisible();
 }
 
-export const prompt = (page: Page) => page.getByRole("textbox", { name: "Prompt" });
+export const prompt = (page: Page) => page.getByRole("textbox", { name: "Message" });
 export const send = (page: Page) => page.getByRole("button", { name: "Send", exact: true });
 export const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
-export const newSessionButton = (page: Page) => page.getByRole("button", { name: "New Session", exact: true });
-// The model picker is named "Model" followed by what it shows.
-export const model = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Model\b/ });
-// openModelPicker opens the model picker and waits for its toggle handler,
-// which runs a task after the click and focuses the search field.
-export async function openModelPicker(page: Page) {
+export const newSessionButton = (page: Page) => page.getByRole("button", { name: "New Session", exact: true }).first();
+// The settings button shows the model and effort; each setting has a submenu.
+export const model = (page: Page) => page.getByRole("main").getByRole("button", { name: "Settings" });
+export async function openSetting(page: Page, name: string) {
   await model(page).click();
-  await expect(page.getByRole("combobox", { name: "Search models" })).toBeFocused();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+  return page.getByRole("menu", { name, exact: true });
 }
-export const permissionMode = (page: Page) => page.getByRole("combobox", { name: "Permission mode" });
+export async function openModelPicker(page: Page) {
+  await openSetting(page, "Model");
+}
+export async function chooseSetting(page: Page, field: string, label: string) {
+  await (await openSetting(page, field)).getByRole("menuitemradio", { name: label, exact: true }).click();
+}
+export async function expectSetting(page: Page, field: string, label: string) {
+  await expect(
+    (await openSetting(page, field)).getByRole("menuitemradio", { name: label, exact: true }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+}
 // heading is the pane's title: the session's label, or the file it shows.
 export const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 
@@ -134,8 +145,8 @@ export const attachPixel = (page: Page, name = "pixel.png") =>
   pickFiles(page, [{ name, mimeType: "image/png", buffer: pixel }]);
 
 // thumbnail is the composer's thumbnail of the image attached as name.
-export const thumbnail = (page: Page, name = "pixel.png") =>
-  page.getByRole("main").getByRole("img", { name, exact: true });
+export const thumbnail = (page: Page, index = 1) =>
+  page.getByRole("main").getByRole("img", { name: new RegExp(`^Image ${index} of `) });
 
 // openMenu opens the context menu of a session, draft, or workspace heading.
 export async function openMenu(scope: Locator) {
@@ -150,7 +161,7 @@ export async function openMenu(scope: Locator) {
 export const menuItem = (menu: Locator, label: string) => menu.getByRole("menuitem", { name: label, exact: true });
 
 // location is the new-session draft's choice of where the session runs.
-export const location = (page: Page) => page.getByRole("combobox", { name: "Location" });
+export const location = (page: Page) => page.getByRole("button", { name: "Worktree", exact: true });
 
 // gitEnv keeps git from the user's own configuration.
 export const gitEnv = {
@@ -178,15 +189,20 @@ export function gitRepo(dir: string) {
 }
 
 // newDraft opens a new-session draft that runs in the workspace directory.
-export async function newDraft(page: Page) {
+export async function newDraft(page: Page, repository = false) {
   await newSessionButton(page).click();
-  await location(page).selectOption("local");
+  if (repository) {
+    await location(page).click();
+    await page.getByRole("menuitemradio", { name: "Work Locally" }).click();
+  }
+  await expect(prompt(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Workspace", exact: true })).not.toHaveAttribute("aria-busy", "true");
 }
 
 // newSession sends text as the first prompt of a new session in the
 // workspace directory and waits for its reply.
-export async function newSession(page: Page, text: string) {
-  await newDraft(page);
+export async function newSession(page: Page, text: string, repository = false) {
+  await newDraft(page, repository);
   await prompt(page).fill(text);
   await send(page).click();
   await expect(replies(page).last()).toHaveText(`You said: ${text}`);
@@ -205,8 +221,7 @@ export async function ask(page: Page, tool: string, inputJSON: string) {
 
 // allow answers an approval with Allow.
 export async function allow(approval: Locator) {
-  await approval.getByRole("radio", { name: "Allow" }).check();
-  await approval.getByRole("button", { name: "Submit" }).click();
+  await approval.getByRole("button", { name: "Allow" }).click();
 }
 
 // showPage fires the event a browser sends when the page is shown again.

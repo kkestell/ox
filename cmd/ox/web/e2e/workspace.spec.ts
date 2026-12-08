@@ -4,9 +4,11 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { fakeConfig } from "./services";
 import {
   addWorkspace,
+  chooseSetting,
   clocked,
   entry,
   expect,
+  expectSetting,
   files,
   fileTab,
   gitRepo,
@@ -21,7 +23,6 @@ import {
   openFile,
   openMenu,
   openModelPicker,
-  permissionMode,
   prompt,
   replies,
   rpcCalls,
@@ -112,18 +113,16 @@ test("a draft keeps its permission mode through a relay restart", async ({ ox: p
   const creates = rpcCalls(page, "session/create");
   await newDraft(page);
   await prompt(page).fill("draft through a restart");
-  await expect(permissionMode(page)).toHaveValue("manual");
-  await permissionMode(page).selectOption("auto");
+  await expectSetting(page, "Permission Mode", "Manual");
+  await chooseSetting(page, "Permission Mode", "Auto");
   const reconnect = await hold(page, "workspace/list");
   await services.restartRelay();
   await reconnect.arrived;
   await expect(send(page)).toBeDisabled();
-  await expect(permissionMode(page)).toBeDisabled();
-  await expect(model(page)).toBeDisabled();
   await prompt(page).press("Enter");
   reconnect.release();
   await expect(send(page)).toBeEnabled();
-  await expect(permissionMode(page)).toHaveValue("auto");
+  await expectSetting(page, "Permission Mode", "Auto");
   await expect(prompt(page)).toHaveValue("draft through a restart");
   expect(creates).toEqual([]);
 });
@@ -145,11 +144,11 @@ test.describe("with two harnesses", () => {
 
   test("a draft keeps its permission mode when the harness changes", async ({ ox: page }) => {
     await newDraft(page);
-    await permissionMode(page).selectOption("auto");
+    await chooseSetting(page, "Permission Mode", "Auto");
     await openModelPicker(page);
-    await page.getByRole("option", { name: "DeepSeek" }).click();
+    await page.getByRole("menuitemradio", { name: "DeepSeek" }).click();
     await expect(model(page)).toContainText("DeepSeek");
-    await expect(permissionMode(page)).toHaveValue("auto");
+    await expectSetting(page, "Permission Mode", "Auto");
   });
 });
 
@@ -279,7 +278,7 @@ test("the file tree lists folders first and hides `.git`", async ({ ox: page, se
 test("a worktree session's file tree holds only committed files", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
-  await expect(location(page)).toHaveValue("worktree");
+  await expect(location(page)).toContainText("New Worktree");
   await prompt(page).fill("committed only");
   await send(page).click();
   await expect(replies(page)).toHaveText(["You said: committed only"]);
@@ -528,7 +527,7 @@ test("the file tree shows the branch and totals above the files", async ({ ox: p
   gitRepo(services.workspace);
   writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
   writeFileSync(join(services.workspace, "src", "new.txt"), "new\n");
-  await newSession(page, "first");
+  await newSession(page, "first", true);
   await showFiles(page);
   await expect(changesRow(page)).toHaveText(/master\s*\+3\s*−1/);
   await expect(entry(page, "src")).toBeVisible();

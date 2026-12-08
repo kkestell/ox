@@ -1,122 +1,230 @@
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, onSettled, Show, untrack } from "solid-js";
 import { createImageDrop } from "./Attachments";
-import { PromptBox } from "./Composer";
+import { Composer } from "./Composer";
+import type { Sent } from "./chat";
 import { Disconnected } from "./connection";
-import type { SavedDraft } from "./drafts";
-import { useOx } from "./ox";
-import type { Defaults } from "./protocol";
-import { type ModelChoice, ModelPicker, Select } from "./SettingsFields";
-import type { Outgoing } from "./sessionControl";
+import { loadDrafts, type SavedDraft, saveDrafts } from "./drafts";
+import { Icon, type SymbolName } from "./Icon";
+import {
+  type Catalog,
+  type NewSessionForm,
+  newSessionForm,
+  offered,
+  type Repository,
+  settleRepository,
+} from "./newSession";
+import { directoryName, useOx } from "./ox";
+import { type MenuEntry, NewSessionMenus, PullDown } from "./SettingsFields";
+import { draftLabel } from "./sidebarModel";
 import { SubmittedPrompt } from "./Transcript";
+import { StatusLine } from "./Usage";
 
-// A draft's ID names its control on this page alone, so a count suffices.
-let drafts = 0;
+type Ox = ReturnType<typeof useOx>;
 
-// Repository is whether a draft's workspace can have worktrees: unknown until
-// workspace/get answers. A refused question runs the session in the workspace,
-// as Ox.app does; one the lost connection cut off is asked again.
-type Repository = "unknown" | "asking" | "repository" | "none";
-
-// A draft lives on the page through navigation and reconnect, under a control
-// of its own. Once oxd records the session it creates, created holds the
-// session's ID until the page lists the session and drops the draft. A saved
-// draft seeds its text and settings.
-export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>, saved?: SavedDraft) {
-  const id = `draft-${++drafts}`;
+// NewSession is a new-session draft, from when the user starts it until its
+// session is created, the user discards it, or its workspace is removed. Its
+// text, images, error, and creation live in its control. Once oxd creates
+// its session, created holds the session's ID and sent prompt until the page
+// lists the session.
+function createNewSession(ox: Ox, id: string, initial: NewSessionForm) {
   const control = ox.control(id);
-  const [created, setCreated] = createSignal<string>();
-  if (saved) control.setText(saved.text);
-  const [chosen, setChoice] = createSignal<Defaults | undefined>(saved?.choice);
-  const choice = () => chosen() ?? ox.state.defaults;
-  const [worktree, setWorktree] = createSignal(saved?.worktree ?? true);
+  const [form, setForm] = createSignal(initial);
   const [repository, setRepository] = createSignal<Repository>("unknown");
+  const [created, setCreated] = createSignal<{ sessionId: string; sent: Sent }>();
+  // askRepository asks whether the workspace is in a repository. When oxd
+  // cannot say, as for a workspace removed meanwhile, the session runs in the
+  // workspace directory. A question the lost connection cut off stays
+  // unknown, to be asked on the next.
   const askRepository = () => {
-    if (repository() !== "unknown") return;
-    setRepository("asking");
-    ox.repository(workspaceId).then(
-      (answer) => setRepository(answer ? "repository" : "none"),
-      (e: Error) => setRepository(e instanceof Disconnected ? "unknown" : "none"),
+    const workspace = form().workspace_id;
+    const probe = { kind: "asking" } as const;
+    setRepository(probe);
+    ox.repository(workspace).then(
+      (answer) => {
+        setRepository((current) => settleRepository(current, probe, answer));
+      },
+      (e: Error) => {
+        setRepository((current) => settleRepository(current, probe, e instanceof Disconnected ? "unknown" : false));
+      },
     );
   };
-  // saved is the draft's mirror for storage; a draft with no text has none.
-  const mirror = (): SavedDraft | undefined =>
-    control.text().trim() === ""
-      ? undefined
-      : { workspace_id: workspaceId, text: control.text(), choice: chosen(), worktree: worktree() };
-  // create creates the draft's session, whose control takes the first prompt
-  // and what the draft's composer holds by then.
-  const create = (harness: string, settings: Omit<Defaults, "harness">, inWorktree: boolean) =>
-    control.create(workspaceId, harness, settings, inWorktree, (sessionId: string, prompt: Outgoing) => {
-      ox.control(sessionId).adopt(prompt, { text: control.text(), images: control.images() });
-      setCreated(sessionId);
-    });
+  const offersWorktree = () => repository() === true;
   return {
-    workspaceId,
     id,
     control,
-    chosen,
-    choice,
-    setChoice,
-    worktree,
-    setWorktree,
+    form,
     repository,
     askRepository,
+    offersWorktree,
     created,
-    send() {
-      const selected = choice();
-      if (
-        !selected ||
-        repository() === "unknown" ||
-        repository() === "asking" ||
-        !control.canCreate() ||
-        !control.sendable()
-      )
-        return;
-      const { harness, ...settings } = selected;
-      create(harness, settings, worktree() && repository() === "repository");
+    // label is the draft's sidebar title, or undefined while the sidebar does
+    // not list it: its prompt holds neither text nor an image, nor is being
+    // created.
+    label: () => {
+      const pending = control.creating() ? control.outgoing() : created()?.sent.prompt;
+      if (control.sendable()) return draftLabel(control.text());
+      return pending ? draftLabel(pending.text) : undefined;
     },
-    saved: mirror,
+    // edit replaces the form while no creation is in flight. A new workspace
+    // takes a new question about its repository.
+    edit(next: NewSessionForm) {
+      if (control.creating() || created()) return;
+      const moved = next.workspace_id !== form().workspace_id;
+      setForm(next);
+      if (moved) setRepository("unknown");
+    },
+    canCreate: () => typeof repository() === "boolean" && !created() && control.canCreate(),
+    // create sends the draft's prompt in session/create with its settings,
+    // and a worktree only when the user chose one in a repository. The new
+    // session takes the draft's composer as it stands then.
+    create() {
+      if (typeof repository() !== "boolean" || created() || !control.canCreate()) return;
+      control.create(form(), form().worktree && offersWorktree(), (sessionId, sent) => {
+        ox.control(sessionId).adopt(sent, control.composer());
+        setCreated({ sessionId, sent });
+      });
+    },
   };
 }
 
-// locations are where a new session runs: the workspace directory, or a
-// worktree of its own.
-const local = { id: "local", name: "Local" };
-const worktree = { id: "worktree", name: "Worktree" };
+export type NewSession = ReturnType<typeof createNewSession>;
 
-export type Draft = ReturnType<typeof createDraft>;
+// createNewSessions holds the page's new-session drafts, oldest first, and
+// keeps those the sidebar lists across reloads.
+export function createNewSessions(ox: Ox, storageError: (message: string) => void) {
+  const [state, setState] = createStore<{ drafts: NewSession[] }>({ drafts: [] });
+  const drafts = () => state.drafts;
+  const [loaded, setLoaded] = createSignal(false);
+  const find = (id: string | undefined) => drafts().find((d) => d.id === id);
+  const drop = (draft: NewSession) => {
+    setState((s) => {
+      s.drafts = s.drafts.filter((d) => d.id !== draft.id);
+    });
+    ox.release(draft.id);
+  };
 
-export function NewSessionView(props: { draft: Draft }) {
+  onSettled(() => {
+    loadDrafts().then(
+      (saved) => {
+        const restored = saved.flatMap((s) => {
+          if (!s.text.trim() && !s.images.length) return [];
+          const draft = createNewSession(ox, s.id, s.form);
+          draft.control.setText(s.text);
+          draft.control.restoreImages(s.images);
+          return [draft];
+        });
+        setState((s) => {
+          s.drafts.unshift(...restored);
+        });
+        setLoaded(true);
+      },
+      (error: Error) => storageError(`Could not load drafts: ${error.message}`),
+    );
+  });
+
+  // A draft whose workspace is gone ends, and a restored draft's settings
+  // follow the defaults when the catalog no longer offers them. Before the
+  // first workspace list arrives the store is empty, so neither is known.
+  createEffect(
+    () => (ox.ready() ? drafts().filter((d) => !ox.listsWorkspace(d.form().workspace_id)) : []),
+    (removed) => {
+      for (const d of removed) drop(d);
+    },
+  );
+  createEffect(
+    () => {
+      const catalog = ox.state;
+      return ox.ready() ? drafts().filter((d) => !offered(d.form(), catalog)) : [];
+    },
+    (stale) => {
+      const defaults = ox.state.defaults;
+      if (!defaults) return;
+      for (const d of stale) d.edit({ ...d.form(), ...defaults });
+    },
+  );
+
+  // Storage holds the drafts the sidebar lists, saved one write at a time.
+  let saving = Promise.resolve();
+  createEffect(
+    () =>
+      loaded()
+        ? drafts().flatMap((d): SavedDraft[] =>
+            d.control.sendable() && !d.created()
+              ? [{ id: d.id, form: d.form(), text: d.control.text(), images: d.control.images() }]
+              : [],
+          )
+        : undefined,
+    (saved) => {
+      if (!saved) return;
+      saving = saving
+        .then(() => saveDrafts(saved))
+        .catch((error: Error) => storageError(`Could not save drafts: ${error.message}`));
+    },
+  );
+
+  return {
+    list: drafts,
+    loaded,
+    find,
+    // open returns an empty draft to show. The shown draft serves while the
+    // sidebar does not list it, moving to workspace when one is given.
+    // Otherwise a new draft starts in workspace, or else in the shown draft's
+    // or session's, or else the first.
+    open(shown: { draft?: NewSession; workspace?: string }, workspace?: string): NewSession | undefined {
+      const defaults = ox.state.defaults;
+      const workspaces = ox.workspaces();
+      if (!defaults || !workspaces.length) return undefined;
+      const current = shown.draft;
+      if (current && current.label() === undefined) {
+        if (workspace && workspaces.some((w) => w.id === workspace))
+          current.edit({ ...current.form(), workspace_id: workspace });
+        return current;
+      }
+      const wanted = workspace ?? current?.form().workspace_id ?? shown.workspace;
+      const id = workspaces.find((w) => w.id === wanted)?.id ?? workspaces[0].id;
+      const draft = createNewSession(ox, `draft-${crypto.randomUUID()}`, newSessionForm(id, defaults));
+      setState((s) => {
+        s.drafts.push(draft);
+      });
+      return draft;
+    },
+    // canDiscard is whether the user can discard a draft: no creation is in
+    // flight.
+    canDiscard: (draft: NewSession) => !draft.control.creating(),
+    discard(draft: NewSession) {
+      if (!draft.control.creating()) drop(draft);
+    },
+    // leave ends a draft the selection left with nothing in it.
+    leave(draft: NewSession) {
+      if (draft.label() === undefined && !draft.control.creating()) drop(draft);
+    },
+    // done ends a created draft once the page lists its session.
+    done: drop,
+  };
+}
+
+export type NewSessions = ReturnType<typeof createNewSessions>;
+
+// NewSessionView is a draft: its pending prompt while its session is being
+// created, its rows for the workspace and worktree, and its composer.
+export function NewSessionView(props: { draft: NewSession; onAddWorkspace?(): void }) {
   const ox = useOx();
-  const draft = props.draft;
-  // A worktree needs a Git repository with a commit, which oxd says whether
-  // the workspace has. The draft keeps the user's choice; the view shows and
-  // sends what the workspace offers, once oxd has said.
+  const draft = untrack(() => props.draft);
+  const control = draft.control;
+  // A shown draft asks whether its workspace is in a repository once oxd can
+  // answer.
   createEffect(
     () => ox.ready() && draft.repository() === "unknown",
     (ask) => {
       if (ask) draft.askRepository();
     },
   );
-  const known = () => draft.repository() === "repository" || draft.repository() === "none";
-  const worktreeOffered = () => draft.repository() === "repository";
-  const location = () => (draft.worktree() && worktreeOffered() ? "worktree" : "local");
-  const canCreate = () => known() && draft.control.canCreate();
-  // The prompt being created shows pending until the view moves to its session.
-  const creating = () => {
-    return draft.control.creating() ? draft.control.outgoing() : undefined;
+  const pending = createMemo(() => (control.creating() ? control.outgoing() : draft.created()?.sent.prompt));
+  const drop = createImageDrop(control, () => true);
+  const catalog = (): Catalog | undefined => {
+    const { harnesses, permission_modes, defaults } = ox.state;
+    return defaults && { harnesses, permission_modes, defaults };
   };
-  // A draft keeps its permission mode through a change of harness, since
-  // every harness takes every mode.
-  const pick = (value: ModelChoice) => {
-    const choice = draft.choice();
-    if (choice) draft.setChoice({ ...choice, ...value });
-  };
-  const create = (event: SubmitEvent) => {
-    event.preventDefault();
-    draft.send();
-  };
-  const drop = createImageDrop(draft.control, () => true);
   return (
     <>
       <div
@@ -127,7 +235,7 @@ export function NewSessionView(props: { draft: Draft }) {
         onDragLeave={drop.handlers.onDragLeave}
         onDrop={drop.handlers.onDrop}
       >
-        <Show when={creating()} keyed>
+        <Show when={pending()} keyed>
           {(prompt) => (
             <div class="transcript">
               <section class="queue" aria-label="Pending">
@@ -137,64 +245,115 @@ export function NewSessionView(props: { draft: Draft }) {
           )}
         </Show>
       </div>
-      <Show when={draft.control.error()}>{(error) => <p role="alert">{error()}</p>}</Show>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop attaches images, which Attach Image and a paste attach from the keyboard. */}
       <div
-        class="composer"
+        class="composer-area"
         onDragOver={drop.handlers.onDragOver}
         onDragLeave={drop.handlers.onDragLeave}
         onDrop={drop.handlers.onDrop}
       >
-        <PromptBox
-          control={draft.control}
-          onSubmit={create}
+        <DraftRows draft={draft} onAddWorkspace={props.onAddWorkspace} />
+        <Composer
+          control={control}
+          harness={draft.form().harness}
+          canSend={draft.canCreate()}
+          onSend={() => draft.create()}
           dragging={drop.dragging()}
           autofocus
           settings={
-            <Show when={draft.choice()}>
-              {(choice) => (
-                <>
-                  <ModelPicker
-                    harnesses={ox.state.harnesses}
-                    value={choice()}
-                    disabled={!draft.control.canCreate()}
-                    onChange={pick}
-                  />
-                  <Select
-                    name="permission_mode"
-                    label="Permission mode"
-                    options={ox.state.permission_modes}
-                    value={choice().permission_mode}
-                    disabled={!draft.control.canCreate()}
-                    onChange={(mode) => draft.setChoice({ ...choice(), permission_mode: mode })}
-                  />
-                </>
+            <Show when={catalog()}>
+              {(c) => (
+                <NewSessionMenus
+                  form={draft.form()}
+                  catalog={c()}
+                  disabled={control.creating() || draft.created() !== undefined}
+                  onChange={(form) => draft.edit(form)}
+                />
               )}
             </Show>
           }
-        >
-          {(form) => (
-            <button
-              type="submit"
-              form={form}
-              class="icon send"
-              aria-label="Send"
-              title="Send"
-              disabled={!canCreate() || !draft.control.sendable()}
-            />
-          )}
-        </PromptBox>
-        <div class="status-line">
-          <Select
-            name="worktree"
-            label="Location"
-            options={worktreeOffered() ? [local, worktree] : [local]}
-            value={location()}
-            disabled={!canCreate()}
-            onChange={(location) => draft.setWorktree(location === "worktree")}
-          />
-        </div>
+        />
+        <StatusLine />
       </div>
+    </>
+  );
+}
+
+// DraftRows are the draft's choices above the composer: the workspace, and in
+// a repository whether the session works in a new worktree or locally. Each
+// is a row that opens a menu of its choices.
+function DraftRows(props: { draft: NewSession; onAddWorkspace?(): void }) {
+  const ox = useOx();
+  const draft = props.draft;
+  const disabled = () => draft.control.creating() || draft.created() !== undefined;
+  const workspace = () => ox.workspaces().find((w) => w.id === draft.form().workspace_id);
+  const workspaces = (): MenuEntry[] => [
+    ...ox.workspaces().map(
+      (w): MenuEntry => ({
+        kind: "choice",
+        label: directoryName(w.path),
+        checked: w.id === draft.form().workspace_id,
+        onChoose: () => draft.edit({ ...draft.form(), workspace_id: w.id }),
+      }),
+    ),
+    ...(props.onAddWorkspace
+      ? ([
+          { kind: "divider" },
+          { kind: "action", label: "Add Workspace…", icon: "folder.badge.plus", onChoose: props.onAddWorkspace },
+        ] satisfies MenuEntry[])
+      : []),
+  ];
+  const worktrees = (): MenuEntry[] =>
+    (
+      [
+        [true, "New Worktree", "arrow.triangle.branch"],
+        [false, "Work Locally", "laptopcomputer"],
+      ] as const
+    ).map(([value, label, icon]) => ({
+      kind: "choice",
+      label,
+      icon,
+      checked: draft.form().worktree === value,
+      onChoose: () => draft.edit({ ...draft.form(), worktree: value }),
+    }));
+  return (
+    <div class="draft-rows">
+      <PullDown
+        name="Workspace"
+        class="draft-row"
+        busy={typeof draft.repository() !== "boolean"}
+        disabled={disabled()}
+        entries={workspaces()}
+        label={<DraftRow title={workspace() ? directoryName(workspace()?.path ?? "") : "Workspace"} icon="folder" />}
+      />
+      <Show when={draft.offersWorktree()}>
+        <PullDown
+          name="Worktree"
+          class="draft-row"
+          disabled={disabled()}
+          entries={worktrees()}
+          label={
+            <DraftRow
+              title={draft.form().worktree ? "New Worktree" : "Work Locally"}
+              icon={draft.form().worktree ? "arrow.triangle.branch" : "laptopcomputer"}
+            />
+          }
+        />
+      </Show>
+    </div>
+  );
+}
+
+function DraftRow(props: { title: string; icon: SymbolName }) {
+  return (
+    <>
+      <span class="row-icon">
+        <Icon name={props.icon} />
+      </span>
+      <span>{props.title}</span>
+      <span class="chevrons">
+        <Icon name="chevron.up.chevron.down" />
+      </span>
     </>
   );
 }

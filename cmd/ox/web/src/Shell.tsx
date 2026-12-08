@@ -10,7 +10,7 @@ import { type Confirmation, canAddWorkspace, canRename, confirmationText } from 
 type Prompt =
   | { kind: "confirm"; question: Confirmation }
   | { kind: "rename"; id: string; label: string }
-  | { kind: "addWorkspace" };
+  | { kind: "addWorkspace"; onAdded?: (id: string) => void };
 
 // createShell holds the window's dialogs, as Ox.app's Store holds its
 // confirmation, renaming, and failure, and takes the actions they ask
@@ -60,7 +60,7 @@ function createShell() {
     confirm,
     ask: (question: Confirmation) => setPrompt({ kind: "confirm", question }),
     rename: (session: { id: string; label: string }) => setPrompt({ kind: "rename", ...session }),
-    addWorkspace: () => setPrompt({ kind: "addWorkspace" }),
+    addWorkspace: (onAdded?: (id: string) => void) => setPrompt({ kind: "addWorkspace", onAdded }),
     archive,
     archiveBlocked,
     canArchive: (session: Session) => !ox.archived(session) && !archiveBlocked(session),
@@ -127,7 +127,9 @@ export function ShellDialogs() {
                   field="Absolute path on Mac"
                   button="Add"
                   allows={canAddWorkspace}
-                  onSubmit={(path) => shell.run(ox.addWorkspace(path))}
+                  onSubmit={(path) =>
+                    shell.run(ox.addWorkspace(path).then((result) => prompt.onAdded?.(result.workspace_id)))
+                  }
                   onClose={shell.dismissPrompt}
                 />
               );

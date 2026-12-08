@@ -1,3 +1,5 @@
+import { mkdtempSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { fakeConfig } from "./services";
 import {
@@ -13,8 +15,10 @@ import {
   newSessionButton,
   openMenu,
   openModelPicker,
-  permissionMode,
+  openSetting,
   prompt,
+  replies,
+  rpcCalls,
   send,
   sessionButton,
   sessionItem,
@@ -25,7 +29,7 @@ import {
 
 const draftRow = (page: Page, title: string) => sessionItem(page, title);
 
-test("a draft lists first in its workspace once it holds a prompt", async ({ ox: page }) => {
+test("a draft lists first in its workspace, named by its first nonblank line", async ({ ox: page }) => {
   await newSession(page, "older");
   await newDraft(page);
   await expect(sessions(page).getByRole("listitem")).toHaveCount(1);
@@ -35,18 +39,52 @@ test("a draft lists first in its workspace once it holds a prompt", async ({ ox:
   await expect(sessions(page).getByRole("listitem")).toHaveCount(2);
 });
 
-test("leaving an empty draft removes its row; leaving one with text keeps it", async ({ ox: page }) => {
+test("two drafts in the same workspace retain independent text", async ({ ox: page }) => {
+  await newDraft(page);
+  await prompt(page).fill("first draft");
+  await newDraft(page);
+  await prompt(page).fill("second draft");
+  await expect(sessions(page).getByRole("listitem").getByRole("button")).toHaveText(["second draft", "first draft"]);
+  await sessionButton(page, "first draft").click();
+  await expect(prompt(page)).toHaveValue("first draft");
+  await sessionButton(page, "second draft").click();
+  await expect(prompt(page)).toHaveValue("second draft");
+});
+
+test("an empty draft is not listed; leaving one with text keeps it", async ({ ox: page }) => {
   await newSession(page, "older");
   await newDraft(page);
-  await expect(sessions(page).getByRole("listitem")).toHaveCount(1);
+  await expect(draftRow(page, "New Session")).toHaveCount(0);
   await sessionButton(page, "older").click();
-  await expect(sessions(page).getByRole("listitem")).toHaveCount(1);
+  await expect(draftRow(page, "New Session")).toHaveCount(0);
   await newSessionButton(page).click();
   await prompt(page).fill("keep me");
   await sessionButton(page, "older").click();
   await expect(draftRow(page, "keep me")).toHaveCount(1);
   await sessionButton(page, "keep me").click();
   await expect(prompt(page)).toHaveValue("keep me");
+});
+
+test("adding a workspace from a draft selects it for creation", async ({ ox: page, services }) => {
+  const directory = mkdtempSync(join(services.workspace, "another-"));
+  await newDraft(page);
+  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add Workspace…" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Add Workspace" });
+  await dialog.getByRole("textbox", { name: "Absolute path on Mac" }).fill(directory);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Workspace", exact: true })).toContainText(basename(directory));
+  const creates = rpcCalls(page, "session/create");
+  await prompt(page).fill("new workspace");
+  await send(page).click();
+  await expect(replies(page)).toHaveText("You said: new workspace");
+  const listing = await services.request<{ workspaces: { workspace_id: string; path: string }[] }>(
+    "workspace/list",
+    {},
+  );
+  expect(creates[0].workspace_id).toBe(
+    listing.workspaces.find((w) => basename(w.path) === basename(directory))?.workspace_id,
+  );
 });
 
 test("Discard draft removes the draft, and leaves the blank page when it is open", async ({ ox: page }) => {
@@ -80,27 +118,40 @@ test("Discard draft waits while the draft is being created", async ({ ox: page }
   create.release();
 });
 
-test("a draft's text and settings survive a reload; images do not", async ({ ox: page, services }) => {
+test("a draft's text, settings and images survive a reload", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
-  await newDraft(page);
+  await newDraft(page, true);
   await prompt(page).fill("through a reload");
-  await permissionMode(page).selectOption("auto");
-  await location(page).selectOption("worktree");
+  await (await openSetting(page, "Permission Mode")).getByRole("menuitemradio", { name: "Auto" }).click();
+  await location(page).click();
+  await page.getByRole("menuitemradio", { name: "New Worktree" }).click();
   await attachPixel(page);
+  await expect(thumbnail(page)).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ox.drafts") ?? "[]")[0]?.images.length))
+    .toBe(1);
   await page.reload();
   await expect(draftRow(page, "through a reload")).toHaveCount(1);
   await sessionButton(page, "through a reload").click();
   await expect(prompt(page)).toHaveValue("through a reload");
-  await expect(permissionMode(page)).toHaveValue("auto");
-  await expect(location(page)).toHaveValue("worktree");
-  await expect(thumbnail(page)).toHaveCount(0);
+  await expect(location(page)).toContainText("New Worktree");
+  await expect(thumbnail(page)).toBeVisible();
+  await expect(
+    (await openSetting(page, "Permission Mode")).getByRole("menuitemradio", { name: "Auto" }),
+  ).toHaveAttribute("aria-checked", "true");
 });
 
-test("a draft with no text does not survive a reload", async ({ ox: page }) => {
+test("a draft with only an image survives a reload", async ({ ox: page }) => {
   await newDraft(page);
   await attachPixel(page);
+  await expect(thumbnail(page)).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ox.drafts") ?? "[]")[0]?.images.length))
+    .toBe(1);
   await page.reload();
-  await expect(sessions(page).getByRole("listitem")).toHaveCount(0);
+  await sessionButton(page, "New Session").click();
+  await expect(prompt(page)).toHaveValue("");
+  await expect(thumbnail(page)).toBeVisible();
 });
 
 test.describe("restoring drafts", () => {
@@ -134,9 +185,12 @@ test.describe("restoring drafts", () => {
     await newDraft(page);
     await prompt(page).fill("stale model");
     await openModelPicker(page);
-    await page.getByRole("option", { name: "Other" }).click();
+    await page.getByRole("menuitemradio", { name: "Other" }).click();
     await expect(model(page)).toContainText("Other");
-    await edit(page, (drafts) => drafts.map((d) => ({ ...d, choice: { ...(d.choice as object), model: "gone" } })));
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ox.drafts") ?? "[]")[0]?.form.model))
+      .toBe("other");
+    await edit(page, (drafts) => drafts.map((d) => ({ ...d, form: { ...(d.form as object), model: "gone" } })));
     await page.reload();
     await sessionButton(page, "stale model").click();
     await expect(prompt(page)).toHaveValue("stale model");
@@ -148,7 +202,13 @@ test.describe("restoring drafts", () => {
   }) => {
     await newDraft(page);
     await prompt(page).fill("listed");
-    await edit(page, (drafts) => [...drafts, { workspace_id: "nowhere", text: "lost", worktree: true }]);
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ox.drafts") ?? "[]")[0]?.text))
+      .toBe("listed");
+    await edit(page, (drafts) => [
+      ...drafts,
+      { ...drafts[0], id: "lost", form: { ...(drafts[0].form as object), workspace_id: "nowhere" }, text: "lost" },
+    ]);
     await page.reload();
     await expect(draftRow(page, "listed")).toHaveCount(1);
     await expect(draftRow(page, "lost")).toHaveCount(0);

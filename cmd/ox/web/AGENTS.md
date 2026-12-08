@@ -78,10 +78,8 @@ Ox.app on a spare port, with state under `.state/`.
   against `ox` and `oxd` with the fake harness. Each test runs its own `oxd`
   and relay on a temporary socket, database, and port, through the `services`
   fixture in `e2e/ui.ts`. `approval.spec.ts` uses Haiku and runs with
-  `OX_LIVE=1`. `make test-web` runs the Node suites `diff.test.mjs`,
-  `drafts.test.mjs`, `highlight.test.mjs`, `keys.test.mjs`, `markdown.test.mjs`,
-  `routes.test.mjs`, `scheduler.test.mjs`, `sidebarModel.test.mjs`, `snapshot.test.mjs`,
-  `style.test.mjs`, `toolInput.test.mjs`, and `window.test.mjs`.
+  `OX_LIVE=1`. `make test-web` runs the Node suites in `*.test.mjs`, including
+  the pure ports of OxKit's modules.
 
 ## Solid 2.0
 

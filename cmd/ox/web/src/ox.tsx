@@ -1,6 +1,7 @@
 import {
   createContext,
   createEffect,
+  createRoot,
   createSignal,
   createStore,
   flush,
@@ -22,11 +23,12 @@ import {
   notFound,
   type Option,
   type SessionState,
+  type Skill,
 } from "./protocol";
 import { createSessionControl, type SessionControl } from "./sessionControl";
 import type { SidebarGroup, SidebarSection } from "./sidebarModel";
 import { apply, type SessionSnapshot, settingsOf, snapshotOf } from "./snapshot";
-import { toolLabel, toolSubject } from "./toolInput";
+import { noOxTools, type OxTools, stringFields, toolLabel, toolSummary } from "./toolInput";
 
 // StoredWorkspace and StoredSession are oxd's session list as the page holds
 // it: sessions by ID, and each workspace's session IDs in oxd's order. Views
@@ -73,6 +75,7 @@ export type Session = Omit<StoredSession, "archived" | "pinned">;
 
 type Store = {
   harnesses: Record<string, Harness>;
+  ox_tools: OxTools;
   permission_modes: Option[];
   defaults?: Defaults;
   workspaces: StoredWorkspace[];
@@ -87,6 +90,7 @@ type ListRequest = "archive" | "unarchive" | "destroy" | "pin" | "unpin" | { ren
 function createOx() {
   const [state, setStore] = createStore<Store>({
     harnesses: {},
+    ox_tools: noOxTools,
     permission_modes: [],
     workspaces: [],
     sessions: {},
@@ -98,7 +102,10 @@ function createOx() {
     workspaces: Record<string, "remove">;
   }>({ sessions: {}, workspaces: {} });
   const [error, setError] = createSignal<Error>();
-  const controls = new Map<string, SessionControl>();
+  // skills are the skills oxd last listed, asked for each time a composer's
+  // draft becomes a slash token.
+  const [skills, setSkills] = createSignal<Skill[]>([]);
+  const controls = new Map<string, SessionControl & { dispose(): void }>();
   // live is the stream whose reload has installed the catalog and workspace
   // list, and holds that stream's rpc.
   const [live, setLive] = createSignal<{ rpc: Rpc }>();
@@ -158,6 +165,7 @@ function createOx() {
   // catalog is what oxd offers, the part of the store views read directly.
   const catalog: {
     readonly harnesses: Record<string, Harness>;
+    readonly ox_tools: OxTools;
     readonly permission_modes: Option[];
     readonly defaults?: Defaults;
   } = state;
@@ -185,25 +193,35 @@ function createOx() {
   function control(id: string) {
     let c = controls.get(id);
     if (!c) {
-      c = createSessionControl(
-        id,
-        (method, params) => connection.rpc(method, params),
-        () => {
-          const load = stored(id)?.load;
-          return load?.kind === "live" ? load.snapshot : undefined;
-        },
-        () => stored(id)?.state,
-        ready,
-        () => busy(id),
-        () => unarchive(id),
-      );
+      c = createRoot((dispose) => ({
+        ...createSessionControl(
+          id,
+          (method, params) => connection.rpc(method, params),
+          () => {
+            const load = stored(id)?.load;
+            return load?.kind === "live" ? load.snapshot : undefined;
+          },
+          () => stored(id)?.state,
+          ready,
+          () => {
+            const s = stored(id);
+            return s !== undefined && archived(s);
+          },
+          () => busy(id),
+          () => unarchive(id),
+        ),
+        dispose,
+      }));
       controls.set(id, c);
     }
     return c;
   }
 
   // release forgets the page's control of a session that will never exist.
-  const release = (id: string) => controls.delete(id);
+  const release = (id: string) => {
+    controls.get(id)?.dispose();
+    controls.delete(id);
+  };
 
   // retry repeats a request each second until it is answered, showing each
   // failure as the page error meanwhile. It returns undefined once the stream
@@ -323,7 +341,7 @@ function createOx() {
       sessionId: id,
       key,
       title: session.label,
-      body: `Allow ${toolLabel(tool_name)}? ${toolSubject(tool_name, input)}`,
+      body: `Allow ${toolLabel(tool_name, state.ox_tools)}? ${toolSummary(tool_name, stringFields(input), state.ox_tools) || "Input"}`,
     });
   }
 
@@ -416,17 +434,18 @@ function createOx() {
     if (!harnessList) return;
     const workspaceList = await retry(() => rpc("workspace/list", {}));
     if (!workspaceList) return;
-    const { harnesses, permission_modes, defaults } = harnessList;
+    const { harnesses, ox_tools, permission_modes, defaults } = harnessList;
     const { workspaces } = workspaceList;
     const listed = workspaces.flatMap((w) => w.sessions);
     const ids = new Set(listed.map((s) => s.session_id));
     setStore((s) => {
       s.harnesses = harnesses;
+      s.ox_tools = ox_tools;
       s.permission_modes = permission_modes;
       s.defaults = defaults;
       for (const id of Object.keys(s.sessions)) {
         if (!ids.has(id)) {
-          controls.delete(id);
+          release(id);
           delete s.sessions[id];
         }
       }
@@ -602,7 +621,7 @@ function createOx() {
         const id = params.session_id;
         // A destroyed session's approvals end with no update.
         after.push(() => withdrawNotices((_, session) => session === id));
-        controls.delete(params.session_id);
+        release(params.session_id);
         const workspace = s.workspaces.find((w) => w.id === session.workspaceId);
         if (workspace) workspace.sessions = workspace.sessions.filter((id) => id !== params.session_id);
         delete s.sessions[params.session_id];
@@ -682,6 +701,7 @@ function createOx() {
     return () => {
       setLive(undefined);
       connection.close();
+      for (const id of controls.keys()) release(id);
     };
   });
 
@@ -722,6 +742,14 @@ function createOx() {
         setListing((l) => {
           delete l.workspaces[id];
         }),
+      );
+    },
+    skills,
+    // askSkills asks oxd for the skills, keeping the last list on failure.
+    askSkills() {
+      connection.rpc("skill/list", {}).then(
+        (r) => setSkills(r.skills),
+        () => {},
       );
     },
     // repository is whether a workspace's directory can have worktrees.

@@ -79,7 +79,7 @@ test("a waiting session describes its state", async ({ ox: page }) => {
 test("archiving a worktree with unsaved work asks before discarding it", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
-  await expect(location(page)).toHaveValue("worktree");
+  await expect(location(page)).toContainText("New Worktree");
   await prompt(page).fill("unsaved work");
   await send(page).click();
   await expect(replies(page)).toHaveText(["You said: unsaved work"]);
@@ -103,9 +103,8 @@ test("selecting an unread session marks the turn read", async ({ ox: page }) => 
   const id = sessionId(page);
   // The other session is selected when the unread turn arrives.
   const turn = await hold(page, "session/send");
-  const prompt = page.getByRole("textbox", { name: "Prompt" });
-  await prompt.fill("unread turn");
-  await prompt.press("Enter");
+  await prompt(page).fill("unread turn");
+  await prompt(page).press("Enter");
   await turn.arrived;
   await newSession(page, "other session");
   turn.release();

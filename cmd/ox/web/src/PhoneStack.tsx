@@ -59,7 +59,7 @@ export function PhoneStack(props: { model: WindowModel }) {
               label="Add Workspace"
               symbol="folder.badge.plus"
               disabled={!ox.ready()}
-              onClick={() => shell.addWorkspace()}
+              onClick={model.addWorkspace}
             />
           </ToolbarGroup>
           <ReconnectingLabel />

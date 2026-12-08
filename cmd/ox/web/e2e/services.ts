@@ -63,6 +63,8 @@ export type Services = {
   socket: string;
   // workspace is an empty directory for the sessions to run in.
   workspace: string;
+  // skills is the isolated skill directory the fake harness advertises.
+  skills: string;
   // worktrees is the directory oxd makes session worktrees in.
   worktrees: string;
   // callTool calls an MCP tool as session from's Claude does, through an MCP
@@ -160,6 +162,7 @@ export async function startServices(config: object): Promise<Services> {
     url,
     socket,
     workspace,
+    skills: join(dir, "config", "ox", "skills"),
     worktrees,
     callTool: (from, name, args) => callTool(socket, from, name, args),
     request: <T>(method: string, params: object) => request(socket, method, params) as Promise<T>,

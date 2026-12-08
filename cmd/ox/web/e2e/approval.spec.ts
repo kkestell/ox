@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { haikuConfig } from "./services";
-import { allow, expect, newDraft, permissionMode, prompt, stop, test, toolCall, waiting } from "./ui";
+import { allow, expect, expectSetting, newDraft, prompt, stop, test, toolCall, waiting } from "./ui";
 
 test.skip(!process.env.OX_LIVE, "set OX_LIVE=1 to run against real Claude with Haiku");
 test.setTimeout(180_000);
@@ -11,7 +11,7 @@ test.use({ config: haikuConfig });
 
 test("Allow runs the tool", async ({ ox: page, services }) => {
   await newDraft(page);
-  await expect(permissionMode(page)).toHaveValue("manual");
+  await expectSetting(page, "Permission Mode", "Manual");
   const approval = waiting(page).getByRole("article", { name: "Allow Bash?" });
   await prompt(page).fill("Run the Bash command `touch allowed.txt`, then reply with just the word done.");
   await prompt(page).press("Enter");
@@ -24,15 +24,15 @@ test("Allow runs the tool", async ({ ox: page, services }) => {
 
 test("a typed reply denies with that message", async ({ ox: page, services }) => {
   await newDraft(page);
-  await expect(permissionMode(page)).toHaveValue("manual");
+  await expectSetting(page, "Permission Mode", "Manual");
   const approval = waiting(page).getByRole("article", { name: "Allow Bash?" });
   await prompt(page).fill(
     "Run the Bash command `touch denied.txt`. If it is denied, reply with just the word stopped.",
   );
   await prompt(page).press("Enter");
   await expect(approval).toContainText("touch denied.txt", { timeout: 120_000 });
-  await approval.getByRole("textbox", { name: "Other response" }).fill("Do not create files.");
-  await approval.getByRole("button", { name: "Submit" }).click();
+  await approval.getByRole("textbox", { name: "Reply" }).fill("Do not create files.");
+  await approval.getByRole("button", { name: "Deny" }).click();
   await expect(approval).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0, { timeout: 120_000 });
   await expect(toolCall(page, "Bash")).toContainText("Do not create files.");
@@ -41,14 +41,14 @@ test("a typed reply denies with that message", async ({ ox: page, services }) =>
 
 test("an AskUserQuestion is answered from its form", async ({ ox: page }) => {
   await newDraft(page);
-  await expect(permissionMode(page)).toHaveValue("manual");
-  const approval = waiting(page).getByRole("article", { name: "Claude asks" });
+  await expectSetting(page, "Permission Mode", "Manual");
+  const approval = waiting(page).getByRole("article", { name: "Which color?" });
   await prompt(page).fill(
     'Load and call the AskUserQuestion tool now with one single-select question, "Which color?", with the options Red and Blue. Then reply with just the chosen color.',
   );
   await prompt(page).press("Enter");
   await expect(approval.getByRole("group", { name: /Which color\?/ })).toBeVisible({ timeout: 120_000 });
-  await approval.getByRole("radio", { name: "Red" }).check();
+  await approval.getByRole("button", { name: "Red" }).click();
   await approval.getByRole("button", { name: "Submit" }).click();
   await expect(approval).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0, { timeout: 120_000 });

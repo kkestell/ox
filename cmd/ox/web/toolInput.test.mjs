@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sentMessageOf, toolLabel, toolSubject, toolSummary } from "./src/toolInput.ts";
+import {
+  toolLabel as label,
+  sentMessageOf as sentMessage,
+  stringFields,
+  toolSummary as summary,
+} from "./src/toolInput.ts";
+
+const ox = {
+  server: "ox",
+  names: ["list_models", "list_sessions", "send_message", "read_session", "create_session", "create_top_level_session"],
+};
+const toolLabel = (tool) => label(tool, ox);
+const toolSummary = (tool, input) => summary(tool, stringFields(input), ox);
+const sentMessageOf = (tool) => sentMessage(tool, ox);
 
 test("Ur's shell shows as Bash and its view_image as View", () => {
   assert.equal(toolLabel("shell"), "Bash");
@@ -29,29 +42,29 @@ test("Ox's tools show their names in PascalCase and other tools show as they arr
 });
 
 test("a call is summarized by the field that says what it does", () => {
-  assert.equal(toolSubject("mcp__ox__send_message", { to: "abc", text: "hello there" }), "hello there");
-  assert.equal(toolSubject("mcp__ox__create_session", { name: "n", title: "Review: F2", message: "go" }), "Review: F2");
+  assert.equal(toolSummary("mcp__ox__send_message", { to: "abc", text: "hello there" }), "hello there");
+  assert.equal(toolSummary("mcp__ox__create_session", { name: "n", title: "Review: F2", message: "go" }), "Review: F2");
   assert.equal(
-    toolSubject("mcp__ox__create_top_level_session", { message: "go", title: "Fix the retry", workspace: "/w" }),
+    toolSummary("mcp__ox__create_top_level_session", { message: "go", title: "Fix the retry", workspace: "/w" }),
     "Fix the retry",
   );
-  assert.equal(toolSubject("mcp__ox__read_session", { to: "abc", cursor: 3 }), "abc");
-  assert.equal(toolSubject("Bash", { command: "ls", description: "list" }), "ls");
+  assert.equal(toolSummary("mcp__ox__read_session", { to: "abc", cursor: 3 }), "abc");
+  assert.equal(toolSummary("Bash", { command: "ls", description: "list" }), "list");
 });
 
 test("Ur's calls to Ox's tools are summarized as Claude's are", () => {
-  assert.equal(toolSubject("send_message", { to: "abc", text: "hello there" }), "hello there");
-  assert.equal(toolSubject("create_session", { name: "n", title: "Review: F2", message: "go" }), "Review: F2");
+  assert.equal(toolSummary("send_message", { to: "abc", text: "hello there" }), "hello there");
+  assert.equal(toolSummary("create_session", { name: "n", title: "Review: F2", message: "go" }), "Review: F2");
   assert.equal(
-    toolSubject("create_top_level_session", { message: "go", title: "Fix the retry", workspace: "/w" }),
+    toolSummary("create_top_level_session", { message: "go", title: "Fix the retry", workspace: "/w" }),
     "Fix the retry",
   );
-  assert.equal(toolSubject("shell", { command: "ls" }), "ls");
+  assert.equal(toolSummary("shell", { command: "ls" }), "ls");
 });
 
 test("a call with an empty input has no summary", () => {
-  assert.equal(toolSubject("mcp__ox__list_sessions", {}), "");
-  assert.equal(toolSubject("Bash", {}), "");
+  assert.equal(toolSummary("mcp__ox__list_sessions", {}), "");
+  assert.equal(toolSummary("Bash", {}), "");
 });
 
 test("a call's summary is the first nonblank line of its subject", () => {

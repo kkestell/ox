@@ -4,7 +4,7 @@ import { depth, none, parent, parseRoute, routeHash, sessionRoute, trail } from 
 
 const files = { kind: "session", id: "s1", view: { kind: "files" } };
 const file = { kind: "session", id: "s1", view: { kind: "file", path: "internal/a b.go" } };
-const draft = { kind: "draft", workspaceId: "w1" };
+const draft = { kind: "draft", id: "w1" };
 
 test("each route survives its hash", () => {
   for (const route of [

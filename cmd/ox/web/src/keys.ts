@@ -34,7 +34,7 @@ const shortcuts: [Shortcut, Command][] = [
   [{ key: ".", command: true }, "stop"],
   [{ key: "a", command: true, control: true }, "archive"],
   [{ key: "Enter", command: true }, "allow"],
-  [{ key: "d", command: true }, "deny"],
+  [{ key: "Enter", command: true, shift: true }, "deny"],
   [{ key: "ArrowUp", option: true }, "previousSession"],
   [{ key: "ArrowDown", option: true }, "nextSession"],
 ];
