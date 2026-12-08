@@ -1,6 +1,6 @@
 {
   "base": "_base.json",
-  "platforms": ["mac"],
+  "platforms": ["mac", "ios"],
   "select": "Wq7vN2kLx4a",
   "mac_actions": [
     ["click-id", "files"],
@@ -10,6 +10,20 @@
     ["click-label", "ratelimit"],
     ["sleep", 0.4],
     ["click-label", "http"]
+  ],
+  "ios_actions": [
+    ["tap", "Files"],
+    ["tap", "internal"],
+    ["tap", "ratelimit"],
+    ["tap", "http"],
+    ["wait", "router.go"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Files"],
+    ["click-text", "internal"],
+    ["click-text", "ratelimit"],
+    ["click-text", "http"],
+    ["wait-text", "router.go"]
   ],
   "desktop_actions": [
     ["click", "button", "Files"],

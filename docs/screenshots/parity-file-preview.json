@@ -5,7 +5,7 @@
     ["tap", "Files"],
     ["tap", "internal"],
     ["tap", "ratelimit"],
-    ["tap", "file-internal/ratelimit/bucket.go"],
+    ["tap", "bucket.go"],
     ["wait", "bucket.go"]
   ],
   "phone_actions": [

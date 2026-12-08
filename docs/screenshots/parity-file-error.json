@@ -27,7 +27,7 @@
   ],
   "ios_actions": [
     ["tap", "Files"],
-    ["tap", "file-logo.png"],
+    ["tap", "logo.png"],
     ["wait", "Can’t Open File"]
   ],
   "desktop_actions": [

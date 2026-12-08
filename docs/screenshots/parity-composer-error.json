@@ -1,9 +1,11 @@
 {
-  "base": "parity-queued.json",
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Wq7vN2kLx4a",
   "mac_actions": [
     ["type", "Ship it."],
     ["click-id", "composer-action"],
-    ["sleep", 0.8]
+    ["wait", "the stand-in oxd runs no harness"]
   ],
   "ios_actions": [
     ["type", "Ship it."],
@@ -13,11 +15,11 @@
   "desktop_actions": [
     ["type", "textbox", "Message", "Ship it."],
     ["click", "button", "Send"],
-    ["wait-text", "session is busy"]
+    ["wait-text", "the stand-in oxd runs no harness"]
   ],
   "phone_actions": [
     ["type", "textbox", "Message", "Ship it."],
     ["click", "button", "Send"],
-    ["wait-text", "session is busy"]
+    ["wait-text", "the stand-in oxd runs no harness"]
   ]
 }
