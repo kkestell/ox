@@ -1,0 +1,187 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import {
+  addWorkspace,
+  back,
+  entry,
+  expect,
+  files,
+  heading,
+  hold,
+  newSession,
+  newSessionButton,
+  prompt,
+  replies,
+  sessionButton,
+  sessions,
+  showFiles,
+  test,
+} from "./ui";
+
+const settings = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
+const reconnecting = (page: Page) => page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
+
+test("the empty window offers Add Workspace and no session", async ({ page, services }) => {
+  await page.goto(services.url);
+  await expect(page.getByText("No Session Selected")).toBeVisible();
+  await expect(newSessionButton(page)).toBeDisabled();
+  await addWorkspace(page, services.workspace);
+  await expect(newSessionButton(page)).toBeEnabled();
+});
+
+test("Add Workspace accepts only absolute paths", async ({ page, services }) => {
+  await page.goto(services.url);
+  await page.getByRole("button", { name: "Add Workspace" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Add Workspace" });
+  const add = dialog.getByRole("button", { name: "Add", exact: true });
+  await expect(add).toBeDisabled();
+  await dialog.getByRole("textbox", { name: "Absolute path on Mac" }).fill("relative/path");
+  await expect(add).toBeDisabled();
+  await dialog.getByRole("textbox", { name: "Absolute path on Mac" }).fill(services.workspace);
+  await expect(add).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("a refused Add Workspace shows a failure alert", async ({ page, services }) => {
+  await page.goto(services.url);
+  const request = await hold(page, "workspace/create");
+  await page.getByRole("button", { name: "Add Workspace" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Add Workspace" });
+  await dialog.getByRole("textbox", { name: "Absolute path on Mac" }).fill(services.workspace);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await request.arrived;
+  await expect(dialog).toBeHidden();
+  request.fail("folder unavailable");
+  const failure = page.getByRole("alertdialog", { name: "folder unavailable" });
+  await expect(failure).toBeVisible();
+  await failure.getByRole("button", { name: "OK" }).click();
+  await expect(failure).toBeHidden();
+});
+
+test("Settings shows the iPhone tab and switches to OpenRouter", async ({ ox: page }) => {
+  await settings(page).click();
+  const dialog = page.getByRole("dialog", { name: "iPhone" });
+  await expect(dialog.getByText("iPhone connections are off.")).toBeVisible();
+  await dialog.getByRole("tab", { name: "OpenRouter" }).click();
+  const openrouter = page.getByRole("dialog", { name: "OpenRouter" });
+  await expect(openrouter.getByRole("button", { name: "Remove" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(openrouter).toBeHidden();
+});
+
+test("OpenRouter removal stays pending across tab changes and rolls back on refusal", async ({ ox: page }) => {
+  await settings(page).click();
+  await page.getByRole("tab", { name: "OpenRouter" }).click();
+  const remove = page.getByRole("button", { name: "Remove" });
+  const held = await hold(page, "openrouter/clear");
+  await remove.click();
+  await held.arrived;
+  await page.getByRole("tab", { name: "iPhone" }).click();
+  await page.getByRole("tab", { name: "OpenRouter" }).click();
+  await expect(page.getByRole("progressbar", { name: "Removing" })).toBeVisible();
+  held.fail("key refused");
+  await expect(remove).toBeEnabled();
+  await expect(page.getByText("key refused")).toBeVisible();
+});
+
+test("selecting another session from a file removes the old file stack", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "a.txt"), "file text");
+  await newSession(page, "first");
+  await newSession(page, "second");
+  await sessionButton(page, "first").click();
+  await showFiles(page);
+  await entry(page, "a.txt").click();
+  await expect(heading(page)).toHaveText("a.txt");
+  await sessionButton(page, "second").click();
+  await expect(heading(page)).toHaveText("second");
+  await page.goBack();
+  await expect(heading(page)).toHaveText("second");
+  await expect(files(page)).toBeHidden();
+  await page.goForward();
+  await expect(files(page)).toBeVisible();
+  await expect(heading(page)).toHaveText("second");
+});
+
+test("previous and next select visible sidebar rows", async ({ ox: page }) => {
+  await newSession(page, "first");
+  await newSession(page, "second");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(heading(page)).toHaveText("first");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(heading(page)).toHaveText("second");
+});
+
+test("the keyboard opens a draft and sends its prompt", async ({ ox: page }) => {
+  await page.keyboard.press("ControlOrMeta+Shift+O");
+  await expect(heading(page)).toHaveText("New Session");
+  await prompt(page).fill("keyboard prompt");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+Shift+D");
+  await expect(replies(page)).toHaveText("You said: keyboard prompt");
+});
+
+test("the desktop file detail returns to the transcript with Back", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "a.txt"), "file text");
+  await newSession(page, "first");
+  await showFiles(page);
+  await entry(page, "a.txt").click();
+  await expect(heading(page)).toHaveText("a.txt");
+  await expect(page.getByRole("region", { name: "File" })).toHaveText("file text");
+  await back(page).click();
+  await expect(replies(page)).toHaveText("You said: first");
+  await expect(files(page)).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("Files and a file push levels onto the browser history", async ({ ox: page, services }) => {
+    mkdirSync(join(services.workspace, "src"));
+    writeFileSync(join(services.workspace, "src", "a.txt"), "file text");
+    await newSession(page, "first");
+    await expect(sessions(page)).toBeHidden();
+    const sessionURL = page.url();
+    await showFiles(page);
+    await expect(page).toHaveURL(`${sessionURL}/files`);
+    await entry(page, "src").click();
+    await entry(page, "a.txt").click();
+    await expect(page).toHaveURL(`${sessionURL}/files/src/a.txt`);
+    await expect(page.getByRole("region", { name: "File" })).toHaveText("file text");
+    await page.goBack();
+    await expect(files(page)).toBeVisible();
+    await page.goBack();
+    await expect(replies(page)).toHaveText("You said: first");
+    await page.goForward();
+    await expect(files(page)).toBeVisible();
+    await page.goForward();
+    await expect(page.getByRole("region", { name: "File" })).toHaveText("file text");
+  });
+
+  test("reloading a file link restores the file and its Back stack", async ({ ox: page, services }) => {
+    writeFileSync(join(services.workspace, "a.txt"), "file text");
+    await newSession(page, "first");
+    await showFiles(page);
+    await entry(page, "a.txt").click();
+    await expect(page.getByRole("region", { name: "File" })).toHaveText("file text");
+    await page.reload();
+    await expect(page.getByRole("region", { name: "File" })).toHaveText("file text");
+    await back(page).click();
+    await expect(files(page)).toBeVisible();
+    await back(page).click();
+    await expect(replies(page)).toHaveText("You said: first");
+    await back(page).click();
+    await expect(sessions(page)).toBeVisible();
+  });
+
+  test("a reconnect is visible in the session", async ({ ox: page, services }) => {
+    await newSession(page, "first");
+    const list = await hold(page, "workspace/list");
+    await services.restartRelay();
+    await list.arrived;
+    await expect(reconnecting(page)).toBeVisible();
+    list.release();
+    await expect(reconnecting(page)).toBeHidden();
+  });
+});

@@ -1,0 +1,101 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Ty4cH9qZd6f",
+  "histories": {
+    "Ty4cH9qZd6f": [
+      {
+        "type": "prompt",
+        "text": "Move CI to arm64 runners."
+      },
+      {
+        "type": "call",
+        "tool": "read",
+        "input": {
+          "path": ".github/workflows/ci.yml"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "grep",
+        "input": {
+          "pattern": "runs-on",
+          "path": ".github"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "find",
+        "input": {
+          "pattern": "*.Dockerfile"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "ls",
+        "input": {
+          "path": "build"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "docker buildx build --platform linux/arm64 ."
+        },
+        "result": "error: failed to solve: no match for platform",
+        "error": true
+      },
+      {
+        "type": "call",
+        "tool": "edit",
+        "input": {
+          "path": ".github/workflows/ci.yml"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "write",
+        "input": {
+          "path": "build/arm64.Dockerfile"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "done"
+      },
+      {
+        "type": "prompt",
+        "text": "Try the build again."
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "docker buildx build --platform linux/arm64 -t ci:arm64 ."
+        }
+      },
+      {
+        "type": "done",
+        "text": "Interrupted",
+        "error": true
+      },
+      {
+        "type": "prompt",
+        "text": "Run just the tests."
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "go test ./..."
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,109 @@
+/* SessionView.tsx */
+/* The transcript flows top-down, so content added below the viewport cannot move
+   what is above it. SessionView pins the bottom while the transcript follows. */
+.log-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.log { flex: 1; min-height: 0; overflow-y: auto; }
+.log-frame > button.jump {
+  position: absolute; bottom: var(--space-4); left: 50%; translate: -50% 0; width: var(--control-height); height: var(--control-height);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-full); background: var(--card); box-shadow: var(--shadow-sm);
+}
+.log-frame > button.jump:hover { background: var(--accent); }
+/* The transcript's content lines up with the composer's buttons and status line. */
+.transcript {
+  flex: none; min-height: 100%; display: flex; flex-direction: column; gap: var(--space-3);
+  padding: var(--space-4) calc(var(--inset) + var(--border-width) + var(--composer-padding-x));
+}
+:is(.log, .log-frame) ~ :is([role="alert"], [role="status"]) { padding: 0 var(--inset); font-size: var(--text-xs); text-align: right; }
+.prompt { overflow-wrap: break-word; }
+.error { color: var(--destructive); white-space: pre-wrap; overflow-wrap: break-word; }
+.log .prompt {
+  align-self: flex-end; max-width: var(--prompt-max-width); padding: var(--space-3) var(--space-4); border-radius: var(--radius-xl);
+  background: var(--secondary); color: var(--secondary-foreground); box-shadow: var(--shadow-sm);
+}
+.log .prompt.queued { opacity: var(--opacity-dim); }
+.log .prompt.sent { align-self: flex-start; }
+.log .queue { display: flex; flex-direction: column; gap: var(--space-3); }
+.log .message .from { font-size: var(--text-xs); color: var(--muted-foreground); }
+.log .reports { display: flex; flex-direction: column; gap: var(--space-3); }
+.prompt:has(> .images) { display: flex; flex-direction: column; gap: var(--space-2); }
+.images { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.images > .image { max-width: 100%; }
+.images img { display: block; max-width: 100%; max-height: var(--image-max-height); object-fit: contain; }
+.log .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--card); }
+
+.log .reasoning > .markdown { color: var(--muted-foreground); }
+.reasoning .chevron-right { align-self: center; margin-left: var(--space-1); color: var(--muted-foreground); }
+.reasoning[open] .chevron-right::before { transform: rotate(90deg); }
+/* A row's summary padding widens its hit area into the transcript's gap, so
+   text keeps the gap's distance from the items around it. A tool row after a
+   closed one sits a space below it. */
+details:is(.tool, .reasoning) { margin-top: calc(-1 * var(--space-1)); }
+details:is(.tool, .reasoning):not([open]) { margin-bottom: calc(-1 * var(--space-1)); }
+details.tool:not([open]) + details.tool { margin-top: calc(-1 * var(--space-3)); }
+details:is(.tool, .reasoning) summary { display: flex; align-items: baseline; padding: var(--space-1) 0; list-style: none; cursor: default; }
+details:is(.tool, .reasoning) summary::-webkit-details-marker { display: none; }
+details:is(.tool, .reasoning) .name { flex: none; }
+.marker { flex: none; align-self: center; width: var(--marker-width); height: var(--space-5); display: flex; align-items: center; }
+.marker:is(.running, .done, .failed)::before {
+  width: var(--status-dot); height: var(--status-dot); margin-left: var(--space-1); border-radius: var(--radius-full); mask: none;
+}
+.marker.failed { color: var(--destructive); }
+.marker.stopped { --icon: url(lucide-static/icons/circle-stop.svg); color: var(--muted-foreground); }
+details.tool .detail {
+  min-width: 0; margin-left: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted-foreground);
+}
+/* The card lines up under the tool's name. */
+details.tool .card {
+  margin: var(--space-2) 0 0 var(--marker-width); border-radius: var(--radius-xl); overflow: hidden;
+  background: var(--card); box-shadow: var(--shadow-sm);
+}
+details.tool pre { padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: pre-wrap; overflow-wrap: break-word; font-size: var(--text-xs); }
+details.tool pre + pre { border-top: var(--border-width) solid var(--border); }
+/* A tool's images line up under its name, as its card does. */
+details.tool + .images { margin-left: var(--marker-width); }
+/* Working… sits in the transcript as a tool row does, so the row that replaces
+   it takes its place without moving the transcript. */
+.log .working {
+  display: flex; align-items: center; margin: calc(-1 * var(--space-1)) 0; padding: var(--space-1) 0;
+  color: var(--muted-foreground); animation: pulse var(--duration-loop) ease-in-out infinite alternate;
+}
+details.tool:not([open]) + .working { margin-top: calc(-1 * var(--space-3)); }
+/* The spinner centers on a tool row's status dot. */
+.working .spinner {
+  flex: none; width: var(--marker-width); padding-right: calc(var(--marker-width) - var(--status-dot) - 2 * var(--space-1));
+  text-align: center; font-family: var(--font-mono);
+}
+@keyframes pulse { from { opacity: 1; } to { opacity: var(--opacity-faint); } }
+
+/* Tool markers. */
+.marker.done { color: var(--status-idle); }
+.marker.running { animation: breathe var(--duration-loop) ease-in-out infinite alternate; }
+@keyframes breathe { from { color: var(--status-running); } to { color: var(--status-running-bright); } }
+
+/* Markdown.tsx */
+.markdown { --code-background: var(--secondary); overflow-wrap: break-word; white-space: normal; }
+.prompt .markdown { --code-background: var(--background); }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown :is(p, ul, ol, pre, blockquote, table) { margin: var(--space-2) 0; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-3) 0 var(--space-2); font-weight: var(--font-semibold); font-size: inherit; }
+.markdown h1 { font-size: var(--text-h1); }
+.markdown h2 { font-size: var(--text-h2); }
+.markdown :is(ul, ol) { padding-left: var(--space-6); }
+.markdown code { padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-xs); background: var(--code-background); font-size: var(--text-sm); }
+.markdown pre {
+  padding: var(--space-2) var(--space-3); overflow-x: auto; border-radius: var(--radius-lg); background: var(--code-background);
+  font-size: var(--text-xs); white-space: pre;
+}
+.markdown pre code { padding: 0; background: none; font-size: inherit; }
+.markdown blockquote { padding-left: var(--space-3); border-left: var(--border-width-lg) solid var(--border); color: var(--muted-foreground); }
+.markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
+.markdown :is(th, td) { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--border); }
+.markdown hr { border: 0; border-top: var(--border-width) solid var(--border); }
+.markdown a { color: inherit; text-decoration: underline; }
+
+@media (pointer: coarse) {
+  .markdown code { font-size: var(--text-lg); }
+  .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
+}

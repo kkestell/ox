@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run oxd and Ox.app built from this checkout, and the iPhone app when the
-checkout's configuration sets iphone_port. Press Enter, or run make
+"""Run oxd, the ox web relay, and Ox.app built from this checkout, and the
+iPhone app when the checkout's configuration sets iphone_port. Press Enter, or run make
 restart-dev, to rebuild, restart what changed, and reopen the apps."""
 
 import asyncio
@@ -8,6 +8,7 @@ import contextlib
 import json
 from pathlib import Path
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,13 @@ OXD_ARGS = [
 ]
 
 
+def free_port():
+    """A port the OS reports free, found by listening on port 0 and closing."""
+    with socket.socket() as s:
+        s.bind(("localhost", 0))
+        return s.getsockname()[1]
+
+
 def simctl(*args):
     return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True).stdout.strip()
 
@@ -60,6 +68,9 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)
     services = [
         Service("oxd", "bin/oxd", OXD_ARGS, starts=["bin/ur", "bin/ox-mcp"]),
+        # The relay serves the web UI on a free port, so it runs beside other
+        # checkouts' stacks; it prints the address it serves on.
+        Service("ox", "bin/ox", [f"-config={CONFIG}", f"-socket={SOCKET}", f"-web-address=localhost:{free_port()}"]),
         Service("Ox.app", "apple/build/Ox.app/Contents/MacOS/Ox", ["--socket", str(SOCKET)], detached=True),
     ]
     build = "make build-go build-mac"

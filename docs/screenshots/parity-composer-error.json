@@ -1,0 +1,25 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Wq7vN2kLx4a",
+  "mac_actions": [
+    ["type", "Ship it."],
+    ["click-id", "composer-action"],
+    ["wait", "the stand-in oxd runs no harness"]
+  ],
+  "ios_actions": [
+    ["type", "Ship it."],
+    ["tap", "composer-action"],
+    ["wait", "composer-error"]
+  ],
+  "desktop_actions": [
+    ["type", "textbox", "Message", "Ship it."],
+    ["click", "button", "Send"],
+    ["wait-text", "the stand-in oxd runs no harness"]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "Ship it."],
+    ["click", "button", "Send"],
+    ["wait-text", "the stand-in oxd runs no harness"]
+  ]
+}

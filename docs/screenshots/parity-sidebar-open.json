@@ -1,0 +1,19 @@
+{
+  "base": "parity-sidebar-families.json",
+  "mac_actions": [
+    ["click-label", "Show Child Sessions", 0],
+    ["sleep", 0.5]
+  ],
+  "ios_actions": [
+    ["tap", "Show Child Sessions", 0],
+    ["wait", "session-Fa4Kid00aaa"]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Show Child Sessions", 0],
+    ["wait-text", "Cache remote builds"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Show Child Sessions", 0],
+    ["wait-text", "Cache remote builds"]
+  ]
+}

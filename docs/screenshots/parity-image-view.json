@@ -1,0 +1,20 @@
+{
+  "base": "parity-messages.json",
+  "mac_capture": "region",
+  "mac_actions": [
+    ["click-label", "Image 1 of 2"],
+    ["sleep", 1.5]
+  ],
+  "ios_actions": [
+    ["tap", "Image 1 of 2"],
+    ["wait", "Done"]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Image 1 of 2"],
+    ["wait", "dialog", "Image 1 of 2"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Image 1 of 2"],
+    ["wait", "dialog", "Image 1 of 2"]
+  ]
+}

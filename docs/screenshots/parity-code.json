@@ -1,0 +1,20 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Oi6bJ5eRn9h",
+  "histories": {
+    "Oi6bJ5eRn9h": [
+      {
+        "type": "prompt",
+        "text": "Show me the limiter in Swift, Python, and TypeScript."
+      },
+      {
+        "type": "text",
+        "text": "Here are the three handlers side by side.\n\n```swift\nstruct Limit: Sendable {\n    let perMinute: Int\n    // Burst allows short spikes.\n    func allows(_ n: Int) -> Bool { n <= perMinute }\n}\n```\n\n```python\ndef take(bucket: dict, now: float) -> bool:\n    \"\"\"Refill, then take one token.\"\"\"\n    bucket[\"tokens\"] = min(bucket[\"burst\"], bucket[\"tokens\"] + now * 0.5)\n    return bucket[\"tokens\"] >= 1\n```\n\n```typescript\nexport async function limit(req: Request): Promise<Response | null> {\n  const tenant = req.headers.get(\"x-tenant\") ?? \"anonymous\";\n  return (await take(tenant)) ? null : new Response(\"rate limited\", { status: 429 });\n}\n```\n\n| Plan | Requests / min | Burst | Notes |\n| --- | ---: | ---: | --- |\n| Free | 60 | 20 | Shared pool |\n| Team | 600 | 100 | Per seat |\n| Enterprise | 6,000 | 1,000 | Negotiated |"
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

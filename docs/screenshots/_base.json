@@ -287,53 +287,57 @@
       ]
     }
   ],
-  "files": {
-    "": [
-      ["cmd", true],
-      ["internal", true],
-      ["loadtest", true],
-      ["go.mod", false],
-      ["go.sum", false],
-      ["README.md", false]
-    ],
-    "cmd": [
-      ["atlas", true]
-    ],
-    "internal": [
-      ["http", true],
-      ["ratelimit", true],
-      ["tenant", true]
-    ],
-    "internal/http": [
-      ["auth.go", false],
-      ["log.go", false],
-      ["router.go", false]
-    ],
-    "internal/ratelimit": [
-      ["bucket.go", false],
-      ["bucket_test.go", false],
-      ["refill.lua", false]
-    ],
-    "internal/tenant": [
-      ["plan.go", false],
-      ["store.go", false]
-    ],
-    "loadtest": [
-      ["search.js", false]
-    ]
-  },
-  "file_contents": {
-    "internal/ratelimit/bucket.go": "package ratelimit\n\nimport (\n\t\"context\"\n\t_ \"embed\"\n\t\"net/http\"\n\t\"strconv\"\n\t\"time\"\n\n\t\"atlas/internal/tenant\"\n\t\"github.com/redis/go-redis/v9\"\n)\n\n//go:embed refill.lua\nvar refillScript string\n\n// Bucket enforces per-tenant token buckets backed by Redis so limits hold\n// across every API replica.\ntype Bucket struct {\n\tclient *redis.Client\n\tscript *redis.Script\n\tnow    func() time.Time\n}\n\n// New returns a Bucket using client for atomic token refills.\nfunc New(client *redis.Client) *Bucket {\n\treturn &Bucket{\n\t\tclient: client,\n\t\tscript: redis.NewScript(refillScript),\n\t\tnow:    time.Now,\n\t}\n}\n\n// Take removes one token for tenantID under limit. When the bucket is empty,\n// ok is false and wait is the time until the next token is available.\nfunc (b *Bucket) Take(ctx context.Context, tenantID string, limit tenant.Limit) (wait time.Duration, ok bool) {\n\tnowMs := b.now().UnixMilli()\n\tkey := \"rl:tenant:\" + tenantID\n\tres, err := b.script.Run(ctx, b.client, []string{key}, limit.PerMinute, limit.Burst, nowMs).Int64Slice()\n\tif err != nil {\n\t\t// Fail open when Redis is unreachable.\n\t\treturn 0, true\n\t}\n\tif res[0] == 1 {\n\t\treturn 0, true\n\t}\n\treturn time.Duration(res[1]) * time.Millisecond, false\n}\n\n// Middleware rate limits every public route by the authenticated tenant's plan.\nfunc Middleware(b *Bucket) func(http.Handler) http.Handler {\n\treturn func(next http.Handler) http.Handler {\n\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t\tt := tenant.From(r.Context())\n\t\t\tif wait, ok := b.Take(r.Context(), t.ID, t.Plan.Limit()); !ok {\n\t\t\t\tsecs := max(1, int(wait.Seconds()))\n\t\t\t\tw.Header().Set(\"Retry-After\", strconv.Itoa(secs))\n\t\t\t\thttp.Error(w, \"rate limited\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tnext.ServeHTTP(w, r)\n\t\t})\n\t}\n}\n"
-  },
-  "changes": {
-    "branch": "ox/rate-limit",
-    "files": [
-      {"path": "internal/ratelimit/bucket.go", "status": "added", "added": 64, "removed": 0},
-      {"path": "internal/ratelimit/bucket_test.go", "status": "added", "added": 52, "removed": 0},
-      {"path": "internal/ratelimit/refill.lua", "status": "added", "added": 21, "removed": 0},
-      {"path": "internal/http/router.go", "status": "modified", "added": 9, "removed": 3},
-      {"path": "internal/tenant/plan.go", "status": "modified", "added": 14, "removed": 2}
-    ]
+  "directories": {
+    "Wq7vN2kLx4a": {
+      "files": {
+        "": [
+          ["cmd", true],
+          ["internal", true],
+          ["loadtest", true],
+          ["go.mod", false],
+          ["go.sum", false],
+          ["README.md", false]
+        ],
+        "cmd": [
+          ["atlas", true]
+        ],
+        "internal": [
+          ["http", true],
+          ["ratelimit", true],
+          ["tenant", true]
+        ],
+        "internal/http": [
+          ["auth.go", false],
+          ["log.go", false],
+          ["router.go", false]
+        ],
+        "internal/ratelimit": [
+          ["bucket.go", false],
+          ["bucket_test.go", false],
+          ["refill.lua", false]
+        ],
+        "internal/tenant": [
+          ["plan.go", false],
+          ["store.go", false]
+        ],
+        "loadtest": [
+          ["search.js", false]
+        ]
+      },
+      "file_contents": {
+        "internal/ratelimit/bucket.go": "package ratelimit\n\nimport (\n\t\"context\"\n\t_ \"embed\"\n\t\"net/http\"\n\t\"strconv\"\n\t\"time\"\n\n\t\"atlas/internal/tenant\"\n\t\"github.com/redis/go-redis/v9\"\n)\n\n//go:embed refill.lua\nvar refillScript string\n\n// Bucket enforces per-tenant token buckets backed by Redis so limits hold\n// across every API replica.\ntype Bucket struct {\n\tclient *redis.Client\n\tscript *redis.Script\n\tnow    func() time.Time\n}\n\n// New returns a Bucket using client for atomic token refills.\nfunc New(client *redis.Client) *Bucket {\n\treturn &Bucket{\n\t\tclient: client,\n\t\tscript: redis.NewScript(refillScript),\n\t\tnow:    time.Now,\n\t}\n}\n\n// Take removes one token for tenantID under limit. When the bucket is empty,\n// ok is false and wait is the time until the next token is available.\nfunc (b *Bucket) Take(ctx context.Context, tenantID string, limit tenant.Limit) (wait time.Duration, ok bool) {\n\tnowMs := b.now().UnixMilli()\n\tkey := \"rl:tenant:\" + tenantID\n\tres, err := b.script.Run(ctx, b.client, []string{key}, limit.PerMinute, limit.Burst, nowMs).Int64Slice()\n\tif err != nil {\n\t\t// Fail open when Redis is unreachable.\n\t\treturn 0, true\n\t}\n\tif res[0] == 1 {\n\t\treturn 0, true\n\t}\n\treturn time.Duration(res[1]) * time.Millisecond, false\n}\n\n// Middleware rate limits every public route by the authenticated tenant's plan.\nfunc Middleware(b *Bucket) func(http.Handler) http.Handler {\n\treturn func(next http.Handler) http.Handler {\n\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t\tt := tenant.From(r.Context())\n\t\t\tif wait, ok := b.Take(r.Context(), t.ID, t.Plan.Limit()); !ok {\n\t\t\t\tsecs := max(1, int(wait.Seconds()))\n\t\t\t\tw.Header().Set(\"Retry-After\", strconv.Itoa(secs))\n\t\t\t\thttp.Error(w, \"rate limited\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tnext.ServeHTTP(w, r)\n\t\t})\n\t}\n}\n"
+      },
+      "changes": {
+        "branch": "ox/rate-limit",
+        "files": [
+          {"path": "internal/ratelimit/bucket.go", "status": "added", "added": 64, "removed": 0},
+          {"path": "internal/ratelimit/bucket_test.go", "status": "added", "added": 52, "removed": 0},
+          {"path": "internal/ratelimit/refill.lua", "status": "added", "added": 21, "removed": 0},
+          {"path": "internal/http/router.go", "status": "modified", "added": 9, "removed": 3},
+          {"path": "internal/tenant/plan.go", "status": "modified", "added": 14, "removed": 2}
+        ]
+      }
+    }
   },
   "histories": {
     "Wq7vN2kLx4a": [

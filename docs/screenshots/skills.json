@@ -2,8 +2,12 @@
   "base": "_base.json",
   "platforms": ["mac"],
   "select": "Wq7vN2kLx4a",
-  "actions": [
+  "mac_actions": [
     ["type", "/"],
     ["sleep", 0.5]
+  ],
+  "desktop_actions": [
+    ["type", "textbox", "Message", "/"],
+    ["wait-text", "/ox:review"]
   ]
 }

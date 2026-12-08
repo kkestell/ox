@@ -1,0 +1,25 @@
+{
+  "base": "parity-sidebar-families.json",
+  "mac_capture": "region",
+  "mac_actions": [
+    ["click-label", "Show Child Sessions", 0],
+    ["sleep", 0.5],
+    ["menu-id", "session-Fa1Root0aaa"],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "Show Child Sessions", 0],
+    ["long-press", "session-Fa1Root0aaa"],
+    ["wait", "Delete…"]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Show Child Sessions", 0],
+    ["context-menu", "button", "Split the monorepo build"],
+    ["wait", "menuitem", "Delete…"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Show Child Sessions", 0],
+    ["context-menu", "button", "Split the monorepo build"],
+    ["wait", "menuitem", "Delete…"]
+  ]
+}

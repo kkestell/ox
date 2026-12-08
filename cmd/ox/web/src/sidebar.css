@@ -1,0 +1,165 @@
+/* Sidebar.tsx: Ox.app's session sidebar. The Mac's metrics are the defaults;
+   the iPhone layout below the breakpoint takes iOS's. */
+:root {
+  /* The selected row draws gray, as an unfocused Mac sidebar draws it. */
+  --sidebar-selection: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 10%));
+  /* Rows: a selection inset from the column's edges, the content inset in
+     it, each level of children a step further in. */
+  --sidebar-row-height: 32px;
+  --sidebar-row-inset: 10px;
+  --sidebar-row-padding: 6px;
+  --sidebar-row-corner: 8px;
+  --sidebar-indent: 20px;
+  /* The title and its family chevron, the gap before the mark, the mark's
+     column, and the fade over a cut title's end. */
+  --sidebar-chevron-gap: 6px;
+  --sidebar-chevron-width: 16px;
+  --sidebar-chevron-size: 11px;
+  --sidebar-mark-gap: 12px;
+  --sidebar-mark-width: 16px;
+  --sidebar-mark-symbol: 17px;
+  --sidebar-spinner: 16px;
+  --sidebar-fade: linear-gradient(to right, black calc(100% - 24px), transparent);
+  /* Workspace headings: 4 points below on the Mac, groups apart. */
+  --sidebar-heading-inset: 4px;
+  --sidebar-heading-height: 19px;
+  --sidebar-heading-padding: 4px;
+  --sidebar-group-gap: 14px;
+  --sidebar-open-duration: 300ms;
+  --sidebar-close-duration: 225ms;
+  /* The shimmer: a band of the secondary label color half 30% of the title
+     wide, drawn at the middle of a background three titles wide, which moves
+     from 90% to 10% to sweep the band from before the title to past it. */
+  --shimmer-gradient: linear-gradient(90deg, var(--label) 40%, var(--secondary-label) 50%, var(--label) 60%);
+  --shimmer-size: 300% 100%;
+  --shimmer-start: 90%;
+  /* The section control. */
+  --segment-width: 36px;
+  --segment-height: 28px;
+  --segment-padding: 3.5px;
+  --segment-symbol: 17px;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --sidebar-selection: light-dark(#d1d1d6, #3a3a3c);
+    --sidebar-row-height: 44px;
+    --sidebar-row-inset: 16px;
+    --sidebar-row-padding: 20px;
+    --sidebar-row-corner: 10px;
+    --sidebar-indent: 24px;
+    --sidebar-chevron-size: 14px;
+    --sidebar-mark-symbol: 19px;
+    --sidebar-spinner: 20px;
+    --sidebar-heading-inset: 20px;
+    --sidebar-heading-height: 44px;
+    --sidebar-heading-padding: 10px;
+    --sidebar-group-gap: 0px;
+    --segment-width: 40px;
+    --segment-height: 38px;
+    --segment-padding: 4px;
+    --segment-symbol: 21px;
+    --sidebar-phone-list-top: 3px;
+  }
+}
+
+nav.sidebar {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--sidebar-background);
+}
+nav.sidebar[hidden] { display: none; }
+
+.sections { display: flex; padding: var(--segment-padding); border-radius: var(--corner-capsule); }
+.sections .segment {
+  --symbol-size: var(--segment-symbol);
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: var(--segment-width); height: var(--segment-height); border-radius: var(--corner-capsule); color: var(--label);
+}
+.sections .segment:has(input:checked) { background: var(--sidebar-selection); }
+.sections .segment:has(input:focus-visible) { outline: var(--focus-outline); }
+.sections input { position: absolute; inset: 0; margin: 0; appearance: none; opacity: 0; cursor: default; }
+
+/* The list scrolls under the bar's edge. Each workspace is a group under
+   its heading. */
+.sidebar-list { position: relative; flex: 1; min-height: 0; overflow-y: auto;  }
+.sidebar-list ul { list-style: none; }
+@media (max-width: 700px) {
+  .sidebar-list { padding-top: var(--sidebar-phone-list-top); }
+  .phone-bar > .section-slot { position: absolute; left: 50%; translate: -50% 0; display: flex; }
+}
+.sidebar .group + .group { margin-top: var(--sidebar-group-gap); }
+.sidebar .heading {
+  display: flex; align-items: flex-end; height: var(--sidebar-heading-height);
+  margin: 0 var(--sidebar-row-inset); padding: 0 0 var(--sidebar-heading-padding) var(--sidebar-heading-inset);
+  font-size: var(--subheadline); font-weight: var(--font-semibold); color: var(--secondary-label);
+}
+.sidebar .heading button { gap: var(--sidebar-chevron-gap); flex: 1; justify-content: flex-start; min-width: 0; color: inherit; cursor: default; }
+.sidebar .heading .name { min-width: 0; overflow: hidden; white-space: nowrap; }
+.sidebar .chevron, .sidebar .row .family {
+  --symbol-size: var(--sidebar-chevron-size);
+  display: flex; justify-content: center; width: var(--sidebar-chevron-width);
+}
+.sidebar .chevron .symbol, .sidebar .row .family .symbol { transition: rotate var(--sidebar-close-duration) ease-in-out; }
+.sidebar [aria-expanded="true"] .chevron .symbol, .sidebar .row .family[aria-expanded="true"] .symbol { rotate: 90deg; }
+
+/* A row: its title and family chevron, then its mark in the trailing
+   column. A child's title is a size smaller than its parent's. */
+.sidebar .row {
+  display: flex; align-items: center; height: var(--sidebar-row-height); margin: 0 var(--sidebar-row-inset);
+  padding: 0 var(--sidebar-row-padding); border-radius: var(--sidebar-row-corner); cursor: default;
+  /* Keep long lists in the normal document flow, but skip laying out and
+     painting the rows away from the scrollport. */
+  content-visibility: auto; contain-intrinsic-block-size: var(--sidebar-row-height);
+  overflow: clip;
+  transition: height var(--sidebar-open-duration) ease-in-out, opacity var(--sidebar-open-duration) ease-in-out,
+    visibility var(--sidebar-open-duration), content-visibility var(--sidebar-open-duration) allow-discrete;
+  -webkit-touch-callout: none; user-select: none;
+}
+.sidebar .row.concealed {
+  height: 0; opacity: 0; visibility: hidden; content-visibility: hidden; pointer-events: none;
+  transition-duration: var(--sidebar-close-duration);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .row { transition: none; }
+  .sidebar .chevron .symbol, .sidebar .row .family .symbol { transition: none; }
+}
+.sidebar .row.selected { background: var(--sidebar-selection); }
+.sidebar .row.child { font-size: var(--callout); }
+.sidebar .row .open {
+  flex: 0 1 auto; min-width: 0; justify-content: flex-start; margin-left: calc(var(--depth) * var(--sidebar-indent));
+  border-radius: 0; cursor: default; text-align: left;
+}
+.sidebar .row .family { flex: none; align-self: stretch; margin-left: var(--sidebar-chevron-gap); border-radius: 0; cursor: default; }
+.sidebar .row .mark {
+  --symbol-size: var(--sidebar-mark-symbol);
+  flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: var(--sidebar-mark-width);
+  margin-left: auto; padding-left: var(--sidebar-mark-gap); color: var(--secondary-label);
+}
+.sidebar .row .mark .waiting { display: flex; color: var(--system-orange); }
+.sidebar .row .mark .unread { display: flex; color: var(--system-accent); }
+.sidebar .row .mark .progress { --symbol-size: var(--sidebar-spinner); }
+.sidebar .row .mark .age { font-size: var(--subheadline); font-variant-numeric: tabular-nums; }
+/* A filled symbol's inner strokes take the row's color. */
+.sidebar .row .symbol.filled > svg > :not(:first-child) { stroke: var(--sidebar-background); }
+.sidebar .row.selected .symbol.filled > svg > :not(:first-child) { stroke: var(--sidebar-selection); }
+
+/* A title is one line, which fades over its end when the row cuts it short:
+   the fade's animation runs only while the title can scroll, so only while
+   it overflows. */
+.sidebar .title {
+  display: block; min-width: 0; overflow: hidden; white-space: nowrap;
+  animation: sidebar-cut linear both; animation-timeline: scroll(self inline);
+}
+@keyframes sidebar-cut {
+  from, to { mask-image: var(--sidebar-fade); }
+}
+.sidebar .row.strong .title { font-weight: var(--font-bold); }
+.sidebar .title.shimmer {
+  color: transparent; background: var(--shimmer-gradient) var(--shimmer-start) 0 / var(--shimmer-size) no-repeat;
+  -webkit-background-clip: text; background-clip: text;
+}
+
+.sidebar .empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--secondary-label);
+}
+
