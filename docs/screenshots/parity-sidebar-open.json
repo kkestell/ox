@@ -1,0 +1,6 @@
+{
+  "base": "parity-sidebar-families.json",
+  "platforms": ["mac"],
+  "actions": [["click-label", "Show Child Sessions", 0], ["sleep", 0.5]],
+  "web_actions": [["click", "button", "Show Child Sessions", 0], ["sleep", 0.5]]
+}

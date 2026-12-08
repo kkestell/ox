@@ -4,5 +4,9 @@
   "select": "Wq7vN2kLx4a",
   "actions": [
     ["shortcut", "n", "command"]
+  ],
+  "web_actions": [
+    ["click", "button", "New Session"],
+    ["sleep", 0.6]
   ]
 }

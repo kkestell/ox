@@ -1,0 +1,124 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Ty4cH9qZd6f",
+  "histories": {
+    "Ty4cH9qZd6f": [
+      {
+        "type": "prompt",
+        "text": "Move CI to arm64 runners."
+      },
+      {
+        "type": "reasoning",
+        "text": "The matrix lives in one workflow file."
+      },
+      {
+        "type": "call",
+        "tool": "read",
+        "input": {
+          "path": ".github/workflows/ci.yml"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "reasoning",
+        "text": "Three jobs pin x86 images.\nThe cache keys include the architecture, so they need a new prefix.\nThe release job cross-compiles and can stay."
+      },
+      {
+        "type": "call",
+        "tool": "grep",
+        "input": {
+          "pattern": "runs-on",
+          "path": ".github"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "find",
+        "input": {
+          "pattern": "*.Dockerfile"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "ls",
+        "input": {
+          "path": "build"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "view_image",
+        "input": {
+          "path": "docs/arch.png"
+        },
+        "result": "Done.",
+        "images": ["arch"]
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "docker buildx build --platform linux/arm64 ."
+        },
+        "result": "error: failed to solve: no match for platform",
+        "error": true
+      },
+      {
+        "type": "call",
+        "tool": "edit",
+        "input": {
+          "path": ".github/workflows/ci.yml"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "write",
+        "input": {
+          "path": "build/arm64.Dockerfile"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "done"
+      },
+      {
+        "type": "prompt",
+        "text": "Try the build again, then run the tests."
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "docker buildx build --platform linux/arm64 -t ci:arm64 ."
+        }
+      },
+      {
+        "type": "done",
+        "text": "Interrupted",
+        "error": true
+      },
+      {
+        "type": "prompt",
+        "text": "Run just the tests."
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "go test ./..."
+        }
+      }
+    ]
+  },
+  "images": {
+    "arch": {
+      "size": "480x300",
+      "fill": "gradient:#5ac8fa-#007aff"
+    }
+  }
+}

@@ -6,5 +6,9 @@
   "actions": [
     ["shortcut", ",", "command"],
     ["sleep", 0.8]
+  ],
+  "web_actions": [
+    ["click", "button", "Settings"],
+    ["sleep", 0.8]
   ]
 }

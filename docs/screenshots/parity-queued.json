@@ -1,0 +1,32 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Wq7vN2kLx4a",
+  "session_overrides": {
+    "Wq7vN2kLx4a": {
+      "queued": [
+        {
+          "message_id": "q1",
+          "text": "Also add a **429 counter** to the dashboard."
+        },
+        {
+          "message_id": "q2",
+          "text": "Check the burst limit.",
+          "from": "Sv3kD7mQa2x",
+          "from_label": "Survey existing middleware"
+        },
+        {
+          "message_id": "q3",
+          "text": "This screenshot shows the spike.",
+          "images": ["spike"]
+        }
+      ]
+    }
+  },
+  "images": {
+    "spike": {
+      "size": "640x360",
+      "fill": "gradient:#ff3b30-#ff9500"
+    }
+  }
+}

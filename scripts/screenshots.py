@@ -11,9 +11,13 @@ and cmd/pairfront serves it to the iPhone Simulator.
     scripts/screenshots.py capture --platform mac     # Mac only
     scripts/screenshots.py capture --no-build hero    # skip app builds
     scripts/screenshots.py serve hero                 # serve a scene interactively
+
+scripts/compare.py captures the same scenes as cached references and compares
+them with the web client.
 """
 
 import argparse
+import base64
 import contextlib
 import copy
 from datetime import datetime, timedelta, timezone
@@ -28,6 +32,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import iphone
 
@@ -71,6 +76,9 @@ def compile_history(steps, start_minutes_ago, now):
         elif kind == "message":
             turn = f"msg-{len(entries)}"
             add("prompt", text=step["text"], **{"from": step["from"], "from_label": step["from_label"]})
+        elif kind == "reports":
+            turn = f"msg-{len(entries)}"
+            add("prompt", text="", reports=step["reports"])
         elif kind == "reasoning":
             add("reasoning_delta", text=step["text"])
         elif kind == "text":
@@ -80,10 +88,14 @@ def compile_history(steps, start_minutes_ago, now):
             tool_id = f"toolu_{tools:04d}"
             add("tool_use", tool_use_id=tool_id, tool_name=step["tool"], input=step.get("input", {}))
             if "result" in step and step["result"] is not None:
+                images = {"images": step["images"]} if "images" in step else {}
                 add("tool_result", tool_use_id=tool_id,
-                    result=dict(text=step["result"], is_error=bool(step.get("error", False))))
+                    result=dict(text=step["result"], is_error=bool(step.get("error", False))), **images)
         elif kind == "done":
             add("result", result=dict(text=step.get("text", ""), is_error=bool(step.get("error", False))))
+            turn = None
+        elif kind == "exited":
+            add("exited", error=step["error"])
             turn = None
         elif kind == "context":
             add("context", context=dict(tokens=step["tokens"], window=step["window"]))
@@ -106,10 +118,14 @@ def short_history(prompt, reply, minutes_ago, now, running=False):
     return compile_history(steps, minutes_ago, now)
 
 
+# MERGED_KEYS are the scene fields a scene adds entries to instead of replacing.
+MERGED_KEYS = ("files", "file_contents", "histories", "approvals", "images", "session_overrides")
+
+
 def deep_merge(base, override):
     result = copy.deepcopy(base)
     for k, v in override.items():
-        if isinstance(v, dict) and isinstance(result.get(k), dict) and k in ("files", "file_contents", "histories", "approvals"):
+        if isinstance(v, dict) and isinstance(result.get(k), dict) and k in MERGED_KEYS:
             result[k] = {**result[k], **copy.deepcopy(v)}
         else:
             result[k] = copy.deepcopy(v)
@@ -119,8 +135,7 @@ def deep_merge(base, override):
 def load_scene(path):
     raw = json.loads(Path(path).read_text())
     if "base" in raw:
-        base_path = Path(path).parent / raw["base"]
-        base = json.loads(base_path.read_text())
+        base = load_scene(Path(path).parent / raw["base"])
         merged = deep_merge(base, raw)
         merged.pop("base", None)
         return merged
@@ -141,6 +156,8 @@ class Fixture:
         self.approvals = scene.get("approvals", {})
         self.iphone_pairing = scene.get("iphone_pairing", {})
         self.openrouter_key = bool(scene.get("openrouter_key", False))
+        self.images = {name: render_image(spec) for name, spec in scene.get("images", {}).items()}
+        self.drafts = scene.get("drafts", [])
 
     def _build_workspaces(self, raw_workspaces):
         workspaces, sessions = [], {}
@@ -242,7 +259,9 @@ class Fixture:
             case "openrouter/get":
                 return dict(key_set=self.openrouter_key)
             case "workspace/get":
-                return dict(repository=True)
+                return dict(repository=params.get("workspace_id") not in self.scene.get("plain_folders", []))
+            case "session/image":
+                return dict(mime_type="image/png", data=base64.b64encode(self.images[params["image_id"]]).decode())
             case "session/get":
                 return self.session_get(params["session_id"])
             case "session/list_folder":
@@ -261,6 +280,33 @@ class Fixture:
             case _:
                 raise MethodNotFound(method)
 
+    def write_drafts(self, folder):
+        """Writes the scene's new-session drafts into folder as Ox.app's DraftFolder keeps them."""
+        if folder.exists():
+            shutil.rmtree(folder)
+        (folder / "images").mkdir(parents=True)
+        defaults = self.catalog["defaults"]
+        entries = []
+        for draft in self.drafts:
+            for name in draft.get("images", []):
+                (folder / "images" / name).write_bytes(self.images[name])
+            form = dict(
+                workspace_id=f"ws-{draft['workspace']}",
+                harness=draft.get("harness", defaults["harness"]),
+                model=draft.get("model", defaults["model"]),
+                effort=draft.get("effort", defaults["effort"]),
+                permission_mode=draft.get("permission_mode", defaults["permission_mode"]),
+                worktree=draft.get("worktree", True),
+            )
+            entries.append(dict(id=draft["id"], form=form, text=draft["text"], images=draft.get("images", [])))
+        (folder / "drafts.json").write_text(json.dumps(entries))
+
+
+def render_image(spec):
+    """Returns PNG bytes ImageMagick draws from spec, such as {"size": "640x400", "fill": "gradient:#f6d365-#fda085"}."""
+    return subprocess.run(["magick", "-size", spec["size"], spec["fill"], "png:-"],
+                          check=True, capture_output=True).stdout
+
 
 class MethodNotFound(Exception):
     pass
@@ -272,7 +318,9 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 def serve_fixture(state, fixture):
     """Starts the stand-in oxd for fixture and returns (server, socket_path, tracker)."""
-    path = str(state / f"oxd-{time.monotonic_ns()}.sock")
+    folder = state / f"oxd-{time.monotonic_ns()}"
+    folder.mkdir()
+    path = str(folder / "oxd.sock")
     lock = threading.Lock()
     seen = set()
     cond = threading.Condition(lock)
@@ -395,8 +443,17 @@ def run_actions(ax_bin, pid, actions):
             time.sleep(0.35)
 
 
-def capture_mac(state, ax_bin, app_bundle, name, scene, fixture, settle):
+def doc_image(name, scene, platform):
+    """Returns the docs/images path of a scene's capture on platform in a theme."""
+    if platform == "ios" and "mac" in scene.get("platforms", ["mac"]):
+        return lambda theme: OUT_DIR / f"{name}-ios-{theme}.png"
+    return lambda theme: OUT_DIR / f"{name}-{theme}.png"
+
+
+def capture_mac(state, ax_bin, app_bundle, scene, fixture, settle, out, shadow=True):
+    """Captures the scene's Mac window in light and dark to out(theme)."""
     server, socket_path, tracker = serve_fixture(state, fixture)
+    fixture.write_drafts(Path(socket_path).parent / "drafts")
     width, height = scene.get("window", [1440, 900])
     sidebar = scene.get("sidebar", 300)
     frame = f"120 80 {width} {height} 0 0 {width + 240} {height + 160} "
@@ -437,9 +494,10 @@ def capture_mac(state, ax_bin, app_bundle, name, scene, fixture, settle):
                 wid = wait_window_id(ax_bin, app.pid, scene.get("capture_window"))
                 activate(app.pid)
                 time.sleep(0.3)
-                out = OUT_DIR / f"{name}-{theme}.png"
-                run("screencapture", "-x", f"-l{wid}", str(out))
-                print(out)
+                path = out(theme)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                run("screencapture", "-x", *([] if shadow else ["-o"]), f"-l{wid}", str(path))
+                print(path)
             finally:
                 app.terminate()
                 try:
@@ -452,7 +510,14 @@ def capture_mac(state, ax_bin, app_bundle, name, scene, fixture, settle):
         server.shutdown()
 
 
-def capture_ios(state, sim, name, scene, fixture, settle):
+def pairing_id(code):
+    """Returns the ID the iPhone app names a pairing code's pairing by: its fingerprint in hex."""
+    fingerprint = parse_qs(urlsplit(code).query)["fingerprint"][0]
+    return base64.urlsafe_b64decode(fingerprint + "=" * (-len(fingerprint) % 4)).hex()
+
+
+def capture_ios(state, sim, scene, fixture, settle, out):
+    """Captures the scene in the iPhone Simulator in light and dark to out(theme)."""
     server, socket_path, tracker = serve_fixture(state, fixture)
     select = scene.get("ios_select", scene.get("select"))
     need = ["workspace/list", "harness/list"]
@@ -461,6 +526,9 @@ def capture_ios(state, sim, name, scene, fixture, settle):
     try:
         with paired(socket_path) as code:
             subprocess.run(["xcrun", "simctl", "terminate", sim, iphone.BUNDLE_ID], capture_output=True)
+            data = subprocess.run(["xcrun", "simctl", "get_app_container", sim, iphone.BUNDLE_ID, "data"],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+            fixture.write_drafts(Path(data) / "Library" / "Application Support" / "drafts" / pairing_id(code))
             run("xcrun", "simctl", "ui", sim, "appearance", "light")
             tracker.reset()
             launch = ["xcrun", "simctl", "launch", sim, iphone.BUNDLE_ID, "-pairing", code]
@@ -473,10 +541,10 @@ def capture_ios(state, sim, name, scene, fixture, settle):
                 if theme == "dark":
                     run("xcrun", "simctl", "ui", sim, "appearance", "dark")
                     time.sleep(1.5)
-                suffix = f"{name}-ios-{theme}.png" if "mac" in scene.get("platforms", ["mac"]) else f"{name}-{theme}.png"
-                out = OUT_DIR / suffix
-                run("xcrun", "simctl", "io", sim, "screenshot", str(out), stdout=subprocess.DEVNULL)
-                print(out)
+                path = out(theme)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                run("xcrun", "simctl", "io", sim, "screenshot", str(path), stdout=subprocess.DEVNULL)
+                print(path)
             subprocess.run(["xcrun", "simctl", "terminate", sim, iphone.BUNDLE_ID], capture_output=True)
     finally:
         server.shutdown()
@@ -538,13 +606,14 @@ def cmd_capture(args):
             for name, scene in loaded:
                 if "mac" not in scene.get("platforms", ["mac"]):
                     continue
-                capture_mac(state, ax_bin, app_bundle, name, scene, Fixture(scene), args.settle)
+                capture_mac(state, ax_bin, app_bundle, scene, Fixture(scene), args.settle,
+                            doc_image(name, scene, "mac"))
         if need_ios:
             with prepared_simulator(args.simulator) as sim:
                 for name, scene in loaded:
                     if "ios" not in scene.get("platforms", ["mac"]):
                         continue
-                    capture_ios(state, sim, name, scene, Fixture(scene), args.settle + 1.0)
+                    capture_ios(state, sim, scene, Fixture(scene), args.settle + 1.0, doc_image(name, scene, "ios"))
 
 
 def cmd_serve(args):
@@ -554,6 +623,7 @@ def cmd_serve(args):
     with tempfile.TemporaryDirectory(prefix="ox-serve.", dir="/tmp") as tmp:
         state = Path(tmp)
         server, socket_path, _ = serve_fixture(state, fixture)
+        fixture.write_drafts(Path(socket_path).parent / "drafts")
         try:
             with paired(socket_path) as code:
                 select_flag = f" -select {scene['select']}" if scene.get("select") else ""

@@ -5,5 +5,9 @@
   "actions": [
     ["type", "/"],
     ["sleep", 0.5]
+  ],
+  "web_actions": [
+    ["type", "textbox", "Message", "/"],
+    ["sleep", 0.5]
   ]
 }

@@ -12,6 +12,7 @@ import Foundation
 //   ax focus-editor <pid>
 //   ax type <pid> <text>
 //   ax shortcut <pid> <key> [command|shift|option|control ...]
+//   ax scroll <pid> <points> [x-fraction y-fraction]   (positive scrolls up)
 //   ax dump <pid>
 
 func axValue<T>(_ el: AXUIElement, _ attr: String) -> T? {
@@ -294,6 +295,34 @@ case "type":
     Thread.sleep(forTimeInterval: 0.15)
     pb.clearContents()
     if let saved { pb.setString(saved, forType: .string) }
+
+case "scroll":
+    guard args.count >= 3, let points = Int32(args[2]) else { exit(2) }
+    let fx = args.count >= 5 ? Double(args[3]) ?? 0.6 : 0.6
+    let fy = args.count >= 5 ? Double(args[4]) ?? 0.5 : 0.5
+    activate(pid)
+    guard let win = appWindows(pid).first,
+          let posVal: AXValue = axValue(win, kAXPositionAttribute),
+          let sizeVal: AXValue = axValue(win, kAXSizeAttribute)
+    else {
+        fputs("ax: window not found\n", stderr)
+        exit(1)
+    }
+    var pos = CGPoint.zero
+    var size = CGSize.zero
+    AXValueGetValue(posVal, .cgPoint, &pos)
+    AXValueGetValue(sizeVal, .cgSize, &size)
+    let point = CGPoint(x: pos.x + size.width * fx, y: pos.y + size.height * fy)
+    let src = CGEventSource(stateID: .hidSystemState)
+    CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.1)
+    let step: Int32 = points > 0 ? 40 : -40
+    for _ in 0..<max(1, abs(points) / 40) {
+        CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 1, wheel1: step, wheel2: 0, wheel3: 0)?
+            .post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.016)
+    }
 
 case "dump":
     for (i, win) in appWindows(pid).enumerated() {

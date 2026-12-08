@@ -1,0 +1,4 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac"]
+}

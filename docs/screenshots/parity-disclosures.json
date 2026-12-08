@@ -1,0 +1,44 @@
+{
+  "base": "parity-tool-status.json",
+  "platforms": ["mac"],
+  "actions": [
+    ["click-label", "Reasoning"],
+    ["sleep", 0.4],
+    ["mouse-click-id", "row-tool", 0],
+    ["sleep", 0.6]
+  ],
+  "web_actions": [
+    ["click", "button", "Reasoning"],
+    ["sleep", 0.4],
+    ["click-text", "docker buildx build --platform linux/arm64 ."],
+    ["sleep", 0.6]
+  ],
+  "histories": {
+    "Ty4cH9qZd6f": [
+      {
+        "type": "prompt",
+        "text": "Why does the arm64 build fail?"
+      },
+      {
+        "type": "reasoning",
+        "text": "Three jobs pin x86 images.\nThe cache keys include the architecture, so they need a new prefix.\nThe release job cross-compiles and can stay."
+      },
+      {
+        "type": "call",
+        "tool": "shell",
+        "input": {
+          "command": "docker buildx build --platform linux/arm64 ."
+        },
+        "result": "#1 [internal] load build definition from Dockerfile\n#1 transferring dockerfile: 1.2kB done\n#2 [internal] load metadata for docker.io/library/golang:1.26-alpine\nerror: failed to solve: golang:1.26-alpine: no match for platform in manifest sha256:4f1c2a9e0b7d: not found",
+        "error": true
+      },
+      {
+        "type": "text",
+        "text": "The base image has no arm64 variant; switching to `golang:1.26` fixes it."
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

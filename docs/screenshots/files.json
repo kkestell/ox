@@ -10,5 +10,15 @@
     ["click-label", "ratelimit"],
     ["sleep", 0.4],
     ["click-label", "http"]
+  ],
+  "web_actions": [
+    ["click", "button", "Files"],
+    ["sleep", 0.5],
+    ["click-text", "internal"],
+    ["sleep", 0.4],
+    ["click-text", "ratelimit"],
+    ["sleep", 0.4],
+    ["click-text", "http"],
+    ["sleep", 0.4]
   ]
 }

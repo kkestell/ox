@@ -1,0 +1,199 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Oi6bJ5eRn9h",
+  "histories": {
+    "Oi6bJ5eRn9h": [
+      {
+        "type": "prompt",
+        "text": "Use every tool once."
+      },
+      {
+        "type": "call",
+        "tool": "Bash",
+        "input": {
+          "command": "go test ./...",
+          "description": "Run the tests"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {
+          "file_path": "internal/http/router.go"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "Edit",
+        "input": {
+          "file_path": "internal/http/router.go",
+          "old_string": "a",
+          "new_string": "b"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "Write",
+        "input": {
+          "file_path": "docs/limits.md",
+          "content": "# Limits"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "Grep",
+        "input": {
+          "pattern": "func \\w+Middleware",
+          "path": "internal/http"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "Glob",
+        "input": {
+          "pattern": "**/*_test.go"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "LS",
+        "input": {
+          "path": "internal"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "WebFetch",
+        "input": {
+          "url": "https://redis.io/docs/latest/develop/interact/programmability/eval-intro/",
+          "prompt": "How do Lua scripts run?"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "WebSearch",
+        "input": {
+          "query": "token bucket vs sliding window rate limiting"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "Skill",
+        "input": {
+          "skill": "review"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "AskUserQuestion",
+        "input": {
+          "questions": [
+            {
+              "question": "Which plan limits?"
+            }
+          ]
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "TodoWrite",
+        "input": {
+          "todos": [
+            {
+              "content": "Wire the middleware",
+              "status": "in_progress"
+            }
+          ]
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__send_message",
+        "input": {
+          "to": "Sv3kD7mQa2x",
+          "text": "Map the middleware chain."
+        },
+        "result": "Sent."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__read_session",
+        "input": {
+          "session_id": "Sv3kD7mQa2x"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__list_sessions",
+        "input": {},
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__list_models",
+        "input": {},
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_session",
+        "input": {
+          "title": "Survey existing middleware",
+          "name": "survey",
+          "prompt": "Map it."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_top_level_session",
+        "input": {
+          "title": "Benchmark Redis",
+          "prompt": "Benchmark it."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__archive_session",
+        "input": {
+          "session_id": "Sv3kD7mQa2x"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__unarchive_session",
+        "input": {
+          "session_id": "Sv3kD7mQa2x"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "NotebookEdit",
+        "input": {
+          "notebook_path": "analysis/latency.ipynb"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

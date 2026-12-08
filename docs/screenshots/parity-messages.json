@@ -1,0 +1,88 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Oi6bJ5eRn9h",
+  "histories": {
+    "Oi6bJ5eRn9h": [
+      {
+        "type": "prompt",
+        "text": "Here are the two mockups. Which layout reads better?",
+        "images": ["mock-a", "mock-b"]
+      },
+      {
+        "type": "text",
+        "text": "The second one: the totals line up with the table. I'll ask the survey session for the numbers."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__send_message",
+        "input": {
+          "to": "Sv3kD7mQa2x",
+          "text": "Send me the p99 numbers for both layouts."
+        },
+        "result": "Sent."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__send_message",
+        "input": {
+          "to": "Zz9missing0",
+          "text": "Ping."
+        },
+        "result": "session Zz9missing0 not found",
+        "error": true
+      },
+      {
+        "type": "done"
+      },
+      {
+        "type": "message",
+        "from": "Sv3kD7mQa2x",
+        "from_label": "Survey existing middleware",
+        "text": "Layout B: p99 212 ms."
+      },
+      {
+        "type": "message",
+        "from": "Bk8nT4wLe6c",
+        "from_label": "Implement token bucket store",
+        "text": "Layout A: p99 340 ms.\nMost of it is the second query.\n\n- Query 1: 40 ms\n- Query 2: 280 ms"
+      },
+      {
+        "type": "done"
+      },
+      {
+        "type": "reports",
+        "reports": [
+          {
+            "from": "Sv3kD7mQa2x",
+            "from_label": "Survey existing middleware",
+            "text": "Done: the chain is Recover → Log → Auth → Metrics."
+          },
+          {
+            "from": "Bk8nT4wLe6c",
+            "from_label": "Implement token bucket store",
+            "text": "Turn failed: Interrupted"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "Both reports are in."
+      },
+      {
+        "type": "exited",
+        "error": "claude exited with status 1: API Error: 529 overloaded"
+      }
+    ]
+  },
+  "images": {
+    "mock-a": {
+      "size": "800x600",
+      "fill": "gradient:#ffcc00-#ff9500"
+    },
+    "mock-b": {
+      "size": "600x800",
+      "fill": "gradient:#34c759-#30b0c7"
+    }
+  }
+}

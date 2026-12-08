@@ -1,6 +1,6 @@
 .PHONY: run-dev restart-dev build-go build-web build-mac build-mac-release build-ios test-go test-web test-web-e2e \
 	test-kit test-live update-fixtures test-mac-ui test-ios-ui lint-go lint-web format-go format-web format-docs \
-	measure install-mac install-iphone install-hooks screenshots
+	measure install-mac install-iphone install-hooks screenshots compare compare-references
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -160,6 +160,19 @@ install-hooks:
 # Optional: PLATFORM=mac|ios, SIMULATOR=<udid>.
 screenshots:
 	scripts/screenshots.py capture $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(SIMULATOR),--simulator $(SIMULATOR)) $(ONLY)
+
+# compare-references captures Ox.app's references for scripts/compare.py, once
+# per Ox.app source, into a cache every checkout shares, for every scene or the
+# ones named in ONLY. Optional: PLATFORM=mac|ios, SIMULATOR=<udid>. The Mac
+# capture drives the screen and pointer while it runs.
+compare-references:
+	scripts/compare.py references $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(SIMULATOR),--simulator $(SIMULATOR)) $(ONLY)
+
+# compare captures the web client headless for every scene or the ones named
+# in ONLY, and writes images that set it beside Ox.app's references.
+# Optional: PLATFORM=desktop|phone.
+compare:
+	scripts/compare.py web $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
 
 $(GOLANGCI_LINT):
 	mkdir -p bin
