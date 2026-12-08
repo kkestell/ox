@@ -30,7 +30,6 @@
   --phone-item-width: 52px;
   --phone-symbol: 21px;
   --phone-bottom-inset: 28px;
-  --phone-push: 0.35s;
 
   --alert-width: 260px;
   --alert-padding: 20px;
@@ -152,8 +151,7 @@ main[hidden] { display: none; }
 body.resizing-columns { cursor: col-resize; user-select: none; }
 body.resizing-columns .sash { cursor: col-resize; }
 
-/* iPhone layout: one screen of the stack at a time, each pushed in from
-   the trailing edge over the one beneath. */
+/* iPhone layout: one screen of the stack at a time, over the one beneath. */
 .phone-stack {
   position: fixed; inset: 0; overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
@@ -162,8 +160,6 @@ body.resizing-columns .sash { cursor: col-resize; }
 .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--content-background); }
 .screen[hidden] { display: none; }
 .screen > nav { flex: 1; min-height: 0; width: auto; max-width: none; }
-.screen.pushed { transition: translate var(--phone-push) ease-out; }
-@starting-style { .screen.pushed { translate: 100% 0; } }
 .phone-bar {
   flex: none; position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--toolbar-gap);
   height: var(--phone-bar-height); padding: 0 var(--phone-bar-inset) calc(var(--phone-bar-height) - var(--phone-item-height));
