@@ -121,6 +121,10 @@ try {
       await painted(page);
       check();
     }
+    // The pointer returns to where a page without actions has it, so the
+    // control an action clicked is captured without its hover style.
+    await page.mouse.move(0, 0);
+    await painted(page);
     const shot = { path: out, animations: "disabled", caret: "hide" };
     if (job.capture) await target(page, ...job.capture).screenshot(shot);
     else await page.screenshot(shot);

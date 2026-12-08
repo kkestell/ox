@@ -123,14 +123,18 @@ describe("store", () => {
     expect(untouched).toBe(b);
   });
 
-  it("keeps the section and collapse state when a reconnect replaces the listing", () => {
+  it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
     const store = createStore();
     expect(store.get().section).toBe("workspaces");
     store.setSection("active");
     store.toggleCollapsed("active", "a");
+    store.toggleFamily("s");
     store.setListing([workspace("a")]);
     expect(store.get().section).toBe("active");
     expect(store.get().collapsed.workspaces.has("a")).toBe(true);
+    expect(store.get().openFamilies.has("s")).toBe(true);
+    store.toggleFamily("s");
+    expect(store.get().openFamilies.has("s")).toBe(false);
   });
 
   it("keeps the listing's reference when the catalog is set", () => {

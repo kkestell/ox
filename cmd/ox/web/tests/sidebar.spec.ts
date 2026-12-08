@@ -110,3 +110,135 @@ test.describe("with no workspaces", () => {
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
   });
 });
+
+test.describe("families", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "aurora",
+          ago: 400,
+          sessions: [
+            {
+              id: "Au1Roo00aaa",
+              label: "Root",
+              state: "running",
+              ago: 120,
+              children: [
+                {
+                  id: "Au2Por00aaa",
+                  label: "Port services",
+                  state: "parked",
+                  ago: 110,
+                  children: [{ id: "Au3Baz00aaa", label: "Bazel rules", state: "running", ago: 100 }],
+                },
+                { id: "Au4Cac00aaa", label: "Cache builds", state: "parked", archived: true, ago: 105 },
+              ],
+            },
+            {
+              id: "Au5She00aaa",
+              label: "Shelved",
+              state: "parked",
+              archived: true,
+              ago: 200,
+              children: [{ id: "Au6Kid00aaa", label: "Shelved kid", state: "parked", archived: true, ago: 190 }],
+            },
+          ],
+        },
+        {
+          name: "basalt",
+          ago: 400,
+          sessions: [
+            {
+              id: "Ba1Gat00aaa",
+              label: "Gateway",
+              state: "idle",
+              ago: 300,
+              children: [
+                {
+                  id: "Ba2Sti00aaa",
+                  label: "Stitching",
+                  state: "idle",
+                  ago: 290,
+                  children: [
+                    { id: "Ba3App00aaa", label: "Approve", state: "requires_action", ago: 285 },
+                    { id: "Ba4Res00aaa", label: "Resolvers", state: "idle", ago: 280 },
+                  ],
+                },
+                { id: "Ba5Rat00aaa", label: "Rate limit", state: "parked", ago: 270 },
+              ],
+            },
+            { id: "Ba6Sol00aaa", label: "Solo", state: "idle", ago: 60 },
+          ],
+        },
+      ],
+    },
+  });
+
+  const rows = (page: Page, workspace: string) => page.getByRole("region", { name: workspace }).getByRole("listitem");
+  const family = (page: Page, title: string) =>
+    page
+      .getByRole("listitem")
+      .filter({ has: button(page, title) })
+      .getByRole("button", { name: /^(Show|Hide) Child Sessions$/ });
+
+  test("opens a family from its chevron without selecting it", async ({ page }) => {
+    await page.goto("/");
+    const aurora = rows(page, "aurora");
+    const basalt = rows(page, "basalt");
+    await expect(aurora).toHaveText(["Root"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    const root = family(page, "Root");
+    await expect(root).toHaveAccessibleName("Show Child Sessions");
+    await expect(root).toHaveAttribute("aria-expanded", "false");
+    await root.click();
+    await expect(aurora).toHaveText(["Root", "Port services", "Cache builds"]);
+    await expect(root).toHaveAccessibleName("Hide Child Sessions");
+    await expect(root).toHaveAttribute("aria-expanded", "true");
+    await expect(page).not.toHaveURL(/#/);
+    await expect(button(page, "Root")).not.toHaveAttribute("aria-current");
+    await expect(nav(page)).toBeVisible();
+    await family(page, "Port services").click();
+    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules", "Cache builds"]);
+    await root.click();
+    await expect(aurora).toHaveText(["Root"]);
+    await root.click();
+    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules", "Cache builds"]);
+    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
+    await family(page, "Gateway").click();
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Rate limit"]);
+    await family(page, "Stitching").click();
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Resolvers", "Rate limit"]);
+    await page.reload();
+    await expect(aurora).toHaveText(["Root"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+  });
+
+  test("Active keeps the rows leading to a live descendant", async ({ page }) => {
+    await page.goto("/");
+    await section(page, "Active").check();
+    const aurora = rows(page, "aurora");
+    const basalt = rows(page, "basalt");
+    await expect(aurora).toHaveText(["Root"]);
+    await family(page, "Root").click();
+    await expect(aurora).toHaveText(["Root", "Port services"]);
+    await family(page, "Port services").click();
+    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules"]);
+    const gateway = family(page, "Gateway");
+    await gateway.click();
+    await expect(gateway).toHaveAccessibleName("Hide Child Sessions");
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    await section(page, "Workspaces").check();
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Rate limit"]);
+  });
+
+  test("Archived lists archived families with their children", async ({ page }) => {
+    await page.goto("/");
+    await section(page, "Archived").check();
+    await expect(nav(page).getByRole("heading")).toHaveText(["aurora"]);
+    const aurora = rows(page, "aurora");
+    await expect(aurora).toHaveText(["Shelved"]);
+    await family(page, "Shelved").click();
+    await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
+  });
+});

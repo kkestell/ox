@@ -19,6 +19,7 @@ export function App() {
   const loading = listing === undefined && link !== "unreachable";
   const section = useOx((s) => s.section);
   const collapsed = useOx((s) => s.collapsed);
+  const openFamilies = useOx((s) => s.openFamilies);
   const layout = useLayout();
   const route = useRoute();
   const id = selectedSession(route);
@@ -44,8 +45,10 @@ export function App() {
       listing={listing}
       section={section}
       collapsed={collapsed}
+      openFamilies={openFamilies}
       selected={id}
-      onToggle={store.toggleCollapsed}
+      onToggleCollapsed={store.toggleCollapsed}
+      onToggleFamily={store.toggleFamily}
       onSelect={select}
     />
   );

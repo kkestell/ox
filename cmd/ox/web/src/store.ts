@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Link } from "./connection.ts";
 import type { Catalog, ListedSession, Notification, Notifications, Workspace } from "./protocol.ts";
-import { type Collapsed, noneCollapsed, type Section, toggleCollapsed } from "./sidebar.ts";
+import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 
 // State is everything the client shows. It is replaced on each change, with
 // the parts that did not change kept by reference, so a selector that returns
@@ -10,6 +10,9 @@ export type State = {
   readonly link: Link;
   readonly section: Section;
   readonly collapsed: Collapsed;
+  // openFamilies holds the sessions whose families the user opened in the
+  // sidebar, in every section.
+  readonly openFamilies: ReadonlySet<string>;
   // listing is workspace/list's workspaces, absent until its reply arrives.
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
@@ -29,7 +32,7 @@ export type SessionLoad = { readonly id: string } & (
 export type Store = ReturnType<typeof createStore>;
 
 export function createStore() {
-  let state: State = { link: "connecting", section: "workspaces", collapsed: noneCollapsed };
+  let state: State = { link: "connecting", section: "workspaces", collapsed: noneCollapsed, openFamilies: new Set() };
   const listeners = new Set<() => void>();
   const set = (next: State) => {
     if (next === state) return;
@@ -60,6 +63,9 @@ export function createStore() {
     },
     toggleCollapsed(section: Section, workspaceId: string) {
       set({ ...state, collapsed: toggleCollapsed(state.collapsed, section, workspaceId) });
+    },
+    toggleFamily(sessionId: string) {
+      set({ ...state, openFamilies: toggleFamily(state.openFamilies, sessionId) });
     },
     setCatalog(catalog: Catalog) {
       set({ ...state, catalog });

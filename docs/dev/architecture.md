@@ -629,9 +629,9 @@ from `oxd`, and each call is a `POST /rpc` whose reply arrives on that stream.
 | `App.tsx`                                                                                                     | Choosing the layout and what the detail shows: the session, "No Session Selected", "Can’t Load Session", or "Can’t Connect to oxd".                                                                                                                                                                                           |
 | `DesktopLayout.tsx`, `columns.ts`, `useColumnWidth.ts`                                                        | The desktop's sidebar, detail, and inspector, and the columns' widths and resizing.                                                                                                                                                                                                                                           |
 | `PhoneLayout.tsx`                                                                                             | The phone's stack of levels.                                                                                                                                                                                                                                                                                                  |
-| `sidebar.ts`                                                                                                  | The workspace groups and sessions each section lists, their order, and which groups are collapsed.                                                                                                                                                                                                                            |
+| `sidebar.ts`                                                                                                  | The workspace groups and session rows each section lists, their order and depth, which groups are collapsed, and which families are open.                                                                                                                                                                                     |
 | `Sidebar.tsx`                                                                                                 | The section control and the grouped session list.                                                                                                                                                                                                                                                                             |
-| `Button.tsx`, `Row.tsx`, `SegmentedControl.tsx`, `EmptyState.tsx`, `ConnectionNotice.tsx`, `ResizeHandle.tsx` | The shared components: buttons, selectable rows, a segmented radio control, an empty or failed detail, the link's notice, and a column's resize handle.                                                                                                                                                                       |
+| `Button.tsx`, `Row.tsx`, `SegmentedControl.tsx`, `EmptyState.tsx`, `ConnectionNotice.tsx`, `ResizeHandle.tsx` | The shared components: buttons, selectable rows that can open and close the rows beneath them, a segmented radio control, an empty or failed detail, the link's notice, and a column's resize handle.                                                                                                                         |
 | `tokens.css`, `base.css`                                                                                      | The design values and the element rules every page shares, as [Styling](#styling) describes.                                                                                                                                                                                                                                  |
 
 Across components:
@@ -641,12 +641,12 @@ Across components:
   every other component takes props and renders.
 - Each fact has one owner:
 
-| Owner           | Owns                                                                                                           | Access                                                                             |
-| --------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `connection.ts` | The stream, its link, the pending calls, and the lines not yet applied.                                        | Reports the link and each batch to the store.                                      |
-| The store       | The link, the listing, the catalog, the selected session's load, and the sidebar's section and collapse state. | Replaced on each change, and changed only through its methods and applied batches. |
-| `navigation.ts` | The route, held in the URL's hash.                                                                             | The one writer of the page's history.                                              |
-| `DesktopLayout` | The column widths, and whether the sidebar and inspector show.                                                 | React state, reset each time it mounts.                                            |
+| Owner           | Owns                                                                                                                           | Access                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `connection.ts` | The stream, its link, the pending calls, and the lines not yet applied.                                                        | Reports the link and each batch to the store.                                      |
+| The store       | The link, the listing, the catalog, the selected session's load, and the sidebar's section, collapse state, and open families. | Replaced on each change, and changed only through its methods and applied batches. |
+| `navigation.ts` | The route, held in the URL's hash.                                                                                             | The one writer of the page's history.                                              |
+| `DesktopLayout` | The column widths, and whether the sidebar and inspector show.                                                                 | React state, reset each time it mounts.                                            |
 
 ### Connection
 
@@ -690,7 +690,7 @@ The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
 workspace, and the listing. Unrelated updates and repeated values keep the state
 itself. Replacing the listing on reconnect or switching layouts preserves the
-sidebar's section and collapsed groups.
+sidebar's section, collapsed groups, and open families.
 
 ### Navigation
 
@@ -721,11 +721,13 @@ lower level keeps its scroll and state under the ones above it.
 ### Sidebar
 
 `Sidebar` derives its groups during render, memoized on the listing, section,
-and collapse state. Grouping 1,000 sessions takes 0.1 ms in Chromium. Each
-memoized session row takes its session object, a selected flag, and a stable
-selection callback. An update to one session rebuilds the list's elements but
-re-renders only the changed row when membership and order stay the same: 0.6 ms
-for 1,000 sessions at ¼ CPU.
+collapse state, and open families. Grouping 1,000 sessions in 200 open families
+takes 0.1 ms in V8. Each memoized session row takes its session object, its
+depth, whether its family is open, a selected flag, and stable selection and
+toggle callbacks, so opening a family re-renders its row and mounts the rows
+beneath it. An update to one session rebuilds the list's elements but re-renders
+only the changed row when membership and order stay the same: 0.6 ms for 1,000
+sessions at ¼ CPU.
 
 For row ages, `App` owns the minute clock and passes the time to each row:
 re-rendering 1,000 rows costs 2.8 ms a minute at ¼ CPU. Title shimmer uses a CSS
