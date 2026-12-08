@@ -24,7 +24,6 @@ p { overflow-wrap: break-word; }
   color-scheme: light dark;
 
   /* Palette */
-  --background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
   --foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
   --text: light-dark(#404040, #d4d4d4);
   --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));

@@ -22,6 +22,28 @@ import {
 const settings = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
 const reconnecting = (page: Page) => page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
 
+for (const { width, colorScheme, color } of [
+  { width: 390, colorScheme: "light", color: "#ffffff" },
+  { width: 390, colorScheme: "dark", color: "#000000" },
+  { width: 1440, colorScheme: "light", color: "#ffffff" },
+  { width: 1440, colorScheme: "dark", color: "#1b1b1b" },
+] as const) {
+  test(`browser theme color at ${width}px in ${colorScheme} mode`, async ({ page, services }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(services.url);
+    await expect
+      .poll(() =>
+        page
+          .locator('meta[name="theme-color"]')
+          .evaluateAll((tags: HTMLMetaElement[]) =>
+            tags.filter((tag) => matchMedia(tag.media).matches).map((tag) => tag.content),
+          ),
+      )
+      .toEqual([color]);
+  });
+}
+
 test("the empty window offers Add Workspace and no session", async ({ page, services }) => {
   await page.goto(services.url);
   await expect(page.getByText("No Session Selected")).toBeVisible();

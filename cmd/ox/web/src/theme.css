@@ -39,10 +39,10 @@
   --fill-quaternary: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
   --separator: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
 
-  /* Window surfaces: the sidebar and inspector, the content between them,
-     its toolbar, and the line between columns. */
+  /* Page surface (also the browser's theme color in index.html).
+     The Mac adds distinct surfaces for its side columns and toolbar. */
+  --background: light-dark(#fff, #1b1b1b);
   --sidebar-background: light-dark(#ededed, #242424);
-  --content-background: light-dark(#fff, #1b1b1b);
   --toolbar-background: light-dark(#fff, #222);
   --column-separator: light-dark(#d5d5d5, #3e3e3e);
 
@@ -85,9 +85,9 @@
     --quaternary-label: light-dark(rgb(60 60 67 / 18%), rgb(235 235 245 / 16%));
     --separator: light-dark(rgb(60 60 67 / 29%), rgb(84 84 88 / 60%));
 
-    --sidebar-background: light-dark(#fff, #000);
-    --content-background: light-dark(#fff, #000);
-    --toolbar-background: light-dark(#fff, #181819);
+    --background: light-dark(#fff, #000);
+    --sidebar-background: var(--background);
+    --toolbar-background: var(--background);
   }
 }
 

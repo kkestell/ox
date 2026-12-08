@@ -73,7 +73,7 @@
 .mac-window {
   position: fixed; inset: 0; display: flex;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--content-background);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--background);
 }
 .sidebar-column {
   flex: 0 1 auto; width: var(--sidebar-width); min-width: var(--sidebar-min-width); max-width: var(--sidebar-max-width);
@@ -101,7 +101,7 @@
   font-size: var(--subheadline); color: var(--secondary-label);
 }
 .content-row { flex: 1; min-height: 0; display: flex; }
-.detail { position: relative; flex: 1 1 0; min-width: var(--detail-min-width); min-height: 0; display: flex; flex-direction: column; background: var(--content-background); }
+.detail { position: relative; flex: 1 1 0; min-width: var(--detail-min-width); min-height: 0; display: flex; flex-direction: column; background: var(--background); }
 .inspector {
   flex: 0 1 auto; width: var(--inspector-width); min-width: var(--inspector-min-width); max-width: var(--inspector-max-width);
   display: flex; flex-direction: column; background: var(--sidebar-background);
@@ -115,7 +115,7 @@
   font-size: var(--toolbar-symbol); color: var(--label);
 }
 .toolbar-button:disabled { opacity: 1; color: var(--tertiary-label); }
-.toolbar-button[aria-pressed="true"] { background: var(--system-accent); color: var(--content-background); }
+.toolbar-button[aria-pressed="true"] { background: var(--system-accent); color: var(--background); }
 .sidebar-column > .toolbar > .toolbar-button { background: var(--glass-fill); box-shadow: var(--glass-highlight), var(--glass-shadow); }
 
 /* The sidebar's bottom bar: Add Workspace, the reconnecting label, and
@@ -155,9 +155,9 @@ body.resizing-columns .sash { cursor: col-resize; }
 .phone-stack {
   position: fixed; inset: 0; overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--content-background);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--background);
 }
-.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--content-background); }
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--background); }
 .screen[hidden] { display: none; }
 .screen > nav { flex: 1; min-height: 0; width: auto; max-width: none; }
 .phone-bar {
@@ -198,7 +198,7 @@ dialog.alert h2 { font-size: var(--headline); font-weight: var(--headline-weight
 dialog.alert p { font-size: var(--subheadline); }
 dialog.alert input {
   margin-top: var(--alert-gap); height: var(--alert-button-height); padding: 0 var(--space-2);
-  border: var(--hairline) solid var(--separator); border-radius: var(--corner-small); background: var(--content-background);
+  border: var(--hairline) solid var(--separator); border-radius: var(--corner-small); background: var(--background);
   font-size: var(--body); color: var(--label); box-shadow: none;
 }
 dialog.alert .buttons { display: flex; flex-direction: row-reverse; gap: var(--toolbar-gap); margin-top: var(--space-2); }
@@ -206,7 +206,7 @@ dialog.alert .buttons > button {
   flex: 1; height: var(--alert-button-height); padding: 0 var(--space-3); border-radius: var(--corner-capsule);
   font-size: var(--body); background: var(--fill-secondary); color: var(--label);
 }
-dialog.alert .buttons > button.default { background: var(--system-accent); color: var(--content-background); }
+dialog.alert .buttons > button.default { background: var(--system-accent); color: var(--background); }
 dialog.alert .buttons > button.destructive { color: var(--system-red); }
 dialog.alert .buttons > button:disabled { opacity: var(--opacity-faint); }
 
@@ -234,7 +234,7 @@ dialog.settings [role="tab"] {
 }
 dialog.settings [role="tab"] .symbol { --symbol-size: var(--settings-tab-symbol); }
 dialog.settings [role="tab"][aria-selected="true"] {
-  color: var(--system-accent); background: var(--content-background); box-shadow: var(--settings-tab-shadow);
+  color: var(--system-accent); background: var(--background); box-shadow: var(--settings-tab-shadow);
 }
 dialog.settings .form {
   margin: var(--alert-padding); padding: 0 var(--form-row-padding); border-radius: var(--form-corner); background: var(--form-group);
