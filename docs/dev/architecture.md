@@ -617,20 +617,22 @@ The web client is a React app in `cmd/ox/web/src`. It reaches `oxd` only through
 the [relay](#web-relay): one event stream, `GET /events`, carries every line
 from `oxd`, and each call is a `POST /rpc` whose reply arrives on that stream.
 
-| Module                                                                     | Owns                                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.tsx`                                                                 | Asking `oxd` for what shows: on each connection, the listing (`workspace/list`), the catalog (`harness/list`), and the selected session (`session/get`); on a route change to another session, that session's `session/get`. A call that fails because its connection ended is dropped, since the next connection asks again. |
-| `connection.ts`                                                            | The event stream's lifecycle, the link (`connecting`, `connected`, `reconnecting`, `lost`, or `unreachable`), the calls awaiting replies, and the batches of `oxd`'s lines, each ending at a response, as [Connection](#connection) describes.                                                                                |
-| `scheduler.ts`                                                             | When the next batch applies: on the next animation frame while the page is visible, and after 50 ms while it is hidden.                                                                                                                                                                                                       |
-| `protocol.ts`                                                              | The types of the `oxd` methods and notifications the client uses.                                                                                                                                                                                                                                                             |
-| `store.ts`                                                                 | The client's `State` and `useOx`, as [State](#state) describes.                                                                                                                                                                                                                                                               |
-| `route.ts`, `navigation.ts`                                                | The route, its hash form, depth, and parent; the page's history, with `open`, `back`, and `useRoute`, as [Navigation](#navigation) describes.                                                                                                                                                                                 |
-| `layout.ts`                                                                | Which layout the viewport's width calls for.                                                                                                                                                                                                                                                                                  |
-| `App.tsx`                                                                  | Choosing the layout and what the detail shows: the session, "No Session Selected", "Can’t Load Session", or "Can’t Connect to oxd".                                                                                                                                                                                           |
-| `DesktopLayout.tsx`, `columns.ts`, `useColumnWidth.ts`                     | The desktop's sidebar, detail, and inspector, and the columns' widths and resizing.                                                                                                                                                                                                                                           |
-| `PhoneLayout.tsx`                                                          | The phone's stack of levels.                                                                                                                                                                                                                                                                                                  |
-| `Button.tsx`, `EmptyState.tsx`, `ConnectionNotice.tsx`, `ResizeHandle.tsx` | The shared components: `Button` and `IconButton`, an empty or failed detail, the link's notice, and a column's resize handle.                                                                                                                                                                                                 |
-| `tokens.css`, `base.css`                                                   | The design values and the element rules every page shares, as [Styling](#styling) describes.                                                                                                                                                                                                                                  |
+| Module                                                                                                        | Owns                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.tsx`                                                                                                    | Asking `oxd` for what shows: on each connection, the listing (`workspace/list`), the catalog (`harness/list`), and the selected session (`session/get`); on a route change to another session, that session's `session/get`. A call that fails because its connection ended is dropped, since the next connection asks again. |
+| `connection.ts`                                                                                               | The event stream's lifecycle, the link (`connecting`, `connected`, `reconnecting`, `lost`, or `unreachable`), the calls awaiting replies, and the batches of `oxd`'s lines, each ending at a response, as [Connection](#connection) describes.                                                                                |
+| `scheduler.ts`                                                                                                | When the next batch applies: on the next animation frame while the page is visible, and after 50 ms while it is hidden.                                                                                                                                                                                                       |
+| `protocol.ts`                                                                                                 | The types of the `oxd` methods and notifications the client uses.                                                                                                                                                                                                                                                             |
+| `store.ts`                                                                                                    | The client's `State` and `useOx`, as [State](#state) describes.                                                                                                                                                                                                                                                               |
+| `route.ts`, `navigation.ts`                                                                                   | The route, its hash form, depth, and parent; the page's history, with `select`, `open`, `back`, and `useRoute`, as [Navigation](#navigation) describes.                                                                                                                                                                       |
+| `layout.ts`                                                                                                   | Which layout the viewport's width calls for.                                                                                                                                                                                                                                                                                  |
+| `App.tsx`                                                                                                     | Choosing the layout and what the detail shows: the session, "No Session Selected", "Can’t Load Session", or "Can’t Connect to oxd".                                                                                                                                                                                           |
+| `DesktopLayout.tsx`, `columns.ts`, `useColumnWidth.ts`                                                        | The desktop's sidebar, detail, and inspector, and the columns' widths and resizing.                                                                                                                                                                                                                                           |
+| `PhoneLayout.tsx`                                                                                             | The phone's stack of levels.                                                                                                                                                                                                                                                                                                  |
+| `sidebar.ts`                                                                                                  | The workspace groups and sessions each section lists, their order, and which groups are collapsed.                                                                                                                                                                                                                            |
+| `Sidebar.tsx`                                                                                                 | The section control and the grouped session list.                                                                                                                                                                                                                                                                             |
+| `Button.tsx`, `Row.tsx`, `SegmentedControl.tsx`, `EmptyState.tsx`, `ConnectionNotice.tsx`, `ResizeHandle.tsx` | The shared components: buttons, selectable rows, a segmented radio control, an empty or failed detail, the link's notice, and a column's resize handle.                                                                                                                                                                       |
+| `tokens.css`, `base.css`                                                                                      | The design values and the element rules every page shares, as [Styling](#styling) describes.                                                                                                                                                                                                                                  |
 
 Across components:
 
@@ -639,12 +641,12 @@ Across components:
   every other component takes props and renders.
 - Each fact has one owner:
 
-| Owner           | Owns                                                                    | Access                                                                             |
-| --------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `connection.ts` | The stream, its link, the pending calls, and the lines not yet applied. | Reports the link and each batch to the store.                                      |
-| The store       | The link, the listing, the catalog, and the selected session's load.    | Replaced on each change, and changed only through its methods and applied batches. |
-| `navigation.ts` | The route, held in the URL's hash.                                      | The one writer of the page's history.                                              |
-| `DesktopLayout` | The column widths, and whether the sidebar and inspector show.          | React state, reset each time it mounts.                                            |
+| Owner           | Owns                                                                                                           | Access                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `connection.ts` | The stream, its link, the pending calls, and the lines not yet applied.                                        | Reports the link and each batch to the store.                                      |
+| The store       | The link, the listing, the catalog, the selected session's load, and the sidebar's section and collapse state. | Replaced on each change, and changed only through its methods and applied batches. |
+| `navigation.ts` | The route, held in the URL's hash.                                                                             | The one writer of the page's history.                                              |
+| `DesktopLayout` | The column widths, and whether the sidebar and inspector show.                                                 | React state, reset each time it mounts.                                            |
 
 ### Connection
 
@@ -684,6 +686,12 @@ re-renders only when what it reads changes. The store is a module singleton with
 no state library and no React context, since context re-renders every consumer
 and selectors over `useSyncExternalStore` are all a library would add.
 
+The store keeps the listing in `workspace/list`'s shape. Session notifications
+that change what the sidebar shows replace only the affected session, its
+workspace, and the listing. Unrelated updates and repeated values keep the state
+itself. Replacing the listing on reconnect or switching layouts preserves the
+sidebar's section and collapsed groups.
+
 ### Navigation
 
 The URL's hash names the route: empty for none, `#<session>`,
@@ -710,12 +718,26 @@ depth, with no state of its own: the sidebar, the session, its files, and a
 file. It renders every level up to that one and shows only the deepest, so a
 lower level keeps its scroll and state under the ones above it.
 
+### Sidebar
+
+`Sidebar` derives its groups during render, memoized on the listing, section,
+and collapse state. Grouping 1,000 sessions takes 0.1 ms in Chromium. Each
+memoized session row takes its session object, a selected flag, and a stable
+selection callback. An update to one session rebuilds the list's elements but
+re-renders only the changed row when membership and order stay the same: 0.6 ms
+for 1,000 sessions at ¼ CPU.
+
+For row ages, `App` owns the minute clock and passes the time to each row:
+re-rendering 1,000 rows costs 2.8 ms a minute at ¼ CPU. Title shimmer uses a CSS
+animation with its start time set to the document timeline's origin, so the
+titles sweep in phase without a React render.
+
 ### Long lists
 
-The sidebar and the file tree render every row, since thousands of simple
-memoized rows mount within two frames. The transcript, whose rows are Markdown
-and highlighted code, lays out a window of its newest rows that grows upward as
-the reader nears its top, correcting the scroll offset so rows in view stay put.
+The sidebar and the file tree render every row, since 1,000 simple memoized rows
+mount and paint within two frames. The transcript, whose rows are Markdown and
+highlighted code, lays out a window of its newest rows that grows upward as the
+reader nears its top, correcting the scroll offset so rows in view stay put.
 
 ### Styling
 

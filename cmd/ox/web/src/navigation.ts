@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { parent, parseRoute, type Route, routeHash } from "./route.ts";
+import { parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
 
 // navigation owns the page's history, the one source of the route. Only the
 // Files and file levels are history entries: open pushes one, and back pops
@@ -34,6 +34,12 @@ const url = (route: Route) => routeHash(route) || location.pathname + location.s
 const changed = () => {
   for (const listener of listeners) listener();
 };
+
+export function select(id: string) {
+  if (selectedSession(currentRoute()) === id) return;
+  history.replaceState(null, "", url(sessionRoute(id)));
+  changed();
+}
 
 // open goes one level deeper, to route, so a pushed entry's previous entry is
 // always its parent.

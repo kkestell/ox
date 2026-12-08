@@ -56,6 +56,7 @@
   --text-xl: 17px;
   --text-2xl: 22px;
   --text-body: var(--text-md);
+  --text-subheading: var(--text-sm);
   --weight-regular: 400;
   --weight-semibold: 600;
   --weight-bold: 700;
@@ -87,6 +88,7 @@
   --detail-min-width: 240px;
 
   /* Controls */
+  --row-height: 32px;
   --icon-button-size: 32px;
   --icon-size: 18px;
   --empty-state-icon-size: 48px;
@@ -101,6 +103,8 @@
   --color-header: var(--color-background);
   --color-header-separator: var(--color-separator);
   --text-body: var(--text-xl);
+  --text-subheading: var(--text-lg);
+  --row-height: 44px;
   --icon-button-size: 44px;
   --icon-size: 24px;
 }

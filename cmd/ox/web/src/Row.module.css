@@ -1,0 +1,28 @@
+.row {
+  display: block;
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--color-fill-subtle);
+  }
+}
+
+.row[aria-current="page"] {
+  background: var(--color-fill);
+}
+
+.row:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}

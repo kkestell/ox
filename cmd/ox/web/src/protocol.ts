@@ -50,6 +50,17 @@ export type Methods = {
 export type Notifications = {
   "workspace/created": Omit<Workspace, "sessions">;
   "workspace/removed": { workspace_id: string };
+  "session/created": ListedSession & { workspace_id: string };
+  "session/destroyed": { session_id: string };
+  "session/archived": { session_id: string };
+  "session/unarchived": { session_id: string };
+  "session/pinned": { session_id: string };
+  "session/unpinned": { session_id: string };
+  "session/labeled": { session_id: string; label: string };
+  "session/update": { session_id: string } & (
+    | { type: "state"; state: Exclude<SessionState, "parked"> }
+    | { type: "parked" }
+  );
 };
 
 // Notification is any notification oxd sends. A method in Notifications

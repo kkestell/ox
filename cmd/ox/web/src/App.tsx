@@ -5,16 +5,20 @@ import { ConnectionNotice } from "./ConnectionNotice.tsx";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { useLayout } from "./layout.ts";
-import { back, open, useRoute } from "./navigation.ts";
+import { back, open, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
-import { sessionLabel, useOx } from "./store.ts";
+import { SectionControl, Sidebar } from "./Sidebar.tsx";
+import { sessionLabel, store, useOx } from "./store.ts";
 
 export function App() {
   const link = useOx((s) => s.link);
   // The Sessions navigation reads busy until the listing arrives, unless the
   // client has stopped trying to connect.
-  const loading = useOx((s) => s.listing === undefined && s.link !== "unreachable");
+  const listing = useOx((s) => s.listing);
+  const loading = listing === undefined && link !== "unreachable";
+  const section = useOx((s) => s.section);
+  const collapsed = useOx((s) => s.collapsed);
   const layout = useLayout();
   const route = useRoute();
   const id = selectedSession(route);
@@ -34,6 +38,18 @@ export function App() {
     ) : undefined;
   const notice = <ConnectionNotice link={link} />;
 
+  const sections = <SectionControl section={section} onChange={store.setSection} />;
+  const sessions = listing && (
+    <Sidebar
+      listing={listing}
+      section={section}
+      collapsed={collapsed}
+      selected={id}
+      onToggle={store.toggleCollapsed}
+      onSelect={select}
+    />
+  );
+
   const body =
     failure ??
     (id === undefined ? (
@@ -43,12 +59,21 @@ export function App() {
     ) : null);
 
   return layout === "desktop" ? (
-    <DesktopLayout loading={loading} title={title} files={id !== undefined} notice={notice}>
+    <DesktopLayout
+      loading={loading}
+      sections={sections}
+      sessions={sessions}
+      title={title}
+      files={id !== undefined}
+      notice={notice}
+    >
       {body}
     </DesktopLayout>
   ) : (
     <PhoneLayout
       loading={loading}
+      sections={sections}
+      sessions={sessions}
       route={route}
       title={title}
       notice={notice}

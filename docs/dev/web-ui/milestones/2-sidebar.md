@@ -75,3 +75,6 @@ from the bottom.
   withdrawn once read. Clicking it opens that session.
 
 ## Decisions made during the build
+
+- An empty Workspaces section reads "No Workspaces", and an empty Archived
+  section reads "No Archived Sessions".

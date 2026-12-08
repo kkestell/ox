@@ -12,12 +12,16 @@ import { useColumnWidth } from "./useColumnWidth.ts";
 // foot.
 export function DesktopLayout({
   loading,
+  sections,
+  sessions,
   title,
   files,
   notice,
   children,
 }: {
   loading: boolean;
+  sections: ReactNode;
+  sessions: ReactNode;
   title: string;
   // files is whether a session is selected, whose files the inspector shows.
   files: boolean;
@@ -40,9 +44,12 @@ export function DesktopLayout({
         style={{ width: sidebar.width }}
       >
         <header className={styles.sidebarHeader}>
+          {sections}
           <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
         </header>
-        <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions} />
+        <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
+          {sessions}
+        </nav>
         {notice}
       </aside>
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}

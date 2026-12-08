@@ -1,0 +1,41 @@
+.track {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-full);
+  background: var(--color-fill-subtle);
+}
+
+.segment {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--icon-button-size);
+  height: calc(var(--icon-button-size) - var(--space-4));
+  border-radius: var(--radius-full);
+}
+
+.segment input {
+  position: absolute;
+  top: 50%;
+  width: 100%;
+  height: var(--icon-button-size);
+  margin: 0;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+
+.segment:has(:checked) {
+  background: var(--color-fill);
+}
+
+.segment:has(:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+.segment svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  pointer-events: none;
+}

@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from "react";
 import type { Link } from "./connection.ts";
-import type { Catalog, Notification, Notifications, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Notification, Notifications, Workspace } from "./protocol.ts";
+import { type Collapsed, noneCollapsed, type Section, toggleCollapsed } from "./sidebar.ts";
 
 // State is everything the client shows. It is replaced on each change, with
 // the parts that did not change kept by reference, so a selector that returns
 // a part of it changes only when that part does.
 export type State = {
   readonly link: Link;
+  readonly section: Section;
+  readonly collapsed: Collapsed;
   // listing is workspace/list's workspaces, absent until its reply arrives.
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
@@ -26,7 +29,7 @@ export type SessionLoad = { readonly id: string } & (
 export type Store = ReturnType<typeof createStore>;
 
 export function createStore() {
-  let state: State = { link: "connecting" };
+  let state: State = { link: "connecting", section: "workspaces", collapsed: noneCollapsed };
   const listeners = new Set<() => void>();
   const set = (next: State) => {
     if (next === state) return;
@@ -52,6 +55,12 @@ export function createStore() {
     setListing(listing: readonly Workspace[]) {
       set({ ...state, listing });
     },
+    setSection(section: Section) {
+      if (state.section !== section) set({ ...state, section });
+    },
+    toggleCollapsed(section: Section, workspaceId: string) {
+      set({ ...state, collapsed: toggleCollapsed(state.collapsed, section, workspaceId) });
+    },
     setCatalog(catalog: Catalog) {
       set({ ...state, catalog });
     },
@@ -72,8 +81,7 @@ export function createStore() {
   };
 }
 
-// reduce applies one notification. Before the listing loads, workspace
-// notifications are ignored, since the listing's reply reflects them.
+// Before the listing loads, its reply already reflects these notifications.
 function reduce(state: State, notification: Notification): State {
   const { listing } = state;
   if (!listing) return state;
@@ -87,9 +95,61 @@ function reduce(state: State, notification: Notification): State {
       if (!listing.some((w) => w.workspace_id === workspace_id)) return state;
       return { ...state, listing: listing.filter((w) => w.workspace_id !== workspace_id) };
     }
+    case "session/created": {
+      const { workspace_id, ...session } = notification.params as Notifications["session/created"];
+      const i = listing.findIndex((w) => w.workspace_id === workspace_id);
+      if (i < 0) return state;
+      const workspace = listing[i];
+      return { ...state, listing: listing.with(i, { ...workspace, sessions: [...workspace.sessions, session] }) };
+    }
+    case "session/destroyed": {
+      const { session_id } = notification.params as Notifications["session/destroyed"];
+      return changeSession(state, session_id, () => undefined);
+    }
+    case "session/labeled": {
+      const { session_id, label } = notification.params as Notifications["session/labeled"];
+      return changeSession(state, session_id, (s) => (s.label === label ? s : { ...s, label }));
+    }
+    case "session/archived":
+    case "session/unarchived":
+    case "session/pinned":
+    case "session/unpinned": {
+      const { method } = notification;
+      const { session_id } = notification.params as Notifications[typeof method];
+      const key = method === "session/archived" || method === "session/unarchived" ? "archived" : "pinned";
+      const enabled = method === "session/archived" || method === "session/pinned";
+      return changeSession(state, session_id, (s) => {
+        if (!!s[key] === enabled) return s;
+        if (enabled) return { ...s, [key]: true };
+        const { [key]: _, ...rest } = s;
+        return rest;
+      });
+    }
+    case "session/update": {
+      const update = notification.params as Notifications["session/update"];
+      if (update.type !== "state" && update.type !== "parked") return state;
+      const next = update.type === "parked" ? "parked" : update.state;
+      return changeSession(state, update.session_id, (s) => (s.state === next ? s : { ...s, state: next }));
+    }
     default:
       return state;
   }
+}
+
+function changeSession(state: State, id: string, change: (s: ListedSession) => ListedSession | undefined): State {
+  const listing = state.listing!;
+  for (const [i, workspace] of listing.entries()) {
+    const sessions = workspace.sessions;
+    const at = sessions.findIndex((s) => s.session_id === id);
+    if (at < 0) continue;
+    const next = change(sessions[at]);
+    if (next === sessions[at]) return state;
+    return {
+      ...state,
+      listing: listing.with(i, { ...workspace, sessions: next ? sessions.with(at, next) : sessions.toSpliced(at, 1) }),
+    };
+  }
+  return state;
 }
 
 // sessionLabel is the listed session id's label, absent while the listing

@@ -58,6 +58,9 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
   const resize = page.getByRole("separator", { name: "Resize Inspector" });
   let width = "";
   if (!isPhone()) {
+    await page.getByRole("radio", { name: "Active" }).check();
+    await button(page, "atlas").click();
+    await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
     await button(page, "Files").click();
     await expect(resize).toHaveAttribute("aria-valuenow", /\d/);
     const start = await resize.getAttribute("aria-valuenow");
@@ -80,6 +83,8 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
     await expect(button(page, "Back")).toBeVisible();
     await expect(button(page, "Files")).toBeVisible();
   } else {
+    await expect(page.getByRole("radio", { name: "Active" })).toBeChecked();
+    await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
     await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
     await expect(resize).toHaveAttribute("aria-valuenow", width);
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Catalog, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Workspace } from "./protocol.ts";
 import { createStore } from "./store.ts";
 
 const workspace = (id: string): Workspace => ({
@@ -8,6 +8,16 @@ const workspace = (id: string): Workspace => ({
   created_at: "2026-12-08T00:00:00Z",
   sessions: [],
 });
+
+const session = (id: string): ListedSession => ({
+  session_id: id,
+  label: id,
+  harness: "pi",
+  created_at: "",
+  directory: "/src/a",
+  state: "idle",
+});
+const sessionCreated = (id: string) => ({ method: "session/created", params: { workspace_id: "a", ...session(id) } });
 
 const created = (id: string) => {
   const { sessions: _, ...params } = workspace(id);
@@ -37,9 +47,9 @@ describe("store", () => {
     expect(store.get().listing).toEqual([workspace("b")]);
   });
 
-  it("ignores workspace notifications before the listing loads", () => {
+  it("ignores workspace and session notifications before the listing loads", () => {
     const store = createStore();
-    store.apply([created("a"), removed("a")]);
+    store.apply([created("a"), sessionCreated("s"), removed("a")]);
     expect(store.get().listing).toBeUndefined();
   });
 
@@ -55,16 +65,72 @@ describe("store", () => {
 
   it("keeps the same state and notifies none for a batch that changes nothing", () => {
     const store = createStore();
-    store.setListing([workspace("a")]);
+    store.setListing([{ ...workspace("a"), sessions: [session("s")] }]);
     const before = store.get();
     const listener = vi.fn();
     store.subscribe(listener);
     store.apply([
       { method: "session/update", params: { session_id: "s", type: "text_delta", text: "hi" } },
+      { method: "session/update", params: { session_id: "s", type: "state", state: "idle" } },
+      { method: "session/destroyed", params: { session_id: "missing" } },
       removed("missing"),
     ]);
     expect(store.get()).toBe(before);
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("appends and removes listed sessions", () => {
+    const store = createStore();
+    store.setListing([workspace("b"), { ...workspace("a"), sessions: [session("first")] }]);
+    store.apply([sessionCreated("second")]);
+    expect(store.get().listing?.[1].sessions).toEqual([session("first"), session("second")]);
+    store.apply([{ method: "session/destroyed", params: { session_id: "first" } }]);
+    expect(store.get().listing?.[1].sessions).toEqual([session("second")]);
+  });
+
+  it("applies pins, archives, labels, and parking without losing other fields", () => {
+    const store = createStore();
+    store.setListing([workspace("a")]);
+    store.apply([sessionCreated("s")]);
+    const params = { session_id: "s" };
+    const current = () => store.get().listing?.[0].sessions[0];
+    store.apply([
+      { method: "session/archived", params },
+      { method: "session/pinned", params },
+    ]);
+    expect(current()).toEqual({ ...session("s"), archived: true, pinned: true });
+    store.apply([{ method: "session/unarchived", params }]);
+    expect(current()).toEqual({ ...session("s"), pinned: true });
+    store.apply([
+      { method: "session/unpinned", params },
+      { method: "session/labeled", params: { ...params, label: "Renamed" } },
+      { method: "session/update", params: { ...params, type: "parked" } },
+    ]);
+    expect(current()).toEqual({ ...session("s"), state: "parked", label: "Renamed" });
+  });
+
+  it("replaces only the updated session and its workspace", () => {
+    const store = createStore();
+    const a = { ...workspace("a"), sessions: [session("first"), session("second")] };
+    const b = workspace("b");
+    store.setListing([a, b]);
+    store.apply([{ method: "session/update", params: { session_id: "first", type: "state", state: "running" } }]);
+    const [changed, untouched] = store.get().listing!;
+    expect(changed).not.toBe(a);
+    expect(changed.sessions[0]).toEqual({ ...session("first"), state: "running" });
+    expect(a.sessions[0].state).toBe("idle");
+    expect(changed.sessions[1]).toBe(a.sessions[1]);
+    expect(untouched).toBe(b);
+  });
+
+  it("keeps the section and collapse state when a reconnect replaces the listing", () => {
+    const store = createStore();
+    expect(store.get().section).toBe("workspaces");
+    store.setSection("active");
+    store.toggleCollapsed("active", "a");
+    store.setListing([workspace("a")]);
+    expect(store.get().section).toBe("active");
+    expect(store.get().collapsed.workspaces.has("a")).toBe(true);
   });
 
   it("keeps the listing's reference when the catalog is set", () => {

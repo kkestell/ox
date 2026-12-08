@@ -11,11 +11,7 @@
   display: none;
 }
 
-.header {
-  flex: none;
-  height: var(--header-height);
-}
-
+.header,
 .pushedHeader {
   display: flex;
   flex: none;
@@ -23,6 +19,9 @@
   align-items: center;
   height: var(--header-height);
   padding-inline: var(--space-6);
+}
+
+.pushedHeader {
   border-bottom: 1px solid var(--color-header-separator);
   background: var(--color-header);
 }

@@ -11,6 +11,8 @@ import { depth, fileName, type Route } from "./route.ts";
 // failure, when present, fills the sidebar, Files, and file levels.
 export function PhoneLayout({
   loading,
+  sections,
+  sessions,
   route,
   title,
   notice,
@@ -20,6 +22,8 @@ export function PhoneLayout({
   onFiles,
 }: {
   loading: boolean;
+  sections: ReactNode;
+  sessions: ReactNode;
   route: Route;
   title: string;
   notice: ReactNode;
@@ -32,9 +36,13 @@ export function PhoneLayout({
   return (
     <>
       <main hidden={top !== 0} className={styles.level}>
-        <header className={styles.header} />
+        <header className={styles.header}>{sections}</header>
         {notice}
-        {failure ?? <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions} />}
+        {failure ?? (
+          <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
+            {sessions}
+          </nav>
+        )}
       </main>
       {top >= 1 && (
         <main hidden={top !== 1} className={styles.level}>
