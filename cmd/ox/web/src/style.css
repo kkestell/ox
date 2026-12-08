@@ -126,8 +126,9 @@ p { overflow-wrap: break-word; }
   --syntax-tag: light-dark(#116329, #7ee787);
 
   /* File tree and source view */
-  /* File rows use the sidebar's insets, height, and indent. */
-
+  /* File rows use the sidebar's height, with their own content insets. */
+  --file-list-inset: var(--space-2-5);
+  --file-indent: var(--space-5);
   --file-row-padding: 9px;
 
   --file-icon-width: var(--space-5);
@@ -168,7 +169,8 @@ p { overflow-wrap: break-word; }
 
 @media (max-width: 700px) {
   :root {
-
+    --file-list-inset: var(--space-4);
+    --file-indent: var(--space-6);
     --file-row-padding: 18px;
     --file-section-inset: 28px;
 

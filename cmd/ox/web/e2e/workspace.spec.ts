@@ -668,16 +668,17 @@ test.describe("on a phone", () => {
 });
 
 test("clicking a file opens it and marks its row, and another file replaces it", async ({ ox: page, services }) => {
-  mkdirSync(join(services.workspace, "src"));
-  writeFileSync(join(services.workspace, "src", "a.txt"), "first\n");
+  mkdirSync(join(services.workspace, "src", "nested"), { recursive: true });
+  writeFileSync(join(services.workspace, "src", "nested", "a.txt"), "first\n");
   writeFileSync(join(services.workspace, "src", "b.txt"), "second\n");
   await newSession(page, "first");
   await showFiles(page);
   await entry(page, "src").click();
-  const read = await hold(page, "session/read_file", { path: "src/a.txt" });
+  await entry(page, "nested").click();
+  const read = await hold(page, "session/read_file", { path: "src/nested/a.txt" });
   await entry(page, "a.txt").click();
   await expect(fileTab(page, "a.txt")).toBeVisible();
-  await expect(page.getByRole("toolbar", { name: "Window" })).toContainText(`${services.workspace}/src`);
+  await expect(page.getByRole("toolbar", { name: "Window" })).toContainText(`${services.workspace}/src/nested`);
   await read.arrived;
   await expect(pane(page)).toHaveText("");
   read.release();

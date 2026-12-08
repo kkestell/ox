@@ -3,13 +3,15 @@
 /* FileTree.tsx */
 .file-tree {
   flex: 1; min-height: 0; overflow: auto;
-  padding: var(--space-2) var(--sidebar-row-inset) var(--bottom-inset);
+  padding: var(--space-2) var(--file-list-inset) var(--bottom-inset);
   font-family: var(--system-font); font-size: var(--body); color: var(--label);
 }
 .file-tree ul { list-style: none; }
 .file-tree .entry {
-  display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap); width: 100%; min-height: var(--sidebar-row-height);
-  padding: 0 var(--file-row-padding) 0 calc(var(--file-row-padding) + var(--depth) * var(--sidebar-indent));
+  --entry-inset: calc(var(--depth) * var(--file-indent));
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap);
+  width: calc(100% - var(--entry-inset)); min-height: var(--sidebar-row-height);
+  margin-left: var(--entry-inset); padding: 0 var(--file-row-padding);
   border-radius: var(--corner-small); font: inherit; color: inherit; text-align: left; cursor: default;
 }
 .file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
