@@ -1,4 +1,3 @@
-import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { Disconnected } from "./connection";
 import { Icon, type SymbolName } from "./Icon";
@@ -28,12 +27,6 @@ export function ToolbarButton(props: {
       <Icon name={props.symbol} />
     </button>
   );
-}
-
-// ToolbarGroup is toolbar items sharing one glass capsule, as SwiftUI groups
-// neighbouring items.
-export function ToolbarGroup(props: { children: JSX.Element }) {
-  return <div class="toolbar-group glass">{props.children}</div>;
 }
 
 // connection is what the window shows of the link to oxd: whether oxd's

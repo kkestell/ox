@@ -326,7 +326,7 @@ export function SectionPicker() {
   const ox = useOx();
   const name = createUniqueId();
   return (
-    <div class="sections glass" role="radiogroup" aria-label="Section">
+    <div class="sections" role="radiogroup" aria-label="Section">
       <For each={sidebarSections}>
         {(section) => (
           <label class="segment" title={sectionTitles[section]}>
@@ -337,7 +337,9 @@ export function SectionPicker() {
               checked={ox.sidebar.section() === section}
               onChange={() => ox.sidebar.setSection(section)}
             />
-            <Icon name={sectionSymbols[section]} />
+            <span class="segment-face">
+              <Icon name={sectionSymbols[section]} />
+            </span>
           </label>
         )}
       </For>
