@@ -1,0 +1,22 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Wq7vN2kLx4a",
+  "mac_capture": "region",
+  "mac_actions": [
+    ["click-id", "composer-settings"],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "composer-settings"],
+    ["wait", "Permission Mode"]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Opus 5.5 High"],
+    ["wait", "menuitem", "Permission Mode"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Opus 5.5 High"],
+    ["wait", "menuitem", "Permission Mode"]
+  ]
+}

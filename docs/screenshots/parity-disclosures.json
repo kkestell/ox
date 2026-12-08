@@ -1,18 +1,7 @@
 {
-  "base": "parity-tool-status.json",
-  "platforms": ["mac"],
-  "actions": [
-    ["click-label", "Reasoning"],
-    ["sleep", 0.4],
-    ["mouse-click-id", "row-tool", 0],
-    ["sleep", 0.6]
-  ],
-  "web_actions": [
-    ["click", "button", "Reasoning"],
-    ["sleep", 0.4],
-    ["click-text", "docker buildx build --platform linux/arm64 ."],
-    ["sleep", 0.6]
-  ],
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Ty4cH9qZd6f",
   "histories": {
     "Ty4cH9qZd6f": [
       {
@@ -40,5 +29,26 @@
         "type": "done"
       }
     ]
-  }
+  },
+  "mac_actions": [
+    ["click-label", "Reasoning"],
+    ["sleep", 0.4],
+    ["mouse-click-id", "row-tool", 0],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "Reasoning"],
+    ["tap", "row-tool", 0],
+    ["wait", "#1 transferring dockerfile: 1.2kB done"]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Reasoning"],
+    ["click-text", "docker buildx build --platform linux/arm64 ."],
+    ["wait-text", "#1 transferring dockerfile: 1.2kB done"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Reasoning"],
+    ["click-text", "docker buildx build --platform linux/arm64 ."],
+    ["wait-text", "#1 transferring dockerfile: 1.2kB done"]
+  ]
 }

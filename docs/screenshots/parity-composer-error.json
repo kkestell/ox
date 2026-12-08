@@ -1,0 +1,23 @@
+{
+  "base": "parity-queued.json",
+  "mac_actions": [
+    ["type", "Ship it."],
+    ["click-id", "composer-action"],
+    ["sleep", 0.8]
+  ],
+  "ios_actions": [
+    ["type", "Ship it."],
+    ["tap", "composer-action"],
+    ["wait", "composer-error"]
+  ],
+  "desktop_actions": [
+    ["type", "textbox", "Message", "Ship it."],
+    ["click", "button", "Send"],
+    ["wait-text", "session is busy"]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "Ship it."],
+    ["click", "button", "Send"],
+    ["wait-text", "session is busy"]
+  ]
+}

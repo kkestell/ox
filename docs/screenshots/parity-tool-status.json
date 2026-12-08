@@ -9,20 +9,12 @@
         "text": "Move CI to arm64 runners."
       },
       {
-        "type": "reasoning",
-        "text": "The matrix lives in one workflow file."
-      },
-      {
         "type": "call",
         "tool": "read",
         "input": {
           "path": ".github/workflows/ci.yml"
         },
         "result": "Done."
-      },
-      {
-        "type": "reasoning",
-        "text": "Three jobs pin x86 images.\nThe cache keys include the architecture, so they need a new prefix.\nThe release job cross-compiles and can stay."
       },
       {
         "type": "call",
@@ -48,15 +40,6 @@
           "path": "build"
         },
         "result": "Done."
-      },
-      {
-        "type": "call",
-        "tool": "view_image",
-        "input": {
-          "path": "docs/arch.png"
-        },
-        "result": "Done.",
-        "images": ["arch"]
       },
       {
         "type": "call",
@@ -88,7 +71,7 @@
       },
       {
         "type": "prompt",
-        "text": "Try the build again, then run the tests."
+        "text": "Try the build again."
       },
       {
         "type": "call",
@@ -114,11 +97,5 @@
         }
       }
     ]
-  },
-  "images": {
-    "arch": {
-      "size": "480x300",
-      "fill": "gradient:#5ac8fa-#007aff"
-    }
   }
 }

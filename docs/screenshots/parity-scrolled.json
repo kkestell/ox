@@ -1,7 +1,21 @@
 {
   "base": "_base.json",
-  "platforms": ["mac"],
+  "platforms": ["mac", "ios"],
   "select": "Wq7vN2kLx4a",
-  "actions": [["scroll", 600], ["sleep", 1.0]],
-  "web_actions": [["scroll", 600], ["sleep", 1.0]]
+  "mac_actions": [
+    ["scroll", 600],
+    ["sleep", 1.0]
+  ],
+  "ios_actions": [
+    ["swipe-down"],
+    ["wait", "Scroll to Bottom"]
+  ],
+  "desktop_actions": [
+    ["scroll", 600],
+    ["wait", "button", "Scroll to Bottom"]
+  ],
+  "phone_actions": [
+    ["scroll", 600],
+    ["wait", "button", "Scroll to Bottom"]
+  ]
 }

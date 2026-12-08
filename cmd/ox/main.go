@@ -69,7 +69,7 @@ func main() {
 		log.Fatal(err)
 	}
 	for _, l := range listeners {
-		fmt.Printf("http://%s\n", l.addr)
+		fmt.Printf("http://%s\n", l.served())
 	}
 	handler := r.handler(web)
 	for _, l := range listeners[1:] {
@@ -82,6 +82,14 @@ func main() {
 type listener struct {
 	addr string
 	net.Listener
+}
+
+// served is the address the listener serves on: its host as configured, and
+// the port it bound, which port 0 leaves to the system.
+func (l listener) served() string {
+	host, _, _ := net.SplitHostPort(l.addr)
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	return net.JoinHostPort(host, port)
 }
 
 // listen binds addrs, the local address first. A failure to bind the local

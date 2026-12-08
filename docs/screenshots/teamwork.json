@@ -80,14 +80,14 @@
       }
     ]
   },
-  "actions": [
+  "mac_actions": [
     ["click-label", "Show Child Sessions"],
     ["sleep", 0.4],
     ["click-label", "Show Child Sessions"]
   ],
-  "web_actions": [
+  "desktop_actions": [
     ["click", "button", "Show Child Sessions", 0],
-    ["sleep", 0.4],
-    ["click", "button", "Show Child Sessions", 0]
+    ["click", "button", "Show Child Sessions", 0],
+    ["wait-text", "Survey existing middleware"]
   ]
 }

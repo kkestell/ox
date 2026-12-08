@@ -2,16 +2,16 @@
   "base": "_base.json",
   "platforms": ["mac"],
   "capture_window": "OpenRouter",
-  "actions": [
+  "mac_actions": [
     ["shortcut", ",", "command"],
     ["sleep", 0.8],
     ["click-label", "OpenRouter"],
     ["sleep", 0.8]
   ],
-  "web_actions": [
+  "desktop_capture": ["dialog", "Settings"],
+  "desktop_actions": [
     ["click", "button", "Settings"],
-    ["sleep", 0.6],
     ["click", "tab", "OpenRouter"],
-    ["sleep", 0.6]
+    ["wait", "tabpanel", "OpenRouter"]
   ]
 }

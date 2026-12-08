@@ -2,12 +2,12 @@
   "base": "_base.json",
   "platforms": ["mac"],
   "select": "Wq7vN2kLx4a",
-  "actions": [
+  "mac_actions": [
     ["type", "/"],
     ["sleep", 0.5]
   ],
-  "web_actions": [
+  "desktop_actions": [
     ["type", "textbox", "Message", "/"],
-    ["sleep", 0.5]
+    ["wait-text", "/review"]
   ]
 }

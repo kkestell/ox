@@ -1,0 +1,18 @@
+{
+  "base": "file-preview.json",
+  "platforms": ["ios"],
+  "ios_actions": [
+    ["tap", "Files"],
+    ["tap", "internal"],
+    ["tap", "ratelimit"],
+    ["tap", "file-internal/ratelimit/bucket.go"],
+    ["wait", "bucket.go"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Files"],
+    ["click-text", "internal"],
+    ["click-text", "ratelimit"],
+    ["click-text", "bucket.go"],
+    ["wait-text", "package ratelimit"]
+  ]
+}

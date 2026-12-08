@@ -1,0 +1,18 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Wq7vN2kLx4a",
+  "mac_actions": [
+    ["type", "Also check the burst limit\nunder load, and\nreport p99 per plan."],
+    ["sleep", 0.5]
+  ],
+  "ios_actions": [
+    ["type", "Also check the burst limit\nunder load, and\nreport p99 per plan."]
+  ],
+  "desktop_actions": [
+    ["type", "textbox", "Message", "Also check the burst limit\nunder load, and\nreport p99 per plan."]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "Also check the burst limit\nunder load, and\nreport p99 per plan."]
+  ]
+}

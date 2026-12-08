@@ -5,14 +5,16 @@ import Foundation
 // Accessibility helper for scripts/screenshots.py. Drives Ox.app from outside
 // without adding screenshot hooks to the app.
 //
-// Commands:
-//   ax window-id <pid> [title-substring]
+// Commands, each waiting up to 8 seconds for the element it names:
+//   ax window <pid> [title-substring]   prints the window's ID and frame
 //   ax click-id <pid> <identifier> [index]
+//   ax mouse-click-id <pid> <identifier> [index]
+//   ax menu-id <pid> <identifier> [index]   opens the element's context menu
 //   ax click-label <pid> <label> [index]
-//   ax focus-editor <pid>
+//   ax wait <pid> <label>
 //   ax type <pid> <text>
 //   ax shortcut <pid> <key> [command|shift|option|control ...]
-//   ax scroll <pid> <points> [x-fraction y-fraction]   (positive scrolls up)
+//   ax scroll <pid> <points>   at the window's middle; positive scrolls up
 //   ax dump <pid>
 
 func axValue<T>(_ el: AXUIElement, _ attr: String) -> T? {
@@ -118,7 +120,7 @@ func press(_ el: AXUIElement) -> Bool {
     return false
 }
 
-func windowID(_ pid: pid_t, titleContains: String?) -> Int? {
+func window(_ pid: pid_t, titleContains: String?) -> [String: Any]? {
     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
         return nil
@@ -137,14 +139,30 @@ func windowID(_ pid: pid_t, titleContains: String?) -> Int? {
         return true
     }
     if let sub = titleContains, !sub.isEmpty {
-        return windows.first?[kCGWindowNumber as String] as? Int
+        return windows.first
     }
-    let best = windows.max { a, b in
+    return windows.max { a, b in
         let ha = (a[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0
         let hb = (b[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0
         return ha < hb
     }
-    return best?[kCGWindowNumber as String] as? Int
+}
+
+func labeled(_ pid: pid_t, _ target: String, _ index: Int) -> AXUIElement? {
+    waitFor(8, {
+        let all = findAll(pid) { el in
+            [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXValueAttribute]
+                .contains { axString(el, $0) == target }
+        }
+        return index < all.count ? all[index] : nil
+    })
+}
+
+func identified(_ pid: pid_t, _ target: String, _ index: Int) -> AXUIElement? {
+    waitFor(8, {
+        let all = findAll(pid) { axString($0, kAXIdentifierAttribute) == target }
+        return index < all.count ? all[index] : nil
+    })
 }
 
 let keyCodes: [String: CGKeyCode] = [
@@ -191,80 +209,48 @@ guard args.count >= 2, let pid = pid_t(args[1]) else {
     exit(2)
 }
 
+let target = args.count >= 3 ? args[2] : ""
+let index = args.count >= 4 ? (Int(args[3]) ?? 0) : 0
+
+func fail(_ message: String) -> Never {
+    fputs("ax: \(message)\n", stderr)
+    exit(1)
+}
+
 switch args[0] {
-case "window-id":
-    let sub = args.count >= 3 ? args[2] : nil
-    if let wid = windowID(pid, titleContains: sub) {
-        print(wid)
+case "window":
+    if let info = window(pid, titleContains: args.count >= 3 ? args[2] : nil),
+       let wid = info[kCGWindowNumber as String] as? Int,
+       let b = info[kCGWindowBounds as String] as? [String: Any],
+       let x = b["X"] as? Double, let y = b["Y"] as? Double,
+       let w = b["Width"] as? Double, let h = b["Height"] as? Double {
+        print(wid, Int(x), Int(y), Int(w), Int(h))
     }
 
 case "click-id":
-    guard args.count >= 3 else { exit(2) }
-    let target = args[2]
-    let index = args.count >= 4 ? (Int(args[3]) ?? 0) : 0
     activate(pid)
-    guard let el = waitFor(8, {
-        let all = findAll(pid) { axString($0, kAXIdentifierAttribute) == target }
-        return index < all.count ? all[index] : nil
-    }) else {
-        fputs("ax: identifier not found: \(target)[\(index)]\n", stderr)
-        exit(1)
-    }
-    if !press(el) {
-        fputs("ax: could not press identifier: \(target)\n", stderr)
-        exit(1)
-    }
+    guard let el = identified(pid, target, index) else { fail("identifier not found: \(target)[\(index)]") }
+    if !press(el) { fail("could not press identifier: \(target)") }
 
 case "mouse-click-id":
-    guard args.count >= 3 else { exit(2) }
-    let target = args[2]
-    let index = args.count >= 4 ? (Int(args[3]) ?? 0) : 0
     activate(pid)
-    guard let el = waitFor(8, {
-        let all = findAll(pid) { axString($0, kAXIdentifierAttribute) == target }
-        return index < all.count ? all[index] : nil
-    }), let center = elementCenter(el) else {
-        fputs("ax: identifier not found or has no frame: \(target)[\(index)]\n", stderr)
-        exit(1)
+    guard let el = identified(pid, target, index), let center = elementCenter(el) else {
+        fail("identifier not found or has no frame: \(target)[\(index)]")
     }
     mouseClick(center)
 
-case "click-label":
-    guard args.count >= 3 else { exit(2) }
-    let target = args[2]
-    let index = args.count >= 4 ? (Int(args[3]) ?? 0) : 0
+case "menu-id":
     activate(pid)
-    guard let el = waitFor(8, {
-        let all = findAll(pid) { el in
-            let title = axString(el, kAXTitleAttribute)
-            let desc = axString(el, kAXDescriptionAttribute)
-            let help = axString(el, kAXHelpAttribute)
-            let val = axString(el, kAXValueAttribute)
-            return title == target || desc == target || help == target || val == target
-        }
-        return index < all.count ? all[index] : nil
-    }) else {
-        fputs("ax: label not found: \(target)[\(index)]\n", stderr)
-        exit(1)
-    }
-    if !press(el) {
-        fputs("ax: could not press label: \(target)\n", stderr)
-        exit(1)
-    }
+    guard let el = identified(pid, target, index) else { fail("identifier not found: \(target)[\(index)]") }
+    if AXUIElementPerformAction(el, kAXShowMenuAction as CFString) != .success { fail("no menu on \(target)") }
 
-case "focus-editor":
+case "click-label":
     activate(pid)
-    guard let el = waitFor(8, {
-        findAll(pid) { axString($0, kAXRoleAttribute) == kAXTextAreaRole }
-            .max { (elementCenter($0)?.y ?? 0) < (elementCenter($1)?.y ?? 0) }
-    }) else {
-        fputs("ax: text area not found\n", stderr)
-        exit(1)
-    }
-    if let center = elementCenter(el) {
-        mouseClick(center)
-    }
-    AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    guard let el = labeled(pid, target, index) else { fail("label not found: \(target)[\(index)]") }
+    if !press(el) { fail("could not press label: \(target)") }
+
+case "wait":
+    if labeled(pid, target, 0) == nil { fail("label not found: \(target)") }
 
 case "shortcut":
     guard args.count >= 3 else { exit(2) }
@@ -275,13 +261,17 @@ case "shortcut":
 case "type":
     guard args.count >= 3 else { exit(2) }
     activate(pid)
+    // The lowest text area or field in the focused window: the composer's
+    // editor, or a Settings field.
     guard let el = waitFor(8, {
-        findAll(pid) { axString($0, kAXRoleAttribute) == kAXTextAreaRole }
-            .max { (elementCenter($0)?.y ?? 0) < (elementCenter($1)?.y ?? 0) }
-    }) else {
-        fputs("ax: text area not found\n", stderr)
-        exit(1)
-    }
+        guard let focused: AXUIElement = axValue(appElement(pid), kAXFocusedWindowAttribute) else { return nil }
+        var fields: [AXUIElement] = []
+        walk(focused) { el in
+            let role = axString(el, kAXRoleAttribute)
+            if role == kAXTextAreaRole || role == kAXTextFieldRole { fields.append(el) }
+        }
+        return fields.max { (elementCenter($0)?.y ?? 0) < (elementCenter($1)?.y ?? 0) }
+    }) else { fail("text area not found") }
     if let center = elementCenter(el) {
         mouseClick(center)
     }
@@ -297,22 +287,17 @@ case "type":
     if let saved { pb.setString(saved, forType: .string) }
 
 case "scroll":
-    guard args.count >= 3, let points = Int32(args[2]) else { exit(2) }
-    let fx = args.count >= 5 ? Double(args[3]) ?? 0.6 : 0.6
-    let fy = args.count >= 5 ? Double(args[4]) ?? 0.5 : 0.5
+    guard let points = Int32(target) else { exit(2) }
     activate(pid)
     guard let win = appWindows(pid).first,
           let posVal: AXValue = axValue(win, kAXPositionAttribute),
           let sizeVal: AXValue = axValue(win, kAXSizeAttribute)
-    else {
-        fputs("ax: window not found\n", stderr)
-        exit(1)
-    }
+    else { fail("window not found") }
     var pos = CGPoint.zero
     var size = CGSize.zero
     AXValueGetValue(posVal, .cgPoint, &pos)
     AXValueGetValue(sizeVal, .cgSize, &size)
-    let point = CGPoint(x: pos.x + size.width * fx, y: pos.y + size.height * fy)
+    let point = CGPoint(x: pos.x + size.width * 0.6, y: pos.y + size.height * 0.5)
     let src = CGEventSource(stateID: .hidSystemState)
     CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
         .post(tap: .cghidEventTap)

@@ -1,6 +1,6 @@
 {
   "base": "_base.json",
-  "platforms": ["mac"],
+  "platforms": ["mac", "ios"],
   "plain_folders": ["ws-field-guide"],
   "drafts": [
     {
@@ -25,10 +25,22 @@
       "fill": "gradient:#00c7be-#34c759"
     }
   },
-  "actions": [["mouse-click-id", "draft"], ["sleep", 0.8]],
-  "web_actions": [
+  "mac_actions": [
+    ["mouse-click-id", "draft"],
+    ["sleep", 0.8]
+  ],
+  "ios_actions": [
+    ["tap", "draft"],
+    ["wait", "Image 3 of 3"]
+  ],
+  "desktop_actions": [
     ["click-text", "Use these screenshots in the quickstart."],
     ["attach", "shot-a", "shot-b", "shot-c"],
-    ["sleep", 0.8]
+    ["wait", "img", "Image 3 of 3"]
+  ],
+  "phone_actions": [
+    ["click-text", "Use these screenshots in the quickstart."],
+    ["attach", "shot-a", "shot-b", "shot-c"],
+    ["wait", "img", "Image 3 of 3"]
   ]
 }

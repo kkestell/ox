@@ -1,0 +1,12 @@
+{
+  "base": "_base.json",
+  "platforms": ["ios"],
+  "ios_actions": [
+    ["tap", "New Session"],
+    ["wait", "draft-workspace"]
+  ],
+  "phone_actions": [
+    ["click", "button", "New Session"],
+    ["wait", "button", "New Worktree"]
+  ]
+}

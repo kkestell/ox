@@ -7,18 +7,13 @@
       "queued": [
         {
           "message_id": "q1",
-          "text": "Also add a **429 counter** to the dashboard."
+          "text": "Also add a **429 counter** to the dashboard. This screenshot shows the spike.",
+          "images": ["spike"]
         },
         {
-          "message_id": "q2",
           "text": "Check the burst limit.",
           "from": "Sv3kD7mQa2x",
           "from_label": "Survey existing middleware"
-        },
-        {
-          "message_id": "q3",
-          "text": "This screenshot shows the spike.",
-          "images": ["spike"]
         }
       ]
     }

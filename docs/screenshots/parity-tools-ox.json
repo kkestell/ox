@@ -1,0 +1,71 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "select": "Oi6bJ5eRn9h",
+  "histories": {
+    "Oi6bJ5eRn9h": [
+      {
+        "type": "prompt",
+        "text": "Use every Ox tool once."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__read_session",
+        "input": {
+          "session_id": "Sv3kD7mQa2x"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__list_sessions",
+        "input": {},
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__list_models",
+        "input": {},
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_session",
+        "input": {
+          "title": "Survey existing middleware",
+          "name": "survey",
+          "prompt": "Map it."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_top_level_session",
+        "input": {
+          "title": "Benchmark Redis",
+          "prompt": "Benchmark it."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__archive_session",
+        "input": {
+          "session_id": "Sv3kD7mQa2x"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__unarchive_session",
+        "input": {
+          "session_id": "Sv3kD7mQa2x"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

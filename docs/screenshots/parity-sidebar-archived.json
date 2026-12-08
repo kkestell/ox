@@ -1,6 +1,5 @@
 {
   "base": "parity-sidebar-marks.json",
-  "platforms": ["mac"],
   "workspaces": [
     {
       "name": "basalt",
@@ -119,6 +118,17 @@
       ]
     }
   ],
-  "actions": [["click-label", "Archived"], ["sleep", 0.6]],
-  "web_actions": [["click", "radio", "Archived"], ["sleep", 0.6]]
+  "mac_actions": [
+    ["click-label", "Archived"],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "Archived"]
+  ],
+  "desktop_actions": [
+    ["click", "radio", "Archived"]
+  ],
+  "phone_actions": [
+    ["click", "radio", "Archived"]
+  ]
 }

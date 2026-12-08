@@ -157,6 +157,19 @@ func TestListenWithoutTailscale(t *testing.T) {
 	}
 }
 
+// A listener on port 0 reports the configured host with the port it bound.
+func TestServedReportsTheBoundPort(t *testing.T) {
+	listeners, err := listen([]string{"localhost:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listeners[0].Close()
+	_, port, _ := net.SplitHostPort(listeners[0].Addr().String())
+	if got, want := listeners[0].served(), "localhost:"+port; got != want || port == "0" {
+		t.Errorf("served %q, want %q", got, want)
+	}
+}
+
 // Ox serves the web UI on the configured Tailscale address and port, whatever
 // the web address's port, and only at the web address without one.
 func TestWebAddrs(t *testing.T) {

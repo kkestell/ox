@@ -1,0 +1,38 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac", "ios"],
+  "workspaces": [
+    {
+      "name": "basalt",
+      "ago": 9000,
+      "sessions": [
+        {
+          "id": "Ae1Park0aaa",
+          "label": "Crash in PhotoPicker on iOS 26",
+          "state": "parked",
+          "ago": 400
+        },
+        {
+          "id": "Ae2Arch0aaa",
+          "label": "Spike: WebGPU renderer",
+          "state": "idle",
+          "ago": 3000,
+          "archived": true
+        }
+      ]
+    }
+  ],
+  "mac_actions": [
+    ["click-label", "Active"],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "Active"]
+  ],
+  "desktop_actions": [
+    ["click", "radio", "Active"]
+  ],
+  "phone_actions": [
+    ["click", "radio", "Active"]
+  ]
+}

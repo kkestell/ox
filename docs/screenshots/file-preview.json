@@ -2,7 +2,7 @@
   "base": "_base.json",
   "platforms": ["mac"],
   "select": "Wq7vN2kLx4a",
-  "actions": [
+  "mac_actions": [
     ["click-id", "files"],
     ["sleep", 0.5],
     ["click-label", "internal"],
@@ -12,14 +12,11 @@
     ["mouse-click-id", "file-internal/ratelimit/bucket.go"],
     ["sleep", 0.6]
   ],
-  "web_actions": [
+  "desktop_actions": [
     ["click", "button", "Files"],
-    ["sleep", 0.5],
     ["click-text", "internal"],
-    ["sleep", 0.4],
     ["click-text", "ratelimit"],
-    ["sleep", 0.4],
     ["click-text", "bucket.go"],
-    ["sleep", 0.6]
+    ["wait-text", "package ratelimit"]
   ]
 }

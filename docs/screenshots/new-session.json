@@ -2,11 +2,11 @@
   "base": "_base.json",
   "platforms": ["mac"],
   "select": "Wq7vN2kLx4a",
-  "actions": [
+  "mac_actions": [
     ["shortcut", "n", "command"]
   ],
-  "web_actions": [
+  "desktop_actions": [
     ["click", "button", "New Session"],
-    ["sleep", 0.6]
+    ["wait", "button", "New Worktree"]
   ]
 }

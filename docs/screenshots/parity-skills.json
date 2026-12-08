@@ -1,0 +1,12 @@
+{
+  "base": "skills.json",
+  "platforms": ["ios"],
+  "ios_actions": [
+    ["type", "/"],
+    ["wait", "/review"]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "/"],
+    ["wait-text", "/review"]
+  ]
+}

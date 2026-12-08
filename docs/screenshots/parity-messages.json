@@ -36,42 +36,21 @@
         "type": "done"
       },
       {
-        "type": "message",
-        "from": "Sv3kD7mQa2x",
-        "from_label": "Survey existing middleware",
-        "text": "Layout B: p99 212 ms."
+        "type": "prompt",
+        "text": "Ask the bucket session too."
       },
       {
-        "type": "message",
-        "from": "Bk8nT4wLe6c",
-        "from_label": "Implement token bucket store",
-        "text": "Layout A: p99 340 ms.\nMost of it is the second query.\n\n- Query 1: 40 ms\n- Query 2: 280 ms"
+        "type": "call",
+        "tool": "mcp__ox__send_message",
+        "input": {
+          "to": "Bk8nT4wLe6c",
+          "text": "Send me your p99 numbers."
+        }
       },
       {
-        "type": "done"
-      },
-      {
-        "type": "reports",
-        "reports": [
-          {
-            "from": "Sv3kD7mQa2x",
-            "from_label": "Survey existing middleware",
-            "text": "Done: the chain is Recover → Log → Auth → Metrics."
-          },
-          {
-            "from": "Bk8nT4wLe6c",
-            "from_label": "Implement token bucket store",
-            "text": "Turn failed: Interrupted"
-          }
-        ]
-      },
-      {
-        "type": "text",
-        "text": "Both reports are in."
-      },
-      {
-        "type": "exited",
-        "error": "claude exited with status 1: API Error: 529 overloaded"
+        "type": "done",
+        "text": "Interrupted",
+        "error": true
       }
     ]
   },
