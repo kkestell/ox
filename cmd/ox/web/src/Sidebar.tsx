@@ -203,7 +203,7 @@ function SessionRow(props: {
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        props.onMenu({ x: event.clientX, y: event.clientY });
+        props.onMenu({ point: { x: event.clientX, y: event.clientY } });
       }}
     >
       <div class="head">
@@ -264,7 +264,7 @@ function DraftRow(props: { draft: Draft; selected: boolean; onSelect(): void; on
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        props.onMenu({ x: event.clientX, y: event.clientY });
+        props.onMenu({ point: { x: event.clientX, y: event.clientY } });
       }}
     >
       <div class="head">
@@ -288,7 +288,7 @@ function DraftRow(props: { draft: Draft; selected: boolean; onSelect(): void; on
   );
 }
 
-type MenuRequest = { target: { kind: "session" | "workspace" | "draft"; id: string } } & MenuAt;
+type MenuRequest = { target: { kind: "session" | "workspace" | "draft"; id: string }; at: MenuAt };
 
 export function Sidebar(props: {
   selected?: Selection;
@@ -440,7 +440,7 @@ export function Sidebar(props: {
     return workspace && { request: current, label: "Workspace actions", items: workspaceItems(workspace) };
   };
   const menuOf = (kind: "session" | "workspace" | "draft", id: string) => (at: MenuAt) =>
-    setMenu({ target: { kind, id }, ...at });
+    setMenu({ target: { kind, id }, at });
 
   return (
     <nav
@@ -474,7 +474,7 @@ export function Sidebar(props: {
           <Show when={openMenu()}>
             {(open) => (
               <Menu
-                at={current}
+                at={current.at}
                 label={open().label}
                 items={open().items}
                 onClose={() => setMenu((m) => (m === current ? undefined : m))}
@@ -502,7 +502,7 @@ export function Sidebar(props: {
                   title={workspace.path}
                   onContextMenu={(event) => {
                     event.preventDefault();
-                    menuOf("workspace", workspace.id)({ x: event.clientX, y: event.clientY });
+                    menuOf("workspace", workspace.id)({ point: { x: event.clientX, y: event.clientY } });
                   }}
                 >
                   <h2 id={id} class="name">

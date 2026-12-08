@@ -47,13 +47,13 @@ func TestRelayRefusesForeignPages(t *testing.T) {
 	}
 }
 
-// The page reaches the relay directly, at the host the web address names in
-// any case, or through the tailnet address.
+// The page reaches the relay at a loopback name, at the host the web address
+// names, or through the tailnet address.
 func TestRelayAcceptsItsPage(t *testing.T) {
 	relayEnd, daemonEnd := net.Pipe()
 	defer relayEnd.Close()
 	go io.Copy(io.Discard, daemonEnd)
-	r, err := newRelay("", webAddrs("Ox.Test:8080", netip.MustParseAddrPort("100.64.1.2:17840")))
+	r, err := newRelay("", "127.0.0.2:8080", netip.MustParseAddrPort("100.64.1.2:17840"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRelayAcceptsItsPage(t *testing.T) {
 	h := r.handler(fstest.MapFS{})
 	for _, c := range []struct{ name, host, origin string }{
 		{"direct", "localhost:8080", "http://localhost:8080"},
-		{"configured host, lowercased by the browser", "ox.test:8080", "http://ox.test:8080"},
+		{"configured host", "127.0.0.2:8080", "http://127.0.0.2:8080"},
 		{"tailnet host", "100.64.1.2:17840", "http://100.64.1.2:17840"},
 	} {
 		req := httptest.NewRequest("POST", "/rpc?connection=page", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"harness/list"}`))
@@ -76,12 +76,13 @@ func TestRelayAcceptsItsPage(t *testing.T) {
 	}
 }
 
-// The relay serves only a named host, whichever address it is given,
-// including -web-address. On every interface, any machine could reach oxd by
-// sending a loopback name as Host.
-func TestRelayRefusesEveryInterface(t *testing.T) {
-	if _, err := newRelay("", webAddrs(":8080", netip.AddrPort{})); err == nil {
-		t.Error("an address naming every interface was accepted")
+// The relay serves only a loopback web address, whichever address it is
+// given, including -web-address, since it has no sign-in.
+func TestRelayRefusesAnAddressOffThisMachine(t *testing.T) {
+	for _, addr := range []string{":8080", "0.0.0.0:8080", "192.168.1.2:8080", "100.64.1.2:8080", "ox.test:8080"} {
+		if _, err := newRelay("", addr, netip.AddrPort{}); err == nil {
+			t.Errorf("%s was accepted", addr)
+		}
 	}
 }
 
@@ -89,7 +90,7 @@ func TestRelayRefusesEveryInterface(t *testing.T) {
 // Tailscale configured.
 func tailnetRelay(t *testing.T) *relay {
 	t.Helper()
-	r, err := newRelay("", webAddrs("localhost:8080", netip.MustParseAddrPort("100.64.1.2:17840")))
+	r, err := newRelay("", "localhost:8080", netip.MustParseAddrPort("100.64.1.2:17840"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +267,7 @@ func TestImageServesOxdImage(t *testing.T) {
 			}()
 		}
 	}()
-	r, err := newRelay(socket, []string{"localhost:8080"})
+	r, err := newRelay(socket, "localhost:8080", netip.AddrPort{})
 	if err != nil {
 		t.Fatal(err)
 	}

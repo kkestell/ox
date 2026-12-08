@@ -601,8 +601,9 @@ above 700 CSS pixels wide and as it does on iPhone below.
 ### Relay
 
 `ox` serves the client on [`web_address`](../configuration.md) (or
-`-web-address`), and on `tailscale_ip`:`tailscale_port` when both are set. It
-has no authentication: whoever reaches a listener drives `oxd`.
+`-web-address`), a loopback address, and on `tailscale_ip`:`tailscale_port` when
+both are set. It has no authentication: whoever reaches a listener drives `oxd`,
+so it listens on nothing but this machine and the tailnet.
 
 | Route                                 | Purpose                                                                                                                                                                                                                                        |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -623,12 +624,15 @@ clickjacking.
   drops the stream.
 - **Batches:** Lines from `oxd` are applied once per animation frame, all of a
   frame's notifications in one store update. A batch ends at a response, so a
-  response's callbacks see every update `oxd` sent before it and none after.
+  response's callbacks see every update `oxd` sent before it and none after. A
+  hidden page gets no frames, so it applies them on a timer, and a page that
+  hides with a frame pending moves the batch to the timer.
 - **Store:** `ox.tsx` loads the catalog, the workspaces, and the shown session's
-  snapshot on each connection, applies notifications, and owns each session's
-  control. Session state, settings, and unread marks are per-session store
-  fields, and a snapshot's rows are store entries, so an update re-renders only
-  what reads the field or row it changes.
+  snapshot on each connection, applies notifications, marks the shown session
+  read once its snapshot is live, and owns each session's control. Session
+  state, settings, and unread marks are per-session store fields, and a
+  snapshot's rows are store entries, so an update re-renders only what reads the
+  field or row it changes.
 - **Session control:** `sessionControl.ts` outlives a session's view and holds
   its composer text and images, its unsent approval answers, its expanded
   folders, the file or image it shows, and its requests in flight. It applies a

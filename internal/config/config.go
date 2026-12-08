@@ -19,8 +19,8 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 )
 
-// tailscaleRange is the CGNAT range Tailscale assigns IPv4 addresses from.
-var tailscaleRange = netip.MustParsePrefix("100.64.0.0/10")
+// tailscaleRanges are the ranges Tailscale assigns a device's addresses from.
+var tailscaleRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}
 
 //go:embed default.json
 var defaultConfig []byte
@@ -137,8 +137,8 @@ func Load(path string) (*Config, error) {
 	if config.TailscaleIP.IsValid() != (config.TailscalePort != 0) {
 		return nil, fmt.Errorf("%s: tailscale_ip and tailscale_port are set together", path)
 	}
-	if ip := config.TailscaleIP; ip.IsValid() && !tailscaleRange.Contains(ip) {
-		return nil, fmt.Errorf("%s: tailscale_ip %s is not an IPv4 address in %s", path, ip, tailscaleRange)
+	if ip := config.TailscaleIP; ip.IsValid() && !slices.ContainsFunc(tailscaleRanges, func(p netip.Prefix) bool { return p.Contains(ip) }) {
+		return nil, fmt.Errorf("%s: tailscale_ip %s is not a Tailscale address, in 100.64.0.0/10 or fd7a:115c:a1e0::/48", path, ip)
 	}
 	return &config, nil
 }
@@ -174,16 +174,16 @@ func (c *Config) Tailnet() netip.AddrPort {
 	return netip.AddrPortFrom(c.TailscaleIP, c.TailscalePort)
 }
 
-// WebHost returns the host addr names. An address that names every interface
-// would let any machine on the network reach oxd: ox's host check only stops
-// browsers, and other clients choose their own Host header.
+// WebHost returns the host addr names, which is localhost or a loopback
+// address. ox has no sign-in, so whoever reaches it drives oxd; only this
+// machine reaches a loopback address, and Tailscale's tailnet the Tailscale one.
 func WebHost(addr string) (string, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "", fmt.Errorf("web address %q: %w", addr, err)
+		return "", fmt.Errorf("web_address %q: %w", addr, err)
 	}
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		return "", fmt.Errorf("web address %q must name a host, not every interface", addr)
+	if ip, err := netip.ParseAddr(host); !strings.EqualFold(host, "localhost") && (err != nil || !ip.IsLoopback()) {
+		return "", fmt.Errorf("web_address %q is not on localhost or a loopback address; use tailscale_ip to serve another device", addr)
 	}
 	return host, nil
 }

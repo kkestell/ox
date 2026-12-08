@@ -145,6 +145,10 @@ export function createSessionControl(
   // answered disappears, and returns with its answers if oxd refuses them.
   const waiting = () => live()?.approvals.filter((a) => !answering().has(a.id)) ?? [];
   const canConfigure = () => free() && live() !== undefined;
+  // canAnswer is whether an approval can be answered: the page is connected,
+  // the snapshot is live and holds it, and no answer to it is in flight.
+  const canAnswer = (requestId: string) =>
+    connected() && !answering().has(requestId) && (live()?.approvals.some((a) => a.id === requestId) ?? false);
   // chosen is the settings the user last chose: the session's settings with
   // any pending model and effort change laid over them.
   const chosen = (): Settings | undefined => {
@@ -284,6 +288,7 @@ export function createSessionControl(
     canSend,
     canStop,
     canConfigure,
+    canAnswer,
     // requested is the settings a configuration in flight asks for.
     requested,
     chosen,
@@ -367,6 +372,7 @@ export function createSessionControl(
       attempt(rpc("session/interrupt", { session_id: id }).finally(() => settle(mine)));
     },
     approve(requestId: string, response: ApprovalResponse) {
+      if (!canAnswer(requestId)) return;
       setAnswering((ids) => new Set(ids).add(requestId));
       attempt(rpc("session/approve", { session_id: id, request_id: requestId, response })).finally(() =>
         setAnswering((ids) => {

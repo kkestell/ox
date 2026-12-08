@@ -62,14 +62,16 @@ start if the port is already in use, or if it cannot read the
 [pairing file](storage.md#ox-files) or make one where none exists. The macOS
 firewall, when on, asks whether `oxd` may accept incoming connections.
 
-`ox`, the [web client](web.md)'s server, reads the same file. The optional
-`web_address` is the `host:port` it serves on, such as `localhost:8080`, which
-the built-in configuration sets; `ox -web-address` overrides it. The optional
-`tailscale_ip`, an address in Tailscale's `100.64.0.0/10` range, and
-`tailscale_port` add a second listener on that address and port; they are set
-together or not at all. `oxd` refuses to start when `web_address` is not a
-`host:port`, when only one of `tailscale_ip` and `tailscale_port` is set, or
-when `tailscale_ip` is outside that range.
+`ox`, the [web client](web.md)'s server, reads the same file. `ox` has no
+sign-in, so it serves only this Mac and your tailnet. The optional `web_address`
+is the `host:port` it serves on this Mac: `localhost` or a loopback address such
+as `127.0.0.1` or `[::1]`, and a port. The built-in configuration sets
+`localhost:8080`; `ox -web-address` overrides it, under the same rule. The
+optional `tailscale_ip`, an address in Tailscale's ranges `100.64.0.0/10` and
+`fd7a:115c:a1e0::/48`, and `tailscale_port` add a listener on that address and
+port; they are set together or not at all. `oxd` and `ox` refuse to start when
+`web_address` is not a loopback `host:port`, when only one of `tailscale_ip` and
+`tailscale_port` is set, or when `tailscale_ip` is outside Tailscale's ranges.
 
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness

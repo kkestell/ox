@@ -1,9 +1,11 @@
 import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 
-export type MenuAt = { x: number; y: number };
+// MenuAt is where a menu opens: below an element, or at a point, as a
+// secondary click's.
+export type MenuAt = { element: HTMLElement } | { point: { x: number; y: number } };
 export type MenuItem = { label: string; disabledBecause?: string; onChoose(): void };
 
-// MenuButton opens a menu below its bottom-right corner.
+// MenuButton opens a menu below itself.
 export function MenuButton(props: { label: string; onMenu(at: MenuAt): void }) {
   return (
     <button
@@ -11,56 +13,57 @@ export function MenuButton(props: { label: string; onMenu(at: MenuAt): void }) {
       class="icon ellipsis"
       aria-label={props.label}
       title={props.label}
-      onClick={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        props.onMenu({ x: box.right, y: box.bottom });
-      }}
+      onClick={(event) => props.onMenu({ element: event.currentTarget })}
     />
   );
 }
 
-// Menu is a popover at the request's coordinates. Light dismiss and Escape
+// Menu is a popover anchored to the request's element or point, which CSS
+// keeps on screen by flipping it about its anchor. Light dismiss and Escape
 // close it, as does choosing an item. A disabled item gives its reason.
 export function Menu(props: { at: MenuAt; label: string; items: MenuItem[]; onClose(): void }) {
+  const anchor = `--${createUniqueId()}`;
+  const at = props.at;
   let menu!: HTMLDivElement;
   onSettled(() => {
+    if ("element" in at) at.element.style.setProperty("anchor-name", anchor);
     menu.showPopover();
-    // Keep the whole menu on screen, as near the request's point as it fits,
-    // as its size changes.
-    const place = () => {
-      const { width, height } = menu.getBoundingClientRect();
-      menu.style.left = `${Math.max(0, Math.min(props.at.x, innerWidth - width))}px`;
-      menu.style.top = `${Math.max(0, Math.min(props.at.y, innerHeight - height))}px`;
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(menu);
     menu.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
-    return () => observer.disconnect();
+    return () => {
+      if ("element" in at) at.element.style.removeProperty("anchor-name");
+    };
   });
   return (
-    <div
-      ref={menu}
-      popover="auto"
-      role="menu"
-      aria-label={props.label}
-      class="menu"
-      onToggle={(event) => {
-        if (event.newState !== "open") props.onClose();
-      }}
-    >
-      <For each={props.items}>
-        {(item) => (
-          <MenuItemButton
-            item={item}
-            onChoose={() => {
-              menu.hidePopover();
-              item.onChoose();
-            }}
-          />
+    <>
+      <Show when={"point" in at && at.point}>
+        {(point) => (
+          <span class="menu-point" style={{ left: `${point().x}px`, top: `${point().y}px`, "anchor-name": anchor }} />
         )}
-      </For>
-    </div>
+      </Show>
+      <div
+        ref={menu}
+        popover="auto"
+        role="menu"
+        aria-label={props.label}
+        class={["menu", "element" in at ? "below" : "at-point"]}
+        style={{ "position-anchor": anchor }}
+        onToggle={(event) => {
+          if (event.newState !== "open") props.onClose();
+        }}
+      >
+        <For each={props.items}>
+          {(item) => (
+            <MenuItemButton
+              item={item}
+              onChoose={() => {
+                menu.hidePopover();
+                item.onChoose();
+              }}
+            />
+          )}
+        </For>
+      </div>
+    </>
   );
 }
 
@@ -96,7 +99,7 @@ export function createContextMenu(label: string, items: () => MenuItem[]) {
   return {
     open(event: MouseEvent) {
       event.preventDefault();
-      setAt({ x: event.clientX, y: event.clientY });
+      setAt({ point: { x: event.clientX, y: event.clientY } });
     },
     view: () => (
       <Show when={at()}>{(point) => <Menu at={point()} label={label} items={items()} onClose={() => setAt()} />}</Show>

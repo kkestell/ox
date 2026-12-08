@@ -65,8 +65,8 @@ Ox.app on a spare port, with state under `.state/`.
   phone shows, such as the on-screen keyboard or the Home Screen app, is
   checked on the user's phone. To serve a worktree's web client to the phone
   beside the user's agents, run the worktree's `bin/ox` against the user's
-  `oxd` socket on a spare port of the tailnet address, with a copy of the
-  configuration that omits `tailscale_ip`.
+  `oxd` socket with a copy of the configuration whose `web_address` and
+  `tailscale_port` are spare ports.
 - Playwright specs cover the web client's behavior. Each web feature or fix
   adds or updates specs, and each pure module gets `node:test` unit tests.
 - `make test-web-e2e` runs the Playwright specs in `e2e` in headless Chromium
@@ -75,7 +75,8 @@ Ox.app on a spare port, with state under `.state/`.
   fixture in `e2e/ui.ts`. `approval.spec.ts` uses Haiku and runs with
   `OX_LIVE=1`. `make test-web` runs the Node suites `diff.test.mjs`,
   `drafts.test.mjs`, `highlight.test.mjs`, `markdown.test.mjs`,
-  `snapshot.test.mjs`, `style.test.mjs`, and `toolInput.test.mjs`.
+  `scheduler.test.mjs`, `snapshot.test.mjs`, `style.test.mjs`, and
+  `toolInput.test.mjs`.
 
 ## Solid 2.0
 

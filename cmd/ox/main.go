@@ -59,11 +59,11 @@ func main() {
 	if *webAddress == "" {
 		log.Fatalf("%s: web_address is not configured", *configPath)
 	}
-	addrs := webAddrs(*webAddress, cfg.Tailnet())
-	r, err := newRelay(*socketPath, addrs)
+	r, err := newRelay(*socketPath, *webAddress, cfg.Tailnet())
 	if err != nil {
 		log.Fatal(err)
 	}
+	addrs := webAddrs(*webAddress, cfg.Tailnet())
 	listeners, err := listen(addrs)
 	if err != nil {
 		log.Fatal(err)
@@ -121,16 +121,17 @@ type relay struct {
 }
 
 // newRelay returns a relay to the oxd socket that accepts requests addressed
-// to the hosts of addrs. Host names are case-insensitive, and the relay keeps
-// and compares them in lowercase.
-func newRelay(socket string, addrs []string) (*relay, error) {
-	r := &relay{socket: socket, conns: make(map[string]net.Conn)}
-	for _, a := range addrs {
-		host, err := config.WebHost(a)
-		if err != nil {
-			return nil, err
-		}
-		r.hosts = append(r.hosts, strings.ToLower(host))
+// to webAddress's host, which must be a loopback one, and to tailnet's address
+// when it is valid. Host names are case-insensitive, and the relay keeps and
+// compares them in lowercase.
+func newRelay(socket, webAddress string, tailnet netip.AddrPort) (*relay, error) {
+	host, err := config.WebHost(webAddress)
+	if err != nil {
+		return nil, err
+	}
+	r := &relay{socket: socket, hosts: []string{strings.ToLower(host)}, conns: make(map[string]net.Conn)}
+	if tailnet.IsValid() {
+		r.hosts = append(r.hosts, tailnet.Addr().String())
 	}
 	return r, nil
 }

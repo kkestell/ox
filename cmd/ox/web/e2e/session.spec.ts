@@ -2782,3 +2782,45 @@ test("a send clears the composer's images", async ({ ox: page }) => {
   await expect(replies(page).last()).toHaveText("You said: look [images: 1]");
   await expect(thumbnail(page)).toHaveCount(0);
 });
+
+test("a shown session is marked read only once its snapshot has loaded", async ({ ox: page }) => {
+  await newSession(page, "first");
+  await prompt(page).fill("wait 1000");
+  await prompt(page).press("Enter");
+  await expect(stop(page)).toBeVisible();
+  await newSessionButton(page).click();
+  await expect(sessionButton(page, "first")).toHaveAccessibleDescription("idle");
+  const marks = rpcCalls(page, "session/mark_read");
+  const get = await hold(page, "session/get");
+  await sessionButton(page, "first").click();
+  await get.arrived;
+  // The mark would go out with the click, before the snapshot is requested.
+  expect(marks).toEqual([]);
+  get.release();
+  await expect.poll(() => marks.length).toBe(1);
+});
+
+test("a draft can send only once oxd says whether its workspace offers worktrees", async ({ ox: page, services }) => {
+  gitRepo(services.workspace);
+  const repository = await hold(page, "workspace/get");
+  await newSessionButton(page).click();
+  await prompt(page).fill("in a worktree");
+  await repository.arrived;
+  await expect(send(page)).toBeDisabled();
+  repository.release();
+  await expect(location(page)).toHaveValue("worktree");
+  await expect(send(page)).toBeEnabled();
+});
+
+test("a creation cut off by a lost connection returns its prompt to the draft", async ({ ox: page, services }) => {
+  await newDraft(page);
+  const create = await hold(page, "session/create");
+  await prompt(page).fill("cut off");
+  await prompt(page).press("Enter");
+  await create.arrived;
+  await expect(prompt(page)).toHaveValue("");
+  await services.restartRelay();
+  await expect(prompt(page)).toHaveValue("cut off");
+  await expect(main(page).getByRole("alert")).toContainText("Lost the connection to Ox");
+  create.abort();
+});

@@ -25,8 +25,8 @@ on iPhone.
 
    `ox` serves on `web_address` from your [configuration](configuration.md),
    `localhost:8080` in the built-in one, and connects to the `oxd` socket in
-   your runtime directory. `-web-address HOST:PORT` serves on another address,
-   and is required when your configuration has no `web_address`.
+   your runtime directory. `-web-address HOST:PORT` serves on another loopback
+   address, and is required when your configuration has no `web_address`.
 
 3. Open `http://localhost:8080`.
 
@@ -36,8 +36,8 @@ session. When the connection to `ox` drops, the page reconnects on its own; when
 
 ## 2. Reach it over Tailscale
 
-`ox` has no sign-in: anyone who reaches its address drives your sessions. Serve
-it only on `localhost` or on your tailnet.
+`ox` has no sign-in, so it serves only `localhost` and your tailnet: anyone who
+reaches it drives your sessions.
 
 1. Find your Mac's Tailscale address, in `100.64.0.0/10`:
 

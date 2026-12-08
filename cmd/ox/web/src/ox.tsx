@@ -1,4 +1,13 @@
-import { createContext, createSignal, createStore, onSettled, type ParentProps, reconcile, useContext } from "solid-js";
+import {
+  createContext,
+  createSignal,
+  createStore,
+  flush,
+  onSettled,
+  type ParentProps,
+  reconcile,
+  useContext,
+} from "solid-js";
 import { type Connection, connect, Disconnected, type Rpc, RpcError } from "./connection";
 import {
   type Child,
@@ -14,13 +23,15 @@ import { createSessionControl, type SessionControl } from "./sessionControl";
 import { apply, type SessionSnapshot, settingsOf, snapshotOf } from "./snapshot";
 
 // StoredWorkspace and StoredSession are oxd's session list as the page holds
-// it. Views read the list through createOx's projections, which show the
-// requests the page has in flight, so they receive Workspace and Session,
-// which leave out the raw membership and the archived and pinned flags.
-type StoredWorkspace = { id: string; path: string; sessions: StoredSession[] };
+// it: sessions by ID, and each workspace's session IDs in oxd's order. Views
+// read the list through createOx's projections, which show the requests the
+// page has in flight, so they receive Workspace and Session, which leave out
+// the raw membership and the archived and pinned flags.
+type StoredWorkspace = { id: string; path: string; sessions: string[] };
 
 type StoredSession = {
   id: string;
+  workspaceId: string;
   harness: string;
   // directory is where the session's harness runs.
   directory: string;
@@ -51,6 +62,14 @@ export type Workspace = Omit<StoredWorkspace, "sessions">;
 
 export type Session = Omit<StoredSession, "archived" | "pinned">;
 
+type Store = {
+  harnesses: Record<string, Harness>;
+  permission_modes: Option[];
+  defaults?: Defaults;
+  workspaces: StoredWorkspace[];
+  sessions: Record<string, StoredSession>;
+};
+
 // directoryName is the name of a directory.
 export const directoryName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
 
@@ -58,15 +77,11 @@ export const directoryName = (path: string) => path.replace(/\/+$/, "").split("/
 type ListRequest = "archive" | "unarchive" | "destroy" | "pin" | "unpin" | "rename";
 
 function createOx() {
-  const [state, setStore] = createStore<{
-    harnesses: Record<string, Harness>;
-    permission_modes: Option[];
-    defaults?: Defaults;
-    workspaces: StoredWorkspace[];
-  }>({
+  const [state, setStore] = createStore<Store>({
     harnesses: {},
     permission_modes: [],
     workspaces: [],
+    sessions: {},
   });
   // listing holds the session list's requests in flight, at most one for each
   // session or workspace, until each settles.
@@ -82,13 +97,14 @@ function createOx() {
   const ready = () => live() !== undefined;
   let connection!: Connection;
 
-  const workspaceOf = (id: string): Workspace | undefined => containing(state.workspaces, id);
-  const containing = (workspaces: StoredWorkspace[], id: string) =>
-    workspaces.find((w) => w.sessions.some((s) => s.id === id));
-  const sessionIn = (workspaces: StoredWorkspace[], id: string) =>
-    containing(workspaces, id)?.sessions.find((s) => s.id === id);
-  const stored = (id: string) => sessionIn(state.workspaces, id);
+  const stored = (id: string): StoredSession | undefined => state.sessions[id];
   const storedWorkspace = (id: string) => state.workspaces.find((w) => w.id === id);
+  const workspaceOf = (id: string): Workspace | undefined => {
+    const session = stored(id);
+    return session && storedWorkspace(session.workspaceId);
+  };
+  const storedSessionsOf = (workspaceId: string) =>
+    (storedWorkspace(workspaceId)?.sessions ?? []).flatMap((id) => stored(id) ?? []);
   // lineOf is a session and its ancestors, nearest first.
   function* lineOf(session: StoredSession | undefined) {
     for (let s = session; s; s = s.child && stored(s.child.parent_id)) yield s;
@@ -101,7 +117,7 @@ function createOx() {
   const session = (id: string): Session | undefined => (listing.sessions[id] === "destroy" ? undefined : stored(id));
   const workspaces = (): Workspace[] => state.workspaces.filter((w) => listing.workspaces[w.id] === undefined);
   const sessionsOf = (workspace: Workspace): Session[] =>
-    storedWorkspace(workspace.id)?.sessions.filter((s) => listing.sessions[s.id] !== "destroy") ?? [];
+    storedSessionsOf(workspace.id).filter((s) => listing.sessions[s.id] !== "destroy");
   const archived = (session: Session) => {
     for (const s of lineOf(stored(session.id))) {
       const request = listing.sessions[s.id];
@@ -121,7 +137,7 @@ function createOx() {
   const busy = (id: string) => [...lineOf(stored(id))].some((s) => listing.sessions[s.id] !== undefined);
   // workspaceBusy is whether any session in a workspace, including one being
   // deleted, has a session list request in flight.
-  const workspaceBusy = (id: string) => storedWorkspace(id)?.sessions.some((s) => busy(s.id)) ?? false;
+  const workspaceBusy = (id: string) => storedSessionsOf(id).some((s) => busy(s.id));
   // listsWorkspace is whether oxd lists a workspace, whatever the page has in
   // flight.
   const listsWorkspace = (id: string) => storedWorkspace(id) !== undefined;
@@ -175,15 +191,6 @@ function createOx() {
   // release forgets the page's control of a session that will never exist.
   const release = (id: string) => controls.delete(id);
 
-  // setState writes the state oxd published for a session, from the session
-  // list, a session/created, or a state or parked update.
-  function setState(id: string, sessionState: SessionState) {
-    setStore((s) => {
-      const session = sessionIn(s.workspaces, id);
-      if (session) session.state = sessionState;
-    });
-  }
-
   // retry repeats a request each second until it is answered, showing each
   // failure as the page error meanwhile. It returns undefined once the stream
   // its request is sent on ends, which the page reports itself.
@@ -211,23 +218,37 @@ function createOx() {
   // before drops its snapshot.
   function show(id: string | undefined) {
     if (id === shown?.id) return;
-    markRead(id);
     const previous = shown;
     shown = id === undefined ? undefined : { id };
     setStore((s) => {
-      const old = previous && sessionIn(s.workspaces, previous.id);
+      const old = previous && s.sessions[previous.id];
       if (old) old.load = { kind: "unloaded" };
     });
     const current = live();
     if (shown && current) begin(shown, current.rpc);
   }
 
-  // markRead marks the session read when the page shows it while visible,
-  // through the turn whose end oxd announced.
-  function markRead(id: string | undefined) {
-    const through = id === undefined ? undefined : stored(id)?.unread;
-    if (id === undefined || through === undefined || document.visibilityState !== "visible") return;
-    connection.rpc("session/mark_read", { session_id: id, through }).catch(() => {});
+  // marking holds the marks in flight, each a session and the position it is
+  // marked read through, so a mark goes out once.
+  const marking = new Set<string>();
+
+  // markRead marks the shown session read through its unread position once
+  // the user sees it: its snapshot is live and the page is visible. The
+  // snapshot then shows the turn at that position, since a turn's updates
+  // precede its unread event and session/get answers with every update before
+  // it.
+  function markRead() {
+    const session = shown && stored(shown.id);
+    const through = session?.unread;
+    if (!session || through === undefined || session.load.kind !== "live") return;
+    if (document.visibilityState !== "visible") return;
+    const mark = `${session.id} ${through}`;
+    if (marking.has(mark)) return;
+    marking.add(mark);
+    connection
+      .rpc("session/mark_read", { session_id: session.id, through })
+      .catch(() => {})
+      .finally(() => marking.delete(mark));
   }
 
   // begin loads a listed session that has no snapshot yet.
@@ -236,7 +257,7 @@ function createOx() {
     if (!session) return;
     if (session.load.kind === "unloaded") {
       setStore((s) => {
-        const loaded = sessionIn(s.workspaces, view.id);
+        const loaded = s.sessions[view.id];
         if (loaded) loaded.load = { kind: "loading" };
       });
     }
@@ -261,7 +282,7 @@ function createOx() {
         if (view !== shown) return;
         const failure = (e as Error).message;
         setStore((s) => {
-          const loaded = sessionIn(s.workspaces, id);
+          const loaded = s.sessions[id];
           if (loaded?.load.kind === "loading") loaded.load.failure = failure;
         });
         await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -270,7 +291,7 @@ function createOx() {
     if (view !== shown) return;
     const snapshot = snapshotOf(result);
     setStore((s) => {
-      const loaded = sessionIn(s.workspaces, id);
+      const loaded = s.sessions[id];
       if (!loaded) return;
       const previous = loaded.load.kind === "unloaded" ? undefined : loaded.load.snapshot;
       if (previous) {
@@ -284,8 +305,10 @@ function createOx() {
       }
       loaded.load = { kind: "live", snapshot: previous ?? snapshot };
     });
+    flush();
     controls.get(id)?.reconcilePrompt(snapshot);
     controls.get(id)?.reconcileApprovals(snapshot);
+    markRead();
   }
 
   // A new oxd connection has missed every notification sent while the page
@@ -306,147 +329,158 @@ function createOx() {
       s.harnesses = harnesses;
       s.permission_modes = permission_modes;
       s.defaults = defaults;
-      const previous = new Map(
-        s.workspaces.flatMap((w) => w.sessions.map((session) => [session.id, session] as const)),
-      );
-      for (const id of previous.keys()) {
-        if (!ids.has(id)) controls.delete(id);
+      for (const id of Object.keys(s.sessions)) {
+        if (!ids.has(id)) {
+          controls.delete(id);
+          delete s.sessions[id];
+        }
       }
       s.workspaces = workspaces.map((w) => ({
         id: w.workspace_id,
         path: w.path,
-        sessions: w.sessions.map(
-          ({
-            session_id: id,
-            label,
+        sessions: w.sessions.map((listed) => listed.session_id),
+      }));
+      for (const w of workspaces) {
+        for (const listed of w.sessions) {
+          const { session_id: id, label, unread, state } = listed;
+          const archived = listed.archived ?? false;
+          const pinned = listed.pinned ?? false;
+          const session = s.sessions[id];
+          if (session) {
+            Object.assign(session, { label, unread, archived, pinned, state });
+            continue;
+          }
+          const { harness, directory, worktree, child } = listed;
+          s.sessions[id] = {
+            id,
+            workspaceId: w.workspace_id,
             harness,
             directory,
             worktree,
             child,
-            archived = false,
-            pinned = false,
+            label,
+            archived,
+            pinned,
             state,
             unread,
-          }) => {
-            const session = previous.get(id);
-            if (!session)
-              return {
-                id,
-                harness,
-                directory,
-                worktree,
-                child,
-                label,
-                archived,
-                pinned,
-                state,
-                unread,
-                load: { kind: "unloaded" },
-              };
-            session.label = label;
-            session.unread = unread;
-            session.archived = archived;
-            session.pinned = pinned;
-            return session;
-          },
-        ),
-      }));
+            load: { kind: "unloaded" },
+          };
+        }
+      }
     });
-    for (const { session_id, state } of listed) setState(session_id, state);
     setLive({ rpc });
-    if (shown && ids.has(shown.id)) {
-      begin(shown, rpc);
-      markRead(shown.id);
-    }
+    if (shown && ids.has(shown.id)) begin(shown, rpc);
   }
 
-  function receive({ method, params }: Notification) {
+  // receive applies a frame's notifications to the store in one update, and
+  // then tells the sessions' controls what they announced.
+  function receive(batch: Notification[]) {
+    const after: (() => void)[] = [];
+    setStore((s) => {
+      for (const notification of batch) applyTo(s, notification, after);
+    });
+    // The controls and the mark read the store as the batch left it.
+    flush();
+    for (const effect of after) effect();
+  }
+
+  // applyTo applies a notification to the store's draft, and queues on after
+  // what it tells the controls and the unread mark.
+  function applyTo(s: Store, { method, params }: Notification, after: (() => void)[]) {
     switch (method) {
       case "session/update": {
-        if (params.type === "state") setState(params.session_id, params.state);
-        else if (params.type === "parked") setState(params.session_id, "parked");
-        if (stored(params.session_id)?.load.kind !== "live") return;
+        const session = s.sessions[params.session_id];
+        if (!session) return;
+        if (params.type === "state") session.state = params.state;
+        else if (params.type === "parked") session.state = "parked";
+        if (session.load.kind !== "live") return;
         if (params.type === "prompt" || params.type === "prompt_cancelled") {
-          controls.get(params.session_id)?.finishPrompt(params.message_id, params.type === "prompt_cancelled");
+          const { message_id } = params;
+          const cancelled = params.type === "prompt_cancelled";
+          after.push(() => controls.get(params.session_id)?.finishPrompt(message_id, cancelled));
         }
         if (params.type === "approval_answered" || params.type === "approval_cancelled") {
-          controls.get(params.session_id)?.endApproval(params.request_id);
+          const { request_id } = params;
+          after.push(() => controls.get(params.session_id)?.endApproval(request_id));
         }
-        return setStore((s) => {
-          const load = sessionIn(s.workspaces, params.session_id)?.load;
-          if (load?.kind === "live") apply(load.snapshot, params);
-        });
+        apply(session.load.snapshot, params);
+        return;
       }
       case "workspace/created":
-        return setStore((s) => {
-          s.workspaces.push({ id: params.workspace_id, path: params.path, sessions: [] });
-        });
+        s.workspaces.push({ id: params.workspace_id, path: params.path, sessions: [] });
+        return;
       case "workspace/removed":
-        return setStore((s) => {
-          s.workspaces = s.workspaces.filter((w) => w.id !== params.workspace_id);
-        });
+        s.workspaces = s.workspaces.filter((w) => w.id !== params.workspace_id);
+        for (const session of Object.values(s.sessions)) {
+          if (session.workspaceId === params.workspace_id) delete s.sessions[session.id];
+        }
+        return;
       case "session/created": {
-        setStore((s) => {
-          const workspace = s.workspaces.find((w) => w.id === params.workspace_id);
-          workspace?.sessions.push({
-            id: params.session_id,
-            harness: params.harness,
-            directory: params.directory,
-            worktree: params.worktree,
-            child: params.child,
-            label: params.label,
-            archived: false,
-            pinned: false,
-            state: params.state,
-            unread: params.unread,
-            load: { kind: "unloaded" },
-          });
-        });
+        const workspace = s.workspaces.find((w) => w.id === params.workspace_id);
+        if (!workspace) return;
+        workspace.sessions.push(params.session_id);
+        s.sessions[params.session_id] = {
+          id: params.session_id,
+          workspaceId: params.workspace_id,
+          harness: params.harness,
+          directory: params.directory,
+          worktree: params.worktree,
+          child: params.child,
+          label: params.label,
+          archived: false,
+          pinned: false,
+          state: params.state,
+          unread: params.unread,
+          load: { kind: "unloaded" },
+        };
         return;
       }
-      case "session/configured":
-        if (params.error !== undefined) controls.get(params.session_id)?.showError(params.error);
-        return setStore((s) => {
-          const load = sessionIn(s.workspaces, params.session_id)?.load;
-          if (load?.kind !== "live") return;
-          load.snapshot.settings = settingsOf(params);
-          load.snapshot.pending = params.pending;
-        });
-      case "session/unread":
-        setStore((s) => {
-          const session = sessionIn(s.workspaces, params.session_id);
-          if (session) session.unread = params.unread;
-        });
-        if (shown?.id === params.session_id) markRead(params.session_id);
+      case "session/configured": {
+        const { error } = params;
+        if (error !== undefined) after.push(() => controls.get(params.session_id)?.showError(error));
+        const load = s.sessions[params.session_id]?.load;
+        if (load?.kind !== "live") return;
+        load.snapshot.settings = settingsOf(params);
+        load.snapshot.pending = params.pending;
         return;
-      case "session/read":
-        return setStore((s) => {
-          const session = sessionIn(s.workspaces, params.session_id);
-          if (session) session.unread = undefined;
-        });
-      case "session/labeled":
-        return setStore((s) => {
-          const session = sessionIn(s.workspaces, params.session_id);
-          if (session) session.label = params.label;
-        });
+      }
+      case "session/unread": {
+        const session = s.sessions[params.session_id];
+        if (session) session.unread = params.unread;
+        after.push(markRead);
+        return;
+      }
+      case "session/read": {
+        const session = s.sessions[params.session_id];
+        if (session) session.unread = undefined;
+        return;
+      }
+      case "session/labeled": {
+        const session = s.sessions[params.session_id];
+        if (session) session.label = params.label;
+        return;
+      }
       case "session/archived":
-      case "session/unarchived":
-        return setStore((s) => {
-          const session = sessionIn(s.workspaces, params.session_id);
-          if (session) session.archived = method === "session/archived";
-        });
+      case "session/unarchived": {
+        const session = s.sessions[params.session_id];
+        if (session) session.archived = method === "session/archived";
+        return;
+      }
       case "session/pinned":
-      case "session/unpinned":
-        return setStore((s) => {
-          const session = sessionIn(s.workspaces, params.session_id);
-          if (session) session.pinned = method === "session/pinned";
-        });
-      case "session/destroyed":
+      case "session/unpinned": {
+        const session = s.sessions[params.session_id];
+        if (session) session.pinned = method === "session/pinned";
+        return;
+      }
+      case "session/destroyed": {
+        const session = s.sessions[params.session_id];
+        if (!session) return;
         controls.delete(params.session_id);
-        return setStore((s) => {
-          const workspace = containing(s.workspaces, params.session_id);
-          if (workspace) workspace.sessions = workspace.sessions.filter((s) => s.id !== params.session_id);
-        });
+        const workspace = s.workspaces.find((w) => w.id === session.workspaceId);
+        if (workspace) workspace.sessions = workspace.sessions.filter((id) => id !== params.session_id);
+        delete s.sessions[params.session_id];
+        return;
+      }
     }
   }
 
@@ -462,7 +496,7 @@ function createOx() {
 
   // A session shown while the page was hidden is read once the page shows.
   onSettled(() => {
-    const visible = () => markRead(shown?.id);
+    const visible = () => markRead();
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   });
@@ -472,14 +506,12 @@ function createOx() {
       onConnect: (rpc) => {
         void reload(rpc);
       },
-      onNotifications: (batch) => batch.forEach(receive),
+      onNotifications: receive,
       onError: (error) => {
         setLive(undefined);
         setStore((s) => {
-          for (const workspace of s.workspaces) {
-            for (const session of workspace.sessions) {
-              if (session.load.kind !== "unloaded") session.load = { kind: "loading", snapshot: session.load.snapshot };
-            }
+          for (const session of Object.values(s.sessions)) {
+            if (session.load.kind !== "unloaded") session.load = { kind: "loading", snapshot: session.load.snapshot };
           }
         });
         setError(error);

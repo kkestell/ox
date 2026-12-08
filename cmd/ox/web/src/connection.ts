@@ -1,5 +1,6 @@
 import { parse, rawJSON, stringify } from "@ungap/raw-json";
 import type { Methods, Notification } from "./protocol";
+import { createScheduler } from "./scheduler";
 
 export class RpcError extends Error {
   code: number;
@@ -40,6 +41,7 @@ export function connect(handlers: {
   let nextId = 1;
   // lines holds what the stream sent that the page has not yet applied.
   const lines: string[] = [];
+  const scheduler = createScheduler(() => applyLines());
 
   // The stream's whole lifecycle: waiting holds the timer that reopens a
   // dropped stream, and closed is a refused or closed stream, never reopened.
@@ -56,6 +58,7 @@ export function connect(handlers: {
     for (const call of pending.values()) call.reject(error);
     pending.clear();
     lines.length = 0;
+    scheduler.cancel();
   };
 
   // drop ends the current stream and fails its calls. The page reopens the
@@ -86,18 +89,12 @@ export function connect(handlers: {
   // Lines from oxd are applied in batches, once per animation frame, in one
   // update of the store. A batch ends at a response, and the lines after it
   // wait for a task of their own, so the response's callbacks run with every
-  // update oxd sent before it applied and none sent after. A hidden page gets
-  // no frames, so a timer stands in for them there.
-  let scheduled = false;
+  // update oxd sent before it applied and none sent after.
   function receive(line: string) {
     lines.push(line);
-    if (scheduled) return;
-    scheduled = true;
-    if (document.visibilityState === "visible") requestAnimationFrame(applyLines);
-    else setTimeout(applyLines, 50);
+    scheduler.schedule();
   }
   function applyLines() {
-    scheduled = false;
     const notifications: Notification[] = [];
     let settle: (() => void) | undefined;
     while (lines.length && !settle) {
@@ -121,15 +118,13 @@ export function connect(handlers: {
     }
     if (notifications.length) handlers.onNotifications(notifications);
     settle?.();
-    if (lines.length) {
-      scheduled = true;
-      setTimeout(applyLines);
-    }
+    if (lines.length) scheduler.soon();
   }
 
   // iOS suspends a hidden page's requests, so a reconnect attempt made before
   // the suspension can never answer. Replace it when the page is shown.
   const onVisible = () => {
+    scheduler.visibilityChanged();
     if (document.visibilityState !== "visible") return;
     if (stream.kind === "connecting") stream.source.close();
     else if (stream.kind === "waiting") clearTimeout(stream.timer);

@@ -291,13 +291,19 @@ dialog.lost-connection form { flex-wrap: nowrap; align-items: center; gap: var(-
 dialog.lost-connection .description { width: auto; margin-bottom: 0; }
 
 /* Menu.tsx */
-/* The context menu, placed at its request's coordinates. */
+/* A menu opens below its button, its right edges aligned, or down and to the
+   right of a secondary click's point, and flips about its anchor to stay on
+   screen. */
 .menu {
   position: fixed; inset: auto; margin: 0; min-width: var(--menu-min-width); max-width: var(--menu-max-width); padding: var(--space-1);
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
   color: var(--foreground); box-shadow: var(--shadow-md);
 }
 .menu:popover-open { display: flex; flex-direction: column; }
+.menu.below { position-area: bottom span-left; }
+.menu.at-point { position-area: bottom right; }
+.menu-point { position: fixed; width: 0; height: 0; pointer-events: none; }
 .menu [role="menuitem"] {
   min-height: var(--row-height); padding: var(--space-1-5) var(--space-2); flex-direction: column; align-items: flex-start;
   justify-content: center; text-align: left; white-space: normal;

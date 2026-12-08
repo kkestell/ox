@@ -102,7 +102,9 @@ func TestTailnet(t *testing.T) {
 		{`,"tailscale_ip":"100.63.255.255","tailscale_port":17840`, false, netip.AddrPort{}},
 		{`,"tailscale_ip":"100.128.0.0","tailscale_port":17840`, false, netip.AddrPort{}},
 		{`,"tailscale_ip":"::ffff:100.64.0.1","tailscale_port":17840`, false, netip.AddrPort{}},
-		{`,"tailscale_ip":"fd7a:115c:a1e0::1","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"fd7a:115c:a1e0::1","tailscale_port":17840`, true, netip.MustParseAddrPort("[fd7a:115c:a1e0::1]:17840")},
+		{`,"tailscale_ip":"fd7a:115c:a1e1::1","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"192.168.1.2","tailscale_port":17840`, false, netip.AddrPort{}},
 	} {
 		cfg, err := load(t, catalog+c.setting)
 		if (err == nil) != c.ok || err == nil && cfg.Tailnet() != c.want {
@@ -111,18 +113,22 @@ func TestTailnet(t *testing.T) {
 	}
 }
 
-// The web address, when set, names a host, so ox never serves every
-// interface.
+// The web address, when set, is on this machine's loopback interface, since
+// ox has no sign-in.
 func TestWebAddress(t *testing.T) {
 	for addr, ok := range map[string]bool{
-		"":                true,
-		":8080":           false,
-		"0.0.0.0:8080":    false,
-		"[::]:8080":       false,
-		"localhost":       false,
-		"localhost:8080":  true,
-		"127.0.0.1:8080":  true,
-		"100.64.1.2:8080": true,
+		"":                 true,
+		":8080":            false,
+		"0.0.0.0:8080":     false,
+		"[::]:8080":        false,
+		"localhost":        false,
+		"localhost:8080":   true,
+		"127.0.0.1:8080":   true,
+		"127.0.0.2:8080":   true,
+		"[::1]:8080":       true,
+		"100.64.1.2:8080":  false,
+		"192.168.1.2:8080": false,
+		"ox.test:8080":     false,
 	} {
 		cfg, err := load(t, catalog+`,"web_address":"`+addr+`"`)
 		if (err == nil) != ok || err == nil && cfg.WebAddress != addr {

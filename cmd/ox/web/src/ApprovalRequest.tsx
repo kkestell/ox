@@ -44,7 +44,9 @@ function PermissionCard(props: Props) {
     });
   let field!: HTMLInputElement;
   const subject = () => toolSubject(props.approval.request.tool_name, props.approval.request.input) || "Input";
-  const ready = () => choice() === "allow" || choice() === "deny" || (choice() === "other" && !!reply().trim());
+  const ready = () =>
+    props.control.canAnswer(props.approval.id) &&
+    (choice() === "allow" || choice() === "deny" || (choice() === "other" && !!reply().trim()));
 
   const pick = (picked: Choice) => {
     setChoice(picked);
@@ -146,7 +148,7 @@ function QuestionForm(props: Props & { questions: Question[] }) {
   const answered = () => questions.every((q, i) => answerOf(q, answers[i]) !== "");
 
   const submit = () => {
-    if (!answered()) return;
+    if (!answered() || !props.control.canAnswer(props.approval.id)) return;
     const result: Record<string, string> = {};
     questions.forEach((q, i) => {
       result[q.question] = answerOf(q, answers[i]);
@@ -253,6 +255,7 @@ function QuestionForm(props: Props & { questions: Question[] }) {
         <button
           type="button"
           class="outline"
+          disabled={!props.control.canAnswer(props.approval.id)}
           onClick={() => props.answer({ behavior: "deny", message: "User declined to answer" })}
         >
           Decline
@@ -270,7 +273,12 @@ function QuestionForm(props: Props & { questions: Question[] }) {
             </button>
           }
         >
-          <button type="button" class="primary" disabled={!answered()} onClick={submit}>
+          <button
+            type="button"
+            class="primary"
+            disabled={!answered() || !props.control.canAnswer(props.approval.id)}
+            onClick={submit}
+          >
             Submit
           </button>
         </Show>
