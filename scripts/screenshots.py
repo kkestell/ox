@@ -697,7 +697,9 @@ def capture_mac(state, ax_bin, app_bundle, scene, settle, out, shadow=True):
                     tracker.wait_quiet()
                     time.sleep(0.35)
                 wid, rect = wait_window(ax_bin, app.pid, scene.get("capture_window"))
-                activate(app.pid)
+                # Reactivating the app dismisses an open context menu.
+                if scene.get("mac_capture") != "region":
+                    activate(app.pid)
                 time.sleep(0.5)
                 path = out(theme)
                 path.parent.mkdir(parents=True, exist_ok=True)
