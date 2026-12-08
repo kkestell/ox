@@ -40,10 +40,15 @@
 }
 
 .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   margin: 0;
   padding-inline: var(--space-5);
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .sessions {

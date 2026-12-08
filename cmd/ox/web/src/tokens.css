@@ -96,6 +96,9 @@
    <html> with data-layout. */
 :root[data-layout="phone"] {
   --color-background: light-dark(#fff, #000);
+  /* The phone's header sits on the background, separated by a hairline. */
+  --color-header: var(--color-background);
+  --color-header-separator: var(--color-separator);
   --text-body: var(--text-xl);
   --icon-button-size: 44px;
   --icon-size: 24px;

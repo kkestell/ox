@@ -48,6 +48,7 @@ test("CSS outside tokens.css may not hold raw colors or lengths", () => {
   gap: var(--space-2);
   color: transparent;
   color: currentColor;
+  white-space: nowrap;
   transition-duration: 150ms;
   rotate: 90deg;
 }

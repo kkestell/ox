@@ -1,0 +1,131 @@
+import type { Page, Request } from "@playwright/test";
+import { expect, test } from "./oxd.ts";
+
+test.use({
+  scene: {
+    workspaces: [
+      {
+        name: "atlas",
+        ago: 60,
+        sessions: [
+          { id: "Aa1", label: "Alpha", state: "idle", ago: 10 },
+          { id: "Bb2", label: "Beta", state: "idle", ago: 5 },
+        ],
+      },
+    ],
+  },
+});
+
+const rpcCall = (request: Request): { method: string; params: Record<string, unknown> } | undefined =>
+  request.method() === "POST" && new URL(request.url()).pathname === "/rpc" ? request.postDataJSON() : undefined;
+
+const sessionGet = (page: Page, id: string) =>
+  page.waitForRequest((request) => {
+    const call = rpcCall(request);
+    return call?.method === "session/get" && call.params.session_id === id;
+  });
+
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
+const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const isPhone = () => test.info().project.name !== "desktop";
+
+test("a load asks for the listing, the catalog, and only the selected session", async ({ page }) => {
+  await page.goto("/#Aa1");
+  await expect(heading(page, "Alpha")).toBeVisible();
+
+  const methods: string[] = [];
+  page.on("request", (request) => {
+    const call = rpcCall(request);
+    if (call) methods.push(call.method);
+  });
+  const loaded = sessionGet(page, "Aa1");
+  await page.reload();
+  await loaded;
+  await expect(heading(page, "Alpha")).toBeVisible();
+  expect(methods.toSorted()).toEqual(["harness/list", "session/get", "workspace/list"]);
+});
+
+test("a URL naming another session loads and shows it", async ({ page }) => {
+  await page.goto("/#Aa1");
+  await expect(heading(page, "Alpha")).toBeVisible();
+  const beta = sessionGet(page, "Bb2");
+  await page.goto("/#Bb2");
+  await beta;
+  await expect(heading(page, "Beta")).toBeVisible();
+});
+
+test("a session oxd refuses reads Can’t Load Session with oxd's message", async ({ page }) => {
+  await page.goto("/#Zz9missing0");
+  await expect(heading(page, "Can’t Load Session")).toBeVisible();
+  await expect(page.getByText("session not found")).toBeVisible();
+});
+
+test.describe("desktop", () => {
+  test.beforeEach(() => test.skip(isPhone(), "covers the desktop layout"));
+
+  test("enables Files only with a session selected, closed at first", async ({ page }) => {
+    await page.goto("/");
+    await expect(heading(page, "No Session Selected")).toBeVisible();
+    await expect(button(page, "Files")).toBeDisabled();
+
+    await page.goto("/#Aa1");
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(button(page, "Files")).toBeEnabled();
+    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("complementary", { name: "Files" })).toHaveCount(0);
+  });
+});
+
+test.describe("phone", () => {
+  test.beforeEach(() => test.skip(!isPhone(), "covers the phone layout"));
+
+  test("pushes Files as a history entry that Back pops", async ({ page }) => {
+    await page.goto("/#Aa1");
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(button(page, "Back")).toBeVisible();
+    await expect(sessions(page)).toBeHidden();
+
+    await button(page, "Files").click();
+    await expect(heading(page, "Files")).toBeVisible();
+    await expect(page).toHaveURL(/#Aa1\/files$/);
+
+    await page.goBack();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await page.goForward();
+    await expect(heading(page, "Files")).toBeVisible();
+
+    await button(page, "Back").click();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await page.goForward();
+    await expect(heading(page, "Files")).toBeVisible();
+
+    await button(page, "Back").click();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(sessions(page)).toBeVisible();
+    await expect(page).toHaveURL((url) => url.hash === "" && url.pathname === "/");
+  });
+
+  test("Back from a linked file walks down the stack", async ({ page }) => {
+    await page.goto("/#Aa1/files/docs/README.md");
+    await expect(heading(page, "README.md")).toBeVisible();
+
+    await button(page, "Back").click();
+    await expect(heading(page, "Files")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(sessions(page)).toBeVisible();
+  });
+
+  test("a URL naming another session shows it and closes the file", async ({ page }) => {
+    await page.goto("/#Aa1/files/docs/README.md");
+    await expect(heading(page, "README.md")).toBeVisible();
+
+    await page.goto("/#Bb2");
+    await expect(heading(page, "Beta")).toBeVisible();
+    await expect(heading(page, "README.md")).toHaveCount(0);
+    await expect(heading(page, "Files")).toHaveCount(0);
+  });
+});

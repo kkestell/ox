@@ -9,7 +9,17 @@ export type State = {
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
   readonly catalog?: Catalog;
+  // load is the selected session's session/get, absent with none selected.
+  readonly load?: SessionLoad;
 };
+
+// SessionLoad is session/get for the selected session: in flight, answered,
+// or refused by oxd with its message.
+export type SessionLoad = { readonly id: string } & (
+  | { readonly status: "loading" }
+  | { readonly status: "loaded" }
+  | { readonly status: "failed"; readonly message: string }
+);
 
 export type Store = ReturnType<typeof createStore>;
 
@@ -40,6 +50,20 @@ export function createStore() {
     setCatalog(catalog: Catalog) {
       set({ ...state, catalog });
     },
+    loading(id: string) {
+      set({ ...state, load: { id, status: "loading" } });
+    },
+    // loaded and failed apply only while id is the selected session, so a
+    // reply for a session no longer selected is dropped.
+    loaded(id: string) {
+      if (state.load?.id === id) set({ ...state, load: { id, status: "loaded" } });
+    },
+    failed(id: string, message: string) {
+      if (state.load?.id === id) set({ ...state, load: { id, status: "failed", message } });
+    },
+    unload() {
+      if (state.load) set({ ...state, load: undefined });
+    },
   };
 }
 
@@ -61,6 +85,16 @@ function reduce(state: State, notification: Notification): State {
     default:
       return state;
   }
+}
+
+// sessionLabel is the listed session id's label, absent while the listing
+// does not hold it.
+export function sessionLabel(state: State, id: string): string | undefined {
+  for (const workspace of state.listing ?? []) {
+    const session = workspace.sessions.find((s) => s.session_id === id);
+    if (session) return session.label;
+  }
+  return undefined;
 }
 
 export const store = createStore();

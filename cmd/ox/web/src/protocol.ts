@@ -43,6 +43,7 @@ type Empty = Record<string, never>;
 export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
+  "session/get": [{ session_id: string }, unknown];
 };
 
 // Notifications maps each notification the client handles to its params.

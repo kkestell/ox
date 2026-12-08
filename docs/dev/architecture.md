@@ -619,22 +619,26 @@ clickjacking.
 ## Web client
 
 The web client is a React app in `cmd/ox/web/src`. It reaches `oxd` through the
-[relay](#web-relay): on each `connection` event it loads what it shows, and when
-the event stream errors, its pending calls fail and the lines it has not applied
-are dropped until the browser reopens the stream.
+[relay](#web-relay): on each `connection` event it loads the listing
+(`workspace/list`), the catalog (`harness/list`), and the selected session
+(`session/get`), nothing more, and when the event stream errors, its pending
+calls fail and the lines it has not applied are dropped until the browser
+reopens the stream.
 
 ### State
 
-One store module owns everything components show, as an immutable state replaced
-on each change, with unchanged parts kept by reference. The layout's own state,
-which layout applies, the column widths, and whether the sidebar shows, stays
-out of the store, as [Layout](#layout) describes. Components read the store
-through `useOx(select)`, built on React's `useSyncExternalStore`. A selector
-returns a value held in the state or a primitive, never a new object, so a
-component re-renders only when what it reads changes. The store is a module
-singleton with no state library and no React context, since context re-renders
-every consumer and selectors over `useSyncExternalStore` are all a library would
-add.
+One store module owns everything components show except the route, which the URL
+holds, as [Navigation](#navigation) describes. Its state is immutable, replaced
+on each change, with unchanged parts kept by reference. It holds the selected
+session's load, `session/get` in flight, answered, or refused, and drops a reply
+for a session no longer selected. The layout's own state, which layout applies,
+the column widths, and whether the sidebar and inspector show, stays out of the
+store, as [Layout](#layout) describes. Components read the store through
+`useOx(select)`, built on React's `useSyncExternalStore`. A selector returns a
+value held in the state or a primitive, never a new object, so a component
+re-renders only when what it reads changes. The store is a module singleton with
+no state library and no React context, since context re-renders every consumer
+and selectors over `useSyncExternalStore` are all a library would add.
 
 ### Layout
 
@@ -642,10 +646,25 @@ add.
 `--phone-max-width` token. `App` renders one of them and marks `<html>` with
 `data-layout`, and `tokens.css` overrides the tokens whose phone value differs
 under `[data-layout="phone"]`, so a shared component reads one token in either
-layout. The desktop's column widths and sidebar visibility are `DesktopLayout`'s
-state, starting from the tokens on each load, and a resize keeps the detail at
-its minimum width. The phone shows one level of its stack at a time, the deepest
-the selection reaches, derived from the selection and never held on its own.
+layout. The desktop's column widths and the sidebar's and inspector's visibility
+are `DesktopLayout`'s state, starting from the tokens on each load, and a resize
+keeps the detail at its minimum width. The phone's level is the route's depth:
+the sidebar, the session, its files, and a file. It renders every level up to
+that one and shows only the deepest, so a lower level keeps its scroll and state
+under the ones above it.
+
+### Navigation
+
+The URL's hash names the route: empty for none, `#<session>`,
+`#<session>/files`, or `#<session>/files/<path>`, each segment URI-encoded.
+`navigation.ts` owns the page's history and is the route's one source; nothing
+else holds the selection. Only the phone's Files and file levels are history
+entries: opening one pushes an entry, so a pushed entry's previous entry is its
+parent. Back pops a pushed entry, and otherwise, for a level reached by a link
+or a typed URL or for the session level, replaces the entry with the parent.
+Selecting a session replaces the entry. A URL change takes the page straight to
+the level it names, and a URL naming another session names none of its files, so
+an open file closes.
 
 ### Streaming bursts
 

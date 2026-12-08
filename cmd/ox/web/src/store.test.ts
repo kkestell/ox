@@ -75,4 +75,23 @@ describe("store", () => {
     expect(store.get().catalog).toBe(catalog);
     expect(store.get().listing).toBe(listing);
   });
+
+  it("records the selected session's load and its answer", () => {
+    const store = createStore();
+    store.loading("a");
+    expect(store.get().load).toEqual({ id: "a", status: "loading" });
+    store.loaded("a");
+    expect(store.get().load).toEqual({ id: "a", status: "loaded" });
+  });
+
+  it("drops a reply for a session no longer selected", () => {
+    const store = createStore();
+    store.loading("a");
+    store.loading("b");
+    store.failed("a", "session not found");
+    expect(store.get().load).toEqual({ id: "b", status: "loading" });
+    store.unload();
+    store.loaded("a");
+    expect(store.get().load).toBeUndefined();
+  });
 });

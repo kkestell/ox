@@ -101,4 +101,81 @@ test.describe("desktop", () => {
     await expect(sessions(page)).toBeVisible();
     await expect(handle).toHaveAttribute("aria-valuenow", String(start));
   });
+
+  test.describe("with a session selected", () => {
+    test.use({
+      scene: {
+        workspaces: [
+          {
+            name: "atlas",
+            ago: 60,
+            sessions: [
+              { id: "Aa1", label: "Alpha", state: "idle", ago: 10 },
+              { id: "Bb2", label: "Beta", state: "idle", ago: 5 },
+            ],
+          },
+        ],
+      },
+    });
+
+    const files = (page: Page) => page.getByRole("button", { name: "Files", exact: true });
+    const inspector = (page: Page) => page.getByRole("complementary", { name: "Files" });
+    const resizeInspector = (page: Page) => page.getByRole("separator", { name: "Resize Inspector" });
+
+    test("opens the inspector and resizes it by dragging and by arrow keys", async ({ page }) => {
+      await page.goto("/#Aa1");
+      await files(page).click();
+      await expect(files(page)).toHaveAttribute("aria-pressed", "true");
+      await expect(inspector(page)).toBeVisible();
+      const handle = resizeInspector(page);
+      await expect(handle).toHaveAttribute("aria-valuenow", "260");
+      const start = await value(handle);
+
+      await drag(page, handle, -40);
+      await expect(handle).toHaveAttribute("aria-valuenow", String(start + 40));
+
+      await drag(page, handle, -1000);
+      await expect(handle).toHaveAttribute("aria-valuenow", (await handle.getAttribute("aria-valuemax"))!);
+
+      await drag(page, handle, 1000);
+      await expect(handle).toHaveAttribute("aria-valuenow", (await handle.getAttribute("aria-valuemin"))!);
+
+      const min = await value(handle);
+      await handle.focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect(handle).toHaveAttribute("aria-valuenow", String(min + 10));
+      await page.keyboard.press("ArrowRight");
+      await expect(handle).toHaveAttribute("aria-valuenow", String(min));
+    });
+
+    test("closes the inspector with Files and restores its width", async ({ page }) => {
+      await page.goto("/#Aa1");
+      await files(page).click();
+      const handle = resizeInspector(page);
+      await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
+      const width = String((await value(handle)) + 40);
+      await drag(page, handle, -40);
+      await expect(handle).toHaveAttribute("aria-valuenow", width);
+
+      await files(page).click();
+      await expect(files(page)).toHaveAttribute("aria-pressed", "false");
+      await expect(handle).toHaveCount(0);
+      await expect(inspector(page)).toHaveCount(0);
+
+      await files(page).click();
+      await expect(inspector(page)).toBeVisible();
+      await expect(handle).toHaveAttribute("aria-valuenow", width);
+    });
+
+    test("keeps the inspector open when another session is selected", async ({ page }) => {
+      await page.goto("/#Aa1");
+      await files(page).click();
+      await expect(inspector(page)).toBeVisible();
+
+      await page.goto("/#Bb2");
+      await expect(page.getByRole("heading", { name: "Beta" })).toBeVisible();
+      await expect(inspector(page)).toBeVisible();
+      await expect(files(page)).toHaveAttribute("aria-pressed", "true");
+    });
+  });
 });

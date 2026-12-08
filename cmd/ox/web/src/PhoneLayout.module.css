@@ -7,12 +7,44 @@
   background: var(--color-background);
 }
 
+.level[hidden] {
+  display: none;
+}
+
 .header {
   flex: none;
   height: var(--header-height);
 }
 
+.pushedHeader {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  align-items: center;
+  height: var(--header-height);
+  padding-inline: var(--space-6);
+  border-bottom: 1px solid var(--color-header-separator);
+  background: var(--color-header);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .sessions {
   flex: 1;
   overflow-y: auto;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }

@@ -1,19 +1,31 @@
-import { MessagesSquare, PanelLeft } from "lucide-react";
+import { Folder, PanelLeft } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import styles from "./DesktopLayout.module.css";
-import { EmptyState } from "./EmptyState.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import { useColumnWidth } from "./useColumnWidth.ts";
 
-// DesktopLayout is the sidebar, the detail, and, when inspector is given, the
-// inspector beside the detail. The sidebar and inspector resize by their
-// handles and the sidebar hides.
-export function DesktopLayout({ loading, inspector }: { loading: boolean; inspector?: ReactNode }) {
+// DesktopLayout is the sidebar, the detail under title holding children, and,
+// while files is true and the Files toggle shows it, the inspector beside the
+// detail. The toggle is disabled while files is false. The sidebar and inspector resize by their handles and hide.
+export function DesktopLayout({
+  loading,
+  title,
+  files,
+  children,
+}: {
+  loading: boolean;
+  title: string;
+  // files is whether a session is selected, whose files the inspector shows.
+  files: boolean;
+  children: ReactNode;
+}) {
   const [sidebarShown, setSidebarShown] = useState(true);
+  const [filesShown, setFilesShown] = useState(false);
+  const inspectorShown = files && filesShown;
   const detail = useRef<HTMLElement>(null);
   const sidebar = useColumnWidth("end", detail);
-  const files = useColumnWidth("start", detail);
+  const inspector = useColumnWidth("start", detail);
   return (
     <div className={styles.window}>
       <aside
@@ -32,18 +44,28 @@ export function DesktopLayout({ loading, inspector }: { loading: boolean; inspec
       <div className={styles.detail}>
         <header className={styles.detailHeader}>
           {!sidebarShown && <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />}
-          <h1 className={styles.title}>Ox</h1>
+          <h1 className={styles.title}>{title}</h1>
+          <IconButton
+            icon={Folder}
+            label="Files"
+            disabled={!files}
+            aria-pressed={inspectorShown}
+            onClick={() => setFilesShown((shown) => !shown)}
+          />
         </header>
         <div className={styles.row}>
           <main ref={detail} className={styles.body}>
-            <EmptyState icon={MessagesSquare} title="No Session Selected" />
+            {children}
           </main>
-          {inspector && (
+          {inspectorShown && (
             <>
-              {files.handle && <ResizeHandle label="Resize Inspector" {...files.handle} />}
-              <aside aria-label="Files" ref={files.ref} className={styles.inspector} style={{ width: files.width }}>
-                {inspector}
-              </aside>
+              {inspector.handle && <ResizeHandle label="Resize Inspector" {...inspector.handle} />}
+              <aside
+                aria-label="Files"
+                ref={inspector.ref}
+                className={styles.inspector}
+                style={{ width: inspector.width }}
+              />
             </>
           )}
         </div>
