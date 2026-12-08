@@ -84,17 +84,19 @@ Code describes the implementation, and Git records history. Comments explain
 only non-obvious reasons. Each fact lives in one document, and others link to
 it:
 
-- `README.md`: what Ox is, links to user guides, and development commands.
+- `README.md`: what Ox is and development commands.
 - `AGENTS.md`: instructions for every agent.
-- `docs/index.md` and `docs/*.md`: user documentation (guides, references, and
-  explanations), including `docs/configuration.md` and `docs/storage.md`.
+- `docs/configuration.md` and `docs/storage.md`: `config.json` and the files
+  Ox keeps.
 - `docs/dev/architecture.md`: components, boundaries, state owners,
   cross-component rules.
 - `docs/dev/protocol.md`: the messages, methods, updates, and errors `oxd`
   serves.
 - `docs/dev/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
 - `docs/dev/harnesses/`: observed Claude Code and Pi behavior.
-- `docs/dev/documentation.md`: Diátaxis doc rules and screenshot regeneration.
+- `docs/dev/documentation.md`: scenes, the stand-in `oxd`, and comparing the
+  web client with its references.
+- `docs/dev/web-ui/plan.md`: the web client rewrite's plan.
 
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`

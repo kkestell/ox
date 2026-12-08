@@ -1,42 +1,4 @@
-# Documentation maintenance
-
-User documentation starts in [README.md](../../README.md) and lives in
-`docs/*.md` (indexed in [docs/index.md](../index.md)). Architecture, protocol,
-shell rules, and harness notes live in `docs/dev/`.
-
-## Structure and writing
-
-Use [Diátaxis](https://diataxis.fr/) to choose each page's purpose:
-
-| Type        | Reader's need                                  | Pages                                                                                                         |
-| ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Tutorial    | Learn by completing a safe, concrete exercise. | `getting-started.md`                                                                                          |
-| How-to      | Complete a particular task.                    | `installation.md`, `usage.md`, `permissions.md`, `teamwork.md`, `files.md`, `iphone.md`, `troubleshooting.md` |
-| Reference   | Look up exact behavior, values, or limits.     | `configuration.md`, `harness-support.md`, `interface.md`, `storage.md`                                        |
-| Explanation | Understand concepts and tradeoffs.             | `introduction.md`, `lifecycle.md`                                                                             |
-
-- Give each page one purpose and link to other pages rather than repeating
-  facts.
-- Write declaratively, as if the right way were known from the start.
-- Verify every behavior, keyboard shortcut, path, and error message against the
-  code before documenting it.
-- Format all Markdown under `docs/` with `make format-docs` (`dprint fmt`). The
-  pre-commit hook and CI reject unformatted docs.
-
-## Screenshots
-
-Documentation screenshots live in `docs/images/` as `<scene>-light.png` and
-`<scene>-dark.png` pairs (plus `<scene>-ios-light.png` and `-ios-dark.png` for
-scenes that also target iPhone). Embed them in guides with `<picture>`:
-
-```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/<scene>-dark.png">
-  <img alt="Describe what the reader should notice" src="images/<scene>-light.png">
-</picture>
-```
-
-## Scenes and the stand-in `oxd`
+# Scenes and visual comparison
 
 Scenes in `docs/screenshots/*.json` declare synthetic workspaces, sessions,
 transcripts, approvals, session directories, images, drafts, and skills, and
