@@ -16,6 +16,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 - Whenever your turn ends while a stage session runs, end it with one line, `Waiting: <stage> for <task>`. When a task was committed since your last turn ended, put `/ox-task`'s final response before that line.
 - Ask the user with the AskUserQuestion tool, and only what the milestone file, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle.
 - A task is small: one reviewable change, such as one rule group, one component, or one tool. Order tasks so each builds on committed work.
+- Every session shares the checkout's index. A change that belongs to no task in flight, such as a decision for later milestones recorded in their files, lands at once as its own commit with `git commit --only <files>`, never with a plain `git commit`.
 
 ## Start
 

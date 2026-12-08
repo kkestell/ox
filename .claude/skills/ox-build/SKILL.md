@@ -17,6 +17,7 @@ Ox is replacing its deleted SwiftUI app with a React web client, built on the `w
 - Start each milestone orchestrator with `create_session`, harness `claude`, model `claude-opus-5-5`, effort `high`, in this checkout, titled `Milestone: <number> <name>`. Never send a finished orchestrator more work; a new round of work is a new orchestrator.
 - A milestone orchestrator's turn ends each time it waits on a stage session, with a line beginning `Waiting:`. Such a report needs nothing from you: end your turn without replying. Act on a report that is a milestone report or names a blocker.
 - Ask the user with the AskUserQuestion tool.
+- Every session shares the checkout's index. Commit a change of your own, such as a skill edit the user approved, with `git commit --only <files>`, never with a plain `git commit`.
 - Only the user approves a merge, a push to `main`, or a pull request.
 
 ## Start

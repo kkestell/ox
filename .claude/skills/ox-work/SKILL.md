@@ -23,7 +23,7 @@ Implement the plan, record what was done, and stage the changes for review.
 4. Keep names consistent across the plan, code, and documentation. Keep the work within the user's authorized scope.
 5. Revise the design when implementation exposes a weakness in the plan or a simpler complete solution. Preserve the user's requirements and accepted decisions, record material departures in the work log, and report them under Surprises.
 6. Decide every question the work raises yourself, including how rare cases behave, such as races, crashes, failures that coincide, and states everyday use does not reach; handle those the simplest reasonable way. Ask the user, with the AskUserQuestion tool, only when the change needs a product decision beyond their requirements and accepted decisions. Ask as the user experiences the product, without code names, and wait for the answer.
-7. Validate the change. Fix failures before continuing.
+7. Validate the change. Fix failures before continuing. When the change alters the web client, drive it at desktop and phone widths and take screenshots. When it alters the phone layout, also drive it in Safari in the iOS Simulator, tapping through AXe as `docs/dev/documentation.md` describes. Record each check and its result in the work log.
 
 ## Write the work log
 
