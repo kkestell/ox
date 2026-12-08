@@ -34,3 +34,4 @@ sessions' transcripts.
 | Task | Commit | Sessions |
 | ---- | ------ | -------- |
 | 1 Sections and ordering | `b54bc37` | 5 (two plans) |
+| 2 Families | `e74b49f` | 7 (one fix round: capture left the pointer on a clicked row) |
