@@ -489,7 +489,7 @@ func (e *engine) interrupt() {
 		if s, ok := e.turn.step.(*asking); ok {
 			e.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: s.requestID})
 		}
-		e.finish(agent.Result{Text: "Interrupted", IsError: true})
+		e.finish(agent.Result{Text: "Interrupted", IsError: true, Interrupted: true})
 	}
 	e.emit(wire.Event{Type: wire.EventInterrupted})
 }

@@ -366,7 +366,7 @@ func TestTurnUpdates(t *testing.T) {
 		"stop":    {[]string{assistantEnd("done", "stop", ""), settled}, agent.Result{Text: "done"}},
 		"empty":   {[]string{assistantEnd("", "stop", ""), settled}, agent.Result{}},
 		"error":   {[]string{assistantEnd("", "error", "429 rate limited"), settled}, agent.Result{Text: "429 rate limited", IsError: true}},
-		"aborted": {[]string{assistantEnd("part", "aborted", ""), abortSettled}, agent.Result{Text: "Interrupted", IsError: true}},
+		"aborted": {[]string{assistantEnd("part", "aborted", ""), abortSettled}, agent.Result{Text: "Interrupted", IsError: true, Interrupted: true}},
 	} {
 		f := newFixture(t, nil)
 		f.running()

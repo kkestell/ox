@@ -447,7 +447,7 @@ func (a *Agent) settled(aborted bool) {
 	result := agent.Result{Text: textOf(a.last.Content)}
 	switch {
 	case aborted || a.last.StopReason == "aborted":
-		result = agent.Result{Text: "Interrupted", IsError: true}
+		result = agent.Result{Text: "Interrupted", IsError: true, Interrupted: true}
 	case a.last.StopReason == "error":
 		result = agent.Result{Text: cmp.Or(a.last.ErrorMessage, "Pi's request failed"), IsError: true}
 	}
