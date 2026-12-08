@@ -117,16 +117,20 @@ test("a workspace added with a trailing slash is named for its directory", async
   await addWorkspace(page, `${services.workspace}/`);
 });
 
-test("a draft holds Send until the session list loads", async ({ page, services }) => {
+test("the window waits for the workspace list before allowing a new workspace or session", async ({
+  page,
+  services,
+}) => {
   const list = await hold(page, "workspace/list");
   await page.goto(services.url);
   await list.arrived;
-  await addWorkspace(page, services.workspace);
-  await newSessionButton(page).click();
-  await prompt(page).fill("draft before catalog");
-  await expect(send(page)).toBeDisabled();
+  const add = page.getByRole("button", { name: "Add Workspace" });
+  await expect(add).toBeDisabled();
+  await expect(newSessionButton(page)).toBeDisabled();
   list.release();
-  await expect(send(page)).toBeEnabled();
+  await expect(add).toBeEnabled();
+  await addWorkspace(page, services.workspace);
+  await expect(newSessionButton(page)).toBeEnabled();
 });
 
 test("a draft keeps its permission mode through a relay restart", async ({ ox: page, services }) => {
@@ -603,8 +607,6 @@ test("the file tree shows the branch and totals above the files", async ({ ox: p
   await expect(files(page)).toMatchAriaSnapshot(`
     - complementary "Files":
       - /children: deep-equal
-      - heading "Files"
-      - button "Toggle panel"
       - region "Changes": master +3 −1
       - list:
         - listitem:
@@ -641,8 +643,6 @@ clocked("outside a Git repository the file tree shows no branch or counts", asyn
   await expect(files(page)).toMatchAriaSnapshot(`
     - complementary "Files":
       - /children: deep-equal
-      - heading "Files"
-      - button "Toggle panel"
       - list:
         - listitem:
           - button "a.txt"

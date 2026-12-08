@@ -50,10 +50,11 @@ export function useConnection() {
 // ReconnectingLabel says the link to oxd is down, once the session list has
 // arrived.
 export function ReconnectingLabel() {
+  const ox = useOx();
   const { reconnecting } = useConnection();
   return (
     <Show when={reconnecting()}>
-      <p class="reconnecting" role="status">
+      <p class="reconnecting" role="status" aria-description={ox.error()?.message}>
         <Icon name="bolt.horizontal.circle" />
         Reconnecting to oxd…
       </p>

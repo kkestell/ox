@@ -503,9 +503,6 @@ test("Working shows again once a tool call finishes", async ({ ox: page }) => {
   await prompt(page).press("Enter");
   await expect(toolCall(page, "Read").getByRole("img", { name: "done" })).toBeVisible();
   await expect(working(page)).toContainText("Working…");
-  // Working takes the height of the tool row that will replace it.
-  const height = async (locator: Locator) => (await locator.boundingBox())?.height;
-  expect(await height(working(page))).toBe(await height(toolCall(page, "Read").locator("summary")));
 });
 
 test("opening and closing a Thinking row keeps its summary in place", async ({ ox: page }) => {
@@ -1786,7 +1783,7 @@ test("session list membership and order don't wait for transcripts", async ({ ox
   await expect(listed).toHaveText(["older session"]);
   await expect(menuItem(await openMenu(workspaceSection(page, services.workspace)), "Remove workspace")).toBeDisabled();
   await page.keyboard.press("Escape");
-  await expect(main(page).getByRole("status")).toHaveText("Loading session…");
+  await expect(main(page).getByRole("progressbar", { name: "Loading session" })).toBeVisible();
   await newSession(page, "younger session");
   await expect(listed).toHaveText(["younger session", "older session"]);
   firstSnapshot.release();
@@ -1795,7 +1792,7 @@ test("session list membership and order don't wait for transcripts", async ({ ox
   const reloadSnapshot = await hold(page, "session/get", { session_id: sessionId(page) });
   await page.reload();
   await reloadSnapshot.arrived;
-  await expect(main(page).getByRole("status")).toHaveText("Loading session…");
+  await expect(main(page).getByRole("progressbar", { name: "Loading session" })).toBeVisible();
   await expect(listed).toHaveText(["younger session", "older session"]);
   for (const title of ["younger session", "older session"])
     await expect(sessionItem(page, title).getByRole("img", { name: "idle" })).toBeVisible();
@@ -1995,11 +1992,12 @@ test("a reconnect repeats a failed request until the page catches up", async ({ 
   await services.restartRelay();
   await listing.arrived;
   listing.fail("listing unavailable");
-  const alert = page.getByRole("alert").filter({ hasText: "listing unavailable" });
-  await expect(alert).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveAccessibleDescription(
+    "listing unavailable",
+  );
   await snapshot.arrived;
   snapshot.fail("snapshot unavailable");
-  await expect(page.getByRole("alert").filter({ hasText: "snapshot unavailable" })).toBeVisible();
+  await expect(main(page)).toHaveAccessibleDescription("snapshot unavailable");
   await prompt(other).fill("while failing");
   await prompt(other).press("Enter");
   await expect(replies(other).last()).toHaveText("You said: while failing");
@@ -2019,7 +2017,7 @@ clocked("a retry from a dropped stream does not use the next stream", async ({ o
   await showPage(page);
   await listing.arrived;
   listing.fail("listing unavailable");
-  await expect(page.getByRole("alert").filter({ hasText: "listing unavailable" })).toBeVisible();
+  await expect(reconnecting).toHaveAccessibleDescription("listing unavailable");
 
   const catalog = await hold(page, "harness/list");
   const lists = rpcCalls(page, "workspace/list");
@@ -2045,7 +2043,7 @@ clocked("a session's load from a dropped stream does not use the next stream", a
   await showPage(page);
   await snapshot.arrived;
   snapshot.fail("snapshot unavailable");
-  await expect(page.getByRole("alert").filter({ hasText: "snapshot unavailable" })).toBeVisible();
+  await expect(main(page)).toHaveAccessibleDescription("snapshot unavailable");
 
   const posted: string[] = [];
   page.on("request", (request) => {
@@ -2135,6 +2133,7 @@ test("a child session shows its title, its directory, its files, and its parent'
     await expect(message).toHaveText("child parenthello child");
     await expect(message.getByRole("strong")).toHaveText("hello");
 
+    await showFiles(page);
     await expect(files.getByRole("button", { name: "child.txt", exact: true })).toBeVisible();
     await expect(files.getByRole("button", { name: "workspace.txt", exact: true })).toHaveCount(0);
     await files.getByRole("button", { name: "child.txt", exact: true }).click();

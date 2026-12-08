@@ -223,7 +223,7 @@ export async function setSafeArea(page: Page, insets: { top: number; bottom: num
 }
 
 // sessionId is the ID of the session the page shows.
-export const sessionId = (page: Page) => decodeURIComponent(new URL(page.url()).hash.slice(1));
+export const sessionId = (page: Page) => decodeURIComponent(new URL(page.url()).hash.slice(1).split("/")[0]);
 
 // rpcCalls collects the params of each request for method the page posts
 // from now on.

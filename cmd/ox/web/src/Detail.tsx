@@ -48,7 +48,7 @@ function SessionDetail(props: { session: Session; file?: string }) {
   };
   return (
     <>
-      <main hidden={props.file !== undefined || image() !== undefined}>
+      <main hidden={props.file !== undefined || image() !== undefined} aria-description={failure()}>
         <Show
           when={props.session.load.snapshot}
           fallback={

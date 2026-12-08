@@ -112,7 +112,7 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
             </ToolbarGroup>
           </Show>
           <div class="title">
-            <h1>{image()?.label ?? model.title()}</h1>
+            <h1 aria-description={model.session()?.directory}>{image()?.label ?? model.title()}</h1>
             <Show when={subtitle()}>{(text) => <p class="subtitle">{text()}</p>}</Show>
           </div>
           <ToolbarGroup>
