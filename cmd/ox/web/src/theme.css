@@ -53,7 +53,7 @@
   --glass-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 
   /* Symbols draw at the size of the text around them. The activity indicator
-     turns one of its spokes at a time. */
+     fades its spokes in sequence. */
   --symbol-size: 1em;
   --spinner-spokes: 8;
 

@@ -223,9 +223,6 @@ body {
 .search-icon { --icon: url(lucide-static/icons/search.svg); }
 .check { --icon: url(lucide-static/icons/check.svg); }
 .bot { --icon: url(lucide-static/icons/bot.svg); }
-.loader { --icon: url(lucide-static/icons/loader-circle.svg); }
-.loader::before { animation: spin var(--duration-loop) linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Buttons, after shadcn/ui's Button: a bare button has no look of its own,
    and its variants are classes. button.icon is the ghost icon button. */
@@ -298,9 +295,20 @@ input[type="checkbox"]:checked::before {
 .symbol.filled > svg > :first-child { fill: currentColor; }
 .symbol.filled > svg > :not(:first-child) { stroke: var(--background); }
 
-/* Spinner.tsx: the activity indicator turns one spoke at a time. */
+/* Spinner.tsx: fixed spokes fade in sequence. */
 .progress { display: inline-flex; color: var(--secondary-label); }
-.progress > svg { width: var(--symbol-size); height: var(--symbol-size); animation: spin var(--duration-loop) steps(var(--spinner-spokes)) infinite; }
+.progress > svg { width: var(--symbol-size); height: var(--symbol-size); }
+@media (prefers-reduced-motion: no-preference) {
+  .progress line { animation: progress-fade var(--duration-loop) linear infinite; }
+  .progress line:nth-child(2) { animation-delay: calc(var(--duration-loop) * -7 / var(--spinner-spokes)); }
+  .progress line:nth-child(3) { animation-delay: calc(var(--duration-loop) * -6 / var(--spinner-spokes)); }
+  .progress line:nth-child(4) { animation-delay: calc(var(--duration-loop) * -5 / var(--spinner-spokes)); }
+  .progress line:nth-child(5) { animation-delay: calc(var(--duration-loop) * -4 / var(--spinner-spokes)); }
+  .progress line:nth-child(6) { animation-delay: calc(var(--duration-loop) * -3 / var(--spinner-spokes)); }
+  .progress line:nth-child(7) { animation-delay: calc(var(--duration-loop) * -2 / var(--spinner-spokes)); }
+  .progress line:nth-child(8) { animation-delay: calc(var(--duration-loop) * -1 / var(--spinner-spokes)); }
+  @keyframes progress-fade { from { opacity: 1; } to { opacity: var(--opacity-faint); } }
+}
 
 
 /* Touch screens: text at iOS's body size, the text fields included. Every
