@@ -3,13 +3,13 @@
 /* FileTree.tsx */
 .file-tree {
   flex: 1; min-height: 0; overflow: auto;
-  padding: var(--space-2) var(--file-row-margin) var(--bottom-inset);
+  padding: var(--space-2) var(--sidebar-row-inset) var(--bottom-inset);
   font-family: var(--system-font); font-size: var(--body); color: var(--label);
 }
 .file-tree ul { list-style: none; }
 .file-tree .entry {
-  display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap); width: 100%; min-height: var(--file-row-height);
-  padding: 0 var(--file-row-padding) 0 calc(var(--file-row-padding) + var(--depth) * var(--file-indent));
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap); width: 100%; min-height: var(--sidebar-row-height);
+  padding: 0 var(--file-row-padding) 0 calc(var(--file-row-padding) + var(--depth) * var(--sidebar-indent));
   border-radius: var(--corner-small); font: inherit; color: inherit; text-align: left; cursor: default;
 }
 .file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
@@ -32,10 +32,10 @@
 .file-tree .entry[aria-current="true"][data-status="deleted"] > .name { color: var(--file-selected-deleted); }
 .file-tree .chevron {
   flex: none; display: flex; justify-content: center; width: var(--space-4); margin-left: calc(var(--space-1-5) - var(--file-icon-gap));
-  transition: rotate var(--file-close-duration) ease-in-out;
+  transition: rotate var(--sidebar-close-duration) ease-in-out;
 }
 .file-tree .chevron svg { width: var(--file-chevron-size); height: var(--file-chevron-size); stroke-width: var(--file-chevron-stroke); }
-.file-tree .chevron.open { rotate: 90deg; transition-duration: var(--file-open-duration); }
+.file-tree .chevron.open { rotate: 90deg; transition-duration: var(--sidebar-open-duration); }
 @media (prefers-reduced-motion: reduce) {
   .file-tree .chevron { transition: none; }
 }
@@ -43,7 +43,7 @@
 /* The header: the branch, cut short in the middle, then the counts at the
    row's end, all in semibold subheadline with digits of one width. */
 .file-tree .changes {
-  display: flex; align-items: center; gap: var(--space-2); min-height: var(--file-row-height); padding: 0 var(--file-row-padding);
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--sidebar-row-height); padding: 0 var(--file-row-padding);
   font-size: var(--subheadline); font-weight: var(--font-semibold); font-variant-numeric: tabular-nums;
 }
 .file-tree .changes > .failure { font-weight: var(--font-normal); color: var(--secondary-label); }

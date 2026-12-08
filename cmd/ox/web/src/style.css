@@ -120,7 +120,7 @@ p { overflow-wrap: break-word; }
   --icon-size: 1rem;
   --icon-size-sm: 0.75rem;
   --row-height: 2rem;
-  --touch-height: 2.5rem;
+
   --control-height: 2rem;
   --control-height-sm: 1.5rem;
   --control-height-lg: 2.25rem;
@@ -149,12 +149,10 @@ p { overflow-wrap: break-word; }
   --ticks-height: 2.25rem;
 
   /* File tree and source view */
-  /* A row's highlight is inset from the list's edges, and its content from the
-     highlight's. Each folder steps its rows in by --file-indent. */
-  --file-row-height: var(--space-8);
-  --file-row-margin: 10px;
+  /* File rows use the sidebar's insets, height, and indent. */
+
   --file-row-padding: 9px;
-  --file-indent: var(--space-5);
+
   --file-icon-width: var(--space-5);
   --file-icon-size: var(--space-5);
   /* Lucide's strokes thinned to SF Symbols' regular weight, and thickened to
@@ -166,8 +164,7 @@ p { overflow-wrap: break-word; }
      family's. */
   --file-chevron-size: 15px;
   --file-branch-size: 15px;
-  --file-open-duration: 0.3s;
-  --file-close-duration: 0.225s;
+
   /* Text containers add five points of line-fragment padding to the inset. */
   --source-inset-x: 17px;
   /* NSTextView's default tab stops. */
@@ -195,11 +192,10 @@ p { overflow-wrap: break-word; }
 
 @media (max-width: 700px) {
   :root {
-    --file-row-height: 44px;
-    --file-row-margin: var(--space-4);
+
     --file-row-padding: 18px;
     --file-section-inset: 28px;
-    --file-indent: var(--space-6);
+
     --file-icon-width: 26px;
     --file-icon-size: var(--space-6);
     --file-icon-gap: var(--space-4);
