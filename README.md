@@ -1,42 +1,61 @@
 # Ox
 
-Ox runs coding agent sessions for every project, harness, and model in one
-native app for Mac and iPhone. Sessions run on the Mac, and either device can
-drive them.
+Ox runs Claude Code, Ur, and Pi sessions side by side in one native app for Mac
+and iPhone. Sessions run locally on your Mac inside `oxd`—keeping work alive
+after you close the app—and either device can drive them.
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-    <img src="docs/images/hero-light.png" alt="Ox on the Mac" height="480">
+    <img src="docs/images/hero-light.png" alt="Ox on the Mac showing workspaces, nested sessions, a formatted transcript with code and tool rows, and the composer" height="460">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-ios-dark.png">
-    <img src="docs/images/hero-ios-light.png" alt="Ox on iPhone" height="480">
+    <img src="docs/images/hero-ios-light.png" alt="Ox on iPhone showing a live session transcript and composer" height="460">
   </picture>
 </p>
 
-## Files
+## Start here
 
-| File              | Default location                                                      | Flag         |
-| ----------------- | --------------------------------------------------------------------- | ------------ |
-| Configuration     | `$XDG_CONFIG_HOME/ox/config.json` (`~/.config/ox/config.json`)        | `-config`    |
-| Skills            | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                |              |
-| Database          | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                | `-db`        |
-| Ur conversations  | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                    | `-ur`        |
-| iPhone pairing    | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)  | `-pairing`   |
-| Socket            | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket` |
-| Session worktrees | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)       | `-worktrees` |
-| Claude's plugin   | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)             | `-plugin`    |
-| Pi's extension    | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)           | `-pi`        |
-| `oxd` log         | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)            |              |
-| Drafts            | `$XDG_STATE_HOME/ox/drafts/` (`~/.local/state/ox/drafts/`)            |              |
+Browse the [documentation index](docs/index.md) for all user and developer docs.
 
-The iPhone pairing is the certificate and secret an
-[iPhone pairs with](docs/dev/protocol.md#iphone-pairing), which `oxd` makes when
-`iphone_port` is first configured. The `oxd` log is Ox.app's: the output of each `oxd` it starts, appended
-across runs. The drafts folder holds Ox.app's unsent new-session drafts for the
-`oxd` at the default socket; with `--socket`, Ox.app keeps them in `drafts`
-beside that socket.
+1. [Install Ox](docs/installation.md) on your Mac (and optionally your iPhone).
+2. Follow [Your first session](docs/getting-started.md) to explore a project
+   without changing files.
+
+## How-to guides
+
+- [Manage sessions](docs/usage.md) — add workspaces, start drafts, switch models
+  and effort, attach images, use skills, and organize the sidebar.
+- [Permissions and Auto mode](docs/permissions.md) — choose Manual, Auto, or
+  YOLO, answer tool approvals, and reply to agent questions.
+- [Work with a team and worktrees](docs/teamwork.md) — delegate to child
+  sessions, isolate edits in Git worktrees, and use bundled orchestration
+  skills.
+- [Inspect files and changes](docs/files.md) — browse the file tree, check Git
+  status and line counts, and preview syntax-highlighted files.
+- [Use Ox on iPhone](docs/iphone.md) — pair over your local network or Tailscale
+  and drive sessions from your phone.
+- [Troubleshoot Ox](docs/troubleshooting.md) — read `oxd.log` and fix startup,
+  harness, pairing, and worktree errors.
+
+## Reference
+
+- [Configuration](docs/configuration.md) — `config.json`, model catalogs,
+  defaults, startup checks, and `iphone_port`.
+- [Harness differences](docs/harness-support.md) — Claude Code, Ur, and Pi
+  capabilities and requirements.
+- [Interface reference](docs/interface.md) — keyboard shortcuts, sidebar states,
+  composer limits, and status indicators.
+- [Files and storage](docs/storage.md) — XDG paths, Keychain items, and worktree
+  cleanup rules.
+
+## Explanation
+
+- [Sessions, context, and worktrees](docs/introduction.md) — how conversations,
+  nested children, shared checkouts, and worktrees relate.
+- [What keeps running when you leave](docs/lifecycle.md) — `oxd`, the menu bar
+  item, auto-parking, and archiving.
 
 ## Development
 
@@ -64,10 +83,7 @@ make install-hooks      # install the git pre-commit hook
 make screenshots        # capture light and dark documentation screenshots into docs/images/ (ONLY=, PLATFORM=, SIMULATOR=)
 ```
 
-The screenshots show synthetic workspaces, nested sessions, and a transcript
-served by a stand-in `oxd`.
-
-Ox.app reads two flags, passed through `open`:
+`Ox.app` reads two launch flags when started directly:
 
 ```sh
 open -n -W apple/build/Ox.app --args --socket PATH -select ID
@@ -75,12 +91,18 @@ open -n -W apple/build/Ox.app --args --socket PATH -select ID
 # -select ID     open on session ID
 ```
 
-## Documentation
+## Developer documentation
 
-- [docs/configuration.md](docs/configuration.md) — the configuration file
-- [docs/dev/architecture.md](docs/dev/architecture.md) — package layout, concurrency, and Ox.app structure
-- [docs/dev/protocol.md](docs/dev/protocol.md) — `oxd` JSON-RPC protocol and MCP tools
-- [docs/dev/shell-rules.md](docs/dev/shell-rules.md) — the rules Auto checks shell commands against
-- [docs/dev/harnesses/claude-code.md](docs/dev/harnesses/claude-code.md) — observed Claude Code CLI behavior
-- [docs/dev/harnesses/pi.md](docs/dev/harnesses/pi.md) — observed Pi RPC behavior
+- [docs/dev/architecture.md](docs/dev/architecture.md) — package layout,
+  concurrency, and Ox.app structure
+- [docs/dev/protocol.md](docs/dev/protocol.md) — `oxd` JSON-RPC protocol and MCP
+  tools
+- [docs/dev/shell-rules.md](docs/dev/shell-rules.md) — the static rules Auto
+  checks shell commands against
+- [docs/dev/harnesses/claude-code.md](docs/dev/harnesses/claude-code.md) —
+  observed Claude Code CLI behavior
+- [docs/dev/harnesses/pi.md](docs/dev/harnesses/pi.md) — observed Pi RPC
+  behavior
+- [docs/dev/documentation.md](docs/dev/documentation.md) — writing guides and
+  regenerating screenshots
 - [AGENTS.md](AGENTS.md) — instructions for agents

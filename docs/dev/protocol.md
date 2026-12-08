@@ -5,7 +5,7 @@ This reference describes the interface served by `oxd`. See
 
 ## Connection and messages
 
-Clients connect to `oxd`'s Unix [socket](../../README.md#files) or, from a
+Clients connect to `oxd`'s Unix [socket](../storage.md#ox-files) or, from a
 [paired](#iphone-pairing) iPhone, over TLS to the optional
 [iPhone port](../configuration.md).
 
@@ -44,7 +44,7 @@ A workspace is a directory. A session is a conversation with a harness in a
 workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
 `ur`, and `pi`; see [architecture](architecture.md#agents) for their
 implementations. The daemon stores workspaces, sessions, and session history in
-its [database](../../README.md#files), and they outlive the daemon. Each
+its [database](../storage.md#ox-files), and they outlive the daemon. Each
 workspace and session records when it was created, as `created_at`, an RFC 3339
 timestamp. Each session has a `directory`, where its harness runs, fixed at
 creation: a top-level session's is its workspace's directory, or that
@@ -135,7 +135,7 @@ skills; any other failure to read it fails the request with `-32000`.
 ## iPhone pairing
 
 `oxd` keeps one pairing: a self-signed TLS certificate and a 32-byte secret,
-made together in the [pairing file](../../README.md#files). The pairing code
+made together in the [pairing file](../storage.md#ox-files). The pairing code
 carries both to the iPhone that scans it:
 
 ```
@@ -335,10 +335,11 @@ repository: `worktree directory <worktrees> is inside the repository at <path>`.
 The session's start makes the worktree with git, named for the session ID in the
 worktree directory, on a new branch `ox/<session ID>` from the workspace's
 `HEAD`, with git's hooks off; the worktree directory is in
-[Files](../../README.md#files). The session's `directory` is the worktree's copy
-of the workspace's directory. A workspace directory that is not in the worktree,
-as one holding only untracked files, fails the start with `<path in the
-repository> is not in the worktree`, and the daemon makes no worktree or branch.
+[Files](../storage.md#ox-files). The session's `directory` is the worktree's
+copy of the workspace's directory. A workspace directory that is not in the
+worktree, as one holding only untracked files, fails the start with `<path in
+the repository> is not in the worktree`, and the daemon makes no worktree or
+branch.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"session/create","params":{"workspace_id":"workspace-id","harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","text":"Explain this repository."}}
