@@ -1,13 +1,20 @@
 /* Transcript column, exact row gaps and disclosures. */
-.log-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.log { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - var(--space-3)), transparent); }
+/* Extend the scrollport behind the opaque composer. Its flex sibling still
+   reserves the rest of the composer's current height, even while it grows. */
+.log-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; margin-bottom: calc(-1 * var(--composer-overlap)); }
+.log { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
 .log:focus { outline: none; }
-.transcript { width: 100%; max-width: var(--transcript-width); margin-inline: auto; padding: var(--space-5); font: var(--body)/var(--transcript-line) var(--system-font); color: var(--label); overflow-wrap: anywhere; }
+.transcript { width: 100%; max-width: var(--transcript-width); margin-inline: auto; padding: var(--space-5); padding-bottom: calc(var(--space-5) + var(--composer-overlap)); font: var(--body)/var(--transcript-line) var(--system-font); color: var(--label); overflow-wrap: anywhere; }
 .gap-images { padding-top: var(--space-2); }
 .gap-chunk { padding-top: var(--space-2-5); }
 .gap-tool { padding-top: var(--space-1-5); }
 .gap-item { padding-top: var(--space-5); }
-.log-frame .jump { position: absolute; bottom: var(--space-4); right: var(--space-4); color: var(--secondary-label); font-size: var(--title2); --symbol-size: var(--jump-size); }
+.log-frame .jump {
+  position: absolute; bottom: calc(var(--composer-overlap) + var(--space-3)); left: 50%; translate: -50% 0;
+  width: var(--jump-size); height: var(--jump-size); border-radius: var(--corner-capsule);
+  background: var(--popover); color: var(--label); border: var(--border-width) solid var(--separator); box-shadow: var(--shadow-xs);
+  --symbol-size: var(--space-5);
+}
 .transcript-prompt { margin-inline-start: auto; width: fit-content; max-width: var(--prompt-max-width); padding: var(--space-2-5) var(--space-3-5); border-radius: var(--bubble-radius); background: var(--fill-secondary); }
 .prompt-images { display: flex; justify-content: flex-end; }
 .queued-input { opacity: var(--opacity-faint); display: flex; flex-direction: column; gap: var(--space-5); }

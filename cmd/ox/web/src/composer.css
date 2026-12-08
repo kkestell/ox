@@ -89,12 +89,14 @@
 }
 
 .composer-area { flex: none; display: flex; flex-direction: column; font-family: var(--system-font); font-size: var(--body); line-height: var(--composer-leading); color: var(--label); }
+.session-composer { position: relative; z-index: var(--z-raised); background: var(--background); }
 
 /* Composer.tsx */
 .composer {
   display: flex; flex-direction: column; gap: var(--composer-gap);
   width: min(var(--composer-width), calc(100% - 2 * var(--composer-margin))); margin: var(--composer-margin) auto 0;
 }
+.session-composer .composer { margin-top: 0; }
 .composer-error { display: flex; align-items: center; gap: var(--settings-spacing); font-size: var(--callout); color: var(--system-red); }
 .loading-images { display: flex; align-items: center; gap: var(--settings-spacing); font-size: var(--callout); color: var(--secondary-label); }
 /* The skill menu and the box are one glass surface; the menu grows out of the box's top. */

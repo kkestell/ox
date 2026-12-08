@@ -42,9 +42,9 @@ export function SessionComposer(props: {
       control.canConfigure(),
     );
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a drop attaches images, which Attach Image and a paste attach from the keyboard.
-    <div
-      class="composer-area"
+    <section
+      class="composer-area session-composer"
+      aria-label="Composer"
       onDragOver={props.drop.handlers.onDragOver}
       onDragLeave={props.drop.handlers.onDragLeave}
       onDrop={props.drop.handlers.onDrop}
@@ -73,6 +73,6 @@ export function SessionComposer(props: {
           <Show when={props.snapshot.context}>{(context) => <ContextRing context={context()} />}</Show>
         </Show>
       </StatusLine>
-    </div>
+    </section>
   );
 }
