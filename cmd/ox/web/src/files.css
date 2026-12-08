@@ -30,7 +30,8 @@
   /* A name cut short fades out over its last points. */
   --file-fade: 24px;
   /* The file view's text inset. */
-  --source-inset-x: 12px;
+  /* Text containers add five points of line-fragment padding to the inset. */
+  --source-inset-x: 17px;
   --source-inset-y: 16px;
   /* NSTextView's default tab stops. */
   --source-tab: 28px;
@@ -45,14 +46,18 @@
 @media (max-width: 700px) {
   :root {
     --file-row-height: 44px;
-    --file-row-margin: 0px;
-    --file-row-padding: 20px;
+    --file-row-margin: 16px;
+    --file-row-padding: 18px;
+    --file-row-gap: 6px;
+    --file-section-inset: 28px;
+    --file-phone-background: light-dark(#fff, #000);
     --file-indent: 24px;
     --file-icon-width: 26px;
     --file-icon-size: 24px;
-    --file-icon-gap: 12px;
+    --file-icon-gap: 16px;
     --file-chevron-size: 19px;
-    --file-branch-size: 20px;
+    --file-branch-size: 16px;
+    --source-leading: 1.2;
   }
 }
 
@@ -63,7 +68,7 @@ aside.files {
   min-width: var(--inspector-min-width); max-width: var(--inspector-max-width); height: 100%;
   overflow: auto; background: var(--inspector-background); border-left: var(--border-width) solid var(--separator);
 }
-.narrow aside.files { flex: 1; width: auto; max-width: none; border: 0; background: var(--pane); }
+.narrow aside.files { flex: 1; width: auto; max-width: none; border: 0; background: var(--file-phone-background); }
 .pane > .bar > button.back { flex: none; display: flex; align-items: center; justify-content: center; width: var(--icon-button-size); height: var(--icon-button-size); }
 .pane > .bar > .file-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--leading-sm); }
 .pane > .bar > .file-title > p {
@@ -121,6 +126,10 @@ aside.files {
 .file-tree .branch > .end { display: flex; justify-content: flex-end; }
 .file-tree .changes > .added { margin-left: auto; color: var(--system-green); }
 .file-tree .changes > .removed { color: var(--system-red); }
+.narrow .file-tree .entry { margin-bottom: var(--file-row-gap); }
+.narrow .file-tree .changes { padding-right: var(--file-section-inset); }
+.narrow .file-tree .branch { color: var(--tertiary-label); }
+.narrow .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); color: inherit; }
 
 /* FileView.tsx */
 .file-view {
@@ -131,7 +140,8 @@ aside.files {
   align-self: stretch; flex: 1 1 0; min-height: 0; overflow: auto; padding: var(--source-inset-y) var(--source-inset-x) calc(var(--source-inset-y) + var(--bottom-inset));
   font-family: var(--system-mono); font-size: var(--code); line-height: normal; white-space: pre; tab-size: var(--source-tab);
 }
-.narrow .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.narrow .file-view { background: var(--file-phone-background); }
+.narrow .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--source-leading); }
 /* Shiki gives font styles of dual themes only as these variables; both GitHub themes share them. */
 .file-view pre span[style] { font-style: var(--shiki-light-font-style); font-weight: var(--shiki-light-font-weight); }
 .file-view .unavailable {
