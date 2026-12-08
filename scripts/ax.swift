@@ -175,7 +175,19 @@ let keyCodes: [String: CGKeyCode] = [
     "left": 123, "right": 124, "down": 125, "up": 126,
 ]
 
-func sendShortcut(_ key: String, modifiers: [String]) {
+// Global focus can be stolen by a system dialog even after activate(). Never
+// send keyboard input unless both AppKit and Accessibility confirm the target
+// owns focus, and address the event to that process rather than the HID tap.
+func focusedWindow(_ pid: pid_t) -> AXUIElement? {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          let app: AXUIElement = axValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute),
+          CFEqual(app, appElement(pid)),
+          let window: AXUIElement = axValue(app, kAXFocusedWindowAttribute)
+    else { return nil }
+    return window
+}
+
+func sendShortcut(_ pid: pid_t, _ key: String, modifiers: [String]) -> Bool {
     guard let code = keyCodes[key.lowercased()] else {
         fputs("ax: unknown key \(key)\n", stderr)
         exit(2)
@@ -197,10 +209,14 @@ func sendShortcut(_ key: String, modifiers: [String]) {
        let up = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false) {
         down.flags = flags
         up.flags = flags
-        down.post(tap: .cghidEventTap)
+        guard focusedWindow(pid) != nil else { return false }
+        down.postToPid(pid)
         Thread.sleep(forTimeInterval: 0.03)
-        up.post(tap: .cghidEventTap)
+        // Key-up goes to the same process even if key-down changed focus.
+        up.postToPid(pid)
+        return true
     }
+    return false
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -256,7 +272,9 @@ case "shortcut":
     guard args.count >= 3 else { exit(2) }
     activate(pid)
     Thread.sleep(forTimeInterval: 0.1)
-    sendShortcut(args[2], modifiers: Array(args.dropFirst(3)))
+    guard sendShortcut(pid, args[2], modifiers: Array(args.dropFirst(3))) else {
+        fail("capture app does not own keyboard focus")
+    }
 
 case "type":
     guard args.count >= 3 else { exit(2) }
@@ -264,7 +282,7 @@ case "type":
     // The lowest text area or field in the focused window: the composer's
     // editor, or a Settings field.
     guard let el = waitFor(8, {
-        guard let focused: AXUIElement = axValue(appElement(pid), kAXFocusedWindowAttribute) else { return nil }
+        guard let focused = focusedWindow(pid) else { return nil }
         var fields: [AXUIElement] = []
         walk(focused) { el in
             let role = axString(el, kAXRoleAttribute)
@@ -272,19 +290,22 @@ case "type":
         }
         return fields.max { (elementCenter($0)?.y ?? 0) < (elementCenter($1)?.y ?? 0) }
     }) else { fail("text area not found") }
-    if let center = elementCenter(el) {
-        mouseClick(center)
-    }
+    guard focusedWindow(pid) != nil else { fail("capture app does not own keyboard focus") }
     AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     Thread.sleep(forTimeInterval: 0.1)
+    guard focusedWindow(pid) != nil,
+          let focused: AXUIElement = axValue(appElement(pid), kAXFocusedUIElementAttribute),
+          CFEqual(focused, el)
+    else { fail("capture text field does not own keyboard focus") }
     let pb = NSPasteboard.general
     let saved = pb.string(forType: .string)
     pb.clearContents()
     pb.setString(args[2], forType: .string)
-    sendShortcut("v", modifiers: ["command"])
+    let pasted = sendShortcut(pid, "v", modifiers: ["command"])
     Thread.sleep(forTimeInterval: 0.15)
     pb.clearContents()
     if let saved { pb.setString(saved, forType: .string) }
+    guard pasted else { fail("capture app lost keyboard focus before paste") }
 
 case "scroll":
     guard let points = Int32(target) else { exit(2) }
