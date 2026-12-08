@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { devNull } from "node:os";
 import { basename, join } from "node:path";
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
+import type { NewSessionForm } from "../src/newSession";
 import { fakeConfig, type Services, startServices } from "./services";
 
 export { expect };
@@ -123,6 +124,35 @@ export const sessionItem = (page: Page, title: string) =>
   sessions(page)
     .getByRole("listitem")
     .filter({ has: page.getByRole("button", { name: title, exact: true }) });
+
+// Wait for the asynchronous browser-storage commit before reloading. The
+// restoration tests also use this boundary to supply stale settings.
+type Entry = { id: string; form: NewSessionForm; text: string };
+export const storedDrafts = (page: Page, replacement?: Entry[]) =>
+  page.evaluate(async (replacement) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("ox-new-session-drafts");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      const tx = db.transaction(["drafts", "images"], replacement ? "readwrite" : "readonly");
+      const list = tx.objectStore("drafts");
+      if (replacement) list.put(replacement, "list");
+      const entries = list.get("list");
+      const images = tx.objectStore("images").getAll();
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+      });
+      return {
+        entries: (entries.result ?? []) as Entry[],
+        images: images.result as { id: string; images: Uint8Array[] }[],
+      };
+    } finally {
+      db.close();
+    }
+  }, replacement);
 
 // pixel is a 1×1 PNG.
 export const pixel = Buffer.from(

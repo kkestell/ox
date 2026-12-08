@@ -1,7 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Page } from "@playwright/test";
-import type { NewSessionForm } from "../src/newSession";
 import { fakeConfig } from "./services";
 import {
   attachPixel,
@@ -25,40 +24,12 @@ import {
   sessionButton,
   sessionItem,
   sessions,
+  storedDrafts as stored,
   test,
   thumbnail,
 } from "./ui";
 
 const draftRow = (page: Page, title: string) => sessionItem(page, title);
-
-// Wait for the asynchronous browser-storage commit before reloading. The
-// restoration tests also use this boundary to supply stale settings.
-type Entry = { id: string; form: NewSessionForm; text: string };
-const stored = (page: Page, replacement?: Entry[]) =>
-  page.evaluate(async (replacement) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open("ox-new-session-drafts");
-      open.onsuccess = () => resolve(open.result);
-      open.onerror = () => reject(open.error);
-    });
-    try {
-      const tx = db.transaction(["drafts", "images"], replacement ? "readwrite" : "readonly");
-      const list = tx.objectStore("drafts");
-      if (replacement) list.put(replacement, "list");
-      const entries = list.get("list");
-      const images = tx.objectStore("images").getAll();
-      await new Promise<void>((resolve, reject) => {
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error);
-      });
-      return {
-        entries: (entries.result ?? []) as Entry[],
-        images: images.result as { id: string; images: Uint8Array[] }[],
-      };
-    } finally {
-      db.close();
-    }
-  }, replacement);
 
 test("a draft lists first in its workspace, named by its first nonblank line", async ({ ox: page }) => {
   await newSession(page, "older");

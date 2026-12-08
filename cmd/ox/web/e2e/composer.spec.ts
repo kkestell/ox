@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ask, expect, isRequest, newDraft, newSession, prompt, send, sessionButton, stop, test, waiting } from "./ui";
+import { ask, expect, isRequest, newDraft, newSession, prompt, send, stop, storedDrafts, test, waiting } from "./ui";
 
 const denial = { behavior: "deny", message: "User declined to answer" };
 
@@ -81,11 +81,9 @@ test("a restored slash draft discovers skills without another keystroke", async 
   await newDraft(page);
   await prompt(page).fill("/rev");
   await expect(page.getByRole("option", { name: /review/ })).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ox.drafts") ?? "[]")[0]?.text))
-    .toBe("/rev");
+  await expect.poll(async () => (await storedDrafts(page)).entries[0]?.text).toBe("/rev");
   await page.reload();
-  await sessionButton(page, "/rev").click();
+  await expect(prompt(page)).toHaveValue("/rev");
   await expect(page.getByRole("option", { name: /review/ })).toBeVisible();
 });
 
