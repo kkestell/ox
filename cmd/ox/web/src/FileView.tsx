@@ -67,14 +67,3 @@ export function FileView(props: { path: string }) {
     </section>
   );
 }
-
-// ImageView shows an image centered in its pane, scaled down to fit and never up.
-export function ImageView(props: { src: string; alt: string }) {
-  return (
-    <section class="viewer" aria-label="Image">
-      <div class="picture">
-        <img src={props.src} alt={props.alt} />
-      </div>
-    </section>
-  );
-}

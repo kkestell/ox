@@ -1,7 +1,7 @@
-import { Match, Show, Switch, untrack } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 import type { WindowModel } from "./App";
 import { FileTree } from "./FileTree";
-import { FileView, ImageView } from "./FileView";
+import { FileView } from "./FileView";
 import { NewSessionView } from "./NewSessionView";
 import { type Session, useOx } from "./ox";
 import { SessionView } from "./SessionView";
@@ -33,22 +33,16 @@ export function Detail(props: { model: WindowModel; file?: string }) {
   );
 }
 
-// SessionDetail is a session's transcript, or the file or image shown in its
-// place. It is keyed by session.
+// SessionDetail is a session's transcript, or the file shown in its place.
+// It is keyed by session.
 function SessionDetail(props: { session: Session; file?: string }) {
-  const ox = useOx();
-  const control = ox.control(untrack(() => props.session.id));
-  const image = () => {
-    const detail = control.detail();
-    return detail.kind === "image" ? detail : undefined;
-  };
   const failure = () => {
     const load = props.session.load;
     return load.kind === "loading" ? load.failure : undefined;
   };
   return (
     <>
-      <main hidden={props.file !== undefined || image() !== undefined} aria-description={failure()}>
+      <main hidden={props.file !== undefined} aria-description={failure()}>
         <Show
           when={props.session.load.snapshot}
           fallback={
@@ -69,14 +63,9 @@ function SessionDetail(props: { session: Session; file?: string }) {
           {(snapshot) => <SessionView session={props.session} snapshot={snapshot()} />}
         </Show>
       </main>
-      <Switch>
-        <Match when={props.file} keyed>
-          {(path) => <FileView path={path} />}
-        </Match>
-        <Match when={image()}>
-          {(current) => <ImageView src={`/images/${props.session.id}/${current().id}`} alt={current().label} />}
-        </Match>
-      </Switch>
+      <Show when={props.file} keyed>
+        {(path) => <FileView path={path} />}
+      </Show>
     </>
   );
 }

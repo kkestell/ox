@@ -167,10 +167,6 @@ function familyEntries(
   return entries;
 }
 
-export function sidebarEntries(nodes: readonly SessionNode[], group: SidebarGroup, open: ReadonlySet<string>) {
-  return familyEntries(nodes, group, open, true).filter((entry) => entry.visible);
-}
-
 // activeSessions is the sessions Active lists: those that are pinned, neither
 // parked nor archived, or above such a session.
 export function activeSessions(nodes: readonly SessionNode[]): SessionNode[] {
@@ -204,8 +200,7 @@ export function shownGroups(groups: SessionGroups, section: SidebarSection): Sho
   }
 }
 
-// GroupList is a shown group and the rows it lists: its drafts, and its
-// sessions as sidebarEntries shows them, while the group is open.
+// GroupList is a shown group and its draft and session rows, with visibility.
 export type GroupList = { shown: ShownGroup; open: boolean; drafts: SidebarRow[]; entries: SidebarEntry[] };
 
 // groupLists is the groups section shows, each with the rows it lists.
@@ -232,26 +227,11 @@ export function groupLists(
 export const listRows = (list: GroupList): SidebarRow[] =>
   list.open ? [...list.drafts, ...list.entries.filter((e) => e.visible).map((e) => e.row)] : [];
 
-// sidebarOrder is the rows the sidebar shows in section, from top to bottom.
-export const sidebarOrder = (
-  groups: SessionGroups,
-  section: SidebarSection,
-  collapsed: ReadonlySet<SidebarGroup>,
-  open: ReadonlySet<string> = new Set(),
-): SidebarRow[] => groupLists(groups, section, collapsed, open).flatMap(listRows);
-
 const sameItem = (a: SidebarItem, b: SidebarItem) => a.kind === b.kind && a.id === b.id;
 
-// selectedRow is the selection's row among rows: the one the user chose while
-// it shows, otherwise the first that selects it.
-export function selectedRow(
-  rows: readonly SidebarRow[],
-  selection: SidebarItem | undefined,
-  chosen: SidebarGroup | undefined,
-): SidebarRow | undefined {
-  if (!selection) return undefined;
-  const key = chosen && rowKey(chosen, selection);
-  return rows.find((row) => row.key === key) ?? rows.find((row) => sameItem(row.item, selection));
+// selectedRow is the selection's row, if visible in the current section.
+export function selectedRow(rows: readonly SidebarRow[], selection: SidebarItem | undefined): SidebarRow | undefined {
+  return selection && rows.find((row) => sameItem(row.item, selection));
 }
 
 // neighbors are the rows above and below selected among rows, or the last and

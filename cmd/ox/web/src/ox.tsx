@@ -668,13 +668,11 @@ function createOx() {
   });
 
   // The sidebar's state lasts as long as the page: the section it shows, the
-  // workspace groups the user closed, the session rows whose families the
-  // user opened, and the group of the row the user last chose, which tells a
-  // session's rows apart when it shows in two groups.
+  // workspace groups the user closed and the session rows whose families the
+  // user opened.
   const [section, setSection] = createSignal<SidebarSection>("workspaces");
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<SidebarGroup>>(new Set());
   const [openFamilies, setOpenFamilies] = createSignal<ReadonlySet<string>>(new Set());
-  const [chosenGroup, setChosenGroup] = createSignal<SidebarGroup>();
   const toggled = <T,>(set: ReadonlySet<T>, value: T) => {
     const next = new Set(set);
     if (!next.delete(value)) next.add(value);
@@ -687,8 +685,6 @@ function createOx() {
     toggleCollapsed: (group: SidebarGroup) => setCollapsed((set) => toggled(set, group)),
     openFamilies,
     toggleFamily: (row: string) => setOpenFamilies((set) => toggled(set, row)),
-    chosenGroup,
-    setChosenGroup,
   };
 
   onSettled(() => {

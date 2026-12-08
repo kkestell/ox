@@ -22,11 +22,6 @@ export function PhoneStack(props: { model: WindowModel }) {
     const r = model.route();
     return r.kind === "session" && r.view.kind === "file" ? r.view.path : undefined;
   };
-  const image = () => {
-    const session = model.session();
-    const detail = session && ox.control(session.id).detail();
-    return detail?.kind === "image" ? detail : undefined;
-  };
   const Back = () => <ToolbarButton label="Back" symbol="chevron.left" onClick={() => model.back()} />;
   return (
     <div class="phone-stack">
@@ -62,16 +57,8 @@ export function PhoneStack(props: { model: WindowModel }) {
       <Show when={level() > 0}>
         <section class="screen pushed" aria-label={model.session()?.label ?? model.title()} hidden={level() > 1}>
           <header class="toolbar phone-bar" role="toolbar" aria-label="Session">
-            <ToolbarButton
-              label="Back"
-              symbol="chevron.left"
-              onClick={() => {
-                const session = model.session();
-                if (image() && session) ox.control(session.id).show({ kind: "chat" });
-                else model.back();
-              }}
-            />
-            <h1>{image()?.label ?? model.session()?.label ?? model.title()}</h1>
+            <Back />
+            <h1>{model.session()?.label ?? model.title()}</h1>
             <Show when={model.session()}>
               <ToolbarButton label="Files" symbol="folder" onClick={() => model.showFiles()} />
             </Show>

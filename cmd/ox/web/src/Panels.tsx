@@ -28,11 +28,6 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
     const r = route();
     return r.kind === "session" && r.view.kind === "file" ? r.view.path : undefined;
   };
-  const image = () => {
-    const session = model.session();
-    const detail = session && ox.control(session.id).detail();
-    return detail?.kind === "image" ? detail : undefined;
-  };
   // subtitle is the open file's folder, from the session's directory.
   const subtitle = () => {
     const path = file();
@@ -99,19 +94,11 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
           <Show when={!props.sidebarShown}>
             <ToggleSidebar />
           </Show>
-          <Show when={file() !== undefined || image() !== undefined}>
-            <ToolbarButton
-              label="Back"
-              symbol="chevron.left"
-              onClick={() => {
-                const session = model.session();
-                if (image() && session) ox.control(session.id).show({ kind: "chat" });
-                else model.back();
-              }}
-            />
+          <Show when={file() !== undefined}>
+            <ToolbarButton label="Back" symbol="chevron.left" onClick={() => model.back()} />
           </Show>
           <div class="title">
-            <h1 aria-description={model.session()?.directory}>{image()?.label ?? model.title()}</h1>
+            <h1 aria-description={model.session()?.directory}>{model.title()}</h1>
             <Show when={subtitle()}>{(text) => <p class="subtitle">{text()}</p>}</Show>
           </div>
           <ToolbarButton

@@ -392,9 +392,8 @@ export function Sidebar(props: {
 
   // selection is the selected session or draft as a row's item.
   const selection = createMemo<SidebarItem | undefined>(() => props.selected);
-  const selected = createMemo(() => selectedRow(order(), selection(), ox.sidebar.chosenGroup())?.key);
+  const selected = createMemo(() => selectedRow(order(), selection())?.key);
   const choose = (row: SidebarRow) => {
-    ox.sidebar.setChosenGroup(row.group);
     if (row.item.kind === "session") {
       props.onSelect({ kind: "session", id: row.item.id });
       return;

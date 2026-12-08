@@ -10,9 +10,6 @@ import type { Approval, SessionSnapshot } from "./snapshot";
 
 export type { Outgoing } from "./chat";
 
-// Detail is what the session's pane shows: its chat, or an image it stores.
-export type Detail = { kind: "chat" } | { kind: "image"; id: string; label: string };
-
 // imageTypes are the image types a prompt takes, which the file picker offers.
 export const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
@@ -54,12 +51,11 @@ function createComposerState() {
 }
 
 // SessionControl is the page's side of one session or new-session draft: its
-// unsent text, its Chat, and what its
-// pane shows. It outlives the session's view, so leaving the view, or
-// reconnecting, keeps the text, images, answers, and pane,
-// and repeats no request. A draft's control moves its chat to the session's
-// once oxd creates it. archived is whether the session is archived, and busy
-// whether it or an ancestor has a session list request in flight.
+// unsent text and its Chat. It outlives the session's view, so leaving the
+// view, or reconnecting, keeps the text, images, and answers, and repeats no
+// request. A draft's control moves its chat to the session's once oxd creates
+// it. archived is whether the session is archived, and busy whether it or
+// an ancestor has a session list request in flight.
 export function createSessionControl(
   id: string | undefined,
   rpc: Connection["rpc"],
@@ -76,10 +72,6 @@ export function createSessionControl(
   const store = () => composer().store;
   const loads = () => composer().loads();
   const edit = (change: (c: Chat) => string | undefined) => composer().edit(change);
-  const [detail, setDetail] = createSignal<Detail>({ kind: "chat" });
-  // scroll is where the transcript is scrolled, which a rebuilt view restores:
-  // its bottom, or an offset from its top.
-  const [scroll, setScroll] = createSignal<number | "bottom">("bottom");
   // free is whether the connection is up, the session is live and not
   // archived, and nothing of the session's is in flight.
   const free = () =>
@@ -344,11 +336,6 @@ export function createSessionControl(
     deny(a: Approval) {
       answer(a, approval.questions(a.request) === undefined ? approval.denial(draftOf(a).reply) : approval.decline);
     },
-    scroll,
-    setScroll,
-    detail,
-    // show shows an image in the pane, or the chat again.
-    show: setDetail,
     canUnarchive: () => connected() && !busy(),
     unarchive: () => {
       unarchive().catch((e: Error) =>

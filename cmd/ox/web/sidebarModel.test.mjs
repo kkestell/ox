@@ -5,6 +5,8 @@ import {
   activeSessions,
   archivedGroup,
   draftLabel,
+  groupLists,
+  listRows,
   neighbors,
   selectedRow,
   sessionGroups,
@@ -13,8 +15,6 @@ import {
   sessionStatus,
   shortAge,
   shownGroups,
-  sidebarEntries,
-  sidebarOrder,
   workspaceGroup,
 } from "./src/sidebarModel.ts";
 
@@ -172,7 +172,9 @@ test("the order lists the shown section's rows and skips closed workspaces", () 
   );
   const open = new Set([sessionRow(workspaceGroup("w"), "nap").key]);
   const order = (section, collapsed = []) =>
-    sidebarOrder(groups, section, new Set(collapsed), open).map((r) => `${r.group}:${r.item.id}`);
+    groupLists(groups, section, new Set(collapsed), open)
+      .flatMap(listRows)
+      .map((r) => `${r.group}:${r.item.id}`);
   const v = ["workspace:v:v1"];
   const w = ["workspace:w:nap", "workspace:w:nap1", "workspace:w:run", "workspace:w:idle"];
   const archived = ["archived:w:old"];
@@ -211,7 +213,9 @@ test("drafts lead their workspace, newest first, in Workspaces and Active", () =
     [[]],
   );
   const order = (section, collapsed = []) =>
-    sidebarOrder(groups, section, new Set(collapsed)).map((r) => `${r.item.kind}:${r.item.id}`);
+    groupLists(groups, section, new Set(collapsed))
+      .flatMap(listRows)
+      .map((r) => `${r.item.kind}:${r.item.id}`);
   assert.deepEqual(order("workspaces"), ["draft:d2", "draft:d3", "draft:d1", "session:p", "session:nap"]);
   assert.deepEqual(order("active"), ["draft:d2", "draft:d3", "draft:d1", "session:p"]);
   assert.deepEqual(order("archived"), ["session:old"]);
@@ -227,14 +231,17 @@ test("families are closed until opened", () => {
       session("old1", "idle", { parent: "old", archived: true }),
     ]),
   );
-  const order = (section, open = []) => sidebarOrder(groups, section, new Set(), new Set(open)).map((r) => r.item.id);
+  const order = (section, open = []) =>
+    groupLists(groups, section, new Set(), new Set(open))
+      .flatMap(listRows)
+      .map((r) => r.item.id);
   const p = sessionRow(workspaceGroup("w"), "p").key;
   const old = sessionRow(archivedGroup("w"), "old").key;
   assert.deepEqual(order("workspaces"), ["p"]);
   assert.deepEqual(order("workspaces", [p]), ["p", "c"]);
   assert.deepEqual(order("archived"), ["old"]);
   assert.deepEqual(order("archived", [old]), ["old", "old1"]);
-  const entries = sidebarEntries(groups.workspaces[1].sessions, workspaceGroup("w"), new Set([p]));
+  const entries = groupLists(groups, "workspaces", new Set(), new Set([p]))[1].entries;
   assert.deepEqual(
     entries.map((e) => e.hasChildren),
     [true, false],
@@ -257,7 +264,10 @@ test("a closed family shows the path to each session waiting on the user", () =>
       session("asks", "requires_action", { parent: "q", archived: true }),
     ]),
   );
-  const order = (open = []) => sidebarOrder(groups, "workspaces", new Set(), new Set(open)).map((r) => r.item.id);
+  const order = (open = []) =>
+    groupLists(groups, "workspaces", new Set(), new Set(open))
+      .flatMap(listRows)
+      .map((r) => r.item.id);
   const p = sessionRow(workspaceGroup("w"), "p").key;
   const c = sessionRow(workspaceGroup("w"), "c").key;
   assert.deepEqual(order(), ["q", "p", "c", "g"], "an archived session does not wait on the user");
@@ -265,7 +275,7 @@ test("a closed family shows the path to each session waiting on the user", () =>
   assert.deepEqual(order([p, c]), ["q", "p", "c", "g", "g2", "sibling"]);
 });
 
-test("the selected row is the chosen one while it shows, else the first that selects it", () => {
+test("the selected row is the matching item if visible in the current section", () => {
   const groups = sessionGroups(
     listing([
       session("p"),
@@ -273,20 +283,24 @@ test("the selected row is the chosen one while it shows, else the first that sel
       session("old", "idle", { archived: true }),
     ]),
   );
-  const rows = sidebarOrder(groups, "workspaces", new Set(), new Set([sessionRow(workspaceGroup("w"), "p").key]));
-  const c = { kind: "session", id: "c" };
-  assert.equal(selectedRow(rows, c, workspaceGroup("w"))?.key, sessionRow(workspaceGroup("w"), "c").key);
-  assert.equal(selectedRow(rows, c, archivedGroup("w"))?.key, sessionRow(workspaceGroup("w"), "c").key);
-  assert.equal(selectedRow(rows, { kind: "session", id: "old" }, undefined), undefined);
-  assert.equal(selectedRow(rows, undefined, undefined), undefined);
+  const p = sessionRow(workspaceGroup("w"), "p");
+  const c = sessionRow(workspaceGroup("w"), "c");
+  const rows = groupLists(groups, "workspaces", new Set(), new Set([p.key])).flatMap(listRows);
+  assert.equal(selectedRow(rows, c.item)?.key, c.key);
+  assert.equal(selectedRow(rows, { kind: "session", id: "old" }), undefined);
+  assert.equal(selectedRow(rows, undefined), undefined);
+  const closed = groupLists(groups, "workspaces", new Set(), new Set()).flatMap(listRows);
+  assert.equal(selectedRow(closed, c.item), undefined);
+  const active = groupLists(groups, "active", new Set()).flatMap(listRows);
+  assert.equal(selectedRow(active, p.item)?.key, p.key);
 });
 
 test("neighbors are the rows beside the selected one, or the ends when it is not shown", () => {
-  const rows = sidebarOrder(
+  const rows = groupLists(
     sessionGroups(listing([session("a"), session("b"), session("c")])),
     "workspaces",
     new Set(),
-  );
+  ).flatMap(listRows);
   const ids = ({ previous, next }) => [previous?.item.id, next?.item.id];
   assert.deepEqual(ids(neighbors(rows, rows[1])), ["c", "a"]);
   assert.deepEqual(ids(neighbors(rows, rows[0])), [undefined, "b"]);
