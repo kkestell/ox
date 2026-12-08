@@ -52,39 +52,11 @@ jobs:
       - if: github.ref == 'refs/heads/main'
         run: .github/prune-caches.sh go- ${{ steps.cache.outputs.cache-primary-key }}
 
-  kit-test:
-    runs-on: xcode-27
-    permissions:
-      contents: read
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-      # SwiftPM's packages and build. Each run starts from main's newest, so
-      # builds are incremental. Only main saves, and its older entry is then
-      # deleted.
-      - id: cache
-        uses: actions/cache/restore@v6
-        with:
-          path: apple/.build
-          key: kit-test-${{ hashFiles('apple/Package.resolved') }}-${{ github.run_id }}
-          restore-keys: kit-test-${{ hashFiles('apple/Package.resolved') }}-
-      - run: make test-kit
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
-        with:
-          path: apple/.build
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-      - if: github.ref == 'refs/heads/main'
-        run: .github/prune-caches.sh kit-test- ${{ steps.cache.outputs.cache-primary-key }}
-
   # check is the status branch protection requires. It runs whatever the jobs
   # it needs did, because GitHub counts a skipped required check as passing.
   check:
     if: always()
-    needs: [test, kit-test]
+    needs: [test]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

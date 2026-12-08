@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-"""Print size, complexity, and lint suppressions of every tracked Go and Swift
-file, as staged in the index, as markdown.
+"""Print size, complexity, and lint suppressions of every tracked Go file, as
+staged in the index, as markdown.
 
-Needs cloc, Go, and uv.
+Needs cloc and Go.
 """
 
-import csv
-import io
 import json
 import re
 import subprocess
 import sys
 import tempfile
-from pathlib import Path, PurePath
+from pathlib import Path
 
 COMPLEXITY_THRESHOLD = 15
 FILE_THRESHOLD = 500
 GOCOGNIT = "github.com/uudashr/gocognit/cmd/gocognit@v1.3.0"
-LIZARD = "lizard==1.26.1"
 SUPPRESSION = "nolint"
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,17 +34,10 @@ def go_complexity(snapshot, files):
     ]
 
 
-def swift_complexity(snapshot, files):
-    out = run("uvx", "--from", LIZARD, "lizard", "--languages", "swift", "--csv", *files, cwd=snapshot)
-    # Columns: NLOC, CCN, tokens, parameters, length, location, file, function, ...
-    return [(int(row[1]), row[7], f"{row[6]}:{row[9]}") for row in csv.reader(io.StringIO(out))]
-
-
 # Each language maps to its git pathspec, whether a path is a test, and its
 # complexity scorer.
 LANGUAGES = {
     "Go": ("*.go", lambda p: p.endswith("_test.go"), go_complexity),
-    "Swift": ("*.swift", lambda p: any(part.endswith("Tests") for part in PurePath(p).parts), swift_complexity),
 }
 
 
@@ -118,16 +108,12 @@ def main():
         "Printed by `make measure` from the files in the index.\n\n"
         "## Size\n\n"
         "Lines counted by cloc. Files, Comment, and Code cover production files; Tests is the code in "
-        "`*_test.go` and under Swift `*Tests` directories.\n\n"
+        "`*_test.go` files.\n\n"
         + table(("Language", "Files", "Comment", "Code", "Tests"), size_rows)
         + "\n## Go complexity\n\n"
         f"Production functions with cognitive complexity over {COMPLEXITY_THRESHOLD}, "
         "scored by gocognit.\n\n"
         + table(("Complexity", "Function", "Location"), complexity_rows(functions["Go"]))
-        + "\n## Swift complexity\n\n"
-        f"Production functions with cyclomatic complexity over {COMPLEXITY_THRESHOLD}, "
-        "scored by lizard.\n\n"
-        + table(("Complexity", "Function", "Location"), complexity_rows(functions["Swift"]))
         + "\n## Long files\n\n"
         f"Production files with over {FILE_THRESHOLD} lines of code.\n\n"
         + table(("Code", "File"), large_rows)
