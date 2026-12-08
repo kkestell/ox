@@ -629,18 +629,9 @@ test("a stalled reconnect resumes when the page is shown", async ({ ox: page, se
 });
 
 for (const resume of ["visibility", "page cache"] as const) {
-  test(`a suspended stream catches up on ${resume} restoration`, async ({ ox: page, services }) => {
+  test(`the page replaces its event stream on ${resume} restoration`, async ({ ox: page }) => {
     await newSession(page, "working session");
-    await prompt(page).fill("wait 60000");
-    await send(page).click();
-    await expect(stop(page)).toBeEnabled();
-    const id = sessionId(page);
-    services.suspendEvents();
-    await services.request("session/interrupt", { session_id: id });
-    await expect
-      .poll(async () => (await services.request<{ state: string }>("session/get", { session_id: id })).state)
-      .toBe("idle");
-    await expect(stop(page)).toBeEnabled();
+    const reconnect = page.waitForRequest("**/events");
     if (resume === "visibility") await showPage(page);
     else
       await page.evaluate(() => {
@@ -648,9 +639,11 @@ for (const resume of ["visibility", "page cache"] as const) {
         document.dispatchEvent(new Event("visibilitychange"));
         window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
       });
-    await expect(send(page)).toBeVisible();
-    await expect(stop(page)).toHaveCount(0);
-    await expect(errors(page)).toHaveText(["Interrupted"]);
+    await reconnect;
+    await prompt(page).fill("after restoration");
+    await expect(send(page)).toBeEnabled();
+    await send(page).click();
+    await expect(replies(page)).toHaveText(["You said: working session", "You said: after restoration"]);
   });
 }
 

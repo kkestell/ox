@@ -7,11 +7,5 @@ export default defineConfig({
   fullyParallel: true,
   workers: "100%",
   timeout: 30_000,
-  use: {
-    browserName: "chromium",
-    headless: true,
-    colorScheme: "dark",
-    trace: "retain-on-failure",
-    launchOptions: { args: ["--host-resolver-rules=MAP ox.test 127.0.0.1", "--no-proxy-server"] },
-  },
+  use: { browserName: "chromium", headless: true, colorScheme: "dark", trace: "retain-on-failure" },
 });
