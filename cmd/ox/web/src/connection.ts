@@ -61,12 +61,19 @@ export function connect(handlers: {
     scheduler.cancel();
   };
 
+  // end closes the stream or cancels its reconnect and fails its calls.
+  const end = (error: Disconnected) => {
+    if (stream.kind === "connecting" || stream.kind === "connected") stream.source.close();
+    else if (stream.kind === "waiting") clearTimeout(stream.timer);
+    stream = { kind: "closed" };
+    failPending(error);
+  };
+
   // drop ends the current stream and fails its calls. The page reopens the
   // stream a second later unless the relay refused it.
   const drop = (error: Disconnected) => {
-    if (stream.kind === "connecting" || stream.kind === "connected") stream.source.close();
-    stream = error.closed ? { kind: "closed" } : { kind: "waiting", timer: setTimeout(open, 1000) };
-    failPending(error);
+    end(error);
+    if (!error.closed) stream = { kind: "waiting", timer: setTimeout(open, 1000) };
     handlers.onError(error);
   };
 
@@ -121,17 +128,35 @@ export function connect(handlers: {
     if (lines.length) scheduler.soon();
   }
 
-  // iOS suspends a hidden page's requests, so a reconnect attempt made before
-  // the suspension can never answer. Replace it when the page is shown.
-  const onVisible = () => {
-    scheduler.visibilityChanged();
-    if (document.visibilityState !== "visible") return;
-    if (stream.kind === "connecting") stream.source.close();
-    else if (stream.kind === "waiting") clearTimeout(stream.timer);
-    else return;
+  // iOS can suspend a hidden page's requests, including an EventSource
+  // that still looks connected. On coming to the front, get a new stream
+  // and reload the store rather than trust a possibly stale one.
+  const resume = () => {
+    if (stream.kind === "closed") return;
+    const connected = stream.kind === "connected";
+    const error = new Disconnected("Lost the connection to Ox. Reconnecting.");
+    end(error);
+    if (connected) handlers.onError(error);
     open();
   };
+  // A page cache restoration also makes the page visible, before pageshow.
+  // Let pageshow handle that boundary once, rather than opening two streams.
+  let cached = false;
+  const onPageHide = (event: PageTransitionEvent) => {
+    cached = event.persisted;
+  };
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    cached = false;
+    if (document.visibilityState === "visible") resume();
+  };
+  const onVisible = () => {
+    scheduler.visibilityChanged();
+    if (document.visibilityState === "visible" && !cached) resume();
+  };
   document.addEventListener("visibilitychange", onVisible);
+  addEventListener("pagehide", onPageHide);
+  addEventListener("pageshow", onPageShow);
   open();
 
   // send returns an Rpc bound to one stream, which fails without a request
@@ -177,10 +202,9 @@ export function connect(handlers: {
     },
     close() {
       document.removeEventListener("visibilitychange", onVisible);
-      if (stream.kind === "connecting" || stream.kind === "connected") stream.source.close();
-      else if (stream.kind === "waiting") clearTimeout(stream.timer);
-      stream = { kind: "closed" };
-      failPending(new Disconnected("Closed"));
+      removeEventListener("pagehide", onPageHide);
+      removeEventListener("pageshow", onPageShow);
+      end(new Disconnected("Closed"));
     },
   };
 }

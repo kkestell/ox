@@ -621,9 +621,10 @@ clickjacking.
 ### Store and connection
 
 - **Connection:** `connection.ts` opens `/events`, reopens it a second after a
-  drop or at once when the page becomes visible, and matches replies to
-  requests. A `POST` the relay answers with `503`, or that cannot reach it,
-  drops the stream.
+  drop, and matches replies to requests. When the page becomes visible or
+  returns from the page cache, it replaces the stream even if the browser still
+  reports it connected, since iOS can suspend its requests. A `POST` the relay
+  answers with `503`, or that cannot reach it, drops the stream.
 - **Batches:** Lines from `oxd` are applied once per animation frame, all of a
   frame's notifications in one store update. A batch ends at a response, so a
   response's callbacks see every update `oxd` sent before it and none after. A
