@@ -12,9 +12,9 @@ Delegate each stage to its own child session and retain responsibility for the r
 
 ## Child sessions
 
-Start each stage as a new child session with `create_session`, with harness `claude`, model `claude-opus-5-5`, and effort `high`, in this checkout. Title it `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each session with `archive_session` once its final response is in.
+Start each stage as a new child session with `create_session`, in this checkout. A review session runs with harness `pi`, model `openai/gpt-6.2-sol`, and effort `high`; every other stage runs with harness `claude`, model `claude-opus-5-5`, and effort `high`. Title it `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each session with `archive_session` once its final response is in.
 
-Each session asks the user directly, with the AskUserQuestion tool, for any decision its skill would ask the user for, and only for decisions the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle. After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; bring the user a blocker only when progress requires their decision or an external change.
+Each Claude session asks the user directly, with the AskUserQuestion tool, for any decision its skill would ask the user for, and only for decisions the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle. After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; bring the user a blocker only when progress requires their decision or an external change.
 
 ## Start
 
@@ -42,7 +42,9 @@ Each session asks the user directly, with the AskUserQuestion tool, for any deci
 
 8. Start the review session with this message:
 
-   > Run `/ox-review <review scope>`. When the review is staged, reply with `/ox-review`'s final response.
+   > Read `.claude/skills/ox-review/SKILL.md` and follow it to review <review scope>. Edit only to fix findings in that scope and to write and stage the review. Start no other sessions. Leave each finding that needs the user's decision unfixed, and list it in your response as `Needs decision` with the question, its options, and your recommendation. When the review is staged, reply with that skill's final response.
+
+   Ask the user each `Needs decision` finding with the AskUserQuestion tool, and carry the answers out with Fix.
 
 ## Visual check
 
