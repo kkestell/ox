@@ -308,9 +308,9 @@ dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); 
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   dialog.settings > header { justify-content: center; padding: 0 var(--space-2); }
-  dialog.settings > header h2 { height: var(--phone-item-height); font-size: var(--headline); }
+  dialog.settings > header h2 { height: var(--toolbar-item-height); font-size: var(--headline); }
   dialog.settings .settings-done {
-    position: absolute; top: 0; right: var(--space-2); height: var(--phone-item-height);
+    position: absolute; top: 0; right: var(--space-2); height: var(--toolbar-item-height);
     padding: 0 var(--space-2); background: transparent; color: var(--system-accent);
   }
   dialog.settings > section { margin-inline: var(--space-4); }
@@ -318,9 +318,9 @@ dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); 
     padding-inline: var(--space-4); font-size: var(--subheadline); font-weight: var(--font-normal); color: var(--secondary-label);
   }
   dialog.settings .form { background: var(--phone-form-group); padding-inline: var(--space-4); }
-  dialog.settings .row { padding-block: var(--space-1); min-height: var(--phone-item-height); }
+  dialog.settings .row { padding-block: var(--space-1); min-height: var(--toolbar-item-height); }
   dialog.settings .row.note { padding-block: var(--space-3); }
-  dialog.settings input[type="password"], dialog.settings button.bordered { min-height: var(--phone-item-height); }
-  dialog.settings button.bordered { min-width: var(--phone-item-height); background: transparent; color: var(--system-accent); padding: 0; }
+  dialog.settings input[type="password"], dialog.settings button.bordered { min-height: var(--toolbar-item-height); }
+  dialog.settings button.bordered { min-width: var(--toolbar-item-height); background: transparent; color: var(--system-accent); padding: 0; }
   dialog.settings button.bordered:disabled { color: var(--tertiary-label); }
 }
