@@ -51,7 +51,12 @@ function install() {
     // watch resolves once the page adds a node holding text, at the start of
     // the frame that paints it.
     watch(text) {
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => {
+          observer.disconnect();
+          watched = undefined;
+          reject(new Error(`benchmark timed out waiting for ${text}`));
+        }, 60_000);
         const observer = new MutationObserver((records) => {
           const found = records.some((r) =>
             r.type === "characterData"
@@ -60,6 +65,7 @@ function install() {
           );
           if (!found) return;
           observer.disconnect();
+          clearTimeout(deadline);
           requestAnimationFrame(() =>
             watched?.done({ arrived: watched.arrived, published: watched.published, shown: now() }),
           );

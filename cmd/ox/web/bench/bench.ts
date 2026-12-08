@@ -301,7 +301,9 @@ const fixtures: Record<string, { setup(f: Fixture): Promise<void>; page(f: Fixtu
   },
   transcript: {
     async setup(f) {
-      f.long = await create(f, f.workspaceId, `play 0 ${f.path("long.jsonl", history(rows, "long"))}`);
+      // Pace fixture setup outside the measured window so the history
+      // cannot overwhelm oxd's bounded client queue.
+      f.long = await create(f, f.workspaceId, `play 1 ${f.path("long.jsonl", history(rows, "long"))}`);
       f.short = await create(f, f.workspaceId, "A short session");
       await Promise.all([f.client.turns(f.long as string, 1), f.client.turns(f.short as string, 1)]);
     },
@@ -393,6 +395,15 @@ async function main() {
     const samples: Record<string, Samples> = {
       bundle: Object.fromEntries(Object.entries(bundle()).map(([k, v]) => [k, [v]])),
     };
+    const results: Results = {
+      date: new Date().toISOString(),
+      commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+      machine: `${cpus()[0].model}, ${cpus().length} cores`,
+      runs,
+      samples,
+    };
+    const file = join(out, `${stamp}.json`);
+    const save = () => writeFileSync(file, `${JSON.stringify(results, null, 2)}\n`);
     for (const fixture of [...new Set(selected.map((s) => s.fixture))]) {
       const services = await startServices(fakeConfig, 0);
       const client = new Client(services.socket);
@@ -434,22 +445,17 @@ async function main() {
               await opened.close();
             }
           }
-          if (Object.keys(measured).length) samples[scenario.name] = measured;
+          if (Object.keys(measured).length) {
+            samples[scenario.name] = measured;
+            save();
+          }
         }
       } finally {
         client.close();
         await services.stop();
       }
     }
-    const results: Results = {
-      date: new Date().toISOString(),
-      commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
-      machine: `${cpus()[0].model}, ${cpus().length} cores`,
-      runs,
-      samples,
-    };
-    const file = join(out, `${stamp}.json`);
-    writeFileSync(file, `${JSON.stringify(results, null, 2)}\n`);
+    save();
     const base = process.env.BASE ? (JSON.parse(readFileSync(process.env.BASE, "utf8")) as Results) : undefined;
     const budgets = Object.fromEntries([
       ["bundle", [{ metric: "mainGzipKB", max: 150 }]],
