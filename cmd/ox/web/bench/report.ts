@@ -51,6 +51,7 @@ const headers: Record<string, string> = {
 };
 
 export const median = (values: number[]) => {
+  if (!values.length || values.some((value) => !Number.isFinite(value))) throw new Error("invalid benchmark samples");
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
@@ -77,7 +78,32 @@ function table(rows: string[][]) {
     .join("\n");
 }
 
+export function validateResults(results: Results, base?: Results) {
+  for (const [name, samples] of Object.entries(results.samples)) {
+    for (const [metric, values] of Object.entries(samples)) {
+      if (values.length !== (name === "bundle" ? 1 : results.runs) || values.some((v) => !Number.isFinite(v)))
+        throw Error(`invalid samples: ${name} ${metric}`);
+    }
+  }
+  if (base) {
+    validateResults(base);
+    if (base.machine !== results.machine) throw Error("baseline machine differs");
+    for (const [name, samples] of Object.entries(results.samples)) {
+      if (!base.samples[name]) continue;
+      if (Object.keys(samples).sort().join() !== Object.keys(base.samples[name]).sort().join())
+        throw Error(`baseline metrics differ: ${name}`);
+    }
+  }
+}
+
+export function budgetValue(values: number[], of: Budget["of"]) {
+  // Validate even max-based metrics, so NaN or JSON null cannot pass.
+  const middle = median(values);
+  return of === "max" ? Math.max(...values) : middle;
+}
+
 export function report(results: Results, budgets: Record<string, Budget[]>, base?: Results) {
+  validateResults(results, base);
   // Scenarios that measure the same metrics share a table.
   const groups = new Map<string, string[]>();
   for (const [name, samples] of Object.entries(results.samples)) {
@@ -113,7 +139,7 @@ export function report(results: Results, budgets: Record<string, Budget[]>, base
     if (!samples) continue;
     for (const { metric, max, of = "median" } of list) {
       const values = samples[metric];
-      const value = of === "max" ? Math.max(...values) : median(values);
+      const value = budgetValue(values, of);
       const ok = value <= max;
       failed ||= !ok;
       console.log(`  ${ok ? "pass" : "FAIL"}  ${name} ${metric} ${format(value)} (budget ${max})`);

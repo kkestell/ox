@@ -65,7 +65,6 @@ const longTaskStats = (prefix: string, tasks: number[]) => ({
   [prefix ? `${prefix}LongTasks` : "longTasks"]: tasks.length,
   [prefix ? `${prefix}Longest` : "longest"]: Math.max(0, ...tasks),
 });
-const settle = (ms = 1000) => new Promise((r) => setTimeout(r, ms));
 const until = (shown: Shown, from: number) => shown.shown - from;
 
 type Opened = Awaited<ReturnType<typeof open>>;
@@ -120,14 +119,14 @@ async function create(f: Fixture, workspaceId: string, text: string) {
   return session_id;
 }
 
-const pace = (rate: number) => Math.round(1000 / rate);
+const pace = (rate: number) => (rate === 0 ? 0 : Math.round(1000 / rate));
 
 // The streaming scenarios stream a kind into a session with a 150-row
 // history, at a rate of updates a second.
 function streamScenario(kind: Kind, rate: number): Scenario {
   const perUpdate = kind === "prose" || kind === "list" ? 4 : 8;
   return {
-    name: `stream-${kind}-${rate}`,
+    name: `stream-${kind}-${rate === 0 ? "burst" : rate}`,
     fixture: "streams",
     budgets: [
       { metric: "msPerUpdate", max: perUpdate },
@@ -190,6 +189,7 @@ const scenarios: Scenario[] = [
     streamScenario(kind, 40),
   ]),
   streamScenario("prose", 130),
+  streamScenario("prose", 0),
   {
     // A long session opens from another, and its transcript scrolls up.
     name: `transcript-${rows}`,
@@ -208,7 +208,7 @@ const scenarios: Scenario[] = [
         { text: historyEnd, id: f.long as string },
       );
       const opening = await measuring.stop();
-      await settle();
+      await painted(page);
       const box = await page.getByRole("log", { name: "Transcript" }).boundingBox();
       if (!box) throw new Error("the transcript is not on the page");
       const scrolling = await measure(page, cdp);
@@ -235,7 +235,8 @@ const scenarios: Scenario[] = [
       const { page, cdp } = opened;
       const shown = await opened.shown();
       const start = await page.evaluate(() => performance.timeOrigin);
-      await settle();
+      await page.waitForFunction(() => document.querySelectorAll("nav .title").length === 1000);
+      await painted(page);
       const loaded = await metrics(cdp);
       const box = await page.getByRole("navigation", { name: "Sidebar" }).boundingBox();
       if (!box) throw new Error("the sidebar is not on the page");
@@ -271,7 +272,7 @@ const scenarios: Scenario[] = [
         (f.ids as string[])[0],
       );
       await page.getByRole("log", { name: "Transcript" }).getByText("You said").waitFor();
-      await settle();
+      await painted(page);
       const ids = (f.ids as string[]).slice(1, streaming + 1);
       const script = f.path("background.jsonl", stream("prose", "background"));
       const turns = (f.turns as number) + 1;
@@ -280,7 +281,9 @@ const scenarios: Scenario[] = [
       await Promise.all(
         ids.map((id) => f.client.request("session/send", { session_id: id, text: `play 59 ${script}` })),
       );
-      await settle(5000);
+      // Bound the observation window by actual traffic, not a sleep.
+      const start = await page.evaluate(() => window.bench.messages);
+      await page.waitForFunction((start) => window.bench.messages >= start + 7000, start, { timeout: 30_000 });
       const streamed = await streamingWindow.stop();
       const box = await page.getByRole("navigation", { name: "Sidebar" }).boundingBox();
       if (!box) throw new Error("the sidebar is not on the page");
@@ -320,7 +323,7 @@ const fixtures: Record<string, { setup(f: Fixture): Promise<void>; page(f: Fixtu
     async page(f) {
       const opened = await open(f, `#${f.short}`, "You said");
       await opened.shown();
-      await settle();
+      await painted(opened.page);
       return opened;
     },
   },
@@ -369,10 +372,25 @@ function build(bin: string) {
 
 // bundle is the size of the built page's JavaScript: the entry chunk and
 // those it preloads load with the page, and the rest load on demand.
-function bundle(): Record<string, number> {
+async function bundle(services: Services): Promise<Record<string, number>> {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  const eager = new Set<string>();
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.origin === services.url && url.pathname.endsWith(".js")) eager.add(basename(url.pathname));
+  });
+  try {
+    await page.goto(services.url);
+    await page.getByRole("navigation", { name: "Sidebar" }).waitFor();
+    // The SSE connection stays open; Playwright's network-idle excludes an
+    // established event stream only after response headers arrive.
+    await page.waitForLoadState("networkidle");
+    await painted(page);
+  } finally {
+    await context.close();
+  }
   const dist = join(web, "dist");
-  const html = readFileSync(join(dist, "index.html"), "utf8");
-  const eager = new Set([...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.js)"/g)].map((m) => m[1]));
   const sizes = { mainKB: 0, mainGzipKB: 0, lazyChunks: 0, lazyGzipKB: 0, cssGzipKB: 0 };
   for (const file of readdirSync(join(dist, "assets"))) {
     const data = readFileSync(join(dist, "assets", file));
@@ -401,8 +419,15 @@ async function main() {
   try {
     build(bin);
     browser = await chromium.launch({ headless: true });
+    const startup = await startServices(fakeConfig);
+    let sizes: Record<string, number>;
+    try {
+      sizes = await bundle(startup);
+    } finally {
+      await startup.stop();
+    }
     const samples: Record<string, Samples> = {
-      bundle: Object.fromEntries(Object.entries(bundle()).map(([k, v]) => [k, [v]])),
+      bundle: Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, [v]])),
     };
     const results: Results = {
       date: new Date().toISOString(),
