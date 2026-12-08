@@ -337,7 +337,9 @@ export function SectionPicker() {
               checked={ox.sidebar.section() === section}
               onChange={() => ox.sidebar.setSection(section)}
             />
-            <Icon name={sectionSymbols[section]} />
+            <span class="segment-face">
+              <Icon name={sectionSymbols[section]} />
+            </span>
           </label>
         )}
       </For>

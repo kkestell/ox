@@ -16,7 +16,13 @@
   --toolbar-item-height: 34px;
   --toolbar-symbol: 18px;
   --toolbar-gap: 8px;
+  --segment-height: var(--control-height);
+  --segment-face-height: 26px;
   --segment-padding: var(--space-0-5);
+  --segment-symbol: 17px;
+  --segment-track: light-dark(#f5f5f5, #282828);
+  --segment-border: light-dark(#d8d8d8, #414141);
+  --segment-selection: light-dark(#dedede, #494949);
   --title-inset: 20px;
   --list-top: 8px;
   --borderless-padding: 10px;
@@ -65,6 +71,9 @@
     --toolbar-item-width: 44px;
     --toolbar-item-height: var(--toolbar-item-width);
     --toolbar-symbol: var(--space-6);
+    --segment-height: 38px;
+    --segment-face-height: var(--control-height);
+    --segment-symbol: var(--space-5);
   }
 }
 
@@ -115,23 +124,37 @@
 }
 
 /* Toolbar controls share the same hit targets, without floating chrome. */
-.toolbar-button, .sections .segment {
+.toolbar-button {
   --symbol-size: var(--toolbar-symbol);
   width: var(--toolbar-item-width); height: var(--toolbar-item-height);
   border-radius: var(--corner-small); color: var(--label);
 }
 .toolbar-button:disabled { opacity: 1; color: var(--tertiary-label); }
 @media (hover: hover) {
-  .toolbar-button:hover, .sections .segment:hover { background: var(--fill-quaternary); }
+  .toolbar-button:hover, .sections .segment:not(:has(input:checked)):hover .segment-face { background: var(--fill-quaternary); }
 }
-.toolbar-button:active, .toolbar-button[aria-pressed="true"], .sections .segment:has(input:checked) {
+.toolbar-button:active, .toolbar-button[aria-pressed="true"] {
   background: var(--fill-secondary);
 }
 .toolbar-button[aria-pressed="true"] { color: var(--system-accent); }
-.sections { flex: none; display: flex; padding: var(--segment-padding); border-radius: var(--corner); background: var(--fill-quaternary); }
-.sections .segment { position: relative; display: flex; align-items: center; justify-content: center; }
-.sections .segment:not(:has(input:checked)) { color: var(--secondary-label); }
-.sections .segment:has(input:focus-visible) { outline: var(--focus-outline); }
+/* The visible capsules are smaller than their full toolbar hit targets. */
+.sections {
+  flex: none; display: flex; align-items: center; height: var(--segment-height);
+  padding: 0 var(--segment-padding); border: var(--border-width) solid var(--segment-border);
+  border-radius: var(--corner-capsule); background: var(--segment-track);
+}
+.sections .segment {
+  --symbol-size: var(--segment-symbol);
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: var(--toolbar-item-width); height: var(--toolbar-item-height); color: var(--label);
+}
+.segment-face {
+  display: flex; align-items: center; justify-content: center;
+  width: calc(100% - 2 * var(--segment-padding)); height: var(--segment-face-height);
+  border-radius: var(--corner-capsule); pointer-events: none;
+}
+.sections .segment:has(input:checked) .segment-face { background: var(--segment-selection); }
+.sections .segment:has(input:focus-visible) .segment-face { outline: var(--focus-outline); }
 .sections input[type="radio"] {
   position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
 }

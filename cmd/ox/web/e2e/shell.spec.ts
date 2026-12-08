@@ -179,7 +179,8 @@ test.describe("on a phone", () => {
       .toBe(true);
     for (const name of ["Active", "Archived", "Workspaces"]) {
       const radio = section.getByRole("radio", { name });
-      await radio.check();
+      await expect(radio).toBeInViewport({ ratio: 1 });
+      await radio.tap();
       await expect(radio).toBeChecked();
     }
   });
