@@ -13,8 +13,7 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web",
     "types": ["vite/client", "emscripten"],
-    "noEmit": true,
-    "allowImportingTsExtensions": true
+    "noEmit": true
   },
   "include": ["src"]
 }

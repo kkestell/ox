@@ -86,12 +86,16 @@ export function createTranscriptScroll(machine: Follow, windowing: ReturnType<ty
   };
   const intend = () => {
     intent = true;
+    const held = machine.holdsBottom();
+    machine.began();
+    sync(held);
     cancelAnimationFrame(intentFrame);
-    // Browser scrolling is dispatched in a subsequent frame. Do not let an
-    // unconsumed input linger and misclassify a later programmatic scroll.
+    // Hold the window before the browser scrolls so a concurrent layout
+    // cannot pin it back. An unconsumed input releases it again.
     intentFrame = requestAnimationFrame(() => {
       intentFrame = requestAnimationFrame(() => {
         intent = false;
+        if (!scrollMoved && machine.state() === "scrolling") returnToBottom();
       });
     });
   };

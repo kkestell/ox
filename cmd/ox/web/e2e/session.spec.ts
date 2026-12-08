@@ -190,6 +190,7 @@ test("a rejected creation keeps the draft and its settings after switching views
   const create = await hold(page, "session/create");
   await attachPixel(page);
   await prompt(page).fill("keep this draft");
+  await expect(send(page)).toBeEnabled();
   await prompt(page).press("Enter");
   await create.arrived;
   await sessionButton(page, "existing conversation").click();

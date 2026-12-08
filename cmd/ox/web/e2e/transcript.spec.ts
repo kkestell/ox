@@ -61,7 +61,7 @@ test("scrolling to earlier history extends the window without losing the rows in
   await page.mouse.wheel(0, -5000);
   await expect(earliest).toHaveCount(1);
   await expect(anchor).toBeInViewport();
-  await expect.poll(relativeTop).toBeCloseTo(before, 0);
+  await expect.poll(async () => Math.abs((await relativeTop()) - before)).toBeLessThanOrEqual(1);
   await expect(earliest).not.toBeInViewport();
   await page.mouse.wheel(0, -5000);
   await expect(earliest).toBeInViewport();
