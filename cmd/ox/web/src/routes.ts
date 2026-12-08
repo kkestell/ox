@@ -16,20 +16,16 @@ export const sessionRoute = (id: string): Route => ({ kind: "session", id, view:
 // "#<session>/files/<path>", or "#new/<workspace>" for a draft. Session IDs
 // hold no slash, so the first segment is the session.
 export function parseRoute(hash: string): Route {
-  let text: string;
   try {
-    text = decodeURI(hash.replace(/^#/, ""));
+    const [head, level, ...rest] = hash.replace(/^#/, "").split("/").map(decodeURIComponent);
+    if (!head) return none;
+    if (head === "new") return level ? { kind: "draft", workspaceId: level } : none;
+    if (level !== "files") return sessionRoute(head);
+    const path = rest.join("/");
+    return { kind: "session", id: head, view: path ? { kind: "file", path } : { kind: "files" } };
   } catch {
     return none;
   }
-  if (!text) return none;
-  const [head, level, ...rest] = text.split("/");
-  if (head === "new") return level ? { kind: "draft", workspaceId: decodeURIComponent(level) } : none;
-  const id = decodeURIComponent(head);
-  if (level === undefined) return sessionRoute(id);
-  if (level !== "files") return sessionRoute(id);
-  const path = rest.join("/");
-  return { kind: "session", id, view: path ? { kind: "file", path } : { kind: "files" } };
 }
 
 export function routeHash(route: Route): string {
@@ -46,7 +42,7 @@ export function routeHash(route: Route): string {
         case "files":
           return `${id}/files`;
         case "file":
-          return `${id}/files/${encodeURI(route.view.path)}`;
+          return `${id}/files/${route.view.path.split("/").map(encodeURIComponent).join("/")}`;
       }
     }
   }

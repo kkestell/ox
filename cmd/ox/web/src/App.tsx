@@ -271,6 +271,7 @@ function Window() {
   onSettled(() => {
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     const press = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;
       const command = commandOf(event, mac);
       if (!command) return;
       const session = model.session();
@@ -285,7 +286,8 @@ function Window() {
           setSidebarShown((shown) => !shown);
           break;
         case "send":
-          if (session) ox.control(session.id).send();
+          if (model.draft()) model.draft()?.send();
+          else if (session) ox.control(session.id).send();
           break;
         case "stop":
           if (session) ox.control(session.id).interrupt();

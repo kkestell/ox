@@ -20,7 +20,11 @@ export function Detail(props: { model: WindowModel; file?: string }) {
         <NoListing title="Can’t Connect to oxd" />
       </Match>
       <Match when={props.model.draft()} keyed>
-        {(draft) => <NewSessionView draft={draft} />}
+        {(draft) => (
+          <main>
+            <NewSessionView draft={draft} />
+          </main>
+        )}
       </Match>
       <Match when={props.model.session()} keyed>
         {(session) => <SessionDetail session={session} file={props.file} />}

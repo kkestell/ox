@@ -74,9 +74,9 @@ Ox.app on a spare port, with state under `.state/`.
   and relay on a temporary socket, database, and port, through the `services`
   fixture in `e2e/ui.ts`. `approval.spec.ts` uses Haiku and runs with
   `OX_LIVE=1`. `make test-web` runs the Node suites `diff.test.mjs`,
-  `drafts.test.mjs`, `highlight.test.mjs`, `markdown.test.mjs`,
-  `scheduler.test.mjs`, `snapshot.test.mjs`, `style.test.mjs`, and
-  `toolInput.test.mjs`.
+  `drafts.test.mjs`, `highlight.test.mjs`, `keys.test.mjs`, `markdown.test.mjs`,
+  `routes.test.mjs`, `scheduler.test.mjs`, `snapshot.test.mjs`, `style.test.mjs`,
+  `toolInput.test.mjs`, and `window.test.mjs`.
 
 ## Solid 2.0
 

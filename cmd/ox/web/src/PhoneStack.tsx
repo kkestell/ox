@@ -22,6 +22,11 @@ export function PhoneStack(props: { model: WindowModel }) {
     const r = model.route();
     return r.kind === "session" && r.view.kind === "file" ? r.view.path : undefined;
   };
+  const image = () => {
+    const session = model.session();
+    const detail = session && ox.control(session.id).detail();
+    return detail?.kind === "image" ? detail : undefined;
+  };
   const Back = () => <ToolbarButton label="Back" symbol="chevron.left" onClick={() => model.back()} />;
   return (
     <div class="phone-stack">
@@ -58,12 +63,20 @@ export function PhoneStack(props: { model: WindowModel }) {
         </footer>
       </section>
       <Show when={level() > 0}>
-        <section class="screen pushed" aria-label={model.title()} hidden={level() > 1}>
+        <section class="screen pushed" aria-label={model.session()?.label ?? model.title()} hidden={level() > 1}>
           <header class="phone-bar" role="toolbar" aria-label="Session">
             <ToolbarGroup>
-              <Back />
+              <ToolbarButton
+                label="Back"
+                symbol="chevron.left"
+                onClick={() => {
+                  const session = model.session();
+                  if (image() && session) ox.control(session.id).show({ kind: "chat" });
+                  else model.back();
+                }}
+              />
             </ToolbarGroup>
-            <h1>{model.title()}</h1>
+            <h1>{image()?.label ?? model.session()?.label ?? model.title()}</h1>
             <Show when={model.session()}>
               <ToolbarGroup>
                 <ToolbarButton label="Files" symbol="folder" onClick={() => model.showFiles()} />
@@ -85,6 +98,7 @@ export function PhoneStack(props: { model: WindowModel }) {
               </ToolbarGroup>
               <h1>Files</h1>
             </header>
+            <ReconnectingLabel />
             <aside class="phone-files files" aria-label="Files">
               <Files model={model} session={session} />
             </aside>
@@ -100,6 +114,7 @@ export function PhoneStack(props: { model: WindowModel }) {
               </ToolbarGroup>
               <h1>{fileName(path)}</h1>
             </header>
+            <ReconnectingLabel />
             <FileView sessionId={model.session()?.id ?? ""} path={path} />
           </section>
         )}
