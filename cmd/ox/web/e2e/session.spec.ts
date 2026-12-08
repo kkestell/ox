@@ -1765,8 +1765,9 @@ test("Delete closes its dialog and removes the row before oxd answers, and a ref
   await expect(dialog).toBeHidden();
   await expect(sessionButton(page, "delete me")).toHaveCount(0);
   held.fail("relay unavailable");
-  await expect(page.getByRole("alertdialog", { name: "relay unavailable" })).toBeVisible();
-  await page.getByRole("button", { name: "OK" }).click();
+  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
+  await expect(failure).toBeVisible();
+  await failure.getByRole("button", { name: "OK", exact: true }).click();
   await expect(sessionButton(page, "delete me")).toBeVisible();
   await expect(replies(page)).toHaveText("You said: delete me");
 });
@@ -2494,8 +2495,9 @@ test("a failed archive shows a failure alert", async ({ ox: page, services }) =>
   await page.keyboard.press("Escape");
 
   failed.fail("relay unavailable");
-  await expect(page.getByRole("alertdialog", { name: "relay unavailable" })).toBeVisible();
-  await page.getByRole("button", { name: "OK" }).click();
+  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
+  await expect(failure).toBeVisible();
+  await failure.getByRole("button", { name: "OK", exact: true }).click();
   await page.getByRole("radio", { name: "Workspaces" }).check();
   await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription(/^Idle/);
   await menuItem(await openMenu(sessionItem(page, "archive me")), "Archive").click();
