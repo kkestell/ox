@@ -224,6 +224,7 @@ test("a failed highlighting worker leaves code readable", async ({ ox: page }) =
   );
   await expect(stop(page)).toHaveCount(0);
   await prompt(page).fill("```js\nconst second = 2;\n```");
+  await expect(send(page)).toBeEnabled();
   await prompt(page).press("Enter");
   await expect(transcript(page).getByRole("article", { name: "Prompt" }).last().getByRole("code")).toContainText(
     "const second = 2;",
