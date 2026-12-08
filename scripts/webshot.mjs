@@ -52,6 +52,19 @@ async function act(page, [kind, ...args]) {
     case "scroll": {
       // As ax scroll does on the Mac: at the window's middle, positive scrolls up.
       const { width, height } = page.viewportSize();
+      if (job.mobile) {
+        // Mobile WebKit has no mouse wheel. Scroll the scrollable ancestor
+        // under the same point, as a swipe would, and let its scroll event run.
+        return page.evaluate(({ x, y, points }) => {
+          for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+            if (el.scrollHeight > el.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(el).overflowY)) {
+              el.scrollBy({ top: -points, behavior: "instant" });
+              return;
+            }
+          }
+          throw new Error("no scrollable element at the window's middle");
+        }, { x: width * 0.6, y: height * 0.5, points: args[0] });
+      }
       await page.mouse.move(width * 0.6, height * 0.5);
       return page.mouse.wheel(0, -args[0]);
     }
