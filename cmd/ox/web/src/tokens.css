@@ -75,7 +75,11 @@
   --duration-short: 150ms;
   --duration-medium: 250ms;
   --duration-loop: 1s;
+  --duration-shimmer: 2.6s;
   --easing: ease-in-out;
+
+  /* Masks; a mask reads only alpha, so it has no dark value. */
+  --mask-fade-end: linear-gradient(to right, #000 calc(100% - var(--space-7)), transparent);
 
   /* Layout */
   --phone-max-width: 700px;

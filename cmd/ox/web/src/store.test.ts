@@ -73,6 +73,7 @@ describe("store", () => {
       { method: "session/update", params: { session_id: "s", type: "text_delta", text: "hi" } },
       { method: "session/update", params: { session_id: "s", type: "state", state: "idle" } },
       { method: "session/destroyed", params: { session_id: "missing" } },
+      { method: "session/read", params: { session_id: "s" } },
       removed("missing"),
     ]);
     expect(store.get()).toBe(before);
@@ -88,7 +89,7 @@ describe("store", () => {
     expect(store.get().listing?.[1].sessions).toEqual([session("second")]);
   });
 
-  it("applies pins, archives, labels, and parking without losing other fields", () => {
+  it("applies pins, archives, labels, unread turns, and parking without losing other fields", () => {
     const store = createStore();
     store.setListing([workspace("a")]);
     store.apply([sessionCreated("s")]);
@@ -97,14 +98,16 @@ describe("store", () => {
     store.apply([
       { method: "session/archived", params },
       { method: "session/pinned", params },
+      { method: "session/unread", params: { ...params, unread: 7 } },
     ]);
-    expect(current()).toEqual({ ...session("s"), archived: true, pinned: true });
+    expect(current()).toEqual({ ...session("s"), archived: true, pinned: true, unread: 7 });
     store.apply([{ method: "session/unarchived", params }]);
-    expect(current()).toEqual({ ...session("s"), pinned: true });
+    expect(current()).toEqual({ ...session("s"), pinned: true, unread: 7 });
     store.apply([
       { method: "session/unpinned", params },
       { method: "session/labeled", params: { ...params, label: "Renamed" } },
       { method: "session/update", params: { ...params, type: "parked" } },
+      { method: "session/read", params },
     ]);
     expect(current()).toEqual({ ...session("s"), state: "parked", label: "Renamed" });
   });

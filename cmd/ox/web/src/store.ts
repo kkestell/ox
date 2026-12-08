@@ -116,6 +116,18 @@ function reduce(state: State, notification: Notification): State {
       const { session_id, label } = notification.params as Notifications["session/labeled"];
       return changeSession(state, session_id, (s) => (s.label === label ? s : { ...s, label }));
     }
+    case "session/unread": {
+      const { session_id, unread } = notification.params as Notifications["session/unread"];
+      return changeSession(state, session_id, (s) => (s.unread === unread ? s : { ...s, unread }));
+    }
+    case "session/read": {
+      const { session_id } = notification.params as Notifications["session/read"];
+      return changeSession(state, session_id, (s) => {
+        if (s.unread === undefined) return s;
+        const { unread: _, ...rest } = s;
+        return rest;
+      });
+    }
     case "session/archived":
     case "session/unarchived":
     case "session/pinned":

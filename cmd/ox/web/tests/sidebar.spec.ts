@@ -4,6 +4,13 @@ import { expect, test } from "./oxd.ts";
 const nav = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
 const section = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+// titles are a workspace group's row titles, top to bottom: the buttons in
+// its list other than family chevrons.
+const titles = (page: Page, workspace: string) =>
+  page
+    .getByRole("region", { name: workspace })
+    .getByRole("list")
+    .getByRole("button", { name: /^(?!(Show|Hide) Child Sessions$)/ });
 
 const old = { id: "Zz1Old00aaa", label: "Old idle", state: "parked", ago: 60 };
 const archived = { id: "Zz4Arc00aaa", label: "Archived one", state: "parked", archived: true, ago: 30 };
@@ -37,7 +44,7 @@ test.describe("workspace groups", () => {
   test("filters and orders the groups and their top-level sessions", async ({ page }) => {
     await page.goto("/");
     const headings = nav(page).getByRole("heading");
-    const rows = page.getByRole("region", { name: "zinc" }).getByRole("listitem");
+    const rows = titles(page, "zinc");
     await expect(section(page, "Workspaces")).toBeChecked();
     await expect(headings).toHaveText(["amber", "empty", "zinc"]);
     await expect(button(page, "empty")).toHaveCount(0);
@@ -53,7 +60,7 @@ test.describe("workspace groups", () => {
   test("collapses anywhere on the heading, separately for archived sessions", async ({ page }) => {
     await page.goto("/");
     const group = button(page, "zinc");
-    const rows = page.getByRole("region", { name: "zinc" }).getByRole("listitem");
+    const rows = titles(page, "zinc");
     await group.click();
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await expect(rows).toHaveCount(0);
@@ -175,7 +182,6 @@ test.describe("families", () => {
     },
   });
 
-  const rows = (page: Page, workspace: string) => page.getByRole("region", { name: workspace }).getByRole("listitem");
   const family = (page: Page, title: string) =>
     page
       .getByRole("listitem")
@@ -184,8 +190,8 @@ test.describe("families", () => {
 
   test("opens a family from its chevron without selecting it", async ({ page }) => {
     await page.goto("/");
-    const aurora = rows(page, "aurora");
-    const basalt = rows(page, "basalt");
+    const aurora = titles(page, "aurora");
+    const basalt = titles(page, "basalt");
     await expect(aurora).toHaveText(["Root"]);
     await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
     const root = family(page, "Root");
@@ -217,8 +223,8 @@ test.describe("families", () => {
   test("Active keeps the rows leading to a live descendant", async ({ page }) => {
     await page.goto("/");
     await section(page, "Active").check();
-    const aurora = rows(page, "aurora");
-    const basalt = rows(page, "basalt");
+    const aurora = titles(page, "aurora");
+    const basalt = titles(page, "basalt");
     await expect(aurora).toHaveText(["Root"]);
     await family(page, "Root").click();
     await expect(aurora).toHaveText(["Root", "Port services"]);
@@ -236,9 +242,66 @@ test.describe("families", () => {
     await page.goto("/");
     await section(page, "Archived").check();
     await expect(nav(page).getByRole("heading")).toHaveText(["aurora"]);
-    const aurora = rows(page, "aurora");
+    const aurora = titles(page, "aurora");
     await expect(aurora).toHaveText(["Shelved"]);
     await family(page, "Shelved").click();
     await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
+  });
+});
+
+test.describe("marks", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "basalt",
+          ago: 9000,
+          sessions: [
+            { id: "Mk1Wai00aaa", label: "Approve the migration", state: "requires_action", unread: 4, ago: 50 },
+            { id: "Mk2Run00aaa", label: "Running and unread", state: "running", unread: 4, ago: 40 },
+            { id: "Mk3Bgu00aaa", label: "Background and unread", state: "background", unread: 4, ago: 30 },
+            { id: "Mk4Bga00aaa", label: "Background alone", state: "background", ago: 20 },
+            { id: "Mk5Par00aaa", label: "Parked", state: "parked", ago: 400 },
+            { id: "Mk6Idl00aaa", label: "Idle", state: "idle", ago: 0 },
+            { id: "Mk7She00aaa", label: "Shelved and unread", state: "running", archived: true, unread: 4, ago: 60 },
+            { id: "Mk8She00aaa", label: "Shelved waiting", state: "requires_action", archived: true, ago: 3000 },
+          ],
+        },
+      ],
+    },
+  });
+
+  test("shows one trailing mark per row", async ({ page }) => {
+    await page.goto("/");
+    const marks = {
+      "Approve the migration": "Waiting",
+      "Running and unread": "Running",
+      "Background and unread": "Unread",
+      "Background alone": "Background Work",
+      Parked: "6h",
+      Idle: "now",
+    };
+    for (const [title, mark] of Object.entries(marks)) {
+      await expect(button(page, title)).toHaveAccessibleDescription(mark);
+    }
+    await section(page, "Archived").check();
+    await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread");
+    await expect(button(page, "Shelved waiting")).toHaveAccessibleDescription("2d");
+
+    await section(page, "Workspaces").check();
+    const spinner = page.getByRole("img", { name: "Running", exact: true });
+    await expect(spinner).toBeVisible();
+    // A click over the mark belongs to the row, not the mark itself.
+    await spinner.click({ force: true });
+    await expect(page).toHaveURL(/#Mk2Run00aaa$/);
+  });
+
+  test("updates ages every minute", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/");
+    const idle = button(page, "Idle");
+    await expect(idle).toHaveAccessibleDescription("now");
+    await page.clock.fastForward("01:00");
+    await expect(idle).toHaveAccessibleDescription("1m");
   });
 });

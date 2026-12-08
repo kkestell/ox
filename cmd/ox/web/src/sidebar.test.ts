@@ -5,7 +5,10 @@ import {
   noneCollapsed,
   type Section,
   type SidebarRow,
+  sessionMark,
+  shortAge,
   sidebarGroups,
+  titleEmphasis,
   toggleCollapsed,
   toggleFamily,
 } from "./sidebar.ts";
@@ -162,4 +165,48 @@ it("shares collapsed workspaces between Workspaces and Active but not Archived",
   collapsed = toggleCollapsed(collapsed, "active", "/a");
   expect(isCollapsed("workspaces")).toBe(false);
   expect(isCollapsed("archived")).toBe(true);
+});
+
+it("marks a row with the first of waiting, running, unread, background, and age", () => {
+  const mark = (fields: Partial<ListedSession>) => sessionMark(session("s", fields));
+  expect(mark({ state: "requires_action", unread: 4 })).toBe("waiting");
+  expect(mark({ state: "running", unread: 4 })).toBe("running");
+  expect(mark({ state: "background", unread: 4 })).toBe("unread");
+  expect(mark({ state: "idle", unread: 4 })).toBe("unread");
+  expect(mark({ state: "parked", unread: 4 })).toBe("unread");
+  expect(mark({ state: "background" })).toBe("background");
+  expect(mark({ state: "idle" })).toBe("age");
+  expect(mark({ state: "parked" })).toBe("age");
+  expect(mark({ archived: true, state: "requires_action" })).toBe("age");
+  expect(mark({ archived: true, state: "running", unread: 4 })).toBe("unread");
+  expect(mark({ archived: true, state: "background" })).toBe("age");
+});
+
+it("bolds pinned, waiting, and unread titles, and shimmers only waiting and unread ones", () => {
+  const emphasis = (fields: Partial<ListedSession>) => titleEmphasis(session("s", fields));
+  expect(emphasis({ state: "requires_action" })).toBe("shimmer");
+  expect(emphasis({ state: "idle", unread: 4 })).toBe("shimmer");
+  expect(emphasis({ archived: true, state: "parked", unread: 4 })).toBe("shimmer");
+  expect(emphasis({ pinned: true, state: "idle" })).toBe("bold");
+  expect(emphasis({ pinned: true, state: "running", unread: 4 })).toBe("bold");
+  expect(emphasis({ pinned: true, state: "requires_action" })).toBe("shimmer");
+  expect(emphasis({ state: "running", unread: 4 })).toBeUndefined();
+  expect(emphasis({ state: "background" })).toBeUndefined();
+  expect(emphasis({ state: "parked" })).toBeUndefined();
+  expect(emphasis({ archived: true, state: "requires_action" })).toBeUndefined();
+});
+
+it("writes an age in its largest whole unit", () => {
+  const minute = 60_000;
+  const day = 24 * 60 * minute;
+  const age = (ms: number) => shortAge("1970-01-01T00:00:00.000Z", ms);
+  expect(age(59_000)).toBe("now");
+  expect(age(-5 * minute)).toBe("now");
+  expect(age(2 * minute)).toBe("2m");
+  expect(age(59 * minute + 59_000)).toBe("59m");
+  expect(age(270 * minute)).toBe("4h");
+  expect(age(2 * day + 23 * 60 * minute)).toBe("2d");
+  expect(age(15 * day)).toBe("2w");
+  expect(age(364 * day)).toBe("52w");
+  expect(age(800 * day)).toBe("2y");
 });

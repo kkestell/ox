@@ -1,10 +1,31 @@
-import { Archive, ChevronDown, ChevronRight, Folder, Zap } from "lucide-react";
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Clock,
+  Folder,
+  Loader,
+  type LucideIcon,
+  MessageSquare,
+  Zap,
+} from "lucide-react";
 import { memo, useMemo } from "react";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import styles from "./Sidebar.module.css";
-import { type Collapsed, emptyText, type Section, type SidebarRow, sidebarGroups } from "./sidebar.ts";
+import {
+  type Collapsed,
+  emptyText,
+  type Section,
+  type SessionMark,
+  type SidebarRow,
+  sessionMark,
+  shortAge,
+  sidebarGroups,
+  titleEmphasis,
+} from "./sidebar.ts";
 
 const sections = [
   { value: "active", label: "Active", icon: Zap },
@@ -16,11 +37,31 @@ export function SectionControl({ section, onChange }: { section: Section; onChan
   return <SegmentedControl label="Sections" options={sections} value={section} onChange={onChange} />;
 }
 
+const markIcons: Record<Exclude<SessionMark, "age">, { icon: LucideIcon; label: string; className: string }> = {
+  waiting: { icon: CircleAlert, label: "Waiting", className: styles.waiting },
+  running: { icon: Loader, label: "Running", className: styles.running },
+  unread: { icon: MessageSquare, label: "Unread", className: styles.unread },
+  background: { icon: Clock, label: "Background Work", className: styles.background },
+};
+
+// Mark is a session row's trailing mark: an icon for its state, or its age.
+function Mark({ session, now }: { session: ListedSession; now: number }) {
+  const mark = sessionMark(session);
+  if (mark === "age") return <span className={styles.age}>{shortAge(session.created_at, now)}</span>;
+  const { icon: Icon, label, className } = markIcons[mark];
+  return (
+    <span role="img" aria-label={label} className={className}>
+      <Icon aria-hidden />
+    </span>
+  );
+}
+
 const SessionRow = memo(function SessionRow({
   session,
   depth,
   family,
   selected,
+  now,
   onSelect,
   onToggleFamily,
 }: {
@@ -28,6 +69,7 @@ const SessionRow = memo(function SessionRow({
   depth: number;
   family: SidebarRow["family"];
   selected: boolean;
+  now: number;
   onSelect: (id: string) => void;
   onToggleFamily: (id: string) => void;
 }) {
@@ -37,6 +79,7 @@ const SessionRow = memo(function SessionRow({
       title={session.label}
       selected={selected}
       depth={depth}
+      emphasis={titleEmphasis(session)}
       disclosure={
         family && {
           open: family === "open",
@@ -44,6 +87,7 @@ const SessionRow = memo(function SessionRow({
           onToggle: () => onToggleFamily(id),
         }
       }
+      mark={<Mark session={session} now={now} />}
       onClick={() => onSelect(id)}
     />
   );
@@ -55,6 +99,7 @@ export function Sidebar({
   collapsed,
   openFamilies,
   selected,
+  now,
   onToggleCollapsed,
   onToggleFamily,
   onSelect,
@@ -64,6 +109,8 @@ export function Sidebar({
   collapsed: Collapsed;
   openFamilies: ReadonlySet<string>;
   selected?: string;
+  // now is the minute clock's time, which row ages count to.
+  now: number;
   onToggleCollapsed: (section: Section, workspaceId: string) => void;
   onToggleFamily: (sessionId: string) => void;
   onSelect: (id: string) => void;
@@ -102,6 +149,7 @@ export function Sidebar({
                       depth={depth}
                       family={family}
                       selected={selected === session.session_id}
+                      now={now}
                       onSelect={onSelect}
                       onToggleFamily={onToggleFamily}
                     />

@@ -82,3 +82,44 @@ export function sidebarGroups(
     ];
   });
 }
+
+// SessionMark is what a session's row shows at its trailing edge.
+export type SessionMark = "waiting" | "running" | "unread" | "background" | "age";
+
+// sessionMark is the first that applies of waiting, running, unread,
+// background, and age. An archived session shows only unread or age, and a
+// parked one reads as idle.
+export function sessionMark(session: ListedSession): SessionMark {
+  const unread = session.unread !== undefined;
+  if (session.archived) return unread ? "unread" : "age";
+  if (session.state === "requires_action") return "waiting";
+  if (session.state === "running") return "running";
+  if (unread) return "unread";
+  return session.state === "background" ? "background" : "age";
+}
+
+// TitleEmphasis is how a row's title stands out: bold, or bold with a shimmer.
+export type TitleEmphasis = "bold" | "shimmer";
+
+// titleEmphasis shimmers a title whose mark is waiting or unread, and bolds a
+// pinned session's.
+export function titleEmphasis(session: ListedSession): TitleEmphasis | undefined {
+  const mark = sessionMark(session);
+  if (mark === "waiting" || mark === "unread") return "shimmer";
+  return session.pinned ? "bold" : undefined;
+}
+
+// shortAge is the time from createdAt, an RFC 3339 time, to now, in
+// milliseconds, in its largest whole unit: "now" under a minute, then "Nm",
+// "Nh", "Nd", "Nw", and "Ny".
+export function shortAge(createdAt: string, now: number): string {
+  const minutes = Math.trunc((now - Date.parse(createdAt)) / 60_000);
+  const hours = Math.trunc(minutes / 60);
+  const days = Math.trunc(hours / 24);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (hours < 24) return `${hours}h`;
+  if (days < 7) return `${days}d`;
+  if (days < 365) return `${Math.trunc(days / 7)}w`;
+  return `${Math.trunc(days / 365)}y`;
+}

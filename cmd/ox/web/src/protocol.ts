@@ -57,6 +57,8 @@ export type Notifications = {
   "session/pinned": { session_id: string };
   "session/unpinned": { session_id: string };
   "session/labeled": { session_id: string; label: string };
+  "session/unread": { session_id: string; unread: number };
+  "session/read": { session_id: string };
   "session/update": { session_id: string } & (
     | { type: "state"; state: Exclude<SessionState, "parked"> }
     | { type: "parked" }

@@ -629,9 +629,10 @@ from `oxd`, and each call is a `POST /rpc` whose reply arrives on that stream.
 | `App.tsx`                                                                                                     | Choosing the layout and what the detail shows: the session, "No Session Selected", "Can’t Load Session", or "Can’t Connect to oxd".                                                                                                                                                                                           |
 | `DesktopLayout.tsx`, `columns.ts`, `useColumnWidth.ts`                                                        | The desktop's sidebar, detail, and inspector, and the columns' widths and resizing.                                                                                                                                                                                                                                           |
 | `PhoneLayout.tsx`                                                                                             | The phone's stack of levels.                                                                                                                                                                                                                                                                                                  |
-| `sidebar.ts`                                                                                                  | The workspace groups and session rows each section lists, their order and depth, which groups are collapsed, and which families are open.                                                                                                                                                                                     |
+| `sidebar.ts`                                                                                                  | The workspace groups and session rows each section lists, their order and depth, which groups are collapsed, which families are open, and each session row's mark, title emphasis, and age.                                                                                                                                   |
+| `clock.ts`                                                                                                    | The minute clock that row ages read.                                                                                                                                                                                                                                                                                          |
 | `Sidebar.tsx`                                                                                                 | The section control and the grouped session list.                                                                                                                                                                                                                                                                             |
-| `Button.tsx`, `Row.tsx`, `SegmentedControl.tsx`, `EmptyState.tsx`, `ConnectionNotice.tsx`, `ResizeHandle.tsx` | The shared components: buttons, selectable rows that can open and close the rows beneath them, a segmented radio control, an empty or failed detail, the link's notice, and a column's resize handle.                                                                                                                         |
+| `Button.tsx`, `Row.tsx`, `SegmentedControl.tsx`, `EmptyState.tsx`, `ConnectionNotice.tsx`, `ResizeHandle.tsx` | The shared components: buttons, selectable rows that can open and close the rows beneath them, with a title that fades when cut short, can be bold or shimmer, and a trailing mark, a segmented radio control, an empty or failed detail, the link's notice, and a column's resize handle.                                    |
 | `tokens.css`, `base.css`                                                                                      | The design values and the element rules every page shares, as [Styling](#styling) describes.                                                                                                                                                                                                                                  |
 
 Across components:
@@ -723,16 +724,16 @@ lower level keeps its scroll and state under the ones above it.
 `Sidebar` derives its groups during render, memoized on the listing, section,
 collapse state, and open families. Grouping 1,000 sessions in 200 open families
 takes 0.1 ms in V8. Each memoized session row takes its session object, its
-depth, whether its family is open, a selected flag, and stable selection and
-toggle callbacks, so opening a family re-renders its row and mounts the rows
-beneath it. An update to one session rebuilds the list's elements but re-renders
-only the changed row when membership and order stay the same: 0.6 ms for 1,000
-sessions at ¼ CPU.
+depth, whether its family is open, a selected flag, the minute clock's time, and
+stable selection and toggle callbacks, so opening a family re-renders its row
+and mounts the rows beneath it. An update to one session rebuilds the list's
+elements but re-renders only the changed row when membership and order stay the
+same: 0.6 ms for 1,000 sessions at ¼ CPU.
 
 For row ages, `App` owns the minute clock and passes the time to each row:
 re-rendering 1,000 rows costs 2.8 ms a minute at ¼ CPU. Title shimmer uses a CSS
-animation with its start time set to the document timeline's origin, so the
-titles sweep in phase without a React render.
+animation whose start time is set to the document timeline's origin each time
+the animation starts, so the titles sweep in phase without a React render.
 
 ### Long lists
 

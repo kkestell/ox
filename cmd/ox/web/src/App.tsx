@@ -2,6 +2,7 @@ import { MessagesSquare, TriangleAlert, Unplug } from "lucide-react";
 import { useLayoutEffect } from "react";
 import { Button } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
+import { useMinuteClock } from "./clock.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { useLayout } from "./layout.ts";
@@ -20,6 +21,7 @@ export function App() {
   const section = useOx((s) => s.section);
   const collapsed = useOx((s) => s.collapsed);
   const openFamilies = useOx((s) => s.openFamilies);
+  const now = useMinuteClock();
   const layout = useLayout();
   const route = useRoute();
   const id = selectedSession(route);
@@ -47,6 +49,7 @@ export function App() {
       collapsed={collapsed}
       openFamilies={openFamilies}
       selected={id}
+      now={now}
       onToggleCollapsed={store.toggleCollapsed}
       onToggleFamily={store.toggleFamily}
       onSelect={select}

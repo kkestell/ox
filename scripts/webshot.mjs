@@ -125,7 +125,17 @@ try {
     // control an action clicked is captured without its hover style.
     await page.mouse.move(0, 0);
     await painted(page);
-    const shot = { path: out, animations: "disabled", caret: "hide" };
+    // Animations on the document timeline stop at a fixed frame: finite ones
+    // at their end, infinite ones before they start. Scroll-driven ones, such
+    // as a cut title's fade, are how the page looks at rest and stay.
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) {
+        if (animation.timeline !== document.timeline) continue;
+        if (animation.effect.getComputedTiming().iterations === Infinity) animation.cancel();
+        else animation.finish();
+      }
+    });
+    const shot = { path: out, caret: "hide" };
     if (job.capture) await target(page, ...job.capture).screenshot(shot);
     else await page.screenshot(shot);
     check();
