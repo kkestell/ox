@@ -1,32 +1,53 @@
-import { createMemo, Match, Switch, untrack } from "solid-js";
+import { createMemo, Match, Switch } from "solid-js";
 import { highlight } from "./highlight";
+import { Icon } from "./Icon";
 import { useOx } from "./ox";
-import { createPoll } from "./poll";
+import { Spinner } from "./Spinner";
 
-// FileView shows one file in a session's directory as highlighted source,
-// read when it appears and on each tick of the page's clock. It is keyed by
-// its session and path, so its contents are always that file's.
-export function FileView(props: { sessionId: string; path: string }) {
+// fileName is the last component of a path.
+export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+// fileFolder is the absolute path of the folder that holds the file at path
+// in directory.
+export const fileFolder = (directory: string, path: string) => {
+  const slash = path.lastIndexOf("/");
+  const base = directory.replace(/\/+$/, "") || "/";
+  if (slash < 0) return base;
+  return `${base === "/" ? "" : base}/${path.slice(0, slash)}`;
+};
+
+// FileView shows the text of the shown session's file, highlighted, in a
+// monospaced font: a spinner until it is read, and why it could not be. The
+// Mac layout leaves lines unwrapped and scrolls both ways; the iPhone layout
+// wraps them.
+export function FileView() {
   const ox = useOx();
-  const sessionId = untrack(() => props.sessionId);
-  const path = untrack(() => props.path);
-  const read = createPoll(() => ox.readFile(sessionId, path));
-  // A memo, so an unchanged read is not highlighted again.
+  const file = () => ox.files.state.file;
+  const text = () => file()?.text;
+  // A memo, so the text is highlighted once per read.
   const source = createMemo(() => {
-    const current = read();
-    return current?.kind === "value" ? highlight(path, current.value.text) : undefined;
+    const current = file();
+    return current?.text?.kind === "value" ? highlight(current.path, current.text.value) : undefined;
   });
-  const error = () => {
-    const current = read();
-    return current?.kind === "error" ? current.message : undefined;
+  const failure = () => {
+    const current = text();
+    return current?.kind === "failed" ? current.message : undefined;
   };
   return (
-    <section class="viewer" aria-label="File">
-      <Switch>
-        <Match when={error()}>{(message) => <p class="message">{message()}</p>}</Match>
+    <section class="file-view" aria-label="File">
+      <Switch fallback={<Spinner label="Loading" />}>
+        <Match when={failure()}>
+          {(message) => (
+            <div class="unavailable">
+              <Icon name="exclamationmark.triangle" />
+              <h2>Can’t Open File</h2>
+              <p>{message()}</p>
+            </div>
+          )}
+        </Match>
         <Match when={source()}>
           {(current) => (
-            <pre role="document" class="source" style={{ "--digits": String(current().lines).length }}>
+            <pre role="document">
               <code innerHTML={current().html} />
             </pre>
           )}

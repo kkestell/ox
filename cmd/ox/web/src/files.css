@@ -1,0 +1,142 @@
+/* files.css lays out the files inspector and the file view, after Ox.app's
+   FilesView and SourceView. */
+:root {
+  --inspector-min-width: 200px;
+  --inspector-max-width: 400px;
+  --inspector-background: light-dark(#ededed, #242424);
+  /* A row's highlight is inset from the list's edges, and its content from the
+     highlight's. Each folder steps its rows in by --file-indent. */
+  --file-row-height: 32px;
+  --file-row-margin: 10px;
+  --file-row-padding: 9px;
+  --file-row-radius: 6px;
+  --file-indent: 20px;
+  --file-icon-width: 20px;
+  --file-icon-size: 20px;
+  /* Lucide's strokes thinned to SF Symbols' regular weight, and thickened to
+     their semibold weight for chevrons. */
+  --symbol-stroke: 1.5;
+  --chevron-stroke: 2.75;
+  --file-icon-gap: 6px;
+  --file-list-top: 8px;
+  /* The chevron after a folder's name, as the sessions list draws a
+     family's. */
+  --file-chevron-gap: 6px;
+  --file-chevron-width: 16px;
+  --file-chevron-size: 15px;
+  --file-branch-size: 15px;
+  --file-open-duration: 0.3s;
+  --file-close-duration: 0.225s;
+  /* A name cut short fades out over its last points. */
+  --file-fade: 24px;
+  /* The file view's text inset. */
+  --source-inset-x: 12px;
+  --source-inset-y: 16px;
+  /* NSTextView's default tab stops. */
+  --source-tab: 28px;
+  --unavailable-symbol-size: 40px;
+  --unavailable-gap: 8px;
+  --font-bold: 700;
+  /* A selected row's text and icons, over the accent color. */
+  --selected-label: #fff;
+  --selected-secondary-label: rgb(255 255 255 / 70%);
+}
+
+@media (max-width: 700px) {
+  :root {
+    --file-row-height: 44px;
+    --file-row-margin: 0px;
+    --file-row-padding: 20px;
+    --file-indent: 24px;
+    --file-icon-width: 26px;
+    --file-icon-size: 24px;
+    --file-icon-gap: 12px;
+    --file-chevron-size: 19px;
+    --file-branch-size: 20px;
+  }
+}
+
+/* Pane.tsx: the inspector at the right, on the Mac layout, and the iPhone
+   layout's pushed Files page. */
+aside.files {
+  flex: none; width: clamp(var(--inspector-min-width), var(--tree), var(--inspector-max-width));
+  min-width: var(--inspector-min-width); max-width: var(--inspector-max-width); height: 100%;
+  overflow: auto; background: var(--inspector-background); border-left: var(--border-width) solid var(--separator);
+}
+.narrow aside.files { flex: 1; width: auto; max-width: none; border: 0; background: var(--pane); }
+.pane > .bar > button.back { flex: none; display: flex; align-items: center; justify-content: center; width: var(--icon-button-size); height: var(--icon-button-size); }
+.pane > .bar > .file-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--leading-sm); }
+.pane > .bar > .file-title > p {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--subheadline); color: var(--secondary-label);
+}
+
+/* FileTree.tsx */
+.file-tree {
+  padding: var(--file-list-top) var(--file-row-margin) var(--bottom-inset);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label);
+}
+.file-tree ul { list-style: none; }
+.file-tree .entry {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap); width: 100%; min-height: var(--file-row-height);
+  padding: 0 var(--file-row-padding) 0 calc(var(--file-row-padding) + var(--depth) * var(--file-indent));
+  border-radius: var(--file-row-radius); font: inherit; color: inherit; text-align: left; cursor: default;
+}
+.file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
+.file-tree .entry > .symbol > svg { width: var(--file-icon-size); height: var(--file-icon-size); stroke-width: var(--symbol-stroke); }
+.file-tree .entry[aria-current="true"] { color: var(--selected-label); background: var(--system-accent); }
+.file-tree .entry[aria-current="true"] > .symbol { color: var(--selected-secondary-label); }
+.file-tree .entry.note { color: var(--secondary-label); }
+/* A name hugs its text, so the chevron follows it. Cut short, it scrolls
+   inside its box, and its scroll timeline is active only then, which fades its
+   end. */
+.file-tree .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; animation: fade-end linear both; animation-timeline: scroll(self inline); }
+@keyframes fade-end {
+  from, to { mask-image: linear-gradient(to right, var(--label) calc(100% - var(--file-fade)), transparent); }
+}
+.file-tree .entry[data-status="added"] > .name { color: var(--system-green); }
+.file-tree .entry[data-status="modified"] > .name { color: var(--system-orange); }
+.file-tree .entry[data-status="deleted"] > .name { color: var(--system-red); }
+.file-tree .chevron {
+  flex: none; display: flex; justify-content: center; width: var(--file-chevron-width); margin-left: calc(var(--file-chevron-gap) - var(--file-icon-gap));
+  transition: rotate var(--file-close-duration) ease-in-out;
+}
+.file-tree .chevron svg { width: var(--file-chevron-size); height: var(--file-chevron-size); stroke-width: var(--chevron-stroke); }
+.file-tree .chevron.open { rotate: 90deg; transition-duration: var(--file-open-duration); }
+@media (prefers-reduced-motion: reduce) {
+  .file-tree .chevron { transition: none; }
+}
+
+/* The header: the branch, cut short in the middle, then the counts at the
+   row's end, all in semibold subheadline with digits of one width. */
+.file-tree .changes {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--file-row-height); padding: 0 var(--file-row-padding);
+  font-size: var(--subheadline); font-weight: var(--font-semibold); font-variant-numeric: tabular-nums;
+}
+.file-tree .changes > .failure { font-weight: var(--font-normal); color: var(--secondary-label); }
+.file-tree .branch { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; color: var(--secondary-label); margin-right: auto; }
+.file-tree .branch > .symbol { justify-content: center; width: var(--file-icon-width); margin-right: var(--file-icon-gap); color: var(--system-accent); }
+.file-tree .branch > .symbol > svg { width: var(--file-branch-size); height: var(--file-branch-size); stroke-width: var(--symbol-stroke); }
+.file-tree .branch > :is(.start, .end) { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.file-tree .branch > .start { text-overflow: ellipsis; }
+.file-tree .branch > .end { display: flex; justify-content: flex-end; }
+.file-tree .changes > .added { margin-left: auto; color: var(--system-green); }
+.file-tree .changes > .removed { color: var(--system-red); }
+
+/* FileView.tsx */
+.file-view {
+  position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--pane); color: var(--label);
+}
+.file-view > pre {
+  align-self: stretch; flex: 1 1 0; min-height: 0; overflow: auto; padding: var(--source-inset-y) var(--source-inset-x) calc(var(--source-inset-y) + var(--bottom-inset));
+  font-family: var(--system-mono); font-size: var(--code); line-height: normal; white-space: pre; tab-size: var(--source-tab);
+}
+.narrow .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Shiki gives font styles of dual themes only as these variables; both GitHub themes share them. */
+.file-view pre span[style] { font-style: var(--shiki-light-font-style); font-weight: var(--shiki-light-font-weight); }
+.file-view .unavailable {
+  display: flex; flex-direction: column; align-items: center; gap: var(--unavailable-gap); padding: var(--space-5);
+  text-align: center; font-family: var(--system-font); font-size: var(--body); color: var(--secondary-label);
+}
+.file-view .unavailable > .symbol > svg { width: var(--unavailable-symbol-size); height: var(--unavailable-symbol-size); }
+.file-view .unavailable > h2 { font-size: var(--title2); font-weight: var(--font-bold); color: var(--label); }

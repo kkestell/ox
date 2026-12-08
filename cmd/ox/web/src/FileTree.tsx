@@ -1,161 +1,65 @@
-import { createMemo, For, Match, Show, Switch, untrack } from "solid-js";
-import { deletedEntries, statuses, treeEntries } from "./diff";
+import { For, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
+import type { GitChanges, Loaded } from "./files";
+import { Icon } from "./Icon";
 import { useOx } from "./ox";
-import { createPoll, type Polled } from "./poll";
-import type { FolderEntry } from "./protocol";
-import type { Folders } from "./sessionControl";
+import { Spinner } from "./Spinner";
 
-// createListing polls the files in a session's directory that differ from
-// where its branch left the workspace's branch, read when it appears and on
-// each tick of the page's clock. It gives their branch and total counts, the
-// status of each changed file and of each folder above one, and the deleted
-// entries of each folder.
-export function createListing(sessionId: string) {
+// FileTree is the shown session's directory as an outline of folders that
+// expand in place and files that open, colored by their Git status, headed by
+// its branch and the lines its changes add and remove. Its rows are laid out
+// as the sessions list's are. While it is on screen, the store lists it.
+export function FileTree() {
   const ox = useOx();
-  const listing = createPoll(() => ox.listChanges(sessionId));
-  const changes = () => {
-    const current = listing();
-    return current?.kind === "value" ? current.value : undefined;
-  };
-  const total = createMemo(() => {
-    let added = 0;
-    let removed = 0;
-    for (const file of changes()?.files ?? []) {
-      added += file.added;
-      removed += file.removed;
-    }
-    return { added, removed };
-  });
-  const byPath = createMemo(() => statuses(changes()?.files ?? []));
-  const deleted = createMemo(() => deletedEntries(changes()?.files ?? []));
-  return {
-    changes,
-    total,
-    fileStatus: (path: string) => byPath().files.get(path),
-    folderStatus: (path: string) => byPath().folders.get(path),
-    deletedIn: (folder: string) => deleted().get(folder) ?? [],
-  };
-}
-
-export type Listing = ReturnType<typeof createListing>;
-
-export function Counts(props: { added: number; removed: number }) {
+  onSettled(() => ox.files.setShown(true));
+  onCleanup(() => ox.files.setShown(false));
   return (
-    <span class="counts">
-      <span class="added">+{props.added}</span> <span class="removed">−{props.removed}</span>
-    </span>
-  );
-}
-
-type Tree = {
-  sessionId: string;
-  folders: Folders;
-  listing: Listing;
-  current: () => string | undefined;
-  onOpen(path: string): void;
-};
-
-// FileTree shows a session's directory under a header with its branch and the
-// lines its changes add and remove. Each changed file and folder is colored by
-// its status, and each folder also lists the deleted files and folders the
-// changes record in it. It marks current, the
-// file the pane shows. Each expanded folder on disk lists itself when it
-// appears and on each tick of the page's clock, so the page asks only for the
-// folders it shows.
-export function FileTree(props: {
-  sessionId: string;
-  folders: Folders;
-  listing: Listing;
-  current?: string;
-  onOpen(path: string): void;
-}) {
-  // The tree is keyed by its session, so its session and listing never change.
-  const tree: Tree = {
-    sessionId: untrack(() => props.sessionId),
-    folders: untrack(() => props.folders),
-    listing: untrack(() => props.listing),
-    current: () => props.current,
-    onOpen: (path) => props.onOpen(path),
-  };
-  return (
-    <div class="tree">
-      <Show when={tree.listing.changes()}>
-        {(current) => (
-          <section class="row summary" aria-label="Changes">
-            <Show when={current().branch}>
-              {(branch) => (
-                <>
-                  <span class="icon git-branch" />
-                  <span class="head">{branch()}</span>
-                </>
-              )}
-            </Show>
-            <Counts added={tree.listing.total().added} removed={tree.listing.total().removed} />
-          </section>
-        )}
-      </Show>
-      <div class="entries">
-        <Folder tree={tree} path="" depth={0} />
-      </div>
+    <div class="file-tree">
+      <ChangesSummary changes={ox.files.state.changes} />
+      <FolderRows path="" depth={0} />
     </div>
   );
 }
 
-// Folder lists the entries of an expanded folder on disk.
-function Folder(props: { tree: Tree; path: string; depth: number }) {
+// FolderRows are the rows of one folder's entries, a step in from its own row
+// for each folder above it, with a spinner until it is listed. An open
+// folder's rows follow its own.
+function FolderRows(props: { path: string; depth: number }) {
   const ox = useOx();
-  const disk = createPoll(() => ox.listFolder(props.tree.sessionId, props.path));
-  return <Entries tree={props.tree} path={props.path} depth={props.depth} disk={disk} />;
-}
-
-// Entries lists a folder's entries: its disk listing, once disk has one,
-// merged with the deleted entries the changes record in it. A deleted folder
-// has no disk listing, so it lists its deleted entries alone.
-function Entries(props: {
-  tree: Tree;
-  path: string;
-  depth: number;
-  disk?: () => Polled<{ entries: FolderEntry[] }> | undefined;
-}) {
-  const error = () => {
-    const current = props.disk?.();
-    return current?.kind === "error" ? current.message : undefined;
+  const listing = () => ox.files.state.folders[props.path];
+  const failure = () => {
+    const current = listing();
+    return current?.kind === "failed" ? current.message : undefined;
   };
-  const entries = createMemo(() => {
-    const deleted = props.tree.listing.deletedIn(props.path);
-    if (!props.disk) return treeEntries([], deleted);
-    const current = props.disk();
-    return current?.kind === "value" ? treeEntries(current.value.entries, deleted) : undefined;
-  });
-  const join = (name: string) => (props.path ? `${props.path}/${name}` : name);
+  const entries = () => {
+    const current = listing();
+    return current?.kind === "value" ? current.value : undefined;
+  };
+  const child = (name: string) => (props.path ? `${props.path}/${name}` : name);
   return (
     <Switch>
-      <Match when={error()}>{(message) => <Note depth={props.depth} text={message()} />}</Match>
-      <Match when={entries()?.length === 0}>
-        <Note depth={props.depth} text="Empty" />
+      <Match when={listing() === undefined}>
+        <p class="entry note" style={{ "--depth": props.depth }}>
+          <Spinner label="Loading" />
+        </p>
+      </Match>
+      <Match when={failure()}>
+        {(message) => (
+          <p class="entry note" style={{ "--depth": props.depth }}>
+            {message()}
+          </p>
+        )}
       </Match>
       <Match when={entries()}>
         {(list) => (
           <ul>
-            <For each={list()} keyed={(entry) => entry.name}>
+            <For each={list()} keyed={(entry) => `${entry.folder} ${entry.name}`}>
               {(entry) => (
-                <Switch>
-                  <Match when={entry().folder}>
-                    <FolderRow
-                      tree={props.tree}
-                      path={join(entry().name)}
-                      name={entry().name}
-                      depth={props.depth}
-                      onDisk={entry().onDisk}
-                    />
-                  </Match>
-                  <Match when={entry().onDisk}>
-                    <FileRow tree={props.tree} path={join(entry().name)} name={entry().name} depth={props.depth} />
-                  </Match>
-                  <Match when={true}>
-                    <DeletedRow tree={props.tree} path={join(entry().name)} name={entry().name} depth={props.depth} />
-                  </Match>
-                </Switch>
+                <Show
+                  when={entry().folder}
+                  fallback={<FileRow path={child(entry().name)} name={entry().name} depth={props.depth} />}
+                >
+                  <FolderRow path={child(entry().name)} name={entry().name} depth={props.depth} />
+                </Show>
               )}
             </For>
           </ul>
@@ -165,71 +69,98 @@ function Entries(props: {
   );
 }
 
-// FolderRow expands and collapses a folder. A folder on disk lists itself;
-// a deleted one lists the deleted entries beneath it.
-function FolderRow(props: { tree: Tree; path: string; name: string; depth: number; onDisk: boolean }) {
-  const open = () => props.tree.folders.isExpanded(props.path);
+// FolderRow opens and closes a folder in place.
+function FolderRow(props: { path: string; name: string; depth: number }) {
+  const ox = useOx();
+  const open = () => ox.files.state.expanded[props.path] === true;
   return (
     <li>
       <button
         type="button"
-        class="row"
+        class="entry"
         style={{ "--depth": props.depth }}
-        title={props.path}
-        data-status={props.tree.listing.folderStatus(props.path) ?? props.tree.listing.fileStatus(props.path)}
+        data-status={
+          ox.files.state.changes?.kind === "value" ? statusOf(ox.files.state.changes.value, props.path) : undefined
+        }
         aria-expanded={open() ? "true" : "false"}
-        onClick={() => props.tree.folders.setExpanded(props.path, !open())}
+        onClick={() => ox.files.setExpanded(props.path, !open())}
       >
-        <span class={["icon", "chevron-right", { open: open() }]} />
-        <span class={["icon", open() ? "folder-open" : "folder"]} />
+        <Icon name="folder" />
         <span class="name">{props.name}</span>
+        <span class={["chevron", { open: open() }]}>
+          <Icon name="chevron.right" />
+        </span>
       </button>
       <Show when={open()}>
-        <Show when={props.onDisk} fallback={<Entries tree={props.tree} path={props.path} depth={props.depth + 1} />}>
-          <Folder tree={props.tree} path={props.path} depth={props.depth + 1} />
-        </Show>
+        <FolderRows path={props.path} depth={props.depth + 1} />
       </Show>
     </li>
   );
 }
 
-// FileRow opens a file on disk.
-function FileRow(props: { tree: Tree; path: string; name: string; depth: number }) {
-  const open = () => props.tree.current() === props.path;
+// FileRow shows a file in the detail, or pushes it on the phone. It is
+// selected while it shows.
+function FileRow(props: { path: string; name: string; depth: number }) {
+  const ox = useOx();
   return (
     <li>
       <button
         type="button"
-        class="row file-row"
+        class="entry"
         style={{ "--depth": props.depth }}
-        title={props.path}
-        data-status={props.tree.listing.fileStatus(props.path)}
-        aria-current={open() ? "true" : undefined}
-        onClick={() => props.tree.onOpen(props.path)}
+        data-status={
+          ox.files.state.changes?.kind === "value" ? statusOf(ox.files.state.changes.value, props.path) : undefined
+        }
+        aria-current={ox.files.state.file?.path === props.path ? "true" : undefined}
+        onClick={() => ox.files.showFile(props.path)}
       >
-        <span class="icon file" />
+        <Icon name="doc" />
         <span class="name">{props.name}</span>
       </button>
     </li>
   );
 }
 
-// DeletedRow shows a deleted file.
-function DeletedRow(props: { tree: Tree; path: string; name: string; depth: number }) {
+const statusOf = (changes: GitChanges, path: string) => changes.statuses[path];
+
+// ChangesSummary heads the file tree, styled as a workspace's name heading its
+// sessions: the session's branch and the lines its changes add and remove, or
+// why they could not be listed. It is absent until the first listing arrives.
+function ChangesSummary(props: { changes?: Loaded<GitChanges> }) {
+  const changes = () => (props.changes?.kind === "value" ? props.changes.value : undefined);
+  const failure = () => (props.changes?.kind === "failed" ? props.changes.message : undefined);
   return (
-    <li>
-      <p class="row file-row" style={{ "--depth": props.depth }} title={props.path} data-status="deleted">
-        <span class="icon file" />
-        <span class="name">{props.name}</span>
-      </p>
-    </li>
+    <Switch>
+      <Match when={failure()}>
+        {(message) => (
+          <section class="changes" aria-label="Changes">
+            <span class="failure">{message()}</span>
+          </section>
+        )}
+      </Match>
+      <Match when={changes()}>
+        {(current) => (
+          <section class="changes" aria-label="Changes">
+            <Show when={current().branch}>{(branch) => <Branch name={branch()} />}</Show>{" "}
+            <span class="added">+{current().added}</span> <span class="removed">−{current().removed}</span>
+          </section>
+        )}
+      </Match>
+    </Switch>
   );
 }
 
-function Note(props: { depth: number; text: string }) {
+// Branch is a branch's name, cut short in the middle: its halves shrink
+// together, the first ending in an ellipsis and the second keeping its end.
+function Branch(props: { name: string }) {
+  const half = () => Math.ceil(props.name.length / 2);
   return (
-    <p class="row note" style={{ "--depth": props.depth }}>
-      {props.text}
-    </p>
+    <span class="branch" title={props.name}>
+      <Icon name="arrow.triangle.branch" />
+      <span class="start">{props.name.slice(0, half())}</span>
+      <span class="end">
+        <span>{props.name.slice(half())}</span>
+      </span>
+    </span>
   );
 }

@@ -6,6 +6,7 @@
 @import "./sidebar.css";
 @import "./transcript.css";
 @import "./composer.css";
+@import "./files.css";
 
 /* Reset */
 *, *::before, *::after { box-sizing: border-box; }
@@ -41,8 +42,6 @@ p { overflow-wrap: break-word; }
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
   --destructive-foreground: white;
   --destructive-hover: color-mix(in oklab, var(--destructive) 90%, transparent);
-  --added: light-dark(oklch(0.527 0.154 150.069), oklch(0.723 0.219 149.579));
-  --modified: light-dark(oklch(0.555 0.163 48.998), oklch(0.828 0.189 84.429));
   --border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
   --input: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 15%));
   --input-background: light-dark(transparent, oklch(1 0 0 / 4.5%));
@@ -80,8 +79,6 @@ p { overflow-wrap: break-word; }
   --leading: 1.5;
   --leading-sm: 1.25rem;
   --leading-lg: 1.5rem;
-  --one-line: 1lh;
-  --digit-width: 1ch;
 
   /* Spacing. --inset is the composer's edge, which the header rows and the
      alerts align to. */
@@ -125,7 +122,6 @@ p { overflow-wrap: break-word; }
   --icon-size: 1rem;
   --icon-size-sm: 0.75rem;
   --row-height: 2rem;
-  --row-height-sm: 1.75rem;
   --touch-height: 2.5rem;
   --control-height: 2rem;
   --control-height-sm: 1.5rem;

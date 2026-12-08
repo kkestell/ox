@@ -18,9 +18,8 @@ type Request =
   | { kind: "configure"; patch: SettingsPatch }
   | { kind: "interrupt" };
 
-// Detail is what the session's pane shows: its chat, a file in its
-// directory, or an image it stores.
-export type Detail = { kind: "chat" } | { kind: "file"; path: string } | { kind: "image"; id: string; label: string };
+// Detail is what the session's pane shows: its chat, or an image it stores.
+export type Detail = { kind: "chat" } | { kind: "image"; id: string; label: string };
 
 // imageTypes are the image types a prompt takes.
 export const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -58,18 +57,11 @@ type FormDraft = { answers: QuestionAnswer[]; page: number };
 
 type Draft<T> = [Store<T>, StoreSetter<T>];
 
-// Folders is which folders a session's file tree has expanded.
-export type Folders = {
-  isExpanded(path: string): boolean;
-  setExpanded(path: string, open: boolean): void;
-};
-
 // SessionControl is the page's side of one session: its composer text and
-// attached images, each pending approval's unsent answers, the folders its
-// file tree has expanded, what its pane shows, and the requests the page has in
-// flight for it, with their errors. It outlives the session's view, so leaving
-// the view, or reconnecting, keeps the text, images, answers, expanded
-// folders, and pane and repeats no request. A creation, send, configuration,
+// attached images, each pending approval's unsent answers, what its pane
+// shows, and the requests the page has in flight for it, with their errors. It
+// outlives the session's view, so leaving the view, or reconnecting, keeps the
+// text, images, answers, and pane and repeats no request. A creation, send, configuration,
 // and Stop exclude one another, so oxd receives them in the order the user
 // made them and a prompt runs with the settings the page shows. A new
 // session's control starts as its draft's composer, and its first send starts
@@ -101,17 +93,6 @@ export function createSessionControl(
   const cardDrafts = new Map<string, Draft<CardDraft>>();
   const formDrafts = new Map<string, Draft<FormDraft>>();
   const [error, attempt, , fail] = createAttempt();
-  // expanded holds the paths of the expanded folders in the file tree.
-  const [expanded, setExpanded] = createStore<Record<string, true>>({});
-  const folders: Folders = {
-    isExpanded: (path) => expanded[path] === true,
-    setExpanded(path, open) {
-      setExpanded((paths) => {
-        if (open) paths[path] = true;
-        else delete paths[path];
-      });
-    },
-  };
   const [detail, setDetail] = createSignal<Detail>({ kind: "chat" });
   // scroll is where the transcript is scrolled, which a rebuilt view restores:
   // its bottom, or an offset from its top.
@@ -294,13 +275,12 @@ export function createSessionControl(
     chosen,
     // creating is whether the page's session/create is in flight.
     creating: () => request()?.kind === "create",
-    folders,
     scroll: () => scroll,
     setScroll: (offset: number | "bottom") => {
       scroll = offset;
     },
     detail,
-    // show shows a file or image in the pane, or the chat again.
+    // show shows an image in the pane, or the chat again.
     show: setDetail,
     // create creates the session with the composer's prompt as its first, in
     // a worktree of its own when worktree is set, and calls onCreated with
