@@ -1,7 +1,8 @@
 # Web client rebuild: scope decisions and behavior the renders don't show
 
-The look is abb75757's rendering. Behavior is in `docs/interface.md` and
-`docs/dev/protocol.md`. This page holds only what neither settles.
+The look is abb75757's rendering, captured for every docs scene in `reference/`.
+Behavior is in `docs/interface.md` and `docs/dev/protocol.md`. This page holds
+only what neither settles.
 
 ## Scope decisions
 
