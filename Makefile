@@ -1,6 +1,6 @@
-.PHONY: run-dev restart-dev build-go build-mac build-mac-release build-ios test-go test-kit test-live update-fixtures \
-	test-mac-ui test-ios-ui lint-go format-go format-docs measure install-mac install-iphone \
-	install-hooks screenshots
+.PHONY: run-dev restart-dev build-go build-web build-mac build-mac-release build-ios test-go test-web test-web-e2e \
+	test-kit test-live update-fixtures test-mac-ui test-ios-ui lint-go lint-web format-go format-web format-docs \
+	measure install-mac install-iphone install-hooks screenshots
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -16,7 +16,14 @@ GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
 
-# run-dev runs oxd and Ox.app built from this checkout, and the iPhone app in a
+# The web client lives in cmd/ox/web. build-web builds it into dist, which ox
+# embeds; the build reruns when a file it reads changes.
+WEB := cmd/ox/web
+WEB_DIST := $(WEB)/dist/index.html
+WEB_SOURCES := $(shell find $(WEB)/src $(WEB)/public -type f 2>/dev/null) \
+	$(addprefix $(WEB)/,index.html package-lock.json tsconfig.json vite.config.ts)
+
+# run-dev runs oxd, the ox web relay, and Ox.app built from this checkout, and the iPhone app in a
 # new simulator device when the checkout's configuration sets iphone_port. It
 # runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
@@ -35,13 +42,14 @@ restart-dev:
 
 # build-go leaves the commit out of the binaries, so a binary changes only with
 # its code, and restart-dev leaves a service whose code is unchanged running.
-build-go:
-	go build -race -buildvcs=false -o bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+# ox embeds the web client's build.
+build-go: $(WEB_DIST)
+	go build -race -buildvcs=false -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 test-go: lint-go
 	go test -race ./...
 
-lint-go: $(GOLANGCI_LINT)
+lint-go: $(GOLANGCI_LINT) $(WEB_DIST)
 	gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go') | (! grep .)
 	go mod tidy -diff
 	go fix -diff ./...
@@ -50,6 +58,34 @@ lint-go: $(GOLANGCI_LINT)
 # format-go rewrites the Go in the style lint-go checks.
 format-go:
 	gofmt -w $$(git ls-files --cached --others --exclude-standard '*.go')
+
+# build-web builds the web client into dist, which ox embeds; the build reruns
+# when a file it reads changes.
+build-web: $(WEB_DIST)
+
+$(WEB_DIST): $(WEB)/node_modules $(WEB_SOURCES)
+	npm --prefix $(WEB) run build
+
+$(WEB)/node_modules: $(WEB)/package-lock.json
+	npm --prefix $(WEB) ci
+	touch $@
+
+# lint-web checks the web client's TypeScript and CSS, and test-web runs its
+# unit tests.
+lint-web: $(WEB)/node_modules
+	npm --prefix $(WEB) run lint
+
+test-web: lint-web
+	npm --prefix $(WEB) test
+
+# test-web-e2e drives the web client in headless Chromium against oxd with the
+# fake harness, or the specs named in ONLY, such as ONLY=session.
+test-web-e2e: $(WEB)/node_modules
+	npm --prefix $(WEB) run e2e -- $(ONLY)
+
+# format-web rewrites the web client in the style lint-web checks.
+format-web: $(WEB)/node_modules
+	npm --prefix $(WEB) run format
 
 # update-fixtures rewrites OxKit's fixtures from what oxd serves, which
 # test-go checks them against.

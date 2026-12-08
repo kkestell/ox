@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -69,7 +70,6 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 
 	complete := harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5`
 	for field, fields := range map[string]string{
-		"web_address":      complete + `,"web_address":"localhost:8080"`,
 		"permission_modes": strings.Replace(complete, `"models":`, `"permission_modes":[{"id":"auto","name":"Auto"}],"models":`, 1),
 	} {
 		if _, err := load(t, fields); err == nil || !strings.Contains(err.Error(), `unknown field "`+field+`"`) {
@@ -79,6 +79,61 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 
 	if _, err := load(t, complete+`}`); err == nil {
 		t.Error("a configuration followed by more content loaded")
+	}
+}
+
+// A tailscale_ip must be an IPv4 address within Tailscale's range, set
+// together with a tailscale_port. Without them, ox serves only its web
+// address.
+func TestTailnet(t *testing.T) {
+	for _, c := range []struct {
+		setting string
+		ok      bool
+		want    netip.AddrPort
+	}{
+		{``, true, netip.AddrPort{}},
+		{`,"tailscale_ip":""`, true, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.64.0.1","tailscale_port":17840`, true, netip.MustParseAddrPort("100.64.0.1:17840")},
+		{`,"tailscale_ip":"100.127.255.255","tailscale_port":1`, true, netip.MustParseAddrPort("100.127.255.255:1")},
+		{`,"tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.64.0.1"`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.64.0.1","tailscale_port":65536`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"not-an-ip","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.63.255.255","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"100.128.0.0","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"::ffff:100.64.0.1","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"fd7a:115c:a1e0::1","tailscale_port":17840`, true, netip.MustParseAddrPort("[fd7a:115c:a1e0::1]:17840")},
+		{`,"tailscale_ip":"fd7a:115c:a1e1::1","tailscale_port":17840`, false, netip.AddrPort{}},
+		{`,"tailscale_ip":"192.168.1.2","tailscale_port":17840`, false, netip.AddrPort{}},
+	} {
+		cfg, err := load(t, catalog+c.setting)
+		if (err == nil) != c.ok || err == nil && cfg.Tailnet() != c.want {
+			t.Errorf("%s: want %v, %v; got %v", c.setting, c.ok, c.want, err)
+		}
+	}
+}
+
+// The web address, when set, is on this machine's loopback interface, since
+// ox has no sign-in.
+func TestWebAddress(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"":                 true,
+		":8080":            false,
+		"0.0.0.0:8080":     false,
+		"[::]:8080":        false,
+		"localhost":        false,
+		"localhost:8080":   true,
+		"127.0.0.1:8080":   true,
+		"127.0.0.2:8080":   true,
+		"[::1]:8080":       true,
+		"100.64.1.2:8080":  false,
+		"192.168.1.2:8080": false,
+		"ox.test:8080":     false,
+	} {
+		cfg, err := load(t, catalog+`,"web_address":"`+addr+`"`)
+		if (err == nil) != ok || err == nil && cfg.WebAddress != addr {
+			t.Errorf("web_address %q: want accepted %v, got %v", addr, ok, err)
+		}
 	}
 }
 

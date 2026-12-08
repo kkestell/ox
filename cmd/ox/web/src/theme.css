@@ -1,0 +1,82 @@
+/* theme.css holds Ox.app's design system: Apple's text styles, system colors,
+   glass, and radii, as custom properties. The Mac layout's values are the
+   defaults; the iPhone layout below the breakpoint takes iOS's. A point in
+   Apple's tables is a CSS pixel. */
+:root {
+  /* Fonts. SF Pro and SF Mono come from the device. */
+  --system-font: -apple-system, system-ui, sans-serif;
+  --system-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Text styles, macOS */
+  --title2: 17px;
+  --title3: 15px;
+  --headline: 13px;
+  --headline-weight: 700;
+  --body: 13px;
+  --callout: 12px;
+  --subheadline: 11px;
+  --footnote: 10px;
+  --caption: 10px;
+  /* Code blocks and files, and shell commands and output, on both platforms. */
+  --code: 13px;
+  --code-small: 12px;
+
+  /* System colors, macOS where it differs from iOS */
+  --system-blue: light-dark(#007aff, #0a84ff);
+  --system-orange: light-dark(#ff9500, #ff9f0a);
+  --system-red: light-dark(#ff3b30, #ff453a);
+  --system-green: light-dark(#28cd41, #32d74b);
+  --system-cyan: light-dark(#32ade6, #64d2ff);
+  --system-accent: var(--system-blue);
+  --label: light-dark(#000, #fff);
+  --secondary-label: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+  --tertiary-label: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
+  --quaternary-label: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
+  --fill-secondary: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
+  --fill-tertiary: light-dark(rgb(118 118 128 / 12%), rgb(118 118 128 / 24%));
+  --fill-quaternary: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
+  --separator: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
+
+  /* Glass stands in for SwiftUI's .glassEffect(.regular); .glass applies it. */
+  --glass-fill: light-dark(rgb(255 255 255 / 60%), rgb(40 40 40 / 55%));
+  --glass-blur: blur(20px) saturate(180%);
+  --glass-highlight: inset 0 0 0 1px light-dark(rgb(255 255 255 / 50%), rgb(255 255 255 / 12%));
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+
+  /* Symbols draw at the size of the text around them. The activity indicator
+     turns one of its spokes at a time. */
+  --symbol-size: 1em;
+  --spinner-spokes: 8;
+
+  /* Radii */
+  --corner-small: 6px;
+  --corner: 10px;
+  --corner-large: 16px;
+  --corner-capsule: 9999px;
+}
+
+/* The iPhone layout. Panels.tsx switches layouts at the same width. */
+@media (max-width: 700px) {
+  :root {
+    --title2: 22px;
+    --title3: 20px;
+    --headline: 17px;
+    --headline-weight: 600;
+    --body: 17px;
+    --callout: 16px;
+    --subheadline: 15px;
+    --footnote: 13px;
+    --caption: 12px;
+
+    --system-green: light-dark(#34c759, #30d158);
+    --secondary-label: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));
+    --tertiary-label: light-dark(rgb(60 60 67 / 30%), rgb(235 235 245 / 30%));
+    --quaternary-label: light-dark(rgb(60 60 67 / 18%), rgb(235 235 245 / 16%));
+    --separator: light-dark(rgb(60 60 67 / 29%), rgb(84 84 88 / 60%));
+  }
+}
+
+.glass {
+  background: var(--glass-fill); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}

@@ -27,6 +27,7 @@ type Agent struct {
 	settings agent.Settings
 	turn     string              // the ID of the input whose turn is running
 	steps    []agent.Update      // the turn's updates still to publish, one per tick
+	pace     time.Duration       // the delay between the turn's steps
 	reply    string              // the turn's reply, sent once its steps are published; empty keeps it running
 	usage    []agent.UsageWindow // reported after the turn's reply, when the input asked
 	context  *agent.ContextUsage // reported after the turn's reply, when the input asked
@@ -38,6 +39,9 @@ type Agent struct {
 
 // step is the delay between a turn's steps.
 const step = 50 * time.Millisecond
+
+// streamLines is the length of a "stream" reply.
+const streamLines = 100
 
 // maxPieces is the most steps a reply or its reasoning streams in, so a turn's
 // length does not grow with its input.
@@ -126,7 +130,7 @@ func (a *Agent) Handle(event agent.Event) {
 		if len(a.steps) > 0 {
 			a.publish(a.steps[0])
 			a.steps = a.steps[1:]
-			a.after(step, tick{a.turn})
+			a.after(a.pace, tick{a.turn})
 			return
 		}
 		if a.reply != "" {
@@ -174,9 +178,10 @@ func (a *Agent) Idle() bool {
 // the reply, an input "read image" calls Read on red.png, whose result is
 // RedPNG, before the reply, an input "think <text>" streams text as reasoning
 // before the reply, an input "usage <percent> <percent>" reports those
-// percentages of the five-hour and weekly windows after the reply, and an
-// input "context <tokens> <window>" reports that context usage after the
-// reply.
+// percentages of the five-hour and weekly windows after the reply, an input
+// "context <tokens> <window>" reports that context usage after the reply, and
+// an input "stream <milliseconds>" streams a reply of streamLines lines, one
+// line per step, that far apart, as Claude streams a long reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -212,7 +217,20 @@ func (a *Agent) begin() {
 			agent.Update{Type: agent.UpdateToolUse, ToolUseID: id, ToolName: "Read", Input: json.RawMessage(`{"file_path":"red.png"}`)},
 			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
-	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
+	a.pace = step
+	if pace, ok := durationRequest("stream", input.Content); ok {
+		a.pace = pace
+		var lines []string
+		for i := range streamLines {
+			lines = append(lines, fmt.Sprintf("line %d\n\n", i+1))
+		}
+		a.reply = strings.Join(lines, "")
+		for _, line := range lines {
+			a.steps = append(a.steps, agent.Update{Type: agent.UpdateTextDelta, Text: line})
+		}
+	} else {
+		a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
+	}
 	a.usage = usageRequest(input.Content)
 	a.context = contextRequest(input.Content)
 	if d, ok := durationRequest("background", input.Content); ok {

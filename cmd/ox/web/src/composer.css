@@ -1,0 +1,198 @@
+/* The composer and the approvals that sit on it. */
+.composer { flex: none; margin: var(--inset); margin-bottom: max(var(--inset), var(--bottom-inset)); }
+.composer:not(.archived) { margin-top: var(--space-2); margin-bottom: max(var(--space-2), var(--bottom-inset)); }
+.composer.archived {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer); color: var(--muted-foreground);
+}
+.composer .box {
+  position: relative; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--composer-padding-x);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer);
+}
+.composer .box.dragging { border-style: dashed; border-color: var(--ring); }
+.composer .box form { display: flex; flex-direction: column; gap: var(--space-1); }
+.composer:has(.pending:not([hidden])) .box { filter: var(--drop-shadow-lg); }
+/* The prompt's text lines up with the paperclip's glyph below it. */
+.composer textarea {
+  min-height: 0; max-height: var(--composer-max-height); padding: var(--space-1) var(--space-2); border: 0; outline: none;
+  resize: none; field-sizing: content; background: transparent; line-height: var(--leading-lg);
+}
+.composer .box button.icon { width: var(--control-height); height: var(--control-height); }
+.composer .box .send::before { translate: 0 var(--space-px); }
+.composer .controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); }
+.composer .controls :is(.send, .stop) { margin-left: auto; }
+/* The status line takes the box's border and padding, so its glyphs sit under the box's. Its width decides which usage details show.
+   It keeps its height while empty, so the composer stays in place. */
+.composer .status-line {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height-sm); margin-top: var(--space-2);
+  padding: 0 calc(var(--border-width) + var(--composer-padding-x)); container-type: inline-size;
+}
+
+/* Pending approvals sit on the composer, their card tucked beneath it. */
+.pending {
+  max-height: var(--pending-max-height); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4);
+  margin: 0 var(--space-3) calc(-1 * var(--space-4)); padding: var(--space-4) var(--space-4) var(--space-8);
+  border: var(--border-width) solid var(--border); border-bottom: 0;
+  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; background: var(--card);
+}
+.pending[hidden] { display: none; }
+
+/* Attachments.tsx */
+.composer .box .paperclip { color: var(--muted-foreground); }
+.composer .thumbnails { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.composer .thumbnail { position: relative; }
+.composer .thumbnail > img { display: block; width: var(--thumbnail-size); height: var(--thumbnail-size); object-fit: cover; }
+.composer .thumbnail button.icon {
+  position: absolute; top: var(--space-0-5); right: var(--space-0-5); display: grid; place-items: center;
+  width: var(--icon-button-size-sm); height: var(--icon-button-size-sm); border-radius: var(--radius-full);
+  background: var(--secondary); color: var(--secondary-foreground);
+}
+.composer .thumbnail button.icon::before { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+.composer .thumbnail button.icon:hover { background: var(--secondary-hover); }
+
+/* ApprovalRequest.tsx */
+.approval { display: flex; flex-direction: column; gap: var(--space-3); }
+.approval[hidden] { display: none; }
+.approval > p { color: var(--foreground); }
+.approval .input { border-radius: var(--radius-md); background: var(--secondary); font-family: var(--font-mono); font-size: var(--text-xs); }
+.approval .input summary { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); list-style: none; cursor: default; }
+.approval .input summary::-webkit-details-marker { display: none; }
+/* The subject shows the input's first lines; expanding shows all of it. */
+.approval .input .subject {
+  flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--subject-lines); overflow: hidden;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.approval .input .icon { flex: none; color: var(--muted-foreground); }
+.approval .input[open] .icon { transform: rotate(180deg); }
+.approval .input pre {
+  max-height: var(--scroll-max-height); overflow-y: auto; padding: var(--space-2) var(--space-3);
+  border-top: var(--border-width) solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.approval .choice { display: grid; grid-template-columns: auto [text] 1fr; align-items: start; column-gap: var(--space-3); padding: var(--space-1-5) 0; }
+.approval .choice label { line-height: var(--leading-sm); color: var(--foreground); }
+.approval .choice input:is([type="radio"], [type="checkbox"]) { margin-top: var(--space-0-5); }
+.approval .choice:last-child input:is([type="radio"], [type="checkbox"]) { margin-top: var(--space-2); }
+.approval .question { display: flex; flex-direction: column; min-width: 0; border: 0; }
+.approval .question[hidden] { display: none; }
+.approval .question legend { padding: 0; margin-bottom: var(--space-1); color: var(--foreground); }
+.approval .question .header, .approval .choice .description { display: block; color: var(--muted-foreground); font-size: var(--text-md); }
+.approval .choice .preview { grid-column: text; margin-top: var(--space-2); color: var(--foreground); }
+.approval input[type="text"] { height: var(--control-height); }
+/* The buttons stay at the foot of the visible region while the card scrolls beneath them. The row's
+   padding, pulled back by its negative margin, fills the strip the composer's box overlaps, so nothing
+   shows between the buttons and the box and the row never reaches into the next card. */
+.approval .actions {
+  position: sticky; bottom: calc(-1 * var(--space-4)); display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2);
+  margin-bottom: calc(-1 * var(--space-4)); padding-bottom: var(--space-4); background: var(--card);
+}
+.approval .actions .position { margin-right: auto; font-size: var(--text-md); color: var(--muted-foreground); }
+
+/* SettingsFields.tsx */
+.composer .controls > button.picker, .composer .select { height: var(--control-height-sm); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--muted-foreground); }
+.composer .controls > button.picker:hover, .composer .select:hover { background: var(--accent); }
+.composer .controls > button.picker { flex: 0 1 auto; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); }
+.picker .model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.picker .effort-name { opacity: var(--opacity-dim); }
+.model-picker {
+  position-area: top span-right; position-try-fallbacks: flip-block; inset: auto; margin: 0 0 var(--space-1);
+  width: var(--popover-width); max-width: var(--popover-max-width); padding: var(--space-2); flex-direction: column; gap: var(--space-2);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
+  color: var(--foreground); box-shadow: var(--shadow-md);
+}
+.model-picker:popover-open { display: flex; }
+.model-picker .search { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height-lg); padding: 0 var(--space-3); }
+.model-picker .search .icon::before { opacity: var(--opacity-faint); }
+.model-picker .search input { flex: 1; min-width: 0; height: var(--control-height-lg); border: 0; background: transparent; outline: none; }
+.model-picker .options { max-height: var(--list-max-height); overflow-y: auto; }
+.model-picker .option {
+  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-sm); cursor: default; user-select: none;
+}
+.model-picker .option[aria-selected="true"] { background: var(--accent); }
+.model-picker .option .model { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.model-picker .option .check { color: var(--muted-foreground); }
+.model-picker .empty { padding: var(--space-6) 0; text-align: center; }
+.invisible { visibility: hidden; }
+
+/* The slider's thumb stays inside the track, so a step at fraction --p sits
+   half a thumb plus p of the width less a thumb from the start. */
+.effort { display: grid; gap: var(--space-3); padding: var(--space-2); }
+:is(.effort input[type="range"], .ticks span) { --at: calc(var(--slider-thumb-size) / 2 + var(--p) * (100% - var(--slider-thumb-size))); }
+.effort input[type="range"] { appearance: none; width: 100%; height: var(--slider-thumb-size); border: 0; background: transparent; }
+.effort input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--slider-track-height); border-radius: var(--radius-full);
+  background: linear-gradient(to right, var(--primary) var(--at), var(--muted) var(--at));
+}
+.effort input[type="range"]::-moz-range-track { height: var(--slider-track-height); border-radius: var(--radius-full); background: var(--muted); }
+.effort input[type="range"]::-moz-range-progress { height: var(--slider-track-height); border-radius: var(--radius-full); background: var(--primary); }
+.effort input[type="range"]::-webkit-slider-thumb {
+  appearance: none; width: var(--slider-thumb-size); height: var(--slider-thumb-size);
+  margin-top: calc((var(--slider-track-height) - var(--slider-thumb-size)) / 2);
+  border: var(--border-width) solid var(--primary); border-radius: var(--radius-full); background: var(--slider-thumb); box-shadow: var(--shadow-sm);
+}
+.effort input[type="range"]::-moz-range-thumb {
+  width: var(--slider-thumb-size); height: var(--slider-thumb-size); border: var(--border-width) solid var(--primary);
+  border-radius: var(--radius-full); background: var(--slider-thumb); box-shadow: var(--shadow-sm);
+}
+.effort input[type="range"]:focus-visible { outline: none; }
+.effort input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 var(--ring-width-lg) var(--focus-ring); }
+.ticks { position: relative; height: var(--ticks-height); margin-top: calc(-1 * var(--space-1)); font-size: var(--text-2xs); color: var(--muted-foreground); }
+.ticks span {
+  position: absolute; top: 0; left: var(--at); translate: -50% 0;
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+}
+.ticks span::before { content: ""; width: var(--border-width); height: var(--tick-length); background: var(--muted-foreground); }
+
+/* The chevron sits where the picker's does: a space after the text, half a
+   row's padding from the edge. */
+.composer .select { position: relative; flex: none; display: inline-flex; align-items: center; }
+.composer .select select {
+  appearance: none; height: 100%; padding: 0 calc(var(--space-2) + var(--icon-size) + var(--space-1-5)) 0 var(--space-2);
+  border: 0; border-radius: inherit; background: transparent; outline: none; cursor: pointer; field-sizing: content;
+}
+.composer .select .icon { position: absolute; right: var(--space-2); pointer-events: none; }
+.composer .select:not(.pointer):has(select:focus-visible) { outline: var(--focus-outline); }
+.composer .select:has(select:disabled) { opacity: var(--opacity-faint); }
+.composer .select select:disabled { cursor: default; }
+
+/* Usage.tsx */
+.composer .usage {
+  flex: none; display: flex; align-items: center; gap: var(--space-4); height: var(--control-height-sm); margin-left: auto;
+  padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--muted-foreground); white-space: nowrap;
+}
+.usage .window { display: flex; align-items: center; gap: var(--space-1-5); }
+.usage :is(.percent, .left) { font-variant-numeric: tabular-nums; }
+/* The bar fills to --used, and its marker stands at --elapsed, how much of the window has passed. */
+.usage .bar {
+  position: relative; width: var(--usage-bar-width); height: var(--usage-bar-height);
+  border-radius: var(--radius-full); background: var(--usage-track);
+}
+.usage .fill { display: block; width: var(--used); height: 100%; border-radius: inherit; background: var(--muted-foreground); }
+.usage .fill.warn { background: var(--warning); }
+.usage .fill.high { background: var(--critical); }
+.usage .elapsed {
+  position: absolute; top: 50%; left: var(--elapsed); width: var(--border-width-lg); height: var(--space-2);
+  translate: -50% -50%; border-radius: var(--radius-full); background: var(--foreground);
+}
+.usage .reset { opacity: var(--opacity-faint); }
+/* A narrower status line drops each window's bar, then its time left, at the widths the longest times need. */
+@container (max-width: 22rem) {
+  .usage .bar { display: none; }
+}
+@container (max-width: 15rem) {
+  .usage .left { display: none; }
+}
+
+@media (pointer: coarse) {
+  .composer .controls > button.picker, .composer .select { height: var(--control-height); font-size: var(--text-xl); }
+  .composer .usage { height: var(--control-height); font-size: var(--text-lg); }
+  .composer .status-line { min-height: var(--control-height); }
+  /* The larger text needs a wider status line for each usage detail. */
+  @container (max-width: 24.5rem) {
+    .usage .bar { display: none; }
+  }
+  @container (max-width: 17.5rem) {
+    .usage .left { display: none; }
+  }
+  .composer .select select { font-size: inherit; }
+}

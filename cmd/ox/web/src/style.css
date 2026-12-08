@@ -1,0 +1,337 @@
+/* style.css holds the reset, the design tokens, and the base elements and
+   controls every area shares. Each area's rules live in its own file. */
+@import "./theme.css";
+@import "./layout.css";
+@import "./sidebar.css";
+@import "./transcript.css";
+@import "./composer.css";
+
+/* Reset */
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+html, body { height: 100%; }
+/* The page is fixed to the window; a drag past a scroller's end leaves it in
+   place. iOS Safari enlarges text in wide blocks, such as a file's unwrapped
+   lines. */
+html { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, button, textarea, select { font: inherit; color: inherit; }
+pre, code { font-family: var(--font-mono); }
+p { overflow-wrap: break-word; }
+
+/* Tokens: every design value. The palette is shadcn/ui's neutral palette. */
+:root {
+  color-scheme: light dark;
+
+  /* Palette */
+  --background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --text: light-dark(#404040, #d4d4d4);
+  --card: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --muted: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --muted-foreground: light-dark(oklch(0.556 0 0), oklch(0.708 0 0));
+  --primary: light-dark(oklch(0.205 0 0), oklch(0.922 0 0));
+  --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
+  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
+  --secondary: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --secondary-foreground: light-dark(oklch(0.205 0 0), oklch(0.985 0 0));
+  --secondary-hover: color-mix(in oklab, var(--secondary) 80%, transparent);
+  --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0 / 50%));
+  --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
+  --destructive-foreground: white;
+  --destructive-hover: color-mix(in oklab, var(--destructive) 90%, transparent);
+  --added: light-dark(oklch(0.527 0.154 150.069), oklch(0.723 0.219 149.579));
+  --modified: light-dark(oklch(0.555 0.163 48.998), oklch(0.828 0.189 84.429));
+  --border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
+  --input: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 15%));
+  --input-background: light-dark(transparent, oklch(1 0 0 / 4.5%));
+  --ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
+  --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
+  --overlay: rgb(0 0 0 / 50%);
+  --backdrop-blur: 8px;
+  --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+  --sidebar: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
+  --sidebar-accent: light-dark(oklch(0.97 0 0), color-mix(in srgb, oklch(0.269 0 0) 50%, var(--sidebar)));
+  --sidebar-selected: light-dark(oklch(0.94 0 0), var(--secondary));
+  --pane: color-mix(in oklab, var(--background), var(--card));
+  --composer: light-dark(var(--card), color-mix(in oklab, oklch(0.205 0 0), white 4%));
+  --usage-track: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
+  --warning: oklch(0.769 0.188 70.08);
+  --critical: oklch(0.637 0.237 25.331);
+  --status-idle: #525252;
+  --status-running: #16a34a;
+  --status-running-bright: #4ade80;
+  --slider-thumb: white;
+  --radio-checked: radial-gradient(circle, var(--primary) 0 3.5px, transparent 4px);
+
+  /* Type */
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 0.9375rem;
+  --text-xl: 1rem;
+  --text-2xl: 1.0625rem;
+  --text-3xl: 1.125rem;
+  --text-h1: calc(1em + 0.25rem);
+  --text-h2: calc(1em + 0.125rem);
+  --font-normal: 400;
+  --font-medium: 500;
+  --font-semibold: 600;
+  --leading: 1.5;
+  --leading-sm: 1.25rem;
+  --leading-lg: 1.5rem;
+  --one-line: 1lh;
+  --digit-width: 1ch;
+
+  /* Spacing. --inset is the composer's edge, which the header rows and the
+     alerts align to. */
+  --space-px: 1px;
+  --space-0-5: 0.125rem;
+  --space-1: 0.25rem;
+  --space-1-5: 0.375rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --inset: var(--space-4);
+
+  /* Radii */
+  --radius: 0.625rem;
+  --radius-xs: 0.25rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: 1rem;
+  --radius-full: 9999px;
+
+  /* Borders and rings */
+  --border-width: 1px;
+  --border-width-md: 1.5px;
+  --border-width-lg: 2px;
+  --ring-width: 3px;
+  --ring-width-lg: 4px;
+  --focus-outline: var(--ring-width) solid var(--focus-ring);
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 5%);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%);
+  --drop-shadow-lg: drop-shadow(0 10px 8px rgb(0 0 0 / 4%)) drop-shadow(0 4px 3px rgb(0 0 0 / 10%));
+
+  /* Sizes. --header-height is the height of the tab strips and of the
+     headers beside them. */
+  --icon-size: 1rem;
+  --icon-size-sm: 0.75rem;
+  --header-height: 2.75rem;
+  --row-height: 2rem;
+  --row-height-sm: 1.75rem;
+  --touch-height: 2.5rem;
+  --control-height: 2rem;
+  --control-height-sm: 1.5rem;
+  --control-height-lg: 2.25rem;
+  --touch-control-width: 2.25rem;
+  --icon-button-size: 1.75rem;
+  --icon-button-size-sm: 1.25rem;
+  --status-dot: 0.5rem;
+  --marker-width: 1.5rem;
+  --session-indent: 1.25rem;
+  --tree-indent: 1rem;
+  --panel-min-width: 10rem;
+  --panel-max-width: 40rem;
+  --group-min-width: 15rem;
+  --drawer-width: min(18rem, 85vw);
+  --dialog-width: 32rem;
+  --menu-min-width: 11rem;
+  --menu-max-width: 18rem;
+  --popover-width: 20rem;
+  --popover-max-width: calc(100vw - 2rem);
+  --prompt-max-width: 75%;
+  --image-max-height: 16rem;
+  --list-max-height: 16rem;
+  --scroll-max-height: 20rem;
+  --pending-max-height: 50cqh;
+  --subject-lines: 3;
+  --composer-max-height: calc(8lh + 0.5rem);
+  --composer-padding-x: var(--space-2);
+  --thumbnail-size: 4rem;
+  --usage-bar-width: 3rem;
+  --usage-bar-height: 0.25rem;
+  --slider-track-height: 0.375rem;
+  --slider-thumb-size: 1rem;
+  --tick-length: 0.375rem;
+  --ticks-height: 2.25rem;
+
+  /* Layers */
+  --z-raised: 1;
+  --z-overlay: 2;
+  --z-drawer: 3;
+
+  /* Motion */
+  --duration-fast: 0.1s;
+  --duration: 0.2s;
+  --delay-hover: 0.3s;
+  --duration-loop: 1s;
+
+  /* Opacity */
+  --opacity-faint: 0.5;
+  --opacity-dim: 0.6;
+}
+
+/* Base elements */
+body {
+  font-family: var(--font-sans); font-size: var(--text-md); font-weight: var(--font-normal); line-height: var(--leading);
+  color: var(--text); background: var(--background); -webkit-font-smoothing: antialiased;
+}
+*:hover { scrollbar-color: var(--scrollbar-thumb) transparent; }
+:focus-visible { outline: var(--focus-outline); outline-offset: 0; }
+
+.icon::before, .marker::before {
+  content: ""; display: block; flex: none; width: var(--icon-size); height: var(--icon-size);
+  background: currentColor; mask: var(--icon) center / contain no-repeat;
+}
+.folder-plus { --icon: url(lucide-static/icons/folder-plus.svg); }
+.plus { --icon: url(lucide-static/icons/plus.svg); }
+.ellipsis { --icon: url(lucide-static/icons/ellipsis.svg); }
+.archive { --icon: url(lucide-static/icons/archive.svg); }
+.circle-dashed { --icon: url(lucide-static/icons/circle-dashed.svg); }
+.send { --icon: url(lucide-static/icons/send.svg); }
+.stop { --icon: url(lucide-static/icons/square.svg); }
+.arrow-down { --icon: url(lucide-static/icons/arrow-down.svg); }
+.chevron-down { --icon: url(lucide-static/icons/chevron-down.svg); }
+.chevron-right { --icon: url(lucide-static/icons/chevron-right.svg); }
+.folder { --icon: url(lucide-static/icons/folder.svg); }
+.folder-open { --icon: url(lucide-static/icons/folder-open.svg); }
+.file { --icon: url(lucide-static/icons/file.svg); }
+.image { --icon: url(lucide-static/icons/image.svg); }
+.message-square { --icon: url(lucide-static/icons/message-square.svg); }
+.messages-square { --icon: url(lucide-static/icons/messages-square.svg); }
+.git-pull-request { --icon: url(lucide-static/icons/git-pull-request.svg); }
+.chevrons-up-down { --icon: url(lucide-static/icons/chevrons-up-down.svg); }
+.x { --icon: url(lucide-static/icons/x.svg); }
+.paperclip { --icon: url(lucide-static/icons/paperclip.svg); }
+.wrap-text { --icon: url(lucide-static/icons/wrap-text.svg); }
+.eye { --icon: url(lucide-static/icons/eye.svg); }
+.panel-left { --icon: url(lucide-static/icons/panel-left.svg); }
+.git-branch { --icon: url(lucide-static/icons/git-branch.svg); }
+.git-commit { --icon: url(lucide-static/icons/git-commit.svg); }
+.code { --icon: url(lucide-static/icons/code.svg); }
+.file-diff { --icon: url(lucide-static/icons/file-diff.svg); }
+.square-arrow-out-up-right { --icon: url(lucide-static/icons/square-arrow-out-up-right.svg); }
+.search-icon { --icon: url(lucide-static/icons/search.svg); }
+.check { --icon: url(lucide-static/icons/check.svg); }
+.bot { --icon: url(lucide-static/icons/bot.svg); }
+.loader { --icon: url(lucide-static/icons/loader-circle.svg); }
+.loader::before { animation: spin var(--duration-loop) linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Buttons, after shadcn/ui's Button: a bare button has no look of its own,
+   and its variants are classes. button.icon is the ghost icon button. */
+button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; white-space: nowrap;
+  border: 0; border-radius: var(--radius-md); background: transparent; box-shadow: none; cursor: pointer;
+}
+button:disabled { opacity: var(--opacity-faint); pointer-events: none; }
+button:is(.outline, .primary, .destructive) {
+  gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3);
+  border: var(--border-width) solid transparent; font-weight: var(--font-medium);
+}
+button.outline { border-color: var(--input); background: var(--input-background); box-shadow: var(--shadow-xs); }
+button.outline:hover { background: var(--accent); }
+button.primary { background: var(--primary); color: var(--primary-foreground); }
+button.primary:hover { background: var(--primary-hover); }
+button.destructive { background: var(--destructive); color: var(--destructive-foreground); }
+button.destructive:hover { background: var(--destructive-hover); }
+button.icon { width: var(--icon-button-size); height: var(--icon-button-size); }
+button.icon:hover { background: var(--accent); }
+
+input[type="text"] {
+  height: var(--control-height-lg); padding: 0 var(--space-3); border: var(--border-width) solid var(--input);
+  border-radius: var(--radius-md); background: var(--input-background); box-shadow: var(--shadow-xs);
+}
+input:is([type="text"], [type="radio"], [type="checkbox"]):focus-visible { border-color: var(--ring); }
+input:disabled { opacity: var(--opacity-faint); }
+input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
+input:is([type="radio"], [type="checkbox"]) {
+  appearance: none; flex: none; width: var(--icon-size); height: var(--icon-size);
+  border: var(--border-width) solid var(--input); background: var(--input-background); box-shadow: var(--shadow-xs);
+}
+input[type="radio"] { border-radius: var(--radius-full); }
+input[type="radio"]:checked { background: var(--radio-checked), var(--input-background); }
+input[type="checkbox"] { border-radius: var(--radius-xs); }
+input[type="checkbox"]:checked::before {
+  content: ""; display: block; width: 100%; height: 100%; background: var(--primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+
+[role="alert"] { color: var(--destructive); }
+[role="status"] { color: var(--muted-foreground); }
+
+dialog {
+  margin: auto; width: calc(100% - var(--space-8)); max-width: var(--dialog-width); padding: var(--space-6);
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-lg); background: var(--background);
+  color: var(--text); box-shadow: var(--shadow-lg);
+}
+dialog::backdrop { background: var(--overlay); }
+dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+dialog input { width: 100%; margin-bottom: var(--space-2); }
+dialog h2 { width: 100%; font-size: var(--text-3xl); font-weight: var(--font-semibold); color: var(--foreground); }
+dialog .description { width: 100%; margin-bottom: var(--space-2); color: var(--muted-foreground); }
+dialog [role="alert"] { margin-top: var(--space-3); }
+/* The lost connection's message and its Reload button share one row. */
+dialog.lost-connection { width: fit-content; }
+dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); }
+dialog.lost-connection form { flex-wrap: nowrap; align-items: center; gap: var(--space-4); }
+dialog.lost-connection .description { width: auto; margin-bottom: 0; }
+
+/* Menu.tsx */
+/* A menu opens below its button, its right edges aligned, or down and to the
+   right of a secondary click's point, and flips about its anchor to stay on
+   screen. */
+.menu {
+  position: fixed; inset: auto; margin: 0; min-width: var(--menu-min-width); max-width: var(--menu-max-width); padding: var(--space-1);
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
+  color: var(--foreground); box-shadow: var(--shadow-md);
+}
+.menu:popover-open { display: flex; flex-direction: column; }
+.menu.below { position-area: bottom span-left; }
+.menu.at-point { position-area: bottom right; }
+.menu-point { position: fixed; width: 0; height: 0; pointer-events: none; }
+.menu [role="menuitem"] {
+  min-height: var(--row-height); padding: var(--space-1-5) var(--space-2); flex-direction: column; align-items: flex-start;
+  justify-content: center; text-align: left; white-space: normal;
+}
+.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--accent); outline: none; }
+.menu [role="menuitem"]:disabled { opacity: 1; color: var(--muted-foreground); }
+.menu .reason { font-size: var(--text-xs); }
+
+/* Icon.tsx: an inline Lucide icon at the size of the text around it. A filled
+   icon fills its outline and draws its inner strokes in the surface's color. */
+.symbol { display: inline-flex; flex: none; vertical-align: middle; }
+.symbol > svg { width: var(--symbol-size); height: var(--symbol-size); }
+.symbol.filled > svg > :first-child { fill: currentColor; }
+.symbol.filled > svg > :not(:first-child) { stroke: var(--background); }
+
+/* Spinner.tsx: the activity indicator turns one spoke at a time. */
+.progress { display: inline-flex; color: var(--secondary-label); }
+.progress > svg { width: var(--symbol-size); height: var(--symbol-size); animation: spin var(--duration-loop) steps(var(--spinner-spokes)) infinite; }
+
+/* Dialogs.tsx: alerts and confirmations, centered with their buttons in a row. */
+dialog.alert { width: fit-content; max-width: var(--dialog-width); }
+
+/* HarnessIcon.tsx */
+.harness-icon { flex: none; width: var(--icon-size); height: var(--icon-size); }
+
+/* Touch screens: text at iOS's body size, the text fields included. Every
+   field is 16px or larger, which keeps Safari from zooming in on it on focus. */
+@media (pointer: coarse) {
+  body { font-size: var(--text-2xl); }
+  textarea, select, input:not([type="radio"], [type="checkbox"], [type="range"]) { font-size: var(--text-2xl); }
+}
