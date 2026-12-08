@@ -336,6 +336,7 @@ func (a *Agent) turnResult(m message) {
 	if strings.HasPrefix(m.TerminalReason, "aborted") {
 		// errors[] holds only internal diagnostics for an interrupt.
 		result.Text = "Interrupted"
+		result.Interrupted = true
 	} else if result.IsError {
 		result.Text = m.errorText()
 	}

@@ -128,6 +128,8 @@ const sessionInstructions = "\"Another session\" or \"the other agent\" means an
 	"Answers arrive later as new input, and when a child session ends its turn, Ox sends you its final reply, " +
 	"so end your turn instead of waiting or polling with `read_session`.\n\n" +
 	"A parked session has no running process, and a message starts it. Message one only when you need it.\n\n" +
+	"An interruption reported by Ox means the user deliberately stopped the session, not that its turn failed. " +
+	"Do not restart that session or resume its task unless the user explicitly asks you to.\n\n" +
 	"When a child session has sent its final reply and you will send it nothing more, archive it with `archive_session`. " +
 	"That stops it and the sessions beneath it and leaves them out of `list_sessions`; " +
 	"`unarchive_session` brings one back by its session ID.\n\n" +
@@ -167,7 +169,8 @@ func init() {
 			name: "send_message",
 			description: "Send a message to one of your child sessions, named by its session ID from create_session or list_sessions. " +
 				"It takes the message after its current step, or runs it next, and a parked session starts for it. " +
-				"When its turn ends, its final reply reaches you as a report. Any other session is refused.",
+				"When its turn ends, its final reply reaches you as a report. Any other session is refused. " +
+				"Do not message a session the user deliberately stopped unless the user explicitly asks you to resume it.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
