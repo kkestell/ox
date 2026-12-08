@@ -10,8 +10,8 @@
   --sidebar-row-padding: 6px;
   --sidebar-row-corner: 8px;
   --sidebar-indent: 20px;
-  /* The title and its family chevron, the gap before the mark, the mark's
-     column, and the fade over a cut title's end. */
+  /* The title and its family chevron, the gap before the mark, and the mark's
+     column. */
   --sidebar-chevron-gap: 6px;
   --sidebar-chevron-width: 16px;
   --sidebar-chevron-size: 11px;
@@ -19,7 +19,6 @@
   --sidebar-mark-width: 16px;
   --sidebar-mark-symbol: 17px;
   --sidebar-spinner: 16px;
-  --sidebar-fade: linear-gradient(to right, black calc(100% - 24px), transparent);
   /* Workspace headings: 4 points below on the Mac, groups apart. */
   --sidebar-heading-inset: 4px;
   --sidebar-heading-height: 19px;
@@ -143,15 +142,8 @@ nav.sidebar[hidden] { display: none; }
 .sidebar .row .symbol.filled > svg > :not(:first-child) { stroke: var(--sidebar-background); }
 .sidebar .row.selected .symbol.filled > svg > :not(:first-child) { stroke: var(--sidebar-selection); }
 
-/* A title is one line, which fades over its end when the row cuts it short:
-   the fade's animation runs only while the title can scroll, so only while
-   it overflows. */
 .sidebar .title {
-  display: block; min-width: 0; overflow: hidden; white-space: nowrap;
-  animation: sidebar-cut linear both; animation-timeline: scroll(self inline);
-}
-@keyframes sidebar-cut {
-  from, to { mask-image: var(--sidebar-fade); }
+  display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .sidebar .row.strong .title { font-weight: var(--font-bold); }
 .sidebar .title.shimmer {

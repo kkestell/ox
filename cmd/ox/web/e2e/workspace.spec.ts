@@ -275,6 +275,17 @@ test("the file tree lists folders first and hides `.git`", async ({ ox: page, se
   await expect(entry(page, ".git")).toHaveCount(0);
 });
 
+test("long file and folder names remain accessible and open their entries", async ({ ox: page, services }) => {
+  const folderName = "generated-resources-for-existing-tenant-billing-accounts";
+  const fileName = "refresh_all_existing_organizations_with_legacy_billing_plans_test.go";
+  mkdirSync(join(services.workspace, folderName));
+  writeFileSync(join(services.workspace, folderName, fileName), "package billing\n");
+  await newSession(page, "first");
+  await showFiles(page);
+  await openFile(page, `${folderName}/${fileName}`);
+  await expect(viewer(page)).toHaveText("package billing\n");
+});
+
 test("a worktree session's file tree holds only committed files", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
