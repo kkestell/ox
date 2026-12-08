@@ -36,7 +36,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 
 ## Close the milestone
 
-7. When every rule of the milestone file, or every fix, is committed, run `/ox-task` once more with a description asking only for the milestone's closing visual check of all its scenes and the fixes it finds. A milestone with no scenes skips this step.
+7. When every rule of the milestone file, or every fix, is committed, run `/ox-task` once more with a description asking only for the milestone's closing visual check and the fixes it finds. The check judges only the scenes that show what this milestone and earlier ones build. A milestone with no such scenes skips this step.
 8. Give the final response.
 
 ## Final response
