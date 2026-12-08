@@ -69,9 +69,9 @@ export async function open(page: Page, services: Services) {
 
 // addWorkspace adds the directory at path through the Add workspace dialog.
 export async function addWorkspace(page: Page, path: string) {
-  await page.getByRole("button", { name: "Add workspace" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add workspace" });
-  await dialog.getByRole("textbox", { name: "Directory" }).fill(path);
+  await page.getByRole("button", { name: "Add Workspace" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Add Workspace" });
+  await dialog.getByRole("textbox", { name: "Absolute path on Mac" }).fill(path);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(workspaceSection(page, path)).toBeVisible();
 }
@@ -79,7 +79,7 @@ export async function addWorkspace(page: Page, path: string) {
 export const prompt = (page: Page) => page.getByRole("textbox", { name: "Prompt" });
 export const send = (page: Page) => page.getByRole("button", { name: "Send", exact: true });
 export const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
-export const newSessionButton = (page: Page) => page.getByRole("button", { name: "New session" });
+export const newSessionButton = (page: Page) => page.getByRole("button", { name: "New Session", exact: true });
 // The model picker is named "Model" followed by what it shows.
 export const model = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Model\b/ });
 // openModelPicker opens the model picker and waits for its toggle handler,
@@ -223,7 +223,7 @@ export async function setSafeArea(page: Page, insets: { top: number; bottom: num
 }
 
 // sessionId is the ID of the session the page shows.
-export const sessionId = (page: Page) => decodeURIComponent(new URL(page.url()).hash.slice(1));
+export const sessionId = (page: Page) => decodeURIComponent(new URL(page.url()).hash.slice(1).split("/")[0]);
 
 // rpcCalls collects the params of each request for method the page posts
 // from now on.
@@ -321,7 +321,7 @@ export async function cutReply(page: Page, field: "session_id" | "message_id") {
 export const files = (page: Page) => page.getByRole("complementary", { name: "Files" });
 // entry is the file tree's button for the file or folder called name.
 export const entry = (page: Page, name: string) => files(page).getByRole("button", { name, exact: true });
-export const togglePanel = (page: Page) => page.getByRole("button", { name: "Toggle panel" });
+export const togglePanel = (page: Page) => page.getByRole("button", { name: "Files", exact: true });
 export const back = (page: Page) => page.getByRole("button", { name: "Back", exact: true });
 // fileTab is the pane's title while it shows the file called name.
 export const fileTab = (page: Page, name: string) =>
@@ -339,5 +339,5 @@ export async function openFile(page: Page, path: string) {
   const names = path.split("/");
   for (const name of names.slice(0, -1)) await entry(page, name).click();
   await entry(page, names.at(-1) ?? path).click();
-  await expect(heading(page)).toHaveText(path);
+  await expect(heading(page)).toHaveText(names.at(-1) ?? path);
 }

@@ -603,7 +603,9 @@ above 700 CSS pixels wide and as it does on iPhone below.
 `ox` serves the client on [`web_address`](../configuration.md) (or
 `-web-address`), a loopback address, and on `tailscale_ip`:`tailscale_port` when
 both are set. It has no authentication: whoever reaches a listener drives `oxd`,
-so it listens on nothing but this machine and the tailnet.
+so it listens on nothing but this machine and the tailnet. The pairing-code and
+unpair RPCs are local administrative operations: only a loopback peer may call
+them through the relay.
 
 | Route                                 | Purpose                                                                                                                                                                                                                                        |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

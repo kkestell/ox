@@ -62,7 +62,19 @@ export function createDraft(workspaceId: string, ox: ReturnType<typeof useOx>, s
     repository,
     askRepository,
     created,
-    create,
+    send() {
+      const selected = choice();
+      if (
+        !selected ||
+        repository() === "unknown" ||
+        repository() === "asking" ||
+        !control.canCreate() ||
+        !control.sendable()
+      )
+        return;
+      const { harness, ...settings } = selected;
+      create(harness, settings, worktree() && repository() === "repository");
+    },
     saved: mirror,
   };
 }
@@ -102,10 +114,7 @@ export function NewSessionView(props: { draft: Draft }) {
   };
   const create = (event: SubmitEvent) => {
     event.preventDefault();
-    const choice = draft.choice();
-    if (!choice || !known()) return;
-    const { harness, ...settings } = choice;
-    draft.create(harness, settings, location() === "worktree");
+    draft.send();
   };
   const drop = createImageDrop(draft.control, () => true);
   return (

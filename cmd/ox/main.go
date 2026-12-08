@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -241,7 +242,28 @@ func (r *relay) rpc(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if _, err := conn.Write(append(body, '\n')); err != nil {
+	// Pairing is a local administrative operation, just as on the native
+	// protocol. Validate and compact a single JSON message before forwarding.
+	var envelope struct {
+		Method string `json:"method"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		http.Error(w, "expected one JSON request", http.StatusBadRequest)
+		return
+	}
+	if envelope.Method == "iphone/pairing" || envelope.Method == "iphone/unpair" {
+		peer, err := netip.ParseAddrPort(req.RemoteAddr)
+		if err != nil || !peer.Addr().Unmap().IsLoopback() {
+			http.Error(w, "iPhone pairing is available only on the Mac running Ox", http.StatusForbidden)
+			return
+		}
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, body); err != nil {
+		http.Error(w, "expected one JSON request", http.StatusBadRequest)
+		return
+	}
+	if _, err := conn.Write(append(compact.Bytes(), '\n')); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}

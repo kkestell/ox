@@ -117,16 +117,20 @@ test("a workspace added with a trailing slash is named for its directory", async
   await addWorkspace(page, `${services.workspace}/`);
 });
 
-test("a draft holds Send until the session list loads", async ({ page, services }) => {
+test("the window waits for the workspace list before allowing a new workspace or session", async ({
+  page,
+  services,
+}) => {
   const list = await hold(page, "workspace/list");
   await page.goto(services.url);
   await list.arrived;
-  await addWorkspace(page, services.workspace);
-  await newSessionButton(page).click();
-  await prompt(page).fill("draft before catalog");
-  await expect(send(page)).toBeDisabled();
+  const add = page.getByRole("button", { name: "Add Workspace" });
+  await expect(add).toBeDisabled();
+  await expect(newSessionButton(page)).toBeDisabled();
   list.release();
-  await expect(send(page)).toBeEnabled();
+  await expect(add).toBeEnabled();
+  await addWorkspace(page, services.workspace);
+  await expect(newSessionButton(page)).toBeEnabled();
 });
 
 test("a draft keeps its permission mode through a relay restart", async ({ ox: page, services }) => {
@@ -195,23 +199,23 @@ test.describe(() => {
   });
 });
 
-test("a cancelled add cannot settle the next add dialog", async ({ page, services }) => {
+test("an Add reply leaves the next Add Workspace alert's text alone", async ({ page, services }) => {
   await page.goto(services.url);
-  const dialog = page.getByRole("dialog", { name: "Add workspace" });
-  const directory = dialog.getByRole("textbox", { name: "Directory" });
+  const dialog = page.getByRole("alertdialog", { name: "Add Workspace" });
+  const directory = dialog.getByRole("textbox", { name: "Absolute path on Mac" });
   const first = await hold(page, "workspace/create");
-  await page.getByRole("button", { name: "Add workspace" }).click();
+  await page.getByRole("button", { name: "Add Workspace" }).click();
   await directory.fill("/");
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await first.arrived;
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Add workspace" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Add Workspace" }).click();
   await directory.fill(services.workspace);
   first.release();
-  await expect(workspaceSection(page, "/")).toBeVisible();
   await expect(directory).toHaveValue(services.workspace);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(workspaceSection(page, services.workspace)).toBeVisible();
+  await expect(workspaceSection(page, "/")).toBeVisible();
 });
 
 test("Remove workspace gives its reason while sessions remain, archived ones included", async ({
@@ -235,7 +239,10 @@ test("Remove workspace gives its reason while sessions remain, archived ones inc
   await page.keyboard.press("Escape");
   await menuItem(await openMenu(workspace), "Show archived").click();
   await menuItem(await openMenu(sessionItem(page, "hello")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(sessionButton(page, "hello")).toHaveCount(0);
   await expect(await removeItem()).toBeEnabled();
 });
@@ -246,7 +253,10 @@ test("Remove workspace waits for its last session's delete to be answered", asyn
   await newSession(page, "hello");
   const destroy = await hold(page, "session/destroy");
   await menuItem(await openMenu(sessionItem(page, "hello")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await destroy.arrived;
   const item = await removeItem();
   await expect(item).toBeDisabled();
@@ -256,23 +266,23 @@ test("Remove workspace waits for its last session's delete to be answered", asyn
   await expect(await removeItem()).toBeEnabled();
 });
 
-test("removing a workspace asks first, removes its section before oxd answers, and shows a failure in the session list", async ({
+test("removing a workspace asks first, removes its section before oxd answers, and shows a failure alert", async ({
   ox: page,
   services,
 }) => {
   const workspace = workspaceSection(page, services.workspace);
   await menuItem(await openMenu(workspace), "Remove workspace").click();
-  const dialog = page.getByRole("alertdialog", { name: "Remove workspace?" });
-  await expect(dialog).toHaveAccessibleDescription(
-    `This removes "${services.workspace}" from Ox. The directory stays on disk.`,
-  );
+  const dialog = page.getByRole("alertdialog", { name: `Remove “${basename(services.workspace)}”?` });
+  await expect(dialog).toHaveAccessibleDescription("The folder stays on disk.");
   const removal = await hold(page, "workspace/remove");
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await removal.arrived;
   await expect(dialog).toBeHidden();
   await expect(workspace).toHaveCount(0);
   removal.fail("relay unavailable");
-  await expect(sessions(page).getByRole("alert")).toHaveText("relay unavailable");
+  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
+  await expect(failure).toBeVisible();
+  await failure.getByRole("button", { name: "OK" }).click();
   await expect(workspace).toBeVisible();
 });
 
@@ -281,7 +291,7 @@ test("removing a workspace discards its draft", async ({ ox: page, services }) =
   await newDraft(page);
   await prompt(page).fill("unsent");
   await menuItem(await openMenu(workspace), "Remove workspace").click();
-  const dialog = page.getByRole("alertdialog", { name: "Remove workspace?" });
+  const dialog = page.getByRole("alertdialog", { name: `Remove “${basename(services.workspace)}”?` });
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(workspace).toHaveCount(0);
   await expect(prompt(page)).toHaveCount(0);
@@ -360,7 +370,10 @@ clocked("each session keeps its own expanded folders", async ({ ox: page, servic
   await sessionButton(page, "second").click();
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
   await menuItem(await openMenu(sessionItem(page, "first")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(sessionButton(page, "first")).toHaveCount(0);
   await answered(page, "session/list_folder", "");
   await expect(entry(page, "src")).toBeVisible();
@@ -454,7 +467,7 @@ for (const [failure, fail] of [
     await page.route("**/events", down);
     await page.route("**/rpc*", listing);
     await page.clock.runFor(1000);
-    const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting…" });
+    const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
     await expect(reconnecting).toBeVisible();
     // A page that is still reconnecting offers no Reload button.
     await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
@@ -463,7 +476,7 @@ for (const [failure, fail] of [
     await page.unroute("**/rpc*", listing);
     await page.unroute("**/events", down);
     await page.clock.runFor(1000);
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveCount(0);
     await expect(send(page)).toBeEnabled();
   });
 }
@@ -485,14 +498,14 @@ clocked(
     const down = (route: Route) => route.abort();
     await page.route("**/events", down);
     await services.restartRelay();
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
     await page.unroute("**/events", down);
     await page.clock.runFor(1000);
     await expect(send(page)).toBeEnabled({ timeout: 10_000 });
     const lists = rpcCalls(page, "workspace/list");
     stale.abort();
     await page.clock.runFor(3000);
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveCount(0);
     await expect(send(page)).toBeEnabled();
     expect(lists).toEqual([]);
   },
@@ -529,7 +542,7 @@ clocked(
     await inFlight.arrived;
     await page.route("**/events", (route) => route.abort());
     await services.restartRelay();
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
     const listed = requests(page, "session/list_folder");
 
     await entry(page, "lib").click();
@@ -594,8 +607,6 @@ test("the file tree shows the branch and totals above the files", async ({ ox: p
   await expect(files(page)).toMatchAriaSnapshot(`
     - complementary "Files":
       - /children: deep-equal
-      - heading "Files"
-      - button "Toggle panel"
       - region "Changes": master +3 −1
       - list:
         - listitem:
@@ -632,8 +643,6 @@ clocked("outside a Git repository the file tree shows no branch or counts", asyn
   await expect(files(page)).toMatchAriaSnapshot(`
     - complementary "Files":
       - /children: deep-equal
-      - heading "Files"
-      - button "Toggle panel"
       - list:
         - listitem:
           - button "a.txt"
@@ -654,40 +663,38 @@ test.describe("on a wide screen", () => {
     await newSession(page, "first");
     await showFiles(page);
     const before = await width(nav);
-    await drag(page, "Resize sessions", 100, "right");
+    await drag(page, "Resize sidebar", 100, "right");
     await near(nav, before);
-    await drag(page, "Resize sessions", 100);
+    await drag(page, "Resize sidebar", 100);
     await near(nav, before + 100);
     // The drag ends with the button: a move over the sash leaves it in place.
-    const sash = await page.getByRole("separator", { name: "Resize sessions" }).boundingBox();
+    const sash = await page.getByRole("separator", { name: "Resize sidebar" }).boundingBox();
     await page.mouse.move((sash?.x ?? 0) + 50, (sash?.y ?? 0) + 100);
     await near(nav, before + 100);
-    await drag(page, "Resize sessions", 1000);
-    await near(nav, 640);
-    await drag(page, "Resize sessions", -1000);
-    await near(nav, 160);
+    await drag(page, "Resize sidebar", 1000);
+    await near(nav, 400);
+    await drag(page, "Resize sidebar", -1000);
+    await near(nav, 220);
 
     const tree = files(page);
     const treeStart = await width(tree);
-    await drag(page, "Resize panel", -100);
+    await drag(page, "Resize inspector", -100);
     await near(tree, treeStart + 100);
 
     // At a narrow window both side panels together leave the transcript its
     // minimum.
     await page.setViewportSize({ width: 960, height: 900 });
-    await drag(page, "Resize sessions", 1000);
-    await drag(page, "Resize panel", -1000);
+    await drag(page, "Resize sidebar", 1000);
+    await drag(page, "Resize inspector", -1000);
     expect(await width(page.getByRole("main"))).toBeGreaterThanOrEqual(240);
   });
 
-  test("at a 960 px window the session list's sash leaves the tab area 240 px beside the panel", async ({
-    ox: page,
-  }) => {
+  test("at a 960 px window the sidebar's sash leaves at least 240 px beside the inspector", async ({ ox: page }) => {
     await page.setViewportSize({ width: 960, height: 900 });
     await newSession(page, "first");
     await showFiles(page);
-    await drag(page, "Resize sessions", 2000);
-    await near(page.getByRole("main"), 240);
+    await drag(page, "Resize sidebar", 2000);
+    await expect.poll(() => width(page.getByRole("main"))).toBeGreaterThanOrEqual(240);
     await expect(files(page)).toBeInViewport({ ratio: 1 });
   });
 
@@ -697,8 +704,8 @@ test.describe("on a wide screen", () => {
     await showFiles(page);
     await newSession(page, "second");
     await sessionButton(page, "first").click();
-    await drag(page, "Resize sessions", 100);
-    await drag(page, "Resize panel", -100);
+    await drag(page, "Resize sidebar", 100);
+    await drag(page, "Resize inspector", -100);
     const [navWidth, treeWidth] = [await width(nav), await width(files(page))];
 
     await sessionButton(page, "second").click();
@@ -722,101 +729,29 @@ test.describe("on a phone", () => {
     writeFileSync(join(services.workspace, "src", "a.txt"), "a\n");
   });
 
-  const openSessions = (page: Page) => page.getByRole("button", { name: "Open sessions" });
-  const bar = (page: Page) => page.getByRole("toolbar", { name: "Session" });
-  // tapBeside taps the page just past the drawer's edge on the side given.
-  async function tapBeside(page: Page, drawer: Locator, side: "left" | "right") {
-    // A trial tap waits for the drawer to finish sliding in.
-    await drawer.tap({ trial: true });
-    const box = await drawer.boundingBox();
-    if (!box) throw new Error("the drawer is not open");
-    const x = side === "right" ? box.x + box.width + 10 : box.x - 10;
-    await page.touchscreen.tap(x, box.y + box.height / 2);
-  }
-  // showFile opens src/a.txt from the panel's drawer, which closes.
-  async function showFile(page: Page) {
-    await bar(page).getByRole("button", { name: "Toggle panel" }).tap();
-    await entry(page, "src").tap();
-    await entry(page, "a.txt").tap();
-    await expect(viewer(page)).toBeVisible();
-  }
-
   test("a lost connection shows above an open file", async ({ ox: page, services }) => {
     await newSession(page, "hello");
-    await showFile(page);
+    await showFiles(page);
+    await openFile(page, "src/a.txt");
     await page.route("**/events", (route) => route.abort());
     await services.restartRelay();
     await expect(viewer(page)).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   });
 
-  test("the session list opens at load only when the URL names no session", async ({ ox: page }) => {
-    await expect(sessions(page)).toBeVisible();
+  test("crossing the breakpoint keeps the selected session", async ({ ox: page }) => {
     await newSession(page, "first");
-    await page.reload();
-    await expect(replies(page)).toHaveText(["You said: first"]);
     await expect(sessions(page)).toBeHidden();
-    await openSessions(page).tap();
-  });
-
-  test("the panel drawer closes on tapping outside, from its toggle by keyboard, or on opening a file", async ({
-    ox: page,
-  }) => {
-    await newSession(page, "first");
-    await bar(page).getByRole("button", { name: "Toggle panel" }).tap();
-    await expect(files(page)).toBeVisible();
-    await tapBeside(page, files(page), "left");
-    await expect(files(page)).toHaveCount(0);
-    await bar(page).getByRole("button", { name: "Toggle panel" }).tap();
-    await expect(files(page)).toBeVisible();
-    await files(page).getByRole("button", { name: "Toggle panel" }).press("Enter");
-    await expect(files(page)).toHaveCount(0);
-    await bar(page).getByRole("button", { name: "Toggle panel" }).tap();
-    await entry(page, "src").tap();
-    await entry(page, "a.txt").tap();
-    await expect(files(page)).toHaveCount(0);
-    await expect(viewer(page)).toBeVisible();
-    await expect(page.getByRole("main")).toBeHidden();
-  });
-
-  test("the blank page leaves no scrim over the page after the panel was open in a session", async ({ ox: page }) => {
-    await newSession(page, "first");
-    await bar(page).getByRole("button", { name: "Toggle panel" }).tap();
-    await expect(files(page)).toBeVisible();
-    await page.evaluate(() => {
-      window.location.hash = "";
-    });
-    await expect(togglePanel(page)).toHaveCount(0);
-    await openSessions(page).tap();
-    await expect(sessions(page)).toBeVisible();
-  });
-
-  test("crossing the breakpoint closes the drawer, and a wide drag leaves the drawer's width", async ({ ox: page }) => {
-    const nav = sessions(page);
-    await newSession(page, "first");
-    await openSessions(page).tap();
-    await expect(nav).toBeVisible();
-    const drawer = await width(nav);
-
     await page.setViewportSize({ width: 1000, height: 844 });
-    await expect(nav).toBeVisible();
-    await expect(files(page)).toBeVisible();
-    const wide = await width(nav);
-    await drag(page, "Resize sessions", 100);
-    await near(nav, wide + 100);
-
+    await expect(sessions(page)).toBeVisible();
+    await expect(replies(page)).toHaveText(["You said: first"]);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(nav).toBeHidden();
-    await openSessions(page).tap();
-    await expect(nav).toBeVisible();
-    await near(nav, drawer);
+    await expect(sessions(page)).toBeHidden();
+    await expect(replies(page)).toHaveText(["You said: first"]);
   });
 });
 
-test("clicking a file opens its tab and marks its row, and another file opens beside it", async ({
-  ox: page,
-  services,
-}) => {
+test("clicking a file opens it and marks its row, and another file replaces it", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(join(services.workspace, "src", "a.txt"), "first\n");
   writeFileSync(join(services.workspace, "src", "b.txt"), "second\n");
@@ -826,7 +761,7 @@ test("clicking a file opens its tab and marks its row, and another file opens be
   const read = await hold(page, "session/read_file", { path: "src/a.txt" });
   await entry(page, "a.txt").click();
   await expect(fileTab(page, "a.txt")).toBeVisible();
-  await expect(fileTab(page, "a.txt")).toHaveAccessibleDescription("src/a.txt");
+  await expect(page.getByRole("toolbar", { name: "Window" })).toContainText(`${services.workspace}/src`);
   await read.arrived;
   await expect(pane(page)).toHaveText("");
   read.release();
@@ -930,16 +865,14 @@ clocked(
   },
 );
 
-test("a reload closes the open file", async ({ ox: page, services }) => {
+test("a reload restores the open file", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(join(services.workspace, "src", "a.txt"), "a\n");
   await newSession(page, "first");
   await showFiles(page);
   await openFile(page, "src/a.txt");
   await page.reload();
-  await expect(replies(page)).toHaveText(["You said: first"]);
-  await showFiles(page);
-  await expect(entry(page, "src")).toBeVisible();
-  await expect(fileTab(page, "a.txt")).toHaveCount(0);
-  await expect(viewer(page)).toHaveCount(0);
+  await expect(viewer(page)).toHaveText("a");
+  await expect(fileTab(page, "a.txt")).toBeVisible();
+  await expect(files(page)).toBeVisible();
 });

@@ -1,0 +1,283 @@
+/* The window: the Mac layout's columns and toolbars (Panels.tsx), the iPhone
+   layout's stack (PhoneStack.tsx), the detail's states (Detail.tsx,
+   Toolbar.tsx), the dialogs (Dialogs.tsx), and Settings (Settings.tsx). */
+:root {
+  --sidebar-width: 280px;
+  --sidebar-min-width: 220px;
+  --sidebar-max-width: 400px;
+  --inspector-width: 260px;
+  --inspector-min-width: 200px;
+  --inspector-max-width: 400px;
+  --detail-min-width: 240px;
+  --toolbar-separator: light-dark(#e5e5e5, transparent);
+  --toolbar-height: 52px;
+  --toolbar-inset: 8px;
+  --toolbar-item-width: 36px;
+  --toolbar-item-height: 34px;
+  --toolbar-symbol: 17px;
+  --toolbar-gap: 8px;
+  --title-inset: 20px;
+  --list-top: 8px;
+  --borderless-padding: 10px;
+  --unavailable-symbol: 48px;
+  --unavailable-gap: 12px;
+  --unavailable-text-width: 320px;
+  --hairline: 0.5px;
+
+  --phone-bar-height: 54px;
+  --phone-bar-inset: 16px;
+  --phone-item-height: 46px;
+  --phone-item-width: 52px;
+  --phone-symbol: 21px;
+  --phone-bottom-inset: 28px;
+  --phone-push: 0.35s;
+
+  --alert-width: 260px;
+  --alert-padding: 20px;
+  --alert-corner: 26px;
+  --alert-gap: 6px;
+  --alert-button-height: 28px;
+  --alert-background: light-dark(#ececec, #2c2c2c);
+  --alert-shadow: 0 20px 50px rgb(0 0 0 / 30%);
+  --sheet-inset: 8px;
+  --sheet-corner: 34px;
+  --sheet-button-height: 50px;
+  --phone-alert-width: 300px;
+  --backdrop: rgb(0 0 0 / 20%);
+
+  --settings-width: 420px;
+  --settings-title-height: 28px;
+  --settings-tab-width: 56px;
+  --settings-tab-height: 48px;
+  --settings-tab-symbol: 22px;
+  --settings-tab-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+  --settings-background: light-dark(#fff, #1e1e1e);
+  --settings-header: light-dark(#fff, #2a2a2a);
+  --form-group: light-dark(#f5f5f5, #262626);
+  --form-corner: 10px;
+  --form-row-padding: 10px;
+  --qr-size: 200px;
+  --qr-light: #fff;
+  --qr-dark: #000;
+  --bordered-height: 24px;
+  --close-size: 14px;
+}
+
+/* Both layouts fill the window, clear of the notch and rounded corners.
+   What sits at the bottom takes --bottom-inset, the home indicator's inset
+   while no text field has focus; a focused field raises the keyboard over
+   the indicator. */
+:is(.mac-window, .phone-stack) { --bottom-inset: env(safe-area-inset-bottom); }
+:is(.mac-window, .phone-stack):has(textarea:focus, input:not([type="radio"], [type="checkbox"]):focus) { --bottom-inset: 0px; }
+
+/* Mac layout */
+.mac-window {
+  position: fixed; inset: 0; display: flex;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--content-background);
+}
+.sidebar-column {
+  flex: 0 1 auto; width: var(--sidebar-width); min-width: var(--sidebar-min-width); max-width: var(--sidebar-max-width);
+  display: flex; flex-direction: column; background: var(--sidebar-background);
+}
+.sidebar-column[hidden] { display: none; }
+.sidebar-column > nav { flex: 1; min-height: 0; width: auto; max-width: none; padding-top: var(--list-top); }
+.sidebar-column > .toolbar { justify-content: flex-end; padding: 0 var(--toolbar-inset); }
+.content-column { flex: 1 1 0; min-width: var(--detail-min-width); display: flex; flex-direction: column; }
+.content-column > .toolbar {
+  padding: 0 var(--toolbar-inset); background: var(--toolbar-background);
+  border-bottom: var(--hairline) solid var(--toolbar-separator);
+}
+.content-column:has(.inspector) { min-width: calc(var(--detail-min-width) + var(--inspector-min-width)); }
+.toolbar { flex: none; display: flex; align-items: center; gap: var(--toolbar-gap); height: var(--toolbar-height); }
+.section-slot { display: contents; }
+.content-column > .toolbar .title { flex: 1; min-width: 0; padding-left: calc(var(--title-inset) - var(--toolbar-inset)); }
+.content-column > .toolbar > .toolbar-group + .title { padding-left: 0; }
+.toolbar h1, .phone-bar h1 {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--title3); font-weight: var(--font-semibold); line-height: var(--leading-sm);
+}
+.toolbar .subtitle {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--subheadline); color: var(--secondary-label);
+}
+.content-row { flex: 1; min-height: 0; display: flex; }
+.detail { position: relative; flex: 1 1 0; min-width: var(--detail-min-width); min-height: 0; display: flex; flex-direction: column; background: var(--content-background); }
+.inspector {
+  flex: 0 1 auto; width: var(--inspector-width); min-width: var(--inspector-min-width); max-width: var(--inspector-max-width);
+  display: flex; flex-direction: column; background: var(--sidebar-background);
+}
+
+/* Toolbar items: icon buttons in glass capsules. A toggle that is on fills
+   with the accent. */
+.toolbar-group { flex: none; display: flex; align-items: center; border-radius: var(--corner-capsule); }
+.toolbar-button {
+  width: var(--toolbar-item-width); height: var(--toolbar-item-height); border-radius: var(--corner-capsule);
+  font-size: var(--toolbar-symbol); color: var(--label);
+}
+.toolbar-button:disabled { opacity: 1; color: var(--tertiary-label); }
+.toolbar-button[aria-pressed="true"] { background: var(--system-accent); color: var(--content-background); }
+.sidebar-column > .toolbar > .toolbar-button { background: var(--glass-fill); box-shadow: var(--glass-highlight), var(--glass-shadow); }
+
+/* The sidebar's bottom bar: Add Workspace, the reconnecting label, and
+   Settings. */
+.bottom-bar { flex: none; display: flex; align-items: center; padding-bottom: env(safe-area-inset-bottom); }
+button.borderless { padding: var(--borderless-padding); font-size: var(--body); color: var(--secondary-label); border-radius: 0; }
+.bottom-bar .settings-button { margin-left: auto; }
+.reconnecting {
+  display: flex; align-items: center; gap: var(--alert-gap); min-width: 0;
+  font-size: var(--callout); color: var(--secondary-label);
+}
+.reconnecting[role="status"] { color: var(--secondary-label); }
+
+/* The detail's contents: the transcript beneath a file, and the states in
+   its place. */
+main { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+main[hidden] { display: none; }
+.unavailable {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--unavailable-gap);
+  padding: var(--alert-padding); text-align: center; color: var(--secondary-label);
+}
+.unavailable > .symbol { --symbol-size: var(--unavailable-symbol); }
+.unavailable h2 { font-size: var(--title2); font-weight: var(--headline-weight); }
+.unavailable p { max-width: var(--unavailable-text-width); font-size: var(--body); }
+
+/* Sash: a zero-width divider between columns with a hit area on the
+   boundary, drawn as a hairline. */
+.sash { flex: none; position: relative; z-index: var(--z-raised); width: 0; overflow: visible; border: 0; }
+.sash::before {
+  content: ""; position: absolute; inset: 0 calc(-1 * var(--space-0-5)); cursor: col-resize;
+  border-left: var(--hairline) solid var(--column-separator);
+}
+body.resizing-columns { cursor: col-resize; user-select: none; }
+body.resizing-columns .sash { cursor: col-resize; }
+
+/* iPhone layout: one screen of the stack at a time, each pushed in from
+   the trailing edge over the one beneath. */
+.phone-stack {
+  position: fixed; inset: 0; overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--content-background);
+}
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--content-background); }
+.screen[hidden] { display: none; }
+.screen > nav { flex: 1; min-height: 0; width: auto; max-width: none; }
+.screen.pushed { transition: translate var(--phone-push) ease-out; }
+@starting-style { .screen.pushed { translate: 100% 0; } }
+.phone-bar {
+  flex: none; position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--toolbar-gap);
+  height: var(--phone-bar-height); padding: 0 var(--phone-bar-inset) calc(var(--phone-bar-height) - var(--phone-item-height));
+  background: var(--toolbar-background);
+}
+.screen.pushed > .phone-bar { border-bottom: var(--hairline) solid var(--separator); }
+.phone-bar > .section-slot + .toolbar-group { margin-left: auto; }
+.phone-bar h1 {
+  position: absolute; left: calc(var(--phone-bar-inset) + var(--phone-item-width)); right: calc(var(--phone-bar-inset) + var(--phone-item-width));
+  top: 0; height: var(--phone-item-height); display: flex; align-items: center; justify-content: center;
+  font-size: var(--headline); pointer-events: none;
+}
+.phone-stack .toolbar-group { box-shadow: var(--glass-highlight), var(--glass-shadow); background: var(--glass-fill); }
+.phone-stack .toolbar-button { width: var(--phone-item-width); height: var(--phone-item-height); font-size: var(--phone-symbol); }
+.phone-bar > .toolbar-group:first-child .toolbar-button:only-child { width: var(--phone-item-height); }
+.phone-bar > .toolbar-group:last-child .toolbar-button:only-child { width: var(--phone-item-height); }
+.phone-bottom-bar {
+  flex: none; display: flex; align-items: center; gap: var(--toolbar-gap);
+  padding: 0 var(--phone-bottom-inset) env(safe-area-inset-bottom);
+}
+.phone-bottom-bar .toolbar-button { width: var(--phone-item-height); }
+.screen > .reconnecting { justify-content: center; padding: var(--space-1) 0; }
+.phone-files { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Dialogs: alerts centered on a dimmed window, their buttons side by side
+   on the Mac. On iPhone a confirmation is an action sheet at the bottom,
+   its buttons stacked over Cancel. */
+dialog.alert {
+  margin: auto; width: var(--alert-width); max-width: calc(100% - 2 * var(--sheet-inset)); padding: var(--alert-padding);
+  border: 0; border-radius: var(--alert-corner); background: var(--alert-background); color: var(--label);
+  box-shadow: var(--glass-highlight), var(--alert-shadow); font-family: var(--system-font); text-align: center;
+}
+dialog.alert::backdrop { background: var(--backdrop); }
+dialog.alert form, dialog.alert .question { display: flex; flex-direction: column; gap: var(--alert-gap); }
+dialog.alert h2 { font-size: var(--headline); font-weight: var(--headline-weight); overflow-wrap: anywhere; }
+dialog.alert p { font-size: var(--subheadline); }
+dialog.alert input {
+  margin-top: var(--alert-gap); height: var(--alert-button-height); padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--separator); border-radius: var(--corner-small); background: var(--content-background);
+  font-size: var(--body); color: var(--label); box-shadow: none;
+}
+dialog.alert .buttons { display: flex; flex-direction: row-reverse; gap: var(--toolbar-gap); margin-top: var(--space-2); }
+dialog.alert .buttons > button {
+  flex: 1; height: var(--alert-button-height); padding: 0 var(--space-3); border-radius: var(--corner-capsule);
+  font-size: var(--body); background: var(--fill-secondary); color: var(--label);
+}
+dialog.alert .buttons > button.default { background: var(--system-accent); color: var(--content-background); }
+dialog.alert .buttons > button.destructive { color: var(--system-red); }
+dialog.alert .buttons > button:disabled { opacity: var(--opacity-faint); }
+
+/* Settings: the Mac's Settings window, its tabs in its toolbar over a
+   grouped form. */
+dialog.settings {
+  margin: auto; width: var(--settings-width); max-width: 100%; max-height: 100%; padding: 0; overflow: auto;
+  border: 0; border-radius: var(--corner-large); background: var(--settings-background); color: var(--label);
+  box-shadow: var(--glass-highlight), var(--alert-shadow); font-family: var(--system-font); font-size: var(--body);
+}
+dialog.settings::backdrop { background: var(--backdrop); }
+dialog.settings > header {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+  padding-bottom: var(--space-2); background: var(--settings-header); border-bottom: var(--hairline) solid var(--separator);
+}
+dialog.settings > header h2 {
+  height: var(--settings-title-height); display: flex; align-items: end;
+  font-size: var(--headline); font-weight: var(--headline-weight); color: var(--label);
+}
+dialog.settings .close { position: absolute; top: var(--space-2); left: var(--space-2); font-size: var(--close-size); color: var(--tertiary-label); }
+dialog.settings [role="tablist"] { display: flex; gap: var(--space-1); }
+dialog.settings [role="tab"] {
+  flex-direction: column; gap: var(--space-0-5); min-width: var(--settings-tab-width); height: var(--settings-tab-height);
+  padding: 0 var(--space-2); border-radius: var(--corner); font-size: var(--body); color: var(--secondary-label);
+}
+dialog.settings [role="tab"] .symbol { --symbol-size: var(--settings-tab-symbol); }
+dialog.settings [role="tab"][aria-selected="true"] {
+  color: var(--system-accent); background: var(--content-background); box-shadow: var(--settings-tab-shadow);
+}
+dialog.settings .form {
+  margin: var(--alert-padding); padding: 0 var(--form-row-padding); border-radius: var(--form-corner); background: var(--form-group);
+}
+dialog.settings .row { display: flex; align-items: center; gap: var(--space-2); padding: var(--form-row-padding) 0; }
+dialog.settings .row + .row { border-top: var(--hairline) solid var(--separator); }
+dialog.settings .row.center { justify-content: center; }
+dialog.settings .row.labeled > :first-child { flex: 1; }
+dialog.settings .row .value { color: var(--secondary-label); user-select: text; }
+dialog.settings .row.note { flex-direction: column; align-items: stretch; gap: var(--space-0-5); }
+dialog.settings .row.note .detail, dialog.settings .footnote { font-size: var(--callout); color: var(--secondary-label); }
+dialog.settings input[type="password"] {
+  flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none;
+  font-size: var(--body); text-align: right; outline: none;
+}
+dialog.settings input::placeholder { color: var(--secondary-label); }
+button.bordered {
+  height: var(--bordered-height); padding: 0 var(--space-3); border-radius: var(--corner-small);
+  font-size: var(--body); background: var(--fill-secondary); color: var(--label);
+}
+button.bordered:disabled { opacity: 1; color: var(--tertiary-label); }
+svg.qr { width: var(--qr-size); height: var(--qr-size); }
+svg.qr .light { fill: var(--qr-light); }
+svg.qr .dark { fill: var(--qr-dark); }
+
+/* The lost connection's message over its Reload button. */
+dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); }
+
+@media (max-width: 700px) {
+  dialog.alert { width: var(--phone-alert-width); }
+  dialog.alert .buttons > button { height: var(--sheet-button-height); font-size: var(--body); }
+  dialog.alert.confirmation {
+    margin: auto var(--sheet-inset) calc(var(--sheet-inset) + env(safe-area-inset-bottom)); width: auto; max-width: none;
+    border-radius: var(--sheet-corner);
+  }
+  dialog.alert.confirmation .question { padding: 0 var(--space-2) var(--space-2); color: var(--secondary-label); }
+  dialog.alert.confirmation h2 { font-size: var(--footnote); font-weight: var(--font-semibold); }
+  dialog.alert.confirmation p { font-size: var(--footnote); }
+  dialog.alert.confirmation .buttons { flex-direction: column; }
+  dialog.alert.confirmation .buttons > button.cancel { font-weight: var(--font-semibold); }
+  dialog.settings { width: 100%; height: 100%; border-radius: 0; }
+}

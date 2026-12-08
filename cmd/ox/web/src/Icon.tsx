@@ -27,7 +27,9 @@ import messageCircleQuestion from "lucide-static/icons/message-circle-question.s
 import messageSquarePlus from "lucide-static/icons/message-square-plus.svg?raw";
 import messageSquareText from "lucide-static/icons/message-square-text.svg?raw";
 import messagesSquare from "lucide-static/icons/messages-square.svg?raw";
+import panelLeft from "lucide-static/icons/panel-left.svg?raw";
 import pencil from "lucide-static/icons/pencil.svg?raw";
+import plus from "lucide-static/icons/plus.svg?raw";
 import search from "lucide-static/icons/search.svg?raw";
 import send from "lucide-static/icons/send.svg?raw";
 import settings from "lucide-static/icons/settings.svg?raw";
@@ -36,6 +38,7 @@ import sparkles from "lucide-static/icons/sparkles.svg?raw";
 import squarePen from "lucide-static/icons/square-pen.svg?raw";
 import terminal from "lucide-static/icons/terminal.svg?raw";
 import triangleAlert from "lucide-static/icons/triangle-alert.svg?raw";
+import unplug from "lucide-static/icons/unplug.svg?raw";
 import wrench from "lucide-static/icons/wrench.svg?raw";
 import zap from "lucide-static/icons/zap.svg?raw";
 import { Show } from "solid-js";
@@ -83,6 +86,10 @@ const symbols = {
   "bubble.left.and.bubble.right": messagesSquare,
   key: key,
   iphone: smartphone,
+  "sidebar.left": panelLeft,
+  plus: plus,
+  "exclamationmark.triangle": triangleAlert,
+  "bolt.horizontal.circle": unplug,
 };
 
 export type SymbolName = keyof typeof symbols;

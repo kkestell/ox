@@ -37,6 +37,13 @@
   --fill-quaternary: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
   --separator: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
 
+  /* Window surfaces: the sidebar and inspector, the content between them,
+     its toolbar, and the line between columns. */
+  --sidebar-background: light-dark(#ededed, #242424);
+  --content-background: light-dark(#fff, #1b1b1b);
+  --toolbar-background: light-dark(#fff, #222);
+  --column-separator: light-dark(#d5d5d5, #3e3e3e);
+
   /* Glass stands in for SwiftUI's .glassEffect(.regular); .glass applies it. */
   --glass-fill: light-dark(rgb(255 255 255 / 60%), rgb(40 40 40 / 55%));
   --glass-blur: blur(20px) saturate(180%);
@@ -73,6 +80,10 @@
     --tertiary-label: light-dark(rgb(60 60 67 / 30%), rgb(235 235 245 / 30%));
     --quaternary-label: light-dark(rgb(60 60 67 / 18%), rgb(235 235 245 / 16%));
     --separator: light-dark(rgb(60 60 67 / 29%), rgb(84 84 88 / 60%));
+
+    --sidebar-background: light-dark(#fff, #000);
+    --content-background: light-dark(#fff, #000);
+    --toolbar-background: light-dark(#fff, #181819);
   }
 }
 
