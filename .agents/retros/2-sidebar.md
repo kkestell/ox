@@ -27,6 +27,15 @@ sessions' transcripts.
    option, the answer goes into the plan's work assignment instead of a new
    planning session.
 
+3. **The scene capture produced false findings twice.** In task 2 the capture
+   left the pointer on a row it had clicked, so the row showed its hover fill.
+   In task 3 Playwright's `animations: "disabled"` cancelled the scroll-driven
+   animation that fades a cut title, so the fade went missing. Each was fixed
+   in `scripts/webshot.mjs` inside its task. Cost: one fix round each (fix,
+   review, and a second visual session). Proposed: nothing more; both fixes
+   are general. If another capture artifact turns up, a visual session should
+   check the live page before reporting a finding as a client defect.
+
 ## Product follow-ups the sessions reported
 
 ## Numbers
@@ -35,3 +44,4 @@ sessions' transcripts.
 | ---- | ------ | -------- |
 | 1 Sections and ordering | `b54bc37` | 5 (two plans) |
 | 2 Families | `e74b49f` | 7 (one fix round: capture left the pointer on a clicked row) |
+| 3 Titles and marks | `5fb970d` | 7 (one fix round: capture removed the title fade) |
