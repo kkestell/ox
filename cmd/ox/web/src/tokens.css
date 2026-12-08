@@ -16,7 +16,7 @@
   --color-label-tertiary: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
 
   /* Lines and fills */
-  --color-separator: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
+  --color-separator: light-dark(#d5d5d5, #3e3e3e);
   /* In dark, the header's raised band alone separates it from the body. */
   --color-header-separator: light-dark(rgb(0 0 0 / 10%), transparent);
   --color-fill: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
@@ -96,6 +96,7 @@
    <html> with data-layout. */
 :root[data-layout="phone"] {
   --color-background: light-dark(#fff, #000);
+  --color-separator: light-dark(#c6c6c8, #323235);
   /* The phone's header sits on the background, separated by a hairline. */
   --color-header: var(--color-background);
   --color-header-separator: var(--color-separator);
