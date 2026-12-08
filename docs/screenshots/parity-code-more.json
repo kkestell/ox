@@ -1,0 +1,20 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Oi6bJ5eRn9h",
+  "histories": {
+    "Oi6bJ5eRn9h": [
+      {
+        "type": "prompt",
+        "text": "And the config, scripts, Rust, YAML, and Go?"
+      },
+      {
+        "type": "text",
+        "text": "Configuration and scripts:\n\n```json\n{\"tenant\": \"acme\", \"plan\": \"team\", \"limits\": {\"per_minute\": 600, \"burst\": 100}, \"enabled\": true}\n```\n\n```bash\n# Load test 50 tenants\nfor t in $(seq 1 50); do\n  k6 run -e TENANT=\"t$t\" loadtest/search.js &\ndone\nwait\n```\n\n```rust\nfn refill(tokens: f64, burst: f64, elapsed: f64) -> f64 {\n    (tokens + elapsed * 10.0).min(burst)\n}\n```\n\n```yaml\nlimits:\n  free: { per_minute: 60, burst: 20 }\n  team: { per_minute: 600, burst: 100 }\n```\n\n```go\nfunc (b *Bucket) Take(ctx context.Context, id string) bool {\n\treturn b.script.Run(ctx, b.client, []string{\"rl:\" + id}).Val() == int64(1)\n}\n```"
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

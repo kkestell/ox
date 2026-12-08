@@ -1,6 +1,6 @@
 # Ox architecture
 
-Ox is four programs (see [Development](../../README.md#development) for build
+Ox is five programs (see [Development](../../README.md#development) for build
 commands):
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
@@ -9,6 +9,8 @@ commands):
   Ox's inter-session tools.
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
+- **`ox`**: the HTTP server that embeds the web client and [relays](#web-relay)
+  each browser page to `oxd`.
 - **Ox.app**: the [SwiftUI client](#swiftui-client), built for Mac and iPhone.
 
 ## Runtime overview
@@ -17,6 +19,8 @@ commands):
 flowchart LR
   app["Ox.app (Mac)"]
   phone["Ox (iPhone)"]
+  browser["Web client (browser)"]
+  relay["ox (web relay)"]
   oxd["oxd (daemon)"]
   db[("SQLite (ox.db)")]
   claude["Claude Code (claude -p)"]
@@ -27,6 +31,8 @@ flowchart LR
 
   app -- "Unix socket (JSON-RPC 2.0)" --> oxd
   phone -- "TLS (JSON-RPC 2.0)" --> oxd
+  browser -- "HTTP (SSE and POST)" --> relay
+  relay -- "Unix socket (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
   claude -- "MCP stdio" --> oxmcp
@@ -581,8 +587,34 @@ The agent's phase is one value:
 ### The Fake agent
 
 `internal/fake` implements the same `Agent` interface in process for server
-tests; its [test prompts](../../internal/fake/fake.go) drive approvals,
-background work, running turns, and image results.
+tests and the web client's benchmark; its
+[test prompts](../../internal/fake/fake.go) drive approvals, background work,
+running turns, reasoning, usage and context reports, image results, and
+deterministic streams: `stream` streams a long reply line by line, and `play`
+publishes the updates in a JSON Lines file at a set pace.
+
+## Web relay
+
+`cmd/ox/web` holds the web client's TypeScript, which Vite builds into
+`cmd/ox/web/dist`; `ox` embeds that build.
+
+`ox` serves the client on [`web_address`](../configuration.md) (or
+`-web-address`), a loopback address, and on `tailscale_ip`:`tailscale_port` when
+both are set. It prints each address it serves on. It has no authentication:
+whoever reaches a listener drives `oxd`, so it listens on nothing but this
+machine and the tailnet. The pairing-code and unpair RPCs are local
+administrative operations: only a loopback peer may call them through the relay.
+
+| Route                                 | Purpose                                                                                                                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /events`                         | Opens an `oxd` socket connection for the page, sends its ID as a `connection` event, and relays each line from `oxd` as a Server-Sent Event.                                                                                                   |
+| `POST /rpc?connection=`               | Writes a JSON-RPC request to that page's connection; its reply arrives on `/events`. Returns `503` when the connection is gone. The body is capped at 24 MiB, room for base64 images under [`session/send`](protocol.md#sessionsend)'s limits. |
+| `GET /images/{session_id}/{image_id}` | Fetches an image with [`session/image`](protocol.md#sessionimage) on a connection of its own, so image data never travels `/events`.                                                                                                           |
+
+`ox` answers only a `Host` of `localhost`, `127.0.0.1`, `[::1]`, the web
+address's host, or `tailscale_ip`, refuses a cross-origin `POST`, and forbids
+framing, so a page on another origin cannot reach `oxd` through DNS rebinding or
+clickjacking.
 
 ## SwiftUI client
 

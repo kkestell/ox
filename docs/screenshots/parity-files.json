@@ -1,0 +1,83 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "directories": {
+    "Wq7vN2kLx4a": {
+      "files": {
+        "cmd": [
+          ["atlas", true],
+          ["legacy", true]
+        ],
+        "internal/http": [
+          ["auth.go", false],
+          ["metrics.go", false],
+          ["router.go", false]
+        ]
+      },
+      "changes": {
+        "branch": "ox/rate-limit-with-a-long-branch-name-for-truncation",
+        "files": [
+          {
+            "path": "internal/ratelimit/bucket.go",
+            "status": "added",
+            "added": 64,
+            "removed": 0
+          },
+          {
+            "path": "internal/ratelimit/bucket_test.go",
+            "status": "added",
+            "added": 52,
+            "removed": 0
+          },
+          {
+            "path": "internal/ratelimit/refill.lua",
+            "status": "added",
+            "added": 21,
+            "removed": 0
+          },
+          {
+            "path": "internal/http/router.go",
+            "status": "modified",
+            "added": 9,
+            "removed": 3
+          },
+          {
+            "path": "internal/http/log.go",
+            "status": "deleted",
+            "added": 0,
+            "removed": 40
+          },
+          {
+            "path": "cmd/legacy/main.go",
+            "status": "deleted",
+            "added": 0,
+            "removed": 120
+          },
+          {
+            "path": "internal/tenant/plan.go",
+            "status": "modified",
+            "added": 14,
+            "removed": 2
+          }
+        ]
+      }
+    }
+  },
+  "desktop_actions": [
+    ["click", "button", "Files"],
+    ["click-text", "internal"],
+    ["click-text", "ratelimit"],
+    ["click-text", "http"],
+    ["click-text", "cmd"],
+    ["wait-text", "legacy"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Files"],
+    ["click-text", "internal"],
+    ["click-text", "ratelimit"],
+    ["click-text", "http"],
+    ["click-text", "cmd"],
+    ["wait-text", "legacy"]
+  ]
+}

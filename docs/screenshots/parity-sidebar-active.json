@@ -1,0 +1,9 @@
+{
+  "base": "parity-sidebar-marks.json",
+  "desktop_actions": [
+    ["click", "radio", "Active"]
+  ],
+  "phone_actions": [
+    ["click", "radio", "Active"]
+  ]
+}

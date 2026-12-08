@@ -1,0 +1,51 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Ty4cH9qZd6f",
+  "histories": {
+    "Ty4cH9qZd6f": [
+      {
+        "type": "prompt",
+        "text": "Why are the arm64 images missing?"
+      },
+      {
+        "type": "reasoning",
+        "text": "The matrix lives in one workflow file."
+      },
+      {
+        "type": "call",
+        "tool": "read",
+        "input": {
+          "path": ".github/workflows/ci.yml"
+        },
+        "result": "Done."
+      },
+      {
+        "type": "reasoning",
+        "text": "Three jobs pin x86 images.\nThe cache keys include the architecture, so they need a new prefix.\nThe release job cross-compiles and can stay."
+      },
+      {
+        "type": "call",
+        "tool": "view_image",
+        "input": {
+          "path": "docs/arch.png"
+        },
+        "result": "Done.",
+        "images": ["arch"]
+      },
+      {
+        "type": "text",
+        "text": "The diagram shows the release job builds both architectures."
+      },
+      {
+        "type": "done"
+      }
+    ]
+  },
+  "images": {
+    "arch": {
+      "size": "480x300",
+      "fill": "gradient:#5ac8fa-#007aff"
+    }
+  }
+}

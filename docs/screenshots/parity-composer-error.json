@@ -1,0 +1,15 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "desktop_actions": [
+    ["type", "textbox", "Message", "Ship it."],
+    ["click", "button", "Send"],
+    ["wait-text", "the stand-in oxd runs no harness"]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "Ship it."],
+    ["click", "button", "Send"],
+    ["wait-text", "the stand-in oxd runs no harness"]
+  ]
+}

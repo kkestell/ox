@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""Serve declarative scenes as a stand-in oxd.
+
+Each scene in docs/screenshots/<name>.json declares synthetic workspaces,
+sessions, transcripts, approvals, session directories, images, drafts, and
+skills, and the actions that bring the web client to the state to capture. The
+stand-in oxd answers oxd's JSON-RPC methods from the scene on a Unix socket,
+which the ox relay serves to the web client. scripts/compare.py captures each
+scene this way.
+
+    scripts/screenshots.py serve hero    # serve a scene until interrupted
+"""
+
+import argparse
+import base64
+import contextlib
+import copy
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import signal
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENES_DIR = ROOT / "docs" / "screenshots"
+SCHEMES = ("light", "dark")
+HOME = "/Users/sam/Developer"
+
+# Stamps sit half a minute inside the minute they name, so a capture that
+# starts within half a minute of its clock shows the same ages and times left.
+MARGIN = timedelta(seconds=30)
+
+
+class StandInError(Exception):
+    """A JSON-RPC error the stand-in oxd answers, with the protocol's code."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def not_found(what):
+    return StandInError(-32001, f"{what} not found")
+
+
+def stamp(now, minutes_ago):
+    return (now - timedelta(minutes=minutes_ago) - MARGIN).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def stamp_ahead(now, minutes):
+    """Returns the time minutes from now, or minutes before it when negative, as oxd writes times."""
+    margin = MARGIN if minutes >= 0 else -MARGIN
+    return (now + timedelta(minutes=minutes) + margin).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def compile_history(steps, start_minutes_ago, now):
+    entries = []
+    minutes = float(start_minutes_ago)
+    turn = None
+    tools = 0
+
+    def add(kind, **fields):
+        nonlocal minutes
+        entry = dict(type=kind, time=stamp(now, minutes), **fields)
+        if turn and kind not in ("usage", "context"):
+            entry["message_id"] = turn
+        entries.append(entry)
+        minutes = max(minutes - 0.2, 0.0)
+
+    for step in steps:
+        kind = step["type"]
+        if kind == "prompt":
+            turn = f"msg-{len(entries)}"
+            extra = {k: v for k, v in step.items() if k not in ("type", "text")}
+            add("prompt", text=step["text"], **extra)
+        elif kind == "message":
+            turn = f"msg-{len(entries)}"
+            add("prompt", text=step["text"], **{"from": step["from"], "from_label": step["from_label"]})
+        elif kind == "reports":
+            turn = f"msg-{len(entries)}"
+            add("prompt", text="", reports=step["reports"])
+        elif kind == "reasoning":
+            add("reasoning_delta", text=step["text"])
+        elif kind == "text":
+            add("text_delta", text=step["text"])
+        elif kind == "call":
+            tools += 1
+            tool_id = f"toolu_{tools:04d}"
+            add("tool_use", tool_use_id=tool_id, tool_name=step["tool"], input=step.get("input", {}))
+            if "result" in step and step["result"] is not None:
+                images = {"images": step["images"]} if "images" in step else {}
+                add("tool_result", tool_use_id=tool_id,
+                    result=dict(text=step["result"], is_error=bool(step.get("error", False))), **images)
+        elif kind == "done":
+            add("result", result=dict(text=step.get("text", ""), is_error=bool(step.get("error", False))))
+            turn = None
+        elif kind == "exited":
+            add("exited", error=step["error"])
+        elif kind == "parked":
+            add("parked")
+            turn = None
+        elif kind == "context":
+            add("context", context=dict(tokens=step["tokens"], window=step["window"]))
+        elif kind == "usage":
+            windows = [
+                dict(interval_seconds=w["interval_seconds"], used_percent=w["used_percent"],
+                     resets_at=stamp_ahead(now, w["resets_in_minutes"]))
+                for w in step["windows"]
+            ]
+            add("usage", usage=windows)
+        else:
+            raise ValueError(f"unknown history step type: {kind}")
+    return entries
+
+
+def short_history(prompt, reply, minutes_ago, now, running=False):
+    steps = [{"type": "prompt", "text": prompt}, {"type": "text", "text": reply}]
+    if not running:
+        steps.append({"type": "done"})
+    return compile_history(steps, minutes_ago, now)
+
+
+# MERGED_KEYS are the scene fields a scene adds entries to instead of
+# replacing. Their objects merge at every depth; their lists replace.
+MERGED_KEYS = ("histories", "approvals", "images", "session_overrides", "directories")
+
+
+def merge_objects(base, override):
+    result = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = merge_objects(result[k], v)
+        else:
+            result[k] = copy.deepcopy(v)
+    return result
+
+
+def deep_merge(base, override):
+    result = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict) and k in MERGED_KEYS:
+            result[k] = merge_objects(result[k], v)
+        else:
+            result[k] = copy.deepcopy(v)
+    return result
+
+
+def load_scene(path):
+    raw = json.loads(Path(path).read_text())
+    if "base" in raw:
+        base = load_scene(Path(path).parent / raw["base"])
+        merged = deep_merge(base, raw)
+        merged.pop("base", None)
+        return merged
+    return raw
+
+
+def platforms_of(scene):
+    return scene.get("platforms", ["desktop"])
+
+
+def default_settings(harness):
+    model = {"claude": "claude-sonnet-5-5", "ur": "z-ai/glm-5.3-flash"}.get(harness, "openai/gpt-6.2-sol")
+    return dict(model=model, effort="medium" if harness == "claude" else "high", permission_mode="auto")
+
+
+class Fixture:
+    """The scene as oxd would hold it. reset() restarts its clock and undoes every change a capture made."""
+
+    def __init__(self, scene):
+        self.scene = scene
+        self.catalog = scene["catalog"]
+        self.images = {name: render_image(spec) for name, spec in scene.get("images", {}).items()}
+        self.directories = scene.get("directories", {})
+        self.notify = lambda method, params: None
+        self.sessions = {}
+        self.workspaces = []
+        overrides = scene.get("session_overrides", {})
+        for ws in scene.get("workspaces", []):
+            path = f"{HOME}/{ws['name']}"
+            ids = []
+
+            def add(spec, parent=None, directory=path):
+                spec = copy.deepcopy(spec)
+                spec.update(overrides.get(spec["id"], {}))
+                spec.setdefault("harness", parent["harness"] if parent else "claude")
+                if spec.get("worktree"):
+                    directory = f"{HOME}/.ox-worktrees/{spec['id']}"
+                    spec["worktree"] = directory
+                spec.update(directory=directory, parent=parent["id"] if parent else None, workspace=ws["name"])
+                self.sessions[spec["id"]] = spec
+                ids.append(spec["id"])
+                for child in spec.get("children", []):
+                    add(child, spec, directory)
+
+            for spec in ws.get("sessions", []):
+                add(spec)
+            self.workspaces.append(dict(name=ws["name"], path=path, ago=ws["ago"], sessions=ids))
+        self.reset()
+
+    def reset(self):
+        self.now = datetime.now(timezone.utc)
+        self.openrouter_key = bool(self.scene.get("openrouter_key", False))
+        self.live = {}
+        for sid, spec in self.sessions.items():
+            settings = default_settings(spec["harness"])
+            settings.update({k: spec[k] for k in ("model", "effort", "permission_mode") if k in spec})
+            self.live[sid] = dict(settings, unread=spec.get("unread"), pending=spec.get("pending"))
+
+    def session(self, params):
+        sid = params.get("session_id")
+        if sid not in self.sessions:
+            raise not_found("session")
+        return self.sessions[sid]
+
+    def listing(self):
+        workspaces = []
+        for ws in self.workspaces:
+            listed = []
+            for sid in ws["sessions"]:
+                spec = self.sessions[sid]
+                entry = dict(session_id=sid, label=spec["label"], harness=spec["harness"],
+                             created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=spec["state"])
+                if spec["parent"]:
+                    entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
+                if self.live[sid]["unread"]:
+                    entry["unread"] = self.live[sid]["unread"]
+                for flag in ("pinned", "archived"):
+                    if spec.get(flag):
+                        entry[flag] = True
+                if spec.get("worktree"):
+                    entry["worktree"] = spec["worktree"]
+                listed.append(entry)
+            listed.sort(key=lambda s: s["created_at"])
+            workspaces.append(dict(workspace_id=f"ws-{ws['name']}", path=ws["path"],
+                                   created_at=stamp(self.now, ws["ago"]), sessions=listed))
+        return dict(workspaces=workspaces)
+
+    def history(self, sid):
+        spec = self.sessions[sid]
+        steps = self.scene.get("histories", {}).get(sid)
+        if steps is not None:
+            history = compile_history(steps, spec["ago"], self.now)
+        else:
+            history = short_history(spec["label"] + ".", "On it. I'll report back once I have something concrete.",
+                                    spec["ago"], self.now, running=spec["state"] in ("running", "requires_action"))
+        approval = self.scene.get("approvals", {}).get(sid)
+        if approval:
+            history.append(dict(type="tool_use", tool_use_id="toolu_wait", tool_name=approval["tool"],
+                                input=approval.get("input", {}), time=stamp(self.now, 0)))
+        return history
+
+    def session_images(self, sid):
+        ids = set()
+        for entry in self.history(sid) + self.sessions[sid].get("queued", []):
+            ids.update(entry.get("images", []))
+        return ids
+
+    def directory(self, params):
+        sid = self.session(params)["id"]
+        if sid not in self.directories:
+            raise StandInError(-32000, f"open {self.sessions[sid]['directory']}: no such file or directory")
+        return self.sessions[sid]["directory"], self.directories[sid]
+
+    def relative(self, params, allow_empty):
+        path = params.get("path", "")
+        if path.startswith("/") or ".." in path.split("/") or (not path and not allow_empty):
+            raise StandInError(-32602, "path must be relative to the directory")
+        return path
+
+    def configure(self, params):
+        spec = self.session(params)
+        sid = spec["id"]
+        if not any(k in params for k in ("model", "effort", "permission_mode")):
+            raise StandInError(-32602, "model, effort, or permission_mode is required")
+        if spec.get("archived"):
+            raise StandInError(-32000, "session is archived")
+        live = self.live[sid]
+        modes = [m["id"] for m in self.catalog["permission_modes"]]
+        if "permission_mode" in params and params["permission_mode"] not in modes:
+            raise StandInError(-32602, f"unknown permission mode {params['permission_mode']}")
+        if "model" in params or "effort" in params:
+            chosen = live["pending"] or live
+            models = {m["id"]: m for m in self.catalog["harnesses"][spec["harness"]]["models"]}
+            model = params.get("model", chosen["model"])
+            if model not in models:
+                raise StandInError(-32602, f"unknown model {model}")
+            efforts = [e["id"] for e in models[model]["efforts"]]
+            effort = params.get("effort") or (chosen["effort"] if chosen["effort"] in efforts else (efforts or [""])[0])
+            if (efforts and effort not in efforts) or (not efforts and effort):
+                raise StandInError(-32602, f"unknown effort {effort} for {model}")
+            change = dict(model=model, effort=effort)
+            if spec["state"] in ("running", "requires_action"):
+                live["pending"] = None if change == dict(model=live["model"], effort=live["effort"]) else change
+            else:
+                live.update(change)
+        if "permission_mode" in params:
+            live["permission_mode"] = params["permission_mode"]
+        update = dict(session_id=sid, model=live["model"], effort=live["effort"],
+                      permission_mode=live["permission_mode"])
+        if live["pending"]:
+            update["pending"] = live["pending"]
+        self.notify("session/configured", update)
+        return {}
+
+    def answer(self, method, params):
+        match method:
+            case "workspace/list":
+                return self.listing()
+            case "harness/list":
+                return self.catalog
+            case "skill/list":
+                return dict(skills=self.scene.get("skills", []))
+            case "iphone/pairing":
+                return self.scene.get("iphone_pairing", {})
+            case "openrouter/get":
+                return dict(key_set=self.openrouter_key)
+            case "openrouter/set":
+                if not params.get("key", "").strip():
+                    raise StandInError(-32602, "key is empty")
+                if "openrouter_error" in self.scene:
+                    raise StandInError(-32000, self.scene["openrouter_error"])
+                self.openrouter_key = True
+                return {}
+            case "openrouter/clear":
+                self.openrouter_key = False
+                return {}
+            case "workspace/get":
+                if params.get("workspace_id") not in [f"ws-{ws['name']}" for ws in self.workspaces]:
+                    raise not_found("workspace")
+                return dict(repository=params["workspace_id"] not in self.scene.get("plain_folders", []))
+            case "session/get":
+                spec = self.session(params)
+                sid = spec["id"]
+                live = self.live[sid]
+                approval = self.scene.get("approvals", {}).get(sid)
+                approvals = []
+                if approval:
+                    approvals.append(dict(request_id=f"req-{sid}", request=dict(
+                        subtype="can_use_tool", tool_name=approval["tool"], input=approval.get("input", {}),
+                        tool_use_id="toolu_wait")))
+                reply = dict(model=live["model"], effort=live["effort"], permission_mode=live["permission_mode"],
+                             state=spec["state"], queued=spec.get("queued", []), approvals=approvals,
+                             history=self.history(sid))
+                if live["pending"]:
+                    reply["pending"] = live["pending"]
+                return reply
+            case "session/image":
+                spec = self.session(params)
+                image = params.get("image_id")
+                if image not in self.session_images(spec["id"]) or image not in self.images:
+                    raise not_found("image")
+                return dict(mime_type="image/png", data=base64.b64encode(self.images[image]).decode())
+            case "session/list_folder":
+                path = self.relative(params, allow_empty=True)
+                directory, spec = self.directory(params)
+                if path not in spec.get("files", {}):
+                    raise StandInError(-32000, f"open {directory}/{path}: no such file or directory")
+                return dict(entries=[dict(name=n, folder=f) for n, f in spec["files"][path]])
+            case "session/read_file":
+                path = self.relative(params, allow_empty=False)
+                directory, spec = self.directory(params)
+                if path in spec.get("file_errors", {}):
+                    raise StandInError(-32000, spec["file_errors"][path])
+                if path not in spec.get("file_contents", {}):
+                    raise StandInError(-32000, f"open {directory}/{path}: no such file or directory")
+                return dict(text=spec["file_contents"][path])
+            case "session/list_changes":
+                _, spec = self.directory(params)
+                if "changes" not in spec:
+                    raise StandInError(-32000, "not a git repository")
+                return spec["changes"]
+            case "session/mark_read":
+                spec = self.session(params)
+                through = params.get("through")
+                if not isinstance(through, int) or through <= 0:
+                    raise StandInError(-32602, "through must be a positive history position")
+                live = self.live[spec["id"]]
+                if live["unread"] and through >= live["unread"]:
+                    live["unread"] = None
+                    self.notify("session/read", dict(session_id=spec["id"]))
+                return {}
+            case "session/configure":
+                return self.configure(params)
+            case "session/send":
+                spec = self.session(params)
+                if spec.get("archived"):
+                    raise StandInError(-32000, "session is archived")
+                if spec.get("queued"):
+                    raise StandInError(-32002, "session is busy")
+                raise StandInError(-32000, "the stand-in oxd runs no harness")
+            case _:
+                raise StandInError(-32601, "method not found")
+
+def render_image(spec):
+    """Returns PNG bytes ImageMagick draws from spec, such as {"size": "640x400", "fill": "gradient:#f6d365-#fda085"}."""
+    return subprocess.run(["magick", "-size", spec["size"], spec["fill"], "png:-"],
+                          check=True, capture_output=True).stdout
+
+
+class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+class Tracker:
+    """The methods the stand-in oxd has answered since reset, and when it last answered one."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.seen = set()
+        self.last = time.monotonic()
+
+    def reset(self):
+        with self.cond:
+            self.seen.clear()
+            self.last = time.monotonic()
+
+    def record(self, method):
+        with self.cond:
+            self.seen.add(method)
+            self.last = time.monotonic()
+            self.cond.notify_all()
+
+    def wait_for(self, methods, timeout=30):
+        need = set(methods)
+        deadline = time.monotonic() + timeout
+        with self.cond:
+            while not need.issubset(self.seen):
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise RuntimeError(f"timed out waiting for {sorted(need - self.seen)} (saw {sorted(self.seen)})")
+                self.cond.wait(rem)
+
+    def wait_quiet(self, quiet=0.4, timeout=30):
+        """Waits until no request has come for quiet seconds."""
+        deadline = time.monotonic() + timeout
+        with self.cond:
+            while (idle := time.monotonic() - self.last) < quiet:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("the client kept sending requests")
+                self.cond.wait(quiet - idle)
+
+
+@contextlib.contextmanager
+def serve_fixture(state, fixture):
+    """Serves fixture as oxd on a socket in a folder of its own and yields (socket_path, tracker)."""
+    folder = Path(tempfile.mkdtemp(prefix="oxd.", dir=state))
+    path = str(folder / "oxd.sock")
+    tracker = Tracker()
+    connections = set()
+    connections_lock = threading.Lock()
+
+    def send(connection, message):
+        stream, lock = connection
+        with lock:
+            try:
+                stream.write((json.dumps(message) + "\n").encode())
+                stream.flush()
+            except OSError:
+                pass
+
+    def notify(method, params):
+        with connections_lock:
+            targets = list(connections)
+        for connection in targets:
+            send(connection, dict(jsonrpc="2.0", method=method, params=params))
+
+    fixture.notify = notify
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            connection = (self.wfile, threading.Lock())
+            with connections_lock:
+                connections.add(connection)
+            try:
+                for line in self.rfile:
+                    try:
+                        request = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if "id" not in request:
+                        continue
+                    method = request["method"]
+                    try:
+                        reply = dict(result=fixture.answer(method, request.get("params") or {}))
+                    except StandInError as e:
+                        reply = dict(error=dict(code=e.code, message=e.message))
+                    reply.update(jsonrpc="2.0", id=request["id"])
+                    send(connection, reply)
+                    tracker.record(method)
+            finally:
+                with connections_lock:
+                    connections.discard(connection)
+
+    server = UnixServer(path, Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield path, tracker
+    finally:
+        server.shutdown()
+        server.server_close()
+        fixture.notify = lambda method, params: None
+
+
+def stop(process, timeout=5):
+    """Stops process and its group, killing it when it outlives timeout."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+
+# Scenes
+
+
+def discover_scenes(names):
+    if names:
+        paths = []
+        for n in names:
+            p = Path(n) if n.endswith(".json") else SCENES_DIR / f"{n}.json"
+            if not p.exists():
+                raise SystemExit(f"scene not found: {p}")
+            paths.append(p)
+        return paths
+    return sorted(p for p in SCENES_DIR.glob("*.json") if not p.name.startswith("_"))
+
+
+def cmd_serve(args):
+    scene = load_scene(discover_scenes([args.scene])[0])
+    fixture = Fixture(scene)
+    with tempfile.TemporaryDirectory(prefix="ox-serve.", dir="/tmp") as tmp:
+        with serve_fixture(Path(tmp), fixture) as (socket_path, _):
+            config = Path(socket_path).parent / "config.json"
+            select = f"#{scene['select']}" if scene.get("select") else ""
+            print(f"oxd: {socket_path}")
+            print(f"relay: bin/ox -socket {socket_path} -config {config} -web-address 127.0.0.1:0")
+            if select:
+                print(f"page: {select}")
+            sys.stdout.flush()
+            threading.Event().wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    srv = sub.add_parser("serve", help="serve one scene interactively until interrupted")
+    srv.add_argument("scene", help="scene name")
+
+    args = parser.parse_args()
+    # SIGTERM unwinds like an interrupt, so the server stops and its folder is removed.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        cmd_serve(args)
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()

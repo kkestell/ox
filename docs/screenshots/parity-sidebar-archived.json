@@ -1,0 +1,127 @@
+{
+  "base": "parity-sidebar-marks.json",
+  "workspaces": [
+    {
+      "name": "basalt",
+      "ago": 9000,
+      "sessions": [
+        {
+          "id": "Mk1Pin0aaaa",
+          "label": "Release checklist for v3.0",
+          "state": "idle",
+          "ago": 2000,
+          "pinned": true
+        },
+        {
+          "id": "Mk2Wait0aaa",
+          "label": "Approve the schema migration",
+          "state": "requires_action",
+          "ago": 40
+        },
+        {
+          "id": "Mk3Run00aaa",
+          "label": "Investigate the p99 latency regression in the search service under burst load",
+          "state": "running",
+          "ago": 30
+        },
+        {
+          "id": "Mk4Unrd0aaa",
+          "label": "Fix flaky TestWebhookRetry",
+          "state": "idle",
+          "ago": 200,
+          "unread": 3
+        },
+        {
+          "id": "Mk5Bkgd0aaa",
+          "label": "Rebuild the search index",
+          "state": "background",
+          "ago": 90
+        },
+        {
+          "id": "Mk6Park0aaa",
+          "label": "Crash in PhotoPicker on iOS 26",
+          "state": "parked",
+          "ago": 400
+        }
+      ]
+    },
+    {
+      "name": "cobalt",
+      "ago": 900000,
+      "sessions": [
+        {
+          "id": "Ag1Now00aaa",
+          "label": "Tidy the changelog",
+          "state": "idle",
+          "ago": 0.2
+        },
+        {
+          "id": "Ag2Min00aaa",
+          "label": "Bump the Go toolchain",
+          "state": "idle",
+          "ago": 7
+        },
+        {
+          "id": "Ag3Hour0aaa",
+          "label": "Sketch the billing page",
+          "state": "idle",
+          "ago": 180
+        },
+        {
+          "id": "Ag4Day00aaa",
+          "label": "Audit the CSP headers",
+          "state": "idle",
+          "ago": 4400
+        },
+        {
+          "id": "Ag5Week0aaa",
+          "label": "Archive old feature flags",
+          "state": "idle",
+          "ago": 22000
+        },
+        {
+          "id": "Ag6Year0aaa",
+          "label": "Port the CLI to Rust",
+          "state": "idle",
+          "ago": 600000
+        }
+      ]
+    },
+    {
+      "name": "delta",
+      "ago": 50000,
+      "sessions": [
+        {
+          "id": "Ar1Old00aaa",
+          "label": "Spike: WebGPU renderer",
+          "state": "idle",
+          "ago": 30000,
+          "archived": true
+        },
+        {
+          "id": "Ar2Old00aaa",
+          "label": "Old onboarding experiment",
+          "state": "idle",
+          "ago": 9000,
+          "archived": true,
+          "unread": 2,
+          "children": [
+            {
+              "id": "Ar3Kid00aaa",
+              "label": "Measure the funnel",
+              "state": "idle",
+              "ago": 8990,
+              "archived": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "desktop_actions": [
+    ["click", "radio", "Archived"]
+  ],
+  "phone_actions": [
+    ["click", "radio", "Archived"]
+  ]
+}

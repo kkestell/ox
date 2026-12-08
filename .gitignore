@@ -3,3 +3,6 @@
 /.env
 /.state/
 __pycache__/
+/cmd/ox/web/node_modules/
+/cmd/ox/web/dist/
+/cmd/ox/web/bench-results/

@@ -1,0 +1,9 @@
+{
+  "base": "settings-iphone.json",
+  "desktop_capture": ["alertdialog", "Unpair all iPhones?"],
+  "desktop_actions": [
+    ["click", "button", "Settings"],
+    ["click", "button", "Unpair All iPhones…"],
+    ["wait", "alertdialog", "Unpair all iPhones?"]
+  ]
+}

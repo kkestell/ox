@@ -1,0 +1,13 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "desktop_actions": [
+    ["scroll", 600],
+    ["wait", "button", "Scroll to Bottom"]
+  ],
+  "phone_actions": [
+    ["scroll", 600],
+    ["wait", "button", "Scroll to Bottom"]
+  ]
+}

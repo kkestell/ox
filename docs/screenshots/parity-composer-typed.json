@@ -1,0 +1,11 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "desktop_actions": [
+    ["type", "textbox", "Message", "Also check the burst limit\nunder load, and\nreport p99 per plan."]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "Also check the burst limit\nunder load, and\nreport p99 per plan."]
+  ]
+}
