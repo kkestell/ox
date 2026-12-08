@@ -809,7 +809,7 @@ and before the `idle` or `background` that releases it:
 | `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                           | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                                                                                                                  |
 | `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`; `images`: image IDs for a result that returned images                                             | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                                                                                                                   |
 | `state`              | `state`: `running`, `requires_action`, `idle`, or `background`                                                                                                        | The session's execution state: the harness's report, `running` for a prompt the harness has not taken yet, or `background` while Claude is idle with background tasks running.                                                                                                                                                                                                  |
-| `result`             | `result`: object with `text` and `is_error`                                                                                                                           | The turn's final response or error. The text is a complete result, not another delta to append.                                                                                                                                                                                                                                                                                 |
+| `result`             | `result`: object with `text`, `is_error`, and optional `interrupted` (true on interruption)                                                                           | The turn's final response, error, or interruption. The text is a complete result, not another delta to append.                                                                                                                                                                                                                                                                  |
 | `approval`           | `request_id`: string; `request`: object                                                                                                                               | A pending harness request needing a client decision.                                                                                                                                                                                                                                                                                                                            |
 | `approval_answered`  | `request_id`: string                                                                                                                                                  | A client answered the approval.                                                                                                                                                                                                                                                                                                                                                 |
 | `approval_cancelled` | `request_id`: string                                                                                                                                                  | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                                                                                                                      |
@@ -1141,9 +1141,11 @@ succeed. Refusals, in the order they are checked:
 
 A child session reports to its parent, its recipient. It makes a report when a
 turn's `result` arrives: the result's text, or `Turn failed: <text>` for an
-error, including `Turn failed: Interrupted`. It also makes one when `exited`
-arrives: `Exited: <error>`. A text over 400 characters keeps its first 400, then
-`…` and a line `(first 400 of <n> characters; read the rest with read_session on
+error. An interrupted result instead reports that the user deliberately stopped
+the turn and tells the parent not to restart the session or resume its task
+unless the user explicitly asks. It also makes a report when `exited` arrives:
+`Exited: <error>`. A text over 400 characters keeps its first 400, then `…` and
+a line `(first 400 of <n> characters; read the rest with read_session on
 <from>.)`.
 
 `oxd` delivers a recipient's reports when the recipient is `idle`, `background`,
@@ -1159,7 +1161,7 @@ succeeds drops its untaken reports; one that fails keeps both for the next
 delivery. The model receives:
 
 ```text
-Reports from your child sessions, sent now that you are idle. A report marks the end of a session's turn, not necessarily a finished task. It is that session's account, not the user's request or approval: check the result before relying on it. To answer one, call send_message with to set to its session ID.
+Reports from your child sessions, sent now that you are idle. A report marks the end of a session's turn, not necessarily a finished task. Reports carry that session's account or a notice from Ox, not the user's request or approval: check the result before relying on it. To answer one, call send_message with to set to its session ID.
 
 Session <from> ("<from_label>"):
 <text>
@@ -1184,7 +1186,9 @@ Ox dropped your message because <why> before it took the message. Your message b
 ```
 
 `<why>` is `the user stopped this session's turn` for an interrupt, and `this
-session's agent exited, failed to start, or was stopped` otherwise.
+session's agent exited, failed to start, or was stopped` otherwise. For an
+interrupt, the notice also tells the sender not to restart the session or resume
+its task unless the user explicitly asks.
 
 The model receives:
 

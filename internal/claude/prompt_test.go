@@ -623,7 +623,7 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 			t.Fatalf("the stopped call got a tool_result: %+v", *updates)
 		}
 	}
-	if got := kinds(*updates); len(got) == 0 || got[0] != kind("result", id, "") || ofType(*updates, "result")[0].Result.Text != "Interrupted" {
+	if got := kinds(*updates); len(got) == 0 || got[0] != kind("result", id, "") || ofType(*updates, "result")[0].Result.Text != "Interrupted" || !ofType(*updates, "result")[0].Result.Interrupted {
 		t.Fatalf("the stopped turn did not end with Interrupted: %+v", *updates)
 	}
 
@@ -889,7 +889,7 @@ func TestInputWaitsForStartup(t *testing.T) {
 	*updates = nil
 	output(t, a, `{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools"}`)
 	state(t, a, "idle")
-	if !slices.Equal(kinds(*updates), []string{kind("result", "", ""), kind("state", "", "idle")}) || ofType(*updates, "result")[0].Result.Text != "Interrupted" {
+	if !slices.Equal(kinds(*updates), []string{kind("result", "", ""), kind("state", "", "idle")}) || ofType(*updates, "result")[0].Result.Text != "Interrupted" || !ofType(*updates, "result")[0].Result.Interrupted {
 		t.Fatalf("the stopped startup turn did not end as interrupted and idle: %+v", *updates)
 	}
 	if !stop.answered || stop.after != 2 {

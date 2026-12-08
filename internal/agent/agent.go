@@ -344,8 +344,9 @@ func ContextUpdate(usage *ContextUsage) Update {
 }
 
 type Result struct {
-	Text    string `json:"text"`
-	IsError bool   `json:"is_error"`
+	Text        string `json:"text"`
+	IsError     bool   `json:"is_error"`
+	Interrupted bool   `json:"interrupted,omitempty"`
 }
 
 type Snapshot struct {

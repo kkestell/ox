@@ -352,7 +352,7 @@ func (a *Agent) Interrupt(done func(error)) {
 	a.withdraw()
 	a.tracker.DropFrom(0)
 	if !a.tracker.Idle() {
-		a.finish(agent.Result{Text: "Interrupted", IsError: true})
+		a.finish(agent.Result{Text: "Interrupted", IsError: true, Interrupted: true})
 	}
 	done(nil)
 }

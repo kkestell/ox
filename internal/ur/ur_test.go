@@ -709,7 +709,7 @@ func TestInterrupt(t *testing.T) {
 	if !r.updates[0].Interrupted {
 		t.Errorf("the input ur dropped is not marked interrupted: %+v", r.updates[0])
 	}
-	if result := r.updates[1].Result; !result.IsError || result.Text != "Interrupted" {
+	if result := r.updates[1].Result; !result.IsError || result.Text != "Interrupted" || !result.Interrupted {
 		t.Errorf("interrupted result %+v", result)
 	}
 	r.updates = nil
