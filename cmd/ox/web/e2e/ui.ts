@@ -137,20 +137,16 @@ export const attachPixel = (page: Page, name = "pixel.png") =>
 export const thumbnail = (page: Page, name = "pixel.png") =>
   page.getByRole("main").getByRole("img", { name, exact: true });
 
-// openMenu opens the menu of a session's or draft's item or a workspace's section with
-// its ⋯ button, the first in either, and returns the menu.
+// openMenu opens the context menu of a session, draft, or workspace heading.
 export async function openMenu(scope: Locator) {
-  await scope
-    .getByRole("button", { name: /^(Session|Draft|Workspace) actions$/ })
-    .first()
-    .click();
+  const heading = scope.getByRole("heading");
+  await ((await heading.count()) ? heading : scope).click({ button: "right" });
   const menu = scope.page().getByRole("menu");
   await expect(menu).toBeVisible();
   return menu;
 }
 
-// menuItem is a menu's item named label. A disabled item's reason is its
-// description.
+// menuItem is a menu's item named label.
 export const menuItem = (menu: Locator, label: string) => menu.getByRole("menuitem", { name: label, exact: true });
 
 // location is the new-session draft's choice of where the session runs.

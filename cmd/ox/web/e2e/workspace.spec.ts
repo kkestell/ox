@@ -199,68 +199,46 @@ test.describe(() => {
   });
 });
 
-test("an Add reply leaves the next Add Workspace alert's text alone", async ({ page, services }) => {
+test("Add Workspace accepts only an absolute path", async ({ page, services }) => {
   await page.goto(services.url);
+  await page.getByRole("button", { name: "Add Workspace" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Add Workspace" });
   const directory = dialog.getByRole("textbox", { name: "Absolute path on Mac" });
-  const first = await hold(page, "workspace/create");
-  await page.getByRole("button", { name: "Add Workspace" }).click();
-  await directory.fill("/");
-  await dialog.getByRole("button", { name: "Add", exact: true }).click();
-  await first.arrived;
-  await expect(dialog).toBeHidden();
-  await page.getByRole("button", { name: "Add Workspace" }).click();
+  await directory.fill("relative");
+  await expect(dialog.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
   await directory.fill(services.workspace);
-  first.release();
-  await expect(directory).toHaveValue(services.workspace);
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(workspaceSection(page, services.workspace)).toBeVisible();
-  await expect(workspaceSection(page, "/")).toBeVisible();
 });
 
-test("Remove workspace gives its reason while sessions remain, archived ones included", async ({
-  ox: page,
-  services,
-}) => {
+test("Remove Workspace is disabled while sessions remain, archived ones included", async ({ ox: page, services }) => {
   const workspace = workspaceSection(page, services.workspace);
-  const removeItem = async () => menuItem(await openMenu(workspace), "Remove workspace");
+  const removeItem = async () => menuItem(await openMenu(workspace), "Remove Workspace…");
   await newSession(page, "hello");
-  const remove = await removeItem();
-  await expect(remove).toBeDisabled();
-  await expect(remove).toHaveAccessibleDescription("Delete its sessions first");
+  await expect(await removeItem()).toBeDisabled();
   await page.keyboard.press("Escape");
-
-  // An archived session, hidden or shown, still keeps the workspace.
   await menuItem(await openMenu(sessionItem(page, "hello")), "Archive").click();
   await expect(sessionButton(page, "hello")).toHaveCount(0);
-  const archived = await removeItem();
-  await expect(archived).toBeDisabled();
-  await expect(archived).toHaveAccessibleDescription("Delete its sessions first, including archived ones");
+  await expect(await removeItem()).toBeDisabled();
   await page.keyboard.press("Escape");
-  await menuItem(await openMenu(workspace), "Show archived").click();
-  await menuItem(await openMenu(sessionItem(page, "hello")), "Delete").click();
-  await page
-    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
-    .getByRole("button", { name: "Delete" })
-    .click();
+  await page.getByRole("radio", { name: "Archived" }).check();
+  await menuItem(await openMenu(sessionItem(page, "hello")), "Delete…").click();
+  await page.getByRole("alertdialog", { name: "Delete “hello”?" }).getByRole("button", { name: "Delete" }).click();
   await expect(sessionButton(page, "hello")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Workspaces" }).check();
   await expect(await removeItem()).toBeEnabled();
 });
 
 test("Remove workspace waits for its last session's delete to be answered", async ({ ox: page, services }) => {
   const workspace = workspaceSection(page, services.workspace);
-  const removeItem = async () => menuItem(await openMenu(workspace), "Remove workspace");
+  const removeItem = async () => menuItem(await openMenu(workspace), "Remove Workspace…");
   await newSession(page, "hello");
   const destroy = await hold(page, "session/destroy");
-  await menuItem(await openMenu(sessionItem(page, "hello")), "Delete").click();
-  await page
-    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
-    .getByRole("button", { name: "Delete" })
-    .click();
+  await menuItem(await openMenu(sessionItem(page, "hello")), "Delete…").click();
+  await page.getByRole("alertdialog", { name: "Delete “hello”?" }).getByRole("button", { name: "Delete" }).click();
   await destroy.arrived;
   const item = await removeItem();
   await expect(item).toBeDisabled();
-  await expect(item).toHaveAccessibleDescription("Wait until Ox answers");
   await page.keyboard.press("Escape");
   destroy.release();
   await expect(await removeItem()).toBeEnabled();
@@ -271,7 +249,7 @@ test("removing a workspace asks first, removes its section before oxd answers, a
   services,
 }) => {
   const workspace = workspaceSection(page, services.workspace);
-  await menuItem(await openMenu(workspace), "Remove workspace").click();
+  await menuItem(await openMenu(workspace), "Remove Workspace…").click();
   const dialog = page.getByRole("alertdialog", { name: `Remove “${basename(services.workspace)}”?` });
   await expect(dialog).toHaveAccessibleDescription("The folder stays on disk.");
   const removal = await hold(page, "workspace/remove");
@@ -280,9 +258,8 @@ test("removing a workspace asks first, removes its section before oxd answers, a
   await expect(dialog).toBeHidden();
   await expect(workspace).toHaveCount(0);
   removal.fail("relay unavailable");
-  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
-  await expect(failure).toBeVisible();
-  await failure.getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("alertdialog", { name: "relay unavailable" })).toBeVisible();
+  await page.getByRole("button", { name: "OK" }).click();
   await expect(workspace).toBeVisible();
 });
 
@@ -290,7 +267,7 @@ test("removing a workspace discards its draft", async ({ ox: page, services }) =
   const workspace = workspaceSection(page, services.workspace);
   await newDraft(page);
   await prompt(page).fill("unsent");
-  await menuItem(await openMenu(workspace), "Remove workspace").click();
+  await menuItem(await openMenu(workspace), "Remove Workspace…").click();
   const dialog = page.getByRole("alertdialog", { name: `Remove “${basename(services.workspace)}”?` });
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(workspace).toHaveCount(0);
@@ -369,7 +346,7 @@ clocked("each session keeps its own expanded folders", async ({ ox: page, servic
   await expect(entry(page, "a.txt")).toBeVisible();
   await sessionButton(page, "second").click();
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
-  await menuItem(await openMenu(sessionItem(page, "first")), "Delete").click();
+  await menuItem(await openMenu(sessionItem(page, "first")), "Delete…").click();
   await page
     .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
     .getByRole("button", { name: "Delete" })

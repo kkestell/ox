@@ -25,34 +25,22 @@ import {
 
 const draftRow = (page: Page, title: string) => sessionItem(page, title);
 
-test("a draft lists first in its workspace, named by its prompt, or Untitled while empty", async ({ ox: page }) => {
+test("a draft lists first in its workspace once it holds a prompt", async ({ ox: page }) => {
   await newSession(page, "older");
   await newDraft(page);
-  await expect(sessions(page).getByRole("listitem").first()).toContainText("Untitled");
+  await expect(sessions(page).getByRole("listitem")).toHaveCount(1);
   await prompt(page).fill("a half-typed\nprompt");
-  await expect(sessions(page).getByRole("listitem").first()).toContainText("a half-typed prompt");
-  await expect(sessions(page).getByRole("img", { name: "draft" })).toHaveCount(1);
+  await expect(sessions(page).getByRole("listitem").first().getByRole("button")).toHaveAccessibleName("a half-typed");
+  await expect(sessionButton(page, "a half-typed")).toHaveAccessibleDescription("Draft");
   await expect(sessions(page).getByRole("listitem")).toHaveCount(2);
-});
-
-test("a draft's dashed circle is as wide as a session's status dot", async ({ ox: page }) => {
-  await newSession(page, "older");
-  await newDraft(page);
-  const width = (selector: string) =>
-    sessions(page)
-      .locator(selector)
-      .first()
-      .evaluate((el) => Number.parseFloat(getComputedStyle(el, "::before").width));
-  // The circle spans 20 of the icon's 24 units.
-  expect(((await width(".circle-dashed")) * 20) / 24).toBeCloseTo(await width(".status"), 1);
 });
 
 test("leaving an empty draft removes its row; leaving one with text keeps it", async ({ ox: page }) => {
   await newSession(page, "older");
   await newDraft(page);
-  await expect(draftRow(page, "Untitled")).toHaveCount(1);
+  await expect(sessions(page).getByRole("listitem")).toHaveCount(1);
   await sessionButton(page, "older").click();
-  await expect(draftRow(page, "Untitled")).toHaveCount(0);
+  await expect(sessions(page).getByRole("listitem")).toHaveCount(1);
   await newSessionButton(page).click();
   await prompt(page).fill("keep me");
   await sessionButton(page, "older").click();
@@ -65,7 +53,7 @@ test("Discard draft removes the draft, and leaves the blank page when it is open
   await newSession(page, "older");
   await newDraft(page);
   await prompt(page).fill("discard me");
-  await menuItem(await openMenu(draftRow(page, "discard me")), "Discard draft").click();
+  await menuItem(await openMenu(draftRow(page, "discard me")), "Discard Draft").click();
   await expect(draftRow(page, "discard me")).toHaveCount(0);
   await expect(prompt(page)).toHaveCount(0);
   await newSessionButton(page).click();
@@ -77,7 +65,7 @@ test("Discard draft removes a draft that is not open", async ({ ox: page }) => {
   await newSessionButton(page).click();
   await prompt(page).fill("elsewhere");
   await sessionButton(page, "older").click();
-  await menuItem(await openMenu(draftRow(page, "elsewhere")), "Discard draft").click();
+  await menuItem(await openMenu(draftRow(page, "elsewhere")), "Discard Draft").click();
   await expect(draftRow(page, "elsewhere")).toHaveCount(0);
   await expect(sessionButton(page, "older")).toHaveAttribute("aria-current", "page");
 });
@@ -88,9 +76,7 @@ test("Discard draft waits while the draft is being created", async ({ ox: page }
   await prompt(page).fill("in flight");
   await send(page).click();
   await create.arrived;
-  await sessionItem(page, "Untitled").getByRole("button", { name: "Draft actions" }).click();
-  await expect(menuItem(page.getByRole("menu"), "Discard draft")).toBeDisabled();
-  await expect(menuItem(page.getByRole("menu"), "Discard draft")).toHaveAccessibleDescription("Wait until Ox answers");
+  await expect(menuItem(await openMenu(draftRow(page, "in flight")), "Discard Draft")).toBeDisabled();
   create.release();
 });
 
@@ -114,7 +100,7 @@ test("a draft with no text does not survive a reload", async ({ ox: page }) => {
   await newDraft(page);
   await attachPixel(page);
   await page.reload();
-  await expect(sessions(page).getByRole("img", { name: "draft" })).toHaveCount(0);
+  await expect(sessions(page).getByRole("listitem")).toHaveCount(0);
 });
 
 test.describe("restoring drafts", () => {

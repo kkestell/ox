@@ -22,8 +22,8 @@ import laptop from "lucide-static/icons/laptop.svg?raw";
 import list from "lucide-static/icons/list.svg?raw";
 import listChecks from "lucide-static/icons/list-checks.svg?raw";
 import mail from "lucide-static/icons/mail.svg?raw";
-import messageCircle from "lucide-static/icons/message-circle.svg?raw";
 import messageCircleQuestion from "lucide-static/icons/message-circle-question.svg?raw";
+import messageSquare from "lucide-static/icons/message-square.svg?raw";
 import messageSquarePlus from "lucide-static/icons/message-square-plus.svg?raw";
 import messageSquareText from "lucide-static/icons/message-square-text.svg?raw";
 import messagesSquare from "lucide-static/icons/messages-square.svg?raw";
@@ -69,7 +69,7 @@ const symbols = {
   envelope: mail,
   "exclamationmark.triangle.fill": triangleAlert,
   "exclamationmark.circle.fill": circleAlert,
-  "bubble.left.fill": messageCircle,
+  "bubble.left.fill": messageSquare,
   clock: clock,
   bolt: zap,
   "chevron.right": chevronRight,

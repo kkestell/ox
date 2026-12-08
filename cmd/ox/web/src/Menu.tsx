@@ -3,7 +3,7 @@ import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 // MenuAt is where a menu opens: below an element, or at a point, as a
 // secondary click's.
 export type MenuAt = { element: HTMLElement } | { point: { x: number; y: number } };
-export type MenuItem = { label: string; disabledBecause?: string; onChoose(): void };
+export type MenuItem = { label: string; disabled?: boolean; disabledBecause?: string; onChoose(): void };
 
 // MenuButton opens a menu below itself.
 export function MenuButton(props: { label: string; onMenu(at: MenuAt): void }) {
@@ -74,7 +74,7 @@ function MenuItemButton(props: { item: MenuItem; onChoose(): void }) {
     <button
       type="button"
       role="menuitem"
-      disabled={props.item.disabledBecause !== undefined}
+      disabled={props.item.disabled || props.item.disabledBecause !== undefined}
       aria-labelledby={`${id}-label`}
       aria-describedby={`${id}-reason`}
       onClick={() => props.onChoose()}

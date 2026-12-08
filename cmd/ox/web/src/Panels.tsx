@@ -4,7 +4,7 @@ import { Detail, Files } from "./Detail";
 import { Icon } from "./Icon";
 import { useOx } from "./ox";
 import { useShell } from "./Shell";
-import { Sidebar } from "./Sidebar";
+import { SectionPicker, Sidebar } from "./Sidebar";
 import { ReconnectingLabel, ToolbarButton, ToolbarGroup } from "./Toolbar";
 import { folderOf } from "./window";
 
@@ -57,7 +57,9 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
         style={{ width: sidebarWidth() === undefined ? undefined : `${sidebarWidth()}px` }}
       >
         <div class="toolbar">
-          <div class="section-slot" />
+          <div class="section-slot">
+            <SectionPicker />
+          </div>
           <ToggleSidebar />
         </div>
         <Sidebar
@@ -65,6 +67,7 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
           drafts={model.sidebarDrafts()}
           onDiscard={model.discard}
           onSelect={model.select}
+          onNewSession={model.newSession}
           shown={props.sidebarShown}
         />
         <footer class="bottom-bar">

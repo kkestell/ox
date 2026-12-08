@@ -257,15 +257,17 @@ function createWindow(phone: () => boolean) {
     draft,
     selection,
     select,
-    // sidebarDrafts are the drafts the sidebar lists: those with text, and
-    // the one shown.
-    sidebarDrafts: () => liveDrafts().filter((d) => d.control.sendable() || d === draft()),
+    // The sidebar decides which of the live drafts to list.
+    sidebarDrafts: liveDrafts,
     discard(discarded: Draft) {
       setDrafts((all) => all.filter((d) => d !== discarded));
       ox.release(discarded.id);
       if (draft() === discarded) nav.navigate(none);
     },
-    title: () => title(route(), session()?.label),
+    title: () => {
+      const current = session();
+      return title(route(), current ? ox.label(current) : undefined);
+    },
     canNewSession,
     // newSession shows a workspace's draft: the one asked for, else the
     // selection's, else the first.

@@ -5,7 +5,7 @@ import { FileView } from "./FileView";
 import { useOx } from "./ox";
 import { depth } from "./routes";
 import { useShell } from "./Shell";
-import { Sidebar } from "./Sidebar";
+import { SectionPicker, Sidebar } from "./Sidebar";
 import { ReconnectingLabel, ToolbarButton, ToolbarGroup } from "./Toolbar";
 import { fileName } from "./window";
 
@@ -32,7 +32,9 @@ export function PhoneStack(props: { model: WindowModel }) {
     <div class="phone-stack">
       <section class="screen" aria-label="Sessions" hidden={level() > 0}>
         <header class="phone-bar" role="toolbar" aria-label="Sessions">
-          <div class="section-slot" />
+          <div class="section-slot">
+            <SectionPicker />
+          </div>
           <ToolbarGroup>
             <ToolbarButton label="Settings" symbol="gearshape" onClick={() => shell.showSettings(true)} />
             <ToolbarButton
@@ -48,6 +50,7 @@ export function PhoneStack(props: { model: WindowModel }) {
           drafts={model.sidebarDrafts()}
           onDiscard={model.discard}
           onSelect={model.select}
+          onNewSession={model.newSession}
           shown
         />
         <footer class="phone-bottom-bar">

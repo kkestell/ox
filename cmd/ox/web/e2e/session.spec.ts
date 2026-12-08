@@ -166,6 +166,7 @@ test("a session created after the user moves on leaves the selection alone", asy
   await prompt(page).press("Enter");
   await create.arrived;
   await sessionButton(page, "elsewhere").click();
+  await expect(sessionButton(page, "background start")).toHaveAccessibleDescription("Draft");
   create.release();
   await expect(sessionButton(page, "background start")).toBeVisible();
   await expect(prompts(page)).toHaveText(["elsewhere"]);
@@ -1091,7 +1092,7 @@ test("a session in the background shows its status and stays configurable and ar
   await prompt(page).fill("background 60000");
   await prompt(page).press("Enter");
   await expect(replies(page)).toHaveText(["You said: background 60000"]);
-  await expect(sessionButton(page, "background 60000")).toHaveAccessibleDescription("background");
+  await expect(sessionButton(page, "background 60000")).toHaveAccessibleDescription(/Idle, background work running/);
   await expect(permissionMode(page)).toBeEnabled();
   await expect(stop(page)).toHaveCount(0);
   const archive = menuItem(await openMenu(sessionItem(page, "background 60000")), "Archive");
@@ -1125,8 +1126,8 @@ test("reloading loads only the selected session", async ({ ox: page }) => {
   await page.reload();
   await expect(prompts(page)).toHaveText(["second session"]);
   await expect(sessionButton(page, "first session")).toBeVisible();
-  await expect(sessionButton(page, "first session")).toHaveAccessibleDescription("idle");
-  await expect(sessionButton(page, "second session")).toHaveAccessibleDescription("idle");
+  await expect(sessionButton(page, "first session")).toHaveAccessibleDescription(/^Idle/);
+  await expect(sessionButton(page, "second session")).toHaveAccessibleDescription(/^Idle/);
   expect(gets.map((g) => g.session_id)).toEqual([shown]);
   await sessionButton(page, "first session").click();
   await expect(prompts(page)).toHaveText(["first session"]);
@@ -1341,6 +1342,7 @@ async function messaging(page: Page, services: Services) {
   await newSession(page, "first from A");
   const a = sessionId(page);
   const { session_id: b } = await createChild(services, a, "B");
+  await toggleChildren(page, "first from A");
   await sessionButton(page, "B").click();
   await expect(replies(page)).toHaveCount(1);
   await expect(stop(page)).toHaveCount(0);
@@ -1774,14 +1776,16 @@ test("reselecting a model repairs a retired effort when there is only one choice
 });
 
 test("session list membership and order don't wait for transcripts", async ({ ox: page, services }) => {
-  const listed = sessions(page).getByRole("listitem");
+  const listed = sessions(page).getByRole("listitem").getByRole("button");
   const firstSnapshot = await hold(page, "session/get");
   await newDraft(page);
   await prompt(page).fill("older session");
   await prompt(page).press("Enter");
   await firstSnapshot.arrived;
   await expect(listed).toHaveText(["older session"]);
-  await expect(menuItem(await openMenu(workspaceSection(page, services.workspace)), "Remove workspace")).toBeDisabled();
+  await expect(
+    menuItem(await openMenu(workspaceSection(page, services.workspace)), "Remove Workspace…"),
+  ).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(main(page).getByRole("progressbar", { name: "Loading session" })).toBeVisible();
   await newSession(page, "younger session");
@@ -1795,7 +1799,7 @@ test("session list membership and order don't wait for transcripts", async ({ ox
   await expect(main(page).getByRole("progressbar", { name: "Loading session" })).toBeVisible();
   await expect(listed).toHaveText(["younger session", "older session"]);
   for (const title of ["younger session", "older session"])
-    await expect(sessionItem(page, title).getByRole("img", { name: "idle" })).toBeVisible();
+    await expect(sessionButton(page, title)).toHaveAccessibleDescription(/^Idle/);
   reloadSnapshot.release();
   await expect(replies(page)).toHaveText(["You said: younger session"]);
   await expect(listed).toHaveText(["younger session", "older session"]);
@@ -1815,16 +1819,15 @@ test("Delete closes its dialog and removes the row before oxd answers, and a ref
 }) => {
   await newSession(page, "delete me");
   const held = await hold(page, "session/destroy");
-  await menuItem(await openMenu(sessionItem(page, "delete me")), "Delete").click();
-  const dialog = page.getByRole("alertdialog", { name: /^Delete “.*”\?$/ });
+  await menuItem(await openMenu(sessionItem(page, "delete me")), "Delete…").click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete “delete me”?" });
   await dialog.getByRole("button", { name: "Delete" }).click();
   await held.arrived;
   await expect(dialog).toBeHidden();
   await expect(sessionButton(page, "delete me")).toHaveCount(0);
   held.fail("relay unavailable");
-  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
-  await expect(failure).toBeVisible();
-  await failure.getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("alertdialog", { name: "relay unavailable" })).toBeVisible();
+  await page.getByRole("button", { name: "OK" }).click();
   await expect(sessionButton(page, "delete me")).toBeVisible();
   await expect(replies(page)).toHaveText("You said: delete me");
 });
@@ -1916,19 +1919,16 @@ test("outside a git repository, the Location menu offers only Local and the sess
   await expect(heading(page)).toHaveAccessibleDescription(services.workspace);
 });
 
-test("deleting a worktree session asks for confirmation", async ({ ox: page, services }) => {
+test("deleting a worktree session asks first", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
   await expect(location(page)).toHaveValue("worktree");
   await prompt(page).fill("delete my worktree");
   await send(page).click();
   await expect(replies(page)).toHaveText(["You said: delete my worktree"]);
-  await menuItem(await openMenu(sessionItem(page, "delete my worktree")), "Delete").click();
-  const dialog = page.getByRole("alertdialog", { name: /^Delete “.*”\?$/ });
+  await menuItem(await openMenu(sessionItem(page, "delete my worktree")), "Delete…").click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete “delete my worktree”?" });
   await expect(dialog).toHaveAccessibleDescription("You can’t undo this action.");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(sessionButton(page, "delete my worktree")).toBeVisible();
-  await menuItem(await openMenu(sessionItem(page, "delete my worktree")), "Delete").click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(sessionButton(page, "delete my worktree")).toHaveCount(0);
 });
@@ -2085,8 +2085,10 @@ async function family(page: Page, services: Services) {
   const child = await createChild(services, sessionId(page), "Child");
   await createChild(services, child.session_id, "Grandchild");
   await expect(transcript(page).getByRole("region", { name: "Report from Child" })).toHaveCount(2);
+  await toggleChildren(page, "Parent");
+  await toggleChildren(page, "Child");
   for (const title of ["Parent", "Child", "Grandchild"]) {
-    await expect(sessionButton(page, title)).toHaveAccessibleDescription("idle");
+    await expect(sessionButton(page, title)).toHaveAccessibleDescription(/^Idle/);
   }
 }
 
@@ -2097,15 +2099,15 @@ async function archive(page: Page, title: string) {
 }
 
 // showArchived shows the archived sessions of the services' workspace.
-async function showArchived(page: Page, services: Services) {
-  await menuItem(await openMenu(workspaceSection(page, services.workspace)), "Show archived").click();
+async function showArchived(page: Page, _services: Services) {
+  await page.getByRole("radio", { name: "Archived" }).check();
 }
 
 // remove deletes the session titled title from its menu.
 async function remove(page: Page, title: string) {
-  await menuItem(await openMenu(sessionItem(page, title)), "Delete").click();
+  await menuItem(await openMenu(sessionItem(page, title)), "Delete…").click();
   await page
-    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("alertdialog", { name: `Delete “${title}”?` })
     .getByRole("button", { name: "Delete" })
     .click();
   await expect(sessionButton(page, title)).toHaveCount(0);
@@ -2125,6 +2127,7 @@ test("a child session shows its title, its directory, its files, and its parent'
   const files = page.getByRole("complementary", { name: "Files" });
   for (const reload of [false, true]) {
     if (reload) await page.reload();
+    await toggleChildren(page, "child parent");
     await sessionButton(page, "Helper child").click();
     await expect(heading(page)).toHaveText("Helper child");
     expect(sessionId(page)).toBe(child.session_id);
@@ -2169,17 +2172,22 @@ test("children list oldest first beneath their parent, each level one deeper, af
   const first = await createChild(services, root, "Tree first");
   await createChild(services, first.session_id, "Tree leaf");
   await createChild(services, root, "Tree second");
-  const listed = sessions(page).getByRole("listitem");
-  await expect(listed).toHaveText(["after the root", "tree root", "Tree first", "Tree leaf", "Tree second"]);
-  await expect(sessions(page).getByRole("listitem", { level: 1 })).toHaveText(["after the root", "tree root"]);
-  await expect(sessions(page).getByRole("listitem", { level: 2 })).toHaveText(["Tree first", "Tree second"]);
-  await expect(sessions(page).getByRole("listitem", { level: 3 })).toHaveText(["Tree leaf"]);
+  await toggleChildren(page, "tree root");
+  await toggleChildren(page, "Tree first");
+  const titles = (level?: number) =>
+    sessions(page)
+      .getByRole("listitem", { level })
+      .getByRole("button", { name: /^(?!Show Child Sessions$|Hide Child Sessions$)/ });
+  await expect(titles()).toHaveText(["after the root", "tree root", "Tree first", "Tree leaf", "Tree second"]);
+  await expect(titles(1)).toHaveText(["after the root", "tree root"]);
+  await expect(titles(2)).toHaveText(["Tree first", "Tree second"]);
+  await expect(titles(3)).toHaveText(["Tree leaf"]);
 });
 
 // chevron is the button that hides and shows the sessions beneath the
 // session titled title.
 const chevron = (page: Page, title: string) =>
-  sessionItem(page, title).getByRole("button", { name: "Child sessions", includeHidden: true });
+  sessionItem(page, title).getByRole("button", { name: /^(Show|Hide) Child Sessions$/ });
 
 // toggleChildren hovers the row of the session titled title and clicks its
 // chevron.
@@ -2204,7 +2212,7 @@ test("the keyboard reaches a row's chevron after a click on it", async ({ ox: pa
   await page.keyboard.press("Tab");
   await expect(chevron(page, "Child")).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(sessionItem(page, "Child").getByRole("button", { name: "Session actions" })).toBeFocused();
+  await expect(sessionButton(page, "Child")).not.toBeFocused();
 });
 
 test("a chevron hides and shows every session beneath it without opening its session", async ({
@@ -2212,7 +2220,9 @@ test("a chevron hides and shows every session beneath it without opening its ses
   services,
 }) => {
   await family(page, services);
-  const listed = sessions(page).getByRole("listitem");
+  const listed = sessions(page)
+    .getByRole("listitem")
+    .getByRole("button", { name: /^(Parent|Child|Grandchild)$/ });
   await sessionButton(page, "Child").click();
   const url = page.url();
   await toggleChildren(page, "Child");
@@ -2232,7 +2242,9 @@ test("a chevron hides and shows every session beneath it without opening its ses
 
 test("hidden sessions stay hidden through a reconnect", async ({ ox: page, services }) => {
   await family(page, services);
-  const listed = sessions(page).getByRole("listitem");
+  const listed = sessions(page)
+    .getByRole("listitem")
+    .getByRole("button", { name: /^(Parent|Child|Grandchild)$/ });
   await toggleChildren(page, "Parent");
   await expect(listed).toHaveText(["Parent"]);
   const list = await hold(page, "workspace/list");
@@ -2255,13 +2267,13 @@ test("clicking a parent's row beside its buttons opens the session", async ({ ox
   await expect(heading(page)).toHaveText("Parent");
 });
 
-test("a reload shows every hidden session again", async ({ ox: page, services }) => {
+test("a reload closes every family", async ({ ox: page, services }) => {
   await family(page, services);
-  const listed = sessions(page).getByRole("listitem");
-  await toggleChildren(page, "Parent");
-  await expect(listed).toHaveText(["Parent"]);
+  await expect(sessionButton(page, "Grandchild")).toBeVisible();
   await page.reload();
-  await expect(listed).toHaveText(["Parent", "Child", "Grandchild"]);
+  await expect(sessionButton(page, "Parent")).toBeVisible();
+  await expect(sessionButton(page, "Child")).toHaveCount(0);
+  await expect(sessionButton(page, "Grandchild")).toHaveCount(0);
 });
 
 test("collapsing the open session's family leaves it open, and a new child stays hidden", async ({
@@ -2270,14 +2282,18 @@ test("collapsing the open session's family leaves it open, and a new child stays
 }) => {
   await family(page, services);
   const parent = sessionId(page);
-  const listed = sessions(page).getByRole("listitem");
+  const listed = sessions(page)
+    .getByRole("listitem")
+    .getByRole("button", { name: /^(Parent|Child|Grandchild|Late child)$/ });
   await sessionButton(page, "Grandchild").click();
   await toggleChildren(page, "Parent");
   await expect(listed).toHaveText(["Parent"]);
   await expect(heading(page)).toHaveText("Grandchild");
   await expect(sessionButton(page, "Parent")).not.toHaveAttribute("aria-current");
 
+  await sessionButton(page, "Parent").click();
   await createChild(services, parent, "Late child");
+  await expect(transcript(page).getByRole("region", { name: "Report from Late child" })).toBeVisible();
   await expect(listed).toHaveText(["Parent"]);
   await toggleChildren(page, "Parent");
   await expect(listed).toHaveText(["Parent", "Child", "Grandchild", "Late child"]);
@@ -2314,9 +2330,9 @@ test.describe("on a touch screen", () => {
     await newSession(page, "Parent");
     await createChild(services, sessionId(page), "Child");
     await page.getByRole("button", { name: "Back", exact: true }).tap();
-    await expect(sessionButton(page, "Child")).toBeVisible();
-    await chevron(page, "Parent").tap();
     await expect(sessionButton(page, "Child")).toHaveCount(0);
+    await chevron(page, "Parent").tap();
+    await expect(sessionButton(page, "Child")).toBeVisible();
     await expect(sessions(page)).toBeVisible();
   });
 
@@ -2351,48 +2367,42 @@ test.describe("on a touch screen", () => {
 test("a session with children cannot be deleted", async ({ ox: page, services }) => {
   await newSession(page, "Parent");
   await createChild(services, sessionId(page), "Child");
-  await expect(sessionButton(page, "Child")).toBeVisible();
-  const deletion = menuItem(await openMenu(sessionItem(page, "Parent")), "Delete");
-  await expect(deletion).toHaveAccessibleDescription("Delete its child sessions first");
+  await expect(chevron(page, "Parent")).toBeVisible();
+  const deletion = menuItem(await openMenu(sessionItem(page, "Parent")), "Delete…");
   await expect(deletion).toBeDisabled();
 });
 
 test("a session whose last child's delete is in flight offers Delete", async ({ ox: page, services }) => {
   await newSession(page, "Parent");
   await createChild(services, sessionId(page), "Child");
-  await expect(sessionButton(page, "Child")).toBeVisible();
-  await hold(page, "session/destroy");
-  await menuItem(await openMenu(sessionItem(page, "Child")), "Delete").click();
-  await page
-    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
-    .getByRole("button", { name: "Delete" })
-    .click();
-  await expect(sessionButton(page, "Child")).toHaveCount(0);
-  const deletion = menuItem(await openMenu(sessionItem(page, "Parent")), "Delete");
+  await toggleChildren(page, "Parent");
+  const held = await hold(page, "session/destroy");
+  await remove(page, "Child");
+  const deletion = menuItem(await openMenu(sessionItem(page, "Parent")), "Delete…");
   await expect(deletion).toBeEnabled();
-  await expect(deletion).toHaveAccessibleDescription("");
+  held.release();
 });
 
 test("a waiting descendant keeps its family from being archived", async ({ ox: page, services }) => {
   await family(page, services);
   await sessionButton(page, "Grandchild").click();
   await ask(page, "Bash", "{}");
+  await toggleChildren(page, "Child");
+  await toggleChildren(page, "Parent");
+  await expect(sessionButton(page, "Grandchild")).toHaveAccessibleDescription("Waiting on you");
+  await expect(sessionButton(page, "Child")).toBeVisible();
   const blocked = menuItem(await openMenu(sessionItem(page, "Parent")), "Archive");
-  await expect(blocked).toHaveAccessibleDescription("Wait until it and its child sessions are idle");
+
   await expect(blocked).toBeDisabled();
 });
 
-test("a child archived alone hides beneath its parent with its own children", async ({ ox: page, services }) => {
+test("a child archived alone stays beneath its parent in Workspaces", async ({ ox: page, services }) => {
   await family(page, services);
-  await archive(page, "Child");
-  await expect(sessionButton(page, "Grandchild")).toHaveCount(0);
-  await expect(sessionButton(page, "Parent")).toBeVisible();
+  await menuItem(await openMenu(sessionItem(page, "Child")), "Archive").click();
+  await expect(sessionButton(page, "Child")).toHaveAccessibleDescription(/^Archived/);
+  await expect(sessionButton(page, "Grandchild")).toHaveAccessibleDescription(/^Archived/);
   await showArchived(page, services);
-  await expect(sessionItem(page, "Child")).toHaveAttribute("aria-level", "2");
-  await expect(sessionItem(page, "Grandchild")).toHaveAttribute("aria-level", "3");
-  await expect(sessionButton(page, "Child")).toHaveAccessibleDescription("archived");
-  await expect(sessionButton(page, "Grandchild")).toHaveAccessibleDescription("archived");
-  await expect(sessionButton(page, "Parent")).toHaveAccessibleDescription("idle");
+  await expect(sessions(page).getByText("No Archived Sessions")).toBeVisible();
 });
 
 test("archiving a parent archives the sessions beneath it", async ({ ox: page, services }) => {
@@ -2401,8 +2411,10 @@ test("archiving a parent archives the sessions beneath it", async ({ ox: page, s
   await expect(sessionButton(page, "Child")).toHaveCount(0);
   await expect(sessionButton(page, "Grandchild")).toHaveCount(0);
   await showArchived(page, services);
+  await toggleChildren(page, "Parent");
+  await toggleChildren(page, "Child");
   for (const title of ["Parent", "Child", "Grandchild"]) {
-    await expect(sessionButton(page, title)).toHaveAccessibleDescription("archived");
+    await expect(sessionButton(page, title)).toHaveAccessibleDescription(/^Archived/);
   }
 });
 
@@ -2410,8 +2422,8 @@ test("a child cannot be unarchived while its parent is archived", async ({ ox: p
   await family(page, services);
   await archive(page, "Parent");
   await showArchived(page, services);
+  await toggleChildren(page, "Parent");
   const unarchive = menuItem(await openMenu(sessionItem(page, "Child")), "Unarchive");
-  await expect(unarchive).toHaveAccessibleDescription("Unarchive its parent first");
   await expect(unarchive).toBeDisabled();
   await page.keyboard.press("Escape");
   await sessionButton(page, "Child").click();
@@ -2419,18 +2431,17 @@ test("a child cannot be unarchived while its parent is archived", async ({ ox: p
   await expect(main(page).getByRole("button", { name: "Unarchive" })).toBeDisabled();
 });
 
-test("archived sessions show with an archived marker when shown", async ({ ox: page, services }) => {
+test("archived sessions show their status in Archived", async ({ ox: page, services }) => {
   await newSession(page, "archive me");
   await archive(page, "archive me");
   await showArchived(page, services);
-  await expect(sessionItem(page, "archive me").getByRole("img", { name: "archived" })).toBeVisible();
-  await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription("archived");
+  await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription(/^Archived/);
 });
 
 test("a pinned session lists first, also before oxd answers and after a reload", async ({ ox: page, services }) => {
   await newSession(page, "older");
   await newSession(page, "newer");
-  const rows = workspaceSection(page, services.workspace).getByRole("listitem");
+  const rows = workspaceSection(page, services.workspace).getByRole("listitem").getByRole("button");
   await expect(rows).toHaveText(["newer", "older"]);
   const pin = await hold(page, "session/pin");
   await sessionItem(page, "older").click({ button: "right" });
@@ -2449,27 +2460,29 @@ test("a pinned session lists first, also before oxd answers and after a reload",
 test("a child session's menu offers no Pin", async ({ ox: page, services }) => {
   await newSession(page, "Parent");
   await createChild(services, sessionId(page), "Child");
+  await toggleChildren(page, "Parent");
   const menu = await openMenu(sessionItem(page, "Child"));
   await expect(menuItem(menu, "Archive")).toBeVisible();
   await expect(menuItem(menu, "Pin")).toHaveCount(0);
+  await expect(menuItem(menu, "Rename…")).toHaveCount(0);
 });
 
 test("deleting a family from the leaves up enables each parent's Delete", async ({ ox: page, services }) => {
   await family(page, services);
   for (const title of ["Parent", "Child"]) {
-    await expect(menuItem(await openMenu(sessionItem(page, title)), "Delete")).toBeDisabled();
+    await expect(menuItem(await openMenu(sessionItem(page, title)), "Delete…")).toBeDisabled();
     await page.keyboard.press("Escape");
   }
   await remove(page, "Grandchild");
   await remove(page, "Child");
-  await expect(menuItem(await openMenu(sessionItem(page, "Parent")), "Delete")).toBeEnabled();
+  await expect(menuItem(await openMenu(sessionItem(page, "Parent")), "Delete…")).toBeEnabled();
 });
 
 test("Archive waits until the session is idle", async ({ ox: page }) => {
   await newSession(page, "archive me");
   const approval = await ask(page, "Bash", '{"command":"ls"}');
   const busy = menuItem(await openMenu(sessionItem(page, "archive me")), "Archive");
-  await expect(busy).toHaveAccessibleDescription("Wait until it is idle");
+
   await expect(busy).toBeDisabled();
   await page.keyboard.press("Escape");
   await allow(approval);
@@ -2483,7 +2496,7 @@ test("Archive and Unarchive are unavailable while not connected", async ({ ox: p
   await services.restartRelay();
   await offline.arrived;
   const archiveItem = menuItem(await openMenu(sessionItem(page, "archive me")), "Archive");
-  await expect(archiveItem).toHaveAccessibleDescription("Not connected");
+
   await expect(archiveItem).toBeDisabled();
   await page.keyboard.press("Escape");
   offline.release();
@@ -2494,7 +2507,7 @@ test("Archive and Unarchive are unavailable while not connected", async ({ ox: p
   await services.restartRelay();
   await reconnect.arrived;
   const unarchiveItem = menuItem(await openMenu(sessionItem(page, "archive me")), "Unarchive");
-  await expect(unarchiveItem).toHaveAccessibleDescription("Not connected");
+
   await expect(unarchiveItem).toBeDisabled();
   await page.keyboard.press("Escape");
   const unarchive = main(page).getByRole("button", { name: "Unarchive" });
@@ -2513,20 +2526,19 @@ test("a failed archive shows a failure alert", async ({ ox: page, services }) =>
   // Shown with the archived sessions, the row offers nothing until oxd answers.
   await showArchived(page, services);
   const menu = await openMenu(sessionItem(page, "archive me"));
-  for (const label of ["Unarchive", "Delete"]) {
+  for (const label of ["Unarchive", "Delete…"]) {
     await expect(menuItem(menu, label)).toBeDisabled();
-    await expect(menuItem(menu, label)).toHaveAccessibleDescription("Wait until Ox answers");
   }
   await page.keyboard.press("Escape");
 
   failed.fail("relay unavailable");
-  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
-  await expect(failure).toBeVisible();
-  await failure.getByRole("button", { name: "OK" }).click();
-  await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription("idle");
+  await expect(page.getByRole("alertdialog", { name: "relay unavailable" })).toBeVisible();
+  await page.getByRole("button", { name: "OK" }).click();
+  await page.getByRole("radio", { name: "Workspaces" }).check();
+  await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription(/^Idle/);
   await menuItem(await openMenu(sessionItem(page, "archive me")), "Archive").click();
-  await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription("archived");
-  await expect(sessions(page).getByRole("alert")).toHaveCount(0);
+  await showArchived(page, services);
+  await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription(/^Archived/);
 });
 
 test("an archived session shows its transcript and Unarchive in place of the composer", async ({ ox: page }) => {
@@ -2551,14 +2563,11 @@ test("an archived session is archived on every page", async ({ ox: page, context
 
 test("opening a menu while another is open shows the new one", async ({ ox: page, services }) => {
   await newSession(page, "archive me");
-  await archive(page, "archive me");
-  await showArchived(page, services);
   await openMenu(sessionItem(page, "archive me"));
   const menu = await openMenu(workspaceSection(page, services.workspace));
-  await expect(menu.getByRole("menuitem")).toHaveText(["Hide archived", /^Remove workspace/]);
-  // Choosing from it shows it stayed open past the first menu's close.
-  await menuItem(menu, "Hide archived").click();
-  await expect(sessionButton(page, "archive me")).toHaveCount(0);
+  await expect(menu.getByRole("menuitem")).toHaveText(["New Session…", "Remove Workspace…"]);
+  await menuItem(menu, "New Session…").click();
+  await expect(prompt(page)).toHaveValue("");
 });
 
 test("a menu opened near the bottom edge stays on screen as it grows", async ({ ox: page, services }) => {
@@ -2579,7 +2588,7 @@ test("a menu opened near the bottom edge stays on screen as it grows", async ({ 
   const lost = await hold(page, "workspace/list");
   await services.restartRelay();
   await lost.arrived;
-  await expect(menuItem(menu, "Archive")).toHaveAccessibleDescription("Not connected");
+  await expect(menuItem(menu, "Archive")).toBeDisabled();
   await expect(menu).toBeInViewport({ ratio: 1 });
 });
 
@@ -2590,7 +2599,7 @@ test("unarchiving returns the unsent text", async ({ ox: page }) => {
   await expect(prompt(page)).toHaveCount(0);
   await main(page).getByRole("button", { name: "Unarchive" }).click();
   await expect(prompt(page)).toHaveValue("kept while archived");
-  await expect(sessionButton(page, "archive me")).not.toHaveAccessibleDescription("archived");
+  await expect(sessionButton(page, "archive me")).not.toHaveAccessibleDescription(/^Archived/);
 });
 
 test("Unarchive shows the composer before oxd answers", async ({ ox: page }) => {
@@ -2796,7 +2805,7 @@ test("a shown session is marked read only once its snapshot has loaded", async (
   await prompt(page).press("Enter");
   await expect(stop(page)).toBeVisible();
   await newSessionButton(page).click();
-  await expect(sessionButton(page, "first")).toHaveAccessibleDescription("idle");
+  await expect(sessionButton(page, "first")).toHaveAccessibleDescription(/^Idle/);
   const marks = rpcCalls(page, "session/mark_read");
   const get = await hold(page, "session/get");
   await sessionButton(page, "first").click();

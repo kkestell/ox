@@ -14,12 +14,12 @@
   ],
   "desktop_actions": [
     ["click", "button", "Show Child Sessions", 0],
-    ["context-menu", "link", "Split the monorepo build"],
+    ["context-menu", "button", "Split the monorepo build"],
     ["wait", "menuitem", "Delete…"]
   ],
   "phone_actions": [
     ["click", "button", "Show Child Sessions", 0],
-    ["context-menu", "link", "Split the monorepo build"],
+    ["context-menu", "button", "Split the monorepo build"],
     ["wait", "menuitem", "Delete…"]
   ]
 }
