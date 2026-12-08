@@ -9,6 +9,7 @@ import {
   useContext,
 } from "solid-js";
 import { type Connection, connect, Disconnected, type Rpc, RpcError } from "./connection";
+import { createFileBrowser, type Outcome } from "./files";
 import { createNotifier, type NoticeKey } from "./notify";
 import {
   type ApprovalRequest,
@@ -104,6 +105,8 @@ function createOx() {
   // listed is whether oxd's session list has arrived since the page loaded.
   const [listed, setListed] = createSignal(false);
   let connection!: Connection;
+  // File requests wait for the replacement stream's lists to arrive.
+  let linked = false;
 
   const stored = (id: string): StoredSession | undefined => state.sessions[id];
   const storedWorkspace = (id: string) => state.workspaces.find((w) => w.id === id);
@@ -222,6 +225,20 @@ function createOx() {
     }
   }
 
+  const outcome = <T,>(request: Promise<T>): Promise<Outcome<T>> =>
+    request.then(
+      (value) => ({ kind: "value", value }),
+      (e: Error) => (e instanceof Disconnected ? { kind: "lost" } : { kind: "failed", message: e.message }),
+    );
+  const files = createFileBrowser({
+    connected: () => linked,
+    listFolder: (session_id, path) =>
+      outcome(connection.rpc("session/list_folder", { session_id, path }).then((r) => r.entries)),
+    readFile: (session_id, path) =>
+      outcome(connection.rpc("session/read_file", { session_id, path }).then((r) => r.text)),
+    listChanges: (session_id) => outcome(connection.rpc("session/list_changes", { session_id })),
+  });
+
   // shown is the session the page shows, which is the only one it loads. Each
   // show makes a new value, and a load ends once its value is no longer shown.
   let shown: { id: string } | undefined;
@@ -232,6 +249,7 @@ function createOx() {
     if (id === shown?.id) return;
     const previous = shown;
     shown = id === undefined ? undefined : { id };
+    files.select(id);
     setStore((s) => {
       const old = previous && s.sessions[previous.id];
       if (old) old.load = { kind: "unloaded" };
@@ -455,6 +473,8 @@ function createOx() {
       const session = stored(id);
       return key.startsWith("approval-") ? session?.state !== "requires_action" : session?.unread === undefined;
     });
+    linked = true;
+    files.connected();
     if (shown && ids.has(shown.id)) begin(shown, rpc);
   }
 
@@ -479,6 +499,8 @@ function createOx() {
       case "session/update": {
         const session = s.sessions[params.session_id];
         if (!session) return;
+        const before = session.state;
+        after.push(() => files.updated(params.session_id, params, before));
         if (params.type === "state") session.state = params.state;
         else if (params.type === "parked") session.state = "parked";
         if (params.type === "approval") {
@@ -647,6 +669,7 @@ function createOx() {
       },
       onNotifications: receive,
       onError: (error) => {
+        linked = false;
         setLive(undefined);
         setStore((s) => {
           for (const session of Object.values(s.sessions)) {
@@ -656,7 +679,10 @@ function createOx() {
         setError(error);
       },
     });
-    return () => connection.close();
+    return () => {
+      linked = false;
+      connection.close();
+    };
   });
 
   return {
@@ -701,10 +727,7 @@ function createOx() {
     // repository is whether a workspace's directory can have worktrees.
     repository: (workspaceId: string) =>
       connection.rpc("workspace/get", { workspace_id: workspaceId }).then((r) => r.repository),
-    listFolder: (sessionId: string, path: string) =>
-      connection.rpc("session/list_folder", { session_id: sessionId, path }),
-    readFile: (sessionId: string, path: string) => connection.rpc("session/read_file", { session_id: sessionId, path }),
-    listChanges: (sessionId: string) => connection.rpc("session/list_changes", { session_id: sessionId }),
+    files,
     show,
     control,
     release,

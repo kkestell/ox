@@ -4,25 +4,13 @@ import { Icon } from "./Icon";
 import { useOx } from "./ox";
 import { Spinner } from "./Spinner";
 
-// fileName is the last component of a path.
-export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-// fileFolder is the absolute path of the folder that holds the file at path
-// in directory.
-export const fileFolder = (directory: string, path: string) => {
-  const slash = path.lastIndexOf("/");
-  const base = directory.replace(/\/+$/, "") || "/";
-  if (slash < 0) return base;
-  return `${base === "/" ? "" : base}/${path.slice(0, slash)}`;
-};
-
 // FileView shows the text of the shown session's file, highlighted, in a
 // monospaced font: a spinner until it is read, and why it could not be. The
 // Mac layout leaves lines unwrapped and scrolls both ways; the iPhone layout
 // wraps them.
-export function FileView() {
+export function FileView(props: { path: string }) {
   const ox = useOx();
-  const file = () => ox.files.state.file;
+  const file = () => (ox.files.state.file?.path === props.path ? ox.files.state.file : undefined);
   const text = () => file()?.text;
   // A memo, so the text is highlighted once per read.
   const source = createMemo(() => {

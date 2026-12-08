@@ -1,9 +1,6 @@
 /* files.css lays out the files inspector and the file view, after Ox.app's
    FilesView and SourceView. */
 :root {
-  --inspector-min-width: 200px;
-  --inspector-max-width: 400px;
-  --inspector-background: light-dark(#ededed, #242424);
   /* A row's highlight is inset from the list's edges, and its content from the
      highlight's. Each folder steps its rows in by --file-indent. */
   --file-row-height: 32px;
@@ -35,12 +32,17 @@
   --source-inset-y: 16px;
   /* NSTextView's default tab stops. */
   --source-tab: 28px;
+  --source-leading: 16px;
   --unavailable-symbol-size: 40px;
   --unavailable-gap: 8px;
   --font-bold: 700;
   /* A selected row's text and icons, over the accent color. */
   --selected-label: #fff;
   --selected-secondary-label: rgb(255 255 255 / 70%);
+  --file-selection: light-dark(#1660ef, #216bef);
+  --file-selected-added: light-dark(#006d12, #a2ffd9);
+  --file-selected-modified: light-dark(#a35000, #ffdfb4);
+  --file-selected-deleted: light-dark(#aa0010, #ffb7ba);
 }
 
 @media (max-width: 700px) {
@@ -50,7 +52,6 @@
     --file-row-padding: 18px;
     --file-row-gap: 6px;
     --file-section-inset: 28px;
-    --file-phone-background: light-dark(#fff, #000);
     --file-indent: 24px;
     --file-icon-width: 26px;
     --file-icon-size: 24px;
@@ -61,22 +62,9 @@
   }
 }
 
-/* Pane.tsx: the inspector at the right, on the Mac layout, and the iPhone
-   layout's pushed Files page. */
-aside.files {
-  flex: none; width: clamp(var(--inspector-min-width), var(--tree), var(--inspector-max-width));
-  min-width: var(--inspector-min-width); max-width: var(--inspector-max-width); height: 100%;
-  overflow: auto; background: var(--inspector-background); border-left: var(--border-width) solid var(--separator);
-}
-.narrow aside.files { flex: 1; width: auto; max-width: none; border: 0; background: var(--file-phone-background); }
-.pane > .bar > button.back { flex: none; display: flex; align-items: center; justify-content: center; width: var(--icon-button-size); height: var(--icon-button-size); }
-.pane > .bar > .file-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--leading-sm); }
-.pane > .bar > .file-title > p {
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--subheadline); color: var(--secondary-label);
-}
-
 /* FileTree.tsx */
 .file-tree {
+  flex: 1; min-height: 0; overflow: auto;
   padding: var(--file-list-top) var(--file-row-margin) var(--bottom-inset);
   font-family: var(--system-font); font-size: var(--body); color: var(--label);
 }
@@ -88,7 +76,7 @@ aside.files {
 }
 .file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
 .file-tree .entry > .symbol > svg { width: var(--file-icon-size); height: var(--file-icon-size); stroke-width: var(--symbol-stroke); }
-.file-tree .entry[aria-current="true"] { color: var(--selected-label); background: var(--system-accent); }
+.file-tree .entry[aria-current="true"] { color: var(--selected-label); background: var(--file-selection); }
 .file-tree .entry[aria-current="true"] > .symbol { color: var(--selected-secondary-label); }
 .file-tree .entry.note { color: var(--secondary-label); }
 /* A name hugs its text, so the chevron follows it. Cut short, it scrolls
@@ -101,6 +89,9 @@ aside.files {
 .file-tree .entry[data-status="added"] > .name { color: var(--system-green); }
 .file-tree .entry[data-status="modified"] > .name { color: var(--system-orange); }
 .file-tree .entry[data-status="deleted"] > .name { color: var(--system-red); }
+.file-tree .entry[aria-current="true"][data-status="added"] > .name { color: var(--file-selected-added); }
+.file-tree .entry[aria-current="true"][data-status="modified"] > .name { color: var(--file-selected-modified); }
+.file-tree .entry[aria-current="true"][data-status="deleted"] > .name { color: var(--file-selected-deleted); }
 .file-tree .chevron {
   flex: none; display: flex; justify-content: center; width: var(--file-chevron-width); margin-left: calc(var(--file-chevron-gap) - var(--file-icon-gap));
   transition: rotate var(--file-close-duration) ease-in-out;
@@ -126,22 +117,22 @@ aside.files {
 .file-tree .branch > .end { display: flex; justify-content: flex-end; }
 .file-tree .changes > .added { margin-left: auto; color: var(--system-green); }
 .file-tree .changes > .removed { color: var(--system-red); }
-.narrow .file-tree .entry { margin-bottom: var(--file-row-gap); }
-.narrow .file-tree .changes { padding-right: var(--file-section-inset); }
-.narrow .file-tree .branch { color: var(--tertiary-label); }
-.narrow .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); color: inherit; }
+.phone-stack .file-tree .entry { margin-bottom: var(--file-row-gap); }
+.phone-stack .file-tree .changes { padding-right: var(--file-section-inset); }
+.phone-stack .file-tree .branch { color: var(--tertiary-label); }
+.phone-stack .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); color: inherit; }
 
 /* FileView.tsx */
 .file-view {
   position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: var(--pane); color: var(--label);
+  background: var(--content-background); color: var(--label);
 }
 .file-view > pre {
   align-self: stretch; flex: 1 1 0; min-height: 0; overflow: auto; padding: var(--source-inset-y) var(--source-inset-x) calc(var(--source-inset-y) + var(--bottom-inset));
-  font-family: var(--system-mono); font-size: var(--code); line-height: normal; white-space: pre; tab-size: var(--source-tab);
+  font-family: var(--system-mono); font-size: var(--code); line-height: var(--source-leading); white-space: pre; tab-size: var(--source-tab);
 }
-.narrow .file-view { background: var(--file-phone-background); }
-.narrow .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--source-leading); }
+.phone-stack .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.phone-stack .screen:has(> :is(.phone-files, .file-view)) > .phone-bar { background: var(--content-background); border-bottom-color: transparent; }
 /* Shiki gives font styles of dual themes only as these variables; both GitHub themes share them. */
 .file-view pre span[style] { font-style: var(--shiki-light-font-style); font-weight: var(--shiki-light-font-weight); }
 .file-view .unavailable {
@@ -150,3 +141,8 @@ aside.files {
 }
 .file-view .unavailable > .symbol > svg { width: var(--unavailable-symbol-size); height: var(--unavailable-symbol-size); }
 .file-view .unavailable > h2 { font-size: var(--title2); font-weight: var(--font-bold); color: var(--label); }
+
+/* ImageView shares the file's detail slot. */
+.viewer { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--content-background); }
+.viewer .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-3); }
+.viewer .picture img { max-width: 100%; max-height: 100%; object-fit: contain; }

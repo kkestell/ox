@@ -67,7 +67,6 @@ const symbols = {
   "wrench.and.screwdriver": wrench,
   brain: brain,
   envelope: mail,
-  "exclamationmark.triangle": triangleAlert,
   "exclamationmark.triangle.fill": triangleAlert,
   "exclamationmark.circle.fill": circleAlert,
   "bubble.left.fill": messageSquare,

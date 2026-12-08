@@ -2,7 +2,6 @@
    controls every area shares. Each area's rules live in its own file. */
 @import "./theme.css";
 @import "./shell.css";
-@import "./layout.css";
 @import "./sidebar.css";
 @import "./transcript.css";
 @import "./composer.css";
@@ -49,7 +48,6 @@ p { overflow-wrap: break-word; }
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
   --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-  --pane: color-mix(in oklab, var(--background), var(--card));
   --composer: light-dark(var(--card), color-mix(in oklab, oklch(0.205 0 0), white 4%));
   --usage-track: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
   --warning: oklch(0.769 0.188 70.08);
@@ -130,7 +128,6 @@ p { overflow-wrap: break-word; }
   --icon-button-size-sm: 1.25rem;
   --status-dot: 0.5rem;
   --marker-width: 1.5rem;
-  --tree-indent: 1rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
   --popover-width: 20rem;

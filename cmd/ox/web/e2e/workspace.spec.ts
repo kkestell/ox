@@ -628,6 +628,19 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   });
 
+  test("Files and the file view push and Back pops each", async ({ ox: page }) => {
+    await newSession(page, "first");
+    await showFiles(page);
+    await openFile(page, "src/a.txt");
+    await expect(viewer(page)).toHaveText("a");
+    await expect(files(page)).toBeHidden();
+    await expect(page.getByRole("main")).toBeHidden();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(entry(page, "a.txt")).toBeVisible();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(replies(page)).toHaveText(["You said: first"]);
+  });
+
   test("crossing the breakpoint keeps the selected session", async ({ ox: page }) => {
     await newSession(page, "first");
     await expect(sessions(page)).toBeHidden();

@@ -1,4 +1,4 @@
-import { createEffect, For, Match, onCleanup, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import type { GitChanges, Loaded } from "./files";
 import { Icon } from "./Icon";
 import { useOx } from "./ox";
@@ -8,17 +8,12 @@ import { Spinner } from "./Spinner";
 // expand in place and files that open, colored by their Git status, headed by
 // its branch and the lines its changes add and remove. Its rows are laid out
 // as the sessions list's are. While it is on screen, the store lists it.
-export function FileTree(props: { shown?: boolean }) {
+export function FileTree(props: { current?: string; onOpen(path: string): void }) {
   const ox = useOx();
-  createEffect(
-    () => props.shown ?? true,
-    (shown) => ox.files.setShown(shown),
-  );
-  onCleanup(() => ox.files.setShown(false));
   return (
     <div class="file-tree">
       <ChangesSummary changes={ox.files.state.changes} />
-      <FolderRows path="" depth={0} />
+      <FolderRows path="" depth={0} current={props.current} onOpen={props.onOpen} />
     </div>
   );
 }
@@ -26,7 +21,9 @@ export function FileTree(props: { shown?: boolean }) {
 // FolderRows are the rows of one folder's entries, a step in from its own row
 // for each folder above it, with a spinner until it is listed. An open
 // folder's rows follow its own.
-function FolderRows(props: { path: string; depth: number }) {
+type Selection = { current?: string; onOpen(path: string): void };
+
+function FolderRows(props: { path: string; depth: number } & Selection) {
   const ox = useOx();
   const listing = () => ox.files.state.folders[props.path];
   const failure = () => {
@@ -59,9 +56,23 @@ function FolderRows(props: { path: string; depth: number }) {
               {(entry) => (
                 <Show
                   when={entry().folder}
-                  fallback={<FileRow path={child(entry().name)} name={entry().name} depth={props.depth} />}
+                  fallback={
+                    <FileRow
+                      current={props.current}
+                      onOpen={props.onOpen}
+                      path={child(entry().name)}
+                      name={entry().name}
+                      depth={props.depth}
+                    />
+                  }
                 >
-                  <FolderRow path={child(entry().name)} name={entry().name} depth={props.depth} />
+                  <FolderRow
+                    current={props.current}
+                    onOpen={props.onOpen}
+                    path={child(entry().name)}
+                    name={entry().name}
+                    depth={props.depth}
+                  />
                 </Show>
               )}
             </For>
@@ -73,7 +84,7 @@ function FolderRows(props: { path: string; depth: number }) {
 }
 
 // FolderRow opens and closes a folder in place.
-function FolderRow(props: { path: string; name: string; depth: number }) {
+function FolderRow(props: { path: string; name: string; depth: number } & Selection) {
   const ox = useOx();
   const open = () => ox.files.state.expanded[props.path] === true;
   return (
@@ -95,7 +106,7 @@ function FolderRow(props: { path: string; name: string; depth: number }) {
         </span>
       </button>
       <Show when={open()}>
-        <FolderRows path={props.path} depth={props.depth + 1} />
+        <FolderRows path={props.path} depth={props.depth + 1} current={props.current} onOpen={props.onOpen} />
       </Show>
     </li>
   );
@@ -103,7 +114,7 @@ function FolderRow(props: { path: string; name: string; depth: number }) {
 
 // FileRow shows a file in the detail, or pushes it on the phone. It is
 // selected while it shows.
-function FileRow(props: { path: string; name: string; depth: number }) {
+function FileRow(props: { path: string; name: string; depth: number } & Selection) {
   const ox = useOx();
   return (
     <li>
@@ -114,8 +125,8 @@ function FileRow(props: { path: string; name: string; depth: number }) {
         data-status={
           ox.files.state.changes?.kind === "value" ? statusOf(ox.files.state.changes.value, props.path) : undefined
         }
-        aria-current={ox.files.state.file?.path === props.path ? "true" : undefined}
-        onClick={() => ox.files.showFile(props.path)}
+        aria-current={props.current === props.path ? "true" : undefined}
+        onClick={() => props.onOpen(props.path)}
       >
         <Icon name="doc" />
         <span class="name">{props.name}</span>
