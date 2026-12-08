@@ -40,6 +40,7 @@ connect({
     loadSelected();
   },
   onNotifications: store.apply,
+  onLink: store.setLink,
 });
 
 subscribeRoute(() => {

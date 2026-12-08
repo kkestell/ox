@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from "react";
+import type { Link } from "./connection.ts";
 import type { Catalog, Notification, Notifications, Workspace } from "./protocol.ts";
 
 // State is everything the client shows. It is replaced on each change, with
 // the parts that did not change kept by reference, so a selector that returns
 // a part of it changes only when that part does.
 export type State = {
+  readonly link: Link;
   // listing is workspace/list's workspaces, absent until its reply arrives.
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
@@ -24,7 +26,7 @@ export type SessionLoad = { readonly id: string } & (
 export type Store = ReturnType<typeof createStore>;
 
 export function createStore() {
-  let state: State = {};
+  let state: State = { link: "connecting" };
   const listeners = new Set<() => void>();
   const set = (next: State) => {
     if (next === state) return;
@@ -43,6 +45,9 @@ export function createStore() {
     // once if any changed the state.
     apply(notifications: readonly Notification[]) {
       set(notifications.reduce(reduce, state));
+    },
+    setLink(link: Link) {
+      if (link !== state.link) set({ ...state, link });
     },
     setListing(listing: readonly Workspace[]) {
       set({ ...state, listing });

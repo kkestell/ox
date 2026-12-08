@@ -12,33 +12,49 @@ export const root = resolve(import.meta.dirname, "../../../..");
 // docs/screenshots/_base.json.
 export type Scene = Record<string, unknown>;
 
+// Ox is the stand-in oxd serving the test's scene and the relay in front of
+// it at url. stop stops the stand-in, leaving the relay to serve the page and
+// refuse its streams; start starts it again and restarts the relay at the
+// same address in front of it.
+export type Ox = { url: string; stop(): Promise<void>; start(): Promise<void> };
+
 // test is Playwright's test with a stand-in oxd serving the test's scene and
 // baseURL set to the ox relay in front of it.
-export const test = base.extend<{ scene: Scene; oxd: string }>({
+export const test = base.extend<{ scene: Scene; oxd: Ox }>({
   scene: [{}, { option: true }],
   oxd: async ({ scene }, use, testInfo) => {
     const path = testInfo.outputPath("scene.json");
     writeFileSync(path, JSON.stringify({ ...scene, base: join(root, "docs/screenshots/_base.json") }));
-    const stand = spawn(join(root, "scripts/screenshots.py"), ["serve", path], {
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    try {
+    let stand: ChildProcess | undefined;
+    let relay: ChildProcess | undefined;
+    // address is the relay's, chosen by the system on its first start.
+    let address = "127.0.0.1:0";
+    const start = async () => {
+      stand = spawn(join(root, "scripts/screenshots.py"), ["serve", path], { stdio: ["ignore", "pipe", "inherit"] });
       const socket = (await line(stand, "oxd: ")).slice("oxd: ".length);
-      const relay = spawn(
+      if (relay) await stop(relay);
+      relay = spawn(
         process.env.OX_RELAY!,
-        ["-socket", socket, "-config", join(dirname(socket), "config.json"), "-web-address", "127.0.0.1:0"],
+        ["-socket", socket, "-config", join(dirname(socket), "config.json"), "-web-address", address],
         { stdio: ["ignore", "pipe", "inherit"] },
       );
-      try {
-        await use(await line(relay, "http://"));
-      } finally {
-        await stop(relay);
-      }
+      address = (await line(relay, "http://")).slice("http://".length);
+    };
+    try {
+      await start();
+      await use({
+        url: `http://${address}`,
+        stop: async () => {
+          if (stand) await stop(stand);
+        },
+        start,
+      });
     } finally {
-      await stop(stand);
+      if (relay) await stop(relay);
+      if (stand) await stop(stand);
     }
   },
-  baseURL: async ({ oxd }, use) => use(oxd),
+  baseURL: async ({ oxd }, use) => use(oxd.url),
 });
 
 // line returns the first line child prints that starts with prefix, and

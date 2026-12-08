@@ -1,5 +1,7 @@
-import { MessagesSquare, TriangleAlert } from "lucide-react";
+import { MessagesSquare, TriangleAlert, Unplug } from "lucide-react";
 import { useLayoutEffect } from "react";
+import { Button } from "./Button.tsx";
+import { ConnectionNotice } from "./ConnectionNotice.tsx";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { useLayout } from "./layout.ts";
@@ -9,7 +11,10 @@ import { selectedSession } from "./route.ts";
 import { sessionLabel, useOx } from "./store.ts";
 
 export function App() {
-  const loading = useOx((s) => s.listing === undefined);
+  const link = useOx((s) => s.link);
+  // The Sessions navigation reads busy until the listing arrives, unless the
+  // client has stopped trying to connect.
+  const loading = useOx((s) => s.listing === undefined && s.link !== "unreachable");
   const layout = useLayout();
   const route = useRoute();
   const id = selectedSession(route);
@@ -21,15 +26,24 @@ export function App() {
     document.documentElement.dataset.layout = layout;
   }, [layout]);
 
+  const failure =
+    link === "unreachable" ? (
+      <EmptyState icon={Unplug} title="Can’t Connect to oxd">
+        <Button onClick={() => location.reload()}>Reload</Button>
+      </EmptyState>
+    ) : undefined;
+  const notice = <ConnectionNotice link={link} />;
+
   const body =
-    id === undefined ? (
+    failure ??
+    (id === undefined ? (
       <EmptyState icon={MessagesSquare} title="No Session Selected" />
     ) : load?.status === "failed" ? (
       <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={load.message} />
-    ) : null;
+    ) : null);
 
   return layout === "desktop" ? (
-    <DesktopLayout loading={loading} title={title} files={id !== undefined}>
+    <DesktopLayout loading={loading} title={title} files={id !== undefined} notice={notice}>
       {body}
     </DesktopLayout>
   ) : (
@@ -37,6 +51,8 @@ export function App() {
       loading={loading}
       route={route}
       title={title}
+      notice={notice}
+      failure={failure}
       onBack={back}
       onFiles={() => {
         if (id !== undefined) open({ kind: "session", id, view: { kind: "files" } });

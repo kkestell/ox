@@ -7,6 +7,8 @@ Rendering, following, and long transcripts. The composer comes next.
 `parity-tool-status`, `parity-messages`, `parity-received`,
 `parity-message-open`, `parity-queued`, `parity-scrolled`, `teamwork`.
 
+It builds the shared disclosure component that `AGENTS.md` describes.
+
 ## Rows
 
 - A prompt is Markdown in a bubble, line breaks kept, with its images beneath.

@@ -8,6 +8,10 @@ The sessions list, its menus, and the dialogs they open.
 `parity-sidebar-open`, `parity-sidebar-priority`, `parity-menu-child`,
 `parity-menu-session`.
 
+It builds the shared row, menu, and dialog components that `AGENTS.md`
+describes. Dialogs are centered on the desktop; on the phone, confirmations rise
+from the bottom.
+
 ## Sections and ordering
 
 - Active, Workspaces, and Archived, chosen by the segmented control. Workspaces

@@ -50,17 +50,42 @@ export function takeBatch(
   return { notifications };
 }
 
-// connect opens the event stream to oxd through the relay. On each connection
-// it calls onConnect with an rpc that sends on that connection and fails with
-// Disconnected once it ends. It applies oxd's lines in batches, once per
-// animation frame while the page is visible, through onNotifications.
-export function connect(handlers: { onConnect(rpc: Rpc): void; onNotifications(notifications: Notification[]): void }) {
+// Link is the page's link to oxd: the first connection in flight, open, down
+// and retrying, given up after being down too long, or never made.
+export type Link = "connecting" | "connected" | "reconnecting" | "lost" | "unreachable";
+
+// giveUpAfter is how long a link may stay down before the page stops
+// reopening the stream.
+const giveUpAfter = 30_000;
+
+// reopenAfter is how long the page waits to reopen a dropped stream.
+const reopenAfter = 1000;
+
+// down is when the link went down, absent until the first connection.
+type Stream =
+  | { kind: "opening"; source: EventSource; down?: number }
+  | { kind: "open"; source: EventSource; connection: string }
+  | { kind: "waiting"; timer: ReturnType<typeof setTimeout>; down: number }
+  | { kind: "stopped" };
+
+// connect opens the event stream to oxd through the relay and owns its
+// lifecycle. On each connection it calls onConnect with an rpc that sends on
+// that connection and fails with Disconnected once it ends. A dropped stream
+// reopens a second later, until the link has been down for giveUpAfter; a
+// first connection that fails is not retried. Returning to a hidden page
+// replaces its stream. It reports the link through onLink, and applies oxd's
+// lines in batches, once per animation frame while the page is visible,
+// through onNotifications.
+export function connect(handlers: {
+  onConnect(rpc: Rpc): void;
+  onNotifications(notifications: Notification[]): void;
+  onLink(link: Link): void;
+}) {
   const pending = new Map<number, Call>();
   let nextId = 1;
   // lines holds what the stream sent that the page has not yet applied.
   const lines: string[] = [];
-  // connection is the relay's ID for the open stream, absent while it is down.
-  let connection: string | undefined;
+  let stream: Stream = { kind: "stopped" };
 
   const scheduler = createScheduler(() => {
     const { notifications, settle } = takeBatch(lines, pending);
@@ -68,31 +93,59 @@ export function connect(handlers: { onConnect(rpc: Rpc): void; onNotifications(n
     settle?.();
     if (lines.length) scheduler.soon();
   });
-  document.addEventListener("visibilitychange", () => scheduler.visibilityChanged());
 
-  const source = new EventSource("/events");
-  source.addEventListener("connection", (event) => {
-    connection = event.data;
-    handlers.onConnect(send(event.data));
-  });
-  source.onmessage = (event) => {
-    lines.push(event.data);
-    scheduler.schedule();
-  };
-  // The browser reopens the stream on its own; the relay then sends a new
-  // connection event.
-  source.onerror = () => {
-    connection = undefined;
+  // end closes the stream or cancels its reopening, fails its calls, drops
+  // the lines it sent that are not yet applied, and returns when the link
+  // went down, absent before the first connection.
+  const end = (): number | undefined => {
+    const down = stream.kind === "open" ? Date.now() : stream.kind === "stopped" ? undefined : stream.down;
+    if (stream.kind === "opening" || stream.kind === "open") stream.source.close();
+    else if (stream.kind === "waiting") clearTimeout(stream.timer);
+    stream = { kind: "stopped" };
     const error = new Disconnected("lost the connection to oxd");
     for (const call of pending.values()) call.reject(error);
     pending.clear();
     lines.length = 0;
     scheduler.cancel();
+    return down;
   };
+
+  function open(down?: number) {
+    const source = new EventSource("/events");
+    stream = { kind: "opening", source, down };
+    source.addEventListener("connection", (event) => {
+      stream = { kind: "open", source, connection: event.data };
+      handlers.onLink("connected");
+      handlers.onConnect(send(event.data));
+    });
+    source.onmessage = (event) => {
+      lines.push(event.data);
+      scheduler.schedule();
+    };
+    source.onerror = () => {
+      const down = end();
+      if (down === undefined) return handlers.onLink("unreachable");
+      if (Date.now() - down >= giveUpAfter) return handlers.onLink("lost");
+      stream = { kind: "waiting", timer: setTimeout(() => open(down), reopenAfter), down };
+      handlers.onLink("reconnecting");
+    };
+  }
+
+  // A page iOS suspended can hold a stream that looks open but is dead, so a
+  // page coming to the front opens a fresh one, whose connection reloads what
+  // shows. A page restored from the back forward cache also becomes visible.
+  document.addEventListener("visibilitychange", () => {
+    scheduler.visibilityChanged();
+    if (document.visibilityState !== "visible" || stream.kind === "stopped") return;
+    open(end());
+  });
+
+  open();
 
   function send(sentOn: string): Rpc {
     return (method, params) => {
-      if (connection !== sentOn) return Promise.reject(new Disconnected("not connected to oxd"));
+      if (stream.kind !== "open" || stream.connection !== sentOn)
+        return Promise.reject(new Disconnected("not connected to oxd"));
       const id = nextId++;
       return new Promise((resolve, reject) => {
         const call: Call = { resolve: resolve as (result: unknown) => void, reject };

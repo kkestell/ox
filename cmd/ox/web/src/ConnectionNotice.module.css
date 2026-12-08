@@ -1,0 +1,26 @@
+/* The notice sits at the foot of the desktop's sidebar and under the phone's
+   header, with a hairline on the side facing the content. */
+.notice {
+  flex: none;
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-header-separator);
+  color: var(--color-label-secondary);
+  font-size: var(--text-sm);
+}
+
+:global(:root[data-layout="phone"]) .notice {
+  border-top: none;
+  border-bottom: 1px solid var(--color-header-separator);
+}
+
+.lost {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.message {
+  margin: 0;
+}

@@ -621,9 +621,22 @@ clickjacking.
 The web client is a React app in `cmd/ox/web/src`. It reaches `oxd` through the
 [relay](#web-relay): on each `connection` event it loads the listing
 (`workspace/list`), the catalog (`harness/list`), and the selected session
-(`session/get`), nothing more, and when the event stream errors, its pending
-calls fail and the lines it has not applied are dropped until the browser
-reopens the stream.
+(`session/get`), nothing more, and it keeps that stream open as
+[Connection](#connection) describes.
+
+### Connection
+
+`connection.ts` owns the event stream's lifecycle and is its one source of
+retries. When the stream errors, the client closes it, so the browser never
+reopens it, fails its pending calls, and drops the lines it has not applied. A
+dropped stream reopens a second later, again each second for up to 30 seconds
+down, then stops and offers a reload. A first connection that fails stops at
+once, and the client shows "Can’t Connect to oxd" with a reload. Returning to a
+hidden page replaces its stream, since a page iOS suspended can hold a stream
+that looks open but is dead; the new stream's `connection` event reloads what
+shows. The link's state is reported to the store, and a link change only adds or
+removes the connection notice, leaving the rendered tree mounted, so every
+level's scroll and state survive a reconnect.
 
 ### State
 

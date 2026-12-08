@@ -1,0 +1,126 @@
+import type { Page, Request } from "@playwright/test";
+import { expect, test } from "./oxd.ts";
+
+test.use({
+  scene: {
+    workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
+  },
+});
+
+const rpcMethod = (request: Request): string | undefined =>
+  request.method() === "POST" && new URL(request.url()).pathname === "/rpc" ? request.postDataJSON().method : undefined;
+
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+const reconnecting = (page: Page) => page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
+const lost = (page: Page) => page.getByRole("alert").filter({ hasText: "Lost connection to oxd" });
+const isPhone = () => test.info().project.name !== "desktop";
+
+test("a first connection that fails reads Can’t Connect to oxd until a reload connects", async ({ page, oxd }) => {
+  await oxd.stop();
+  await page.goto("/");
+  await expect(heading(page, "Can’t Connect to oxd")).toBeVisible();
+  if (isPhone()) {
+    await expect(sessions(page)).toHaveCount(0);
+    for (const [hash, title] of [
+      ["#Aa1", "Ox"],
+      ["#Aa1/files", "Files"],
+      ["#Aa1/files/README.md", "README.md"],
+    ]) {
+      await page.goto(`/${hash}`);
+      await expect(heading(page, title)).toBeVisible();
+      await expect(heading(page, "Can’t Connect to oxd")).toBeVisible();
+      await expect(button(page, "Reload")).toBeVisible();
+    }
+  } else await expect(sessions(page)).toHaveAttribute("aria-busy", "false");
+
+  await oxd.start();
+  const reloaded = page.waitForEvent("load");
+  await button(page, "Reload").click();
+  await reloaded;
+  if (isPhone()) {
+    await expect(heading(page, "README.md")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(heading(page, "Files")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(sessions(page)).toBeVisible();
+  } else await expect(heading(page, "No Session Selected")).toBeVisible();
+  await expect(sessions(page)).toHaveAttribute("aria-busy", "false");
+  await expect(heading(page, "Can’t Connect to oxd")).toHaveCount(0);
+});
+
+test("a dropped stream shows Reconnecting and reconnects with the page left in place", async ({ page, oxd }) => {
+  await page.goto("/#Aa1");
+  await expect(heading(page, "Alpha")).toBeVisible();
+  const resize = page.getByRole("separator", { name: "Resize Inspector" });
+  let width = "";
+  if (!isPhone()) {
+    await button(page, "Files").click();
+    await expect(resize).toHaveAttribute("aria-valuenow", /\d/);
+    const start = await resize.getAttribute("aria-valuenow");
+    await resize.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(resize).not.toHaveAttribute("aria-valuenow", start!);
+    width = (await resize.getAttribute("aria-valuenow"))!;
+  }
+
+  await oxd.stop();
+  await expect(reconnecting(page)).toBeVisible();
+  await expect(heading(page, "Alpha")).toBeVisible();
+
+  const listed = page.waitForRequest((request) => rpcMethod(request) === "workspace/list");
+  await oxd.start();
+  await listed;
+  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(heading(page, "Alpha")).toBeVisible();
+  if (isPhone()) {
+    await expect(button(page, "Back")).toBeVisible();
+    await expect(button(page, "Files")).toBeVisible();
+  } else {
+    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
+    await expect(resize).toHaveAttribute("aria-valuenow", width);
+  }
+});
+
+test("a link down for 30 seconds stops retrying and offers a reload", async ({ page, oxd }) => {
+  await page.clock.install();
+  await page.goto("/#Aa1");
+  await expect(heading(page, "Alpha")).toBeVisible();
+
+  await oxd.stop();
+  await expect(reconnecting(page)).toBeVisible();
+  await page.clock.fastForward("00:30");
+  await expect(lost(page)).toBeVisible();
+  await expect(button(page, "Reload")).toBeVisible();
+  await expect(reconnecting(page)).toHaveCount(0);
+
+  await oxd.start();
+  const reloaded = page.waitForEvent("load");
+  await button(page, "Reload").click();
+  await reloaded;
+  await expect(heading(page, "Alpha")).toBeVisible();
+  await expect(lost(page)).toHaveCount(0);
+  await expect(reconnecting(page)).toHaveCount(0);
+});
+
+test("returning to a hidden page opens a fresh stream and reloads what shows", async ({ page }) => {
+  await page.goto("/#Aa1");
+  await expect(heading(page, "Alpha")).toBeVisible();
+
+  const reopened = page
+    .waitForRequest((request) => new URL(request.url()).pathname === "/events")
+    .then(() => page.waitForRequest((request) => rpcMethod(request) === "workspace/list"));
+  await page.evaluate(() => {
+    for (const state of ["hidden", "visible"]) {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+  await reopened;
+  await expect(heading(page, "Alpha")).toBeVisible();
+  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(lost(page)).toHaveCount(0);
+});

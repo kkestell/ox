@@ -28,9 +28,8 @@ requirement, and tests are written from the milestone files, never from it.
 
 ## Design system
 
-The tokens file and the shared components `AGENTS.md` describes: button, icon
-button, row, menu, dialog, and disclosure. Dialogs are centered on the desktop;
-on the phone, confirmations rise from the bottom.
+The tokens file and the shared button and icon button components that
+`AGENTS.md` describes.
 
 ## Connection
 
@@ -62,3 +61,8 @@ on the phone, confirmations rise from the bottom.
 client it describes now.
 
 ## Decisions made during the build
+
+- Each shared component is built with its first real use. Foundation builds the
+  button and icon button. The row, menu, and dialog come with
+  [the session sidebar](2-sidebar.md), and the disclosure with
+  [the transcript](3-transcript.md).
