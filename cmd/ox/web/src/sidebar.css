@@ -3,8 +3,8 @@
 :root {
   /* The selected row draws gray, as an unfocused Mac sidebar draws it. */
   --sidebar-selection: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 10%));
-  /* Headings, root titles and marks share the content gutter. Each child
-     row steps further in on the leading side, with the same inner padding. */
+  /* Headings, root titles and marks share the content gutter; selections
+     extend into it. Only child titles step further in. */
   --sidebar-row-height: 32px;
   --sidebar-row-inset: var(--space-2);
   --sidebar-row-padding: var(--space-2);
@@ -80,8 +80,7 @@ nav.sidebar[hidden] { display: none; }
 /* A row: its title and family chevron, then its mark in the trailing
    column. A child's title is a size smaller than its parent's. */
 .sidebar .row {
-  display: flex; align-items: center; height: var(--sidebar-row-height);
-  margin: 0 var(--sidebar-row-inset) 0 calc(var(--sidebar-row-inset) + var(--depth) * var(--sidebar-indent));
+  display: flex; align-items: center; height: var(--sidebar-row-height); margin: 0 var(--sidebar-row-inset);
   padding: 0 var(--sidebar-row-padding); border-radius: var(--sidebar-row-corner); cursor: default;
   /* Keep long lists in the normal document flow, but skip laying out and
      painting the rows away from the scrollport. */
@@ -102,7 +101,7 @@ nav.sidebar[hidden] { display: none; }
 .sidebar .row.selected { background: var(--sidebar-selection); }
 .sidebar .row.child { font-size: var(--callout); }
 .sidebar .row .open {
-  flex: 0 1 auto; min-width: 0; justify-content: flex-start;
+  flex: 0 1 auto; min-width: 0; justify-content: flex-start; margin-left: calc(var(--depth) * var(--sidebar-indent));
   border-radius: 0; cursor: default; text-align: left;
 }
 .sidebar .row .family { align-self: stretch; margin-left: var(--sidebar-chevron-gap); border-radius: 0; cursor: default; }
