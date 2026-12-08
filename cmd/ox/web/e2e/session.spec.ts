@@ -1688,6 +1688,18 @@ test("session list membership and order don't wait for transcripts", async ({ ox
   await expect(listed).toHaveText(["younger session", "older session"]);
 });
 
+test("a session's loading indicator stays visible and named with reduced motion", async ({ ox: page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await newSession(page, "loading session");
+  const snapshot = await hold(page, "session/get", { session_id: sessionId(page) });
+  await page.reload();
+  await snapshot.arrived;
+  const indicator = main(page).getByRole("progressbar", { name: "Loading session" });
+  await expect(indicator).toBeVisible();
+  snapshot.release();
+  await expect(indicator).toHaveCount(0);
+});
+
 test("a hash change selects the session it names", async ({ ox: page }) => {
   await newSession(page, "older session");
   const url = page.url();
