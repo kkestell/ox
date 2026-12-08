@@ -45,7 +45,8 @@ restart.
 
 - **Parked:** temporary process sleep. Conversation and worktree remain ready;
   sending a prompt wakes the session seamlessly.
-- **Archived (**⌃⌘A**):** finishes active work on a session (and its children).
+- **Archived (**⌃⌘A**):** moves an idle, background, or parked session (and its
+  children) out of active use; stop any running or approval-waiting turn first.
   The transcript stays readable under **Archived**, and its managed worktree
   folder is removed while keeping its Git branch. **Unarchive** brings it back
   and recreates the worktree from that branch when next prompted.
