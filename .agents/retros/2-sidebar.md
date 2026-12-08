@@ -33,3 +33,4 @@ sessions' transcripts.
 
 | Task | Commit | Sessions |
 | ---- | ------ | -------- |
+| 1 Sections and ordering | `b54bc37` | 5 (two plans) |
