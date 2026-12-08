@@ -351,7 +351,7 @@ function Window() {
         <PhoneStack model={model} />
       </Show>
       <ShellDialogs />
-      <Settings open={shell.settings()} onClose={() => shell.showSettings(false)} />
+      <Settings phone={phone()} open={shell.settings()} onClose={() => shell.showSettings(false)} />
       <Show when={lost()}>{(error) => <LostConnection message={error().message} />}</Show>
     </>
   );

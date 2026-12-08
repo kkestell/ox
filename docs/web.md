@@ -34,6 +34,13 @@ The page shows the session in its address, so a link or a reload opens the same
 session. When the connection to `ox` drops, the page reconnects on its own; when
 `ox` has stopped, it asks you to reload.
 
+### Settings
+
+Settings lets you save or remove the OpenRouter API key. In a desktop browser
+connected locally to the Mac running Ox, it also shows the iPhone pairing code
+and Unpair All iPhones. Phone layouts and remote connections show only the
+OpenRouter settings.
+
 ### Composer shortcuts
 
 On a hardware keyboard, Return sends and Shift-Return inserts a newline. On a

@@ -47,21 +47,19 @@
   --backdrop: rgb(0 0 0 / 20%);
 
   --settings-width: 420px;
-  --settings-title-height: 28px;
-  --settings-tab-width: 56px;
-  --settings-tab-height: 48px;
-  --settings-tab-symbol: 22px;
-  --settings-tab-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+  --settings-title-height: 36px;
   --settings-background: light-dark(#fff, #1e1e1e);
-  --settings-header: light-dark(#fff, #2a2a2a);
+  --settings-leading: 1.3;
+  --phone-settings-background: light-dark(#f2f2f7, #000);
+  --phone-form-group: light-dark(#fff, #1c1c1e);
   --form-group: light-dark(#f5f5f5, #262626);
   --form-corner: 10px;
   --form-row-padding: 10px;
+  --settings-destructive-fill: color-mix(in srgb, var(--system-red) 18%, transparent);
   --qr-size: 200px;
   --qr-light: #fff;
   --qr-dark: #000;
   --bordered-height: 24px;
-  --close-size: 14px;
 }
 
 @media (max-width: 700px) {
@@ -236,45 +234,48 @@ dialog.alert .buttons > button.default { background: var(--system-accent); color
 dialog.alert .buttons > button.destructive { color: var(--system-red); }
 dialog.alert .buttons > button:disabled { opacity: var(--opacity-faint); }
 
-/* Settings: the Mac's Settings window, its tabs in its toolbar over a
-   grouped form. */
+/* Settings: one grouped form, with pairing only on applicable desktops. */
 dialog.settings {
   margin: auto; width: var(--settings-width); max-width: 100%; max-height: 100%; padding: 0; overflow: auto;
   border: 0; border-radius: var(--corner-large); background: var(--settings-background); color: var(--label);
-  box-shadow: var(--glass-highlight), var(--alert-shadow); font-family: var(--system-font); font-size: var(--body);
+  box-shadow: var(--shadow-md); font-family: var(--system-font); font-size: var(--body); line-height: var(--settings-leading);
 }
 dialog.settings::backdrop { background: var(--backdrop); }
 dialog.settings > header {
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
-  padding-bottom: var(--space-2); background: var(--settings-header); border-bottom: var(--hairline) solid var(--separator);
+  position: relative; display: flex; justify-content: space-between; align-items: center;
+  padding: var(--space-3) var(--alert-padding) 0;
 }
 dialog.settings > header h2 {
-  height: var(--settings-title-height); display: flex; align-items: end;
-  font-size: var(--headline); font-weight: var(--headline-weight); color: var(--label);
+  height: var(--settings-title-height); display: flex; align-items: center;
+  font-size: var(--title2); font-weight: var(--headline-weight); color: var(--label);
+  outline: none;
 }
-dialog.settings .close { position: absolute; top: var(--space-2); left: var(--space-2); font-size: var(--close-size); color: var(--tertiary-label); }
-dialog.settings [role="tablist"] { display: flex; gap: var(--space-1); }
-dialog.settings [role="tab"] {
-  flex-direction: column; gap: var(--space-0-5); min-width: var(--settings-tab-width); height: var(--settings-tab-height);
-  padding: 0 var(--space-2); border-radius: var(--corner); font-size: var(--body); color: var(--secondary-label);
+dialog.settings .settings-done {
+  height: var(--control-height); padding: 0 var(--space-3); font-weight: var(--font-semibold);
+  background: var(--fill-secondary); color: var(--label);
 }
-dialog.settings [role="tab"] .symbol { --symbol-size: var(--settings-tab-symbol); }
-dialog.settings [role="tab"][aria-selected="true"] {
-  color: var(--system-accent); background: var(--background); box-shadow: var(--settings-tab-shadow);
+dialog.settings > section { margin: var(--space-4) var(--alert-padding) var(--alert-padding); }
+dialog.settings > section > h3 {
+  margin-bottom: var(--space-1-5); padding: 0 var(--form-row-padding);
+  font-size: var(--body); font-weight: var(--font-semibold); color: var(--label);
 }
 dialog.settings .form {
-  margin: var(--alert-padding); padding: 0 var(--form-row-padding); border-radius: var(--form-corner); background: var(--form-group);
+  padding: 0 var(--form-row-padding); border-radius: var(--form-corner); background: var(--form-group);
 }
 dialog.settings .row { display: flex; align-items: center; gap: var(--space-2); padding: var(--form-row-padding) 0; }
 dialog.settings .row + .row { border-top: var(--hairline) solid var(--separator); }
 dialog.settings .row.center { justify-content: center; }
-dialog.settings .row.labeled > :first-child { flex: 1; }
-dialog.settings .row .value { color: var(--secondary-label); user-select: text; }
+dialog.settings .row.labeled > :first-child { white-space: nowrap; }
+dialog.settings .row .value { flex: 1; color: var(--secondary-label); user-select: text; text-align: right; }
 dialog.settings .row.note { flex-direction: column; align-items: stretch; gap: var(--space-0-5); }
 dialog.settings .row.note .detail, dialog.settings .footnote { font-size: var(--callout); color: var(--secondary-label); }
+dialog.settings .row[role="alert"] { color: var(--destructive); }
+dialog.settings dialog.confirmation { text-align: left; box-shadow: var(--shadow-md); }
+dialog.settings dialog.confirmation p { font-size: var(--body); }
+dialog.settings dialog.confirmation .buttons > button.destructive { background: var(--settings-destructive-fill); }
 dialog.settings input[type="password"] {
   flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none;
-  font-size: var(--body); text-align: right; outline: none;
+  font-size: var(--body); text-align: right;
 }
 dialog.settings input::placeholder { color: var(--secondary-label); }
 button.bordered {
@@ -301,5 +302,25 @@ dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); 
   dialog.alert.confirmation p { font-size: var(--footnote); }
   dialog.alert.confirmation .buttons { flex-direction: column; }
   dialog.alert.confirmation .buttons > button.cancel { font-weight: var(--font-semibold); }
-  dialog.settings { width: 100%; height: 100%; border-radius: 0; }
+  dialog.settings {
+    width: 100%; height: 100%; border-radius: 0; box-shadow: none;
+    background: var(--phone-settings-background);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  dialog.settings > header { justify-content: center; padding: 0 var(--space-2); }
+  dialog.settings > header h2 { height: var(--toolbar-item-height); font-size: var(--headline); }
+  dialog.settings .settings-done {
+    position: absolute; top: 0; right: var(--space-2); height: var(--toolbar-item-height);
+    padding: 0 var(--space-2); background: transparent; color: var(--system-accent);
+  }
+  dialog.settings > section { margin-inline: var(--space-4); }
+  dialog.settings > section > h3 {
+    padding-inline: var(--space-4); font-size: var(--subheadline); font-weight: var(--font-normal); color: var(--secondary-label);
+  }
+  dialog.settings .form { background: var(--phone-form-group); padding-inline: var(--space-4); }
+  dialog.settings .row { padding-block: var(--space-1); min-height: var(--toolbar-item-height); }
+  dialog.settings .row.note { padding-block: var(--space-3); }
+  dialog.settings input[type="password"], dialog.settings button.bordered { min-height: var(--toolbar-item-height); }
+  dialog.settings button.bordered { min-width: var(--toolbar-item-height); background: transparent; color: var(--system-accent); padding: 0; }
+  dialog.settings button.bordered:disabled { color: var(--tertiary-label); }
 }

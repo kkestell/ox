@@ -10,6 +10,14 @@ export class RpcError extends Error {
   }
 }
 
+export class HttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 // Disconnected is a request's failure when the page's connection to oxd,
 // through the relay and its event stream, is gone. closed means the relay
 // refused the stream, so the page has stopped reconnecting and only a reload
@@ -188,7 +196,7 @@ export function connect(handlers: {
             if (response.ok) return;
             if (response.status === 503) return lost();
             const message = (await response.text()).trim() || `${response.status} ${response.statusText}`.trim();
-            fail(new Error(message));
+            fail(new HttpError(message, response.status));
           })
           .catch(lost);
       });
