@@ -1,41 +1,66 @@
-// Helpers that read tool calls, for the transcript and approval cards.
-import { isRawJSON, stringify } from "@ungap/raw-json";
+// Helpers that read tool calls, for the transcript and approval cards: the
+// tool tables of OxKit's Wire.swift.
+import { stringify } from "@ungap/raw-json";
 import { snapshot } from "solid-js";
 
-// Ox's own MCP tools, defined in internal/server/mcp.go. Claude Code names
-// them for the server internal/claude/claude.go registers, such as
-// mcp__ox__send_message, and Ur names them as Ox does, such as send_message.
-const OX_PREFIX = "mcp__ox__";
-const OX_TOOLS = new Set([
-  "list_models",
-  "list_sessions",
-  "send_message",
-  "read_session",
-  "create_session",
-  "create_top_level_session",
-]);
+// OxTools are Ox's own MCP tools, as harness/list names them. Claude Code and
+// Pi name them with the prefix of the MCP server's name, such as
+// mcp__ox__send_message, and Ur names them as Ox does.
+export type OxTools = { server: string; names: readonly string[] };
 
-// oxTool is Ox's own name for a call to one of its tools, or undefined for
-// any other tool.
-function oxTool(tool: string): string | undefined {
-  const name = tool.startsWith(OX_PREFIX) ? tool.slice(OX_PREFIX.length) : tool;
-  return OX_TOOLS.has(name) ? name : undefined;
+// noOxTools names no tool, for the time before the catalog arrives.
+export const noOxTools: OxTools = { server: "", names: [] };
+
+// oxName is an Ox tool's name without its prefix, or undefined for any other
+// tool.
+export function oxName(ox: OxTools, tool: string): string | undefined {
+  const prefix = `mcp__${ox.server}__`;
+  const name = tool.startsWith(prefix) ? tool.slice(prefix.length) : tool;
+  return ox.names.includes(name) ? name : undefined;
 }
 
-// Ur's own tools, defined in internal/ur/engine, shown by a single
-// capitalized word as Claude Code's tools are: shell takes the name of Claude
-// Code's Bash.
-const UR_LABELS: Record<string, string> = {
+// Ur's and Pi's tools, shown by the name of Claude Code's matching tool.
+const harnessLabels: Record<string, string> = {
   shell: "Bash",
   view_image: "View",
+  bash: "Bash",
+  read: "Read",
+  edit: "Edit",
+  write: "Write",
+  grep: "Grep",
+  find: "Glob",
+  ls: "LS",
 };
 
-// toolLabel is the name a tool call shows. Ur's tools show their labels above,
-// Ox's tools show their own name in PascalCase, as built-in tools do, and
-// every other name shows as it arrives.
-export function toolLabel(tool: string): string {
-  if (Object.hasOwn(UR_LABELS, tool)) return UR_LABELS[tool];
-  const name = oxTool(tool);
+// The input field that summarizes a tool call ahead of the known fields, by
+// the tool's name, Ox's tools without their prefix.
+const subjectField: Record<string, string> = {
+  Bash: "description",
+  send_message: "text",
+  create_session: "title",
+  create_top_level_session: "title",
+};
+
+// The fields that summarize other tools, in the order tools list them.
+const subjectFields = [
+  "command",
+  "file_path",
+  "path",
+  "pattern",
+  "url",
+  "query",
+  "prompt",
+  "description",
+  "skill",
+  "name",
+];
+
+// toolLabel is the name a tool call shows: Ur's and Pi's tools by their
+// Claude Code names, Ox's tools in PascalCase, and every other tool as it
+// arrives.
+export function toolLabel(tool: string, ox: OxTools): string {
+  if (Object.hasOwn(harnessLabels, tool)) return harnessLabels[tool];
+  const name = oxName(ox, tool);
   if (name === undefined) return tool;
   return name
     .split("_")
@@ -43,44 +68,59 @@ export function toolLabel(tool: string): string {
     .join("");
 }
 
-// The input field that summarizes an Ox tool call, where it is not the first
-// string.
-const OX_SUBJECT_FIELD: Record<string, string> = {
-  send_message: "text",
-  create_session: "title",
-  create_top_level_session: "title",
-};
-
-// toolSubject is what a tool call acts on, such as Bash's command or Edit's
-// file: the first string in its input at any depth, such as AskUserQuestion's
-// first question. An input with no keys has no subject, and an input with no
-// string is shown as compact JSON.
-export function toolSubject(tool: string, input: Record<string, unknown>): string {
-  const plain = snapshot(input);
-  if (Object.keys(plain).length === 0) return "";
-  const name = oxTool(tool);
-  const field = name === undefined ? undefined : OX_SUBJECT_FIELD[name];
-  if (field !== undefined && typeof plain[field] === "string") return plain[field];
-  return firstString(plain) ?? stringify(plain);
-}
-
-// toolSummary is the first nonblank line of a tool call's subject, cut to 120
-// characters.
-export function toolSummary(tool: string, input: Record<string, unknown>): string {
-  const line = toolSubject(tool, input)
-    .split("\n")
-    .find((l) => l.trim() !== "");
-  return (line ?? "").slice(0, 120);
-}
-
-function firstString(value: unknown): string | undefined {
-  if (typeof value === "string") return value;
-  if (!value || typeof value !== "object" || isRawJSON(value)) return undefined;
-  for (const v of Object.values(value)) {
-    const found = firstString(v);
-    if (found !== undefined) return found;
+// toolSummary is the first nonblank line of what a tool call acts on, cut to
+// 120 characters: from the tool's subject field, a known field, or else the
+// string fields by name, the first that has one. input holds the call's
+// string fields.
+export function toolSummary(tool: string, input: Readonly<Record<string, string>>, ox: OxTools): string {
+  const name = oxName(ox, tool) ?? tool;
+  const first = Object.hasOwn(subjectField, name) ? [subjectField[name]] : [];
+  for (const field of [...first, ...subjectFields, ...Object.keys(input).sort()]) {
+    if (!Object.hasOwn(input, field)) continue;
+    const line = firstLine(input[field]);
+    if (line) return line;
   }
-  return undefined;
+  return "";
+}
+
+// stringFields is the string fields of a call's input.
+export function stringFields(input: Readonly<Record<string, unknown>>): Record<string, string> {
+  const strings: Record<string, string> = {};
+  for (const [field, value] of Object.entries(input)) {
+    if (typeof value === "string") strings[field] = value;
+  }
+  return strings;
+}
+
+// toolCommand is a shell call's command, or undefined for any other tool.
+// Shell tools are Claude Code's, Ur's, and Pi's own, never Ox's. strings
+// holds the call's string fields.
+export function toolCommand(tool: string, strings: Readonly<Record<string, string>>): string | undefined {
+  const label = Object.hasOwn(harnessLabels, tool) ? harnessLabels[tool] : tool;
+  return label === "Bash" && Object.hasOwn(strings, "command") ? strings.command : undefined;
+}
+
+const newline = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+const blank = /^\s*$/;
+const edges = /^[\t\p{Zs}]+|[\t\p{Zs}]+$/gu;
+
+// firstLine is the first nonblank line of text, trimmed and cut to 120
+// characters. It returns its own result unchanged.
+export function firstLine(text: string): string {
+  const line = text.split(newline).find((l) => !blank.test(l)) ?? "";
+  return cut(line.replace(edges, ""), 120).replace(edges, "");
+}
+
+const graphemes = new Intl.Segmenter();
+
+// cut is text's first count characters.
+function cut(text: string, count: number): string {
+  if (text.length <= count) return text;
+  let n = 0;
+  for (const { index } of graphemes.segment(text)) {
+    if (n++ === count) return text.slice(0, index);
+  }
+  return text;
 }
 
 // Question is one question of an AskUserQuestion call, Claude's payload.
@@ -109,17 +149,18 @@ export function questionsOf(tool: string, input: Record<string, unknown>): Quest
   return questions;
 }
 
-// sentMessageOf is the recipient and text of a send_message call that has
-// not failed or been stopped, or undefined for any other call or an input
-// without both.
-export function sentMessageOf(tool: {
-  name: string;
-  input: Record<string, unknown>;
-  result?: { is_error: boolean };
-  stopped?: boolean;
-}): { to: string; text: string } | undefined {
+// sentMessageOf reads the older transcript's sent message row.
+export function sentMessageOf(
+  tool: {
+    name: string;
+    input: Record<string, unknown>;
+    result?: { is_error: boolean };
+    stopped?: boolean;
+  },
+  ox: OxTools,
+): { to: string; text: string } | undefined {
   const { to, text } = tool.input;
-  if (oxTool(tool.name) !== "send_message" || typeof to !== "string" || typeof text !== "string") return undefined;
+  if (oxName(ox, tool.name) !== "send_message" || typeof to !== "string" || typeof text !== "string") return undefined;
   if (tool.result?.is_error || tool.stopped) return undefined;
   return { to, text };
 }

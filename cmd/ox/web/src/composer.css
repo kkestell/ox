@@ -1,198 +1,268 @@
-/* The composer and the approvals that sit on it. */
-.composer { flex: none; margin: var(--inset); margin-bottom: max(var(--inset), var(--bottom-inset)); }
-.composer:not(.archived) { margin-top: var(--space-2); margin-bottom: max(var(--space-2), var(--bottom-inset)); }
-.composer.archived {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4);
-  border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer); color: var(--muted-foreground);
-}
-.composer .box {
-  position: relative; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--composer-padding-x);
-  border: var(--border-width) solid var(--border); border-radius: var(--radius-2xl); background: var(--composer);
-}
-.composer .box.dragging { border-style: dashed; border-color: var(--ring); }
-.composer .box form { display: flex; flex-direction: column; gap: var(--space-1); }
-.composer:has(.pending:not([hidden])) .box { filter: var(--drop-shadow-lg); }
-/* The prompt's text lines up with the paperclip's glyph below it. */
-.composer textarea {
-  min-height: 0; max-height: var(--composer-max-height); padding: var(--space-1) var(--space-2); border: 0; outline: none;
-  resize: none; field-sizing: content; background: transparent; line-height: var(--leading-lg);
-}
-.composer .box button.icon { width: var(--control-height); height: var(--control-height); }
-.composer .box .send::before { translate: 0 var(--space-px); }
-.composer .controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); }
-.composer .controls :is(.send, .stop) { margin-left: auto; }
-/* The status line takes the box's border and padding, so its glyphs sit under the box's. Its width decides which usage details show.
-   It keeps its height while empty, so the composer stays in place. */
-.composer .status-line {
-  display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height-sm); margin-top: var(--space-2);
-  padding: 0 calc(var(--border-width) + var(--composer-padding-x)); container-type: inline-size;
+/* The composer, its approvals and skill menu, its status line, and a draft's
+   rows, as Ox.app's ComposerView, ApprovalsView, and SkillMenu lay them out.
+   The Mac's values are the defaults; the iPhone layout takes its own below
+   the breakpoint. */
+:root {
+  --composer-width: 800px;
+  --menu-viewport-height: 100dvh;
+  --composer-margin: 12px;
+  --composer-gap: 6px;
+  --composer-stack: 8px;
+  --composer-row-gap: 12px;
+  --box-padding: 10px;
+  --box-radius: 18px;
+  --action-size: 26px;
+  --editor-lines: 8;
+  --editor-padding-x: 5px;
+  --editor-padding-y: 4px;
+  --thumbnail-side: 56px;
+  --thumbnail-radius: 6px;
+  --thumbnail-remove-inset: 3px;
+  --thumbnail-remove-fill: rgb(0 0 0 / 60%);
+  --on-accent: #fff;
+  --settings-spacing: 5px;
+  --harness-icon-size: 13px;
+  --skill-menu-radius: 14px;
+  --skill-row-height: 40px;
+  --skill-rows: 6;
+  --skill-row-padding: 5px 8px;
+  --skill-highlight: color-mix(in srgb, var(--system-accent) 20%, transparent);
+  --menu-padding: 5px;
+  --menu-row-padding: 3px 10px 3px 4px;
+  --menu-row-radius: 5px;
+  --menu-check-width: 18px;
+  --menu-fill: light-dark(rgb(246 246 246 / 82%), rgb(40 40 40 / 82%));
+  --card-padding: 6px;
+  --card-gap: 10px;
+  --card-buttons-gap: 12px;
+  --call-radius: 8px;
+  --call-padding: 10px;
+  --call-fill: color-mix(in srgb, var(--quaternary-label) 50%, transparent);
+  --call-detail-max: 160px;
+  --options-max: 300px;
+  --option-padding: 7px 10px;
+  --option-radius: 8px;
+  --option-gap: 2px;
+  --option-chosen: color-mix(in srgb, var(--system-accent) 15%, transparent);
+  --button-height: 28px;
+  --button-padding: 0 14px;
+  --button-gap: 8px;
+  --reply-height: 24px;
+  --reply-padding: 0 7px;
+  --reply-radius: 6px;
+  --unarchive-padding: 5px 12px;
+  --unarchive-radius: var(--reply-radius);
+  --ring-size: 11px;
+  --ring-stroke: 2px;
+  --usage-gap: 8px;
+  --draft-rows-gap: 12px;
+  --draft-icon-width: 24px;
+  --draft-row-gap: 10px;
+  --dim: 0.5;
+  --composer-leading: 1.25;
+  --composer-glass: light-dark(rgb(255 255 255 / 60%), rgb(68 68 68 / 65%));
+  --composer-edge: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  --trailing: 1;
 }
 
-/* Pending approvals sit on the composer, their card tucked beneath it. */
-.pending {
-  max-height: var(--pending-max-height); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4);
-  margin: 0 var(--space-3) calc(-1 * var(--space-4)); padding: var(--space-4) var(--space-4) var(--space-8);
-  border: var(--border-width) solid var(--border); border-bottom: 0;
-  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; background: var(--card);
+@media (max-width: 700px) {
+  :root {
+    --box-padding: 12px;
+    --box-radius: 24px;
+    --action-size: 32px;
+    --composer-glass: light-dark(rgb(255 255 255 / 60%), rgb(45 45 45 / 70%));
+    --attach-target: 44px;
+    --phone-menu-width: 250px;
+    --menu-viewport-width: 100dvw;
+    --phone-menu-radius: 28px;
+    --phone-menu-row: 42px;
+    --phone-menu-padding: 10px;
+    --unarchive-radius: var(--corner-capsule);
+    --button-padding: 0 12px;
+    --harness-icon-size: 16px;
+    --skill-menu-radius: 20px;
+    --skill-row-height: 50px;
+    --button-height: 36px;
+    --reply-height: 36px;
+    --reply-padding: 0 12px;
+  }
 }
-.pending[hidden] { display: none; }
+
+.composer-area { flex: none; display: flex; flex-direction: column; font-family: var(--system-font); font-size: var(--body); line-height: var(--composer-leading); color: var(--label); }
+
+/* Composer.tsx */
+.composer {
+  display: flex; flex-direction: column; gap: var(--composer-gap);
+  width: min(var(--composer-width), calc(100% - 2 * var(--composer-margin))); margin: var(--composer-margin) auto 0;
+}
+.composer-error { display: flex; align-items: center; gap: var(--settings-spacing); font-size: var(--callout); color: var(--system-red); }
+.loading-images { display: flex; align-items: center; gap: var(--settings-spacing); font-size: var(--callout); color: var(--secondary-label); }
+/* The skill menu and the box are one glass surface; the menu grows out of the box's top. */
+.composer .surface { display: flex; flex-direction: column; border-radius: var(--box-radius); background: var(--composer-glass); box-shadow: inset 0 0 0 var(--border-width) var(--composer-edge), var(--glass-shadow); }
+.composer .surface.with-menu { border-radius: var(--skill-menu-radius) var(--skill-menu-radius) var(--box-radius) var(--box-radius); }
+.composer .box {
+  position: relative; display: flex; flex-direction: column; gap: var(--composer-stack); padding: var(--box-padding);
+  border-radius: var(--box-radius);
+}
+.composer .box.dragging { outline: var(--border-width-lg) dashed var(--system-accent); outline-offset: calc(-1 * var(--border-width-lg)); }
+.composer .box > hr { border: 0; border-top: var(--border-width) solid var(--separator); }
+.composer .prompt { display: flex; flex-direction: column; gap: var(--space-1); }
+.composer .prompt[inert], .composer .controls[inert], .composer .action[inert] { opacity: var(--dim); }
+
+/* The editor grows with its text from one line to eight: a hidden copy of the
+   text sets the cell's height, and the field fills it. */
+.editor { display: grid; grid-template-areas: "stack"; padding: var(--editor-padding-y) 0; }
+.editor::after {
+  content: attr(data-text); grid-area: stack; visibility: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: calc(var(--editor-lines) * var(--one-line)); overflow: hidden; padding: 0 var(--editor-padding-x);
+}
+.editor textarea {
+  grid-area: stack; min-height: 0; padding: 0 var(--editor-padding-x); border: 0; outline: none; resize: none; overflow-y: auto;
+  background: transparent; font: inherit; line-height: inherit; color: var(--label); overflow-wrap: anywhere;
+}
+
+.composer .controls { display: flex; align-items: center; gap: var(--composer-row-gap); min-height: var(--action-size); padding-right: var(--action-size); }
+.composer button.attach { font-size: var(--title3); color: var(--label); }
+@media (max-width: 700px) {
+  .composer button.attach { display: grid; place-items: center; width: var(--attach-target); height: var(--attach-target); }
+}
+.composer button.action {
+  position: absolute; right: var(--box-padding); bottom: var(--box-padding); width: var(--action-size); height: var(--action-size);
+  --symbol-size: var(--action-size); color: var(--system-accent);
+}
+.composer button.action:disabled { opacity: var(--dim); }
+.composer button.action .symbol > svg > :first-child { fill: currentColor; }
+.composer button.action .symbol > svg > :not(:first-child) { stroke: var(--on-accent); fill: var(--on-accent); }
+.composer button.unarchive {
+  position: absolute; top: var(--box-padding); left: 50%; translate: -50% 0; padding: var(--unarchive-padding);
+  border-radius: var(--unarchive-radius); background: var(--system-accent); color: var(--on-accent); font-size: var(--body);
+}
 
 /* Attachments.tsx */
-.composer .box .paperclip { color: var(--muted-foreground); }
-.composer .thumbnails { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.composer .thumbnail { position: relative; }
-.composer .thumbnail > img { display: block; width: var(--thumbnail-size); height: var(--thumbnail-size); object-fit: cover; }
-.composer .thumbnail button.icon {
-  position: absolute; top: var(--space-0-5); right: var(--space-0-5); display: grid; place-items: center;
-  width: var(--icon-button-size-sm); height: var(--icon-button-size-sm); border-radius: var(--radius-full);
-  background: var(--secondary); color: var(--secondary-foreground);
+.attachments { display: flex; gap: var(--button-gap); padding-top: var(--composer-gap); overflow-x: auto; scrollbar-width: none; }
+.thumbnail { position: relative; flex: none; width: var(--thumbnail-side); height: var(--thumbnail-side); }
+.thumbnail > img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: var(--thumbnail-radius); background: var(--secondary-label); }
+.thumbnail > button { position: absolute; top: var(--thumbnail-remove-inset); right: var(--thumbnail-remove-inset); color: var(--thumbnail-remove-fill); }
+.thumbnail > button .symbol > svg > :first-child { fill: currentColor; stroke: none; }
+.thumbnail > button .symbol > svg > :not(:first-child) { stroke: var(--on-accent); }
+
+/* SettingsFields.tsx: the settings label and the pull-down menus. */
+.settings-label { display: flex; align-items: center; gap: var(--settings-spacing); white-space: nowrap; min-width: 0; }
+.settings-label .model { font-weight: var(--font-semibold); color: var(--label); overflow: hidden; text-overflow: ellipsis; }
+.settings-label .effort { color: var(--secondary-label); }
+.harness-icon { flex: none; width: var(--harness-icon-size); height: var(--harness-icon-size); color: var(--label); }
+button.pull-down-button { min-width: 0; padding: 0; font: inherit; color: var(--label); }
+.pull-down {
+  position: fixed; inset: auto; margin: var(--space-1) 0; min-width: var(--menu-min-width); padding: var(--menu-padding);
+  position-area: top span-right; position-try-fallbacks: flip-block, flip-inline;
+  border: var(--border-width) solid var(--separator); border-radius: var(--call-radius); background: var(--menu-fill);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); max-height: calc(var(--menu-viewport-height) - 2 * var(--composer-margin)); overflow-y: auto;
 }
-.composer .thumbnail button.icon::before { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-.composer .thumbnail button.icon:hover { background: var(--secondary-hover); }
+.pull-down.sub { position-area: right span-bottom; margin: 0; }
+.pull-down:popover-open { display: flex; flex-direction: column; }
+.pull-down > hr { margin: var(--menu-padding) 0; border: 0; border-top: var(--border-width) solid var(--separator); }
+.pull-down > .section { padding: var(--menu-row-padding); padding-left: calc(var(--menu-check-width) + var(--space-1)); font-size: var(--subheadline); font-weight: var(--font-semibold); color: var(--secondary-label); }
+.pull-down > [role^="menuitem"] {
+  display: flex; align-items: center; gap: var(--space-1); padding: var(--menu-row-padding); border-radius: var(--menu-row-radius);
+  white-space: nowrap; cursor: default; outline: none; user-select: none;
+}
+.pull-down > [role^="menuitem"]:focus-visible { background: var(--system-accent); color: var(--on-accent); }
+@media (hover: hover) {
+  .pull-down > [role^="menuitem"]:hover { background: var(--system-accent); color: var(--on-accent); }
+}
+@media (max-width: 700px) {
+  .pull-down:not(.sub) { min-width: min(var(--phone-menu-width), calc(var(--menu-viewport-width) - 2 * var(--composer-margin))); border-radius: var(--phone-menu-radius); padding: var(--phone-menu-padding); }
+  .pull-down.sub { position-area: top; }
+  .pull-down > [role^="menuitem"] { min-height: var(--phone-menu-row); flex: none; text-align: left; }
+}
+.pull-down > [role^="menuitem"][aria-disabled="true"] { color: var(--tertiary-label); }
+.pull-down > [role^="menuitem"] .check { display: inline-flex; justify-content: center; width: var(--menu-check-width); }
+.pull-down > [role^="menuitem"] .label { flex: 1; }
+
+/* Composer.tsx's SkillMenu */
+.skill-menu {
+  display: flex; flex-direction: column; max-height: calc(var(--skill-rows) * var(--skill-row-height)); overflow-y: auto;
+  padding: var(--card-padding) var(--card-padding) 0;
+}
+.skill-menu[hidden] { display: none; }
+.skill-menu > [role="option"] { display: flex; flex-direction: column; gap: var(--option-gap); padding: var(--skill-row-padding); border-radius: var(--option-radius); cursor: default; }
+.skill-menu > [aria-selected="true"] { background: var(--skill-highlight); }
+.skill-menu .command { display: flex; gap: var(--composer-gap); white-space: nowrap; overflow: hidden; }
+.skill-menu .name { font-family: var(--system-mono); font-weight: var(--font-semibold); }
+.skill-menu .hint { color: var(--secondary-label); }
+.skill-menu .description { font-size: var(--callout); color: var(--secondary-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ApprovalRequest.tsx */
-.approval { display: flex; flex-direction: column; gap: var(--space-3); }
-.approval[hidden] { display: none; }
-.approval > p { color: var(--foreground); }
-.approval .input { border-radius: var(--radius-md); background: var(--secondary); font-family: var(--font-mono); font-size: var(--text-xs); }
-.approval .input summary { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); list-style: none; cursor: default; }
-.approval .input summary::-webkit-details-marker { display: none; }
-/* The subject shows the input's first lines; expanding shows all of it. */
-.approval .input .subject {
-  flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--subject-lines); overflow: hidden;
-  white-space: pre-wrap; overflow-wrap: anywhere;
+.approval { display: flex; flex-direction: column; padding: var(--card-padding) var(--card-padding) 0; }
+.approval .content { display: flex; flex-direction: column; gap: var(--card-gap); }
+.approval h3 { font-size: var(--headline); font-weight: var(--headline-weight); }
+.approval .call {
+  display: flex; flex-direction: column; gap: var(--composer-gap); padding: var(--call-padding); border-radius: var(--call-radius);
+  background: var(--call-fill); user-select: text;
 }
-.approval .input .icon { flex: none; color: var(--muted-foreground); }
-.approval .input[open] .icon { transform: rotate(180deg); }
-.approval .input pre {
-  max-height: var(--scroll-max-height); overflow-y: auto; padding: var(--space-2) var(--space-3);
-  border-top: var(--border-width) solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere;
+.approval .subject.mono { font-family: var(--system-mono); }
+.approval .call-detail {
+  max-height: var(--call-detail-max); overflow-y: auto; font-family: var(--system-mono); font-size: var(--callout);
+  color: var(--secondary-label); white-space: pre-wrap; overflow-wrap: break-word;
 }
-.approval .choice { display: grid; grid-template-columns: auto [text] 1fr; align-items: start; column-gap: var(--space-3); padding: var(--space-1-5) 0; }
-.approval .choice label { line-height: var(--leading-sm); color: var(--foreground); }
-.approval .choice input:is([type="radio"], [type="checkbox"]) { margin-top: var(--space-0-5); }
-.approval .choice:last-child input:is([type="radio"], [type="checkbox"]) { margin-top: var(--space-2); }
-.approval .question { display: flex; flex-direction: column; min-width: 0; border: 0; }
-.approval .question[hidden] { display: none; }
-.approval .question legend { padding: 0; margin-bottom: var(--space-1); color: var(--foreground); }
-.approval .question .header, .approval .choice .description { display: block; color: var(--muted-foreground); font-size: var(--text-md); }
-.approval .choice .preview { grid-column: text; margin-top: var(--space-2); color: var(--foreground); }
-.approval input[type="text"] { height: var(--control-height); }
-/* The buttons stay at the foot of the visible region while the card scrolls beneath them. The row's
-   padding, pulled back by its negative margin, fills the strip the composer's box overlaps, so nothing
-   shows between the buttons and the box and the row never reaches into the next card. */
-.approval .actions {
-  position: sticky; bottom: calc(-1 * var(--space-4)); display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2);
-  margin-bottom: calc(-1 * var(--space-4)); padding-bottom: var(--space-4); background: var(--card);
+.approval .buttons { display: flex; align-items: center; gap: var(--button-gap); margin-top: var(--card-buttons-gap); }
+.approval .buttons > button {
+  height: var(--button-height); padding: var(--button-padding); border-radius: var(--corner-capsule);
+  background: var(--fill-secondary); color: var(--label); font-size: var(--body);
 }
-.approval .actions .position { margin-right: auto; font-size: var(--text-md); color: var(--muted-foreground); }
-
-/* SettingsFields.tsx */
-.composer .controls > button.picker, .composer .select { height: var(--control-height-sm); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--muted-foreground); }
-.composer .controls > button.picker:hover, .composer .select:hover { background: var(--accent); }
-.composer .controls > button.picker { flex: 0 1 auto; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); }
-.picker .model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.picker .effort-name { opacity: var(--opacity-dim); }
-.model-picker {
-  position-area: top span-right; position-try-fallbacks: flip-block; inset: auto; margin: 0 0 var(--space-1);
-  width: var(--popover-width); max-width: var(--popover-max-width); padding: var(--space-2); flex-direction: column; gap: var(--space-2);
-  border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
-  color: var(--foreground); box-shadow: var(--shadow-md);
+.approval .buttons > button.prominent { background: var(--system-accent); color: var(--on-accent); }
+.approval .buttons > button:disabled { opacity: var(--dim); }
+.approval .reply {
+  flex: 1; min-width: 0; height: var(--reply-height); padding: var(--reply-padding); border: var(--border-width) solid var(--separator);
+  border-radius: var(--reply-radius); background: var(--fill-secondary); box-shadow: none; font-size: var(--body);
 }
-.model-picker:popover-open { display: flex; }
-.model-picker .search { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height-lg); padding: 0 var(--space-3); }
-.model-picker .search .icon::before { opacity: var(--opacity-faint); }
-.model-picker .search input { flex: 1; min-width: 0; height: var(--control-height-lg); border: 0; background: transparent; outline: none; }
-.model-picker .options { max-height: var(--list-max-height); overflow-y: auto; }
-.model-picker .option {
-  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--radius-sm); cursor: default; user-select: none;
+.approval .position { color: var(--secondary-label); font-variant-numeric: tabular-nums; margin-right: auto; }
+.approval hgroup { display: flex; flex-direction: column; gap: var(--option-gap); }
+.approval hgroup .header { font-size: var(--caption); font-weight: var(--font-medium); text-transform: uppercase; color: var(--secondary-label); }
+.approval .options { display: flex; flex-direction: column; gap: var(--option-gap); max-height: var(--options-max); overflow-y: auto; }
+.approval .option {
+  display: flex; align-items: baseline; justify-content: flex-start; gap: var(--button-gap); padding: var(--option-padding);
+  border-radius: var(--option-radius); background: var(--call-fill); text-align: left; white-space: normal; font-size: var(--body); color: var(--label);
 }
-.model-picker .option[aria-selected="true"] { background: var(--accent); }
-.model-picker .option .model { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.model-picker .option .check { color: var(--muted-foreground); }
-.model-picker .empty { padding: var(--space-6) 0; text-align: center; }
-.invisible { visibility: hidden; }
-
-/* The slider's thumb stays inside the track, so a step at fraction --p sits
-   half a thumb plus p of the width less a thumb from the start. */
-.effort { display: grid; gap: var(--space-3); padding: var(--space-2); }
-:is(.effort input[type="range"], .ticks span) { --at: calc(var(--slider-thumb-size) / 2 + var(--p) * (100% - var(--slider-thumb-size))); }
-.effort input[type="range"] { appearance: none; width: 100%; height: var(--slider-thumb-size); border: 0; background: transparent; }
-.effort input[type="range"]::-webkit-slider-runnable-track {
-  height: var(--slider-track-height); border-radius: var(--radius-full);
-  background: linear-gradient(to right, var(--primary) var(--at), var(--muted) var(--at));
-}
-.effort input[type="range"]::-moz-range-track { height: var(--slider-track-height); border-radius: var(--radius-full); background: var(--muted); }
-.effort input[type="range"]::-moz-range-progress { height: var(--slider-track-height); border-radius: var(--radius-full); background: var(--primary); }
-.effort input[type="range"]::-webkit-slider-thumb {
-  appearance: none; width: var(--slider-thumb-size); height: var(--slider-thumb-size);
-  margin-top: calc((var(--slider-track-height) - var(--slider-thumb-size)) / 2);
-  border: var(--border-width) solid var(--primary); border-radius: var(--radius-full); background: var(--slider-thumb); box-shadow: var(--shadow-sm);
-}
-.effort input[type="range"]::-moz-range-thumb {
-  width: var(--slider-thumb-size); height: var(--slider-thumb-size); border: var(--border-width) solid var(--primary);
-  border-radius: var(--radius-full); background: var(--slider-thumb); box-shadow: var(--shadow-sm);
-}
-.effort input[type="range"]:focus-visible { outline: none; }
-.effort input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 var(--ring-width-lg) var(--focus-ring); }
-.ticks { position: relative; height: var(--ticks-height); margin-top: calc(-1 * var(--space-1)); font-size: var(--text-2xs); color: var(--muted-foreground); }
-.ticks span {
-  position: absolute; top: 0; left: var(--at); translate: -50% 0;
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
-}
-.ticks span::before { content: ""; width: var(--border-width); height: var(--tick-length); background: var(--muted-foreground); }
-
-/* The chevron sits where the picker's does: a space after the text, half a
-   row's padding from the edge. */
-.composer .select { position: relative; flex: none; display: inline-flex; align-items: center; }
-.composer .select select {
-  appearance: none; height: 100%; padding: 0 calc(var(--space-2) + var(--icon-size) + var(--space-1-5)) 0 var(--space-2);
-  border: 0; border-radius: inherit; background: transparent; outline: none; cursor: pointer; field-sizing: content;
-}
-.composer .select .icon { position: absolute; right: var(--space-2); pointer-events: none; }
-.composer .select:not(.pointer):has(select:focus-visible) { outline: var(--focus-outline); }
-.composer .select:has(select:disabled) { opacity: var(--opacity-faint); }
-.composer .select select:disabled { cursor: default; }
-
-/* Usage.tsx */
-.composer .usage {
-  flex: none; display: flex; align-items: center; gap: var(--space-4); height: var(--control-height-sm); margin-left: auto;
-  padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--muted-foreground); white-space: nowrap;
-}
-.usage .window { display: flex; align-items: center; gap: var(--space-1-5); }
-.usage :is(.percent, .left) { font-variant-numeric: tabular-nums; }
-/* The bar fills to --used, and its marker stands at --elapsed, how much of the window has passed. */
-.usage .bar {
-  position: relative; width: var(--usage-bar-width); height: var(--usage-bar-height);
-  border-radius: var(--radius-full); background: var(--usage-track);
-}
-.usage .fill { display: block; width: var(--used); height: 100%; border-radius: inherit; background: var(--muted-foreground); }
-.usage .fill.warn { background: var(--warning); }
-.usage .fill.high { background: var(--critical); }
-.usage .elapsed {
-  position: absolute; top: 50%; left: var(--elapsed); width: var(--border-width-lg); height: var(--space-2);
-  translate: -50% -50%; border-radius: var(--radius-full); background: var(--foreground);
-}
-.usage .reset { opacity: var(--opacity-faint); }
-/* A narrower status line drops each window's bar, then its time left, at the widths the longest times need. */
-@container (max-width: 22rem) {
-  .usage .bar { display: none; }
-}
-@container (max-width: 15rem) {
-  .usage .left { display: none; }
+.approval .option[aria-pressed="true"], .approval .option.other.on { background: var(--option-chosen); }
+.approval .option .text { flex: 1; display: flex; flex-direction: column; gap: var(--option-gap); }
+.approval .option .description { font-size: var(--callout); color: var(--secondary-label); }
+.approval .option .preview { padding-top: var(--space-1); }
+.approval .option .symbol { font-weight: var(--font-semibold); color: var(--tertiary-label); }
+.approval .option[aria-pressed="true"] .symbol, .approval .option.other.on .symbol { color: var(--system-accent); }
+.approval .option.other input { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; outline: none; font-size: var(--body); }
+.approval .option.other .check { padding: var(--option-gap) 0; }
+/* On iPhone the buttons lead their row, away from the action button. */
+@media (max-width: 700px) {
+  .approval .reply { order: var(--trailing); border: 0; border-radius: var(--corner-capsule); background: var(--fill-tertiary); }
+  .approval .position { order: var(--trailing); margin-right: 0; margin-left: auto; }
+  .approval .buttons > button { border: var(--border-width) solid var(--separator); background: var(--fill-secondary); color: var(--label); }
+  .approval .buttons > button.prominent { background: var(--fill-secondary); color: var(--label); }
 }
 
-@media (pointer: coarse) {
-  .composer .controls > button.picker, .composer .select { height: var(--control-height); font-size: var(--text-xl); }
-  .composer .usage { height: var(--control-height); font-size: var(--text-lg); }
-  .composer .status-line { min-height: var(--control-height); }
-  /* The larger text needs a wider status line for each usage detail. */
-  @container (max-width: 24.5rem) {
-    .usage .bar { display: none; }
-  }
-  @container (max-width: 17.5rem) {
-    .usage .left { display: none; }
-  }
-  .composer .select select { font-size: inherit; }
+/* Usage.tsx: the status line, outside the glass and under it. */
+.status-line {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--usage-gap); min-height: var(--one-line);
+  width: min(var(--composer-width), calc(100% - 2 * var(--composer-margin))); margin: var(--composer-margin) auto;
+  margin-bottom: max(var(--composer-margin), var(--bottom-inset)); padding: 0 var(--box-padding);
+  font-size: var(--caption); font-variant-numeric: tabular-nums; color: var(--secondary-label); white-space: nowrap;
 }
+.usage { display: inline-flex; gap: var(--usage-gap); }
+.usage .separator, .usage .left { color: var(--tertiary-label); }
+.usage .percent.very-under { color: var(--system-blue); }
+.usage .percent.under { color: var(--system-cyan); }
+.usage .percent.over { color: var(--system-orange); }
+.usage .percent.very-over { color: var(--system-red); }
+.context-ring { flex: none; width: var(--ring-size); height: var(--ring-size); rotate: 90deg; fill: none; stroke-width: var(--ring-stroke); }
+.context-ring .track { stroke: var(--quaternary-label); }
+.context-ring .fill { stroke: var(--secondary-label); stroke-linecap: round; }
+
+/* NewSessionView.tsx's DraftRows */
+.draft-rows {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--draft-rows-gap);
+  width: min(var(--composer-width), calc(100% - 2 * var(--composer-margin))); margin: var(--composer-margin) auto 0;
+}
+button.draft-row { gap: var(--draft-row-gap); color: var(--secondary-label); }
+.draft-row .row-icon { display: inline-flex; justify-content: center; width: var(--draft-icon-width); }
+.draft-row .chevrons { font-size: var(--caption); }

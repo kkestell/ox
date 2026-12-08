@@ -13,14 +13,13 @@ import {
 import type { Selection } from "./App";
 import { Icon, type SymbolName } from "./Icon";
 import { Menu, type MenuAt, type MenuItem } from "./Menu";
-import type { Draft } from "./NewSessionView";
+import type { NewSession as Draft } from "./NewSessionView";
 import { type Session, useOx } from "./ox";
 import { useShell } from "./Shell";
 import { Spinner } from "./Spinner";
 import {
   callsForUser,
   directoryName,
-  draftLabel,
   emptySectionText,
   type GroupList,
   groupLists,
@@ -379,16 +378,8 @@ export function Sidebar(props: {
       })),
     })),
   );
-  // draftLabelOf is a draft's title in the sidebar, which lists only drafts
-  // with a prompt to send or a prompt being created.
-  const draftLabelOf = (draft: Draft) => {
-    const control = draft.control;
-    if (control.sendable()) return draftLabel(control.text());
-    const outgoing = control.outgoing();
-    return control.creating() && outgoing ? draftLabel(outgoing.text) : undefined;
-  };
   const listedDrafts = createMemo(() =>
-    props.drafts.filter((d) => draftLabelOf(d) !== undefined).map((d) => ({ id: d.id, workspaceId: d.workspaceId })),
+    props.drafts.filter((d) => d.label() !== undefined).map((d) => ({ id: d.id, workspaceId: d.form().workspace_id })),
   );
   const groups = createMemo(() => sessionGroups(listing(), listedDrafts()));
   // lists are the groups the section shows with their rows, and order those
@@ -399,12 +390,7 @@ export function Sidebar(props: {
   const order = createMemo(() => lists().flatMap(listRows));
 
   // selection is the selected session or draft as a row's item.
-  const selection = createMemo<SidebarItem | undefined>(() => {
-    const s = props.selected;
-    if (s?.kind === "session") return { kind: "session", id: s.id };
-    const draft = s && props.drafts.find((d) => d.workspaceId === s.workspaceId);
-    return draft && { kind: "draft", id: draft.id };
-  });
+  const selection = createMemo<SidebarItem | undefined>(() => props.selected);
   const selected = createMemo(() => selectedRow(order(), selection(), ox.sidebar.chosenGroup())?.key);
   const choose = (row: SidebarRow) => {
     ox.sidebar.setChosenGroup(row.group);
@@ -414,7 +400,7 @@ export function Sidebar(props: {
     }
     const id = row.item.id;
     const draft = props.drafts.find((d) => d.id === id);
-    if (draft) props.onSelect({ kind: "draft", workspaceId: draft.workspaceId });
+    if (draft) props.onSelect({ kind: "draft", id: draft.id });
   };
 
   // The shell dispatches keyboard commands only outside modal dialogs.
@@ -530,7 +516,6 @@ export function Sidebar(props: {
               list={list()}
               openFamilies={ox.sidebar.openFamilies()}
               drafts={props.drafts}
-              draftLabel={draftLabelOf}
               selected={selected()}
               now={now()}
               reducedMotion={reducedMotion()}
@@ -576,7 +561,6 @@ function WorkspaceGroup(props: {
   list: GroupList;
   openFamilies: ReadonlySet<string>;
   drafts: Draft[];
-  draftLabel(draft: Draft): string | undefined;
   selected?: string;
   now: number;
   reducedMotion: boolean;
@@ -599,7 +583,7 @@ function WorkspaceGroup(props: {
   const draftRows = () =>
     props.list.drafts.flatMap((row) => {
       const draft = props.drafts.find((d) => d.id === row.item.id);
-      const label = draft && props.draftLabel(draft);
+      const label = draft?.label();
       return draft && label !== undefined ? [{ draft, label, row }] : [];
     });
   return (

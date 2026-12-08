@@ -12,11 +12,11 @@
     ["wait", "Permission Mode"]
   ],
   "desktop_actions": [
-    ["click", "button", "Opus 5.5 High"],
+    ["click", "button", "Settings", 1],
     ["wait", "menuitem", "Permission Mode"]
   ],
   "phone_actions": [
-    ["click", "button", "Opus 5.5 High"],
+    ["click", "button", "Settings"],
     ["wait", "menuitem", "Permission Mode"]
   ]
 }

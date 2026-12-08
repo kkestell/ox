@@ -4,7 +4,7 @@
 // inspector instead, so for it files and transcript look the same.
 export type Route =
   | { kind: "none" }
-  | { kind: "draft"; workspaceId: string }
+  | { kind: "draft"; id: string }
   | { kind: "session"; id: string; view: SessionView };
 
 export type SessionView = { kind: "transcript" } | { kind: "files" } | { kind: "file"; path: string };
@@ -13,13 +13,13 @@ export const none: Route = { kind: "none" };
 export const sessionRoute = (id: string): Route => ({ kind: "session", id, view: { kind: "transcript" } });
 
 // The URL's hash names the route: "#<session>", "#<session>/files",
-// "#<session>/files/<path>", or "#new/<workspace>" for a draft. Session IDs
+// "#<session>/files/<path>", or "#new/<draft>" for a draft. Session IDs
 // hold no slash, so the first segment is the session.
 export function parseRoute(hash: string): Route {
   try {
     const [head, level, ...rest] = hash.replace(/^#/, "").split("/").map(decodeURIComponent);
     if (!head) return none;
-    if (head === "new") return level ? { kind: "draft", workspaceId: level } : none;
+    if (head === "new") return level ? { kind: "draft", id: level } : none;
     if (level !== "files") return sessionRoute(head);
     const path = rest.join("/");
     return { kind: "session", id: head, view: path ? { kind: "file", path } : { kind: "files" } };
@@ -33,7 +33,7 @@ export function routeHash(route: Route): string {
     case "none":
       return "";
     case "draft":
-      return `#new/${encodeURIComponent(route.workspaceId)}`;
+      return `#new/${encodeURIComponent(route.id)}`;
     case "session": {
       const id = `#${encodeURIComponent(route.id)}`;
       switch (route.view.kind) {

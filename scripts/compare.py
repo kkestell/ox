@@ -66,7 +66,9 @@ def web_job(scene, platform, url, files, out):
     storage = {}
     if scene.get("drafts"):
         storage["ox.drafts"] = json.dumps([
-            dict(workspace_id=f"ws-{d['workspace']}", text=d["text"], worktree=d.get("worktree", True))
+            dict(id=d["id"], text=d["text"], images=[], form=dict(
+                workspace_id=f"ws-{d['workspace']}", worktree=d.get("worktree", True),
+                **{k: d.get(k, v) for k, v in scene["catalog"]["defaults"].items()}))
             for d in scene["drafts"]
         ])
     return dict(job, web=str(WEB), url=url + (f"#{select_id}" if select_id else ""), storage=storage, files=files,

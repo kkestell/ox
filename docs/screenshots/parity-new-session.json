@@ -7,6 +7,6 @@
   ],
   "phone_actions": [
     ["click", "button", "New Session"],
-    ["wait", "button", "New Worktree"]
+    ["wait", "button", "Worktree"]
   ]
 }

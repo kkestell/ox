@@ -1,11 +1,12 @@
 import { createSignal, For, flush, Match, onCleanup, onSettled, Show, Switch, untrack } from "solid-js";
+import { fileOf } from "./attachment";
 import { keepPromptFocus } from "./Composer";
 import { Markdown } from "./Markdown";
 import { type Session, useOx } from "./ox";
 import type { Prompt, SessionState } from "./protocol";
 import type { Detail, Outgoing, SessionControl } from "./sessionControl";
 import { awaitingOutput, type Entry, promptTaken, type SessionSnapshot } from "./snapshot";
-import { sentMessageOf, toolInputJSON, toolLabel, toolSummary } from "./toolInput";
+import { sentMessageOf, stringFields, toolInputJSON, toolLabel, toolSummary } from "./toolInput";
 
 type Tool = Extract<Entry, { kind: "tool" }>;
 
@@ -266,7 +267,7 @@ export function SubmittedPrompt(props: { prompt: Outgoing }) {
     <PromptBubble
       sessionId=""
       input={{ message_id: props.prompt.id ?? "", text: props.prompt.text }}
-      files={props.prompt.images}
+      files={props.prompt.images.map(fileOf)}
       queued
     />
   );
@@ -350,7 +351,7 @@ function LocalImage(props: { file: File }) {
 // call, including a send that failed or was stopped, as a tool call.
 function ToolEntry(props: { sessionId: string; tool: Tool }) {
   const ox = useOx();
-  const message = () => sentMessageOf(props.tool);
+  const message = () => sentMessageOf(props.tool, ox.state.ox_tools);
   return (
     <Show when={message()} fallback={<ToolCall sessionId={props.sessionId} tool={props.tool} />}>
       {(message) => {
@@ -373,12 +374,17 @@ function ToolEntry(props: { sessionId: string; tool: Tool }) {
 // ToolCall shows a tool call collapsed to its summary, with the images its
 // result returned beneath it.
 function ToolCall(props: { sessionId: string; tool: Tool }) {
-  const detail = () => toolSummary(props.tool.name, props.tool.input);
+  const ox = useOx();
+  const detail = () => toolSummary(props.tool.name, stringFields(props.tool.input), ox.state.ox_tools);
   // An image is named for the file the tool read, or for the tool when it
   // read none.
   const imageDetail = (id: string): Extract<Detail, { kind: "image" }> => {
     const path = props.tool.input.file_path;
-    return { kind: "image", id, label: typeof path === "string" ? path : toolLabel(props.tool.name) };
+    return {
+      kind: "image",
+      id,
+      label: typeof path === "string" ? path : toolLabel(props.tool.name, ox.state.ox_tools),
+    };
   };
   const status = () => {
     if (props.tool.result) return props.tool.result.is_error ? "failed" : "done";
@@ -386,10 +392,11 @@ function ToolCall(props: { sessionId: string; tool: Tool }) {
   };
   return (
     <>
-      <details class="tool" aria-label={toolLabel(props.tool.name)}>
+      <details class="tool" aria-label={toolLabel(props.tool.name, ox.state.ox_tools)}>
         <summary>
           <span class={["marker", status()]} role="img" title={status()} aria-label={status()} />
-          <span class="name">{toolLabel(props.tool.name)}</span> <span class="detail">{detail()}</span>
+          <span class="name">{toolLabel(props.tool.name, ox.state.ox_tools)}</span>{" "}
+          <span class="detail">{detail()}</span>
         </summary>
         <div class="card">
           <pre>{toolInputJSON(props.tool.input)}</pre>

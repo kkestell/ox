@@ -10,6 +10,9 @@ test("Mac shortcuts take ⌘", () => {
   assert.equal(commandOf(press("s", { metaKey: true, ctrlKey: true }), true), "toggleSidebar");
   assert.equal(commandOf(press("D", { metaKey: true, shiftKey: true }), true), "send");
   assert.equal(commandOf(press(".", { metaKey: true }), true), "stop");
+  assert.equal(commandOf(press("Enter", { metaKey: true }), true), "allow");
+  assert.equal(commandOf(press("Enter", { metaKey: true, shiftKey: true }), true), "deny");
+  assert.equal(commandOf(press("d", { metaKey: true }), true), undefined);
   assert.equal(commandOf(press("a", { metaKey: true, ctrlKey: true }), true), "archive");
   assert.equal(commandOf(press("ArrowUp", { altKey: true }), true), "previousSession");
   assert.equal(commandOf(press("ArrowDown", { altKey: true }), true), "nextSession");

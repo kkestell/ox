@@ -1,231 +1,369 @@
-import { createSignal, createUniqueId, For, flush, Show } from "solid-js";
-import { HarnessIcon, harnessName } from "./HarnessIcon";
-import type { Harness, Model, Option } from "./protocol";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { HarnessIcon } from "./HarnessIcon";
+import { Icon, type SymbolName } from "./Icon";
+import { type Catalog, choiceName, choose, efforts, type NewSessionForm, type SettingMenu } from "./newSession";
+import type { Option } from "./protocol";
+import { Spinner } from "./Spinner";
 
-export type ModelChoice = { harness: string; model: string; effort: string };
-
-type Entry = { harness: string; model: Model };
-
-// ModelPicker chooses a model from every harness in harnesses, and its effort.
-// The draft keeps the current effort when the model offers it; a session's
-// `oxd` decides its own. A pending value shows a spinner until it is confirmed.
-// The highlighted option opens on the current model and follows the pointer,
-// the arrow keys, and the option last chosen.
-export function ModelPicker(props: {
-  harnesses: Record<string, Harness>;
-  value: ModelChoice;
-  disabled?: boolean;
-  pending?: boolean;
-  onChange(value: ModelChoice): void;
-}) {
-  const id = createUniqueId();
-  const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(0);
-  let input!: HTMLInputElement;
-  let list!: HTMLDivElement;
-
-  const entries = (): Entry[] =>
-    Object.entries(props.harnesses).flatMap(([harness, catalog]) =>
-      catalog.models.map((model) => ({ harness, model })),
-    );
-  const matches = () => {
-    const q = query().trim().toLowerCase();
-    return entries().filter((e) => `${e.model.name} ${harnessName(e.harness)}`.toLowerCase().includes(q));
-  };
-  const isCurrent = (e: Entry) => e.harness === props.value.harness && e.model.id === props.value.model;
-  const current = () => entries().find(isCurrent);
-  const effortName = () =>
-    current()?.model.efforts.find((e) => e.id === props.value.effort)?.name ?? props.value.effort;
-
-  const choose = (entry: Entry) => {
-    if (props.disabled) return;
-    const efforts = entry.model.efforts;
-    const effort = efforts.some((e) => e.id === props.value.effort) ? props.value.effort : (efforts[0]?.id ?? "");
-    if (isCurrent(entry) && effort === props.value.effort) return;
-    props.onChange({ harness: entry.harness, model: entry.model.id, effort });
-  };
-  const move = (step: number) => {
-    const n = matches().length;
-    if (!n) return;
-    setActive((i) => (i + step + n) % n);
-    flush();
-    list.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      move(event.key === "ArrowDown" ? 1 : -1);
-    } else if (event.key === "Enter" && !event.isComposing) {
-      event.preventDefault();
-      const entry = matches()[active()];
-      if (entry) choose(entry);
+// MenuEntry is one entry of a pull-down menu: a choice that shows a checkmark
+// when chosen, an action, a divider, a section's title, or a submenu.
+export type MenuEntry =
+  | {
+      kind: "choice";
+      key?: string;
+      label: string;
+      checked: boolean;
+      disabled?: boolean;
+      icon?: SymbolName;
+      onChoose(): void;
     }
-  };
+  | { kind: "action"; label: string; disabled?: boolean; icon?: SymbolName; onChoose(): void }
+  | { kind: "divider" }
+  | { kind: "section"; title: string }
+  | { kind: "submenu"; label: string; disabled?: boolean; entries: MenuEntry[] };
 
-  // The button is named "Model" followed by its content, so its visible text
-  // stays part of its name.
-  return (
-    <>
-      <span id={`${id}-label`} hidden>
-        Model
-      </span>
-      <button
-        type="button"
-        id={`${id}-button`}
-        class="picker"
-        aria-labelledby={`${id}-label ${id}-button`}
-        popovertarget={id}
-        disabled={props.disabled}
-        aria-busy={props.pending ? "true" : undefined}
-        style={{ "anchor-name": `--${id}` }}
-      >
-        <HarnessIcon harness={props.value.harness} />
-        <span class="model">{current()?.model.name ?? props.value.model}</span>
-        <Show when={effortName()}>
-          <span class="effort-name">{effortName()}</span>
-        </Show>
-        <span class={["icon", props.pending ? "loader" : "chevron-down"]} />
-      </button>
-      <div
-        id={id}
-        popover="auto"
-        class="model-picker"
-        style={{ "position-anchor": `--${id}` }}
-        onToggle={(event) => {
-          if (event.newState !== "open") return;
-          setQuery("");
-          setActive(Math.max(entries().findIndex(isCurrent), 0));
-          input.focus();
-        }}
-      >
-        <div class="search">
-          <span class="icon search-icon" />
-          <input
-            ref={input}
-            role="combobox"
-            aria-controls={`${id}-list`}
-            aria-expanded="true"
-            aria-activedescendant={matches().length ? `${id}-${active()}` : undefined}
-            placeholder="Search models"
-            aria-label="Search models"
-            value={query()}
-            onInput={(event) => {
-              setQuery(event.currentTarget.value);
-              setActive(0);
-            }}
-            onKeyDown={onKeyDown}
-          />
-        </div>
-        <div id={`${id}-list`} class="options" role="listbox" ref={list}>
-          <For each={matches()} fallback={<p class="empty">No models match.</p>}>
-            {(entry, i) => (
-              // biome-ignore lint/a11y/useFocusableInteractive: focus stays in the search field, which names the active option with aria-activedescendant.
-              <div
-                role="option"
-                id={`${id}-${i()}`}
-                class="option"
-                aria-selected={i() === active() ? "true" : "false"}
-                onPointerMove={() => setActive(i())}
-                onClick={() => {
-                  setActive(i());
-                  choose(entry);
-                }}
-              >
-                <HarnessIcon harness={entry.harness} />
-                <span class="model">{entry.model.name}</span>
-                <span class={["icon check", { invisible: !isCurrent(entry) }]} />
-              </div>
-            )}
-          </For>
-        </div>
-        <Effort
-          efforts={current()?.model.efforts ?? []}
-          value={props.value.effort}
-          disabled={props.disabled}
-          onChange={(effort) => props.onChange({ ...props.value, effort })}
-        />
-      </div>
-    </>
-  );
+// focusItem moves focus among a menu's enabled items: by step from the
+// focused one, or to the first.
+function focusItem(menu: HTMLElement, step: number) {
+  const items = [...menu.querySelectorAll<HTMLElement>(":scope > [role^=menuitem]:not([aria-disabled=true])")];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  items[at < 0 ? 0 : (at + step + items.length) % items.length]?.focus();
 }
 
-// Effort is always shown; it moves only when the model offers a choice.
-function Effort(props: { efforts: Option[]; value: string; disabled?: boolean; onChange(id: string): void }) {
-  const [dragged, setDragged] = createSignal<number>();
-  const last = () => Math.max(props.efforts.length - 1, 1);
-  const position = () =>
-    dragged() ??
-    Math.max(
-      props.efforts.findIndex((e) => e.id === props.value),
-      0,
-    );
+// MenuList is a menu's entries in a popover anchored to anchor. Up and Down
+// move among its items, Right and Return open a submenu, and Left closes one.
+// Choosing an item closes every menu.
+function MenuList(props: {
+  id: string;
+  label: string;
+  anchor: string;
+  entries: MenuEntry[];
+  sub?: boolean;
+  ref(menu: HTMLDivElement): void;
+  onOpen?(open: boolean): void;
+  onDone(): void;
+}) {
+  let menu!: HTMLDivElement;
   return (
-    <div class="effort">
-      <span>Effort</span>
-      <input
-        type="range"
-        min="0"
-        max={last()}
-        step="1"
-        value={position()}
-        disabled={props.disabled || props.efforts.length < 2}
-        aria-label="Effort"
-        aria-valuetext={props.efforts[position()]?.name}
-        style={{ "--p": position() / last() }}
-        onInput={(event) => setDragged(Number(event.currentTarget.value))}
-        onChange={(event) => {
-          setDragged(undefined);
-          const effort = props.efforts[Number(event.currentTarget.value)];
-          if (effort && effort.id !== props.value) props.onChange(effort.id);
-        }}
-      />
-      <Show when={props.efforts.length}>
-        <div class="ticks" aria-hidden="true">
-          <For each={props.efforts}>{(effort, i) => <span style={{ "--p": i() / last() }}>{effort.name}</span>}</For>
-        </div>
-      </Show>
+    <div
+      ref={(el) => {
+        menu = el;
+        props.ref(el);
+      }}
+      id={props.id}
+      popover="auto"
+      role="menu"
+      aria-label={props.label}
+      class={["pull-down", { sub: props.sub }]}
+      style={{ "position-anchor": props.anchor }}
+      onToggle={(event) => {
+        props.onOpen?.(event.newState === "open");
+        if (event.newState === "open") focusItem(menu, 0);
+      }}
+      onKeyDown={(event) => {
+        if (event.target instanceof HTMLElement && event.target.parentElement !== menu) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          focusItem(menu, event.key === "ArrowDown" ? 1 : -1);
+        } else if (event.key === "ArrowLeft" && props.sub) {
+          event.preventDefault();
+          menu.hidePopover();
+        }
+      }}
+    >
+      <For
+        each={props.entries}
+        keyed={(entry) =>
+          entry.kind === "divider"
+            ? "divider"
+            : entry.kind === "section"
+              ? `section:${entry.title}`
+              : entry.kind === "choice"
+                ? `choice:${entry.key ?? entry.label}`
+                : `${entry.kind}:${entry.label}`
+        }
+      >
+        {(entry) => <MenuRow entry={entry()} onDone={props.onDone} />}
+      </For>
     </div>
   );
 }
 
-// A saved setting can outlive its entry in the harness catalog. A pending
-// value shows a spinner until it is confirmed.
-export function Select(props: {
-  name: string;
-  label: string;
-  options: Option[];
-  value: string;
-  disabled?: boolean;
-  pending?: boolean;
-  onChange(id: string): void;
-}) {
-  const options = () =>
-    props.value && !props.options.some((o) => o.id === props.value)
-      ? [...props.options, { id: props.value, name: props.value }]
-      : props.options;
-  // Chrome treats a clicked select as keyboard-focused; the ring is for focus
-  // that arrives by keyboard.
-  const [pointer, setPointer] = createSignal(false);
+function MenuRow(props: { entry: MenuEntry; onDone(): void }) {
+  const choose = (onChoose: () => void, disabled?: boolean) => {
+    if (disabled) return;
+    props.onDone();
+    onChoose();
+  };
   return (
-    <span class={["select", { pointer: pointer() }]}>
-      <select
-        name={props.name}
-        aria-label={props.label}
-        disabled={props.disabled}
-        aria-busy={props.pending ? "true" : undefined}
-        onPointerDown={() => setPointer(true)}
-        onBlur={() => setPointer(false)}
-        onChange={(event) => props.onChange(event.currentTarget.value)}
+    <Switch>
+      <Match when={props.entry.kind === "divider"}>
+        <hr />
+      </Match>
+      <Match when={props.entry.kind === "section" && props.entry}>
+        {(section) => <p class="section">{section().title}</p>}
+      </Match>
+      <Match when={props.entry.kind === "submenu" && props.entry}>
+        {(submenu) => <Submenu entry={submenu()} onDone={props.onDone} />}
+      </Match>
+      <Match when={props.entry.kind === "choice" && props.entry}>
+        {(item) => (
+          <button
+            type="button"
+            role="menuitemradio"
+            tabindex="-1"
+            aria-checked={item().checked ? "true" : "false"}
+            aria-disabled={item().disabled ? "true" : undefined}
+            onPointerMove={(event) => event.currentTarget.focus()}
+            onClick={() => choose(item().onChoose, item().disabled)}
+          >
+            <ItemLabel checked={item().checked} icon={item().icon} label={item().label} />
+          </button>
+        )}
+      </Match>
+      <Match when={props.entry.kind === "action" && props.entry}>
+        {(item) => (
+          <button
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            aria-disabled={item().disabled ? "true" : undefined}
+            onPointerMove={(event) => event.currentTarget.focus()}
+            onClick={() => choose(item().onChoose, item().disabled)}
+          >
+            <ItemLabel checked={false} icon={item().icon} label={item().label} />
+          </button>
+        )}
+      </Match>
+    </Switch>
+  );
+}
+
+// ItemLabel is a menu item's checkmark column, icon, and label.
+function ItemLabel(props: { checked: boolean; icon?: SymbolName; label: string }) {
+  return (
+    <>
+      <span class="check">
+        <Show when={props.checked}>
+          <Icon name="checkmark" />
+        </Show>
+      </span>
+      <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
+      <span class="label">{props.label}</span>
+    </>
+  );
+}
+
+// Submenu is an item that opens its entries beside it on hover, a click,
+// Right, or Return.
+function Submenu(props: { entry: Extract<MenuEntry, { kind: "submenu" }>; onDone(): void }) {
+  const id = createUniqueId();
+  const anchor = `--${id}`;
+  const [open, setOpen] = createSignal(false);
+  let sub!: HTMLDivElement;
+  const show = () => {
+    if (!props.entry.disabled && !sub.matches(":popover-open")) sub.showPopover();
+  };
+  return (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        aria-haspopup="menu"
+        aria-expanded={open() ? "true" : "false"}
+        aria-disabled={props.entry.disabled ? "true" : undefined}
+        style={{ "anchor-name": anchor }}
+        onPointerEnter={(event) => {
+          event.currentTarget.focus();
+          show();
+        }}
+        onClick={show}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight" || event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            show();
+          }
+        }}
       >
-        <For each={options()}>
-          {(option) => (
-            <option value={option.id} selected={option.id === props.value}>
-              {option.name}
-            </option>
-          )}
-        </For>
-      </select>
-      <span class={["icon", props.pending ? "loader" : "chevron-down"]} />
+        <span class="check" />
+        <span class="label">{props.entry.label}</span>
+        <Icon name="chevron.right" />
+      </button>
+      <MenuList
+        id={id}
+        label={props.entry.label}
+        anchor={anchor}
+        entries={props.entry.entries}
+        sub
+        ref={(el) => (sub = el)}
+        onOpen={setOpen}
+        onDone={props.onDone}
+      />
+    </>
+  );
+}
+
+// PullDown is a button showing label that opens a menu of entries above it, a
+// SwiftUI Menu in the composer: its label alone, its items in written order.
+export function PullDown(props: {
+  name: string;
+  label: JSX.Element;
+  entries: MenuEntry[];
+  disabled?: boolean;
+  busy?: boolean;
+  class?: string;
+}) {
+  const id = createUniqueId();
+  let menu!: HTMLDivElement;
+  return (
+    <>
+      <button
+        type="button"
+        class={["pull-down-button", props.class]}
+        aria-label={props.name}
+        aria-haspopup="menu"
+        aria-busy={props.busy ? "true" : undefined}
+        popovertarget={id}
+        disabled={props.disabled}
+        style={{ "anchor-name": `--${id}` }}
+      >
+        {props.label}
+      </button>
+      <MenuList
+        id={id}
+        label={props.name}
+        anchor={`--${id}`}
+        entries={props.entries}
+        ref={(el) => (menu = el)}
+        onDone={() => menu.hidePopover()}
+      />
+    </>
+  );
+}
+
+// SettingsLabel is the composer's settings menu button: the harness's icon,
+// the model, the effort beside it in secondary text, and a spinner while a
+// change is pending.
+export function SettingsLabel(props: { harness: string; model?: string; effort?: string; pending?: boolean }) {
+  return (
+    <span class="settings-label">
+      <HarnessIcon harness={props.harness} />
+      <Show when={props.model}>
+        <span class="model">{props.model}</span>
+      </Show>
+      <Show when={props.effort}>
+        <span class="effort">{props.effort}</span>
+      </Show>
+      <Show when={props.pending}>
+        <Spinner label="Changing settings" />
+      </Show>
     </span>
+  );
+}
+
+const choices = (options: Option[], current: string, onChoose: (id: string) => void): MenuEntry[] =>
+  options.map((o) => ({
+    kind: "choice",
+    key: o.id,
+    label: o.name,
+    checked: o.id === current,
+    onChoose: () => onChoose(o.id),
+  }));
+
+// SettingsMenus are a session's model, effort, and permission mode menus. A
+// change in flight shows its requested value and a spinner.
+export function SettingsMenus(props: {
+  harness: string;
+  menus: SettingMenu[];
+  onChoose(menu: SettingMenu, id: string): void;
+}) {
+  const menu = (field: SettingMenu["field"]) => props.menus.find((m) => m.field === field);
+  const entries = createMemo((): MenuEntry[] =>
+    props.menus.map((m) => ({
+      kind: "submenu",
+      label: m.title,
+      disabled: !m.enabled,
+      entries: choices(m.choices, m.current, (id) => {
+        if (id !== m.current || m.field === "model") props.onChoose(m, id);
+      }),
+    })),
+  );
+  return (
+    <PullDown
+      name="Settings"
+      entries={entries()}
+      label={
+        <SettingsLabel
+          harness={props.harness}
+          model={choiceName(menu("model"))}
+          effort={choiceName(menu("effort")) || undefined}
+          pending={props.menus.some((m) => m.pending)}
+        />
+      }
+    />
+  );
+}
+
+// NewSessionMenus are a new-session draft's settings menu: the model grouped
+// by harness, the effort, and the permission mode. Nothing changes while the
+// creation is in flight.
+export function NewSessionMenus(props: {
+  form: NewSessionForm;
+  catalog: Catalog;
+  disabled: boolean;
+  onChange(form: NewSessionForm): void;
+}) {
+  const offered = () => efforts(props.form, props.catalog);
+  const entries = createMemo((): MenuEntry[] => [
+    {
+      kind: "submenu",
+      label: "Model",
+      entries: Object.keys(props.catalog.harnesses)
+        .sort()
+        .flatMap((harness): MenuEntry[] => [
+          { kind: "section", title: harness },
+          ...props.catalog.harnesses[harness].models.map(
+            (model): MenuEntry => ({
+              kind: "choice",
+              key: `${harness}:${model.id}`,
+              label: model.name,
+              checked: props.form.harness === harness && props.form.model === model.id,
+              onChoose: () => props.onChange(choose(props.form, harness, model.id, props.catalog)),
+            }),
+          ),
+        ]),
+    },
+    {
+      kind: "submenu",
+      label: "Effort",
+      disabled: offered().length < 2,
+      entries: choices(offered(), props.form.effort, (effort) => props.onChange({ ...props.form, effort })),
+    },
+    {
+      kind: "submenu",
+      label: "Permission Mode",
+      entries: choices(props.catalog.permission_modes, props.form.permission_mode, (mode) =>
+        props.onChange({ ...props.form, permission_mode: mode }),
+      ),
+    },
+  ]);
+  return (
+    <PullDown
+      name="Settings"
+      disabled={props.disabled}
+      entries={entries()}
+      label={
+        <SettingsLabel
+          harness={props.form.harness}
+          model={
+            props.catalog.harnesses[props.form.harness]?.models.find((m) => m.id === props.form.model)?.name ??
+            props.form.model
+          }
+          effort={offered().find((e) => e.id === props.form.effort)?.name}
+        />
+      }
+    />
   );
 }

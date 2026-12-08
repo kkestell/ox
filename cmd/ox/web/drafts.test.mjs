@@ -1,44 +1,70 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { offered, parseDrafts } from "./src/drafts.ts";
+import { changes, draftsKey, entryOf, parseEntries, saveDrafts } from "./src/drafts.ts";
 
-const choice = { harness: "claude", model: "haiku", effort: "low", permission_mode: "default" };
+const form = {
+  workspace_id: "w",
+  harness: "claude",
+  model: "haiku",
+  effort: "low",
+  permission_mode: "manual",
+  worktree: false,
+};
+const entry = { id: "1", form, text: "hi", images: ["image"] };
 
-test("parseDrafts keeps well-formed drafts", () => {
+test("parseEntries keeps well-formed drafts in order, including images", () => {
+  const saved = [entry, { ...entry, id: "2", text: "" }];
+  assert.deepEqual(parseEntries(JSON.stringify(saved)), saved);
+});
+
+test("parseEntries discards malformed entries", () => {
+  for (const raw of [null, "not json", '{"a":1}']) assert.deepEqual(parseEntries(raw), []);
   const saved = [
-    { workspace_id: "w1", text: "hi", choice, worktree: false },
-    { workspace_id: "w2", text: "yo", worktree: true },
+    null,
+    1,
+    { ...entry, id: 1 },
+    { ...entry, form: { ...form, worktree: "yes" } },
+    { ...entry, images: [2] },
+    entry,
   ];
-  assert.deepEqual(parseDrafts(JSON.stringify(saved)), [
-    { workspace_id: "w1", text: "hi", choice, worktree: false },
-    { workspace_id: "w2", text: "yo", choice: undefined, worktree: true },
-  ]);
+  assert.deepEqual(parseEntries(JSON.stringify(saved)), [entry]);
 });
 
-test("parseDrafts discards what is malformed", () => {
-  assert.deepEqual(parseDrafts(null), []);
-  assert.deepEqual(parseDrafts("not json"), []);
-  assert.deepEqual(parseDrafts('{"a":1}'), []);
-  assert.deepEqual(parseDrafts(JSON.stringify([1, null, { workspace_id: 1, text: "", worktree: true }])), []);
-  assert.deepEqual(parseDrafts(JSON.stringify([{ workspace_id: "w", text: "x", worktree: "yes" }])), []);
-  const [draft] = parseDrafts(JSON.stringify([{ workspace_id: "w", text: "x", worktree: true, choice: { model: 1 } }]));
-  assert.equal(draft.choice, undefined);
+test("text-only drafts save without opening image storage", async (t) => {
+  const stored = new Map();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else delete globalThis.localStorage;
+  });
+  const text = { ...entry, images: [] };
+  await saveDrafts([text]);
+  assert.deepEqual(parseEntries(stored.get(draftsKey)), [text]);
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("storage unavailable");
+      },
+    },
+  });
+  await assert.rejects(saveDrafts([text]), /storage unavailable/);
 });
 
-test("offered checks the catalog", () => {
-  const harnesses = { claude: { models: [{ id: "haiku", name: "Haiku", efforts: [{ id: "low", name: "Low" }] }] } };
-  const modes = [{ id: "default", name: "Default" }];
-  assert.equal(offered(choice, harnesses, modes), true);
-  assert.equal(offered({ ...choice, model: "opus" }, harnesses, modes), false);
-  assert.equal(offered({ ...choice, effort: "high" }, harnesses, modes), false);
-  assert.equal(offered({ ...choice, harness: "ur" }, harnesses, modes), false);
-  assert.equal(offered({ ...choice, permission_mode: "auto" }, harnesses, modes), false);
-});
-
-test("offered takes an empty effort for a model with no effort levels", () => {
-  const harnesses = { ur: { models: [{ id: "flat", name: "Flat", efforts: [] }] } };
-  const modes = [{ id: "default", name: "Default" }];
-  const flat = { harness: "ur", model: "flat", effort: "", permission_mode: "default" };
-  assert.equal(offered(flat, harnesses, modes), true);
-  assert.equal(offered({ ...flat, effort: "low" }, harnesses, modes), false);
+test("saving a draft records only its image IDs and writes new image bytes", () => {
+  const image = { id: "image", data: new Uint8Array([1, 2, 3]) };
+  const newImage = { id: "new", data: new Uint8Array([4, 5, 6]) };
+  const draft = { ...entry, images: [image] };
+  assert.deepEqual(entryOf(draft), entry);
+  assert.deepEqual(changes([draft], ["image"]), { write: [], remove: [] });
+  assert.deepEqual(changes([{ ...draft, images: [image, newImage] }], ["image", "removed"]), {
+    write: [newImage],
+    remove: ["removed"],
+  });
+  assert.deepEqual(changes([], ["image"]), { write: [], remove: ["image"] });
 });

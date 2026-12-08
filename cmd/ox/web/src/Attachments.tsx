@@ -1,4 +1,6 @@
 import { createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { type Attachment, mimeType } from "./attachment";
+import { Icon } from "./Icon";
 import { imageTypes, type SessionControl } from "./sessionControl";
 
 // filesOf is the files a drag or paste carries.
@@ -7,8 +9,8 @@ const filesOf = (data: DataTransfer | null) => [...(data?.files ?? [])];
 const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
 
 // createImageDrop makes the transcript and composer take dropped files as
-// attached images while the composer shows, and reports while files are
-// dragged over either. A file dropped while the composer is hidden is
+// attached images while the composer takes them, and reports while files are
+// dragged over either. A file dropped while the composer is read-only is
 // discarded rather than opened by the browser.
 export function createImageDrop(control: SessionControl, composing: () => boolean) {
   const [dragging, setDragging] = createSignal(false);
@@ -32,7 +34,7 @@ export function createImageDrop(control: SessionControl, composing: () => boolea
   return { dragging, handlers };
 }
 
-// pasteImages attaches the images pasted into the prompt.
+// pasteImages attaches the files a paste carries; text pastes as text.
 export function pasteImages(control: SessionControl) {
   return (event: ClipboardEvent) => {
     const files = filesOf(event.clipboardData);
@@ -43,17 +45,20 @@ export function pasteImages(control: SessionControl) {
 }
 
 // AttachButton opens the file picker for images.
-export function AttachButton(props: { control: SessionControl }) {
+export function AttachButton(props: { control: SessionControl; disabled?: boolean }) {
   let picker!: HTMLInputElement;
   return (
     <>
       <button
         type="button"
-        class="icon paperclip"
+        class="attach"
         aria-label="Attach Image"
         title="Attach Image"
+        disabled={props.disabled}
         onClick={() => picker.click()}
-      />
+      >
+        <Icon name="plus" />
+      </button>
       <input
         ref={picker}
         type="file"
@@ -70,28 +75,38 @@ export function AttachButton(props: { control: SessionControl }) {
   );
 }
 
-// Thumbnails shows the composer's attached images, each with its remove
-// button.
-export function Thumbnails(props: { control: SessionControl }) {
+// AttachmentsView is the images attached to an unsent prompt, each with a
+// button that removes it.
+export function AttachmentsView(props: { control: SessionControl }) {
   return (
     <Show when={props.control.images().length}>
-      <div class="thumbnails">
-        <For each={props.control.images()}>
-          {(file) => <Thumbnail file={file} onRemove={() => props.control.removeImage(file)} />}
+      <div class="attachments">
+        <For each={props.control.images()} keyed={(image) => image.id}>
+          {(image, i) => (
+            <Thumbnail
+              image={image()}
+              label={`Image ${i() + 1} of ${props.control.images().length}`}
+              remove={`Remove Image ${i() + 1}`}
+              onRemove={() => props.control.detach(image())}
+            />
+          )}
         </For>
       </div>
     </Show>
   );
 }
 
-function Thumbnail(props: { file: File; onRemove(): void }) {
-  const file = untrack(() => props.file);
-  const url = URL.createObjectURL(file);
+// Thumbnail is an attached image, cropped to a square.
+function Thumbnail(props: { image: Attachment; label: string; remove: string; onRemove(): void }) {
+  const image = untrack(() => props.image);
+  const url = URL.createObjectURL(new Blob([image.data as BlobPart], { type: mimeType(image.data) }));
   onCleanup(() => URL.revokeObjectURL(url));
   return (
     <div class="thumbnail">
-      <img src={url} alt={file.name} />
-      <button type="button" class="icon x" aria-label="Remove Image" title="Remove Image" onClick={props.onRemove} />
+      <img src={url} alt={props.label} />
+      <button type="button" aria-label={props.remove} title="Remove" onClick={props.onRemove}>
+        <Icon name="xmark.circle.fill" />
+      </button>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { parse, rawJSON, stringify } from "@ungap/raw-json";
 import type { Methods, Notification } from "./protocol";
-import { createScheduler } from "./scheduler";
+import { createScheduler } from "./scheduler.ts";
 
 export class RpcError extends Error {
   code: number;

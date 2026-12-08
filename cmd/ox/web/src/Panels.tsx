@@ -77,7 +77,7 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
             aria-label="Add Workspace"
             title="Add Workspace"
             disabled={!ox.ready()}
-            onClick={() => shell.addWorkspace()}
+            onClick={model.addWorkspace}
           >
             <Icon name="plus" />
           </button>

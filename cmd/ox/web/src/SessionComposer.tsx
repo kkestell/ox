@@ -1,18 +1,18 @@
-import { For, Show } from "solid-js";
-import { ApprovalRequest } from "./ApprovalRequest";
+import { Show } from "solid-js";
 import type { createImageDrop } from "./Attachments";
-import { PromptBox } from "./Composer";
+import { Composer } from "./Composer";
+import { settingMenus } from "./newSession";
 import { type Session, useOx } from "./ox";
-import type { Settings } from "./protocol";
-import { ModelPicker, Select } from "./SettingsFields";
+import { SettingsMenus } from "./SettingsFields";
 import type { SessionControl } from "./sessionControl";
 import type { SessionSnapshot } from "./snapshot";
 import type { Follow } from "./Transcript";
-import { Usage } from "./Usage";
+import { ContextRing, StatusLine, UsageLine } from "./Usage";
 
-// SessionComposer is a session's composer: the approvals waiting on the user,
-// the prompt box with the session's settings, and below the box a status line
-// with the subscription usage. An archived session shows Unarchive instead.
+// SessionComposer is a session's composer, with its front approval on a card
+// in its box, its settings menu, and below the box a status line with the
+// subscription usage and the context in use. An archived session shows
+// Unarchive over its box and no status line.
 export function SessionComposer(props: {
   session: Session;
   snapshot: SessionSnapshot;
@@ -23,141 +23,56 @@ export function SessionComposer(props: {
   const ox = useOx();
   const control = props.control;
   const archived = () => ox.archived(props.session);
-  // A child of an archived session is unarchived with its parent.
-  const parent = () => props.session.child && ox.session(props.session.child.parent_id);
-  const parentArchived = () => {
-    const p = parent();
-    return p !== undefined && ox.archived(p);
+  const canUnarchive = () => {
+    const parent = props.session.child && ox.session(props.session.child.parent_id);
+    return control.canUnarchive() && !(parent && ox.archived(parent));
   };
-  const send = (event: SubmitEvent) => {
-    event.preventDefault();
+  const send = () => {
+    if (!control.canSend()) return;
     control.send();
     props.follow.toBottom();
   };
+  const menus = () =>
+    settingMenus(
+      props.session.harness,
+      ox.state,
+      props.snapshot.settings,
+      props.snapshot.pending,
+      control.inFlight(),
+      control.canConfigure(),
+    );
   return (
-    <>
-      <Show when={control.error()}>{(error) => <p role="alert">{error()}</p>}</Show>
-      <Show
-        when={!archived()}
-        fallback={
-          <div class="composer archived">
-            <p>{parentArchived() ? "This session is archived with its parent." : "This session is archived."}</p>
-            <button
-              type="button"
-              class="outline"
-              disabled={!ox.ready() || parentArchived() || ox.busy(props.session.id)}
-              onClick={() => control.unarchive()}
-            >
-              Unarchive
-            </button>
-          </div>
+    // biome-ignore lint/a11y/noStaticElementInteractions: a drop attaches images, which Attach Image and a paste attach from the keyboard.
+    <div
+      class="composer-area"
+      onDragOver={props.drop.handlers.onDragOver}
+      onDragLeave={props.drop.handlers.onDragLeave}
+      onDrop={props.drop.handlers.onDrop}
+    >
+      <Composer
+        control={control}
+        harness={props.session.harness}
+        canSend={control.canSend()}
+        onSend={send}
+        dragging={props.drop.dragging()}
+        archived={archived() ? { canUnarchive: canUnarchive(), onUnarchive: control.unarchive } : undefined}
+        onAnswer={() => props.follow.toBottom()}
+        settings={
+          <SettingsMenus
+            harness={props.session.harness}
+            menus={menus()}
+            onChoose={(menu, id) => control.configure({ [menu.field]: id } as Parameters<typeof control.configure>[0])}
+          />
         }
-      >
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop attaches images, which Attach Image and a paste attach from the keyboard. */}
-        <div
-          class="composer"
-          onDragOver={props.drop.handlers.onDragOver}
-          onDragLeave={props.drop.handlers.onDragLeave}
-          onDrop={props.drop.handlers.onDrop}
-        >
-          <Show when={control.waiting().length}>
-            <section class="pending" aria-label="Waiting on you">
-              <For each={control.waiting()}>
-                {(approval) => (
-                  <ApprovalRequest
-                    approval={approval}
-                    control={control}
-                    answer={(response) => {
-                      control.approve(approval.id, response);
-                      props.follow.toBottom();
-                    }}
-                  />
-                )}
-              </For>
-            </section>
+      />
+      <StatusLine>
+        <Show when={!archived()}>
+          <Show when={props.snapshot.usage?.length}>
+            <UsageLine windows={props.snapshot.usage ?? []} />
           </Show>
-          <PromptBox
-            control={control}
-            onSubmit={send}
-            dragging={props.drop.dragging()}
-            settings={<SettingsForm harness={props.session.harness} snapshot={props.snapshot} control={control} />}
-          >
-            {/* Send becomes Stop while the agent works and the composer is
-                empty, once Ox has accepted the page's prompt, until a Stop is
-                in flight. */}
-            {(form) => (
-              <Show
-                when={control.canStop() && !control.sendable()}
-                fallback={
-                  <button
-                    type="submit"
-                    form={form}
-                    class="icon send"
-                    aria-label="Send"
-                    title="Send"
-                    disabled={!control.canSend() || !control.sendable()}
-                  />
-                }
-              >
-                <button
-                  type="button"
-                  class="icon stop"
-                  aria-label="Stop"
-                  title="Stop"
-                  onClick={() => control.interrupt()}
-                />
-              </Show>
-            )}
-          </PromptBox>
-          <div class="status-line">
-            <Show when={props.snapshot.usage}>
-              {(windows) => <Usage harness={props.session.harness} windows={windows()} />}
-            </Show>
-          </div>
-        </div>
-      </Show>
-    </>
-  );
-}
-
-// SettingsForm changes a session's settings through its control. It shows a
-// change as pending while it is in flight, and a model and effort change while
-// it waits for the turn to end, and the settings in use once it applies.
-function SettingsForm(props: { harness: string; snapshot: SessionSnapshot; control: SessionControl }) {
-  const ox = useOx();
-  const shown = () => ({ ...props.snapshot.settings, ...props.snapshot.pending, ...props.control.requested() });
-  const pending = (key: keyof Settings) =>
-    props.control.requested()?.[key] !== undefined ||
-    (key !== "permission_mode" &&
-      props.snapshot.pending !== undefined &&
-      props.snapshot.pending[key] !== props.snapshot.settings[key]);
-  // A harness the configuration no longer offers has no choices, and its
-  // session still shows the settings it has.
-  const harness = () => ox.state.harnesses[props.harness] ?? { models: [] };
-
-  // Once the session starts, the picker offers only its harness's models.
-  return (
-    <>
-      <ModelPicker
-        harnesses={{ [props.harness]: harness() }}
-        value={{ harness: props.harness, model: shown().model, effort: shown().effort }}
-        disabled={!props.control.canConfigure()}
-        pending={pending("model") || pending("effort")}
-        onChange={(value) =>
-          value.model !== shown().model
-            ? props.control.configure({ model: value.model })
-            : props.control.configure({ effort: value.effort })
-        }
-      />
-      <Select
-        name="permission_mode"
-        label="Permission mode"
-        options={ox.state.permission_modes}
-        value={shown().permission_mode}
-        disabled={!props.control.canConfigure()}
-        pending={pending("permission_mode")}
-        onChange={(mode) => props.control.configure({ permission_mode: mode })}
-      />
-    </>
+          <Show when={props.snapshot.context}>{(context) => <ContextRing context={context()} />}</Show>
+        </Show>
+      </StatusLine>
+    </div>
   );
 }

@@ -1,0 +1,85 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ask, expect, newDraft, prompt, send, sessionButton, stop, test, toolCall, waiting } from "./ui";
+
+const denial = { behavior: "deny", message: "User declined to answer" };
+
+test("the browser-safe denial shortcut delivers a permission reply", async ({ ox: page }) => {
+  await newDraft(page);
+  const card = await ask(page, "Bash", '{"command":"ls"}');
+  await card.getByRole("textbox", { name: "Reply" }).fill("Not now.");
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(card).toHaveCount(0);
+  await expect(toolCall(page, "Bash")).toContainText(JSON.stringify({ behavior: "deny", message: "Not now." }));
+});
+
+test("the Decline shortcut denies an answered question from its Other field", async ({ ox: page }) => {
+  await newDraft(page);
+  const card = await ask(
+    page,
+    "AskUserQuestion",
+    JSON.stringify({ questions: [{ question: "Color?", options: [{ label: "Red" }] }] }),
+  );
+  await card.getByRole("textbox", { name: "Other answer" }).fill("Green");
+  await expect(card.getByRole("button", { name: "Submit" })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(card).toHaveCount(0);
+  await expect(toolCall(page, "AskUserQuestion")).toContainText(JSON.stringify(denial));
+});
+
+test("a working session offers Stop from Send's context menu when the draft is nonempty", async ({ ox: page }) => {
+  await newDraft(page);
+  await ask(page, "Bash", '{"command":"ls"}');
+  await expect(stop(page)).toBeVisible();
+  await prompt(page).fill("next prompt");
+  await send(page).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Stop" }).click();
+  await expect(prompt(page)).toHaveValue("next prompt");
+  await expect(waiting(page)).toHaveCount(0);
+});
+
+function skill(directory: string, name: string) {
+  const path = join(directory, name);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(
+    join(path, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${name} description\n---\nSkill instructions.`,
+  );
+}
+
+test("the skill menu completes the highlighted command with the keyboard", async ({ ox: page, services }) => {
+  skill(services.skills, "review");
+  skill(services.skills, "research");
+  await newDraft(page);
+  await prompt(page).fill("/re");
+  const menu = page.getByRole("listbox", { name: "Skills" });
+  await expect(menu.getByRole("option")).toHaveCount(2);
+  await prompt(page).press("ArrowDown");
+  await expect(menu.getByRole("option", { name: /review/ })).toHaveAttribute("aria-selected", "true");
+  await prompt(page).press("Enter");
+  await expect(prompt(page)).toHaveValue("/ox:review ");
+  await expect(menu).toBeHidden();
+});
+
+test("a restored slash draft discovers skills without another keystroke", async ({ ox: page, services }) => {
+  skill(services.skills, "review");
+  await newDraft(page);
+  await prompt(page).fill("/rev");
+  await expect(page.getByRole("option", { name: /review/ })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("ox.drafts") ?? "[]")[0]?.text))
+    .toBe("/rev");
+  await page.reload();
+  await sessionButton(page, "/rev").click();
+  await expect(page.getByRole("option", { name: /review/ })).toBeVisible();
+});
+
+test("the skill menu discovers changes after reconnecting", async ({ ox: page, services }) => {
+  skill(services.skills, "review");
+  await newDraft(page);
+  await prompt(page).fill("/");
+  await expect(page.getByRole("option", { name: /review/ })).toBeVisible();
+  skill(services.skills, "research");
+  await services.restartRelay();
+  await expect(page.getByRole("option", { name: /research/ })).toBeVisible({ timeout: 10000 });
+});

@@ -103,7 +103,7 @@ func main() {
 	}
 	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, extension, key)
 	if *fakeHarness {
-		harnesses["fake"] = agent.Harness{Start: fake.Start, Ask: fake.Ask}
+		harnesses["fake"] = agent.Harness{Start: fake.Start, Ask: fake.Ask, Skills: true}
 	}
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)

@@ -29,14 +29,12 @@ p { overflow-wrap: break-word; }
   --text: light-dark(#404040, #d4d4d4);
   --card: light-dark(oklch(1 0 0), oklch(0.205 0 0));
   --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
-  --muted: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
   --muted-foreground: light-dark(oklch(0.556 0 0), oklch(0.708 0 0));
   --primary: light-dark(oklch(0.205 0 0), oklch(0.922 0 0));
   --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
   --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
   --secondary: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
   --secondary-foreground: light-dark(oklch(0.205 0 0), oklch(0.985 0 0));
-  --secondary-hover: color-mix(in oklab, var(--secondary) 80%, transparent);
   --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0 / 50%));
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
   --destructive-foreground: white;
@@ -48,25 +46,18 @@ p { overflow-wrap: break-word; }
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
   --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-  --composer: light-dark(var(--card), color-mix(in oklab, oklch(0.205 0 0), white 4%));
-  --usage-track: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
-  --warning: oklch(0.769 0.188 70.08);
-  --critical: oklch(0.637 0.237 25.331);
   --status-idle: #525252;
   --status-running: #16a34a;
   --status-running-bright: #4ade80;
-  --slider-thumb: white;
   --radio-checked: radial-gradient(circle, var(--primary) 0 3.5px, transparent 4px);
 
   /* Type */
   --font-sans: ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --text-2xs: 0.6875rem;
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-md: 0.875rem;
   --text-lg: 0.9375rem;
-  --text-xl: 1rem;
   --text-2xl: 1.0625rem;
   --text-h1: calc(1em + 0.25rem);
   --text-h2: calc(1em + 0.125rem);
@@ -75,12 +66,10 @@ p { overflow-wrap: break-word; }
   --font-semibold: 600;
   --font-bold: 700;
   --leading: 1.5;
-  --leading-sm: 1.25rem;
-  --leading-lg: 1.5rem;
+  --one-line: 1lh;
 
   /* Spacing. --inset is the composer's edge, which the header rows and the
      alerts align to. */
-  --space-px: 1px;
   --space-0-5: 0.125rem;
   --space-1: 0.25rem;
   --space-1-5: 0.375rem;
@@ -89,64 +78,43 @@ p { overflow-wrap: break-word; }
   --space-4: 1rem;
   --space-5: 1.25rem;
   --space-6: 1.5rem;
-  --space-8: 2rem;
   --inset: var(--space-4);
 
   /* Radii */
   --radius: 0.625rem;
   --radius-xs: 0.25rem;
-  --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: 1rem;
   --radius-full: 9999px;
+  --leading-sm: 1.25rem;
 
   /* Borders and rings */
   --border-width: 1px;
   --border-width-lg: 2px;
   --ring-width: 3px;
-  --ring-width-lg: 4px;
   --focus-outline: var(--ring-width) solid var(--focus-ring);
 
   /* Shadows */
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 5%);
   --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
-  --drop-shadow-lg: drop-shadow(0 10px 8px rgb(0 0 0 / 4%)) drop-shadow(0 4px 3px rgb(0 0 0 / 10%));
 
   /* Sizes. --header-height is the height of the tab strips and of the
      headers beside them. */
   --icon-size: 1rem;
-  --icon-size-sm: 0.75rem;
   --row-height: 2rem;
 
   --control-height: 2rem;
-  --control-height-sm: 1.5rem;
   --control-height-lg: 2.25rem;
   --icon-button-size: 1.75rem;
-  --icon-button-size-sm: 1.25rem;
   --status-dot: 0.5rem;
   --marker-width: 1.5rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
-  --popover-width: 20rem;
-  --popover-max-width: calc(100vw - 2rem);
   --prompt-max-width: 75%;
   --image-max-height: 16rem;
-  --list-max-height: 16rem;
-  --scroll-max-height: 20rem;
-  --pending-max-height: 50cqh;
-  --subject-lines: 3;
-  --composer-max-height: calc(8lh + 0.5rem);
   --composer-padding-x: var(--space-2);
-  --thumbnail-size: 4rem;
-  --usage-bar-width: 3rem;
-  --usage-bar-height: 0.25rem;
-  --slider-track-height: 0.375rem;
-  --slider-thumb-size: 1rem;
-  --tick-length: 0.375rem;
-  --ticks-height: 2.25rem;
 
   /* File tree and source view */
   /* File rows use the sidebar's insets, height, and indent. */
@@ -327,8 +295,6 @@ input[type="checkbox"]:checked::before {
 .progress { display: inline-flex; color: var(--secondary-label); }
 .progress > svg { width: var(--symbol-size); height: var(--symbol-size); animation: spin var(--duration-loop) steps(var(--spinner-spokes)) infinite; }
 
-/* HarnessIcon.tsx */
-.harness-icon { flex: none; width: var(--icon-size); height: var(--icon-size); }
 
 /* Touch screens: text at iOS's body size, the text fields included. Every
    field is 16px or larger, which keeps Safari from zooming in on it on focus. */
