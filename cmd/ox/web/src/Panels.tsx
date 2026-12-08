@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import { useOx } from "./ox";
 import { useShell } from "./Shell";
 import { SectionPicker, Sidebar } from "./Sidebar";
-import { ReconnectingLabel, ToolbarButton, ToolbarGroup } from "./Toolbar";
+import { ReconnectingLabel, ToolbarButton } from "./Toolbar";
 import { folderOf } from "./window";
 
 // MacWindow is Ox.app's Mac window: the sidebar column, the detail with its
@@ -56,12 +56,10 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
         aria-label="Sessions"
         style={{ width: sidebarWidth() === undefined ? undefined : `${sidebarWidth()}px` }}
       >
-        <div class="toolbar">
-          <div class="section-slot">
-            <SectionPicker />
-          </div>
+        <header class="toolbar" role="toolbar" aria-label="Sessions">
+          <SectionPicker />
           <ToggleSidebar />
-        </div>
+        </header>
         <Sidebar
           selected={model.selection()}
           drafts={model.sidebarDrafts()}
@@ -102,37 +100,33 @@ export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; on
             <ToggleSidebar />
           </Show>
           <Show when={file() !== undefined || image() !== undefined}>
-            <ToolbarGroup>
-              <ToolbarButton
-                label="Back"
-                symbol="chevron.left"
-                onClick={() => {
-                  const session = model.session();
-                  if (image() && session) ox.control(session.id).show({ kind: "chat" });
-                  else model.back();
-                }}
-              />
-            </ToolbarGroup>
+            <ToolbarButton
+              label="Back"
+              symbol="chevron.left"
+              onClick={() => {
+                const session = model.session();
+                if (image() && session) ox.control(session.id).show({ kind: "chat" });
+                else model.back();
+              }}
+            />
           </Show>
           <div class="title">
             <h1 aria-description={model.session()?.directory}>{image()?.label ?? model.title()}</h1>
             <Show when={subtitle()}>{(text) => <p class="subtitle">{text()}</p>}</Show>
           </div>
-          <ToolbarGroup>
-            <ToolbarButton
-              label="New Session"
-              symbol="square.and.pencil"
-              disabled={!model.canNewSession()}
-              onClick={() => model.newSession()}
-            />
-            <ToolbarButton
-              label="Files"
-              symbol="folder"
-              pressed={inspector()}
-              disabled={!model.session()}
-              onClick={() => (inspector() ? model.hideFiles() : model.showFiles())}
-            />
-          </ToolbarGroup>
+          <ToolbarButton
+            label="New Session"
+            symbol="square.and.pencil"
+            disabled={!model.canNewSession()}
+            onClick={() => model.newSession()}
+          />
+          <ToolbarButton
+            label="Files"
+            symbol="folder"
+            pressed={inspector()}
+            disabled={!model.session()}
+            onClick={() => (inspector() ? model.hideFiles() : model.showFiles())}
+          />
         </header>
         <div class="content-row">
           <div class="detail">

@@ -14,8 +14,9 @@
   --toolbar-inset: 8px;
   --toolbar-item-width: 36px;
   --toolbar-item-height: 34px;
-  --toolbar-symbol: 17px;
+  --toolbar-symbol: 18px;
   --toolbar-gap: 8px;
+  --segment-padding: var(--space-0-5);
   --title-inset: 20px;
   --list-top: 8px;
   --borderless-padding: 10px;
@@ -24,11 +25,6 @@
   --unavailable-text-width: 320px;
   --hairline: 0.5px;
 
-  --phone-bar-height: 54px;
-  --phone-bar-inset: 16px;
-  --phone-item-height: 46px;
-  --phone-item-width: 52px;
-  --phone-symbol: 21px;
   --phone-bottom-inset: 28px;
 
   --alert-width: 260px;
@@ -62,6 +58,16 @@
   --close-size: 14px;
 }
 
+@media (max-width: 700px) {
+  :root {
+    --toolbar-height: 54px;
+    --toolbar-inset: var(--space-4);
+    --toolbar-item-width: 44px;
+    --toolbar-item-height: var(--toolbar-item-width);
+    --toolbar-symbol: var(--space-6);
+  }
+}
+
 /* Both layouts fill the window, clear of the notch and rounded corners.
    What sits at the bottom takes --bottom-inset, the home indicator's inset
    while no text field has focus; a focused field raises the keyboard over
@@ -81,18 +87,19 @@
 }
 .sidebar-column[hidden] { display: none; }
 .sidebar-column > nav { flex: 1; min-height: 0; width: auto; max-width: none; padding-top: var(--list-top); }
-.sidebar-column > .toolbar { justify-content: flex-end; padding: 0 var(--toolbar-inset); }
 .content-column { flex: 1 1 0; min-width: var(--detail-min-width); display: flex; flex-direction: column; }
 .content-column > .toolbar {
-  padding: 0 var(--toolbar-inset); background: var(--toolbar-background);
-  border-bottom: var(--hairline) solid var(--toolbar-separator);
+  background: var(--toolbar-background); border-bottom: var(--hairline) solid var(--toolbar-separator);
 }
 .content-column:has(.inspector) { min-width: calc(var(--detail-min-width) + var(--inspector-min-width)); }
-.toolbar { flex: none; display: flex; align-items: center; gap: var(--toolbar-gap); height: var(--toolbar-height); }
-.section-slot { display: contents; }
-.content-column > .toolbar .title { flex: 1; min-width: 0; padding-left: calc(var(--title-inset) - var(--toolbar-inset)); }
-.content-column > .toolbar > .toolbar-group + .title { padding-left: 0; }
-.toolbar h1, .phone-bar h1 {
+.toolbar {
+  flex: none; display: flex; align-items: center; gap: var(--toolbar-gap);
+  height: var(--toolbar-height); padding: 0 var(--toolbar-inset);
+}
+.toolbar > .sections { margin-right: auto; }
+.toolbar > .title, .toolbar > h1 { flex: 1; min-width: 0; }
+.content-column > .toolbar > .title:first-child { padding-left: calc(var(--title-inset) - var(--toolbar-inset)); }
+.toolbar h1 {
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: var(--title3); font-weight: var(--font-semibold); line-height: var(--leading-sm);
 }
@@ -107,16 +114,27 @@
   display: flex; flex-direction: column; background: var(--sidebar-background);
 }
 
-/* Toolbar items: icon buttons in glass capsules. A toggle that is on fills
-   with the accent. */
-.toolbar-group { flex: none; display: flex; align-items: center; border-radius: var(--corner-capsule); }
-.toolbar-button {
-  width: var(--toolbar-item-width); height: var(--toolbar-item-height); border-radius: var(--corner-capsule);
-  font-size: var(--toolbar-symbol); color: var(--label);
+/* Toolbar controls share the same hit targets, without floating chrome. */
+.toolbar-button, .sections .segment {
+  --symbol-size: var(--toolbar-symbol);
+  width: var(--toolbar-item-width); height: var(--toolbar-item-height);
+  border-radius: var(--corner-small); color: var(--label);
 }
 .toolbar-button:disabled { opacity: 1; color: var(--tertiary-label); }
-.toolbar-button[aria-pressed="true"] { background: var(--system-accent); color: var(--background); }
-.sidebar-column > .toolbar > .toolbar-button { background: var(--glass-fill); box-shadow: var(--glass-highlight), var(--glass-shadow); }
+@media (hover: hover) {
+  .toolbar-button:hover, .sections .segment:hover { background: var(--fill-quaternary); }
+}
+.toolbar-button:active, .toolbar-button[aria-pressed="true"], .sections .segment:has(input:checked) {
+  background: var(--fill-secondary);
+}
+.toolbar-button[aria-pressed="true"] { color: var(--system-accent); }
+.sections { flex: none; display: flex; padding: var(--segment-padding); border-radius: var(--corner); background: var(--fill-quaternary); }
+.sections .segment { position: relative; display: flex; align-items: center; justify-content: center; }
+.sections .segment:not(:has(input:checked)) { color: var(--secondary-label); }
+.sections .segment:has(input:focus-visible) { outline: var(--focus-outline); }
+.sections input[type="radio"] {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
 
 /* The sidebar's bottom bar: Add Workspace, the reconnecting label, and
    Settings. */
@@ -160,27 +178,13 @@ body.resizing-columns .sash { cursor: col-resize; }
 .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--background); }
 .screen[hidden] { display: none; }
 .screen > nav { flex: 1; min-height: 0; width: auto; max-width: none; }
-.phone-bar {
-  flex: none; position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--toolbar-gap);
-  height: var(--phone-bar-height); padding: 0 var(--phone-bar-inset) calc(var(--phone-bar-height) - var(--phone-item-height));
-  background: var(--toolbar-background);
-}
+.phone-bar { background: var(--toolbar-background); }
 .screen.pushed > .phone-bar { border-bottom: var(--hairline) solid var(--separator); }
-.phone-bar > .section-slot + .toolbar-group { margin-left: auto; }
-.phone-bar h1 {
-  position: absolute; left: calc(var(--phone-bar-inset) + var(--phone-item-width)); right: calc(var(--phone-bar-inset) + var(--phone-item-width));
-  top: 0; height: var(--phone-item-height); display: flex; align-items: center; justify-content: center;
-  font-size: var(--headline); pointer-events: none;
-}
-.phone-stack .toolbar-group { box-shadow: var(--glass-highlight), var(--glass-shadow); background: var(--glass-fill); }
-.phone-stack .toolbar-button { width: var(--phone-item-width); height: var(--phone-item-height); font-size: var(--phone-symbol); }
-.phone-bar > .toolbar-group:first-child .toolbar-button:only-child { width: var(--phone-item-height); }
-.phone-bar > .toolbar-group:last-child .toolbar-button:only-child { width: var(--phone-item-height); }
+.phone-bar h1 { font-size: var(--headline); }
 .phone-bottom-bar {
   flex: none; display: flex; align-items: center; gap: var(--toolbar-gap);
   padding: 0 var(--phone-bottom-inset) env(safe-area-inset-bottom);
 }
-.phone-bottom-bar .toolbar-button { width: var(--phone-item-height); }
 .screen > .reconnecting { justify-content: center; padding: var(--space-1) 0; }
 .phone-files { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 

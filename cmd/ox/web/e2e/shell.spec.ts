@@ -159,6 +159,65 @@ test("the desktop file detail returns to the transcript with Back", async ({ ox:
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  test("the narrow sidebar toolbar keeps all its controls available", async ({ ox: page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    const toolbar = page.getByRole("toolbar", { name: "Sessions" });
+    const section = toolbar.getByRole("radiogroup", { name: "Section" });
+    const settings = toolbar.getByRole("button", { name: "Settings" });
+    const create = toolbar.getByRole("button", { name: "New Session" });
+    for (const control of [section, settings, create]) await expect(control).toBeInViewport({ ratio: 1 });
+    // Overlapping controls leave part of a segment or button untappable.
+    await expect
+      .poll(async () => {
+        const [picker, gear, pencil] = await Promise.all([
+          section.boundingBox(),
+          settings.boundingBox(),
+          create.boundingBox(),
+        ]);
+        return !!picker && !!gear && !!pencil && picker.x + picker.width <= gear.x && gear.x + gear.width <= pencil.x;
+      })
+      .toBe(true);
+    for (const name of ["Active", "Archived", "Workspaces"]) {
+      const radio = section.getByRole("radio", { name });
+      await radio.check();
+      await expect(radio).toBeChecked();
+    }
+  });
+
+  test("a long session title starts inside the space between Back and Files", async ({ ox: page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    const title = "Add per-tenant rate limiting to the public API";
+    await newSession(page, title);
+    const toolbar = page.getByRole("toolbar", { name: "Session" });
+    const heading = toolbar.getByRole("heading", { level: 1 });
+    const back = toolbar.getByRole("button", { name: "Back" });
+    const files = toolbar.getByRole("button", { name: "Files" });
+    await expect(heading).toHaveText(title);
+    await expect(back).toBeInViewport();
+    await expect(files).toBeInViewport();
+    // A truncated title must preserve its leading text and never cover either control.
+    await expect
+      .poll(async () => {
+        const [left, right, text] = await Promise.all([
+          back.boundingBox(),
+          files.boundingBox(),
+          heading.evaluate((node) => {
+            const range = document.createRange();
+            const first = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()!;
+            range.setStart(first, 0);
+            range.setEnd(first, 1);
+            const glyph = range.getBoundingClientRect();
+            const box = node.getBoundingClientRect();
+            return { first: glyph.left, start: box.left, end: box.right };
+          }),
+        ]);
+        return (
+          !!left && !!right && left.x + left.width <= text.start && text.first >= text.start && text.end <= right.x
+        );
+      })
+      .toBe(true);
+  });
+
   test("Files and a file push levels onto the browser history", async ({ ox: page, services }) => {
     mkdirSync(join(services.workspace, "src"));
     writeFileSync(join(services.workspace, "src", "a.txt"), "file text");

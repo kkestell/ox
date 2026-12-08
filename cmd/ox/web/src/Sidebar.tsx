@@ -326,7 +326,7 @@ export function SectionPicker() {
   const ox = useOx();
   const name = createUniqueId();
   return (
-    <div class="sections glass" role="radiogroup" aria-label="Section">
+    <div class="sections" role="radiogroup" aria-label="Section">
       <For each={sidebarSections}>
         {(section) => (
           <label class="segment" title={sectionTitles[section]}>

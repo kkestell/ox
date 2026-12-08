@@ -32,11 +32,6 @@
   --shimmer-gradient: linear-gradient(90deg, var(--label) 40%, var(--secondary-label) 50%, var(--label) 60%);
   --shimmer-size: 300% 100%;
   --shimmer-start: 90%;
-  /* The section control. */
-  --segment-width: 36px;
-  --segment-height: 28px;
-  --segment-padding: 3.5px;
-  --segment-symbol: 17px;
 }
 
 @media (max-width: 700px) {
@@ -54,10 +49,6 @@
     --sidebar-heading-height: 44px;
     --sidebar-heading-padding: 10px;
     --sidebar-group-gap: 0px;
-    --segment-width: 40px;
-    --segment-height: 38px;
-    --segment-padding: 4px;
-    --segment-symbol: 21px;
     --sidebar-phone-list-top: 3px;
   }
 }
@@ -68,23 +59,12 @@ nav.sidebar {
 }
 nav.sidebar[hidden] { display: none; }
 
-.sections { display: flex; padding: var(--segment-padding); border-radius: var(--corner-capsule); }
-.sections .segment {
-  --symbol-size: var(--segment-symbol);
-  position: relative; display: flex; align-items: center; justify-content: center;
-  width: var(--segment-width); height: var(--segment-height); border-radius: var(--corner-capsule); color: var(--label);
-}
-.sections .segment:has(input:checked) { background: var(--sidebar-selection); }
-.sections .segment:has(input:focus-visible) { outline: var(--focus-outline); }
-.sections input { position: absolute; inset: 0; margin: 0; appearance: none; opacity: 0; cursor: default; }
-
 /* The list scrolls under the bar's edge. Each workspace is a group under
    its heading. */
 .sidebar-list { position: relative; flex: 1; min-height: 0; overflow-y: auto;  }
 .sidebar-list ul { list-style: none; }
 @media (max-width: 700px) {
   .sidebar-list { padding-top: var(--sidebar-phone-list-top); }
-  .phone-bar > .section-slot { position: absolute; left: 50%; translate: -50% 0; display: flex; }
 }
 .sidebar .group + .group { margin-top: var(--sidebar-group-gap); }
 .sidebar .heading {
