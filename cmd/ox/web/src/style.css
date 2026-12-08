@@ -24,13 +24,10 @@ p { overflow-wrap: break-word; }
   color-scheme: light dark;
 
   /* Palette */
-  --foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
   --text: light-dark(#404040, #d4d4d4);
   --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
   --muted-foreground: light-dark(oklch(0.556 0 0), oklch(0.708 0 0));
   --primary: light-dark(oklch(0.205 0 0), oklch(0.922 0 0));
-  --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
-  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
   --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0 / 50%));
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
   --destructive-foreground: white;
@@ -96,9 +93,9 @@ p { overflow-wrap: break-word; }
 
   --control-height: 2rem;
   --control-height-lg: 2.25rem;
-  --icon-button-size: 1.75rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
+  --menu-touch-row: 44px;
   --prompt-max-width: 75%;
   --transcript-width: 800px;
   --transcript-line: 1.24;
@@ -186,61 +183,18 @@ body {
 *:hover { scrollbar-color: var(--scrollbar-thumb) transparent; }
 :focus-visible { outline: var(--focus-outline); outline-offset: 0; }
 
-.icon::before, .marker::before {
-  content: ""; display: block; flex: none; width: var(--icon-size); height: var(--icon-size);
-  background: currentColor; mask: var(--icon) center / contain no-repeat;
-}
-.folder-plus { --icon: url(lucide-static/icons/folder-plus.svg); }
-.plus { --icon: url(lucide-static/icons/plus.svg); }
-.ellipsis { --icon: url(lucide-static/icons/ellipsis.svg); }
-.archive { --icon: url(lucide-static/icons/archive.svg); }
-.circle-dashed { --icon: url(lucide-static/icons/circle-dashed.svg); }
-.send { --icon: url(lucide-static/icons/send.svg); }
-.stop { --icon: url(lucide-static/icons/square.svg); }
-.arrow-down { --icon: url(lucide-static/icons/arrow-down.svg); }
-.chevron-down { --icon: url(lucide-static/icons/chevron-down.svg); }
-.chevron-right { --icon: url(lucide-static/icons/chevron-right.svg); }
-.folder { --icon: url(lucide-static/icons/folder.svg); }
-.folder-open { --icon: url(lucide-static/icons/folder-open.svg); }
-.file { --icon: url(lucide-static/icons/file.svg); }
-.image { --icon: url(lucide-static/icons/image.svg); }
-.message-square { --icon: url(lucide-static/icons/message-square.svg); }
-.messages-square { --icon: url(lucide-static/icons/messages-square.svg); }
-.git-pull-request { --icon: url(lucide-static/icons/git-pull-request.svg); }
-.chevrons-up-down { --icon: url(lucide-static/icons/chevrons-up-down.svg); }
-.x { --icon: url(lucide-static/icons/x.svg); }
-.paperclip { --icon: url(lucide-static/icons/paperclip.svg); }
-.wrap-text { --icon: url(lucide-static/icons/wrap-text.svg); }
-.eye { --icon: url(lucide-static/icons/eye.svg); }
-.panel-left { --icon: url(lucide-static/icons/panel-left.svg); }
-.git-branch { --icon: url(lucide-static/icons/git-branch.svg); }
-.git-commit { --icon: url(lucide-static/icons/git-commit.svg); }
-.code { --icon: url(lucide-static/icons/code.svg); }
-.file-diff { --icon: url(lucide-static/icons/file-diff.svg); }
-.square-arrow-out-up-right { --icon: url(lucide-static/icons/square-arrow-out-up-right.svg); }
-.search-icon { --icon: url(lucide-static/icons/search.svg); }
-.check { --icon: url(lucide-static/icons/check.svg); }
-.bot { --icon: url(lucide-static/icons/bot.svg); }
-
-/* Buttons, after shadcn/ui's Button: a bare button has no look of its own,
-   and its variants are classes. button.icon is the ghost icon button. */
+/* A bare button has no look of its own. */
 button {
   display: inline-flex; align-items: center; justify-content: center; flex: none; white-space: nowrap;
   border: 0; border-radius: var(--radius-md); background: transparent; box-shadow: none; cursor: pointer;
 }
 button:disabled { opacity: var(--opacity-faint); pointer-events: none; }
-button:is(.outline, .primary, .destructive) {
+button.destructive {
   gap: var(--space-1-5); height: var(--control-height); padding: 0 var(--space-3);
   border: var(--border-width) solid transparent; font-weight: var(--font-medium);
+  background: var(--destructive); color: var(--destructive-foreground);
 }
-button.outline { border-color: var(--input); background: var(--input-background); box-shadow: var(--shadow-xs); }
-button.outline:hover { background: var(--accent); }
-button.primary { background: var(--primary); color: var(--primary-foreground); }
-button.primary:hover { background: var(--primary-hover); }
-button.destructive { background: var(--destructive); color: var(--destructive-foreground); }
 button.destructive:hover { background: var(--destructive-hover); }
-button.icon { width: var(--icon-button-size); height: var(--icon-button-size); }
-button.icon:hover { background: var(--accent); }
 
 input[type="text"] {
   height: var(--control-height-lg); padding: 0 var(--space-3); border: var(--border-width) solid var(--input);
@@ -272,7 +226,9 @@ input[type="checkbox"]:checked::before {
   position: fixed; inset: auto; margin: 0; min-width: var(--menu-min-width); max-width: var(--menu-max-width); padding: var(--space-1);
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   border: var(--border-width) solid var(--border); border-radius: var(--radius-md); background: var(--popover);
-  color: var(--foreground); box-shadow: var(--shadow-md);
+  color: var(--label); box-shadow: var(--shadow-md);
+  font-family: var(--system-font); font-size: var(--body); line-height: var(--leading); font-weight: var(--font-normal);
+  user-select: none;
 }
 .menu:popover-open { display: flex; flex-direction: column; }
 .menu.below { position-area: bottom span-left; }
@@ -282,7 +238,13 @@ input[type="checkbox"]:checked::before {
   min-height: var(--row-height); padding: var(--space-1-5) var(--space-2); flex-direction: column; align-items: flex-start;
   justify-content: center; text-align: left; white-space: normal;
 }
-.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--accent); outline: none; }
+.menu [role="menuitem"]:focus-visible { background: var(--accent); outline: var(--focus-outline); outline-offset: 0; }
+@media (hover: hover) {
+  .menu [role="menuitem"]:hover { background: var(--accent); }
+}
+@media (pointer: coarse) {
+  .menu [role="menuitem"] { min-height: var(--menu-touch-row); }
+}
 .menu [role="menuitem"]:disabled { opacity: 1; color: var(--muted-foreground); }
 .menu .reason { font-size: var(--text-xs); }
 

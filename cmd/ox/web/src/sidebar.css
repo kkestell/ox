@@ -64,6 +64,7 @@ nav.sidebar[hidden] { display: none; }
 }
 .sidebar .group + .group { margin-top: var(--sidebar-group-gap); }
 .sidebar .heading {
+  -webkit-touch-callout: none; user-select: none;
   display: flex; align-items: flex-end; height: var(--sidebar-heading-height);
   margin: 0 var(--sidebar-row-inset); padding: 0 var(--sidebar-row-padding) var(--sidebar-heading-padding);
   font-size: var(--subheadline); font-weight: var(--font-semibold); color: var(--secondary-label);

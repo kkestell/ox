@@ -127,6 +127,7 @@
 .composer .controls > button.pull-down-button { flex-shrink: 1; }
 .composer button.attach { font-size: var(--title3); color: var(--label); }
 .composer button.action {
+  -webkit-touch-callout: none; user-select: none;
   margin-left: auto; width: var(--action-size); height: var(--action-size);
   --symbol-size: var(--action-size); color: var(--system-accent);
 }

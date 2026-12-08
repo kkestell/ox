@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, flush, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, flush, Show } from "solid-js";
 import { ApprovalRequest } from "./ApprovalRequest";
 import { AttachButton, AttachmentsView, pasteImages } from "./Attachments";
 import { Icon } from "./Icon";
@@ -14,10 +14,6 @@ import { command, matchingSkills, slashCommand, slashToken } from "./skills";
 // iPhone, where Return starts a new line and Send sends.
 const touchKeyboard = () => matchMedia("(pointer: coarse)").matches;
 
-// longPress is how long a touch rests on the action button before its menu
-// opens, in milliseconds.
-const longPress = 500;
-
 // keepPromptFocus leaves focus in the prompt when the user presses an icon
 // button or a bare part of the composer's box, as a chat app keeps its
 // keyboard up after Send. The settings and the menus they open take focus as
@@ -25,7 +21,7 @@ const longPress = 500;
 export function keepPromptFocus(event: PointerEvent) {
   if (!(event.target instanceof Element)) return;
   const target = event.target.closest("button, input, textarea, [popover]");
-  if (!target || target.matches("button.icon, button.attach, button.action")) event.preventDefault();
+  if (!target || target.matches("button.attach, button.action")) event.preventDefault();
 }
 
 // Composer is the box under the transcript: an approval's card, the prompt
@@ -114,11 +110,6 @@ export function Composer(props: {
   const stopMenu = createContextMenu("Actions", () =>
     control.canStop() ? [{ label: "Stop", onChoose: () => control.interrupt() }] : [],
   );
-  // A long press opens the menu where a right-click would.
-  let press: ReturnType<typeof setTimeout> | undefined;
-  const endPress = () => clearTimeout(press);
-  onCleanup(endPress);
-
   return (
     <div class="composer">
       <Show when={control.error()}>
@@ -180,15 +171,12 @@ export function Composer(props: {
               aria-label={stopping() ? "Stop" : "Send"}
               disabled={stopping() ? !control.canStop() : !props.canSend}
               onClick={act}
-              onContextMenu={stopMenu.open}
-              onPointerDown={(event) => {
-                if (event.pointerType !== "touch") return;
-                const { clientX, clientY } = event;
-                press = setTimeout(() => stopMenu.open(new MouseEvent("contextmenu", { clientX, clientY })), longPress);
-              }}
-              onPointerUp={endPress}
-              onPointerCancel={endPress}
-              onPointerLeave={endPress}
+              onContextMenu={stopMenu.opener.onContextMenu}
+              onKeyDown={stopMenu.opener.onKeyDown}
+              onPointerDown={stopMenu.opener.onPointerDown}
+              onPointerMove={stopMenu.opener.onPointerMove}
+              onPointerUp={stopMenu.opener.onPointerUp}
+              onPointerCancel={stopMenu.opener.onPointerCancel}
             >
               <Icon name={stopping() ? "stop.circle.fill" : "arrow.up.circle.fill"} />
             </button>

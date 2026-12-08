@@ -8,18 +8,8 @@ const src = new URL("src/", import.meta.url);
 const files = readdirSync(src).filter((name) => name.endsWith(".css"));
 const read = (name) => readFileSync(new URL(name, src), "utf8").replace(/@import [^;]*;/g, "");
 
-// Custom properties the page's markup sets inline, or Shiki sets on its spans.
-const inline = new Set([
-  "--depth",
-  "--rise",
-  "--tree",
-  "--columns",
-  "--p",
-  "--used",
-  "--elapsed",
-  "--shiki-light-font-style",
-  "--shiki-light-font-weight",
-]);
+// Custom properties the page's markup sets inline.
+const inline = new Set(["--depth", "--tree", "--columns", "--p", "--used", "--elapsed"]);
 
 // parse returns the stylesheet's rules: each one's selector, the at-rules it
 // sits in, and its declarations.

@@ -12,7 +12,7 @@ import {
 } from "solid-js";
 import type { Selection } from "./App";
 import { Icon, type SymbolName } from "./Icon";
-import { Menu, type MenuAt, type MenuItem } from "./Menu";
+import { createMenuOpener, Menu, type MenuAt, type MenuItem } from "./Menu";
 import type { NewSession as Draft } from "./NewSessionView";
 import { type Session, useOx } from "./ox";
 import { useShell } from "./Shell";
@@ -48,58 +48,6 @@ const sectionSymbols: Record<SidebarSection, SymbolName> = {
 };
 
 type MenuRequest = { target: { kind: "session" | "workspace" | "draft"; id: string }; at: MenuAt };
-
-// longPressMs is how long a touch rests on a row before its menu opens, as
-// iOS opens a context menu.
-const longPressMs = 500;
-// longPressSlop is how far a touch may move and still open the menu.
-const longPressSlop = 10;
-
-// createMenuOpener opens a row's or heading's menu at a secondary click, the
-// keyboard's menu key, or a long press, and keeps the click that ends a long
-// press from selecting.
-function createMenuOpener(open: (at: MenuAt) => void) {
-  let press: { timer: number; x: number; y: number } | undefined;
-  const [pressed, setPressed] = createSignal(false);
-  const cancel = () => {
-    if (press) clearTimeout(press.timer);
-    press = undefined;
-  };
-  onSettled(() => cancel);
-  return {
-    onContextMenu(event: MouseEvent) {
-      event.preventDefault();
-      cancel();
-      if (event.clientX === 0 && event.clientY === 0 && event.currentTarget instanceof HTMLElement) {
-        open({ element: event.currentTarget });
-      } else {
-        open({ point: { x: event.clientX, y: event.clientY } });
-      }
-    },
-    onPointerDown(event: PointerEvent) {
-      setPressed(false);
-      if (event.pointerType !== "touch") return;
-      const { clientX: x, clientY: y } = event;
-      cancel();
-      press = {
-        x,
-        y,
-        timer: window.setTimeout(() => {
-          press = undefined;
-          setPressed(true);
-          open({ point: { x, y } });
-        }, longPressMs),
-      };
-    },
-    onPointerMove(event: PointerEvent) {
-      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > longPressSlop) cancel();
-    },
-    onPointerUp: cancel,
-    onPointerCancel: cancel,
-    // pressed is whether the click that follows ended a long press.
-    pressed,
-  };
-}
 
 // createReducedMotion follows the user's Reduce Motion setting for the
 // sidebar's lifetime, including a change while titles shimmer.
@@ -222,10 +170,10 @@ function SessionRow(props: {
       style={{ "--depth": props.entry.depth }}
       onContentVisibilityAutoStateChange={(event) => setRendered(!event.skipped)}
       onClick={(event) => {
-        if (menu.pressed()) return;
         if (event.target instanceof Element && !event.target.closest("button")) props.onSelect();
       }}
       onContextMenu={menu.onContextMenu}
+      onKeyDown={menu.onKeyDown}
       onPointerDown={menu.onPointerDown}
       onPointerMove={menu.onPointerMove}
       onPointerUp={menu.onPointerUp}
@@ -237,9 +185,7 @@ function SessionRow(props: {
         aria-current={props.selected ? "page" : undefined}
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-status`}
-        onClick={() => {
-          if (!menu.pressed()) props.onSelect();
-        }}
+        onClick={() => props.onSelect()}
       >
         <Title
           id={`${id}-title`}
@@ -253,9 +199,7 @@ function SessionRow(props: {
           class="family"
           aria-label={props.open ? "Hide Child Sessions" : "Show Child Sessions"}
           aria-expanded={props.open ? "true" : "false"}
-          onClick={() => {
-            if (!menu.pressed()) props.onToggle();
-          }}
+          onClick={() => props.onToggle()}
         >
           <Icon name="chevron.right" />
         </button>
@@ -289,10 +233,10 @@ function DraftRow(props: {
       inert={!props.visible}
       style={{ "--depth": 0 }}
       onClick={(event) => {
-        if (menu.pressed()) return;
         if (event.target instanceof Element && !event.target.closest("button")) props.onSelect();
       }}
       onContextMenu={menu.onContextMenu}
+      onKeyDown={menu.onKeyDown}
       onPointerDown={menu.onPointerDown}
       onPointerMove={menu.onPointerMove}
       onPointerUp={menu.onPointerUp}
@@ -304,9 +248,7 @@ function DraftRow(props: {
         aria-current={props.selected ? "page" : undefined}
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-status`}
-        onClick={() => {
-          if (!menu.pressed()) props.onSelect();
-        }}
+        onClick={() => props.onSelect()}
       >
         <Title id={`${id}-title`} text={props.label} />
       </button>
@@ -575,9 +517,10 @@ function WorkspaceGroup(props: {
   const archived = () => shown().group.startsWith("archived:");
   const empty = () => shown().drafts.length === 0 && shown().sessions.length === 0;
   const name = () => directoryName(shown().workspace.path);
-  const heading = createMenuOpener((at) => {
-    if (!archived()) props.onMenu("workspace", shown().workspace.id)(at);
-  });
+  const heading = createMenuOpener(
+    (at) => props.onMenu("workspace", shown().workspace.id)(at),
+    () => !archived(),
+  );
   // Keep individual row properties reactive through the projection when the
   // listing changes, rather than invalidating every row's entry object.
   const entries = createProjection(() => props.list.entries, [], { key: "key" });
@@ -593,6 +536,7 @@ function WorkspaceGroup(props: {
         id={id}
         class="heading"
         onContextMenu={heading.onContextMenu}
+        onKeyDown={heading.onKeyDown}
         onPointerDown={heading.onPointerDown}
         onPointerMove={heading.onPointerMove}
         onPointerUp={heading.onPointerUp}
@@ -603,9 +547,7 @@ function WorkspaceGroup(props: {
             type="button"
             aria-expanded={props.list.open ? "true" : "false"}
             title={shown().workspace.path}
-            onClick={() => {
-              if (!heading.pressed()) props.onToggle();
-            }}
+            onClick={() => props.onToggle()}
           >
             <span class="name">{name()}</span>
             <span class="chevron" aria-hidden="true">
