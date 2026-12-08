@@ -78,3 +78,27 @@ and scheme, it writes:
   thirds, for reading detail.
 
 Gray fills what one capture covers and the other does not.
+
+## Checking the phone layout in the iOS Simulator
+
+Safari in a booted iOS Simulator is driven from the command line, with no
+Simulator window. [AXe](https://github.com/cameroncooke/AXe) sends its taps:
+
+```sh
+brew install cameroncooke/axe/axe
+```
+
+Serve a scene and run the relay command it prints, then open the client at the
+level to check, by its URL hash:
+
+```sh
+UDID=$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)
+xcrun simctl ui "$UDID" appearance dark
+xcrun simctl openurl "$UDID" "http://127.0.0.1:<port>/#<session>"
+xcrun simctl io "$UDID" screenshot session-dark.png
+axe tap -x <x> -y <y> --udid "$UDID" --tap-style physical
+```
+
+`axe tap` takes a point in screen coordinates: a pixel position in the
+screenshot divided by the device's scale, 3 on current iPhones. Safari receives
+the tap as trusted touch, pointer, and click events.
