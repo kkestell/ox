@@ -12,7 +12,25 @@ Delegate each stage to its own child session and retain responsibility for the r
 
 ## Child sessions
 
-Start each stage as a new child session with `create_session`, in this checkout. A review session runs with harness `pi`, model `openai/gpt-6.2-sol`, and effort `high`; every other stage runs with harness `claude`, model `claude-opus-5-5`, and effort `high`. Title it `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each session with `archive_session` once its final response is in.
+Start each stage as a new child session with `create_session`, in this checkout, with the harness, model, and effort below. The task description rates the task Easy, Medium, or Hard; you judge each fix simple or complex.
+
+| Stage | Harness | Model | Effort |
+| ----- | ------- | ----- | ------ |
+| Plan | `claude` | `claude-opus-5-5` | `xhigh` |
+| Work, Easy task | `pi` | `openai/gpt-6.2-sol` | `high` |
+| Work, Medium task | `claude` | `claude-opus-5-5` | `high` |
+| Work, Hard task | `pi` | `openai/gpt-6.2-astra` | `high` |
+| Work, documentation task | `claude` | `claude-opus-5-5` | `high` |
+| Review | `pi` | `openai/gpt-6.2-sol` | `high` |
+| Visual | `pi` | `openai/gpt-6.2-sol` | `high` |
+| Fix, simple | `claude` | `claude-sonnet-5-5` | `high` |
+| Fix, complex | `claude` | `claude-opus-5-5` | `high` |
+
+A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
+
+Pi sessions cannot load skills or ask the user. Point a Pi session at the skill's file instead, and give it an exact, bounded assignment: the files and behavior in scope, what it may edit and run, no other sessions, when to stop, and what to report. It leaves any decision for the user unmade and lists it in its response as `Needs decision`, with the question, its options, and its recommendation. Ask the user each one with the AskUserQuestion tool, and carry the answer out with Fix. Check a Pi session's claims against the staged diff before relying on them.
+
+Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each session with `archive_session` once its final response is in.
 
 Each Claude session asks the user directly, with the AskUserQuestion tool, for any decision its skill would ask the user for, and only for decisions the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle. After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; bring the user a blocker only when progress requires their decision or an external change.
 
@@ -39,6 +57,10 @@ Each Claude session asks the user directly, with the AskUserQuestion tool, for a
 6. Start the work session with this message:
 
    > Run `/ox-work <plan path>`. When the work is staged, reply with `/ox-work`'s final response.
+
+   For a Pi work session, send instead:
+
+   > Read `.claude/skills/ox-work/SKILL.md` and follow it to implement `<plan path>`. <The bounded assignment.> When the work is staged, reply with that skill's final response.
 
 7. Take the review scope from the Next line of its response.
 

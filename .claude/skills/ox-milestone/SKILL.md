@@ -30,7 +30,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 
 ## Run the tasks
 
-4. For each task, run `/ox-task` with a description that names the milestone file, the rules the task delivers, the scenes that show them, and anything in the `web-modules` tag worth reading for it.
+4. For each task, run `/ox-task` with a description that names the milestone file, the rules the task delivers, the scenes that show them, anything in the `web-modules` tag worth reading for it, and its difficulty, which picks the model that does its work. Easy is a change that follows a pattern the client already has, Medium is new behavior with one clear design, and Hard is new state, concurrency, or a design the plan had to choose among options for.
 5. When `/ox-task` reports part of a task split off, add that part to the list. When it brings a blocker, bring it to the user.
 6. Update the list as tasks teach you about the rest.
 
