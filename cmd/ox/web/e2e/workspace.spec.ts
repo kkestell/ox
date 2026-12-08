@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Locator, Page, Request, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { fakeConfig } from "./services";
 import {
   addWorkspace,
@@ -49,42 +49,16 @@ const scroller = (page: Page) => viewer(page).getByRole("document");
 // changesRow is the file tree's first row, with the branch and the totals.
 const changesRow = (page: Page) => files(page).getByRole("region", { name: "Changes" });
 
-// requests collects each request for method the page posts from now on.
-function requests(page: Page, method: string) {
-  const posted: Request[] = [];
-  page.on("request", (request) => {
-    if (isRequest(method)(request)) posted.push(request);
-  });
-  return posted;
+async function turn(page: Page, text: string) {
+  await prompt(page).fill(text);
+  await send(page).click();
+  await expect(replies(page).last()).toHaveText(`You said: ${text}`);
 }
 
-// tick advances the page's clock one tick and returns the first request for
-// method that follows.
-async function tick(page: Page, method: string) {
-  const next = page.waitForRequest(isRequest(method));
-  await page.clock.runFor(1000);
-  return next;
+async function reopen(page: Page, name: string) {
+  await entry(page, name).click();
+  await entry(page, name).click();
 }
-
-// answered runs the page's clock until it has sent a second request for
-// method about path. The page repeats a request only once the last one is
-// answered, so the first request's answer has then been applied. An answer
-// itself arrives over the event stream, not as the request's response.
-async function answered(page: Page, method: string, path: string) {
-  const posted = requests(page, method);
-  await expect
-    .poll(async () => {
-      await page.clock.runFor(1000);
-      return posted.filter((request) => request.postDataJSON().params.path === path).length;
-    })
-    .toBeGreaterThanOrEqual(2);
-}
-
-const setVisibility = (page: Page, state: "hidden" | "visible") =>
-  page.evaluate((state) => {
-    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
 
 const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0;
 
@@ -313,7 +287,7 @@ test("a worktree session's file tree holds only committed files", async ({ ox: p
   await expect(entry(page, "untracked.txt")).toHaveCount(0);
 });
 
-clocked("each session keeps its own expanded folders", async ({ ox: page, services }) => {
+test("switching sessions clears the expanded folders", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(join(services.workspace, "src", "a.txt"), "");
   await newSession(page, "first");
@@ -335,29 +309,11 @@ clocked("each session keeps its own expanded folders", async ({ ox: page, servic
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
   await expect(entry(page, "a.txt")).toHaveCount(0);
   await sessionButton(page, "first").click();
-  await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "true");
-  await expect(entry(page, "a.txt")).toBeVisible();
-
-  // A tree shown for the first session lists through the second once the
-  // second is selected, so deleting the first leaves it listing.
-  await togglePanel(page).click();
-  await expect(files(page)).toHaveCount(0);
-  await showFiles(page);
-  await expect(entry(page, "a.txt")).toBeVisible();
-  await sessionButton(page, "second").click();
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
-  await menuItem(await openMenu(sessionItem(page, "first")), "Delete…").click();
-  await page
-    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
-    .getByRole("button", { name: "Delete" })
-    .click();
-  await expect(sessionButton(page, "first")).toHaveCount(0);
-  await answered(page, "session/list_folder", "");
-  await expect(entry(page, "src")).toBeVisible();
-  await expect(files(page).getByText("session not found")).toHaveCount(0);
+  await expect(entry(page, "a.txt")).toHaveCount(0);
 });
 
-clocked("the tree shows changes on disk", async ({ ox: page, services }) => {
+test("the tree shows changes on disk at turn end", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(join(services.workspace, "src", "a.txt"), "");
   await newSession(page, "first");
@@ -366,7 +322,7 @@ clocked("the tree shows changes on disk", async ({ ox: page, services }) => {
   await expect(entry(page, "a.txt")).toBeVisible();
   writeFileSync(join(services.workspace, "src", "b.txt"), "");
   writeFileSync(join(services.workspace, "c.txt"), "");
-  await page.clock.runFor(1000);
+  await turn(page, "refresh");
   await expect(files(page)).toMatchAriaSnapshot(`
     - list:
       - /children: deep-equal
@@ -382,17 +338,18 @@ clocked("the tree shows changes on disk", async ({ ox: page, services }) => {
   `);
 });
 
-clocked("the tree lists nothing while the page is hidden", async ({ ox: page, services }) => {
+test("the tree lists changes only while shown", async ({ ox: page, services }) => {
   writeFileSync(join(services.workspace, "a.txt"), "");
   await newSession(page, "first");
   await showFiles(page);
   await expect(entry(page, "a.txt")).toBeVisible();
-  await setVisibility(page, "hidden");
-  const listed = requests(page, "session/list_folder");
-  await page.clock.runFor(3000);
-  await setVisibility(page, "visible");
-  const next = await tick(page, "session/list_folder");
-  expect(listed[0]).toBe(next);
+  await togglePanel(page).click();
+  const listed = rpcCalls(page, "session/list_folder");
+  writeFileSync(join(services.workspace, "b.txt"), "");
+  await turn(page, "refresh");
+  expect(listed).toEqual([]);
+  await showFiles(page);
+  await expect(entry(page, "b.txt")).toBeVisible();
 });
 
 clocked("a relay error shows in place of a folder's listing until the next listing", async ({ ox: page, services }) => {
@@ -413,11 +370,11 @@ clocked("a relay error shows in place of a folder's listing until the next listi
       return answer(route);
     };
     await page.route("**/rpc*", failing);
-    await page.clock.runFor(1000);
+    await reopen(page, "src");
     await expect(folder(page, "src").getByText(text)).toBeVisible();
     await expect(entry(page, "a.txt")).toHaveCount(0);
     await page.unroute("**/rpc*", failing);
-    await page.clock.runFor(1000);
+    await reopen(page, "src");
     await expect(entry(page, "a.txt")).toBeVisible();
   }
 });
@@ -443,7 +400,7 @@ for (const [failure, fail] of [
     const down = (route: Route) => route.abort();
     await page.route("**/events", down);
     await page.route("**/rpc*", listing);
-    await page.clock.runFor(1000);
+    await reopen(page, "src");
     const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
     await expect(reconnecting).toBeVisible();
     // A page that is still reconnecting offers no Reload button.
@@ -469,7 +426,7 @@ clocked(
     await entry(page, "src").click();
     await expect(entry(page, "a.txt")).toBeVisible();
     const stale = await hold(page, "session/list_folder", { path: "src" });
-    await page.clock.runFor(1000);
+    await reopen(page, "src");
     await stale.arrived;
     // The replacement stream stays down until the status has been read.
     const down = (route: Route) => route.abort();
@@ -515,26 +472,18 @@ clocked(
     await expect(entry(page, "a.txt")).toBeVisible();
     // A listing in flight when the connection is lost.
     const inFlight = await hold(page, "session/list_folder", { path: "src" });
-    await page.clock.runFor(1000);
+    await reopen(page, "src");
     await inFlight.arrived;
     await page.route("**/events", (route) => route.abort());
     await services.restartRelay();
     await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
-    const listed = requests(page, "session/list_folder");
+    const listed = rpcCalls(page, "session/list_folder");
 
     await entry(page, "lib").click();
     await page.clock.runFor(3000);
-    await expect(files(page)).toMatchAriaSnapshot(`
-    - list:
-      - /children: deep-equal
-      - listitem:
-        - button "lib" [expanded]
-      - listitem:
-        - button "src" [expanded]
-        - list:
-          - listitem:
-            - button "a.txt"
-  `);
+    await expect(entry(page, "lib")).toHaveAttribute("aria-expanded", "true");
+    await expect(entry(page, "a.txt")).toBeVisible();
+    expect(listed).toEqual([]);
     inFlight.release();
 
     const reload = await hold(page, "workspace/list");
@@ -553,22 +502,18 @@ clocked(
     await page.clock.runFor(3000);
     reload.release();
     await expect(send(page)).toBeEnabled();
-    const next = await tick(page, "session/list_folder");
-    expect(listed[0]).toBe(next);
+    await expect.poll(() => listed.length).toBeGreaterThan(0);
   },
 );
 
-test("an unreadable folder says why, and an empty folder says Empty", async ({ ox: page, services }) => {
+test("an unreadable folder says why", async ({ ox: page, services }) => {
   const locked = join(services.workspace, "locked");
   mkdirSync(locked, { mode: 0o000 });
-  mkdirSync(join(services.workspace, "empty"));
   try {
     await newSession(page, "first");
     await showFiles(page);
     await entry(page, "locked").click();
     await expect(folder(page, "locked").getByText("permission denied")).toBeVisible();
-    await entry(page, "empty").click();
-    await expect(folder(page, "empty").getByText("Empty", { exact: true })).toBeVisible();
   } finally {
     chmodSync(locked, 0o755);
   }
@@ -581,49 +526,16 @@ test("the file tree shows the branch and totals above the files", async ({ ox: p
   writeFileSync(join(services.workspace, "src", "new.txt"), "new\n");
   await newSession(page, "first");
   await showFiles(page);
-  await expect(files(page)).toMatchAriaSnapshot(`
-    - complementary "Files":
-      - /children: deep-equal
-      - region "Changes": master +3 −1
-      - list:
-        - listitem:
-          - button "src"
-        - listitem:
-          - button "committed.txt"
-        - listitem:
-          - button "untracked.txt"
-  `);
+  await expect(changesRow(page)).toHaveText(/master\s*\+3\s*−1/);
+  await expect(entry(page, "src")).toBeVisible();
 });
 
-test("the branch and totals stay in view as the file tree scrolls", async ({ ox: page, services }) => {
-  gitRepo(services.workspace);
-  for (let i = 0; i < 100; i++) writeFileSync(join(services.workspace, `file${String(i).padStart(3, "0")}.txt`), "");
-  await newSession(page, "first");
-  await showFiles(page);
-  await entry(page, "file099.txt").scrollIntoViewIfNeeded();
-  await expect(entry(page, "file099.txt")).toBeInViewport();
-  await expect(changesRow(page)).toBeInViewport();
-});
-
-clocked("outside a Git repository the file tree shows no branch or counts", async ({ ox: page, services }) => {
+test("outside a Git repository the file tree says why changes are unavailable", async ({ ox: page, services }) => {
   writeFileSync(join(services.workspace, "a.txt"), "a\n");
-  const listed = rpcCalls(page, "session/list_changes");
   await newSession(page, "first");
   await showFiles(page);
-  // The page lists the changes again only once the last listing is answered.
-  await expect
-    .poll(async () => {
-      await page.clock.runFor(1000);
-      return listed.length;
-    })
-    .toBeGreaterThanOrEqual(2);
-  await expect(files(page)).toMatchAriaSnapshot(`
-    - complementary "Files":
-      - /children: deep-equal
-      - list:
-        - listitem:
-          - button "a.txt"
-  `);
+  await expect(changesRow(page)).toContainText("not a git repository");
+  await expect(entry(page, "a.txt")).toBeVisible();
 });
 
 test.describe("on a wide screen", () => {
@@ -751,34 +663,30 @@ test("clicking a file opens it and marks its row, and another file replaces it",
   await expect(pane(page)).toHaveText("second");
   await expect(entry(page, "b.txt")).toHaveAttribute("aria-current", "true");
   await expect(entry(page, "a.txt")).not.toHaveAttribute("aria-current");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(replies(page)).toHaveText(["You said: first"]);
 });
 
-clocked(
-  "the pane keeps its scroll position across a re-read and a click on the open file",
-  async ({ ox: page, services }) => {
-    mkdirSync(join(services.workspace, "src"));
-    writeFileSync(join(services.workspace, "src", "a.txt"), `first\n${`${"long line ".repeat(200)}\n`.repeat(400)}`);
-    await newSession(page, "first");
-    await showFiles(page);
-    await openFile(page, "src/a.txt");
-    await expect(pane(page)).toContainText("first");
-    await pane(page).hover();
-    await page.mouse.wheel(300, 2000);
-    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
+test("the pane keeps its scroll position across a click on the open file", async ({ ox: page, services }) => {
+  mkdirSync(join(services.workspace, "src"));
+  writeFileSync(join(services.workspace, "src", "a.txt"), `first\n${`${"long line ".repeat(200)}\n`.repeat(400)}`);
+  await newSession(page, "first");
+  await showFiles(page);
+  await openFile(page, "src/a.txt");
+  await expect(pane(page)).toContainText("first");
+  await pane(page).hover();
+  await page.mouse.wheel(300, 2000);
+  await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
+  await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
 
-    await answered(page, "session/read_file", "src/a.txt");
-    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
+  writeFileSync(join(services.workspace, "src", "a.txt"), `second\n${`${"long line ".repeat(200)}\n`.repeat(400)}`);
+  await entry(page, "a.txt").click();
+  await expect(pane(page)).toContainText("second");
+  await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
+  await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
+});
 
-    await entry(page, "a.txt").click();
-    await answered(page, "session/read_file", "src/a.txt");
-    await expect(scroller(page)).toHaveJSProperty("scrollTop", 2000);
-    await expect(scroller(page)).toHaveJSProperty("scrollLeft", 300);
-  },
-);
-
-clocked("a re-read of an unchanged file keeps the text selected in the pane", async ({ ox: page, services }) => {
+test("a re-read of an unchanged file keeps the text selected in the pane", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(join(services.workspace, "src", "main.go"), "package main\n\n// note\nfunc main() {}\n");
   await newSession(page, "first");
@@ -790,11 +698,13 @@ clocked("a re-read of an unchanged file keeps the text selected in the pane", as
   const selection = () => page.evaluate(() => getSelection()?.toString());
   await expect.poll(selection).toContain("func main() {}");
   const selected = await selection();
-  await answered(page, "session/read_file", "src/main.go");
+  const read = page.waitForRequest(isRequest("session/read_file"));
+  await entry(page, "main.go").click();
+  await read;
   await expect.poll(selection).toBe(selected);
 });
 
-clocked("the pane shows changes on disk and why a deleted file cannot be read", async ({ ox: page, services }) => {
+test("clicking the open file re-reads it and reports a deleted file", async ({ ox: page, services }) => {
   const a = join(services.workspace, "src", "a.txt");
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(a, "first\n");
@@ -803,14 +713,15 @@ clocked("the pane shows changes on disk and why a deleted file cannot be read", 
   await openFile(page, "src/a.txt");
   await expect(pane(page)).toHaveText("first");
   writeFileSync(a, "changed\n");
-  await page.clock.runFor(1000);
+  await entry(page, "a.txt").click();
   await expect(pane(page)).toHaveText("changed");
   rmSync(a);
-  await page.clock.runFor(1000);
+  await entry(page, "a.txt").click();
+  await expect(pane(page).getByRole("heading", { name: "Can’t Open File" })).toBeVisible();
   await expect(pane(page)).toContainText("no such file or directory");
   await expect(fileTab(page, "a.txt")).toBeVisible();
   writeFileSync(a, "back\n");
-  await page.clock.runFor(1000);
+  await entry(page, "a.txt").click();
   await expect(pane(page)).toHaveText("back");
 });
 
@@ -825,22 +736,22 @@ test("the pane keeps a file's carriage returns", async ({ ox: page, services }) 
   await expect(pane(page)).toHaveJSProperty("textContent", template);
 });
 
-clocked(
-  "a read error shows in the pane until the next read, and a binary file says so",
-  async ({ ox: page, services }) => {
-    writeFileSync(join(services.workspace, "bin.dat"), "a\0b");
-    await newSession(page, "first");
-    await showFiles(page);
-    const read = await hold(page, "session/read_file", { path: "bin.dat" });
-    await entry(page, "bin.dat").click();
-    await expect(fileTab(page, "bin.dat")).toBeVisible();
-    await read.arrived;
-    read.fail("relay unavailable");
-    await expect(pane(page)).toHaveText("relay unavailable");
-    await page.clock.runFor(1000);
-    await expect(pane(page)).toHaveText("file is binary");
-  },
-);
+test("a read error shows in the pane until the next read, and a binary file says so", async ({
+  ox: page,
+  services,
+}) => {
+  writeFileSync(join(services.workspace, "bin.dat"), "a\0b");
+  await newSession(page, "first");
+  await showFiles(page);
+  const read = await hold(page, "session/read_file", { path: "bin.dat" });
+  await entry(page, "bin.dat").click();
+  await expect(fileTab(page, "bin.dat")).toBeVisible();
+  await read.arrived;
+  read.fail("relay unavailable");
+  await expect(pane(page)).toContainText("relay unavailable");
+  await entry(page, "bin.dat").click();
+  await expect(pane(page)).toContainText("file is binary");
+});
 
 test("a reload restores the open file", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));

@@ -1,4 +1,4 @@
-import { For, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
+import { createEffect, For, Match, onCleanup, Show, Switch } from "solid-js";
 import type { GitChanges, Loaded } from "./files";
 import { Icon } from "./Icon";
 import { useOx } from "./ox";
@@ -8,9 +8,12 @@ import { Spinner } from "./Spinner";
 // expand in place and files that open, colored by their Git status, headed by
 // its branch and the lines its changes add and remove. Its rows are laid out
 // as the sessions list's are. While it is on screen, the store lists it.
-export function FileTree() {
+export function FileTree(props: { shown?: boolean }) {
   const ox = useOx();
-  onSettled(() => ox.files.setShown(true));
+  createEffect(
+    () => props.shown ?? true,
+    (shown) => ox.files.setShown(shown),
+  );
   onCleanup(() => ox.files.setShown(false));
   return (
     <div class="file-tree">
