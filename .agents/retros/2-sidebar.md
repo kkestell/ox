@@ -57,3 +57,4 @@ sessions' transcripts.
 | 3 Titles and marks | `5fb970d` | 7 (one fix round: capture removed the title fade) |
 | 4 Session menus | `e982728` | 5 (two plans, after three decisions) |
 | 5 Menu dialogs | `d4e4a4e` | 4 (one decision, no replan: the plan already held the answer) |
+| 6 Add Workspace | `36f0738` | 7 (one decision, no replan; one fix round: desktop icon) |
