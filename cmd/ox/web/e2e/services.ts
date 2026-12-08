@@ -1,10 +1,36 @@
 // Services runs oxd and the ox relay for a test, on a temporary socket,
-// database, and port, built with the race detector by global-setup.ts.
+// database, and port, from the binaries in OX_E2E_BIN.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { createConnection, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// The relays serve on ports below the range the OS hands out for outgoing
+// connections and port 0, so no connection takes a relay's port while the
+// relay restarts. A run holds the first port of its block, OX_E2E_PORTS, for
+// its whole run, so concurrent runs in other worktrees take other blocks.
+const firstBlock = 20000;
+const blockSize = 100;
+const blocks = 120;
+
+// reservePorts holds the first free block of relay ports, sets OX_E2E_PORTS
+// to its first port, and returns the server that holds it.
+export async function reservePorts(): Promise<Server> {
+  for (let block = 0; block < blocks; block++) {
+    const port = firstBlock + block * blockSize;
+    const server = createServer();
+    const listening = await new Promise<boolean>((resolve) => {
+      server.once("error", () => resolve(false));
+      server.listen(port, "127.0.0.1", () => resolve(true));
+    });
+    if (listening) {
+      process.env.OX_E2E_PORTS = String(port);
+      return server;
+    }
+  }
+  throw new Error("every block of e2e relay ports is in use");
+}
 
 // stopProcess sends child signal unless it has exited, and waits for its
 // exit. An exit with status 0, on signal, or with status 128 plus its number,
@@ -58,6 +84,8 @@ export const haikuConfig = {
 
 export type Services = {
   url: string;
+  // socket is oxd's socket.
+  socket: string;
   // workspace is an empty directory for the sessions to run in.
   workspace: string;
   // worktrees is the directory oxd makes session worktrees in.
@@ -127,6 +155,7 @@ export async function startServices(config: object, parallelIndex: number): Prom
 
   return {
     url,
+    socket,
     workspace,
     worktrees,
     callTool: (from, name, args) => callTool(socket, from, name, args),

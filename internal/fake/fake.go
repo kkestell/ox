@@ -9,6 +9,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -181,7 +183,9 @@ func (a *Agent) Idle() bool {
 // percentages of the five-hour and weekly windows after the reply, an input
 // "context <tokens> <window>" reports that context usage after the reply, and
 // an input "stream <milliseconds>" streams a reply of streamLines lines, one
-// line per step, that far apart, as Claude streams a long reply.
+// line per step, that far apart, as Claude streams a long reply, and an input
+// "play <milliseconds> <path>" publishes the updates in the JSON Lines file at
+// path, one per step, that far apart, before the reply.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -228,6 +232,14 @@ func (a *Agent) begin() {
 		for _, line := range lines {
 			a.steps = append(a.steps, agent.Update{Type: agent.UpdateTextDelta, Text: line})
 		}
+	} else if pace, path, ok := playRequest(input.Content); ok {
+		a.pace = pace
+		updates, err := script(path)
+		if err != nil {
+			a.finish(agent.Result{Text: err.Error(), IsError: true})
+			return
+		}
+		a.steps = append(a.steps, updates...)
 	} else {
 		a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
 	}
@@ -295,6 +307,37 @@ func durationRequest(verb, text string) (time.Duration, bool) {
 	}
 	ms, err := strconv.Atoi(rest)
 	return time.Duration(ms) * time.Millisecond, err == nil
+}
+
+// playRequest reads a prompt of the form "play <milliseconds> <path>".
+func playRequest(text string) (time.Duration, string, bool) {
+	rest, ok := strings.CutPrefix(text, "play ")
+	if !ok {
+		return 0, "", false
+	}
+	ms, path, ok := strings.Cut(rest, " ")
+	n, err := strconv.Atoi(ms)
+	return time.Duration(n) * time.Millisecond, path, ok && err == nil
+}
+
+// script reads the updates in the JSON Lines file at path.
+func script(path string) ([]agent.Update, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var updates []agent.Update
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var update agent.Update
+		if err := decoder.Decode(&update); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		updates = append(updates, update)
+	}
+	return updates, nil
 }
 
 // usageRequest reads a prompt of the form "usage <percent> <percent>" as the
