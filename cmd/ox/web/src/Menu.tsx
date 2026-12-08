@@ -71,7 +71,7 @@ export function Menu(props: { at: MenuAt; label: string; items: MenuItem[]; onCl
   let menu!: HTMLDivElement;
   let previous: Element | null;
   const items = () => [...menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)")];
-  const focusFirst = () => (items()[0] ?? menu).focus({ preventScroll: true });
+  const focusMenu = () => ("element" in at ? (items()[0] ?? menu) : menu).focus({ preventScroll: true });
   const close = (restoreFocus: boolean) => {
     menu.hidePopover();
     props.onClose();
@@ -81,7 +81,7 @@ export function Menu(props: { at: MenuAt; label: string; items: MenuItem[]; onCl
     previous = document.activeElement;
     if ("element" in at) at.element.style.setProperty("anchor-name", anchor);
     menu.showPopover();
-    focusFirst();
+    focusMenu();
     let opening = "point" in at;
     const down = (event: PointerEvent) => {
       opening = false;
@@ -91,7 +91,7 @@ export function Menu(props: { at: MenuAt; label: string; items: MenuItem[]; onCl
       if (!opening || event.detail === 0) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      focusFirst();
+      focusMenu();
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.key !== "Tab") return;
