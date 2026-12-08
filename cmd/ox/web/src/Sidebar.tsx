@@ -127,8 +127,7 @@ const shimmerKeyframes: Keyframe[] = [
   { offset: 1, backgroundPositionX: "10%" },
 ];
 
-// Title is a row's title on one line, which fades over its last 24 points
-// when cut short, and shimmers while the row calls for the user.
+// Title shimmers while the row calls for the user.
 function Title(props: { id?: string; text: string; shimmer?: boolean }) {
   let title!: HTMLSpanElement;
   createEffect(

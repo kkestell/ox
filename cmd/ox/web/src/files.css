@@ -17,13 +17,8 @@
 .file-tree .entry[aria-current="true"] { color: var(--file-selected-label); background: var(--file-selection); }
 .file-tree .entry[aria-current="true"] > .symbol { color: var(--file-selected-secondary-label); }
 .file-tree .entry.note { color: var(--secondary-label); }
-/* A name hugs its text, so the chevron follows it. Cut short, it scrolls
-   inside its box, and its scroll timeline is active only then, which fades its
-   end. */
-.file-tree .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; animation: fade-end linear both; animation-timeline: scroll(self inline); }
-@keyframes fade-end {
-  from, to { mask-image: linear-gradient(to right, var(--label) calc(100% - var(--space-6)), transparent); }
-}
+/* A name hugs its text, so the chevron follows it. */
+.file-tree .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-tree .entry[data-status="added"] > .name { color: var(--system-green); }
 .file-tree .entry[data-status="modified"] > .name { color: var(--system-orange); }
 .file-tree .entry[data-status="deleted"] > .name { color: var(--system-red); }

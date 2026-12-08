@@ -50,15 +50,16 @@ test("Rename trims the title and shows it before oxd answers", async ({ ox: page
   await title.fill("  ");
   await expect(rename).toBeDisabled();
   const held = await hold(page, "session/rename");
-  await title.fill("  changed title  ");
+  const renamed = "Investigate latency regression under burst load";
+  await title.fill(`  ${renamed}  `);
   await rename.click();
   await held.arrived;
-  await expect(sessionButton(page, "changed title")).toBeVisible();
+  await expect(sessionButton(page, renamed)).toBeVisible();
   held.release();
-  await expect(menuItem(await openMenu(sessionItem(page, "changed title")), "Rename…")).toBeEnabled();
+  await expect(menuItem(await openMenu(sessionItem(page, renamed)), "Rename…")).toBeEnabled();
   await page.keyboard.press("Escape");
   await page.reload();
-  await expect(sessionButton(page, "changed title")).toBeVisible();
+  await expect(sessionButton(page, renamed)).toBeVisible();
 });
 
 test("Previous and Next Session step through visible rows", async ({ ox: page }) => {
