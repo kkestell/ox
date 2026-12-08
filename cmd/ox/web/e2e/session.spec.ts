@@ -478,7 +478,9 @@ test.describe("with a long model name on a phone", () => {
   const fake = fakeConfig.harnesses.fake;
   const [echo] = fake.models;
   test.use({
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 280, height: 844 },
+    hasTouch: true,
+    isMobile: true,
     config: {
       ...fakeConfig,
       harnesses: {
@@ -490,10 +492,13 @@ test.describe("with a long model name on a phone", () => {
     },
   });
 
-  test("the composer's settings stay on one line beside Send", async ({ ox: page }) => {
-    await newSession(page, "usage 80 40");
-    await expect(model(page)).toBeInViewport();
+  test("Send remains usable beside long settings", async ({ ox: page }) => {
+    await newSession(page, "hello");
+    await prompt(page).fill("next prompt");
+    await expect(model(page)).toBeInViewport({ ratio: 1 });
     await expect(send(page)).toBeInViewport({ ratio: 1 });
+    await send(page).tap();
+    await expect(replies(page).last()).toHaveText("You said: next prompt");
   });
 });
 
@@ -2444,6 +2449,11 @@ test("an archived session shows its transcript and a disabled composer with Unar
   await expect(main(page).getByRole("button", { name: "Unarchive" })).toBeVisible();
   await expect(main(page).getByRole("button", { name: "Unarchive" })).toBeEnabled();
   await expect(prompt(page)).toBeDisabled();
+  await expect(send(page)).toBeDisabled();
+  for (const button of [main(page).getByRole("button", { name: "Attach Image" }), model(page), send(page)]) {
+    await button.focus();
+    await expect(button).not.toBeFocused();
+  }
   await expect(replies(page)).toHaveText(["You said: archive me"]);
 });
 
