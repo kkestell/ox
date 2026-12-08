@@ -19,6 +19,14 @@ sessions' transcripts.
    orchestrator asks the user directly, as the user asked. Proposed: to bring to
    the user.
 
+2. **A plan's answered question costs a whole new planning session.** Task 1's
+   plan left one question (the text of empty Workspaces and Archived sections).
+   `/ox-task` step 5 starts a new planning session for the answer, which here
+   adds two strings and two assertions to a finished plan. Cost: one Opus xhigh
+   planning session. Proposed: when the plan already lays out the chosen
+   option, the answer goes into the plan's work assignment instead of a new
+   planning session.
+
 ## Product follow-ups the sessions reported
 
 ## Numbers
