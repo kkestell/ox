@@ -2,8 +2,7 @@
   "base": "skills.json",
   "platforms": ["ios"],
   "ios_actions": [
-    ["type", "/"],
-    ["wait", "/review, [diff, branch, or files], Review a change with a child session on another model or harness."]
+    ["type", "/"]
   ],
   "phone_actions": [
     ["type", "textbox", "Message", "/"],
