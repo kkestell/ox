@@ -36,6 +36,16 @@ sessions' transcripts.
    are general. If another capture artifact turns up, a visual session should
    check the live page before reporting a finding as a client defect.
 
+4. **A work session's own visual doubts went unreconciled.** Task 4's work
+   session reported two differences from the reference (the desktop menu at
+   the window's corner, taller phone menu items). The visual session, told
+   that position is not a finding, reported none, and the orchestrator
+   committed without weighing the two. The corner position is the capture's
+   synthetic right-click at (0, 0); the phone items are about 44 pt against
+   the reference's 37 pt. Cost: none yet; carried to the closing check.
+   Proposed: `/ox-task`'s visual message names any differences the work
+   session reported, and the visual session rules on each.
+
 ## Product follow-ups the sessions reported
 
 ## Numbers
@@ -45,3 +55,4 @@ sessions' transcripts.
 | 1 Sections and ordering | `b54bc37` | 5 (two plans) |
 | 2 Families | `e74b49f` | 7 (one fix round: capture left the pointer on a clicked row) |
 | 3 Titles and marks | `5fb970d` | 7 (one fix round: capture removed the title fade) |
+| 4 Session menus | `e982728` | 5 (two plans, after three decisions) |
