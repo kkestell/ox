@@ -2665,10 +2665,26 @@ test("closing the lightbox shows the chat again", async ({ ox: page }) => {
   await expect(transcript(page)).toBeVisible();
 });
 
+test.describe("image lightbox on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the close control dismisses the lightbox", async ({ ox: page }) => {
+    await newSession(page, "read image");
+    await transcript(page).getByRole("button", { name: "Image 1 of 1" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Image 1 of 1" });
+    const close = dialog.getByRole("button", { name: "Close image" });
+    await expect(close).toBeInViewport();
+    await close.tap();
+    await expect(dialog).toBeHidden();
+    await expect(transcript(page)).toBeVisible();
+  });
+});
+
 test("clicking an image attached to a prompt opens a lightbox", async ({ ox: page }) => {
   await newSession(page, "first");
   await attachPixel(page);
   await prompt(page).fill("look");
+  await expect(send(page)).toBeEnabled();
   await prompt(page).press("Enter");
   await expect(replies(page).last()).toHaveText("You said: look [images: 1]");
   await transcript(page).getByRole("button", { name: "Image 1 of 1" }).click();
