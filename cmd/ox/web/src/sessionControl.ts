@@ -32,7 +32,7 @@ export const isWorking = (state: SessionState | undefined) => state === "running
 
 function reconcileChat(c: Chat, s: SessionSnapshot, text: string) {
   const queued = new Set(s.queued.map((p) => p.message_id));
-  const taken = new Set(s.entries.flatMap((e) => (e.kind === "prompt" ? [e.input.message_id] : [])));
+  const taken = new Set(Object.keys(s.taken));
   return chat.reconcile(c, queued, taken, text);
 }
 
@@ -207,7 +207,8 @@ export function createSessionControl(
     // outgoing is the prompt in a send or creation, or the one oxd accepted.
     outgoing: () => chat.outgoing(store()),
     // pendingPrompt is the prompt the transcript shows as pending.
-    pendingPrompt: () => chat.pendingPrompt(store(), snapshot()?.queued.map((p) => p.message_id) ?? []),
+    pendingPrompt: (shown = snapshot()) =>
+      chat.pendingPrompt(store(), shown?.queued.map((p) => p.message_id) ?? [], shown?.lastUserPrompt),
     // submitting is whether a send or creation is in flight.
     submitting: () => store().request?.kind === "send" || store().request?.kind === "create",
     // creating is whether the draft's creation is in flight.
@@ -221,14 +222,18 @@ export function createSessionControl(
         prompt = chat.take(c, text());
         return "";
       });
-      dispatch({ kind: "send", prompt }, rpc("session/send", { session_id: id, ...encode(prompt) }), (result) => {
-        edit((c) => {
-          c.sent = { messageId: result.message_id, prompt };
-          return undefined;
-        });
-        const s = snapshot();
-        if (s) reconcilePrompt(s);
-      });
+      dispatch(
+        { kind: "send", prompt, before: snapshot()?.lastUserPrompt },
+        rpc("session/send", { session_id: id, ...encode(prompt) }),
+        (result) => {
+          edit((c) => {
+            c.sent = { messageId: result.message_id, prompt };
+            return undefined;
+          });
+          const s = snapshot();
+          if (s) reconcilePrompt(s);
+        },
+      );
     },
     configure(patch: SettingsPatch) {
       if (canConfigure())

@@ -407,15 +407,7 @@ function createOx() {
       const loaded = s.sessions[id];
       if (!loaded) return;
       const previous = loaded.load.kind === "unloaded" ? undefined : loaded.load.snapshot;
-      if (previous) {
-        previous.settings = snapshot.settings;
-        previous.pending = snapshot.pending;
-        previous.context = snapshot.context;
-        previous.queued = snapshot.queued;
-        previous.usage = snapshot.usage;
-        reconcile(snapshot.entries, null)(previous.entries);
-        reconcile(snapshot.approvals, "id")(previous.approvals);
-      }
+      if (previous) reconcile(snapshot, "id")(previous);
       loaded.load = { kind: "live", snapshot: previous ?? snapshot };
     });
     flush();

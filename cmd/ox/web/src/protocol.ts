@@ -30,7 +30,7 @@ export const settled = (state: SessionState) => state === "idle" || state === "b
 
 export type ToolResult = { text: string; is_error: boolean };
 
-export type ApprovalRequest = { tool_name: string; input: Record<string, unknown> };
+export type ApprovalRequest = { tool_name: string; input: Record<string, unknown>; tool_use_id?: string };
 
 export type ApprovalResponse =
   | { behavior: "allow"; updatedInput: Record<string, unknown> }
@@ -57,7 +57,7 @@ export type Update = { time: string } & (
 type OtherUpdate =
   | { type: "text_delta"; text: string }
   | { type: "reasoning_delta"; text: string }
-  | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }
+  | { type: "tool_use"; tool_use_id: string; tool_name: string; input?: unknown }
   | { type: "tool_result"; tool_use_id: string; result: ToolResult; images?: string[] }
   | { type: "result"; result: ToolResult }
   | { type: "state"; state: Exclude<SessionState, "parked"> }

@@ -1,109 +1,87 @@
-/* SessionView.tsx */
-/* The transcript flows top-down, so content added below the viewport cannot move
-   what is above it. SessionView pins the bottom while the transcript follows. */
+/* Transcript column, exact row gaps and disclosures. */
 .log-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.log { flex: 1; min-height: 0; overflow-y: auto; }
-.log-frame > button.jump {
-  position: absolute; bottom: var(--space-4); left: 50%; translate: -50% 0; width: var(--control-height); height: var(--control-height);
-  border: var(--border-width) solid var(--border); border-radius: var(--radius-full); background: var(--card); box-shadow: var(--shadow-sm);
+.log { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - var(--space-3)), transparent); }
+.log:focus { outline: none; }
+.transcript { width: 100%; max-width: var(--transcript-width); margin-inline: auto; padding: var(--space-5); font: var(--body)/var(--transcript-line) var(--system-font); color: var(--label); overflow-wrap: anywhere; }
+.gap-images { padding-top: var(--space-2); }
+.gap-chunk { padding-top: var(--space-2-5); }
+.gap-tool { padding-top: var(--space-1-5); }
+.gap-item { padding-top: var(--space-5); }
+.log-frame .jump { position: absolute; bottom: var(--space-4); right: var(--space-4); color: var(--secondary-label); font-size: var(--title2); --symbol-size: var(--jump-size); }
+.transcript-prompt { margin-inline-start: auto; width: fit-content; max-width: var(--prompt-max-width); padding: var(--space-2-5) var(--space-3-5); border-radius: var(--bubble-radius); background: var(--fill-secondary); }
+.prompt-images { display: flex; justify-content: flex-end; }
+.queued-input { opacity: var(--opacity-faint); display: flex; flex-direction: column; gap: var(--space-5); }
+.queued-input .transcript-prompt { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.row-line { display: flex; align-items: baseline; gap: var(--space-1-5); min-width: 0; }
+.row-icon { flex: none; width: var(--row-icon-width); display: inline-flex; justify-content: center; align-items: center; align-self: flex-start; height: var(--row-icon-height); color: var(--secondary-label); }
+.row-indent { margin-inline-start: calc(var(--row-icon-width) + var(--space-1-5)); min-width: 0; }
+.row-name { min-width: 0; font-weight: var(--font-medium); overflow-wrap: anywhere; }
+.tool-row .row-name { flex: none; }
+.row-chevron { flex: none; align-self: center; color: var(--secondary-label); font-size: var(--body); }
+.row-chevron.open { transform: rotate(90deg); }
+.row-summary { width: 100%; display: block; text-align: start; padding: 0; border: 0; background: transparent; white-space: normal; overflow-wrap: anywhere; }
+.truncate { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.reasoning, .tool-row { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.reasoning, .message-text { color: var(--secondary-label); }
+.message-row, .message-row .row-summary { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); }
+.message-text { align-self: stretch; }
+.tool-summary { color: var(--secondary-label); font: var(--callout)/var(--transcript-line) var(--system-mono); }
+.status-waiting { color: var(--system-orange); }
+.status-failed, .transcript-error, .transcript-error .row-icon { color: var(--system-red); }
+.status-stopped { color: var(--tertiary-label); }
+.shell-box { background: var(--shell-fill); border-radius: var(--shell-radius); overflow: hidden; font: var(--code-small)/var(--code-line) var(--system-mono); }
+.shell-box pre { padding: var(--space-2-5); white-space: pre-wrap; overflow-wrap: anywhere; }
+.shell-box .shell-output { border-top: var(--border-width) solid var(--separator); color: var(--secondary-label); overflow-x: auto; white-space: pre; }
+.images { display: flex; align-items: flex-start; width: fit-content; max-width: 100%; overflow-x: auto; gap: var(--space-2); scrollbar-width: none; }
+.transcript-image { flex: none; max-width: min(100%, var(--stored-image-width)); padding: 0; }
+.transcript-image img { display: block; max-width: min(100%, var(--stored-image-width)); max-height: var(--stored-image-height); object-fit: contain; border-radius: var(--radius-xs); }
+.transcript-image img.loading { width: 0; height: 0; }
+.image-loading, .queued-thumbnail { width: var(--transcript-thumbnail); height: var(--transcript-thumbnail); }
+.image-loading { display: grid; place-items: center; }
+.queued-thumbnail { object-fit: cover; border-radius: var(--corner-small); }
+.image-lightbox {
+  margin: auto; width: fit-content; max-width: calc(100% - var(--space-8)); max-height: calc(100% - var(--space-8));
+  padding: var(--space-2); border: var(--border-width) solid var(--border); border-radius: var(--corner);
+  background: var(--popover); color: var(--label); box-shadow: var(--shadow-md);
 }
-.log-frame > button.jump:hover { background: var(--accent); }
-/* The transcript's content lines up with the composer's buttons and status line. */
-.transcript {
-  flex: none; min-height: 100%; display: flex; flex-direction: column; gap: var(--space-3);
-  padding: var(--space-4) calc(var(--inset) + var(--border-width) + var(--composer-padding-x));
+.image-lightbox[open] { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.image-lightbox::backdrop { background: var(--backdrop); }
+.image-lightbox img { display: block; min-height: 0; max-width: 100%; max-height: var(--lightbox-image-height); object-fit: contain; margin-block: auto; }
+.image-lightbox button {
+  align-self: flex-end; padding: var(--space-3) var(--space-4); font-weight: var(--font-medium);
+  border: var(--border-width) solid var(--border); background: var(--fill-secondary);
 }
-:is(.log, .log-frame) ~ :is([role="alert"], [role="status"]) { padding: 0 var(--inset); font-size: var(--text-xs); text-align: right; }
-.prompt { overflow-wrap: break-word; }
-.error { color: var(--destructive); white-space: pre-wrap; overflow-wrap: break-word; }
-.log .prompt {
-  align-self: flex-end; max-width: var(--prompt-max-width); padding: var(--space-3) var(--space-4); border-radius: var(--radius-xl);
-  background: var(--secondary); color: var(--secondary-foreground); box-shadow: var(--shadow-sm);
-}
-.log .prompt.queued { opacity: var(--opacity-dim); }
-.log .prompt.sent { align-self: flex-start; }
-.log .queue { display: flex; flex-direction: column; gap: var(--space-3); }
-.log .message .from { font-size: var(--text-xs); color: var(--muted-foreground); }
-.log .reports { display: flex; flex-direction: column; gap: var(--space-3); }
-.prompt:has(> .images) { display: flex; flex-direction: column; gap: var(--space-2); }
-.images { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.images > .image { max-width: 100%; }
-.images img { display: block; max-width: 100%; max-height: var(--image-max-height); object-fit: contain; }
-.log .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--card); }
 
-.log .reasoning > .markdown { color: var(--muted-foreground); }
-.reasoning .chevron-right { align-self: center; margin-left: var(--space-1); color: var(--muted-foreground); }
-.reasoning[open] .chevron-right::before { transform: rotate(90deg); }
-/* A row's summary padding widens its hit area into the transcript's gap, so
-   text keeps the gap's distance from the items around it. A tool row after a
-   closed one sits a space below it. */
-details:is(.tool, .reasoning) { margin-top: calc(-1 * var(--space-1)); }
-details:is(.tool, .reasoning):not([open]) { margin-bottom: calc(-1 * var(--space-1)); }
-details.tool:not([open]) + details.tool { margin-top: calc(-1 * var(--space-3)); }
-details:is(.tool, .reasoning) summary { display: flex; align-items: baseline; padding: var(--space-1) 0; list-style: none; cursor: default; }
-details:is(.tool, .reasoning) summary::-webkit-details-marker { display: none; }
-details:is(.tool, .reasoning) .name { flex: none; }
-.marker { flex: none; align-self: center; width: var(--marker-width); height: var(--space-5); display: flex; align-items: center; }
-.marker:is(.running, .done, .failed)::before {
-  width: var(--status-dot); height: var(--status-dot); margin-left: var(--space-1); border-radius: var(--radius-full); mask: none;
-}
-.marker.failed { color: var(--destructive); }
-.marker.stopped { --icon: url(lucide-static/icons/circle-stop.svg); color: var(--muted-foreground); }
-details.tool .detail {
-  min-width: 0; margin-left: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted-foreground);
-}
-/* The card lines up under the tool's name. */
-details.tool .card {
-  margin: var(--space-2) 0 0 var(--marker-width); border-radius: var(--radius-xl); overflow: hidden;
-  background: var(--card); box-shadow: var(--shadow-sm);
-}
-details.tool pre { padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: pre-wrap; overflow-wrap: break-word; font-size: var(--text-xs); }
-details.tool pre + pre { border-top: var(--border-width) solid var(--border); }
-/* A tool's images line up under its name, as its card does. */
-details.tool + .images { margin-left: var(--marker-width); }
-/* Working… sits in the transcript as a tool row does, so the row that replaces
-   it takes its place without moving the transcript. */
-.log .working {
-  display: flex; align-items: center; margin: calc(-1 * var(--space-1)) 0; padding: var(--space-1) 0;
-  color: var(--muted-foreground); animation: pulse var(--duration-loop) ease-in-out infinite alternate;
-}
-details.tool:not([open]) + .working { margin-top: calc(-1 * var(--space-3)); }
-/* The spinner centers on a tool row's status dot. */
-.working .spinner {
-  flex: none; width: var(--marker-width); padding-right: calc(var(--marker-width) - var(--status-dot) - 2 * var(--space-1));
-  text-align: center; font-family: var(--font-mono);
-}
-@keyframes pulse { from { opacity: 1; } to { opacity: var(--opacity-faint); } }
-
-/* Tool markers. */
-.marker.done { color: var(--status-idle); }
-.marker.running { animation: breathe var(--duration-loop) ease-in-out infinite alternate; }
-@keyframes breathe { from { color: var(--status-running); } to { color: var(--status-running-bright); } }
-
-/* Markdown.tsx */
-.markdown { --code-background: var(--secondary); overflow-wrap: break-word; white-space: normal; }
-.prompt .markdown { --code-background: var(--background); }
-.markdown > :first-child { margin-top: 0; }
-.markdown > :last-child { margin-bottom: 0; }
-.markdown :is(p, ul, ol, pre, blockquote, table) { margin: var(--space-2) 0; }
-.markdown :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-3) 0 var(--space-2); font-weight: var(--font-semibold); font-size: inherit; }
-.markdown h1 { font-size: var(--text-h1); }
-.markdown h2 { font-size: var(--text-h2); }
-.markdown :is(ul, ol) { padding-left: var(--space-6); }
-.markdown code { padding: var(--space-0-5) var(--space-1); border-radius: var(--radius-xs); background: var(--code-background); font-size: var(--text-sm); }
-.markdown pre {
-  padding: var(--space-2) var(--space-3); overflow-x: auto; border-radius: var(--radius-lg); background: var(--code-background);
-  font-size: var(--text-xs); white-space: pre;
-}
-.markdown pre code { padding: 0; background: none; font-size: inherit; }
-.markdown blockquote { padding-left: var(--space-3); border-left: var(--border-width-lg) solid var(--border); color: var(--muted-foreground); }
-.markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
-.markdown :is(th, td) { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--border); }
-.markdown hr { border: 0; border-top: var(--border-width) solid var(--border); }
-.markdown a { color: inherit; text-decoration: underline; }
-
-@media (pointer: coarse) {
-  .markdown code { font-size: var(--text-lg); }
-  .markdown pre, details.tool :is(.detail, pre) { font-size: var(--text-md); }
+/* Markdown's blocks share the same 10-point rhythm as reply chunks. */
+.markdown { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.markdown > * + *, .markdown blockquote > * + * { margin-top: var(--space-2-5); }
+.markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: var(--headline-weight); font-size: var(--headline); }
+.markdown h1 { font-size: var(--title2); }
+.markdown h2 { font-size: var(--title3); }
+.markdown ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.markdown li { margin-inline-start: calc(var(--depth) * var(--list-indent)); display: flex; gap: var(--space-1-5); align-items: baseline; }
+.markdown li .marker { flex: none; color: var(--secondary-label); }
+.markdown li .marker::before { display: none; }
+.markdown code, .excerpt code { font-family: var(--system-mono); }
+.markdown :not(pre) > code { display: inline-block; max-width: 100%; }
+.markdown pre { padding: var(--space-2-5); background: var(--code-fill); border-radius: var(--corner-small); font: var(--code)/var(--code-line) var(--system-mono); white-space: pre; overflow-x: auto; }
+.markdown blockquote { border-inline-start: var(--space-0-75) solid var(--tertiary-label); padding-inline-start: var(--space-2-5); color: var(--secondary-label); }
+.markdown hr { border: 0; border-top: var(--border-width) solid var(--separator); }
+.markdown .table { display: grid; grid-template-columns: repeat(var(--columns), auto); align-items: center; column-gap: var(--space-3-5); row-gap: var(--space-1-5); overflow-x: auto; }
+.markdown .table [role="row"] { display: contents; }
+.markdown .table [role="columnheader"] { font-weight: var(--font-semibold); }
+.markdown .table hr { grid-column: var(--table-span); }
+.markdown a { color: var(--system-accent); text-decoration: underline; }
+.syntax-comment { color: var(--syntax-comment); }
+.syntax-keyword { color: var(--syntax-keyword); }
+.syntax-string { color: var(--syntax-string); }
+.syntax-constant { color: var(--syntax-constant); }
+.syntax-function { color: var(--syntax-function); }
+.syntax-type { color: var(--syntax-type); }
+.syntax-tag { color: var(--syntax-tag); }
+@media (max-width: 700px) {
+  .transcript-prompt { max-width: 100%; }
+  .image-lightbox { width: 100%; height: 100%; max-width: 100%; max-height: 100%; padding: 0; border: 0; border-radius: 0; color-scheme: dark; background: var(--lightbox-fill); color: var(--lightbox-label); }
+  .image-lightbox img { width: 100%; max-height: 100%; }
+  .image-lightbox button { margin: var(--space-4) var(--space-4) 0; }
 }

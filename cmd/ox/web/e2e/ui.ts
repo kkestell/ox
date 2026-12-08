@@ -111,7 +111,7 @@ export const errors = (page: Page) => transcript(page).getByRole("article", { na
 export const pending = (page: Page) => transcript(page).getByRole("region", { name: "Pending" });
 // toolCall is the last call of tool in the transcript.
 export const toolCall = (page: Page, tool: string) =>
-  transcript(page).getByRole("group", { name: tool, exact: true }).last();
+  transcript(page).getByRole("region", { name: tool, exact: true }).last();
 export const waiting = (page: Page) => page.getByRole("region", { name: "Waiting on you" });
 
 export const sessions = (page: Page) => page.getByRole("navigation", { name: "Sidebar" });

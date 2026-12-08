@@ -19,7 +19,7 @@ export type Sent = { messageId: string; prompt: Outgoing };
 // a configuration, a Stop, and a draft's creation exclude one another, so oxd
 // receives them in the order the user made them.
 export type ChatRequest =
-  | { kind: "send"; prompt: Outgoing }
+  | { kind: "send"; prompt: Outgoing; before?: string }
   | { kind: "create"; prompt: Outgoing }
   | { kind: "configure"; patch: SettingsPatch }
   | { kind: "interrupt" };
@@ -99,9 +99,14 @@ export function reconcile(chat: Chat, queued: Set<string>, takenIds: Set<string>
 // pendingPrompt is the prompt the transcript shows as pending. While a send is
 // in flight, a queued input is either this prompt or an input that got there
 // first, in which case oxd refuses this send.
-export function pendingPrompt(chat: Chat, queued: (string | undefined)[]): Outgoing | undefined {
+export function pendingPrompt(
+  chat: Chat,
+  queued: (string | undefined)[],
+  lastUserPrompt?: string,
+): Outgoing | undefined {
   const r = chat.request;
-  if (r?.kind === "send" || r?.kind === "create") return queued.length === 0 ? r.prompt : undefined;
+  if (r?.kind === "send") return queued.length === 0 && r.before === lastUserPrompt ? r.prompt : undefined;
+  if (r?.kind === "create") return queued.length === 0 ? r.prompt : undefined;
   const sent = chat.sent;
   return sent && !queued.includes(sent.messageId) ? sent.prompt : undefined;
 }
