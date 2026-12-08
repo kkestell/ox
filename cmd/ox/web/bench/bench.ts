@@ -212,7 +212,31 @@ const scenarios: Scenario[] = [
       const box = await page.getByRole("log", { name: "Transcript" }).boundingBox();
       if (!box) throw new Error("the transcript is not on the page");
       const scrolling = await measure(page, cdp);
-      await scroll(page, cdp, box, -20000, 5000);
+      // The window initially lays out only ~1.5 viewports. Scroll to its
+      // upper edge, wait for the earlier rows to lay out, then continue.
+      const log = page.getByRole("log", { name: "Transcript" });
+      const top = await log.evaluate((el) => el.scrollTop);
+      if (top < 10000) {
+        const count = await log.locator(".transcript-row").count();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, -Math.ceil(top));
+        await page.waitForFunction((count) => document.querySelectorAll(".transcript-row").length > count, count);
+      }
+      const first = () =>
+        log.evaluate((el) => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.querySelectorAll(".transcript-row")].find((row) => row.getBoundingClientRect().bottom > top)
+            ?.textContent;
+        });
+      const before = await first();
+      await cdp.send("Input.synthesizeScrollGesture", {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        yDistance: 20000,
+        speed: 5000,
+        gestureSourceType: "mouse",
+      });
+      if (before === (await first())) throw Error("scroll did not reveal earlier rows");
       const scrolled = await scrolling.stop();
       return {
         firstRender: until(shown, start),

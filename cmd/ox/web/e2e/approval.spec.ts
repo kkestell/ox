@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { haikuConfig } from "./services";
-import { allow, expect, expectSetting, newDraft, prompt, stop, test, toolCall, waiting } from "./ui";
+import { allow, expect, expectSetting, isRequest, newDraft, prompt, stop, test, toolCall, waiting } from "./ui";
 
 test.skip(!process.env.OX_LIVE, "set OX_LIVE=1 to run against real Claude with Haiku");
 test.setTimeout(180_000);
@@ -35,7 +35,9 @@ test("a typed reply denies with that message", async ({ ox: page, services }) =>
   await approval.getByRole("button", { name: "Deny" }).click();
   await expect(approval).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0, { timeout: 120_000 });
-  await expect(toolCall(page, "Bash")).toContainText("Do not create files.");
+  const shell = toolCall(page, "Bash");
+  await shell.getByRole("button").click();
+  await expect(shell).toContainText("Do not create files.");
   expect(existsSync(join(services.workspace, "denied.txt"))).toBe(false);
 });
 
@@ -49,8 +51,9 @@ test("an AskUserQuestion is answered from its form", async ({ ox: page }) => {
   await prompt(page).press("Enter");
   await expect(approval.getByRole("group", { name: /Which color\?/ })).toBeVisible({ timeout: 120_000 });
   await approval.getByRole("button", { name: "Red" }).click();
+  const answer = page.waitForRequest(isRequest("session/approve"));
   await approval.getByRole("button", { name: "Submit" }).click();
   await expect(approval).toHaveCount(0);
   await expect(stop(page)).toHaveCount(0, { timeout: 120_000 });
-  await expect(toolCall(page, "AskUserQuestion")).toContainText('="Red"');
+  expect((await answer).postDataJSON().params.response.updatedInput.answers).toEqual({ "Which color?": "Red" });
 });

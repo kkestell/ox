@@ -1,6 +1,7 @@
-import { createMemo, Match, Switch } from "solid-js";
-import { highlight } from "./highlight";
+import { createEffect, createMemo, createSignal, Match, Switch } from "solid-js";
+import { highlightCode } from "./highlight";
 import { Icon } from "./Icon";
+import { escapeCode, fileHtml, languageFor } from "./languages";
 import { useOx } from "./ox";
 import { Spinner } from "./Spinner";
 
@@ -12,10 +13,32 @@ export function FileView(props: { path: string }) {
   const ox = useOx();
   const file = () => (ox.files.state.file?.path === props.path ? ox.files.state.file : undefined);
   const text = () => file()?.text;
-  // A memo, so the text is highlighted once per read.
+  const value = createMemo(() => {
+    const current = text();
+    return current?.kind === "value" ? current.value : undefined;
+  });
+  const [colored, setColored] = createSignal<{ text: string; path: string; lines: string[] }>();
+  createEffect(
+    () => ({ path: props.path, text: value() }),
+    ({ path, text }) => {
+      if (text === undefined) return;
+      let cancelled = false;
+      void highlightCode(languageFor(path), text)?.then((lines) => {
+        if (!cancelled && lines) setColored({ text, path, lines });
+      });
+      return () => {
+        cancelled = true;
+      };
+    },
+  );
   const source = createMemo(() => {
-    const current = file();
-    return current?.text?.kind === "value" ? highlight(current.path, current.text.value) : undefined;
+    const current = value();
+    if (current === undefined) return;
+    const colors = colored();
+    return fileHtml(
+      colors?.text === current && colors.path === props.path ? colors.lines : current.split("\n").map(escapeCode),
+      current,
+    );
   });
   const failure = () => {
     const current = text();
@@ -45,8 +68,7 @@ export function FileView(props: { path: string }) {
   );
 }
 
-// ImageView shows an image centered in its pane, scaled down to fit and never
-// up.
+// ImageView shows an image centered in its pane, scaled down to fit and never up.
 export function ImageView(props: { src: string; alt: string }) {
   return (
     <section class="viewer" aria-label="Image">

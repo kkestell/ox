@@ -68,6 +68,37 @@ export function toolLabel(tool: string, ox: OxTools): string {
     .join("");
 }
 
+// toolSymbols are the symbols of tool calls by their labels.
+const toolSymbols = {
+  Bash: "terminal",
+  Read: "doc.text",
+  Edit: "pencil",
+  Write: "square.and.pencil",
+  Grep: "magnifyingglass",
+  Glob: "folder",
+  LS: "folder",
+  View: "photo",
+  WebFetch: "globe",
+  WebSearch: "globe",
+  Skill: "sparkles",
+  AskUserQuestion: "questionmark.bubble",
+  TodoWrite: "checklist",
+  SendMessage: "paperplane",
+  ReadSession: "text.bubble",
+  ListSessions: "list.bullet",
+  ListModels: "list.bullet",
+  CreateSession: "plus.bubble",
+  CreateTopLevelSession: "plus.bubble",
+  ArchiveSession: "archivebox",
+  UnarchiveSession: "archivebox",
+} as const;
+
+// toolSymbol is the symbol a tool call's row shows, by the call's label.
+export function toolSymbol(tool: string, ox: OxTools) {
+  const label = toolLabel(tool, ox);
+  return Object.hasOwn(toolSymbols, label) ? toolSymbols[label as keyof typeof toolSymbols] : "wrench.and.screwdriver";
+}
+
 // toolSummary is the first nonblank line of what a tool call acts on, cut to
 // 120 characters: from the tool's subject field, a known field, or else the
 // string fields by name, the first that has one. input holds the call's
@@ -84,12 +115,25 @@ export function toolSummary(tool: string, input: Readonly<Record<string, string>
 }
 
 // stringFields is the string fields of a call's input.
-export function stringFields(input: Readonly<Record<string, unknown>>): Record<string, string> {
-  const strings: Record<string, string> = {};
-  for (const [field, value] of Object.entries(input)) {
-    if (typeof value === "string") strings[field] = value;
+export function stringFields(input: unknown): Record<string, string> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  return Object.fromEntries(
+    Object.entries(input).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  );
+}
+
+// compactInput is what a tool row keeps of a call's string fields, decided
+// without the catalog: each field's firstLine, as toolSummary reads it. A call
+// that may be send_message, named send_message with or without an
+// mcp__<server>__ prefix, keeps `to` and `text` whole, since its row shows its
+// recipient and text.
+export function compactInput(tool: string, strings: Readonly<Record<string, string>>): Record<string, string> {
+  const message = tool === "send_message" || (tool.startsWith("mcp__") && tool.endsWith("__send_message"));
+  const compact: Record<string, string> = {};
+  for (const [field, value] of Object.entries(strings)) {
+    compact[field] = message && (field === "to" || field === "text") ? value : firstLine(value);
   }
-  return strings;
+  return compact;
 }
 
 // toolCommand is a shell call's command, or undefined for any other tool.
@@ -147,22 +191,6 @@ export function questionsOf(tool: string, input: Record<string, unknown>): Quest
     questions.push({ question: q.question, header: str(q.header), options, multiSelect: q.multiSelect === true });
   }
   return questions;
-}
-
-// sentMessageOf reads the older transcript's sent message row.
-export function sentMessageOf(
-  tool: {
-    name: string;
-    input: Record<string, unknown>;
-    result?: { is_error: boolean };
-    stopped?: boolean;
-  },
-  ox: OxTools,
-): { to: string; text: string } | undefined {
-  const { to, text } = tool.input;
-  if (oxName(ox, tool.name) !== "send_message" || typeof to !== "string" || typeof text !== "string") return undefined;
-  if (tool.result?.is_error || tool.stopped) return undefined;
-  return { to, text };
 }
 
 // Raw JSON numbers must reach the serializer outside the store's proxy.

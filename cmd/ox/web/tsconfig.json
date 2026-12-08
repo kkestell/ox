@@ -12,8 +12,9 @@
     "noImplicitOverride": true,
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web",
-    "types": ["vite/client"],
-    "noEmit": true
+    "types": ["vite/client", "emscripten"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src"]
 }

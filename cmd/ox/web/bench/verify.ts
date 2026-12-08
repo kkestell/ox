@@ -1,38 +1,32 @@
 import type { Page } from "@playwright/test";
-import MarkdownIt from "markdown-it";
+import { renderMarkdown } from "../src/markdownIt.ts";
+import type { Update as WireUpdate } from "../src/protocol.ts";
+
+// Reduce the delivered script into the reference row values, independently
+// of Solid's store and DOM. The pure reducer and Markdown renderer have
+// fixture tests against OxKit. This test checks their browser projection.
+import { apply, isBlankRow, transcriptOf } from "../src/snapshot.ts";
+import { noOxTools, toolLabel, toolSummary } from "../src/toolInput.ts";
 import type { Row, StreamRecord } from "./page.ts";
 import type { Update } from "./scripts.ts";
 
-const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).disable("image");
-
-// Derive the expected output from the script, independently of the client.
-// Whole Markdown renders are compared to the incremental renderer's text.
 function expected(updates: Update[]): Row[] {
-  const rows: Row[] = [];
-  const tools = new Map<string, Extract<Row, { kind: "tool" }>>();
-  for (const u of updates) {
-    if (u.type === "text_delta") {
-      const last = rows.at(-1);
-      if (last?.kind === "reply") last.text += u.text;
-      else rows.push({ kind: "reply", text: u.text });
-    } else if (u.type === "tool_use") {
-      const row = {
-        kind: "tool" as const,
-        name: u.tool_name,
-        input: JSON.stringify(u.input, null, 2),
-        result: "",
-        status: "running",
-      };
-      tools.set(u.tool_use_id, row);
-      rows.push(row);
-    } else {
-      const row = tools.get(u.tool_use_id);
-      if (!row) throw Error("tool result missing call");
-      row.result = u.result.text;
-      row.status = u.result.is_error ? "failed" : "done";
-    }
-  }
-  return rows.map((r) => (r.kind === "reply" ? { ...r, text: markdown.render(r.text) } : r));
+  const t = transcriptOf();
+  for (const update of updates) apply(t, { ...update, time: "" } as WireUpdate);
+  return t.rows.flatMap((row): Row[] => {
+    if (row.kind === "tool")
+      return [
+        {
+          kind: "tool",
+          name: toolLabel(row.tool.tool, noOxTools),
+          summary: toolSummary(row.tool.tool, row.tool.input, noOxTools),
+          status: row.tool.outcome,
+        },
+      ];
+    if ((row.kind === "reply" || row.kind === "replyTail") && !isBlankRow(row))
+      return [{ kind: "reply", text: renderMarkdown(row.text).html }];
+    return [];
+  });
 }
 
 export async function verifyStream(page: Page, script: Update[], record: StreamRecord) {
@@ -54,47 +48,52 @@ export async function verifyStream(page: Page, script: Update[], record: StreamR
         throw Error(`delivered update ${i} differs: ${key}`);
     }
   }
+  async function check(candidates: Row[][], actual: Row[], complete: boolean) {
+    const matched = await page.evaluate(
+      ({ candidates, actual, complete }) => {
+        const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
+        return candidates.some((rows) => {
+          if (!actual.length || actual.length > rows.length || (complete && rows.length !== actual.length))
+            return false;
+          return rows.slice(-actual.length).every((row, i) => {
+            const got = actual[i];
+            if (row.kind === "reply" && got.kind === "reply") {
+              const template = document.createElement("template");
+              template.innerHTML = row.text;
+              return normalize(template.content.textContent ?? "") === normalize(got.text);
+            }
+            return (
+              row.kind === "tool" &&
+              got.kind === "tool" &&
+              row.name === got.name &&
+              normalize(row.summary) === normalize(got.summary) &&
+              row.status === got.status
+            );
+          });
+        });
+      },
+      { candidates, actual, complete },
+    );
+    return matched;
+  }
   for (const checkpoint of record.checkpoints) {
     const candidates = Array.from({ length: checkpoint.through - checkpoint.from + 1 }, (_, i) =>
       expected(script.slice(0, checkpoint.from + i)),
     );
-    const matched = await page.evaluate(
-      ({ candidates, actual }) => {
-        const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
-        return candidates.some(
-          (rows) =>
-            rows.length === actual.length &&
-            rows.every((row, i) => {
-              const got = actual[i];
-              if (row.kind === "reply" && got.kind === "reply") {
-                const template = document.createElement("template");
-                template.innerHTML = row.text;
-                return normalize(template.content.textContent ?? "") === normalize(got.text);
-              }
-              if (row.kind === "tool" && got.kind === "tool") {
-                const canonical = (s: string) => {
-                  try {
-                    return JSON.stringify(Object.entries(JSON.parse(s)).sort(([a], [b]) => a.localeCompare(b)));
-                  } catch {
-                    return s;
-                  }
-                };
-                return (
-                  row.name === got.name &&
-                  row.status === got.status &&
-                  row.result === got.result &&
-                  canonical(row.input) === canonical(got.input)
-                );
-              }
-              return false;
-            }),
-        );
-      },
-      { candidates, actual: checkpoint.rows },
-    );
-    if (!matched)
+    if (!(await check(candidates, checkpoint.rows, checkpoint.complete)))
       throw Error(
         `transcript differs at checkpoint ${checkpoint.from}–${checkpoint.through} (actual rows ${checkpoint.rows.length}, expected ${candidates[0].length})`,
       );
   }
+  // Verify the full turn, including rows the window evicted, after timing.
+  const log = page.getByRole("log", { name: "Transcript" });
+  const current = await page.evaluate(() => window.bench.rows());
+  if (!current.complete) {
+    await log.hover();
+    await page.mouse.wheel(0, -1000000);
+    await log.getByRole("article", { name: "Prompt" }).last().waitFor({ state: "attached" });
+  }
+  const full = await page.evaluate(() => window.bench.rows());
+  if (!full.complete || !(await check([expected(script)], full.rows, true)))
+    throw Error("the full turn differs after earlier history is laid out");
 }

@@ -27,14 +27,11 @@ p { overflow-wrap: break-word; }
   --background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
   --foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
   --text: light-dark(#404040, #d4d4d4);
-  --card: light-dark(oklch(1 0 0), oklch(0.205 0 0));
   --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
   --muted-foreground: light-dark(oklch(0.556 0 0), oklch(0.708 0 0));
   --primary: light-dark(oklch(0.205 0 0), oklch(0.922 0 0));
   --primary-foreground: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
   --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
-  --secondary: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
-  --secondary-foreground: light-dark(oklch(0.205 0 0), oklch(0.985 0 0));
   --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0 / 50%));
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
   --destructive-foreground: white;
@@ -46,21 +43,14 @@ p { overflow-wrap: break-word; }
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
   --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-  --status-idle: #525252;
-  --status-running: #16a34a;
-  --status-running-bright: #4ade80;
   --radio-checked: radial-gradient(circle, var(--primary) 0 3.5px, transparent 4px);
 
   /* Type */
   --font-sans: ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
   --text-md: 0.875rem;
-  --text-lg: 0.9375rem;
   --text-2xl: 1.0625rem;
-  --text-h1: calc(1em + 0.25rem);
-  --text-h2: calc(1em + 0.125rem);
   --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;
@@ -71,21 +61,22 @@ p { overflow-wrap: break-word; }
   /* Spacing. --inset is the composer's edge, which the header rows and the
      alerts align to. */
   --space-0-5: 0.125rem;
+  --space-0-75: 3px;
   --space-1: 0.25rem;
   --space-1-5: 0.375rem;
   --space-2: 0.5rem;
+  --space-2-5: 10px;
   --space-3: 0.75rem;
+  --space-3-5: 14px;
   --space-4: 1rem;
+  --space-8: 2rem;
   --space-5: 1.25rem;
   --space-6: 1.5rem;
-  --inset: var(--space-4);
 
   /* Radii */
   --radius: 0.625rem;
   --radius-xs: 0.25rem;
   --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
   --radius-full: 9999px;
   --leading-sm: 1.25rem;
 
@@ -97,7 +88,6 @@ p { overflow-wrap: break-word; }
 
   /* Shadows */
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 5%);
-  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
 
   /* Sizes. --header-height is the height of the tab strips and of the
@@ -108,13 +98,32 @@ p { overflow-wrap: break-word; }
   --control-height: 2rem;
   --control-height-lg: 2.25rem;
   --icon-button-size: 1.75rem;
-  --status-dot: 0.5rem;
-  --marker-width: 1.5rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
   --prompt-max-width: 75%;
-  --image-max-height: 16rem;
-  --composer-padding-x: var(--space-2);
+  --transcript-width: 800px;
+  --transcript-line: 1.24;
+  --row-icon-height: 1lh;
+  --bubble-radius: 18px;
+  --shell-radius: 8px;
+  --shell-fill: color-mix(in srgb, var(--quaternary-label) 50%, transparent);
+  --row-icon-width: 1.4em;
+  --jump-size: 1.4em;
+  --stored-image-width: 240px;
+  --stored-image-height: 160px;
+  --transcript-thumbnail: 56px;
+  --lightbox-image-height: 80dvh;
+  --lightbox-fill: #000;
+  --lightbox-label: #fff;
+  --list-indent: 18px;
+  --table-span: 1 / -1;
+  --syntax-comment: light-dark(#59636e, #9198a1);
+  --syntax-keyword: light-dark(#cf222e, #ff7b72);
+  --syntax-string: light-dark(#0a3069, #a5d6ff);
+  --syntax-constant: light-dark(#0550ae, #79c0ff);
+  --syntax-function: light-dark(#6639ba, #d2a8ff);
+  --syntax-type: light-dark(#953800, #ffa657);
+  --syntax-tag: light-dark(#116329, #7ee787);
 
   /* File tree and source view */
   /* File rows use the sidebar's insets, height, and indent. */
@@ -155,7 +164,6 @@ p { overflow-wrap: break-word; }
 
   /* Opacity */
   --opacity-faint: 0.5;
-  --opacity-dim: 0.6;
 }
 
 @media (max-width: 700px) {

@@ -20,6 +20,8 @@
   /* Code blocks and files, and shell commands and output, on both platforms. */
   --code: 13px;
   --code-small: 12px;
+  --code-line: 1.25;
+  --code-fill: color-mix(in srgb, var(--fill-quaternary) 50%, transparent);
 
   /* System colors, macOS where it differs from iOS */
   --system-blue: light-dark(#007aff, #0a84ff);
@@ -74,6 +76,8 @@
     --subheadline: 15px;
     --footnote: 13px;
     --caption: 12px;
+    --code-line: 1.38;
+    --code-fill: var(--fill-quaternary);
 
     --system-green: light-dark(#34c759, #30d158);
     --secondary-label: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));

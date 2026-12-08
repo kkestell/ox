@@ -6,10 +6,8 @@ import { writeFileSync } from "node:fs";
 import type { CDPSession, Page } from "@playwright/test";
 import type { Update } from "./scripts.ts";
 
-export type Row =
-  | { kind: "reply"; text: string }
-  | { kind: "tool"; name: string; input: string; result: string; status: string };
-export type Checkpoint = { from: number; through: number; rows: Row[] };
+export type Row = { kind: "reply"; text: string } | { kind: "tool"; name: string; summary: string; status: string };
+export type Checkpoint = { from: number; through: number; rows: Row[]; complete: boolean };
 export type StreamRecord = { updates: (Update & { time: string })[]; checkpoints: Checkpoint[] };
 
 // Shown is when a watched text arrived on the event stream, when oxd
@@ -25,7 +23,7 @@ type Instruments = {
   watch(text: string): Promise<Shown>;
   startStream(session: string): void;
   endStream(): StreamRecord;
-  rows(): Row[];
+  rows(): { rows: Row[]; complete: boolean };
 };
 
 declare global {
@@ -39,25 +37,23 @@ function install() {
   let frames: number[] | undefined;
   let watched: { text: string; arrived?: number; published?: number; done(shown: Shown): void } | undefined;
   let stream: (StreamRecord & { session: string }) | undefined;
-  const rows = (): Row[] => {
+  const rows = () => {
     const log = document.querySelector('[role="log"]');
-    // Rows after the last prompt are this turn's output.
     const items = Array.from(
-      log?.querySelectorAll('article[aria-label="Prompt"],article[aria-label="Reply"],details.tool') ?? [],
+      log?.querySelectorAll('article[aria-label="Prompt"],article[aria-label="Reply"],section.tool-row') ?? [],
     );
     const last = items.findLastIndex((e) => e.getAttribute("aria-label") === "Prompt");
-    if (last < 0) return [];
-    return items.slice(last + 1).map((e) => {
-      if (e.matches("article")) return { kind: "reply", text: e.textContent ?? "" };
-      const pre = e.querySelectorAll("pre");
-      return {
-        kind: "tool",
-        name: e.getAttribute("aria-label") ?? "",
-        input: pre[0]?.textContent ?? "",
-        result: pre[1]?.textContent ?? "",
-        status: e.querySelector('[role="img"]')?.getAttribute("aria-label") ?? "",
-      };
-    });
+    const result: Row[] = items.slice(last + 1).map((e) =>
+      e.matches("article")
+        ? { kind: "reply", text: e.textContent ?? "" }
+        : {
+            kind: "tool",
+            name: e.getAttribute("aria-label") ?? "",
+            summary: e.querySelector(".tool-summary")?.textContent ?? "",
+            status: e.querySelector('[role="img"]')?.getAttribute("aria-label") ?? "",
+          },
+    );
+    return { rows: result, complete: last >= 0 };
   };
   const bench: Instruments = {
     messages: 0,
@@ -72,7 +68,7 @@ function install() {
       stream = undefined;
       return {
         updates: r.updates,
-        checkpoints: [...r.checkpoints, { from: r.updates.length, through: r.updates.length, rows: rows() }],
+        checkpoints: [...r.checkpoints, { from: r.updates.length, through: r.updates.length, ...rows() }],
       };
     },
     startFrames() {
@@ -146,8 +142,7 @@ function install() {
             if (from % 24 === 0)
               requestAnimationFrame(() =>
                 requestAnimationFrame(() => {
-                  if (stream === active)
-                    active.checkpoints.push({ from, through: active.updates.length, rows: rows() });
+                  if (stream === active) active.checkpoints.push({ from, through: active.updates.length, ...rows() });
                 }),
               );
           }

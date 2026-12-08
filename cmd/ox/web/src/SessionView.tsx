@@ -11,7 +11,7 @@ export function SessionView(props: { session: Session; snapshot: SessionSnapshot
   // The pane keys this view by session, so the control is stable for its
   // lifetime.
   const control = ox.control(untrack(() => props.session.id));
-  const follow = createFollow(control);
+  const follow = createFollow();
   const drop = createImageDrop(control, () => !ox.archived(props.session));
   return (
     <>
