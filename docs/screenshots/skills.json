@@ -1,0 +1,9 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac"],
+  "select": "Wq7vN2kLx4a",
+  "actions": [
+    ["type", "/"],
+    ["sleep", 0.5]
+  ]
+}

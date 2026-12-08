@@ -1,0 +1,15 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac"],
+  "select": "Wq7vN2kLx4a",
+  "actions": [
+    ["click-id", "files"],
+    ["sleep", 0.5],
+    ["click-label", "internal"],
+    ["sleep", 0.4],
+    ["click-label", "ratelimit"],
+    ["sleep", 0.4],
+    ["mouse-click-id", "file-internal/ratelimit/bucket.go"],
+    ["sleep", 0.6]
+  ]
+}
