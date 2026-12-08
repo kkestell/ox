@@ -3,6 +3,16 @@
   "files": {
     "includes": ["**", "!!**/dist", "!!**/test-results", "!!**/playwright-report"]
   },
+  "plugins": [
+    {
+      "path": "./lint/raw-css.grit",
+      "includes": ["**/*.css", "!**/src/tokens.css"]
+    },
+    {
+      "path": "./lint/raw-style.grit",
+      "includes": ["**/*.tsx"]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

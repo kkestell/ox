@@ -1,0 +1,18 @@
+engine biome(1.0)
+language js
+
+JsPropertyObjectMember(value=$value) where {
+  $value <: within JsxAttribute(name=$name) where { $name <: r"style" },
+  $value <: or {
+    JsNumberLiteralExpression(),
+    JsUnaryExpression() where { $value <: r"[+-][0-9.]+(?:[eE][+-]?[0-9]+)?" },
+    JsStringLiteralExpression(),
+    JsTemplateExpression()
+  },
+  not $value <: or {
+    r"[+-]?(?:0+\.?0*|\.0+)",
+    r"[\"'][+-]?(?:0+\.?0*|\.0+)[a-zA-Z]*[\"']",
+    r"[\"'][+-]?[0-9.]+%[\"']"
+  },
+  register_diagnostic(span=$value, message="Set literal styles in CSS with tokens from tokens.css.")
+}

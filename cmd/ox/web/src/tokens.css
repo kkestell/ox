@@ -1,0 +1,74 @@
+/* Every design value in the client. Each color is light-dark(<light>, <dark>);
+   the rest of the client reads these only through var(--…). */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --color-background: light-dark(#fff, #1b1b1b);
+  --color-sidebar: light-dark(#ededed, #242424);
+  --color-header: light-dark(#fff, #222);
+  --color-popover: light-dark(#fff, #171717);
+
+  /* Text */
+  --color-label: light-dark(#000, #fff);
+  --color-label-secondary: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+  --color-label-tertiary: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
+
+  /* Lines and fills */
+  --color-separator: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
+  --color-fill: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
+  --color-fill-subtle: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
+
+  /* Accents */
+  --color-accent: light-dark(#007aff, #0a84ff);
+  --color-on-accent: #fff;
+  --color-warning: light-dark(#ff9500, #ff9f0a);
+  --color-destructive: light-dark(#ff3b30, #ff453a);
+  --color-success: light-dark(#28cd41, #32d74b);
+
+  /* Spacing */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+  --radius-full: 9999px;
+
+  /* Type */
+  --font-sans: -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 17px;
+  --text-2xl: 22px;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Border; a hairline 1px border is written in place. */
+  --border-width-thick: 2px;
+  --focus-ring-width: 3px;
+
+  /* Shadow */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+  --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
+
+  /* Motion */
+  --duration-short: 150ms;
+  --duration-medium: 250ms;
+  --duration-loop: 1s;
+  --easing: ease-in-out;
+}

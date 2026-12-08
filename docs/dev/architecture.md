@@ -652,6 +652,15 @@ memoized rows mount within two frames. The transcript, whose rows are Markdown
 and highlighted code, lays out a window of its newest rows that grows upward as
 the reader nears its top, correcting the scroll offset so rows in view stay put.
 
+### Styling
+
+`src/tokens.css` is the one home of design values: custom properties on `:root`,
+each color a `light-dark()` pair that follows the system scheme. `src/base.css`
+holds the element rules every page shares. Each component styles itself in a CSS
+module beside it, such as `Button.module.css` beside `Button.tsx`, and reads
+values only through `var(--…)`. The Biome plugins in `cmd/ox/web/lint/` refuse
+raw colors and lengths, and literal inline styles, everywhere else.
+
 ## SwiftUI client
 
 The Mac Swift package build and the iOS Xcode target use the same `OxKit`
