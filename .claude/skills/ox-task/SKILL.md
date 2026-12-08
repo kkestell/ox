@@ -22,6 +22,10 @@ Each Claude session asks the user directly, with the AskUserQuestion tool, for a
 2. Run `git status --short`. If anything is staged or changed, tell the user it would land in the commit and stop.
 3. If the task asks only for a visual check, go to Visual check. With no findings, give the final response without committing. With findings, they are the only work: go to Fix, and in Check the facts, require only the fix's review, not a plan or work log.
 
+   If the task changes only documentation, start one Claude writing session with the message below, and skip Plan, Implement, Review, and Visual check. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, drop the findings table, Visual, and the documents line.
+
+   > <task>. Check each statement about the code against the code itself. Follow the Docs rules in `AGENTS.md`. Run `make format-docs`, stage the documents, and reply with one or two sentences on what changed and the files you changed.
+
 ## Plan
 
 4. Start the planning session with this message:
