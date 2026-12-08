@@ -208,13 +208,13 @@ def normalize(native_png, web_png, platform, scheme, state):
     background = "white" if scheme == "light" else "black"
     native = state / "native.png"
     web = state / "web.png"
-    magick(native_png, "-background", background, "-flatten", "-alpha", "off", native)
+    magick(native_png, "-background", background, "-flatten", "-alpha", "off", "-strip", native)
     if platform == "phone":
         width, height = (n * PHONE_SCALE for n in PHONE_SIZE)
         magick("-size", f"{width}x{height}", "xc:#808080", web_png, "-geometry",
-               f"+0+{PHONE_INSETS[0] * PHONE_SCALE}", "-composite", "-alpha", "off", web)
+               f"+0+{PHONE_INSETS[0] * PHONE_SCALE}", "-composite", "-alpha", "off", "-strip", web)
     else:
-        magick(web_png, "-alpha", "off", web)
+        magick(web_png, "-alpha", "off", "-strip", web)
     sizes = [tuple(map(int, subprocess.run(["magick", "identify", "-format", "%w %h", p], check=True,
                                            capture_output=True, text=True).stdout.split())) for p in (native, web)]
     width, height = max(s[0] for s in sizes), max(s[1] for s in sizes)

@@ -3,5 +3,5 @@
   "platforms": ["mac"],
   "select": "Wq7vN2kLx4a",
   "actions": [["scroll", 600], ["sleep", 1.0]],
-  "web_actions": [["scroll", "log", "", -600], ["sleep", 1.0]]
+  "web_actions": [["scroll", 600], ["sleep", 1.0]]
 }
