@@ -626,13 +626,26 @@ are dropped until the browser reopens the stream.
 ### State
 
 One store module owns everything components show, as an immutable state replaced
-on each change, with unchanged parts kept by reference. Components read it
+on each change, with unchanged parts kept by reference. The layout's own state,
+which layout applies, the column widths, and whether the sidebar shows, stays
+out of the store, as [Layout](#layout) describes. Components read the store
 through `useOx(select)`, built on React's `useSyncExternalStore`. A selector
 returns a value held in the state or a primitive, never a new object, so a
 component re-renders only when what it reads changes. The store is a module
 singleton with no state library and no React context, since context re-renders
 every consumer and selectors over `useSyncExternalStore` are all a library would
 add.
+
+### Layout
+
+`useLayout` picks the desktop or phone layout by `matchMedia` on the
+`--phone-max-width` token. `App` renders one of them and marks `<html>` with
+`data-layout`, and `tokens.css` overrides the tokens whose phone value differs
+under `[data-layout="phone"]`, so a shared component reads one token in either
+layout. The desktop's column widths and sidebar visibility are `DesktopLayout`'s
+state, starting from the tokens on each load, and a resize keeps the detail at
+its minimum width. The phone shows one level of its stack at a time, the deepest
+the selection reaches, derived from the selection and never held on its own.
 
 ### Streaming bursts
 

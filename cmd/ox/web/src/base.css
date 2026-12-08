@@ -7,7 +7,7 @@
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: var(--text-md);
+  font-size: var(--text-body);
   color: var(--color-label);
   background: var(--color-background);
   -webkit-text-size-adjust: 100%;

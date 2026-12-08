@@ -11,6 +11,8 @@ const sent = (page: Page, method: string) =>
       request.postDataJSON()?.method === method,
   );
 
+const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+
 test("connects through the relay and loads the listing and catalog", async ({ page }) => {
   // Hold the listing request until the shell has shown its loading state,
   // then let the real relay and stand-in answer it.
@@ -27,10 +29,22 @@ test("connects through the relay and loads the listing and catalog", async ({ pa
   try {
     await page.goto("/");
     await Promise.all([listing, catalog]);
-    await expect(page.getByRole("main")).toHaveAttribute("aria-busy", "true");
+    await expect(sessions(page)).toHaveAttribute("aria-busy", "true");
   } finally {
     listingGate.resolve();
   }
-  await expect(page.getByRole("main")).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByRole("heading", { name: "Ox" })).toBeVisible();
+  await expect(sessions(page)).toHaveAttribute("aria-busy", "false");
+  await expect(sessions(page)).toBeVisible();
+  const title = page.getByRole("heading", { name: "Ox" });
+  const emptyState = page.getByRole("heading", { name: "No Session Selected" });
+  if (test.info().project.name === "desktop") {
+    await expect(title).toBeVisible();
+    await expect(emptyState).toBeVisible();
+    await expect(page.getByRole("separator", { name: "Resize Sidebar" })).toHaveAttribute("aria-valuenow", "280");
+    await expect(page.getByRole("separator", { name: "Resize Inspector" })).toHaveCount(0);
+  } else {
+    await expect(title).toHaveCount(0);
+    await expect(emptyState).toHaveCount(0);
+    await expect(page.getByRole("separator")).toHaveCount(0);
+  }
 });

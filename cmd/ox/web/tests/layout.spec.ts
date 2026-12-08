@@ -1,0 +1,104 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./oxd.ts";
+
+test.use({ scene: { workspaces: [] } });
+
+const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+const noSession = (page: Page) => page.getByRole("heading", { name: "No Session Selected" });
+const resizeSidebar = (page: Page) => page.getByRole("separator", { name: "Resize Sidebar" });
+
+// drag drags the handle's center travel pixels rightward with the mouse.
+async function drag(page: Page, handle: ReturnType<Page["getByRole"]>, travel: number) {
+  const box = (await handle.boundingBox())!;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + travel, y);
+  await page.mouse.up();
+}
+
+const value = async (handle: ReturnType<Page["getByRole"]>) => Number(await handle.getAttribute("aria-valuenow"));
+
+test.describe("desktop", () => {
+  test.beforeEach(() => test.skip(test.info().project.name !== "desktop", "covers the desktop layout"));
+
+  test("resizes the sidebar by dragging and by arrow keys", async ({ page }) => {
+    await page.goto("/");
+    const handle = resizeSidebar(page);
+    await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
+    const start = await value(handle);
+
+    await drag(page, handle, 40);
+    await expect(handle).toHaveAttribute("aria-valuenow", String(start + 40));
+
+    await drag(page, handle, 1000);
+    await expect(handle).toHaveAttribute("aria-valuenow", (await handle.getAttribute("aria-valuemax"))!);
+
+    await drag(page, handle, -1000);
+    await expect(handle).toHaveAttribute("aria-valuenow", (await handle.getAttribute("aria-valuemin"))!);
+
+    const min = await value(handle);
+    await handle.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(handle).toHaveAttribute("aria-valuenow", String(min + 10));
+    await page.keyboard.press("ArrowLeft");
+    await expect(handle).toHaveAttribute("aria-valuenow", String(min));
+  });
+
+  test("hides and shows the sidebar, keeping its width until reload", async ({ page }) => {
+    await page.goto("/");
+    const handle = resizeSidebar(page);
+    await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
+    const start = await value(handle);
+    await drag(page, handle, 40);
+    const width = String(start + 40);
+    await expect(handle).toHaveAttribute("aria-valuenow", width);
+
+    await page.getByRole("button", { name: "Hide Sidebar" }).click();
+    await expect(sessions(page)).toBeHidden();
+    await expect(handle).toHaveCount(0);
+    const show = page.getByRole("button", { name: "Show Sidebar" });
+    await expect(show).toBeVisible();
+
+    await show.click();
+    await expect(sessions(page)).toBeVisible();
+    await expect(handle).toHaveAttribute("aria-valuenow", width);
+    await expect(show).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Hide Sidebar" }).click();
+    await expect(show).toBeVisible();
+    await page.reload();
+    await expect(sessions(page)).toBeVisible();
+    await expect(handle).toHaveAttribute("aria-valuenow", String(start));
+    await expect(show).toHaveCount(0);
+  });
+
+  test("switches layouts at the phone width and resets the sidebar", async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 900 });
+    await page.goto("/");
+    await expect(sessions(page)).toBeVisible();
+    await expect(noSession(page)).toHaveCount(0);
+
+    await page.setViewportSize({ width: 701, height: 900 });
+    await expect(noSession(page)).toBeVisible();
+    const handle = resizeSidebar(page);
+    await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
+    const start = await value(handle);
+    await drag(page, handle, 40);
+    await expect(handle).toHaveAttribute("aria-valuenow", String(start + 40));
+    await page.getByRole("button", { name: "Hide Sidebar" }).click();
+    const show = page.getByRole("button", { name: "Show Sidebar" });
+    await expect(show).toBeVisible();
+
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(sessions(page)).toBeVisible();
+    await expect(noSession(page)).toHaveCount(0);
+    await expect(show).toHaveCount(0);
+
+    await page.setViewportSize({ width: 701, height: 900 });
+    await expect(noSession(page)).toBeVisible();
+    await expect(sessions(page)).toBeVisible();
+    await expect(handle).toHaveAttribute("aria-valuenow", String(start));
+  });
+});
