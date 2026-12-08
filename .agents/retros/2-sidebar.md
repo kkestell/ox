@@ -56,3 +56,4 @@ sessions' transcripts.
 | 2 Families | `e74b49f` | 7 (one fix round: capture left the pointer on a clicked row) |
 | 3 Titles and marks | `5fb970d` | 7 (one fix round: capture removed the title fade) |
 | 4 Session menus | `e982728` | 5 (two plans, after three decisions) |
+| 5 Menu dialogs | `d4e4a4e` | 4 (one decision, no replan: the plan already held the answer) |
