@@ -3,7 +3,7 @@
   "platforms": ["ios"],
   "ios_actions": [
     ["type", "/"],
-    ["wait", "/review"]
+    ["wait", "/review, [diff, branch, or files], Review a change with a child session on another model or harness."]
   ],
   "phone_actions": [
     ["type", "textbox", "Message", "/"],
