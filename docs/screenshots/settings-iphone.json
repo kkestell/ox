@@ -3,8 +3,13 @@
   "platforms": ["mac"],
   "select": "Wq7vN2kLx4a",
   "capture_window": "iPhone",
-  "actions": [
+  "mac_actions": [
     ["shortcut", ",", "command"],
     ["sleep", 0.8]
+  ],
+  "desktop_capture": ["dialog", "Settings"],
+  "desktop_actions": [
+    ["click", "button", "Settings"],
+    ["wait", "dialog", "Settings"]
   ]
 }

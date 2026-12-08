@@ -1,0 +1,23 @@
+{
+  "base": "parity-settings-openrouter.json",
+  "openrouter_key": false,
+  "mac_capture": "region",
+  "openrouter_error": "write the key: database is locked",
+  "mac_actions": [
+    ["shortcut", ",", "command"],
+    ["sleep", 0.8],
+    ["click-label", "OpenRouter"],
+    ["sleep", 0.8],
+    ["type", "sk-or-v1-0123456789abcdef"],
+    ["click-label", "Save"],
+    ["sleep", 0.8]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Settings"],
+    ["click", "tab", "OpenRouter"],
+    ["wait", "tabpanel", "OpenRouter"],
+    ["type", "textbox", "API Key", "sk-or-v1-0123456789abcdef"],
+    ["click", "button", "Save"],
+    ["wait-text", "write the key: database is locked"]
+  ]
+}

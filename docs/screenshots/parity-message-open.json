@@ -1,0 +1,19 @@
+{
+  "base": "parity-received.json",
+  "mac_actions": [
+    ["mouse-click-id", "row-received", 1],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "row-received", 1],
+    ["wait", "Query 2: 280 ms"]
+  ],
+  "desktop_actions": [
+    ["click-text", "From: Implement token bucket store"],
+    ["wait-text", "Query 2: 280 ms"]
+  ],
+  "phone_actions": [
+    ["click-text", "From: Implement token bucket store"],
+    ["wait-text", "Query 2: 280 ms"]
+  ]
+}

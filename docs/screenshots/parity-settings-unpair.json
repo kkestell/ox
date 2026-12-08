@@ -1,0 +1,15 @@
+{
+  "base": "settings-iphone.json",
+  "mac_capture": "region",
+  "mac_actions": [
+    ["shortcut", ",", "command"],
+    ["sleep", 0.8],
+    ["click-label", "Unpair All iPhones…"],
+    ["sleep", 0.8]
+  ],
+  "desktop_actions": [
+    ["click", "button", "Settings"],
+    ["click", "button", "Unpair All iPhones…"],
+    ["wait", "alertdialog", "Unpair all iPhones?"]
+  ]
+}

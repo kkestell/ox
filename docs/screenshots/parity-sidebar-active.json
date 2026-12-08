@@ -1,0 +1,16 @@
+{
+  "base": "parity-sidebar-marks.json",
+  "mac_actions": [
+    ["click-label", "Active"],
+    ["sleep", 0.6]
+  ],
+  "ios_actions": [
+    ["tap", "Active"]
+  ],
+  "desktop_actions": [
+    ["click", "radio", "Active"]
+  ],
+  "phone_actions": [
+    ["click", "radio", "Active"]
+  ]
+}

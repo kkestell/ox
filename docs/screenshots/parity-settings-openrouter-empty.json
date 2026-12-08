@@ -1,0 +1,4 @@
+{
+  "base": "parity-settings-openrouter.json",
+  "openrouter_key": false
+}
