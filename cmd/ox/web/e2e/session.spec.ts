@@ -2104,6 +2104,24 @@ async function toggleChildren(page: Page, title: string) {
   await chevron(page, title).click();
 }
 
+test.describe("families on a phone", () => {
+  test.use({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a deep session opens from a family with long titles", async ({ ox: page, services }) => {
+    const root = "Split monorepo builds across all our services";
+    const child = "Port Go services to the common build system";
+    const leaf = "Verify legacy protobuf definitions and tests";
+    await newSession(page, root);
+    const created = await createChild(services, sessionId(page), child, { name: "port" });
+    await createChild(services, created.session_id, leaf, { name: "verify" });
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await chevron(page, root).tap();
+    await chevron(page, child).tap();
+    await sessionButton(page, leaf).tap();
+    await expect(heading(page)).toHaveText(leaf);
+  });
+});
+
 test("only a session with children has a chevron", async ({ ox: page, services }) => {
   await family(page, services);
   await expect(chevron(page, "Parent")).toHaveCount(1);
@@ -2165,7 +2183,7 @@ test("hidden sessions stay hidden through a reconnect", async ({ ox: page, servi
   await expect(listed).toHaveText(["Parent"]);
 });
 
-test("clicking a parent's row beside its buttons opens the session", async ({ ox: page, services }) => {
+test("clicking a row beside its buttons opens its session at any depth", async ({ ox: page, services }) => {
   await family(page, services);
   await sessionButton(page, "Child").click();
   await expect(heading(page)).toHaveText("Child");
@@ -2173,6 +2191,9 @@ test("clicking a parent's row beside its buttons opens the session", async ({ ox
   await sessionItem(page, "Parent").click();
   await expect(sessionButton(page, "Parent")).toHaveAttribute("aria-current", "page");
   await expect(heading(page)).toHaveText("Parent");
+  await sessionItem(page, "Grandchild").click();
+  await expect(sessionButton(page, "Grandchild")).toHaveAttribute("aria-current", "page");
+  await expect(heading(page)).toHaveText("Grandchild");
 });
 
 test("a reload closes every family", async ({ ox: page, services }) => {

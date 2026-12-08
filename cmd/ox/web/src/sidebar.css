@@ -3,13 +3,13 @@
 :root {
   /* The selected row draws gray, as an unfocused Mac sidebar draws it. */
   --sidebar-selection: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 10%));
-  /* Rows: a selection inset from the column's edges, the content inset in
-     it, each level of children a step further in. */
+  /* Headings, root titles and marks share the content gutter; selections
+     extend into it. Only child titles step further in. */
   --sidebar-row-height: 32px;
-  --sidebar-row-inset: 10px;
-  --sidebar-row-padding: 6px;
+  --sidebar-row-inset: var(--space-2);
+  --sidebar-row-padding: var(--space-2);
   --sidebar-row-corner: 8px;
-  --sidebar-indent: 20px;
+  --sidebar-indent: var(--space-4);
   /* The title and its family chevron, the gap before the mark, and the mark's
      column. */
   --sidebar-chevron-gap: 6px;
@@ -20,7 +20,6 @@
   --sidebar-mark-symbol: 17px;
   --sidebar-spinner: 16px;
   /* Workspace headings: 4 points below on the Mac, groups apart. */
-  --sidebar-heading-inset: 4px;
   --sidebar-heading-height: 19px;
   --sidebar-heading-padding: 4px;
   --sidebar-group-gap: 14px;
@@ -38,14 +37,11 @@
   :root {
     --sidebar-selection: light-dark(#d1d1d6, #3a3a3c);
     --sidebar-row-height: 44px;
-    --sidebar-row-inset: 16px;
-    --sidebar-row-padding: 20px;
+    --sidebar-row-inset: var(--space-4);
     --sidebar-row-corner: 10px;
-    --sidebar-indent: 24px;
     --sidebar-chevron-size: 14px;
     --sidebar-mark-symbol: 19px;
     --sidebar-spinner: 20px;
-    --sidebar-heading-inset: 20px;
     --sidebar-heading-height: 44px;
     --sidebar-heading-padding: 10px;
     --sidebar-group-gap: 0px;
@@ -69,14 +65,14 @@ nav.sidebar[hidden] { display: none; }
 .sidebar .group + .group { margin-top: var(--sidebar-group-gap); }
 .sidebar .heading {
   display: flex; align-items: flex-end; height: var(--sidebar-heading-height);
-  margin: 0 var(--sidebar-row-inset); padding: 0 0 var(--sidebar-heading-padding) var(--sidebar-heading-inset);
+  margin: 0 var(--sidebar-row-inset); padding: 0 var(--sidebar-row-padding) var(--sidebar-heading-padding);
   font-size: var(--subheadline); font-weight: var(--font-semibold); color: var(--secondary-label);
 }
 .sidebar .heading button { gap: var(--sidebar-chevron-gap); flex: 1; justify-content: flex-start; min-width: 0; color: inherit; cursor: default; }
-.sidebar .heading .name { min-width: 0; overflow: hidden; white-space: nowrap; }
+.sidebar .heading .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sidebar .chevron, .sidebar .row .family {
   --symbol-size: var(--sidebar-chevron-size);
-  display: flex; justify-content: center; width: var(--sidebar-chevron-width);
+  flex: none; display: flex; justify-content: center; width: var(--sidebar-chevron-width);
 }
 .sidebar .chevron .symbol, .sidebar .row .family .symbol { transition: rotate var(--sidebar-close-duration) ease-in-out; }
 .sidebar [aria-expanded="true"] .chevron .symbol, .sidebar .row .family[aria-expanded="true"] .symbol { rotate: 90deg; }
@@ -108,7 +104,7 @@ nav.sidebar[hidden] { display: none; }
   flex: 0 1 auto; min-width: 0; justify-content: flex-start; margin-left: calc(var(--depth) * var(--sidebar-indent));
   border-radius: 0; cursor: default; text-align: left;
 }
-.sidebar .row .family { flex: none; align-self: stretch; margin-left: var(--sidebar-chevron-gap); border-radius: 0; cursor: default; }
+.sidebar .row .family { align-self: stretch; margin-left: var(--sidebar-chevron-gap); border-radius: 0; cursor: default; }
 .sidebar .row .mark {
   --symbol-size: var(--sidebar-mark-symbol);
   flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: var(--sidebar-mark-width);
