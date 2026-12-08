@@ -144,6 +144,18 @@ test("the keyboard opens a draft and sends its prompt", async ({ ox: page }) => 
   await expect(replies(page)).toHaveText("You said: keyboard prompt");
 });
 
+test("the desktop Files toggle reflects whether the inspector is open", async ({ ox: page }) => {
+  await newSession(page, "first");
+  const toggle = page.getByRole("button", { name: "Files", exact: true });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(files(page)).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(files(page)).toBeHidden();
+});
+
 test("the desktop file detail returns to the transcript with Back", async ({ ox: page, services }) => {
   writeFileSync(join(services.workspace, "a.txt"), "file text");
   await newSession(page, "first");

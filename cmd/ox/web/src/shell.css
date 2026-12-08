@@ -136,7 +136,6 @@
 .toolbar-button:active, .toolbar-button[aria-pressed="true"] {
   background: var(--fill-secondary);
 }
-.toolbar-button[aria-pressed="true"] { color: var(--system-accent); }
 /* The visible capsules are smaller than their full toolbar hit targets. */
 .sections {
   flex: none; display: flex; align-items: center; height: var(--segment-height);

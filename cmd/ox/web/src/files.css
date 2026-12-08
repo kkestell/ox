@@ -14,17 +14,13 @@
 }
 .file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
 .file-tree .entry > .symbol > svg { width: var(--file-icon-size); height: var(--file-icon-size); stroke-width: var(--file-symbol-stroke); }
-.file-tree .entry[aria-current="true"] { color: var(--file-selected-label); background: var(--file-selection); }
-.file-tree .entry[aria-current="true"] > .symbol { color: var(--file-selected-secondary-label); }
+.file-tree .entry[aria-current="true"] { background: var(--sidebar-selection); }
 .file-tree .entry.note { color: var(--secondary-label); }
 /* A name hugs its text, so the chevron follows it. */
 .file-tree .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.file-tree .entry[data-status="added"] > .name { color: var(--system-green); }
-.file-tree .entry[data-status="modified"] > .name { color: var(--system-orange); }
-.file-tree .entry[data-status="deleted"] > .name { color: var(--system-red); }
-.file-tree .entry[aria-current="true"][data-status="added"] > .name { color: var(--file-selected-added); }
-.file-tree .entry[aria-current="true"][data-status="modified"] > .name { color: var(--file-selected-modified); }
-.file-tree .entry[aria-current="true"][data-status="deleted"] > .name { color: var(--file-selected-deleted); }
+.file-tree .entry[data-status="added"] > .name { color: var(--syntax-tag); }
+.file-tree .entry[data-status="modified"] > .name { color: var(--syntax-type); }
+.file-tree .entry[data-status="deleted"] > .name { color: var(--file-deleted); }
 .file-tree .chevron {
   flex: none; display: flex; justify-content: center; width: var(--space-4); margin-left: calc(var(--space-1-5) - var(--file-icon-gap));
   transition: rotate var(--sidebar-close-duration) ease-in-out;
@@ -43,17 +39,17 @@
 }
 .file-tree .changes > .failure { font-weight: var(--font-normal); color: var(--secondary-label); }
 .file-tree .branch { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; color: var(--secondary-label); margin-right: auto; }
-.file-tree .branch > .symbol { justify-content: center; width: var(--file-icon-width); margin-right: var(--file-icon-gap); color: var(--system-accent); }
+.file-tree .branch > .symbol { justify-content: center; width: var(--file-icon-width); margin-right: var(--file-icon-gap); }
 .file-tree .branch > .symbol > svg { width: var(--file-branch-size); height: var(--file-branch-size); stroke-width: var(--file-symbol-stroke); }
 .file-tree .branch > :is(.start, .end) { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .file-tree .branch > .start { text-overflow: ellipsis; }
 .file-tree .branch > .end { display: flex; justify-content: flex-end; }
-.file-tree .changes > .added { margin-left: auto; color: var(--system-green); }
-.file-tree .changes > .removed { color: var(--system-red); }
+.file-tree .changes > .added { margin-left: auto; color: var(--syntax-tag); }
+.file-tree .changes > .removed { color: var(--file-deleted); }
 .phone-stack .file-tree .entry { margin-bottom: var(--space-1-5); }
 .phone-stack .file-tree .changes { padding-right: var(--file-section-inset); }
 .phone-stack .file-tree .branch { color: var(--tertiary-label); }
-.phone-stack .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); color: inherit; }
+.phone-stack .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); }
 
 /* FileView.tsx */
 .file-view {

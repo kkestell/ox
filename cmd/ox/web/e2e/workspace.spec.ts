@@ -667,11 +667,16 @@ test.describe("on a phone", () => {
   });
 });
 
-test("clicking a file opens it and marks its row, and another file replaces it", async ({ ox: page, services }) => {
+test("clicking a changed file opens it and marks its row, and another file replaces it", async ({
+  ox: page,
+  services,
+}) => {
   mkdirSync(join(services.workspace, "src", "nested"), { recursive: true });
+  writeFileSync(join(services.workspace, "src", "nested", "a.txt"), "original\n");
+  gitRepo(services.workspace);
   writeFileSync(join(services.workspace, "src", "nested", "a.txt"), "first\n");
   writeFileSync(join(services.workspace, "src", "b.txt"), "second\n");
-  await newSession(page, "first");
+  await newSession(page, "first", true);
   await showFiles(page);
   await entry(page, "src").click();
   await entry(page, "nested").click();
@@ -681,9 +686,9 @@ test("clicking a file opens it and marks its row, and another file replaces it",
   await expect(page.getByRole("toolbar", { name: "Window" })).toContainText(`${services.workspace}/src/nested`);
   await read.arrived;
   await expect(pane(page)).toHaveText("");
+  await expect(entry(page, "a.txt")).toHaveAttribute("aria-current", "true");
   read.release();
   await expect(pane(page)).toHaveText("first");
-  await expect(entry(page, "a.txt")).toHaveAttribute("aria-current", "true");
 
   await entry(page, "b.txt").click();
   await expect(fileTab(page, "b.txt")).toBeVisible();

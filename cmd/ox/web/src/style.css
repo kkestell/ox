@@ -149,13 +149,8 @@ p { overflow-wrap: break-word; }
   --source-tab: 28px;
   --source-leading: 16px;
   --file-unavailable-symbol: 40px;
-  /* A selected row's text and icons, over the accent color. */
-  --file-selected-label: #fff;
-  --file-selected-secondary-label: rgb(255 255 255 / 70%);
-  --file-selection: light-dark(#1660ef, #216bef);
-  --file-selected-added: light-dark(#006d12, #a2ffd9);
-  --file-selected-modified: light-dark(#a35000, #ffdfb4);
-  --file-selected-deleted: light-dark(#aa0010, #ffb7ba);
+  /* The light syntax red needs a darker tone over the gray selection. */
+  --file-deleted: light-dark(color-mix(in srgb, var(--syntax-keyword) 80%, var(--label)), var(--syntax-keyword));
 
   /* Layers */
   --z-raised: 1;
