@@ -12,9 +12,9 @@ import (
 	"testing"
 )
 
-const docPath = "../../docs/shell-rules.md"
+const docPath = "../../docs/dev/shell-rules.md"
 
-// TestShellRulesDocLists checks that docs/shell-rules.md lists exactly the
+// TestShellRulesDocLists checks that docs/dev/shell-rules.md lists exactly the
 // words in each rule set.
 func TestShellRulesDocLists(t *testing.T) {
 	doc := readDoc(t)
@@ -63,8 +63,8 @@ func TestShellRulesDocLists(t *testing.T) {
 	}
 }
 
-// TestShellRulesDocReasons checks that docs/shell-rules.md quotes every fixed
-// reason autocheck.go reports.
+// TestShellRulesDocReasons checks that docs/dev/shell-rules.md quotes every
+// fixed reason autocheck.go reports.
 func TestShellRulesDocReasons(t *testing.T) {
 	doc := collapse(readDoc(t))
 	file, err := parser.ParseFile(token.NewFileSet(), "autocheck.go", nil, 0)

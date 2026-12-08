@@ -28,7 +28,7 @@ jobs:
       reasoning_effort: high
       instructions: >-
         Claude Code and OpenRouter are not available to you. Judge Claude Code's behavior
-        from docs/harnesses/claude-code.md and the code.
+        from docs/dev/harnesses/claude-code.md and the code.
     secrets:
       openrouter_management_key: ${{ secrets.OPENROUTER_MANAGEMENT_KEY }}
       coral_key_encryption_key: ${{ secrets.CORAL_KEY_ENCRYPTION_KEY }}
