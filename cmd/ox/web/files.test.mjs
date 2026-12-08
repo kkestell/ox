@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFileBrowser, emptyFiles, fileOrder, gitChanges } from "./src/files.ts";
+import { flush } from "solid-js";
+import { createFileBrowser, fileOrder, gitChanges } from "./src/files.ts";
 
 const file = (path, status, added, removed) => ({ path, status, added, removed });
 const plain = (record) => ({ ...record });
@@ -96,16 +97,10 @@ function harness() {
     readFile: (session, path) => ask("read_file", session, path),
     listChanges: (session) => ask("list_changes", session),
   };
-  const state = emptyFiles();
-  let writes = 0;
-  const browser = createFileBrowser(link, state, (change) => {
-    writes++;
-    change(state);
-  });
+  const browser = createFileBrowser(link);
   return {
     browser,
-    state,
-    writes: () => writes,
+    state: browser.state,
     // take returns the requests sent since the last take.
     take: () => sent.splice(0),
     // drop loses the connection: every request in flight ends unanswered.
@@ -193,6 +188,7 @@ test("files list and read for the selected session", async () => {
   await settled();
   assert.deepEqual(h.state.file, { path: "a10.txt", text: value("ten") });
   h.browser.closeFile();
+  flush();
   assert.equal(h.state.file, undefined);
 
   // A read pending at a lost connection is sent on the next.
@@ -238,11 +234,8 @@ test("refreshes asked for while a listing is in flight send it once more when it
     },
   });
 
-  // The follow-ups' identical replies write nothing.
-  const writes = h.writes();
   for (const r of second) answer(r);
   await settled();
-  assert.equal(h.writes(), writes);
   h.browser.updated("one", toolResult, "running");
   assert.deepEqual(
     methods(h.take()),
@@ -265,6 +258,25 @@ test("one changes listing runs at a time, across sessions", async () => {
   const [current] = h.take();
   assert.deepEqual([current.method, current.session], ["list_changes", "two"]);
   assert.equal(h.state.changes, undefined, "the other session's listing is ignored");
+});
+
+test("returning to a session ignores changes listed before leaving it", async () => {
+  const h = harness();
+  h.browser.select("one");
+  h.browser.setShown(true);
+  const listing = h.take().find((r) => r.method === "list_changes");
+  h.browser.select("two");
+  h.take();
+  h.browser.select("one");
+  h.take();
+  listing.answer(value({ branch: "old", files: [] }));
+  await settled();
+  assert.equal(h.state.changes, undefined);
+  const [current] = h.take();
+  assert.equal(current.session, "one");
+  current.answer(value({ branch: "new", files: [] }));
+  await settled();
+  assert.equal(h.state.changes.value.branch, "new");
 });
 
 test("a hidden tree lists nothing, while a file read is still sent", () => {
@@ -344,6 +356,7 @@ test("closing a folder keeps its listing, and reopening it lists it again", asyn
   src.answer(value([{ name: "a.txt", folder: false }]));
   await settled();
   h.browser.setExpanded("src", false);
+  flush();
   assert.equal(h.state.expanded.src, undefined);
   assert.deepEqual(h.state.folders.src, value([{ name: "a.txt", folder: false }]));
   h.browser.setExpanded("src", true);

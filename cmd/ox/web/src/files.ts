@@ -1,3 +1,4 @@
+import { createStore, flush, reconcile } from "solid-js";
 import type { ChangedFile, Changes, FolderEntry, SessionState, Update } from "./protocol";
 
 // Loaded is a reply the file browser shows: its value, or why oxd refused it.
@@ -86,17 +87,18 @@ export function changesFiles(update: Update, before: SessionState | undefined): 
   return update.type === "state" && before === "running" && update.state !== "running";
 }
 
-// createFileBrowser keeps state, through write, as the file tree and the file
+// createFileBrowser keeps the state of the file tree and the file
 // view of the selected session show it, and asks oxd for what they show.
 // Listings are asked for only while the tree is on screen, and the shown
 // file's text whether or not it is. A refresh asked for while the same
 // request is in flight sends it once more when it settles, so a burst sends at
 // most two. One changes listing runs at a time, whichever session it lists. A
 // request the lost connection cut off is sent again on the next connection,
-// unless what it was for is gone. Replies equal to what is shown are not
-// written, so they redraw nothing.
-export function createFileBrowser(link: Link, state: FilesState, write: (change: (draft: FilesState) => void) => void) {
-  let session: string | undefined;
+// unless what it was for is gone. Reconcile applies each reply to the
+// existing store so unchanged fields redraw nothing.
+export function createFileBrowser(link: Link) {
+  const [state, setState] = createStore<FilesState>(emptyFiles());
+  let selection: { id: string } | undefined;
   let shown = false;
   // asking holds the listings and reads in flight for the selected session,
   // each by a token its reply must still match.
@@ -111,7 +113,7 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
   const isRead = (target: Target) => target.startsWith("file:");
 
   function fetch(target: Target) {
-    if (session === undefined || !(shown || isRead(target))) return;
+    if (selection === undefined || !(shown || isRead(target))) return;
     const inFlight = target === "changes" ? listingChanges !== undefined : asking.has(target);
     if (inFlight) {
       refetch.add(target);
@@ -123,21 +125,23 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
     }
     unsent.delete(target);
     const token = {};
-    const from = session;
+    const from = selection;
     if (target === "changes") {
       listingChanges = token;
-      void link.listChanges(from).then((outcome) => settle(target, token, from, outcome));
+      void link.listChanges(from.id).then((outcome) => settle(target, token, from, outcome));
       return;
     }
     asking.set(target, token);
     const path = target.slice(target.indexOf(":") + 1);
-    const request: Promise<Outcome<unknown>> = isRead(target) ? link.readFile(from, path) : link.listFolder(from, path);
+    const request: Promise<Outcome<unknown>> = isRead(target)
+      ? link.readFile(from.id, path)
+      : link.listFolder(from.id, path);
     void request.then((outcome) => settle(target, token, from, outcome));
   }
 
   // settle shows a reply unless it is for a session no longer selected or
   // what it was for is gone, and sends what was asked for meanwhile.
-  function settle(target: Target, token: object, from: string, outcome: Outcome<unknown>) {
+  function settle(target: Target, token: object, from: { id: string }, outcome: Outcome<unknown>) {
     if (target === "changes") {
       if (listingChanges !== token) return;
       listingChanges = undefined;
@@ -145,7 +149,7 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
       if (asking.get(target) !== token) return;
       asking.delete(target);
     }
-    const current = from === session;
+    const current = from === selection;
     const wanted = refetch.delete(target);
     if (outcome.kind === "lost") {
       if (current || wanted) fetch(target);
@@ -153,26 +157,22 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
     }
     if (wanted) fetch(target);
     if (!current) return;
-    if (target === "changes") {
-      const loaded = outcome.kind === "value" ? value(gitChanges(outcome.value as Changes)) : outcome;
-      if (!same(state.changes, loaded))
-        write((s) => {
-          s.changes = loaded;
-        });
-    } else if (target.startsWith("folder:")) {
-      const path = target.slice("folder:".length);
-      const loaded = outcome.kind === "value" ? value(fileOrder(outcome.value as FolderEntry[])) : outcome;
-      if (!same(state.folders[path], loaded))
-        write((s) => {
-          s.folders[path] = loaded;
-        });
-    } else {
-      const loaded = outcome as Loaded<string>;
-      if (!same(state.file?.text, loaded))
-        write((s) => {
-          if (s.file) s.file.text = loaded;
-        });
-    }
+    setState((s) => {
+      if (target === "changes") {
+        const loaded = outcome.kind === "value" ? value(gitChanges(outcome.value as Changes)) : outcome;
+        if (s.changes) reconcile(loaded, null)(s.changes);
+        else s.changes = loaded;
+      } else if (target.startsWith("folder:")) {
+        const path = target.slice("folder:".length);
+        const loaded = outcome.kind === "value" ? value(fileOrder(outcome.value as FolderEntry[])) : outcome;
+        if (s.folders[path]) reconcile(loaded, "name")(s.folders[path]);
+        else s.folders[path] = loaded;
+      } else if (s.file) {
+        const loaded = outcome as Loaded<string>;
+        if (s.file.text) reconcile(loaded, null)(s.file.text);
+        else s.file.text = loaded;
+      }
+    });
   }
 
   // refresh lists the directory, each expanded folder, and the changes again,
@@ -184,23 +184,23 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
   }
 
   function closeFile() {
-    if (state.file)
-      write((s) => {
-        s.file = undefined;
-      });
+    setState((s) => {
+      s.file = undefined;
+    });
     for (const set of [asking, refetch, unsent]) {
       for (const target of set.keys()) if (isRead(target)) set.delete(target);
     }
   }
 
   return {
+    state: state as Readonly<FilesState>,
     // select shows the files of a session, or of none. The previous
     // session's are dropped with their requests, except a changes listing in
     // flight, which runs to its end and whose reply is ignored.
     select(id: string | undefined) {
-      if (id === session) return;
-      session = id;
-      write((s) => {
+      if (id === selection?.id) return;
+      selection = id === undefined ? undefined : { id };
+      setState((s) => {
         s.folders = paths();
         s.expanded = paths();
         s.file = undefined;
@@ -209,6 +209,8 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
       asking.clear();
       refetch.clear();
       unsent.clear();
+      // Refresh reads the new selection's expanded paths.
+      flush();
       refresh();
     },
     // setShown records whether the file tree is on screen. Coming on screen
@@ -223,7 +225,7 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
     },
     // setExpanded opens or closes a folder. An opened folder is listed again.
     setExpanded(path: string, open: boolean) {
-      write((s) => {
+      setState((s) => {
         if (open) s.expanded[path] = true;
         else delete s.expanded[path];
       });
@@ -231,10 +233,10 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
     },
     // showFile shows a file of the selected session's and reads it.
     showFile(path: string) {
-      if (session === undefined) return;
+      if (selection === undefined) return;
       if (state.file?.path !== path) {
         closeFile();
-        write((s) => {
+        setState((s) => {
           s.file = { path };
         });
       }
@@ -245,7 +247,7 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
     // may follow a change to its files. before is the session's state before
     // update.
     updated(id: string, update: Update, before: SessionState | undefined) {
-      if (id === session && changesFiles(update, before)) refresh();
+      if (id === selection?.id && changesFiles(update, before)) refresh();
     },
     // connected sends the requests asked for while the link was down.
     connected() {
@@ -257,6 +259,3 @@ export function createFileBrowser(link: Link, state: FilesState, write: (change:
 export type FileBrowser = ReturnType<typeof createFileBrowser>;
 
 const value = <T>(v: T): Loaded<T> => ({ kind: "value", value: v });
-
-// same is whether two replies hold the same values.
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
