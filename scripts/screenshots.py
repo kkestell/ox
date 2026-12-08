@@ -209,11 +209,13 @@ class Fixture:
         self.now = datetime.now(timezone.utc)
         self.openrouter_key = bool(self.scene.get("openrouter_key", False))
         self.live = {}
+        self.removed = set()
         for sid, spec in self.sessions.items():
             settings = default_settings(spec["harness"])
             settings.update({k: spec[k] for k in ("model", "effort", "permission_mode") if k in spec})
-            self.live[sid] = dict(settings, unread=spec.get("unread"), pending=spec.get("pending"),
-                                  pinned=bool(spec.get("pinned")), archived=bool(spec.get("archived")))
+            self.live[sid] = dict(settings, label=spec["label"], unread=spec.get("unread"), pending=spec.get("pending"),
+                                  pinned=bool(spec.get("pinned")), archived=bool(spec.get("archived")),
+                                  worktree_work=spec.get("worktree_work"))
 
     def session(self, params):
         sid = params.get("session_id")
@@ -221,15 +223,24 @@ class Fixture:
             raise not_found("session")
         return self.sessions[sid]
 
+    def workspace(self, params):
+        """Returns the workspace params names, unless it is unknown or removed."""
+        for ws in self.workspaces:
+            if f"ws-{ws['name']}" == params.get("workspace_id") and ws["name"] not in self.removed:
+                return ws
+        raise not_found("workspace")
+
     def listing(self):
         workspaces = []
         for ws in self.workspaces:
+            if ws["name"] in self.removed:
+                continue
             listed = []
             for sid in ws["sessions"]:
                 if sid not in self.live:
                     continue
                 spec = self.sessions[sid]
-                entry = dict(session_id=sid, label=spec["label"], harness=spec["harness"],
+                entry = dict(session_id=sid, label=self.live[sid]["label"], harness=spec["harness"],
                              created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=spec["state"])
                 if spec["parent"]:
                     entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
@@ -350,9 +361,15 @@ class Fixture:
                 self.openrouter_key = False
                 return {}
             case "workspace/get":
-                if params.get("workspace_id") not in [f"ws-{ws['name']}" for ws in self.workspaces]:
-                    raise not_found("workspace")
+                self.workspace(params)
                 return dict(repository=params["workspace_id"] not in self.scene.get("plain_folders", []))
+            case "workspace/remove":
+                ws = self.workspace(params)
+                if any(sid in self.live for sid in ws["sessions"]):
+                    raise StandInError(-32000, "workspace has sessions")
+                self.removed.add(ws["name"])
+                self.notify("workspace/removed", dict(workspace_id=params["workspace_id"]))
+                return {}
             case "session/get":
                 spec = self.session(params)
                 sid = spec["id"]
@@ -384,8 +401,23 @@ class Fixture:
                     raise StandInError(-32002, "session is busy")
                 if not archive and spec["parent"] and self.live[spec["parent"]]["archived"]:
                     raise StandInError(-32000, "parent session is archived")
+                if archive and not spec["parent"]:
+                    live = self.live[spec["id"]]
+                    if live["worktree_work"] and not params.get("discard_changes"):
+                        raise StandInError(-32004, live["worktree_work"])
+                    live["worktree_work"] = None
                 for member in members:
                     self.flag(member, "archived", archive, "session/archived" if archive else "session/unarchived")
+                return {}
+            case "session/rename":
+                spec = self.session(params)
+                if spec["parent"]:
+                    raise StandInError(-32000, "only a top-level session can be renamed")
+                title = params.get("title", "").strip()
+                if not title or len(title) > 48 or "\n" in title or "\r" in title:
+                    raise StandInError(-32602, "title must be one line of 1 to 48 characters")
+                self.live[spec["id"]]["label"] = title
+                self.notify("session/labeled", dict(session_id=spec["id"], label=title))
                 return {}
             case "session/destroy":
                 spec = self.session(params)

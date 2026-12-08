@@ -109,6 +109,14 @@ export function sessionMenu(listing: readonly Workspace[], id: string) {
   return undefined;
 }
 
+// workspaceMenu is id's workspace and whether its menu's Remove Workspace… is
+// enabled: only for a workspace with no sessions, archived ones included. It is
+// absent while the listing does not hold id.
+export function workspaceMenu(listing: readonly Workspace[], id: string) {
+  const workspace = listing.find((w) => w.workspace_id === id);
+  return workspace && { workspace, removable: !workspace.sessions.length };
+}
+
 // SessionMark is what a session's row shows at its trailing edge.
 export type SessionMark = "waiting" | "running" | "unread" | "background" | "age";
 

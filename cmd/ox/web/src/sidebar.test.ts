@@ -12,6 +12,7 @@ import {
   titleEmphasis,
   toggleCollapsed,
   toggleFamily,
+  workspaceMenu,
 } from "./sidebar.ts";
 
 const workspace = (path: string, sessions: ListedSession[] = []): Workspace => ({
@@ -222,6 +223,20 @@ it("lists a session's menu", () => {
   expect(menu("root", shelved)).toEqual(["pin", "rename", "unarchive", "delete"]);
   expect(menu("kid", root, archived)).toEqual(["unarchive", "delete"]);
   expect(menu("kid", shelved, archived)).toEqual(["unarchive (disabled)", "delete"]);
+});
+
+it("offers Remove Workspace… only for a workspace with no sessions", () => {
+  const listing = [
+    workspace("/empty"),
+    workspace("/attic", [session("shelved", { archived: true })]),
+    workspace("/busy", [session("live", { state: "idle" })]),
+  ];
+  const removable = (id: string) => workspaceMenu(listing, id)?.removable;
+  expect(removable("/empty")).toBe(true);
+  expect(removable("/attic")).toBe(false);
+  expect(removable("/busy")).toBe(false);
+  expect(workspaceMenu(listing, "/busy")?.workspace).toBe(listing[2]);
+  expect(workspaceMenu(listing, "/gone")).toBeUndefined();
 });
 
 it("writes an age in its largest whole unit", () => {

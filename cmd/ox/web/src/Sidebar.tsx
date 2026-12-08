@@ -11,8 +11,8 @@ import {
   Zap,
 } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
-import { Menu } from "./Menu.tsx";
-import type { Point } from "./menu.ts";
+import { Menu, type MenuItem } from "./Menu.tsx";
+import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
@@ -29,6 +29,8 @@ import {
   shortAge,
   sidebarGroups,
   titleEmphasis,
+  workspaceMenu,
+  workspaceName,
 } from "./sidebar.ts";
 
 const sections = [
@@ -68,6 +70,68 @@ const actionLabels: Record<SessionAction, string> = {
   unarchive: "Unarchive",
   delete: "Delete…",
 };
+
+// shownMenu is the open menu's label and items, absent once the listing no
+// longer holds its session or workspace.
+function shownMenu(
+  listing: readonly Workspace[],
+  menu: { kind: "session" | "workspace"; id: string },
+  onAction: (action: SessionAction, session: ListedSession) => void,
+  onRemoveWorkspace: (workspace: Workspace) => void,
+): { label: string; items: MenuItem[] } | undefined {
+  if (menu.kind === "workspace") {
+    const found = workspaceMenu(listing, menu.id);
+    if (!found) return undefined;
+    const { workspace, removable } = found;
+    return {
+      label: workspaceName(workspace.path),
+      items: [{ label: "Remove Workspace…", onSelect: removable ? () => onRemoveWorkspace(workspace) : undefined }],
+    };
+  }
+  const found = sessionMenu(listing, menu.id);
+  if (!found) return undefined;
+  const { session, items } = found;
+  return {
+    label: session.label,
+    items: items.map(({ action, disabled }) => ({
+      label: actionLabels[action],
+      onSelect: disabled ? undefined : () => onAction(action, session),
+    })),
+  };
+}
+
+// WorkspaceHeading is a workspace group's heading. It collapses the group when
+// toggles, and right-click or long press opens the workspace's menu.
+function WorkspaceHeading({
+  id,
+  name,
+  collapsed,
+  toggles,
+  onToggle,
+  onMenu,
+}: {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  toggles: boolean;
+  onToggle: () => void;
+  onMenu: (id: string, at: Point) => void;
+}) {
+  const trigger = useMenuTrigger((at) => onMenu(id, at));
+  const Chevron = collapsed ? ChevronRight : ChevronDown;
+  return (
+    <h2 {...trigger} className={styles.heading}>
+      {toggles ? (
+        <button type="button" aria-expanded={!collapsed} onClick={onToggle}>
+          {name}
+          <Chevron aria-hidden />
+        </button>
+      ) : (
+        <span>{name}</span>
+      )}
+    </h2>
+  );
+}
 
 const SessionRow = memo(function SessionRow({
   session,
@@ -120,6 +184,7 @@ export function Sidebar({
   onToggleFamily,
   onSelect,
   onAction,
+  onRemoveWorkspace,
 }: {
   listing: readonly Workspace[];
   section: Section;
@@ -131,13 +196,15 @@ export function Sidebar({
   onToggleCollapsed: (section: Section, workspaceId: string) => void;
   onToggleFamily: (sessionId: string) => void;
   onSelect: (id: string) => void;
-  onAction: (action: Exclude<SessionAction, "rename">, session: ListedSession) => void;
+  onAction: (action: SessionAction, session: ListedSession) => void;
+  onRemoveWorkspace: (workspace: Workspace) => void;
 }) {
-  const [menu, setMenu] = useState<{ id: string; at: Point }>();
-  const openMenu = useCallback((id: string, at: Point) => setMenu({ id, at }), []);
+  const [menu, setMenu] = useState<{ kind: "session" | "workspace"; id: string; at: Point }>();
+  const openSessionMenu = useCallback((id: string, at: Point) => setMenu({ kind: "session", id, at }), []);
+  const openWorkspaceMenu = useCallback((id: string, at: Point) => setMenu({ kind: "workspace", id, at }), []);
   const closeMenu = useCallback(() => setMenu(undefined), []);
-  const current = menu && sessionMenu(listing, menu.id);
-  if (menu && !current) setMenu(undefined);
+  const shown = menu && shownMenu(listing, menu, onAction, onRemoveWorkspace);
+  if (menu && !shown) setMenu(undefined);
   const groups = useMemo(
     () => sidebarGroups(listing, section, collapsed, openFamilies),
     [listing, section, collapsed, openFamilies],
@@ -146,23 +213,16 @@ export function Sidebar({
   return (
     <div className={styles.groups}>
       {groups.map((group) => {
-        const Chevron = group.collapsed ? ChevronRight : ChevronDown;
         return (
           <section key={group.id} aria-label={group.name}>
-            <h2 className={styles.heading}>
-              {group.rows.length ? (
-                <button
-                  type="button"
-                  aria-expanded={!group.collapsed}
-                  onClick={() => onToggleCollapsed(section, group.id)}
-                >
-                  {group.name}
-                  <Chevron aria-hidden />
-                </button>
-              ) : (
-                <span>{group.name}</span>
-              )}
-            </h2>
+            <WorkspaceHeading
+              id={group.id}
+              name={group.name}
+              collapsed={group.collapsed}
+              toggles={group.rows.length > 0}
+              onToggle={() => onToggleCollapsed(section, group.id)}
+              onMenu={openWorkspaceMenu}
+            />
             {!group.collapsed && group.rows.length > 0 && (
               <ul className={styles.list}>
                 {group.rows.map(({ session, depth, family }) => (
@@ -174,7 +234,7 @@ export function Sidebar({
                       selected={selected === session.session_id}
                       now={now}
                       onSelect={onSelect}
-                      onMenu={openMenu}
+                      onMenu={openSessionMenu}
                       onToggleFamily={onToggleFamily}
                     />
                   </li>
@@ -184,17 +244,7 @@ export function Sidebar({
           </section>
         );
       })}
-      {menu && current && (
-        <Menu
-          label={current.session.label}
-          at={menu.at}
-          onClose={closeMenu}
-          items={current.items.map(({ action, disabled }) => ({
-            label: actionLabels[action],
-            onSelect: action === "rename" || disabled ? undefined : () => onAction(action, current.session),
-          }))}
-        />
-      )}
+      {menu && shown && <Menu label={shown.label} at={menu.at} onClose={closeMenu} items={shown.items} />}
     </div>
   );
 }

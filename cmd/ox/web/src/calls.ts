@@ -1,12 +1,16 @@
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { currentRoute, select } from "./navigation.ts";
-import type { ListedSession } from "./protocol.ts";
+import type { ListedSession, Workspace } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
-import type { SessionAction } from "./sidebar.ts";
+import { type SessionAction, workspaceName } from "./sidebar.ts";
 import { store } from "./store.ts";
 
 // A call before the first connection fails just like one on a closed connection.
 let call: Rpc = () => Promise.reject(new Disconnected("not connected to oxd"));
+
+// worktreeHoldsWork is oxd's code for refusing to remove a worktree that holds
+// work its removal would lose.
+const worktreeHoldsWork = -32004;
 
 // quiet drops a load that failed because the connection ended; the next
 // connection asks again. Any other failure surfaces as a page error.
@@ -34,24 +38,51 @@ export function connected(next: Rpc) {
   loadSelected();
 }
 
-function failed(action: Exclude<SessionAction, "rename">, error: Error) {
-  const verb = action[0].toUpperCase() + action.slice(1);
-  store.showDialog({ kind: "failed", title: `Can’t ${verb} Session`, message: error.message });
+// failed shows the alert titled title with the call's error.
+const failed = (title: string) => (error: Error) => store.showDialog({ kind: "failed", title, message: error.message });
+
+const sessionFailed = (action: Exclude<SessionAction, "rename">) =>
+  failed(`Can’t ${action[0].toUpperCase() + action.slice(1)} Session`);
+
+export function sessionAction(action: SessionAction, session: ListedSession) {
+  const { session_id, label } = session;
+  switch (action) {
+    case "rename":
+      return store.showDialog({ kind: "rename", session_id, label });
+    case "delete":
+      return store.showDialog({ kind: "delete", session_id, label });
+    case "archive":
+      return call("session/archive", { session_id }).catch((error) => {
+        if (error instanceof RpcError && error.code === worktreeHoldsWork)
+          store.showDialog({ kind: "archive", session_id, label, reason: error.message });
+        else sessionFailed("archive")(error);
+      });
+    default:
+      return call(`session/${action}`, { session_id }).catch(sessionFailed(action));
+  }
 }
 
-export function sessionAction(action: Exclude<SessionAction, "rename">, session: ListedSession) {
-  const { session_id, label } = session;
-  if (action === "delete") return store.showDialog({ kind: "delete", session_id, label });
-  call(`session/${action}`, { session_id }).catch((error) => failed(action, error));
+// renameSession sends the title as typed; oxd trims it.
+export function renameSession(id: string, title: string) {
+  call("session/rename", { session_id: id, title }).catch(failed("Can’t Rename Session"));
+}
+
+export function archiveAnyway(id: string) {
+  call("session/archive", { session_id: id, discard_changes: true }).catch(sessionFailed("archive"));
 }
 
 export function deleteSession(id: string) {
-  call("session/destroy", { session_id: id }).then(
-    () => {
-      if (selectedSession(currentRoute()) === id) select(undefined);
-    },
-    (error) => failed("delete", error),
-  );
+  call("session/destroy", { session_id: id }).then(() => {
+    if (selectedSession(currentRoute()) === id) select(undefined);
+  }, sessionFailed("delete"));
+}
+
+export function confirmRemoveWorkspace(workspace: Workspace) {
+  store.showDialog({ kind: "remove", workspace_id: workspace.workspace_id, name: workspaceName(workspace.path) });
+}
+
+export function removeWorkspace(id: string) {
+  call("workspace/remove", { workspace_id: id }).catch(failed("Can’t Remove Workspace"));
 }
 
 export function routeChanged() {

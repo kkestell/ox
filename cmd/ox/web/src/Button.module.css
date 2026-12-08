@@ -27,6 +27,10 @@
   background: var(--color-accent);
 }
 
+.prominent:disabled {
+  background: var(--color-fill);
+}
+
 .destructive {
   color: var(--color-destructive);
 }

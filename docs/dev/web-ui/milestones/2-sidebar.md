@@ -85,3 +85,5 @@ from the bottom.
   shows the failure alert.
 - Deleting the session open on the desktop clears the selection: the detail
   reads "No Session Selected" and the URL names no session.
+- Every workspace heading opens its menu. Remove Workspace… is disabled for a
+  workspace that has sessions, archived ones included.

@@ -46,9 +46,11 @@ export type Methods = {
   "session/get": [{ session_id: string }, unknown];
   "session/pin": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
-  "session/archive": [{ session_id: string }, Empty];
+  "session/rename": [{ session_id: string; title: string }, Empty];
+  "session/archive": [{ session_id: string; discard_changes?: boolean }, Empty];
   "session/unarchive": [{ session_id: string }, Empty];
   "session/destroy": [{ session_id: string }, Empty];
+  "workspace/remove": [{ workspace_id: string }, Empty];
 };
 
 // Notifications maps each notification the client handles to its params.

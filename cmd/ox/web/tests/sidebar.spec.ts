@@ -22,6 +22,16 @@ const sent = async (page: Page, method: string) =>
     )
   ).postDataJSON().params;
 
+// recorded is the live list of params the page sends for method, from now on.
+const recorded = (page: Page, method: string) => {
+  const params: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.postDataJSON()?.method === method)
+      params.push(request.postDataJSON().params);
+  });
+  return params;
+};
+
 const old = { id: "Zz1Old00aaa", label: "Old idle", state: "parked", ago: 60 };
 const archived = { id: "Zz4Arc00aaa", label: "Archived one", state: "parked", archived: true, ago: 30 };
 test.describe("workspace groups", () => {
@@ -254,11 +264,12 @@ test.describe("families", () => {
   });
 });
 
+const menu = (page: Page, name: string) => page.getByRole("menu", { name, exact: true });
+const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
+const show = (page: Page, title: string) => button(page, title).click({ button: "right" });
+
 test.describe("session menus", () => {
   test.use({ scene: families });
-  const menu = (page: Page, name: string) => page.getByRole("menu", { name, exact: true });
-  const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
-  const show = (page: Page, title: string) => button(page, title).click({ button: "right" });
 
   test("right-click and long press open the same menu", async ({ page }) => {
     await page.goto("/");
@@ -266,10 +277,10 @@ test.describe("session menus", () => {
     const topItems = ["Pin", "Rename…", "Archive", "Delete…"];
     await show(page, "Solo");
     await expect(solo.getByRole("menuitem")).toHaveText(topItems);
-    await expect(item(page, "Rename…")).toBeDisabled();
+    await expect(item(page, "Rename…")).toBeEnabled();
     await expect(item(page, "Pin")).toBeFocused();
     for (const [key, name] of [
-      ["ArrowDown", "Archive"],
+      ["ArrowDown", "Rename…"],
       ["End", "Delete…"],
       ["ArrowDown", "Pin"],
       ["ArrowUp", "Delete…"],
@@ -288,7 +299,12 @@ test.describe("session menus", () => {
     await expect(button(page, "Solo")).toBeFocused();
     await show(page, "Root");
     await expect(menu(page, "Root").getByRole("menuitem")).toHaveText(topItems);
-    for (const name of ["Rename…", "Archive", "Delete…"]) await expect(item(page, name)).toBeDisabled();
+    for (const name of ["Archive", "Delete…"]) await expect(item(page, name)).toBeDisabled();
+    await expect(item(page, "Rename…")).toBeEnabled();
+    for (const name of ["Rename…", "Pin"]) {
+      await page.keyboard.press("ArrowDown");
+      await expect(item(page, name)).toBeFocused();
+    }
     await page.keyboard.press("Escape");
     await family(page, "Root").click();
     await show(page, "Port services");
@@ -351,11 +367,7 @@ test.describe("session menus", () => {
       await expect(dialog).toHaveAccessibleDescription("You can’t undo this action.");
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
     };
-    const destroys: unknown[] = [];
-    page.on("request", (r) => {
-      if (r.method() === "POST" && r.postDataJSON()?.method === "session/destroy")
-        destroys.push(r.postDataJSON().params);
-    });
+    const destroys = recorded(page, "session/destroy");
     await confirm();
     await button(page, "Cancel").click();
     await expect(dialog).toHaveCount(0);
@@ -387,6 +399,178 @@ test.describe("session menus", () => {
     await button(page, "OK").click();
     await expect(dialog).toHaveCount(0);
     await expect(button(page, "Resolvers")).toBeVisible();
+  });
+});
+
+test.describe("menu dialogs", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "cobalt",
+          ago: 400,
+          sessions: [
+            { id: "Co1Tid00aaa", label: "Tidy up", state: "idle", ago: 60 },
+            {
+              id: "Co2Wip00aaa",
+              label: "Work in progress",
+              state: "idle",
+              worktree: true,
+              worktree_work: "worktree has uncommitted changes",
+              ago: 50,
+            },
+          ],
+        },
+        { name: "empty", ago: 300 },
+        { name: "spare", ago: 300 },
+        {
+          name: "attic",
+          ago: 300,
+          sessions: [{ id: "At1Old00aaa", label: "Shelved", state: "parked", archived: true, ago: 200 }],
+        },
+      ],
+    },
+  });
+  const heading = (page: Page, name: string) => nav(page).getByRole("heading", { name, exact: true });
+
+  test("Rename… renames the session", async ({ page, oxd }) => {
+    await page.goto("/");
+    const renames = recorded(page, "session/rename");
+    const dialog = page.getByRole("dialog", { name: "Rename Session" });
+    const field = dialog.getByRole("textbox", { name: "Title" });
+    const rename = dialog.getByRole("button", { name: "Rename" });
+    await show(page, "Tidy up");
+    await item(page, "Rename…").click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("Tidy up");
+    for (const blank of ["", "   "]) {
+      await field.fill(blank);
+      await expect(rename).toBeDisabled();
+      await field.press("Enter");
+      await expect(dialog).toBeVisible();
+    }
+    const long = "0123456789".repeat(5);
+    await field.fill("");
+    await field.pressSequentially(long.slice(0, 49));
+    await expect(field).toHaveValue(long.slice(0, 48));
+    await field.fill("Fix the sidebar");
+    await field.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(button(page, "Fix the sidebar")).toBeVisible();
+    expect(renames).toEqual([{ session_id: "Co1Tid00aaa", title: "Fix the sidebar" }]);
+
+    await show(page, "Fix the sidebar");
+    await item(page, "Rename…").click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await show(page, "Fix the sidebar");
+    await item(page, "Rename…").click();
+    await expect(field).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(renames).toHaveLength(1);
+
+    await show(page, "Fix the sidebar");
+    await item(page, "Rename…").click();
+    await oxd.stop();
+    await rename.click();
+    const failed = page.getByRole("alertdialog", { name: "Can’t Rename Session" });
+    await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
+    await failed.getByRole("button", { name: "OK" }).click();
+    await expect(failed).toHaveCount(0);
+  });
+
+  test("Archiving a worktree that holds work confirms first", async ({ page }) => {
+    await page.goto("/");
+    const archives = recorded(page, "session/archive");
+    const row = button(page, "Work in progress");
+    const dialog = page.getByRole("alertdialog", { name: "Archive “Work in progress” anyway?" });
+    const archive = async () => {
+      await show(page, "Work in progress");
+      await item(page, "Archive").click();
+      await expect(dialog).toHaveAccessibleDescription(
+        "The worktree has uncommitted changes. Archiving deletes the worktree and this work. You can’t undo this action.",
+      );
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    };
+    await archive();
+    expect(archives).toEqual([{ session_id: "Co2Wip00aaa" }]);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await archive();
+    await dialog.getByRole("button", { name: "Archive" }).click();
+    await expect(row).toHaveCount(0);
+    expect(archives.at(-1)).toEqual({ session_id: "Co2Wip00aaa", discard_changes: true });
+    await section(page, "Archived").check();
+    await expect(row).toBeVisible();
+
+    // The discarded work is gone, so unarchiving and archiving again needs no confirmation.
+    await show(page, "Work in progress");
+    await item(page, "Unarchive").click();
+    await expect(row).toHaveCount(0);
+    await section(page, "Workspaces").check();
+    await show(page, "Work in progress");
+    await item(page, "Archive").click();
+    await expect(row).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+    expect(archives).toEqual([
+      { session_id: "Co2Wip00aaa" },
+      { session_id: "Co2Wip00aaa" },
+      { session_id: "Co2Wip00aaa", discard_changes: true },
+      { session_id: "Co2Wip00aaa" },
+    ]);
+  });
+
+  test("the workspace heading's menu removes an empty workspace", async ({ page, oxd }) => {
+    await page.goto("/");
+    const removes = recorded(page, "workspace/remove");
+    const remove = item(page, "Remove Workspace…");
+    await heading(page, "empty").click({ button: "right" });
+    await expect(menu(page, "empty").getByRole("menuitem")).toHaveText(["Remove Workspace…"]);
+    await expect(remove).toBeEnabled();
+    await page.keyboard.press("Escape");
+    for (const name of ["attic", "cobalt"]) {
+      await heading(page, name).click({ button: "right" });
+      await expect(menu(page, name)).toBeVisible();
+      await expect(remove).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(menu(page, name)).toHaveCount(0);
+    }
+    const cobalt = button(page, "cobalt");
+    const touch = { pointerType: "touch", isPrimary: true, clientX: 60, clientY: 60 };
+    await cobalt.dispatchEvent("pointerdown", touch);
+    await expect(menu(page, "cobalt")).toBeVisible();
+    await cobalt.dispatchEvent("pointerup", touch);
+    await cobalt.dispatchEvent("click");
+    await expect(remove).toBeDisabled();
+    await expect(cobalt).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+
+    const dialog = page.getByRole("alertdialog", { name: "Remove “empty”?" });
+    const confirm = async () => {
+      await heading(page, "empty").click({ button: "right" });
+      await remove.click();
+      await expect(dialog).toHaveAccessibleDescription("The folder stays on disk.");
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    };
+    await confirm();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(removes).toEqual([]);
+    await confirm();
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await expect(heading(page, "empty")).toHaveCount(0);
+    expect(removes).toEqual([{ workspace_id: "ws-empty" }]);
+
+    await heading(page, "spare").click({ button: "right" });
+    await remove.click();
+    await oxd.stop();
+    await page.getByRole("alertdialog", { name: "Remove “spare”?" }).getByRole("button", { name: "Remove" }).click();
+    const failed = page.getByRole("alertdialog", { name: "Can’t Remove Workspace" });
+    await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
+    await failed.getByRole("button", { name: "OK" }).click();
+    await expect(failed).toHaveCount(0);
   });
 });
 

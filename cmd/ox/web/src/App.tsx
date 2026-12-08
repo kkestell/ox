@@ -2,12 +2,19 @@ import { MessagesSquare, TriangleAlert, Unplug } from "lucide-react";
 import { useLayoutEffect } from "react";
 import { Button } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
-import { deleteSession, sessionAction } from "./calls.ts";
+import {
+  archiveAnyway,
+  confirmRemoveWorkspace,
+  deleteSession,
+  removeWorkspace,
+  renameSession,
+  sessionAction,
+} from "./calls.ts";
 import { useMinuteClock } from "./clock.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
-import { Alert, Confirmation } from "./Dialog.tsx";
+import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
-import { useLayout } from "./layout.ts";
+import { useLayout, useVisibleInsets } from "./layout.ts";
 import { back, open, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
@@ -26,6 +33,7 @@ export function App() {
   const dialog = useOx((s) => s.dialog);
   const now = useMinuteClock();
   const layout = useLayout();
+  useVisibleInsets();
   const route = useRoute();
   const id = selectedSession(route);
   // title is the selected session's label, or "Ox" with none selected or one
@@ -57,6 +65,7 @@ export function App() {
       onToggleFamily={store.toggleFamily}
       onSelect={select}
       onAction={sessionAction}
+      onRemoveWorkspace={confirmRemoveWorkspace}
     />
   );
 
@@ -100,12 +109,44 @@ export function App() {
   return (
     <>
       {screen}
+      {dialog?.kind === "rename" && (
+        <Prompt
+          title="Rename Session"
+          field="Title"
+          value={dialog.label}
+          maxLength={48}
+          action="Rename"
+          accepts={(title) => title.trim() !== ""}
+          onSubmit={(title) => renameSession(dialog.session_id, title)}
+          onClose={store.closeDialog}
+        />
+      )}
       {dialog?.kind === "delete" && (
         <Confirmation
           title={`Delete “${dialog.label}”?`}
           message="You can’t undo this action."
           action="Delete"
+          destructive
           onConfirm={() => deleteSession(dialog.session_id)}
+          onClose={store.closeDialog}
+        />
+      )}
+      {dialog?.kind === "archive" && (
+        <Confirmation
+          title={`Archive “${dialog.label}” anyway?`}
+          message={`The ${dialog.reason}. Archiving deletes the worktree and this work. You can’t undo this action.`}
+          action="Archive"
+          destructive
+          onConfirm={() => archiveAnyway(dialog.session_id)}
+          onClose={store.closeDialog}
+        />
+      )}
+      {dialog?.kind === "remove" && (
+        <Confirmation
+          title={`Remove “${dialog.name}”?`}
+          message="The folder stays on disk."
+          action="Remove"
+          onConfirm={() => removeWorkspace(dialog.workspace_id)}
           onClose={store.closeDialog}
         />
       )}

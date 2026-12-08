@@ -1,16 +1,24 @@
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
 import styles from "./Dialog.module.css";
 
 type DialogProps = { title: string; message: string; onClose: () => void };
 
+// Modal is a modal dialog whose form's buttons close it. Only a confirmation
+// takes the phone's bottom placement, and a prompt is a plain dialog rather
+// than an alert.
 function Modal({
+  kind,
   title,
   message,
   onClose,
   onConfirm,
   children,
-}: DialogProps & {
+}: {
+  kind: "alert" | "confirmation" | "prompt";
+  title: string;
+  message?: string;
+  onClose: () => void;
   onConfirm?: () => void;
   children: ReactNode;
 }) {
@@ -23,17 +31,17 @@ function Modal({
   return (
     <dialog
       ref={ref}
-      role="alertdialog"
+      role={kind === "prompt" ? undefined : "alertdialog"}
       aria-labelledby={heading}
-      aria-describedby={description}
-      className={[styles.modal, onConfirm && styles.confirmation].filter(Boolean).join(" ")}
+      aria-describedby={message === undefined ? undefined : description}
+      className={[styles.modal, kind === "confirmation" && styles.confirmation].filter(Boolean).join(" ")}
       onClose={(event) => {
         if (event.currentTarget.returnValue === "confirm") onConfirm?.();
         onClose();
       }}
     >
       <h2 id={heading}>{title}</h2>
-      <p id={description}>{message}</p>
+      {message !== undefined && <p id={description}>{message}</p>}
       <form method="dialog">{children}</form>
     </dialog>
   );
@@ -41,7 +49,7 @@ function Modal({
 
 export function Alert(props: DialogProps) {
   return (
-    <Modal {...props}>
+    <Modal kind="alert" {...props}>
       <Button type="submit" variant="prominent" autoFocus>
         OK
       </Button>
@@ -49,13 +57,61 @@ export function Alert(props: DialogProps) {
   );
 }
 
-export function Confirmation({ action, ...props }: DialogProps & { action: string; onConfirm: () => void }) {
+export function Confirmation({
+  action,
+  destructive,
+  ...props
+}: DialogProps & { action: string; destructive?: boolean; onConfirm: () => void }) {
   return (
-    <Modal {...props}>
+    <Modal kind="confirmation" {...props}>
       <Button type="submit" value="cancel" autoFocus>
         Cancel
       </Button>
-      <Button type="submit" value="confirm" variant="destructive">
+      <Button type="submit" value="confirm" variant={destructive ? "destructive" : "prominent"}>
+        {action}
+      </Button>
+    </Modal>
+  );
+}
+
+// Prompt asks for one line of text, starting from value, in a field that takes
+// focus as the first control in the dialog. Its action is the
+// form's only submit button, so Return in the field submits it, and does
+// nothing while accepts refuses the text.
+export function Prompt({
+  title,
+  field,
+  value,
+  maxLength,
+  action,
+  accepts,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  field: string;
+  value: string;
+  maxLength: number;
+  action: string;
+  accepts: (text: string) => boolean;
+  onSubmit: (text: string) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(value);
+  return (
+    <Modal kind="prompt" title={title} onClose={onClose} onConfirm={() => onSubmit(text)}>
+      <input
+        className={styles.field}
+        type="text"
+        aria-label={field}
+        placeholder={field}
+        value={text}
+        maxLength={maxLength}
+        autoComplete="off"
+        onChange={(event) => setText(event.target.value)}
+      />
+      <Button onClick={(event) => event.currentTarget.closest("dialog")!.close()}>Cancel</Button>
+      <Button type="submit" value="confirm" variant="prominent" disabled={!accepts(text)}>
         {action}
       </Button>
     </Modal>

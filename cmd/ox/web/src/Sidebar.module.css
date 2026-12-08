@@ -11,6 +11,9 @@
   color: var(--color-label-secondary);
   font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .heading button,

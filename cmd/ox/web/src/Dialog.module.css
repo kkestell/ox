@@ -26,8 +26,33 @@
 
 .modal form {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-4);
+}
+
+/* A prompt's field fills the line above its buttons. */
+.field {
+  flex: 1 0 100%;
+  min-height: var(--row-height);
+  margin: var(--space-6) 0 var(--space-2);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+.field:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+/* A centered dialog on the phone sits in the area the on-screen keyboard
+   leaves. */
+:root[data-layout="phone"] .modal:not(.confirmation) {
+  inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
 }
 
 :root[data-layout="phone"] .confirmation {
