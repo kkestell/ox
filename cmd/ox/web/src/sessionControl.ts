@@ -24,7 +24,7 @@ const isDisconnect = (e: Error) => e instanceof Disconnected;
 // encode is a prompt's text and its images as base64, as oxd takes them.
 const encode = (prompt: Outgoing) => ({
   text: prompt.text,
-  ...(prompt.images.length ? { images: prompt.images.map((i) => base64(i.data)) } : {}),
+  ...(prompt.images.length ? { images: prompt.images.map(base64) } : {}),
 });
 
 // isWorking is whether a session runs a turn or waits on an approval.
@@ -61,7 +61,7 @@ function createComposerState() {
 // once oxd creates it. archived is whether the session is archived, and busy
 // whether it or an ancestor has a session list request in flight.
 export function createSessionControl(
-  id: string,
+  id: string | undefined,
   rpc: Connection["rpc"],
   snapshot: () => SessionSnapshot | undefined,
   state: () => SessionState | undefined,
@@ -82,7 +82,13 @@ export function createSessionControl(
   const [scroll, setScroll] = createSignal<number | "bottom">("bottom");
   // free is whether the connection is up, the session is live and not
   // archived, and nothing of the session's is in flight.
-  const free = () => connected() && snapshot() !== undefined && !archived() && !busy() && store().request === undefined;
+  const free = () =>
+    id !== undefined &&
+    connected() &&
+    snapshot() !== undefined &&
+    !archived() &&
+    !busy() &&
+    store().request === undefined;
   const sendable = createMemo(() => chat.sendable(store(), text()));
   const canSend = createMemo(() => free() && snapshot()?.queued.length === 0 && sendable() && loads() === 0);
   const working = createMemo(() => isWorking(state()));
@@ -131,7 +137,7 @@ export function createSessionControl(
   // answer sends the user's answer to an approval. The approval leaves the
   // list until oxd replies, and returns with its draft if oxd refuses.
   function answer(a: Approval, response: ApprovalResponse) {
-    if (!canAnswer(a)) return;
+    if (id === undefined || !canAnswer(a)) return;
     edit((c) => {
       c.answering[a.id] = "sending";
       c.error = undefined;
@@ -154,7 +160,6 @@ export function createSessionControl(
   }
 
   return {
-    id,
     text,
     setText,
     images: () => store().images,
@@ -189,7 +194,7 @@ export function createSessionControl(
     // detach removes an image from the composer.
     detach: (image: Attachment) =>
       edit((c) => {
-        c.images = c.images.filter((i) => i.id !== image.id);
+        c.images = c.images.filter((i) => i !== image);
         return undefined;
       }),
     // restoreImages puts a saved draft's images in the composer.
@@ -216,7 +221,7 @@ export function createSessionControl(
     // inFlight is the configuration in flight.
     inFlight: () => chat.pending(store()),
     send() {
-      if (!canSend()) return;
+      if (id === undefined || !canSend()) return;
       let prompt!: Outgoing;
       edit((c) => {
         prompt = chat.take(c, text());
@@ -236,15 +241,15 @@ export function createSessionControl(
       );
     },
     configure(patch: SettingsPatch) {
-      if (canConfigure())
+      if (id !== undefined && canConfigure())
         dispatch({ kind: "configure", patch }, rpc("session/configure", { session_id: id, ...patch }));
     },
     interrupt() {
-      if (canStop()) dispatch({ kind: "interrupt" }, rpc("session/interrupt", { session_id: id }));
+      if (id !== undefined && canStop()) dispatch({ kind: "interrupt" }, rpc("session/interrupt", { session_id: id }));
     },
     // canCreate is whether a draft can create its session once its
     // repository is known.
-    canCreate: () => connected() && store().request === undefined && sendable() && loads() === 0,
+    canCreate: () => id === undefined && connected() && store().request === undefined && sendable() && loads() === 0,
     // create takes the draft's prompt and sends it in session/create with its
     // settings, and calls onCreated with the session's ID and the prompt
     // under the message ID oxd gave it.

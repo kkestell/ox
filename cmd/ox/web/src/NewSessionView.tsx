@@ -3,7 +3,7 @@ import { createImageDrop } from "./Attachments";
 import { Composer } from "./Composer";
 import type { Sent } from "./chat";
 import { Disconnected } from "./connection";
-import { loadDrafts, type SavedDraft, saveDrafts } from "./drafts";
+import { loadDrafts, nextDraftSlot, type SavedDraft, saveDrafts } from "./drafts";
 import { Icon, type SymbolName } from "./Icon";
 import {
   type Catalog,
@@ -26,8 +26,8 @@ type Ox = ReturnType<typeof useOx>;
 // text, images, error, and creation live in its control. Once oxd creates
 // its session, created holds the session's ID and sent prompt until the page
 // lists the session.
-function createNewSession(ox: Ox, id: string, initial: NewSessionForm) {
-  const control = ox.control(id);
+function createNewSession(ox: Ox, slot: string, initial: NewSessionForm) {
+  const control = ox.draftControl();
   const [form, setForm] = createSignal(initial);
   const [repository, setRepository] = createSignal<Repository>("unknown");
   const [created, setCreated] = createSignal<{ sessionId: string; sent: Sent }>();
@@ -50,7 +50,7 @@ function createNewSession(ox: Ox, id: string, initial: NewSessionForm) {
   };
   const offersWorktree = () => repository() === true;
   return {
-    id,
+    id: slot,
     control,
     form,
     repository,
@@ -100,7 +100,7 @@ export function createNewSessions(ox: Ox, storageError: (message: string) => voi
     setState((s) => {
       s.drafts = s.drafts.filter((d) => d.id !== draft.id);
     });
-    ox.release(draft.id);
+    draft.control.dispose();
   };
 
   onSettled(() => {
@@ -150,7 +150,7 @@ export function createNewSessions(ox: Ox, storageError: (message: string) => voi
       loaded()
         ? drafts().flatMap((d): SavedDraft[] =>
             d.control.sendable() && !d.created()
-              ? [{ id: d.id, form: d.form(), text: d.control.text(), images: d.control.images() }]
+              ? [{ id: d.id, form: d.form(), text: d.control.text(), images: [...d.control.images()] }]
               : [],
           )
         : undefined,
@@ -182,7 +182,14 @@ export function createNewSessions(ox: Ox, storageError: (message: string) => voi
       }
       const wanted = workspace ?? current?.form().workspace_id ?? shown.workspace;
       const id = workspaces.find((w) => w.id === wanted)?.id ?? workspaces[0].id;
-      const draft = createNewSession(ox, `draft-${crypto.randomUUID()}`, newSessionForm(id, defaults));
+      let slot: string;
+      try {
+        slot = nextDraftSlot();
+      } catch (error) {
+        storageError(`Could not open draft: ${(error as Error).message}`);
+        return undefined;
+      }
+      const draft = createNewSession(ox, slot, newSessionForm(id, defaults));
       setState((s) => {
         s.drafts.push(draft);
       });

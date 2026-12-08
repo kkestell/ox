@@ -14,7 +14,7 @@ test("attach takes PNG, JPEG, GIF and WebP signatures", () => {
     bytes("RIFF\0\x01\x02\x03WEBPVP8 "),
   ];
   assert.deepEqual(signatures.map(mimeType), ["image/png", "image/jpeg", "image/gif", "image/gif", "image/webp"]);
-  assert.equal(attach(signatures, [{ id: "existing", data: png }]).images.length, 6);
+  assert.equal(attach(signatures, [png]).images.length, 6);
   for (const refused of [bytes("hello"), bytes("RIFF....WAVEfmt "), png.slice(0, -1), new Uint8Array()]) {
     assert.equal(isImage(refused), false);
     assert.deepEqual(attach([...signatures, refused], []), { error: notImages });

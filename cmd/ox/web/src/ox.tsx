@@ -217,6 +217,23 @@ function createOx() {
     return c;
   }
 
+  // A local draft has a composer but no session ID. It owns its control
+  // until discarded or adopted by the daemon-created session.
+  const draftControl = () =>
+    createRoot((dispose) => ({
+      ...createSessionControl(
+        undefined,
+        (method, params) => connection.rpc(method, params),
+        () => undefined,
+        () => undefined,
+        ready,
+        () => false,
+        () => false,
+        async () => {},
+      ),
+      dispose,
+    }));
+
   // release forgets the page's control of a session that will never exist.
   const release = (id: string) => {
     controls.get(id)?.dispose();
@@ -750,7 +767,7 @@ function createOx() {
     files,
     show,
     control,
-    release,
+    draftControl,
     destroy: (id: string) => requestFor(id, "destroy"),
     // archive archives a session and those beneath it; discard removes its
     // worktree even when that loses work.
