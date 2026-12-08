@@ -87,3 +87,5 @@ from the bottom.
   reads "No Session Selected" and the URL names no session.
 - Every workspace heading opens its menu. Remove Workspace… is disabled for a
   workspace that has sessions, archived ones included.
+- Once Ox accepts a folder from Add Workspace, the sidebar switches to
+  Workspaces, where the new workspace shows.

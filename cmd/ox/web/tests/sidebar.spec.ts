@@ -131,6 +131,65 @@ test.describe("with no workspaces", () => {
     await expect(nav(page).getByText("No Archived Sessions", { exact: true })).toBeVisible();
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
   });
+
+  test("Add Workspace adds the folder at an absolute path", async ({ page, oxd }) => {
+    await page.goto("/");
+    await section(page, "Active").check();
+    await expect(nav(page).getByText("No Active Sessions", { exact: true })).toBeVisible();
+    const creates = recorded(page, "workspace/create");
+    const addWorkspace = button(page, "Add Workspace");
+    const dialog = page.getByRole("dialog", { name: "Add Workspace" });
+    const field = dialog.getByRole("textbox", { name: "Absolute path on Mac" });
+    const add = dialog.getByRole("button", { name: "Add", exact: true });
+    await addWorkspace.click();
+    await expect(dialog).toHaveAccessibleDescription("Enter the folder’s path on the Mac running Ox.");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("");
+    await expect(add).toBeDisabled();
+    for (const path of ["~/Developer/harbor", "Developer/harbor"]) {
+      await field.fill(path);
+      await expect(add).toBeDisabled();
+      await field.press("Enter");
+      await expect(dialog).toBeVisible();
+    }
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(creates).toEqual([]);
+
+    const path = "/Users/sam/Developer/harbor";
+    await addWorkspace.click();
+    await expect(field).toHaveValue("");
+    await field.fill(path);
+    await expect(add).toBeEnabled();
+    await field.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(nav(page).getByRole("heading")).toHaveText(["harbor"]);
+    expect(creates).toEqual([{ path }]);
+
+    // Adding an already registered folder switches sections without duplicating it.
+    await section(page, "Archived").check();
+    await addWorkspace.click();
+    await field.fill(path);
+    await add.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(nav(page).getByRole("heading")).toHaveText(["harbor"]);
+    expect(creates).toEqual([{ path }, { path }]);
+
+    await oxd.stop();
+    const sidebar =
+      test.info().project.name === "desktop" ? page.getByRole("complementary", { name: "Sidebar" }) : page;
+    await expect(sidebar.getByRole("status")).toHaveText("Reconnecting to oxd…");
+    await sidebar.getByRole("button", { name: "Add Workspace", exact: true }).click();
+    await field.fill("/Users/sam/Developer/cove");
+    await add.click();
+    const failed = page.getByRole("alertdialog", { name: "Can’t Add Workspace" });
+    const ok = failed.getByRole("button", { name: "OK" });
+    await expect(ok).toBeFocused();
+    await ok.click();
+    await expect(failed).toHaveCount(0);
+  });
 });
 
 const families = {

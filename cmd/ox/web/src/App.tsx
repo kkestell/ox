@@ -1,8 +1,9 @@
-import { MessagesSquare, TriangleAlert, Unplug } from "lucide-react";
+import { FolderPlus, MessagesSquare, Plus, TriangleAlert, Unplug } from "lucide-react";
 import { useLayoutEffect } from "react";
-import { Button } from "./Button.tsx";
+import { Button, IconButton } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
 import {
+  addWorkspace,
   archiveAnyway,
   confirmRemoveWorkspace,
   deleteSession,
@@ -51,6 +52,13 @@ export function App() {
       </EmptyState>
     ) : undefined;
   const notice = <ConnectionNotice link={link} />;
+  const footer = (
+    <IconButton
+      icon={layout === "desktop" ? Plus : FolderPlus}
+      label="Add Workspace"
+      onClick={() => store.showDialog({ kind: "add" })}
+    />
+  );
 
   const sections = <SectionControl section={section} onChange={store.setSection} />;
   const sessions = listing && (
@@ -86,6 +94,7 @@ export function App() {
         title={title}
         files={id !== undefined}
         notice={notice}
+        footer={footer}
       >
         {body}
       </DesktopLayout>
@@ -97,6 +106,7 @@ export function App() {
         route={route}
         title={title}
         notice={notice}
+        footer={footer}
         failure={failure}
         onBack={back}
         onFiles={() => {
@@ -109,6 +119,18 @@ export function App() {
   return (
     <>
       {screen}
+      {dialog?.kind === "add" && (
+        <Prompt
+          title="Add Workspace"
+          message="Enter the folder’s path on the Mac running Ox."
+          field="Absolute path on Mac"
+          verbatim
+          action="Add"
+          accepts={(path) => path.startsWith("/")}
+          onSubmit={addWorkspace}
+          onClose={store.closeDialog}
+        />
+      )}
       {dialog?.kind === "rename" && (
         <Prompt
           title="Rename Session"

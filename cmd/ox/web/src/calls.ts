@@ -77,6 +77,12 @@ export function deleteSession(id: string) {
   }, sessionFailed("delete"));
 }
 
+// The workspace reaches the listing through workspace/created. Turn to the
+// one section that lists a workspace with no sessions.
+export function addWorkspace(path: string) {
+  call("workspace/create", { path }).then(() => store.setSection("workspaces"), failed("Can’t Add Workspace"));
+}
+
 export function confirmRemoveWorkspace(workspace: Workspace) {
   store.showDialog({ kind: "remove", workspace_id: workspace.workspace_id, name: workspaceName(workspace.path) });
 }

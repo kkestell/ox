@@ -8,6 +8,7 @@ export type Dialog =
   | { readonly kind: "delete"; readonly session_id: string; readonly label: string }
   // archive asks before archiving a session whose worktree holds work; reason is oxd's.
   | { readonly kind: "archive"; readonly session_id: string; readonly label: string; readonly reason: string }
+  | { readonly kind: "add" }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
   | { readonly kind: "failed"; readonly title: string; readonly message: string };
 

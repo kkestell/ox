@@ -8,8 +8,8 @@ import { useColumnWidth } from "./useColumnWidth.ts";
 // DesktopLayout is the sidebar, the detail under title holding children, and,
 // while files is true and the Files toggle shows it, the inspector beside the
 // detail. The toggle is disabled while files is false. The sidebar and
-// inspector resize by their handles and hide. notice shows at the sidebar's
-// foot.
+// inspector resize by their handles and hide. notice shows above the sidebar's
+// footer.
 export function DesktopLayout({
   loading,
   sections,
@@ -17,6 +17,7 @@ export function DesktopLayout({
   title,
   files,
   notice,
+  footer,
   children,
 }: {
   loading: boolean;
@@ -26,6 +27,7 @@ export function DesktopLayout({
   // files is whether a session is selected, whose files the inspector shows.
   files: boolean;
   notice: ReactNode;
+  footer: ReactNode;
   children: ReactNode;
 }) {
   const [sidebarShown, setSidebarShown] = useState(true);
@@ -51,6 +53,7 @@ export function DesktopLayout({
           {sessions}
         </nav>
         {notice}
+        <footer className={styles.sidebarFooter}>{footer}</footer>
       </aside>
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}
       <div className={styles.detail}>

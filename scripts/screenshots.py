@@ -181,7 +181,7 @@ class Fixture:
         self.directories = scene.get("directories", {})
         self.notify = lambda method, params: None
         self.sessions = {}
-        self.workspaces = []
+        self.declared = []
         overrides = scene.get("session_overrides", {})
         for ws in scene.get("workspaces", []):
             path = f"{HOME}/{ws['name']}"
@@ -202,11 +202,12 @@ class Fixture:
 
             for spec in ws.get("sessions", []):
                 add(spec)
-            self.workspaces.append(dict(name=ws["name"], path=path, ago=ws["ago"], sessions=ids))
+            self.declared.append(dict(workspace_id=f"ws-{ws['name']}", path=path, ago=ws["ago"], sessions=ids))
         self.reset()
 
     def reset(self):
         self.now = datetime.now(timezone.utc)
+        self.workspaces = list(self.declared)
         self.openrouter_key = bool(self.scene.get("openrouter_key", False))
         self.live = {}
         self.removed = set()
@@ -226,14 +227,14 @@ class Fixture:
     def workspace(self, params):
         """Returns the workspace params names, unless it is unknown or removed."""
         for ws in self.workspaces:
-            if f"ws-{ws['name']}" == params.get("workspace_id") and ws["name"] not in self.removed:
+            if ws["workspace_id"] == params.get("workspace_id") and ws["workspace_id"] not in self.removed:
                 return ws
         raise not_found("workspace")
 
     def listing(self):
         workspaces = []
         for ws in self.workspaces:
-            if ws["name"] in self.removed:
+            if ws["workspace_id"] in self.removed:
                 continue
             listed = []
             for sid in ws["sessions"]:
@@ -253,7 +254,7 @@ class Fixture:
                     entry["worktree"] = spec["worktree"]
                 listed.append(entry)
             listed.sort(key=lambda s: s["created_at"])
-            workspaces.append(dict(workspace_id=f"ws-{ws['name']}", path=ws["path"],
+            workspaces.append(dict(workspace_id=ws["workspace_id"], path=ws["path"],
                                    created_at=stamp(self.now, ws["ago"]), sessions=listed))
         return dict(workspaces=workspaces)
 
@@ -363,11 +364,22 @@ class Fixture:
             case "workspace/get":
                 self.workspace(params)
                 return dict(repository=params["workspace_id"] not in self.scene.get("plain_folders", []))
+            case "workspace/create":
+                path = params.get("path", "")
+                if not path.startswith("/"):
+                    raise StandInError(-32602, "path must be an absolute directory path")
+                for ws in self.workspaces:
+                    if ws["path"] == path and ws["workspace_id"] not in self.removed:
+                        return dict(workspace_id=ws["workspace_id"])
+                workspace_id = f"ws-added-{len(self.workspaces)}"
+                self.workspaces.append(dict(workspace_id=workspace_id, path=path, ago=0, sessions=[]))
+                self.notify("workspace/created", dict(workspace_id=workspace_id, path=path, created_at=stamp(self.now, 0)))
+                return dict(workspace_id=workspace_id)
             case "workspace/remove":
                 ws = self.workspace(params)
                 if any(sid in self.live for sid in ws["sessions"]):
                     raise StandInError(-32000, "workspace has sessions")
-                self.removed.add(ws["name"])
+                self.removed.add(ws["workspace_id"])
                 self.notify("workspace/removed", dict(workspace_id=params["workspace_id"]))
                 return {}
             case "session/get":

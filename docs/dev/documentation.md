@@ -14,8 +14,9 @@ JSON-RPC methods (`workspace/list`, `workspace/get`, `harness/list`,
 `session/list_changes`, `session/read_file`, `session/mark_read`,
 `session/configure`, `session/send`, `session/pin`, `session/unpin`,
 `session/rename`, `session/archive`, `session/unarchive`, `session/destroy`,
-`workspace/remove`). A scene's `images` are drawn by ImageMagick. To open a
-scene in a browser, serve it and run the relay command it prints:
+`workspace/create`, `workspace/remove`). A scene's `images` are drawn by
+ImageMagick. To open a scene in a browser, serve it and run the relay command it
+prints:
 
 ```sh
 scripts/screenshots.py serve parity-messages

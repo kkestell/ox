@@ -8,7 +8,8 @@ import { depth, fileName, type Route } from "./route.ts";
 // holding children, its files, and a file. It renders every level up to the
 // route's and shows only that one, so a lower level keeps its scroll and
 // state under the ones above it. notice shows under each level's header, and
-// failure, when present, fills the sidebar, Files, and file levels.
+// failure, when present, fills the sidebar, Files, and file levels. The
+// footer stays at the foot of the sidebar.
 export function PhoneLayout({
   loading,
   sections,
@@ -16,6 +17,7 @@ export function PhoneLayout({
   route,
   title,
   notice,
+  footer,
   failure,
   children,
   onBack,
@@ -27,6 +29,7 @@ export function PhoneLayout({
   route: Route;
   title: string;
   notice: ReactNode;
+  footer: ReactNode;
   failure?: ReactNode;
   children: ReactNode;
   onBack: () => void;
@@ -43,6 +46,7 @@ export function PhoneLayout({
             {sessions}
           </nav>
         )}
+        <footer className={styles.footer}>{footer}</footer>
       </main>
       {top >= 1 && (
         <main hidden={top !== 1} className={styles.level}>
