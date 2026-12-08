@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ask, expect, newDraft, prompt, send, sessionButton, stop, test, toolCall, waiting } from "./ui";
+import { ask, expect, isRequest, newDraft, prompt, send, sessionButton, stop, test, waiting } from "./ui";
 
 const denial = { behavior: "deny", message: "User declined to answer" };
 
@@ -8,9 +8,10 @@ test("the browser-safe denial shortcut delivers a permission reply", async ({ ox
   await newDraft(page);
   const card = await ask(page, "Bash", '{"command":"ls"}');
   await card.getByRole("textbox", { name: "Reply" }).fill("Not now.");
+  const answer = page.waitForRequest(isRequest("session/approve"));
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(card).toHaveCount(0);
-  await expect(toolCall(page, "Bash")).toContainText(JSON.stringify({ behavior: "deny", message: "Not now." }));
+  expect((await answer).postDataJSON().params.response).toEqual({ behavior: "deny", message: "Not now." });
 });
 
 test("the Decline shortcut denies an answered question from its Other field", async ({ ox: page }) => {
@@ -22,9 +23,10 @@ test("the Decline shortcut denies an answered question from its Other field", as
   );
   await card.getByRole("textbox", { name: "Other answer" }).fill("Green");
   await expect(card.getByRole("button", { name: "Submit" })).toBeEnabled();
+  const answer = page.waitForRequest(isRequest("session/approve"));
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(card).toHaveCount(0);
-  await expect(toolCall(page, "AskUserQuestion")).toContainText(JSON.stringify(denial));
+  expect((await answer).postDataJSON().params.response).toEqual(denial);
 });
 
 test("a working session offers Stop from Send's context menu when the draft is nonempty", async ({ ox: page }) => {
