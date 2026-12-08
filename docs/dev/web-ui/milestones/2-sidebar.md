@@ -1,0 +1,73 @@
+# 2. Session sidebar
+
+The sessions list, its menus, and the dialogs they open.
+
+**Scenes:** `iphone-sidebar`, `parity-archived`, `parity-sidebar-active`,
+`parity-sidebar-active-empty`, `parity-sidebar-archived`,
+`parity-sidebar-collapsed`, `parity-sidebar-families`, `parity-sidebar-marks`,
+`parity-sidebar-open`, `parity-sidebar-priority`, `parity-menu-child`,
+`parity-menu-session`.
+
+## Sections and ordering
+
+- Active, Workspaces, and Archived, chosen by the segmented control. Workspaces
+  is the default.
+- Workspaces sort by name, Finder-style, with ties broken by path.
+- Within a workspace: pinned top-level sessions newest first, then other
+  top-level sessions newest first. Children sit beneath their parent, oldest
+  first.
+- Active keeps a top-level session that is pinned, or where it or any descendant
+  is neither parked nor archived, along with the rows leading to it. A workspace
+  with nothing listed drops out. With nothing left, it reads "No Active
+  Sessions".
+- Archived lists archived top-level families, grouped by workspace.
+
+## Families and workspace groups
+
+- A family is closed until opened. A closed family still shows each waiting
+  descendant and the rows on the path down to it.
+- The family chevron is its own button: it opens and closes without selecting
+  the row.
+- A workspace group collapses from anywhere on its heading. A heading has no
+  chevron when its group lists nothing. Workspaces and Active share collapse
+  state; Archived keeps its own.
+
+## Rows
+
+- A title is one line. When cut short it fades out over its end instead of
+  ending in an ellipsis.
+- A title is bold when the session is pinned, waiting, or unread.
+- Waiting and unread titles shimmer, all in step on one clock, and stop under
+  `prefers-reduced-motion`. No other row shimmers.
+- One trailing mark per row, the first that applies: waiting, running, unread,
+  background, then age. Age reads `now`, `Nm`, `Nh`, `Nd`, `Nw`, or `Ny`, and
+  updates every minute. Archived rows show only unread or age. Parked rows look
+  idle.
+
+## Menus and dialogs
+
+- Workspace heading: Remove Workspace…, offered only for a workspace with no
+  sessions, archived ones included. It confirms with "Remove "X"?" and "The
+  folder stays on disk."
+- Top-level session: Pin or Unpin, Rename…, Archive or Unarchive, Delete….
+- Child session: Archive or Unarchive, Delete…. Unarchive is disabled while the
+  parent is archived.
+- Delete… is offered only for a session with no children. It confirms with
+  "Delete "X"?", "You can't undo this action.", Delete, and Cancel.
+- Archiving a session whose worktree holds work confirms with "Archive "X"
+  anyway?" and "The <reason>. Archiving deletes the worktree and this work. You
+  can't undo this action."
+- Rename… opens "Rename Session" with a Title field of one line, up to 48
+  characters. Rename is disabled while the title is blank.
+- Add Workspace, at the foot of the sidebar, asks for "Absolute path on Mac",
+  with "Enter the folder's path on the Mac running Ox." Add is enabled only for
+  a path starting with `/`.
+- A failed action shows an alert with OK.
+
+## Unread and notifications
+
+- The selected session is marked read while the page is visible and focused.
+- While the page is hidden, an approval or an unread turn posts a notification,
+  withdrawn once read. Clicking it opens that session.
+
+## Decisions made during the build

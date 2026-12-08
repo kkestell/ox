@@ -1,5 +1,5 @@
-.PHONY: run-dev restart-dev build-go build-web test-go test-web test-live update-fixtures lint-go lint-web format-go \
-	format-web format-docs measure install-hooks compare bench-web
+.PHONY: run-dev restart-dev build-go build-web test-go test-live update-fixtures lint-go lint-web format-go \
+	format-web format-docs measure install-hooks compare
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -19,8 +19,7 @@ export OPENROUTER_API_KEY
 # embeds; the build reruns when a file it reads changes.
 WEB := cmd/ox/web
 WEB_DIST := $(WEB)/dist/index.html
-WEB_SOURCES := $(shell find $(WEB)/src -type f 2>/dev/null) \
-	$(addprefix $(WEB)/,index.html package-lock.json tsconfig.json)
+WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
 
 # run-dev runs oxd built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
@@ -65,22 +64,13 @@ $(WEB)/node_modules: $(WEB)/package-lock.json
 	npm --prefix $(WEB) ci
 	touch $@
 
-# lint-web checks the web client's TypeScript, and test-web runs its unit
-# tests.
+# lint-web checks the web client with Biome.
 lint-web: $(WEB)/node_modules
 	npm --prefix $(WEB) run lint
-
-test-web: lint-web
-	npm --prefix $(WEB) test
 
 # format-web rewrites the web client in the style lint-web checks.
 format-web: $(WEB)/node_modules
 	npm --prefix $(WEB) run format
-
-# bench-web measures streaming, scrolling, and bundle size against budgets.
-# ONLY selects scenario prefixes; RUNS, BASE, and PROFILE configure the run.
-bench-web: $(WEB)/node_modules
-	npm --prefix $(WEB) run bench -- $(ONLY)
 
 # compare captures the web client headless for every scene in
 # docs/screenshots/, or the ones named in ONLY, and writes images that set it

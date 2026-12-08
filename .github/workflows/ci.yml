@@ -44,7 +44,7 @@ jobs:
           key: go-${{ hashFiles('go.sum') }}-${{ github.run_id }}
           restore-keys: go-${{ hashFiles('go.sum') }}-
       - uses: dprint/check@v2.6
-      - run: make test-go test-web
+      - run: make test-go lint-web
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:

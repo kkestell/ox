@@ -61,10 +61,10 @@ capture. Indices are zero-based and default to zero:
 
 Each step waits until the stand-in `oxd` has answered the requests it set off.
 `desktop_capture` and `phone_capture` capture an element by `[role, name,
-index?]` rather than the full viewport. A failed action, uncaught page error,
-missing reference, or capture whose size differs from its reference makes the
-comparison exit nonzero; a page that makes no request to `oxd` stops it at the
-first scene. For each captured scene, platform, and scheme, it writes:
+index?]` rather than the full viewport. A failed action, uncaught page error, or
+missing reference makes the comparison exit nonzero; a page that makes no
+request to `oxd` stops it at the first scene. For each captured scene, platform,
+and scheme, it writes:
 
 - `<platform>-<scheme>.png`: the reference and the web capture at 1×, labeled,
   stacked on the desktop and side by side on the phone.

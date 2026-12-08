@@ -3,37 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc && vite build",
-    "lint": "biome check . && tsc && tsc -p bench",
+    "build": "vite build",
+    "lint": "biome check .",
     "fix": "biome check --write .",
-    "format": "biome format --write .",
-    "test": "node --test *.test.mjs",
-    "bench": "playwright install --only-shell chromium && node bench/bench.ts"
-  },
-  "dependencies": {
-    "@tree-sitter-grammars/tree-sitter-toml": "0.7.0",
-    "@tree-sitter-grammars/tree-sitter-yaml": "0.7.0",
-    "@ungap/raw-json": "^0.4.4",
-    "markdown-it": "^15.0.3",
-    "tree-sitter-bash": "0.25.1",
-    "tree-sitter-c": "0.24.1",
-    "tree-sitter-cpp": "0.23.4",
-    "tree-sitter-css": "0.23.2",
-    "tree-sitter-go": "0.25.0",
-    "tree-sitter-html": "0.23.2",
-    "tree-sitter-java": "0.23.5",
-    "tree-sitter-javascript": "0.23.1",
-    "tree-sitter-json": "0.24.8",
-    "tree-sitter-python": "0.23.6",
-    "tree-sitter-ruby": "0.23.1",
-    "tree-sitter-rust": "0.24.0",
-    "tree-sitter-typescript": "0.23.2",
-    "web-tree-sitter": "0.25.10"
+    "format": "biome format --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@playwright/test": "^1.65.1",
-    "@types/emscripten": "^1.41.6",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"

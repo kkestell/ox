@@ -1,0 +1,102 @@
+---
+name: ox-task
+description: Carry one task of the web client rewrite through `/ox-plan`, `/ox-work`, and `/ox-review`, plus a visual check when the task changes what renders, each run by its own Ox child session in the shared checkout; check the facts, and commit the task as one commit. Use as a milestone orchestrator running `/ox-milestone`. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+argument-hint: "[task description naming its milestone file, rules, and scenes]"
+---
+
+Use this skill only when the user invokes it or explicitly asks for it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative.
+
+## Objective
+
+Delegate each stage to its own child session and retain responsibility for the result. Judge nothing yourself that a stage judges: check the facts the stages report, and commit the completed task.
+
+## Child sessions
+
+Start each stage as a new child session with `create_session`, with harness `claude`, model `claude-opus-5-5`, and effort `high`, in this checkout. Title it `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each session with `archive_session` once its final response is in.
+
+Each session asks the user directly, with the AskUserQuestion tool, for any decision its skill would ask the user for, and only for decisions the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle. After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; bring the user a blocker only when progress requires their decision or an external change.
+
+## Start
+
+1. Read `<task> $ARGUMENTS </task>`. If it is empty, ask the user what to build with the AskUserQuestion tool and stop. Read the milestone file it names.
+2. Run `git status --short`. If anything is staged or changed, tell the user it would land in the commit and stop.
+3. If the task asks only for a visual check, go to Visual check. With no findings, give the final response without committing. With findings, they are the only work: go to Fix, and in Check the facts, require only the fix's review, not a plan or work log.
+
+## Plan
+
+4. Start the planning session with this message:
+
+   > Run `/ox-plan <task>`. When the plan is staged, reply with `/ox-plan`'s final response.
+
+5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. When it leaves a product question nothing settles, ask the user with the AskUserQuestion tool, add the answer under "Decisions made during the build" in the milestone file it belongs to, stage that file, and start a new planning session. If the planning session reports that the code makes a rule of a milestone file unworkable, bring that to the user the same way. Otherwise, take the plan path from its response.
+
+## Implement
+
+6. Start the work session with this message:
+
+   > Run `/ox-work <plan path>`. When the work is staged, reply with `/ox-work`'s final response.
+
+7. Take the review scope from the Next line of its response.
+
+## Review
+
+8. Start the review session with this message:
+
+   > Run `/ox-review <review scope>`. When the review is staged, reply with `/ox-review`'s final response.
+
+## Visual check
+
+9. If the task changes what the web client renders, start a visual session after each review, as the last stage before the facts are checked, with this message:
+
+   > Run `make compare ONLY="<scenes>"` and report its exit status and every problem it prints. Read each side-by-side and overlay it writes against its reference, under `docs/dev/web-ui/reference/README.md` and `<milestone file>`. Judge only <what this task delivers, plus anything earlier tasks built that this task broke; or, for the milestone's closing check, everything that milestone and earlier milestones build>. Report only what is missing or wrong: an element, icon, border, background, state, the hierarchy, or proportions far off. Differences in position, gap, or line break are not findings. Edit nothing. Reply with the exit status, then a table of findings with columns ID, Scene, Platform, Scheme, and Finding, or `No findings.`, then the paths of the side-by-sides you read.
+
+## Check the facts
+
+10. Check what the stages report, without reviewing the code or reading the captures yourself:
+    - Run the tests the change can break yourself, as `AGENTS.md` says, rather than relying on a stage's report. They pass. A test that fails and then passes on its one rerun is flaky: stop and bring it to the user with the failing run's trace.
+    - The visual session's `make compare` exited zero, and it read a side-by-side for every scene you named, on each platform the scene lists.
+    - `git diff --cached --name-only -- . ':(exclude).agents'` lists code changes, unless a visual-check task found nothing.
+    - The plan, a work log in `.agents/work/`, and a review in `.agents/reviews/` exist and are staged.
+    - When the task changed the phone layout, the work log records the check in Safari in the iOS Simulator.
+
+## Fix
+
+11. If a test fails, a check above fails, or the visual session reports findings, start a fix session with this message:
+
+    > Fix these problems in the staged change for `<plan path, or the task>`: <failures and findings, with their evidence>. Read the plan, work log, and review first, where they exist. Stage the fixes, and reply with one or two sentences on what changed and the files you changed.
+
+12. Then start a new review session on the fix, a new visual session when the task changes what renders, and check the facts again. After two rounds of fixes, stop and bring the user the remaining problems.
+
+## Commit
+
+13. Commit everything staged in one commit. The subject is the plan's title, its first line, or for a visual-check task `Fix what the visual check of <milestone> found`. The body is two or three sentences on what changed, taken from the sessions' responses.
+
+## Final response
+
+When the task is committed, reply in the form below and nothing else. Build it from the sessions' responses and the commit. Lead with the main point, write plainly, and leave out the steps you took.
+
+```markdown
+Two to four sentences saying what was built, how, and whether the task's goal is met.
+
+**Surprises:**
+
+- A departure from the plan, a split-off part of the task, or follow-up work the sessions reported.
+
+| ID | Severity | Fix   | Title                           | Location           |
+| -- | -------- | ----- | ------------------------------- | ------------------ |
+| F1 | High     | Fixed | Parser drops the final token    | `src/parser.rs:42` |
+| F2 | Low      | Fixed | Stale comment on the token loop | `src/parser.rs:57` |
+
+**Visual:** `parity-sidebar-marks` desktop and phone; one finding fixed, none left.
+
+**Plan:** `.agents/plans/YYYY-MM-DD-NNN-slug.md` · **Work log:** `.agents/work/YYYY-MM-DD-NNN-slug.md` · **Review:** `.agents/reviews/YYYY-MM-DD-NNN-slug.md`
+
+**Commit:** `abc1234` · **Lines:** code +80 / −40 (net +40) · tests +40 / −5 (net +35)
+
+**Files:**
+
+- `src/parser.rs` (modified)
+- `src/tokens.rs` (created)
+```
+
+Write `None.` under Surprises if the sessions reported none. The table is the review session's findings table, followed by any later review's; if there were no findings, replace the table with `No findings.` Write `Visual: not run, the task changes nothing that renders.` when it did not run. Drop the documents that a visual-check task has none of. Count lines from the commit, excluding `.agents/`, with `git show --numstat --format= HEAD -- . ':(exclude).agents'`. Count lines in test files and in inline test modules as tests, and the rest as code. List every code file in the commit, marked `(created)` or `(modified)`.

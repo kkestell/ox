@@ -1,8 +1,9 @@
 # Ox
 
-Ox runs Claude Code, Ur, and Pi sessions side by side in Ox.app, a native app
-for Mac and iPhone. `oxd`, the Go daemon, drives the harnesses; Ox.app is its
-SwiftUI client. Optimize for learning and code that is cheap to change.
+Ox runs Claude Code, Ur, and Pi sessions side by side in a web client for the
+desktop and the iPhone. `oxd`, the Go daemon, drives the harnesses; the `ox`
+relay serves the React client in `cmd/ox/web` and connects it to `oxd`.
+Optimize for learning and code that is cheap to change.
 
 ## Code
 
@@ -13,7 +14,7 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
   needs. Fail clearly on what is unsupported.
 - Make illegal states unrepresentable: fields valid only together, or only in
   one state, live in one value that exists only while they are valid. In
-  Swift, that is an enum case with associated values.
+  TypeScript, that is a discriminated union.
 - Give each fact one source and derive the rest. Decide each rule in one place,
   the owner of the state, and have callers take its answer.
 - Check input once at the boundary, into a type that holds only valid values.
@@ -26,14 +27,41 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
 - `internal/agent` changes only for what a real harness needs. Harness payloads
   pass through the server untouched. Session updates have one type,
   `agent.Update`.
-- Ox.app's decisions live in OxKit, where unit tests reach them. Its views lay
-  out and render.
 - A fact inferred from a harness's tool calls or hooks names the event that
   clears it.
 - One name per setting or field across configuration, protocol, store, Go, and
-  Ox.app: the protocol's, such as `permission_mode`.
+  the web client: the protocol's, such as `permission_mode`.
 - Files live under `internal/paths`'s XDG directories. `oxd` errors are
   lowercase with no trailing period. Log lines name the session by ID.
+- An agent never answers a system prompt it did not raise, such as a Keychain
+  dialog. It stops and asks the user.
+
+## Web client
+
+- The client is idiomatic React, built with web conventions. It imitates native
+  behavior, such as sliding screens, only where a requirement asks.
+- Its decisions live in plain modules and hooks, where unit tests reach them.
+  Components take props and render.
+- Every color, spacing, radius, type size and weight, border, shadow, and motion
+  is a token in one tokens file, with light and dark values. Each kind is a
+  small scale; a value between two steps takes the nearest step. A lint rule
+  refuses raw colors and lengths outside the tokens file; zero, percentages,
+  and hairline borders are allowed anywhere.
+- Shared components serve every area. An area adds a component only when none
+  fits.
+- Icons come from Lucide. Markdown and syntax highlighting use established
+  libraries.
+- It runs in Safari on the iPhone, in a tab and as a Home Screen app, and
+  reconnects cleanly when iOS resumes a suspended page. It respects safe-area
+  insets, follows the on-screen keyboard through `visualViewport`, keeps inputs
+  large enough that focusing one never zooms the page, and has a web app
+  manifest for the Home Screen. Right-click and long press open the same menu.
+- Usage and capabilities come from what the harness reports. Nothing is
+  specific to Claude.
+- Test scenes and replay fixtures stay out of the shipped client.
+- A lasting decision about the client's structure, such as how it holds state
+  or renders long lists, is recorded in `docs/dev/architecture.md` when it is
+  made.
 
 ## Tests
 
@@ -44,38 +72,40 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
   on what Ox did, never on what the model wrote or chose.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
-- A new feature or a change to a feature adds no UI test. Ox.app gets a UI
-  test for a nontrivial regression, or for behavior whose implementation is
-  complex or brittle, such as transcript scrolling and following. A change to
-  how Ox.app looks is checked with screenshots. A change that alters a behavior
-  a UI test covers updates that test.
-- A UI test of behavior both platforms share runs on the iPhone. A Mac UI test
-  covers behavior specific to AppKit, such as its scrolling.
-- An agent sees a nontrivial change to Ox.app work before calling it done: it
-  runs `make run-dev`, drives the change in the iPhone Simulator and on the
-  Mac, and takes screenshots. It asks the user before any step that takes the
-  pointer or keyboard.
-- An agent runs the tests a change can break. A change limited to Go or OxKit
-  runs `make test-go` or `make test-kit` and no UI tests. A change to Ox.app
-  runs the iPhone UI tests that cover what it touches with
-  `make test-ios-ui ONLY=<Class or Class/test>`. A change specific to the Mac
-  also runs `make test-mac-ui ONLY=...`, after the agent asks the user, since a
-  Mac run takes over the screen, pointer, and keyboard and waits for any other
-  Mac run. A test runs once.
-- A failing UI test gets one rerun. When the rerun passes, the test is flaky:
-  the agent stops and reports it with the failing run's result bundle. A flaky
+- How the web client looks is checked with `make compare` and screenshots,
+  never by a test.
+- Unit tests, with Vitest, cover the web client's modules and hooks that hold
+  state and rules.
+- Playwright tests cover every feature the user reaches: each interaction, and
+  each state the interface can be in. They run headless, the desktop layout in
+  Chromium and the phone layout in WebKit at phone size, against a stand-in
+  `oxd`. Tests run in parallel, and each seeds only the data it needs.
+- A Playwright test finds elements the way a user does: by role and accessible
+  name, or by label. A test ID serves only an element with no name of its own.
+  Tests never select by CSS class, DOM structure, or position.
+- A Playwright test asserts what the user can perceive and do (what is shown,
+  enabled, selected, focused, or open, and the URL) and what the client sends
+  to `oxd`. It never asserts a color, size, offset, or style, and never the
+  order of controls, except where order is the behavior, such as the sidebar's
+  ordering rules. Each step waits through Playwright's retrying assertions.
+- An agent sees a nontrivial change to the web client work before calling it
+  done: it drives the change at desktop and phone widths and takes
+  screenshots. A change to the phone layout is also checked in Safari in the
+  iOS Simulator.
+- An agent runs the tests a change can break: `make test-go` for Go, and the
+  web client's unit and Playwright tests for the web client. Each check runs a
+  test once; rerunning a failing test to get a pass is never a fix.
+- A failing Playwright test gets one rerun. When the rerun passes, the test is
+  flaky: the agent stops and reports it with the failing run's trace. A flaky
   test is fixed or deleted, never rerun until it passes.
-- The UI tests workflow runs every UI test on GitHub, outside the merge gate,
-  for each push to `main` and each pull request that changes Ox.app. A failure
-  on `main` becomes a `bug` issue.
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 
 ## Pull requests
 
 - Work lands as a pull request unless the user asks otherwise.
-- A pull request that changes Ox.app carries screenshots of the change on the
-  Mac and in the iPhone Simulator, uploaded with `gh pr create --attach` or
+- A pull request that changes the web client carries screenshots of the change
+  at desktop and phone widths, uploaded with `gh pr create --attach` or
   `gh pr edit --attach`.
 
 ## Docs
@@ -96,7 +126,8 @@ it:
 - `docs/dev/harnesses/`: observed Claude Code and Pi behavior.
 - `docs/dev/documentation.md`: scenes, the stand-in `oxd`, and comparing the
   web client with its references.
-- `docs/dev/web-ui/plan.md`: the web client rewrite's plan.
+- `docs/dev/web-ui/`: the web client rewrite's milestones, and the reference
+  screenshots with the rules for comparing against them.
 
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`

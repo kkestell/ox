@@ -198,7 +198,7 @@ def compose(reference_png, web_png, platform, scheme, out_dir, state):
         tile = out_dir / f"{stem}-{n}.png"
         pair(a, b, labels, tile, stack)
         written.append(tile)
-    return written, points
+    return written
 
 
 def compare(args):
@@ -232,12 +232,9 @@ def compare(args):
                     continue
                 print(f"== {name} {platform}", flush=True)
                 for scheme in SCHEMES:
-                    written, points = compose(refs[scheme], web_out(scheme), platform, scheme, out_dir, state)
+                    written = compose(refs[scheme], web_out(scheme), platform, scheme, out_dir, state)
                     for path in written:
                         print(path, flush=True)
-                    if size(web_out(scheme)) != size(refs[scheme]):
-                        problems.append(f"{name} {platform} {scheme}: the web capture is {points['web']}, "
-                                        f"the reference {points['reference']}")
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
