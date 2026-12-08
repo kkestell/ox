@@ -5,6 +5,7 @@
 // registers AskUserQuestion, whose result reports the answers an allow's
 // updatedInput carries.
 export default function (pi) {
+  progress(pi)
   const mcp = process.env.OX_PI_MCP
   // Tool commands do not inherit the forwarder's description.
   delete process.env.OX_PI_MCP
@@ -106,6 +107,29 @@ The user may see only the question dialog: tool results and text you wrote earli
       return undefined
     }
     return { block: true, reason: message ? "The user denied this tool call: " + message : "The user denied this tool call" }
+  })
+}
+
+// OpenAI's reasoning summaries often contain only activity headings. Ask
+// for ordinary assistant text instead, without changing reasoning effort.
+function progress(pi) {
+  let lastText
+  pi.on("agent_start", () => { lastText = undefined })
+  pi.on("message_update", ({ assistantMessageEvent: event }) => {
+    if (event.type === "text_delta" && event.delta.trim()) lastText = performance.now()
+  })
+  pi.on("before_provider_request", ({ payload }, ctx) => {
+    if (ctx.model?.provider !== "openai" && ctx.model?.provider !== "openai-codex") return
+    if (!Array.isArray(payload?.input) || !payload.reasoning) return
+    const { summary, ...reasoning } = payload.reasoning
+    const due = lastText === undefined || performance.now() - lastText >= 15000
+    // Append only to this request, not to the saved conversation or its
+    // cached prefix. A reminder is due until the model actually emits text.
+    const input = due ? [...payload.input, {
+      role: "developer",
+      content: "A user-visible progress update is due. Before any further tool call, emit a short ordinary assistant text message reporting the most important finding so far (or your intended approach if starting). If ready to finish, answer normally. Do not wait for input.",
+    }] : payload.input
+    return { ...payload, reasoning, input }
   })
 }
 
