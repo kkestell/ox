@@ -22,6 +22,8 @@
   --color-fill: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
   --color-fill-subtle: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
 
+  --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
+
   /* Accents */
   --color-accent: light-dark(#007aff, #0a84ff);
   --color-on-accent: #fff;
@@ -93,6 +95,8 @@
   --detail-min-width: 240px;
 
   /* Controls */
+  --dialog-width: 320px;
+  --menu-min-width: 176px;
   --row-height: 32px;
   --icon-button-size: 32px;
   --icon-size: 18px;
@@ -110,6 +114,7 @@
   --text-body: var(--text-xl);
   --text-subheading: var(--text-lg);
   --text-callout: var(--text-lg);
+  --menu-min-width: 180px;
   --row-height: 44px;
   --icon-button-size: 44px;
   --icon-size: 24px;

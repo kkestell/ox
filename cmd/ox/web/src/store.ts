@@ -3,6 +3,10 @@ import type { Link } from "./connection.ts";
 import type { Catalog, ListedSession, Notification, Notifications, Workspace } from "./protocol.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 
+export type Dialog =
+  | { readonly kind: "delete"; readonly session_id: string; readonly label: string }
+  | { readonly kind: "failed"; readonly title: string; readonly message: string };
+
 // State is everything the client shows. It is replaced on each change, with
 // the parts that did not change kept by reference, so a selector that returns
 // a part of it changes only when that part does.
@@ -19,6 +23,7 @@ export type State = {
   readonly catalog?: Catalog;
   // load is the selected session's session/get, absent with none selected.
   readonly load?: SessionLoad;
+  readonly dialog?: Dialog;
 };
 
 // SessionLoad is session/get for the selected session: in flight, answered,
@@ -69,6 +74,12 @@ export function createStore() {
     },
     setCatalog(catalog: Catalog) {
       set({ ...state, catalog });
+    },
+    showDialog(dialog: Dialog) {
+      set({ ...state, dialog });
+    },
+    closeDialog() {
+      set({ ...state, dialog: undefined });
     },
     loading(id: string) {
       set({ ...state, load: { id, status: "loading" } });

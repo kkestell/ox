@@ -212,11 +212,12 @@ class Fixture:
         for sid, spec in self.sessions.items():
             settings = default_settings(spec["harness"])
             settings.update({k: spec[k] for k in ("model", "effort", "permission_mode") if k in spec})
-            self.live[sid] = dict(settings, unread=spec.get("unread"), pending=spec.get("pending"))
+            self.live[sid] = dict(settings, unread=spec.get("unread"), pending=spec.get("pending"),
+                                  pinned=bool(spec.get("pinned")), archived=bool(spec.get("archived")))
 
     def session(self, params):
         sid = params.get("session_id")
-        if sid not in self.sessions:
+        if sid not in self.live:
             raise not_found("session")
         return self.sessions[sid]
 
@@ -225,6 +226,8 @@ class Fixture:
         for ws in self.workspaces:
             listed = []
             for sid in ws["sessions"]:
+                if sid not in self.live:
+                    continue
                 spec = self.sessions[sid]
                 entry = dict(session_id=sid, label=spec["label"], harness=spec["harness"],
                              created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=spec["state"])
@@ -233,7 +236,7 @@ class Fixture:
                 if self.live[sid]["unread"]:
                     entry["unread"] = self.live[sid]["unread"]
                 for flag in ("pinned", "archived"):
-                    if spec.get(flag):
+                    if self.live[sid][flag]:
                         entry[flag] = True
                 if spec.get("worktree"):
                     entry["worktree"] = spec["worktree"]
@@ -280,9 +283,9 @@ class Fixture:
         sid = spec["id"]
         if not any(k in params for k in ("model", "effort", "permission_mode")):
             raise StandInError(-32602, "model, effort, or permission_mode is required")
-        if spec.get("archived"):
-            raise StandInError(-32000, "session is archived")
         live = self.live[sid]
+        if live["archived"]:
+            raise StandInError(-32000, "session is archived")
         modes = [m["id"] for m in self.catalog["permission_modes"]]
         if "permission_mode" in params and params["permission_mode"] not in modes:
             raise StandInError(-32602, f"unknown permission mode {params['permission_mode']}")
@@ -309,6 +312,20 @@ class Fixture:
             update["pending"] = live["pending"]
         self.notify("session/configured", update)
         return {}
+
+    def children(self, spec):
+        return (self.sessions[kid["id"]] for kid in spec.get("children", []) if kid["id"] in self.live)
+
+    def family(self, spec):
+        yield spec
+        for kid in self.children(spec):
+            yield from self.family(kid)
+
+    def flag(self, spec, flag, enabled, notification):
+        sid = spec["id"]
+        if self.live[sid][flag] != enabled:
+            self.live[sid][flag] = enabled
+            self.notify(notification, dict(session_id=sid))
 
     def answer(self, method, params):
         match method:
@@ -352,6 +369,31 @@ class Fixture:
                 if live["pending"]:
                     reply["pending"] = live["pending"]
                 return reply
+            case "session/pin" | "session/unpin":
+                spec = self.session(params)
+                if spec["parent"]:
+                    raise StandInError(-32000, "only a top-level session can be pinned")
+                pin = method == "session/pin"
+                self.flag(spec, "pinned", pin, "session/pinned" if pin else "session/unpinned")
+                return {}
+            case "session/archive" | "session/unarchive":
+                spec = self.session(params)
+                archive = method == "session/archive"
+                members = list(self.family(spec))
+                if archive and any(s["state"] in ("running", "requires_action") or s.get("configuring") for s in members):
+                    raise StandInError(-32002, "session is busy")
+                if not archive and spec["parent"] and self.live[spec["parent"]]["archived"]:
+                    raise StandInError(-32000, "parent session is archived")
+                for member in members:
+                    self.flag(member, "archived", archive, "session/archived" if archive else "session/unarchived")
+                return {}
+            case "session/destroy":
+                spec = self.session(params)
+                if any(self.children(spec)):
+                    raise StandInError(-32000, "session has child sessions")
+                del self.live[spec["id"]]
+                self.notify("session/destroyed", dict(session_id=spec["id"]))
+                return {}
             case "session/image":
                 spec = self.session(params)
                 image = params.get("image_id")
@@ -391,7 +433,7 @@ class Fixture:
                 return self.configure(params)
             case "session/send":
                 spec = self.session(params)
-                if spec.get("archived"):
+                if self.live[spec["id"]]["archived"]:
                     raise StandInError(-32000, "session is archived")
                 if spec.get("queued"):
                     raise StandInError(-32002, "session is busy")

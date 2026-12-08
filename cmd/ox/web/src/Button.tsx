@@ -5,8 +5,13 @@ import styles from "./Button.module.css";
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
 
 // Button is a text button.
-export function Button({ type = "button", className, ...props }: ButtonProps) {
-  return <button type={type} className={join(styles.button, className)} {...props} />;
+export function Button({
+  type = "button",
+  className,
+  variant,
+  ...props
+}: ButtonProps & { variant?: "prominent" | "destructive" }) {
+  return <button type={type} className={join(styles.button, variant && styles[variant], className)} {...props} />;
 }
 
 // IconButton is a button showing only an icon, named by label.

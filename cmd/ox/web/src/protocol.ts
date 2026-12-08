@@ -44,6 +44,11 @@ export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
   "session/get": [{ session_id: string }, unknown];
+  "session/pin": [{ session_id: string }, Empty];
+  "session/unpin": [{ session_id: string }, Empty];
+  "session/archive": [{ session_id: string }, Empty];
+  "session/unarchive": [{ session_id: string }, Empty];
+  "session/destroy": [{ session_id: string }, Empty];
 };
 
 // Notifications maps each notification the client handles to its params.

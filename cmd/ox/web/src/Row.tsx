@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { type AnimationEvent, type CSSProperties, type ReactNode, useId } from "react";
+import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Row.module.css";
 
 // alignShimmer starts a shimmer at the document timeline's origin, so every
@@ -20,6 +21,7 @@ export function Row({
   disclosure,
   mark,
   onClick,
+  onMenu,
 }: {
   title: string;
   selected: boolean;
@@ -30,11 +32,14 @@ export function Row({
   // mark sits at the row's trailing edge and describes the select button.
   mark?: ReactNode;
   onClick: () => void;
+  onMenu?: (at: Point) => void;
 }) {
+  const trigger = useMenuTrigger(onMenu);
   const markId = useId();
   const Chevron = disclosure?.open ? ChevronDown : ChevronRight;
   return (
     <div
+      {...trigger}
       className={[styles.row, depth > 0 && styles.nested, selected && styles.selected].filter(Boolean).join(" ")}
       style={{ "--depth": depth } as CSSProperties}
     >

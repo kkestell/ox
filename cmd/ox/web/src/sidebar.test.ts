@@ -6,6 +6,7 @@ import {
   type Section,
   type SidebarRow,
   sessionMark,
+  sessionMenu,
   shortAge,
   sidebarGroups,
   titleEmphasis,
@@ -194,6 +195,33 @@ it("bolds pinned, waiting, and unread titles, and shimmers only waiting and unre
   expect(emphasis({ state: "background" })).toBeUndefined();
   expect(emphasis({ state: "parked" })).toBeUndefined();
   expect(emphasis({ archived: true, state: "requires_action" })).toBeUndefined();
+});
+
+it("lists a session's menu", () => {
+  const menu = (id: string, ...sessions: ListedSession[]) =>
+    sessionMenu([workspace("/a", sessions)], id)?.items.map((i) => i.action + (i.disabled ? " (disabled)" : ""));
+  const root = session("root", { state: "idle" });
+  const kid = session("kid", { child: child("root"), state: "background" });
+  const leaf = session("leaf", { child: child("kid") });
+  const archived = { ...kid, archived: true };
+  const family = (s: ListedSession) => menu("root", root, kid, s);
+  expect(menu("missing", root)).toBeUndefined();
+  expect(menu("root", root)).toEqual(["pin", "rename", "archive", "delete"]);
+  expect(menu("root", { ...root, pinned: true, state: "running" })).toEqual([
+    "unpin",
+    "rename",
+    "archive (disabled)",
+    "delete",
+  ]);
+  expect(menu("root", root, archived)).toContain("delete (disabled)");
+  expect(family(leaf)).toContain("archive");
+  expect(family({ ...leaf, state: "requires_action" })).toContain("archive (disabled)");
+  expect(menu("kid", root, kid, { ...leaf, state: "running" })).toEqual(["archive (disabled)", "delete (disabled)"]);
+  expect(menu("leaf", root, kid, leaf)).toEqual(["archive", "delete"]);
+  const shelved = { ...root, archived: true };
+  expect(menu("root", shelved)).toEqual(["pin", "rename", "unarchive", "delete"]);
+  expect(menu("kid", root, archived)).toEqual(["unarchive", "delete"]);
+  expect(menu("kid", shelved, archived)).toEqual(["unarchive (disabled)", "delete"]);
 });
 
 it("writes an age in its largest whole unit", () => {

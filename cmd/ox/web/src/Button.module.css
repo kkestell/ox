@@ -22,19 +22,28 @@
   padding: 0;
 }
 
+.prominent {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+
+.destructive {
+  color: var(--color-destructive);
+}
+
 .iconButton svg {
   width: var(--icon-size);
   height: var(--icon-size);
 }
 
 @media (hover: hover) {
-  .button:hover:enabled,
+  .button:not(.prominent):hover:enabled,
   .iconButton:hover:enabled {
     background: var(--color-fill-subtle);
   }
 }
 
-.button:active:enabled,
+.button:not(.prominent):active:enabled,
 .iconButton:active:enabled,
 .button[aria-pressed="true"],
 .iconButton[aria-pressed="true"] {

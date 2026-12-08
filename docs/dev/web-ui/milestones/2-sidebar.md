@@ -78,3 +78,10 @@ from the bottom.
 
 - An empty Workspaces section reads "No Workspaces", and an empty Archived
   section reads "No Archived Sessions".
+- For a session with children, the menu shows Delete… disabled rather than
+  leaving it out.
+- Archive is disabled while the session or any session beneath it is working or
+  waiting. A refusal from `oxd` for a busy state the sidebar can't see still
+  shows the failure alert.
+- Deleting the session open on the desktop clears the selection: the detail
+  reads "No Session Selected" and the URL names no session.

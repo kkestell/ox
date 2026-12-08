@@ -2,8 +2,10 @@ import { MessagesSquare, TriangleAlert, Unplug } from "lucide-react";
 import { useLayoutEffect } from "react";
 import { Button } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
+import { deleteSession, sessionAction } from "./calls.ts";
 import { useMinuteClock } from "./clock.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
+import { Alert, Confirmation } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { useLayout } from "./layout.ts";
 import { back, open, select, useRoute } from "./navigation.ts";
@@ -21,6 +23,7 @@ export function App() {
   const section = useOx((s) => s.section);
   const collapsed = useOx((s) => s.collapsed);
   const openFamilies = useOx((s) => s.openFamilies);
+  const dialog = useOx((s) => s.dialog);
   const now = useMinuteClock();
   const layout = useLayout();
   const route = useRoute();
@@ -53,6 +56,7 @@ export function App() {
       onToggleCollapsed={store.toggleCollapsed}
       onToggleFamily={store.toggleFamily}
       onSelect={select}
+      onAction={sessionAction}
     />
   );
 
@@ -64,32 +68,48 @@ export function App() {
       <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={load.message} />
     ) : null);
 
-  return layout === "desktop" ? (
-    <DesktopLayout
-      loading={loading}
-      sections={sections}
-      sessions={sessions}
-      title={title}
-      files={id !== undefined}
-      notice={notice}
-    >
-      {body}
-    </DesktopLayout>
-  ) : (
-    <PhoneLayout
-      loading={loading}
-      sections={sections}
-      sessions={sessions}
-      route={route}
-      title={title}
-      notice={notice}
-      failure={failure}
-      onBack={back}
-      onFiles={() => {
-        if (id !== undefined) open({ kind: "session", id, view: { kind: "files" } });
-      }}
-    >
-      {body}
-    </PhoneLayout>
+  const screen =
+    layout === "desktop" ? (
+      <DesktopLayout
+        loading={loading}
+        sections={sections}
+        sessions={sessions}
+        title={title}
+        files={id !== undefined}
+        notice={notice}
+      >
+        {body}
+      </DesktopLayout>
+    ) : (
+      <PhoneLayout
+        loading={loading}
+        sections={sections}
+        sessions={sessions}
+        route={route}
+        title={title}
+        notice={notice}
+        failure={failure}
+        onBack={back}
+        onFiles={() => {
+          if (id !== undefined) open({ kind: "session", id, view: { kind: "files" } });
+        }}
+      >
+        {body}
+      </PhoneLayout>
+    );
+  return (
+    <>
+      {screen}
+      {dialog?.kind === "delete" && (
+        <Confirmation
+          title={`Delete “${dialog.label}”?`}
+          message="You can’t undo this action."
+          action="Delete"
+          onConfirm={() => deleteSession(dialog.session_id)}
+          onClose={store.closeDialog}
+        />
+      )}
+      {dialog?.kind === "failed" && <Alert title={dialog.title} message={dialog.message} onClose={store.closeDialog} />}
+    </>
   );
 }

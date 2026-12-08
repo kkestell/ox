@@ -1,5 +1,8 @@
 .row {
   position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   display: flex;
   align-items: center;
   gap: var(--space-3);

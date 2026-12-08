@@ -10,7 +10,9 @@ import {
   MessageSquare,
   Zap,
 } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { Menu } from "./Menu.tsx";
+import type { Point } from "./menu.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
@@ -19,9 +21,11 @@ import {
   type Collapsed,
   emptyText,
   type Section,
+  type SessionAction,
   type SessionMark,
   type SidebarRow,
   sessionMark,
+  sessionMenu,
   shortAge,
   sidebarGroups,
   titleEmphasis,
@@ -56,6 +60,15 @@ function Mark({ session, now }: { session: ListedSession; now: number }) {
   );
 }
 
+const actionLabels: Record<SessionAction, string> = {
+  pin: "Pin",
+  unpin: "Unpin",
+  rename: "Rename…",
+  archive: "Archive",
+  unarchive: "Unarchive",
+  delete: "Delete…",
+};
+
 const SessionRow = memo(function SessionRow({
   session,
   depth,
@@ -63,6 +76,7 @@ const SessionRow = memo(function SessionRow({
   selected,
   now,
   onSelect,
+  onMenu,
   onToggleFamily,
 }: {
   session: ListedSession;
@@ -71,6 +85,7 @@ const SessionRow = memo(function SessionRow({
   selected: boolean;
   now: number;
   onSelect: (id: string) => void;
+  onMenu: (id: string, at: Point) => void;
   onToggleFamily: (id: string) => void;
 }) {
   const id = session.session_id;
@@ -89,6 +104,7 @@ const SessionRow = memo(function SessionRow({
       }
       mark={<Mark session={session} now={now} />}
       onClick={() => onSelect(id)}
+      onMenu={(at) => onMenu(id, at)}
     />
   );
 });
@@ -103,6 +119,7 @@ export function Sidebar({
   onToggleCollapsed,
   onToggleFamily,
   onSelect,
+  onAction,
 }: {
   listing: readonly Workspace[];
   section: Section;
@@ -114,7 +131,13 @@ export function Sidebar({
   onToggleCollapsed: (section: Section, workspaceId: string) => void;
   onToggleFamily: (sessionId: string) => void;
   onSelect: (id: string) => void;
+  onAction: (action: Exclude<SessionAction, "rename">, session: ListedSession) => void;
 }) {
+  const [menu, setMenu] = useState<{ id: string; at: Point }>();
+  const openMenu = useCallback((id: string, at: Point) => setMenu({ id, at }), []);
+  const closeMenu = useCallback(() => setMenu(undefined), []);
+  const current = menu && sessionMenu(listing, menu.id);
+  if (menu && !current) setMenu(undefined);
   const groups = useMemo(
     () => sidebarGroups(listing, section, collapsed, openFamilies),
     [listing, section, collapsed, openFamilies],
@@ -151,6 +174,7 @@ export function Sidebar({
                       selected={selected === session.session_id}
                       now={now}
                       onSelect={onSelect}
+                      onMenu={openMenu}
                       onToggleFamily={onToggleFamily}
                     />
                   </li>
@@ -160,6 +184,17 @@ export function Sidebar({
           </section>
         );
       })}
+      {menu && current && (
+        <Menu
+          label={current.session.label}
+          at={menu.at}
+          onClose={closeMenu}
+          items={current.items.map(({ action, disabled }) => ({
+            label: actionLabels[action],
+            onSelect: action === "rename" || disabled ? undefined : () => onAction(action, current.session),
+          }))}
+        />
+      )}
     </div>
   );
 }

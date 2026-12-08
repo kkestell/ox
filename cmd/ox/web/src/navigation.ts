@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
+import { none, parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
 
 // navigation owns the page's history, the one source of the route. Only the
 // Files and file levels are history entries: open pushes one, and back pops
@@ -35,9 +35,9 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
-export function select(id: string) {
+export function select(id: string | undefined) {
   if (selectedSession(currentRoute()) === id) return;
-  history.replaceState(null, "", url(sessionRoute(id)));
+  history.replaceState(null, "", url(id === undefined ? none : sessionRoute(id)));
   changed();
 }
 
