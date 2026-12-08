@@ -103,9 +103,11 @@ export function createNewSessions(ox: Ox, storageError: (message: string) => voi
     draft.control.dispose();
   };
 
+  let previous: SavedDraft[] = [];
   onSettled(() => {
     loadDrafts().then(
       (saved) => {
+        previous = saved;
         const restored = saved.flatMap((s) => {
           if (!s.text.trim() && !s.images.length) return [];
           const draft = createNewSession(ox, s.id, s.form);
@@ -157,7 +159,10 @@ export function createNewSessions(ox: Ox, storageError: (message: string) => voi
     (saved) => {
       if (!saved) return;
       saving = saving
-        .then(() => saveDrafts(saved))
+        .then(async () => {
+          await saveDrafts(saved, previous);
+          previous = saved;
+        })
         .catch((error: Error) => storageError(`Could not save drafts: ${error.message}`));
     },
   );
