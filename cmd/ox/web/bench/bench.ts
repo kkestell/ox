@@ -10,12 +10,13 @@ import { cpus, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, type BrowserContext, chromium } from "@playwright/test";
-import { fakeConfig, reservePorts, type Services, startServices } from "../e2e/services.ts";
-import { heap, instrument, measure, metrics, type Shown, scroll } from "./page.ts";
+import { fakeConfig, type Services, startServices } from "../e2e/services.ts";
+import { heap, instrument, measure, metrics, painted, type Shown, scroll } from "./page.ts";
 import { summarize } from "./profile.ts";
 import { type Budget, type Results, report, type Samples } from "./report.ts";
 import { Client } from "./rpc.ts";
 import { end, history, historyEnd, jsonl, type Kind, stream } from "./scripts.ts";
+import { verifyStream } from "./verify.ts";
 
 const web = resolve(import.meta.dirname, "..");
 const root = resolve(web, "../../..");
@@ -138,17 +139,25 @@ function streamScenario(kind: Kind, rate: number): Scenario {
       await page.evaluate((text) => {
         window.benchShown = window.bench.watch(text);
       }, end);
-      const script = f.path(`${kind}.jsonl`, stream(kind));
-      const updates = stream(kind).length;
+      const events = stream(kind);
+      const script = f.path(`${kind}.jsonl`, events);
+      await page.evaluate((id) => window.bench.startStream(id), id);
+      const updates = events.length;
       const measuring = await measure(page, cdp, profile);
       const turns = (f.turns as number) + 1;
       f.turns = turns;
       await f.client.request("session/send", { session_id: id, text: `play ${pace(rate)} ${script}` });
       const shown = await opened.shown();
-      const r = await measuring.stop();
       await f.client.turns(id, turns);
+      await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+      await painted(page);
+      const record = await page.evaluate(() => window.bench.endStream());
+      const r = await measuring.stop();
+      await verifyStream(page, events, record);
+      const published = record.updates.map((u) => Date.parse(u.time));
       return {
         msPerUpdate: r.work.task / updates,
+        updatesPerSecond: ((updates - 1) * 1000) / (published.at(-1)! - published[0]),
         busy: (100 * r.work.task) / r.work.wall,
         scriptPerUpdate: r.work.script / updates,
         layoutPerUpdate: r.work.layout / updates,
@@ -170,7 +179,8 @@ async function streamPage(f: Fixture) {
   f.turns = 1;
   const opened = await open(f, `#${id}`, historyEnd);
   await opened.shown();
-  await settle();
+  await opened.page.getByRole("button", { name: "Send", exact: true }).waitFor();
+  await painted(opened.page);
   return opened;
 }
 
@@ -387,7 +397,6 @@ async function main() {
   mkdirSync(out, { recursive: true });
   const stamp = new Date().toISOString().replaceAll(":", "-").replace(/\..*/, "");
   const bin = mkdtempSync(join(tmpdir(), "ox-bench-"));
-  const ports = await reservePorts();
   process.env.OX_E2E_BIN = bin;
   try {
     build(bin);
@@ -405,7 +414,7 @@ async function main() {
     const file = join(out, `${stamp}.json`);
     const save = () => writeFileSync(file, `${JSON.stringify(results, null, 2)}\n`);
     for (const fixture of [...new Set(selected.map((s) => s.fixture))]) {
-      const services = await startServices(fakeConfig, 0);
+      const services = await startServices(fakeConfig);
       const client = new Client(services.socket);
       try {
         const { workspace_id } = await client.request<{ workspace_id: string }>("workspace/create", {
@@ -443,6 +452,7 @@ async function main() {
               process.stderr.write(`${scenario.name} run ${run + 1}/${runs}\n`);
             } finally {
               await opened.close();
+              if (fixture === "streams") await f.client.request("session/destroy", { session_id: f.sessionId });
             }
           }
           if (Object.keys(measured).length) {
@@ -466,7 +476,6 @@ async function main() {
     if (failed) process.exitCode = 1;
   } finally {
     await browser?.close();
-    ports.close();
     rmSync(bin, { recursive: true, force: true });
   }
 }

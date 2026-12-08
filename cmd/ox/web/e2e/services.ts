@@ -2,35 +2,10 @@
 // database, and port, from the binaries in OX_E2E_BIN.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection, createServer, type Server } from "node:net";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-// The relays serve on ports below the range the OS hands out for outgoing
-// connections and port 0, so no connection takes a relay's port while the
-// relay restarts. A run holds the first port of its block, OX_E2E_PORTS, for
-// its whole run, so concurrent runs in other worktrees take other blocks.
-const firstBlock = 20000;
-const blockSize = 100;
-const blocks = 120;
-
-// reservePorts holds the first free block of relay ports, sets OX_E2E_PORTS
-// to its first port, and returns the server that holds it.
-export async function reservePorts(): Promise<Server> {
-  for (let block = 0; block < blocks; block++) {
-    const port = firstBlock + block * blockSize;
-    const server = createServer();
-    const listening = await new Promise<boolean>((resolve) => {
-      server.once("error", () => resolve(false));
-      server.listen(port, "127.0.0.1", () => resolve(true));
-    });
-    if (listening) {
-      process.env.OX_E2E_PORTS = String(port);
-      return server;
-    }
-  }
-  throw new Error("every block of e2e relay ports is in use");
-}
+import { createInterface } from "node:readline";
 
 // stopProcess sends child signal unless it has exited, and waits for its
 // exit. An exit with status 0, on signal, or with status 128 plus its number,
@@ -103,25 +78,31 @@ export type Services = {
   stop(): Promise<void>;
 };
 
-// startServices starts oxd with config and the fake harness. The relay serves
-// on the port of the test's worker, parallelIndex, in the block of ports
-// global-setup.ts reserved for the run.
-export async function startServices(config: object, parallelIndex: number): Promise<Services> {
+// startServices starts oxd and a relay that reports its own OS-assigned port.
+export async function startServices(config: object): Promise<Services> {
   const bin = process.env.OX_E2E_BIN;
   if (!bin) throw new Error("global-setup.ts did not build ox");
-  const port = Number(process.env.OX_E2E_PORTS) + 1 + parallelIndex;
   const dir = mkdtempSync(join(tmpdir(), "ox-e2e-"));
   const workspace = mkdtempSync(join(tmpdir(), "ox-e2e-workspace-"));
   const socket = join(dir, "oxd.sock");
   const database = join(dir, "ox.db");
   const worktrees = join(dir, "worktrees");
-  const url = `http://127.0.0.1:${port}`;
+  let address = "127.0.0.1:0";
+  let url = "";
   // Every configuration the test writes serves the web UI at url.
   const writeConfig = (config: object) =>
-    writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config, web_address: `127.0.0.1:${port}` }));
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config, web_address: address }));
   writeConfig(config);
   // The OpenRouter key stays in memory, so no test reaches the Keychain.
-  const env = { ...process.env, GORACE: "halt_on_error=1", OPENROUTER_API_KEY: "stand-in" };
+  const env = {
+    ...process.env,
+    GORACE: "halt_on_error=1",
+    OPENROUTER_API_KEY: "stand-in",
+    XDG_CONFIG_HOME: join(dir, "config"),
+    XDG_DATA_HOME: join(dir, "data"),
+    XDG_STATE_HOME: join(dir, "state"),
+    XDG_RUNTIME_DIR: dir,
+  };
 
   const startDaemon = () =>
     run(join(bin, "oxd"), [
@@ -139,11 +120,19 @@ export async function startServices(config: object, parallelIndex: number): Prom
   let daemon = startDaemon();
   let relay!: ChildProcess;
   const startRelay = async () => {
-    relay = run(join(bin, "ox"), [`-socket=${socket}`, `-config=${join(dir, "config.json")}`]);
+    relay = run(
+      join(bin, "ox"),
+      [`-socket=${socket}`, `-config=${join(dir, "config.json")}`, `-web-address=${address}`],
+      true,
+    );
+    const bound = await relayAddress(relay);
+    if (url && url !== bound) throw new Error(`relay changed URL from ${url} to ${bound}`);
+    url = bound;
+    address = new URL(url).host;
     await waitFor(url, [relay, daemon]);
   };
-  function run(command: string, args: string[]) {
-    const child = spawn(command, args, { env, stdio: ["ignore", "inherit", "inherit"] });
+  function run(command: string, args: string[], pipe = false) {
+    const child = spawn(command, args, { env, stdio: ["ignore", pipe ? "pipe" : "inherit", "inherit"] });
     child.on("exit", (code, signal) => {
       // A race report stops oxd with exit status 66.
       if (code) console.error(`${command} exited with status ${code}`);
@@ -151,7 +140,21 @@ export async function startServices(config: object, parallelIndex: number): Prom
     });
     return child;
   }
-  await startRelay();
+  async function cleanup() {
+    try {
+      const stopped = await Promise.allSettled([...(relay ? [stopProcess(relay)] : []), stopProcess(daemon)]);
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  }
+  try {
+    await startRelay();
+  } catch (error) {
+    await cleanup().catch(() => {});
+    throw error;
+  }
 
   return {
     url,
@@ -172,14 +175,35 @@ export async function startServices(config: object, parallelIndex: number): Prom
     },
     async stop() {
       const exited = daemon.exitCode;
-      // Both stop even when one exits badly, so a failure leaves neither running.
-      const stopped = await Promise.allSettled([stopProcess(relay), stopProcess(daemon)]);
-      for (const result of stopped) if (result.status === "rejected") throw result.reason;
+      await cleanup();
       if (exited !== null) throw new Error(`oxd exited during the tests with status ${exited}`);
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(workspace, { recursive: true, force: true });
     },
   };
+}
+
+// Readiness comes from the actual child, never from a listener that might
+// already occupy the requested port after a restart.
+function relayAddress(child: ChildProcess): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const lines = createInterface({ input: child.stdout! });
+    const timer = setTimeout(() => finish(new Error("relay did not report its address")), 10_000);
+    const exited = () => finish(new Error("relay exited before reporting its address"));
+    const finish = (error?: Error, url?: string) => {
+      clearTimeout(timer);
+      child.off("exit", exited);
+      child.off("error", finish);
+      lines.close();
+      child.stdout?.resume();
+      if (error) reject(error);
+      else resolve(url!);
+    };
+    child.once("exit", exited);
+    child.once("error", finish);
+    lines.once("line", (line) => {
+      if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(line)) finish(new Error(`unexpected relay address: ${line}`));
+      else finish(undefined, line);
+    });
+  });
 }
 
 async function callTool(socket: string, from: string, name: string, args: Record<string, string>) {

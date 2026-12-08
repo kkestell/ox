@@ -4,6 +4,13 @@
 // come from the Chrome DevTools Protocol's Performance domain.
 import { writeFileSync } from "node:fs";
 import type { CDPSession, Page } from "@playwright/test";
+import type { Update } from "./scripts.ts";
+
+export type Row =
+  | { kind: "reply"; text: string }
+  | { kind: "tool"; name: string; input: string; result: string; status: string };
+export type Checkpoint = { from: number; through: number; rows: Row[] };
+export type StreamRecord = { updates: (Update & { time: string })[]; checkpoints: Checkpoint[] };
 
 // Shown is when a watched text arrived on the event stream, when oxd
 // published the update that carried it, and when the page first showed it,
@@ -16,6 +23,9 @@ type Instruments = {
   startFrames(): void;
   stopFrames(): number[];
   watch(text: string): Promise<Shown>;
+  startStream(session: string): void;
+  endStream(): StreamRecord;
+  rows(): Row[];
 };
 
 declare global {
@@ -28,9 +38,43 @@ function install() {
   const now = () => performance.timeOrigin + performance.now();
   let frames: number[] | undefined;
   let watched: { text: string; arrived?: number; published?: number; done(shown: Shown): void } | undefined;
+  let stream: (StreamRecord & { session: string }) | undefined;
+  const rows = (): Row[] => {
+    const log = document.querySelector('[role="log"]');
+    // Rows after the last prompt are this turn's output.
+    const items = Array.from(
+      log?.querySelectorAll('article[aria-label="Prompt"],article[aria-label="Reply"],details.tool') ?? [],
+    );
+    const last = items.findLastIndex((e) => e.getAttribute("aria-label") === "Prompt");
+    if (last < 0) return [];
+    return items.slice(last + 1).map((e) => {
+      if (e.matches("article")) return { kind: "reply", text: e.textContent ?? "" };
+      const pre = e.querySelectorAll("pre");
+      return {
+        kind: "tool",
+        name: e.getAttribute("aria-label") ?? "",
+        input: pre[0]?.textContent ?? "",
+        result: pre[1]?.textContent ?? "",
+        status: e.querySelector('[role="img"]')?.getAttribute("aria-label") ?? "",
+      };
+    });
+  };
   const bench: Instruments = {
     messages: 0,
     longTasks: [],
+    rows,
+    startStream(session) {
+      stream = { session, updates: [], checkpoints: [] };
+    },
+    endStream() {
+      if (!stream) throw Error("no stream being recorded");
+      const r = stream;
+      stream = undefined;
+      return {
+        updates: r.updates,
+        checkpoints: [...r.checkpoints, { from: r.updates.length, through: r.updates.length, rows: rows() }],
+      };
+    },
     startFrames() {
       const recorded: number[] = [];
       frames = recorded;
@@ -67,7 +111,9 @@ function install() {
           observer.disconnect();
           clearTimeout(deadline);
           requestAnimationFrame(() =>
-            watched?.done({ arrived: watched.arrived, published: watched.published, shown: now() }),
+            requestAnimationFrame(() =>
+              watched?.done({ arrived: watched.arrived, published: watched.published, shown: now() }),
+            ),
           );
         });
         observer.observe(document, { childList: true, characterData: true, subtree: true });
@@ -91,6 +137,21 @@ function install() {
       super(url, init);
       this.addEventListener("message", (event) => {
         bench.messages++;
+        if (stream && event.data.includes(stream.session)) {
+          const u = JSON.parse(event.data).params;
+          if (u?.session_id === stream.session && ["text_delta", "tool_use", "tool_result"].includes(u.type)) {
+            const active = stream;
+            active.updates.push(u);
+            const from = active.updates.length;
+            if (from % 24 === 0)
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  if (stream === active)
+                    active.checkpoints.push({ from, through: active.updates.length, rows: rows() });
+                }),
+              );
+          }
+        }
         if (!watched || watched.arrived !== undefined || !event.data.includes(watched.text)) return;
         watched.arrived = now();
         // Only an update carries the time oxd published it. The length test
@@ -150,25 +211,34 @@ export async function measure(page: Page, cdp: CDPSession, profile?: string) {
     await cdp.send("Profiler.setSamplingInterval", { interval: 100 });
     await cdp.send("Profiler.start");
   }
-  const before = await metrics(cdp);
   const { start, messages } = await page.evaluate(() => {
     window.bench.startFrames();
     return { start: performance.now(), messages: window.bench.messages };
   });
+  const before = await metrics(cdp);
   return {
     async stop() {
+      await painted(page);
       const after = await metrics(cdp);
       if (profile) writeFileSync(profile, JSON.stringify((await cdp.send("Profiler.stop")).profile));
       const recorded = await page.evaluate((start) => {
         return {
           frames: window.bench.stopFrames(),
           messages: window.bench.messages,
-          longTasks: window.bench.longTasks.filter((t) => t.start >= start).map((t) => t.duration),
+          longTasks: window.bench.longTasks.filter((t) => t.start + t.duration >= start).map((t) => t.duration),
         };
       }, start);
       return { ...recorded, messages: recorded.messages - messages, work: work(before, after) };
     },
   };
+}
+
+// Let pending frame work and fonts finish before reading the counters.
+export async function painted(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
 }
 
 // scroll scrolls the element under the middle of box by distance pixels,
@@ -190,11 +260,16 @@ export async function scroll(
           /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight;
         let element = document.elementFromPoint(x, y);
         while (element && !scrolls(element)) element = element.parentElement;
-        return (element ?? document.scrollingElement)?.scrollTop ?? 0;
+        if (!element) throw Error("no scrolling container at gesture point");
+        return { top: element.scrollTop, max: element.scrollHeight - element.clientHeight };
       },
       { x, y },
     );
   const before = await offset();
+  const available = distance > 0 ? before.max - before.top : before.top;
+  const expected = Math.min(Math.abs(distance), available);
+  if (expected < Math.abs(distance) * 0.5) throw Error(`not enough scrollable history at ${x}, ${y}`);
   await cdp.send("Input.synthesizeScrollGesture", { x, y, yDistance: -distance, speed, gestureSourceType: "mouse" });
-  if ((await offset()) === before) throw new Error(`nothing scrolled at ${x}, ${y}`);
+  const actual = ((await offset()).top - before.top) * Math.sign(distance);
+  if (actual < expected * 0.9) throw Error(`scrolled ${actual}px, expected ${expected}px`);
 }
