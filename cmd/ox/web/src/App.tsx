@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import { Disconnected } from "./connection";
 import { draftsKey, offered, parseDrafts } from "./drafts";
 import { commandOf } from "./keys";
@@ -63,15 +63,16 @@ export default function App() {
 // pushed onto the stack adds a history entry that records the route beneath
 // it, so the browser's Back and the window's Back both return there; any
 // other move replaces the entry.
-function createNavigation(onArrive: (route: Route) => void) {
-  const [route, setRoute] = createSignal<Route>(parseRoute(location.hash), { equals: sameRoute });
+function createNavigation(initial: Route, onArrive: (route: Route) => void) {
+  const [route, setRoute] = createSignal<Route>(initial, { equals: sameRoute });
   const url = (to: Route) => location.pathname + location.search + routeHash(to);
   const arrive = (to: Route) => {
     onArrive(to);
     setRoute(to);
   };
   onSettled(() => {
-    onArrive(parseRoute(location.hash));
+    if (!sameRoute(initial, parseRoute(location.hash))) history.replaceState(null, "", url(initial));
+    onArrive(initial);
     const follow = () => arrive(parseRoute(location.hash));
     addEventListener("popstate", follow);
     addEventListener("hashchange", follow);
@@ -115,7 +116,12 @@ function createWindow(phone: () => boolean) {
     const draft = createDraft(route.workspaceId, ox);
     setDrafts((all) => [...all, draft]);
   };
-  const nav = createNavigation(ensureDraft);
+  const linked = parseRoute(location.hash);
+  const initial =
+    linked.kind === "draft" && !untrack(() => drafts().some((d) => d.workspaceId === linked.workspaceId))
+      ? none
+      : linked;
+  const nav = createNavigation(initial, ensureDraft);
   const route = nav.route;
 
   // A removed workspace's draft is hidden until the effect below drops it.

@@ -67,7 +67,7 @@ test("edits typed while a new session is created stay in the composer", async ({
   await expect(pending(page).getByRole("article", { name: "Prompt" })).toHaveText(["first prompt"]);
   await prompt(page).pressSequentially("more");
   create.release();
-  await expect(heading(page)).not.toHaveText("New session");
+  await expect(heading(page)).not.toHaveText("New Session");
   await prompt(page).pressSequentially(" again");
   await expect(replies(page)).toHaveText(["You said: first prompt"]);
   await expect(prompts(page)).toHaveText(["first prompt"]);
@@ -180,7 +180,7 @@ test("Enter in the new-session settings sends nothing", async ({ ox: page }) => 
   await openModelPicker(page);
   await page.getByRole("slider", { name: "Effort" }).press("Enter");
   await page.keyboard.press("Escape");
-  await expect(heading(page)).toHaveText("New session");
+  await expect(heading(page)).toHaveText("New Session");
   await expect(prompt(page)).toHaveValue("keep this draft");
   await send(page).click();
   await expect(replies(page)).toHaveText(["You said: keep this draft"]);
@@ -198,10 +198,8 @@ test("a rejected creation keeps the draft and its settings after switching views
   await create.arrived;
   await sessionButton(page, "existing conversation").click();
   create.release({ model: "not-offered" });
-  const error = page.getByRole("alert").filter({ hasText: "not-offered" });
-  await expect(error).toBeVisible();
   await expect(prompts(page)).toHaveText(["existing conversation"]);
-  await error.getByRole("button", { name: "Reopen draft" }).click();
+  await sessionButton(page, "keep this draft").click();
   await expect(main(page).getByRole("alert")).toContainText("not-offered");
   await expect(prompt(page)).toHaveValue("keep this draft");
   await expect(thumbnail(page)).toBeVisible();
@@ -637,7 +635,7 @@ test("a usage reading reported while the page is disconnected shows once it reco
   const drop = (route: Route) => route.abort();
   await page.route("**/events", drop);
   await services.restartRelay();
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   const other = await context.newPage();
   await other.goto(page.url());
   await prompt(other).fill("usage 80 40");
@@ -653,7 +651,7 @@ beforeReset("a usage reading keeps counting down while the page is disconnected"
   await expect(usage(page)).toContainText(/1h 59m|2h 0m/);
   await page.route("**/events", (route: Route) => route.abort());
   await services.restartRelay();
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   await page.clock.fastForward("03:00:00");
   await expect(usage(page)).toContainText("Waiting");
   await expect(usage(page).getByRole("meter", { name: "5h usage" })).toHaveAttribute(
@@ -694,10 +692,12 @@ test("a reconnecting stream shows as a status, not an error", async ({ ox: page,
   const drop = (route: Route) => route.abort();
   await page.route("**/events", drop);
   await services.restartRelay();
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.unroute("**/events", drop);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveCount(0, {
+    timeout: 10_000,
+  });
   await prompt(page).fill("next");
   await expect(send(page)).toBeEnabled();
 });
@@ -738,11 +738,11 @@ test("a stalled reconnect resumes when the page is shown", async ({ ox: page, se
     else route.fallback();
   });
   await services.restartRelay();
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   await expect.poll(() => held.length).toBeGreaterThan(0);
   stalled = false;
   await showPage(page);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveCount(0);
   await prompt(page).fill("next");
   await expect(send(page)).toBeEnabled();
 });
@@ -1425,7 +1425,7 @@ for (const outcome of ["taken", "dropped"] as const) {
     // The page stays disconnected while the other page resolves the prompt.
     await page.route("**/events", (route) => route.abort());
     await services.restartRelay();
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
     // Wait for the other page's new snapshot, not its old approval or the
     // HTTP acknowledgement of a session/get for some other session.
     await other.reload();
@@ -1819,13 +1819,15 @@ test("Delete closes its dialog and removes the row before oxd answers, and a ref
   await newSession(page, "delete me");
   const held = await hold(page, "session/destroy");
   await menuItem(await openMenu(sessionItem(page, "delete me")), "Delete").click();
-  const dialog = page.getByRole("alertdialog", { name: "Delete session?" });
+  const dialog = page.getByRole("alertdialog", { name: /^Delete “.*”\?$/ });
   await dialog.getByRole("button", { name: "Delete" }).click();
   await held.arrived;
   await expect(dialog).toBeHidden();
   await expect(sessionButton(page, "delete me")).toHaveCount(0);
   held.fail("relay unavailable");
-  await expect(sessions(page).getByRole("alert")).toHaveText("relay unavailable");
+  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
+  await expect(failure).toBeVisible();
+  await failure.getByRole("button", { name: "OK" }).click();
   await expect(sessionButton(page, "delete me")).toBeVisible();
 });
 
@@ -1927,7 +1929,7 @@ test("deleting a worktree session says it deletes the worktree and keeps the bra
   await send(page).click();
   await expect(replies(page)).toHaveText(["You said: delete my worktree"]);
   await menuItem(await openMenu(sessionItem(page, "delete my worktree")), "Delete").click();
-  const dialog = page.getByRole("alertdialog", { name: "Delete session?" });
+  const dialog = page.getByRole("alertdialog", { name: /^Delete “.*”\?$/ });
   await expect(dialog).toHaveAccessibleDescription(
     'This deletes "delete my worktree", its history, and its worktree. The branch and its commits are not deleted.',
   );
@@ -1967,7 +1969,7 @@ test("on reconnect each session waits for its own settings", async ({ ox: page, 
   await expect(prompts(page)).toHaveText(["refresh my settings", "written while reloading", "written after reloading"]);
 });
 
-test("a creation failed by an empty relay answer shows its error with Reopen draft", async ({ ox: page }) => {
+test("a creation failed by an empty relay answer shows its error in the draft", async ({ ox: page }) => {
   await newSession(page, "existing conversation");
   await newDraft(page);
   const create = await hold(page, "session/create");
@@ -1976,9 +1978,8 @@ test("a creation failed by an empty relay answer shows its error with Reopen dra
   await create.arrived;
   await sessionButton(page, "existing conversation").click();
   create.fail("");
-  const error = page.getByRole("alert").filter({ hasText: "502" });
-  await expect(error).toBeVisible();
-  await error.getByRole("button", { name: "Reopen draft" }).click();
+  await sessionButton(page, "keep this draft").click();
+  await expect(main(page).getByRole("alert")).toContainText("502");
   await expect(prompt(page)).toHaveValue("keep this draft");
 });
 
@@ -2011,7 +2012,7 @@ test("a reconnect repeats a failed request until the page catches up", async ({ 
 
 clocked("a retry from a dropped stream does not use the next stream", async ({ ox: page, services }) => {
   await newSession(page, "first");
-  const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting…" });
+  const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
   // The first stream's reload sleeps on the paused clock after a failure.
   const listing = await hold(page, "workspace/list");
   await services.restartRelay();
@@ -2041,7 +2042,7 @@ clocked("a session's load from a dropped stream does not use the next stream", a
   // a failure.
   const snapshot = await hold(page, "session/get");
   await services.restartRelay();
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   await showPage(page);
   await snapshot.arrived;
   snapshot.fail("snapshot unavailable");
@@ -2055,7 +2056,7 @@ clocked("a session's load from a dropped stream does not use the next stream", a
   });
   const catalog = await hold(page, "harness/list");
   await services.restartRelay();
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
   await showPage(page);
   await catalog.arrived;
   // Wakes the dropped stream's load while the next stream's reload waits.
@@ -2106,7 +2107,10 @@ async function showArchived(page: Page, services: Services) {
 // remove deletes the session titled title from its menu.
 async function remove(page: Page, title: string) {
   await menuItem(await openMenu(sessionItem(page, title)), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(sessionButton(page, title)).toHaveCount(0);
 }
 
@@ -2311,7 +2315,7 @@ test.describe("on a touch screen", () => {
   test("a parent's chevron works without hover and keeps the session list open", async ({ ox: page, services }) => {
     await newSession(page, "Parent");
     await createChild(services, sessionId(page), "Child");
-    await page.getByRole("button", { name: "Open sessions" }).tap();
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
     await expect(sessionButton(page, "Child")).toBeVisible();
     await chevron(page, "Parent").tap();
     await expect(sessionButton(page, "Child")).toHaveCount(0);
@@ -2361,7 +2365,10 @@ test("a session whose last child's delete is in flight offers Delete", async ({ 
   await expect(sessionButton(page, "Child")).toBeVisible();
   await hold(page, "session/destroy");
   await menuItem(await openMenu(sessionItem(page, "Child")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(sessionButton(page, "Child")).toHaveCount(0);
   const deletion = menuItem(await openMenu(sessionItem(page, "Parent")), "Delete");
   await expect(deletion).toBeEnabled();
@@ -2498,7 +2505,7 @@ test("Archive and Unarchive are unavailable while not connected", async ({ ox: p
   await expect(unarchive).toBeEnabled();
 });
 
-test("a failed archive shows its error in the session list", async ({ ox: page, services }) => {
+test("a failed archive shows a failure alert", async ({ ox: page, services }) => {
   await newSession(page, "archive me");
   const failed = await hold(page, "session/archive");
   await menuItem(await openMenu(sessionItem(page, "archive me")), "Archive").click();
@@ -2515,7 +2522,9 @@ test("a failed archive shows its error in the session list", async ({ ox: page, 
   await page.keyboard.press("Escape");
 
   failed.fail("relay unavailable");
-  await expect(sessions(page).getByRole("alert")).toHaveText("relay unavailable");
+  const failure = page.getByRole("alertdialog", { name: "relay unavailable" });
+  await expect(failure).toBeVisible();
+  await failure.getByRole("button", { name: "OK" }).click();
   await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription("idle");
   await menuItem(await openMenu(sessionItem(page, "archive me")), "Archive").click();
   await expect(sessionButton(page, "archive me")).toHaveAccessibleDescription("archived");

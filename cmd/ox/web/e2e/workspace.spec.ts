@@ -235,7 +235,10 @@ test("Remove workspace gives its reason while sessions remain, archived ones inc
   await page.keyboard.press("Escape");
   await menuItem(await openMenu(workspace), "Show archived").click();
   await menuItem(await openMenu(sessionItem(page, "hello")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(sessionButton(page, "hello")).toHaveCount(0);
   await expect(await removeItem()).toBeEnabled();
 });
@@ -246,7 +249,10 @@ test("Remove workspace waits for its last session's delete to be answered", asyn
   await newSession(page, "hello");
   const destroy = await hold(page, "session/destroy");
   await menuItem(await openMenu(sessionItem(page, "hello")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await destroy.arrived;
   const item = await removeItem();
   await expect(item).toBeDisabled();
@@ -360,7 +366,10 @@ clocked("each session keeps its own expanded folders", async ({ ox: page, servic
   await sessionButton(page, "second").click();
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
   await menuItem(await openMenu(sessionItem(page, "first")), "Delete").click();
-  await page.getByRole("alertdialog", { name: "Delete session?" }).getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog", { name: /^Delete “.*”\?$/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(sessionButton(page, "first")).toHaveCount(0);
   await answered(page, "session/list_folder", "");
   await expect(entry(page, "src")).toBeVisible();
@@ -454,7 +463,7 @@ for (const [failure, fail] of [
     await page.route("**/events", down);
     await page.route("**/rpc*", listing);
     await page.clock.runFor(1000);
-    const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting…" });
+    const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
     await expect(reconnecting).toBeVisible();
     // A page that is still reconnecting offers no Reload button.
     await expect(page.getByRole("button", { name: "Reload" })).toHaveCount(0);
@@ -463,7 +472,7 @@ for (const [failure, fail] of [
     await page.unroute("**/rpc*", listing);
     await page.unroute("**/events", down);
     await page.clock.runFor(1000);
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveCount(0);
     await expect(send(page)).toBeEnabled();
   });
 }
@@ -485,14 +494,14 @@ clocked(
     const down = (route: Route) => route.abort();
     await page.route("**/events", down);
     await services.restartRelay();
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
     await page.unroute("**/events", down);
     await page.clock.runFor(1000);
     await expect(send(page)).toBeEnabled({ timeout: 10_000 });
     const lists = rpcCalls(page, "workspace/list");
     stale.abort();
     await page.clock.runFor(3000);
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toHaveCount(0);
     await expect(send(page)).toBeEnabled();
     expect(lists).toEqual([]);
   },
@@ -529,7 +538,7 @@ clocked(
     await inFlight.arrived;
     await page.route("**/events", (route) => route.abort());
     await services.restartRelay();
-    await expect(page.getByRole("status").filter({ hasText: "Reconnecting…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" })).toBeVisible();
     const listed = requests(page, "session/list_folder");
 
     await entry(page, "lib").click();
