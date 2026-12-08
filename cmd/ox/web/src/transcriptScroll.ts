@@ -57,7 +57,8 @@ export function createRowWindow(count: () => number, minimum: number) {
 export function createTranscriptScroll(machine: Follow, windowing: ReturnType<typeof createRowWindow>) {
   let log!: HTMLDivElement;
   let content!: HTMLDivElement;
-  let old: Place;
+  // No place means a pin is due when the transcript next has a layout.
+  let old: Place | undefined;
   let intent = false;
   let touching = false;
   let scrollbar = false;
@@ -77,8 +78,11 @@ export function createTranscriptScroll(machine: Follow, windowing: ReturnType<ty
     }
   };
   const pin = () => {
-    log.scrollTop = log.scrollHeight;
-    old = place();
+    if (log.clientHeight > 0) {
+      log.scrollTop = log.scrollHeight;
+      old = place();
+    } else old = undefined;
+    return old;
   };
   const clearIntent = () => {
     cancelAnimationFrame(intentFrame);
@@ -110,16 +114,25 @@ export function createTranscriptScroll(machine: Follow, windowing: ReturnType<ty
   };
   machine.attach(returnToBottom);
   const moved = (scroll: boolean) => {
+    // An open file hides the transcript, not its reading position. Keep
+    // the last laid-out place while away, or pin on reveal while following.
+    if (log.clientHeight === 0) {
+      if (machine.holdsBottom()) old = undefined;
+      return;
+    }
+    const previous = old ?? pin();
+    if (!previous) return;
     const next = place();
     const held = machine.holdsBottom();
-    const tracked = scroll && next.top !== old.top && (intent || touching || scrollbar);
-    const offsetChanged = next.top !== old.top && Math.abs(next.top + next.gap - old.top - old.gap) < 0.5;
+    const tracked = scroll && next.top !== previous.top && (intent || touching || scrollbar);
+    const offsetChanged =
+      next.top !== previous.top && Math.abs(next.top + next.gap - previous.top - previous.gap) < 0.5;
     if (tracked) {
       machine.began();
       flush();
     }
-    const bottom = machine.moved(old, next);
-    const top = windowing.laidOut(old, next);
+    const bottom = machine.moved(previous, next);
+    const top = windowing.laidOut(previous, next);
     sync(held);
     // Layout can clamp scrollTop while following. That is not a user scroll.
     if (tracked || (offsetChanged && !machine.holdsBottom())) scrollMoved = true;
@@ -133,7 +146,7 @@ export function createTranscriptScroll(machine: Follow, windowing: ReturnType<ty
     }
   };
   const finish = () => {
-    if (machine.holdsBottom() || !scrollMoved) return;
+    if (log.clientHeight === 0 || machine.holdsBottom() || !scrollMoved) return;
     scrollMoved = false;
     clearIntent();
     // A single untracked displacement can be a browser clamp during an

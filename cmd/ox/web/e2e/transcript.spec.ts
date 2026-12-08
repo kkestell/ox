@@ -1,13 +1,19 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   attachPixel,
+  back,
   cutReply,
   expect,
   hold,
   newSession,
+  openFile,
   pending,
   prompt,
   replies,
   send,
+  sessionButton,
+  showFiles,
   stop,
   test,
   transcript,
@@ -65,6 +71,45 @@ test("scrolling to earlier history extends the window without losing the rows in
   await expect(earliest).not.toBeInViewport();
   await page.mouse.wheel(0, -5000);
   await expect(earliest).toBeInViewport();
+});
+
+test("returning from a file retains the earlier history in view", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "notes.txt"), "notes\n");
+  await newSession(page, "Start of history");
+  await showFiles(page);
+  await prompt(page).fill("stream 1");
+  await prompt(page).press("Enter");
+  await expect(replies(page).last()).toHaveText("line 100");
+  await expect(stop(page)).toHaveCount(0);
+  const first = replies(page).getByText("line 1", { exact: true });
+  await transcript(page).hover();
+  await page.mouse.wheel(0, -5000);
+  await expect(first).toBeAttached();
+  await page.mouse.wheel(0, -5000);
+  await expect(first).toBeInViewport();
+  await openFile(page, "notes.txt");
+  await expect(page.getByRole("region", { name: "File" })).toHaveText("notes");
+  await back(page).click();
+  await expect(first).toBeInViewport();
+});
+
+test("returning from a file while following shows output that arrived behind it", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "notes.txt"), "notes\n");
+  await newSession(page, "Start of history");
+  await showFiles(page);
+  const request = await hold(page, "session/send");
+  await prompt(page).fill("stream 20");
+  await prompt(page).press("Enter");
+  await request.arrived;
+  await openFile(page, "notes.txt");
+  await expect(page.getByRole("region", { name: "File" })).toHaveText("notes");
+  request.release();
+  const session = sessionButton(page, "Start of history");
+  await expect(session).toHaveAccessibleDescription(/^Running/);
+  await expect(session).toHaveAccessibleDescription(/^Idle/);
+  await back(page).click();
+  await expect(replies(page).last()).toHaveText("line 100");
+  await expect(replies(page).last()).toBeInViewport();
 });
 
 test("reconnecting while away retains the transcript position", async ({ ox: page, services }) => {
