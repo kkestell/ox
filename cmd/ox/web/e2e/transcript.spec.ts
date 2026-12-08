@@ -193,6 +193,40 @@ test("a streaming reply preserves a selection in its growing row", async ({ ox: 
   await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe("You said");
 });
 
+for (const [layout, viewport] of Object.entries({
+  phone: { width: 390, height: 700 },
+  desktop: { width: 1280, height: 720 },
+})) {
+  test(`${layout}: jumping to the bottom clears the overlaid composer`, async ({ ox: page }) => {
+    await page.setViewportSize(viewport);
+    await newSession(page, "Start of history");
+    await prompt(page).fill("stream 1");
+    await send(page).click();
+    const last = replies(page).last();
+    await expect(last).toHaveText("line 100");
+    await expect(stop(page)).toHaveCount(0);
+    const composer = page.getByRole("region", { name: "Composer" });
+    const boundary = async () => {
+      const row = (await last.boundingBox())!;
+      const box = (await composer.boundingBox())!;
+      const log = (await transcript(page).boundingBox())!;
+      return { rowClear: row.y + row.height <= box.y, overlap: log.y + log.height > box.y };
+    };
+    await expect.poll(boundary).toEqual({ rowClear: true, overlap: true });
+    await prompt(page).fill("draft line\n".repeat(8));
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect.poll(boundary).toEqual({ rowClear: true, overlap: true });
+    await transcript(page).hover();
+    await page.mouse.wheel(0, -5000);
+    await expect(last).not.toBeInViewport();
+    const jump = page.getByRole("button", { name: "Scroll to Bottom" });
+    await jump.click();
+    await expect(jump).toHaveCount(0);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect.poll(boundary).toEqual({ rowClear: true, overlap: true });
+  });
+}
+
 test("a long reasoning header wraps when opened on a phone", async ({ ox: page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await newSession(page, "Start of history");

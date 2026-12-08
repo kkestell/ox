@@ -184,7 +184,7 @@ export function TranscriptLog(props: {
           onClick={machine.toBottom}
           onPointerDown={(event) => event.preventDefault()}
         >
-          <Icon name="arrow.down.circle.fill" />
+          <Icon name="arrow.down" />
         </button>
       </Show>
     </div>

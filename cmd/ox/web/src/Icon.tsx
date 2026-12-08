@@ -1,11 +1,11 @@
 import archive from "lucide-static/icons/archive.svg?raw";
+import arrowDown from "lucide-static/icons/arrow-down.svg?raw";
 import brain from "lucide-static/icons/brain.svg?raw";
 import check from "lucide-static/icons/check.svg?raw";
 import chevronLeft from "lucide-static/icons/chevron-left.svg?raw";
 import chevronRight from "lucide-static/icons/chevron-right.svg?raw";
 import chevronsUpDown from "lucide-static/icons/chevrons-up-down.svg?raw";
 import circleAlert from "lucide-static/icons/circle-alert.svg?raw";
-import circleArrowDown from "lucide-static/icons/circle-arrow-down.svg?raw";
 import circleArrowUp from "lucide-static/icons/circle-arrow-up.svg?raw";
 import circleStop from "lucide-static/icons/circle-stop.svg?raw";
 import circleX from "lucide-static/icons/circle-x.svg?raw";
@@ -75,7 +75,7 @@ const symbols = {
   "chevron.right": chevronRight,
   "chevron.left": chevronLeft,
   "chevron.up.chevron.down": chevronsUpDown,
-  "arrow.down.circle.fill": circleArrowDown,
+  "arrow.down": arrowDown,
   "arrow.up.circle.fill": circleArrowUp,
   "stop.circle.fill": circleStop,
   "arrow.triangle.branch": gitBranch,

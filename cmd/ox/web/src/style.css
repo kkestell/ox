@@ -107,7 +107,8 @@ p { overflow-wrap: break-word; }
   --shell-radius: 8px;
   --shell-fill: color-mix(in srgb, var(--quaternary-label) 50%, transparent);
   --row-icon-width: 1.4em;
-  --jump-size: 1.4em;
+  --jump-size: 44px;
+  --composer-overlap: var(--space-5);
   --stored-image-width: 240px;
   --stored-image-height: 160px;
   --transcript-thumbnail: 56px;
