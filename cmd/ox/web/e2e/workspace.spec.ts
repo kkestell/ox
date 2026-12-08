@@ -27,6 +27,7 @@ import {
   rpcCalls,
   send,
   sessionButton,
+  sessionId,
   sessionItem,
   sessions,
   showFiles,
@@ -305,9 +306,12 @@ test("switching sessions clears the expanded folders", async ({ ox: page, servic
             - button "a.txt"
   `);
 
+  const listed = rpcCalls(page, "session/list_folder");
   await sessionButton(page, "second").click();
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
   await expect(entry(page, "a.txt")).toHaveCount(0);
+  const second = sessionId(page);
+  await expect.poll(() => listed.filter((r) => r.session_id === second).map((r) => r.path)).toEqual([""]);
   await sessionButton(page, "first").click();
   await expect(entry(page, "src")).toHaveAttribute("aria-expanded", "false");
   await expect(entry(page, "a.txt")).toHaveCount(0);
@@ -680,6 +684,24 @@ test("clicking a file opens it and marks its row, and another file replaces it",
   await expect(replies(page)).toHaveText(["You said: first"]);
 });
 
+test("navigating to the same file path in another session reads that session's file", async ({
+  ox: page,
+  services,
+}) => {
+  const path = join(services.workspace, "a.txt");
+  writeFileSync(path, "first\n");
+  await newSession(page, "second");
+  const second = sessionId(page);
+  await newSession(page, "first");
+  await showFiles(page);
+  await openFile(page, "a.txt");
+  await expect(pane(page)).toHaveText("first");
+  writeFileSync(path, "second\n");
+  await page.goto(`${new URL(page.url()).origin}/#${second}/files/a.txt`);
+  await expect(pane(page)).toHaveText("second");
+  await expect(fileTab(page, "a.txt")).toBeVisible();
+});
+
 test("the pane keeps its scroll position across a click on the open file", async ({ ox: page, services }) => {
   mkdirSync(join(services.workspace, "src"));
   writeFileSync(join(services.workspace, "src", "a.txt"), `first\n${`${"long line ".repeat(200)}\n`.repeat(400)}`);
@@ -711,10 +733,16 @@ test("a re-read of an unchanged file keeps the text selected in the pane", async
   const selection = () => page.evaluate(() => getSelection()?.toString());
   await expect.poll(selection).toContain("func main() {}");
   const selected = await selection();
-  const read = page.waitForRequest(isRequest("session/read_file"));
+  const read = await hold(page, "session/read_file", { path: "src/main.go" });
   await entry(page, "main.go").click();
-  await read;
+  await read.arrived;
+  const next = await hold(page, "session/read_file", { path: "src/main.go" });
+  await entry(page, "main.go").click();
+  read.release();
+  // A queued read is sent only once the first reply is applied.
+  await next.arrived;
   await expect.poll(selection).toBe(selected);
+  next.release();
 });
 
 test("clicking the open file re-reads it and reports a deleted file", async ({ ox: page, services }) => {

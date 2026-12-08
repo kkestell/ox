@@ -1,5 +1,6 @@
 import {
   createContext,
+  createEffect,
   createSignal,
   createStore,
   flush,
@@ -105,8 +106,6 @@ function createOx() {
   // listed is whether oxd's session list has arrived since the page loaded.
   const [listed, setListed] = createSignal(false);
   let connection!: Connection;
-  // File requests wait for the replacement stream's lists to arrive.
-  let linked = false;
 
   const stored = (id: string): StoredSession | undefined => state.sessions[id];
   const storedWorkspace = (id: string) => state.workspaces.find((w) => w.id === id);
@@ -231,12 +230,17 @@ function createOx() {
       (e: Error) => (e instanceof Disconnected ? { kind: "lost" } : { kind: "failed", message: e.message }),
     );
   const files = createFileBrowser({
-    connected: () => linked,
+    connected: ready,
     listFolder: (session_id, path) =>
       outcome(connection.rpc("session/list_folder", { session_id, path }).then((r) => r.entries)),
     readFile: (session_id, path) =>
       outcome(connection.rpc("session/read_file", { session_id, path }).then((r) => r.text)),
     listChanges: (session_id) => outcome(connection.rpc("session/list_changes", { session_id })),
+  });
+
+  // File requests wait until the stream's catalog and workspace list land.
+  createEffect(ready, (on) => {
+    if (on) files.connected();
   });
 
   // shown is the session the page shows, which is the only one it loads. Each
@@ -249,7 +253,6 @@ function createOx() {
     if (id === shown?.id) return;
     const previous = shown;
     shown = id === undefined ? undefined : { id };
-    files.select(id);
     setStore((s) => {
       const old = previous && s.sessions[previous.id];
       if (old) old.load = { kind: "unloaded" };
@@ -473,8 +476,6 @@ function createOx() {
       const session = stored(id);
       return key.startsWith("approval-") ? session?.state !== "requires_action" : session?.unread === undefined;
     });
-    linked = true;
-    files.connected();
     if (shown && ids.has(shown.id)) begin(shown, rpc);
   }
 
@@ -669,7 +670,6 @@ function createOx() {
       },
       onNotifications: receive,
       onError: (error) => {
-        linked = false;
         setLive(undefined);
         setStore((s) => {
           for (const session of Object.values(s.sessions)) {
@@ -680,7 +680,7 @@ function createOx() {
       },
     });
     return () => {
-      linked = false;
+      setLive(undefined);
       connection.close();
     };
   });

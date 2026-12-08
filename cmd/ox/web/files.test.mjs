@@ -70,6 +70,15 @@ test("folders come first, then files, each by name as Finder orders them", () =>
   );
 });
 
+test("Finder ordering breaks ties in case, accent, and numeric spelling", () => {
+  const names = ["á.txt", "A.txt", "a.txt", "a001.txt", "a01.txt", "a1.txt"];
+  const entries = names.map((name) => ({ name, folder: false }));
+  assert.deepEqual(
+    fileOrder(entries).map((e) => e.name),
+    ["a.txt", "A.txt", "á.txt", "a1.txt", "a01.txt", "a001.txt"],
+  );
+});
+
 // harness is a file browser on a link whose requests wait in sent until a
 // test answers them.
 function harness() {
@@ -125,9 +134,9 @@ const state = (s) => ({ type: "state", state: s });
 
 test("files list and read for the selected session", async () => {
   const h = harness();
-  h.browser.select("one");
+  h.browser.show("one", false);
   assert.deepEqual(h.take(), [], "a hidden tree lists nothing");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   const [root, changes] = h.take();
   assert.deepEqual([root.method, root.session, root.path], ["list_folder", "one", ""]);
   assert.deepEqual([changes.method, changes.session], ["list_changes", "one"]);
@@ -169,7 +178,7 @@ test("files list and read for the selected session", async () => {
   assert.deepEqual(h.state.folders.src, value([]));
   assert.deepEqual(json(h.state.changes), value({ added: 0, removed: 0, statuses: {} }));
 
-  h.browser.showFile("b.txt");
+  h.browser.show("one", true, "b.txt");
   const [read] = h.take();
   assert.deepEqual([read.method, read.session, read.path], ["read_file", "one", "b.txt"]);
   read.answer(value("bee\n"));
@@ -177,9 +186,9 @@ test("files list and read for the selected session", async () => {
   assert.deepEqual(h.state.file, { path: "b.txt", text: value("bee\n") });
 
   // A read for a file closed since finds nothing.
-  h.browser.showFile("a9.txt");
+  h.browser.show("one", true, "a9.txt");
   const [stale] = h.take();
-  h.browser.showFile("a10.txt");
+  h.browser.show("one", true, "a10.txt");
   const [current] = h.take();
   stale.answer(value("nine"));
   await settled();
@@ -187,12 +196,12 @@ test("files list and read for the selected session", async () => {
   current.answer(value("ten"));
   await settled();
   assert.deepEqual(h.state.file, { path: "a10.txt", text: value("ten") });
-  h.browser.closeFile();
+  h.browser.show("one", true);
   flush();
   assert.equal(h.state.file, undefined);
 
   // A read pending at a lost connection is sent on the next.
-  h.browser.showFile("b.txt");
+  h.browser.show("one", true, "b.txt");
   assert.equal(h.take().length, 1);
   h.drop();
   await settled();
@@ -201,7 +210,8 @@ test("files list and read for the selected session", async () => {
 
   // Selecting another session drops the files, and the shown tree lists the
   // new selection's.
-  h.browser.select("two");
+  h.browser.show("two", true);
+  flush();
   assert.deepEqual(plain(h.state.folders), {});
   assert.deepEqual(plain(h.state.expanded), {});
   assert.equal(h.state.file, undefined);
@@ -213,8 +223,7 @@ test("files list and read for the selected session", async () => {
 
 test("refreshes asked for while a listing is in flight send it once more when it settles", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   const first = h.take();
   for (let i = 0; i < 3; i++) h.browser.updated("one", toolResult, "running");
   assert.deepEqual(h.take(), []);
@@ -246,12 +255,11 @@ test("refreshes asked for while a listing is in flight send it once more when it
 
 test("one changes listing runs at a time, across sessions", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   const listing = h.take().find((r) => r.method === "list_changes");
   assert.equal(listing.session, "one");
 
-  h.browser.select("two");
+  h.browser.show("two", true);
   assert.deepEqual(methods(h.take()), ["list_folder"]);
   listing.answer(value({ files: [file("a", "added", 1, 0)] }));
   await settled();
@@ -262,12 +270,11 @@ test("one changes listing runs at a time, across sessions", async () => {
 
 test("returning to a session ignores changes listed before leaving it", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   const listing = h.take().find((r) => r.method === "list_changes");
-  h.browser.select("two");
+  h.browser.show("two", true);
   h.take();
-  h.browser.select("one");
+  h.browser.show("one", true);
   h.take();
   listing.answer(value({ branch: "old", files: [] }));
   await settled();
@@ -281,32 +288,31 @@ test("returning to a session ignores changes listed before leaving it", async ()
 
 test("a hidden tree lists nothing, while a file read is still sent", () => {
   const h = harness();
-  h.browser.select("one");
+  h.browser.show("one", false);
   h.browser.updated("one", toolResult, "running");
   h.browser.updated("one", state("running"), "idle");
   h.browser.updated("one", state("idle"), "running");
-  h.browser.showFile("a.txt");
+  h.browser.show("one", false, "a.txt");
   assert.deepEqual(methods(h.take()), ["read_file a.txt"]);
 
-  h.browser.setShown(true);
+  h.browser.show("one", true, "a.txt");
   assert.deepEqual(methods(h.take()), ["list_changes", "list_folder"]);
 });
 
 test("hiding the tree drops the refreshes asked for meanwhile, and a reconnect sends none of them", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   const first = h.take();
   h.browser.updated("one", toolResult, "running");
-  h.browser.setShown(false);
+  h.browser.show("one", false);
   for (const r of first) r.answer(r.method === "list_changes" ? value({ files: [] }) : value([]));
   await settled();
-  h.browser.showFile("a.txt");
+  h.browser.show("one", false, "a.txt");
   assert.deepEqual(methods(h.take()), ["read_file a.txt"], "no follow-up listing was sent");
 
-  h.browser.setShown(true);
+  h.browser.show("one", true, "a.txt");
   assert.equal(h.take().length, 2);
-  h.browser.setShown(false);
+  h.browser.show("one", false, "a.txt");
   h.drop();
   await settled();
   h.reconnect();
@@ -315,8 +321,7 @@ test("hiding the tree drops the refreshes asked for meanwhile, and a reconnect s
 
 test("a shown tree's listings the lost connection cut off are sent on the next", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   assert.equal(h.take().length, 2);
   h.drop();
   await settled();
@@ -328,8 +333,7 @@ test("a shown tree's listings the lost connection cut off are sent on the next",
 
 test("a tool result and the end of a running turn refresh the shown tree, and a turn's start does not", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   for (const r of h.take()) r.answer(r.method === "list_changes" ? value({ files: [] }) : value([]));
   await settled();
   h.browser.updated("one", toolResult, "running");
@@ -348,8 +352,7 @@ test("a tool result and the end of a running turn refresh the shown tree, and a 
 
 test("closing a folder keeps its listing, and reopening it lists it again", async () => {
   const h = harness();
-  h.browser.select("one");
-  h.browser.setShown(true);
+  h.browser.show("one", true);
   h.take();
   h.browser.setExpanded("src", true);
   const [src] = h.take();

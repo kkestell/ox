@@ -1,90 +1,28 @@
 /* files.css lays out the files inspector and the file view, after Ox.app's
    FilesView and SourceView. */
-:root {
-  /* A row's highlight is inset from the list's edges, and its content from the
-     highlight's. Each folder steps its rows in by --file-indent. */
-  --file-row-height: 32px;
-  --file-row-margin: 10px;
-  --file-row-padding: 9px;
-  --file-row-radius: 6px;
-  --file-indent: 20px;
-  --file-icon-width: 20px;
-  --file-icon-size: 20px;
-  /* Lucide's strokes thinned to SF Symbols' regular weight, and thickened to
-     their semibold weight for chevrons. */
-  --symbol-stroke: 1.5;
-  --chevron-stroke: 2.75;
-  --file-icon-gap: 6px;
-  --file-list-top: 8px;
-  /* The chevron after a folder's name, as the sessions list draws a
-     family's. */
-  --file-chevron-gap: 6px;
-  --file-chevron-width: 16px;
-  --file-chevron-size: 15px;
-  --file-branch-size: 15px;
-  --file-open-duration: 0.3s;
-  --file-close-duration: 0.225s;
-  /* A name cut short fades out over its last points. */
-  --file-fade: 24px;
-  /* The file view's text inset. */
-  /* Text containers add five points of line-fragment padding to the inset. */
-  --source-inset-x: 17px;
-  --source-inset-y: 16px;
-  /* NSTextView's default tab stops. */
-  --source-tab: 28px;
-  --source-leading: 16px;
-  --unavailable-symbol-size: 40px;
-  --unavailable-gap: 8px;
-  --font-bold: 700;
-  /* A selected row's text and icons, over the accent color. */
-  --selected-label: #fff;
-  --selected-secondary-label: rgb(255 255 255 / 70%);
-  --file-selection: light-dark(#1660ef, #216bef);
-  --file-selected-added: light-dark(#006d12, #a2ffd9);
-  --file-selected-modified: light-dark(#a35000, #ffdfb4);
-  --file-selected-deleted: light-dark(#aa0010, #ffb7ba);
-}
-
-@media (max-width: 700px) {
-  :root {
-    --file-row-height: 44px;
-    --file-row-margin: 16px;
-    --file-row-padding: 18px;
-    --file-row-gap: 6px;
-    --file-section-inset: 28px;
-    --file-indent: 24px;
-    --file-icon-width: 26px;
-    --file-icon-size: 24px;
-    --file-icon-gap: 16px;
-    --file-chevron-size: 19px;
-    --file-branch-size: 16px;
-    --source-leading: 1.2;
-  }
-}
-
 /* FileTree.tsx */
 .file-tree {
   flex: 1; min-height: 0; overflow: auto;
-  padding: var(--file-list-top) var(--file-row-margin) var(--bottom-inset);
+  padding: var(--space-2) var(--file-row-margin) var(--bottom-inset);
   font-family: var(--system-font); font-size: var(--body); color: var(--label);
 }
 .file-tree ul { list-style: none; }
 .file-tree .entry {
   display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap); width: 100%; min-height: var(--file-row-height);
   padding: 0 var(--file-row-padding) 0 calc(var(--file-row-padding) + var(--depth) * var(--file-indent));
-  border-radius: var(--file-row-radius); font: inherit; color: inherit; text-align: left; cursor: default;
+  border-radius: var(--corner-small); font: inherit; color: inherit; text-align: left; cursor: default;
 }
 .file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
-.file-tree .entry > .symbol > svg { width: var(--file-icon-size); height: var(--file-icon-size); stroke-width: var(--symbol-stroke); }
-.file-tree .entry[aria-current="true"] { color: var(--selected-label); background: var(--file-selection); }
-.file-tree .entry[aria-current="true"] > .symbol { color: var(--selected-secondary-label); }
+.file-tree .entry > .symbol > svg { width: var(--file-icon-size); height: var(--file-icon-size); stroke-width: var(--file-symbol-stroke); }
+.file-tree .entry[aria-current="true"] { color: var(--file-selected-label); background: var(--file-selection); }
+.file-tree .entry[aria-current="true"] > .symbol { color: var(--file-selected-secondary-label); }
 .file-tree .entry.note { color: var(--secondary-label); }
 /* A name hugs its text, so the chevron follows it. Cut short, it scrolls
    inside its box, and its scroll timeline is active only then, which fades its
    end. */
 .file-tree .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; animation: fade-end linear both; animation-timeline: scroll(self inline); }
 @keyframes fade-end {
-  from, to { mask-image: linear-gradient(to right, var(--label) calc(100% - var(--file-fade)), transparent); }
+  from, to { mask-image: linear-gradient(to right, var(--label) calc(100% - var(--space-6)), transparent); }
 }
 .file-tree .entry[data-status="added"] > .name { color: var(--system-green); }
 .file-tree .entry[data-status="modified"] > .name { color: var(--system-orange); }
@@ -93,10 +31,10 @@
 .file-tree .entry[aria-current="true"][data-status="modified"] > .name { color: var(--file-selected-modified); }
 .file-tree .entry[aria-current="true"][data-status="deleted"] > .name { color: var(--file-selected-deleted); }
 .file-tree .chevron {
-  flex: none; display: flex; justify-content: center; width: var(--file-chevron-width); margin-left: calc(var(--file-chevron-gap) - var(--file-icon-gap));
+  flex: none; display: flex; justify-content: center; width: var(--space-4); margin-left: calc(var(--space-1-5) - var(--file-icon-gap));
   transition: rotate var(--file-close-duration) ease-in-out;
 }
-.file-tree .chevron svg { width: var(--file-chevron-size); height: var(--file-chevron-size); stroke-width: var(--chevron-stroke); }
+.file-tree .chevron svg { width: var(--file-chevron-size); height: var(--file-chevron-size); stroke-width: var(--file-chevron-stroke); }
 .file-tree .chevron.open { rotate: 90deg; transition-duration: var(--file-open-duration); }
 @media (prefers-reduced-motion: reduce) {
   .file-tree .chevron { transition: none; }
@@ -111,13 +49,13 @@
 .file-tree .changes > .failure { font-weight: var(--font-normal); color: var(--secondary-label); }
 .file-tree .branch { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; color: var(--secondary-label); margin-right: auto; }
 .file-tree .branch > .symbol { justify-content: center; width: var(--file-icon-width); margin-right: var(--file-icon-gap); color: var(--system-accent); }
-.file-tree .branch > .symbol > svg { width: var(--file-branch-size); height: var(--file-branch-size); stroke-width: var(--symbol-stroke); }
+.file-tree .branch > .symbol > svg { width: var(--file-branch-size); height: var(--file-branch-size); stroke-width: var(--file-symbol-stroke); }
 .file-tree .branch > :is(.start, .end) { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .file-tree .branch > .start { text-overflow: ellipsis; }
 .file-tree .branch > .end { display: flex; justify-content: flex-end; }
 .file-tree .changes > .added { margin-left: auto; color: var(--system-green); }
 .file-tree .changes > .removed { color: var(--system-red); }
-.phone-stack .file-tree .entry { margin-bottom: var(--file-row-gap); }
+.phone-stack .file-tree .entry { margin-bottom: var(--space-1-5); }
 .phone-stack .file-tree .changes { padding-right: var(--file-section-inset); }
 .phone-stack .file-tree .branch { color: var(--tertiary-label); }
 .phone-stack .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); color: inherit; }
@@ -128,7 +66,7 @@
   background: var(--content-background); color: var(--label);
 }
 .file-view > pre {
-  align-self: stretch; flex: 1 1 0; min-height: 0; overflow: auto; padding: var(--source-inset-y) var(--source-inset-x) calc(var(--source-inset-y) + var(--bottom-inset));
+  align-self: stretch; flex: 1 1 0; min-height: 0; overflow: auto; padding: var(--space-4) var(--source-inset-x) calc(var(--space-4) + var(--bottom-inset));
   font-family: var(--system-mono); font-size: var(--code); line-height: var(--source-leading); white-space: pre; tab-size: var(--source-tab);
 }
 .phone-stack .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -136,13 +74,13 @@
 /* Shiki gives font styles of dual themes only as these variables; both GitHub themes share them. */
 .file-view pre span[style] { font-style: var(--shiki-light-font-style); font-weight: var(--shiki-light-font-weight); }
 .file-view .unavailable {
-  display: flex; flex-direction: column; align-items: center; gap: var(--unavailable-gap); padding: var(--space-5);
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-5);
   text-align: center; font-family: var(--system-font); font-size: var(--body); color: var(--secondary-label);
 }
-.file-view .unavailable > .symbol > svg { width: var(--unavailable-symbol-size); height: var(--unavailable-symbol-size); }
+.file-view .unavailable > .symbol > svg { width: var(--file-unavailable-symbol); height: var(--file-unavailable-symbol); }
 .file-view .unavailable > h2 { font-size: var(--title2); font-weight: var(--font-bold); color: var(--label); }
 
 /* ImageView shares the file's detail slot. */
 .viewer { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--content-background); }
-.viewer .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-3); }
+.viewer .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--bottom-inset)); }
 .viewer .picture img { max-width: 100%; max-height: 100%; object-fit: contain; }

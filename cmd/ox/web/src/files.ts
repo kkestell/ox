@@ -1,4 +1,4 @@
-import { createStore, flush, reconcile } from "solid-js";
+import { createStore, reconcile } from "solid-js";
 import type { ChangedFile, Changes, FolderEntry, SessionState, Update } from "./protocol";
 
 // Loaded is a reply the file browser shows: its value, or why oxd refused it.
@@ -16,11 +16,19 @@ export type Paths<T> = Record<string, T>;
 const paths = <T>(): Paths<T> => Object.create(null);
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const ties = new Intl.Collator(undefined, { numeric: true, sensitivity: "variant", caseFirst: "lower" });
 
 // fileOrder sorts a folder's entries: folders first, then files, each by name
 // as Finder compares names.
 export function fileOrder(entries: FolderEntry[]): FolderEntry[] {
-  return entries.toSorted((a, b) => Number(b.folder) - Number(a.folder) || collator.compare(a.name, b.name));
+  return entries.toSorted(
+    (a, b) =>
+      Number(b.folder) - Number(a.folder) ||
+      collator.compare(a.name, b.name) ||
+      ties.compare(a.name, b.name) ||
+      a.name.length - b.name.length ||
+      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  );
 }
 
 // GitChanges is what the file tree shows of a session's changes: its branch,
@@ -87,8 +95,8 @@ export function changesFiles(update: Update, before: SessionState | undefined): 
   return update.type === "state" && before === "running" && update.state !== "running";
 }
 
-// createFileBrowser keeps the state of the file tree and the file
-// view of the selected session show it, and asks oxd for what they show.
+// createFileBrowser keeps the contents of the selected session's file tree
+// and file view, and asks oxd for what they show.
 // Listings are asked for only while the tree is on screen, and the shown
 // file's text whether or not it is. A refresh asked for while the same
 // request is in flight sends it once more when it settles, so a burst sends at
@@ -98,8 +106,9 @@ export function changesFiles(update: Update, before: SessionState | undefined): 
 // existing store so unchanged fields redraw nothing.
 export function createFileBrowser(link: Link) {
   const [state, setState] = createStore<FilesState>(emptyFiles());
-  let selection: { id: string } | undefined;
-  let shown = false;
+  // The selection identifies the requests for one visit to a session. The
+  // route supplies its visible tree and requested file.
+  let selection: { id: string; shown: boolean; path?: string } | undefined;
   // asking holds the listings and reads in flight for the selected session,
   // each by a token its reply must still match.
   const asking = new Map<Target, object>();
@@ -113,7 +122,7 @@ export function createFileBrowser(link: Link) {
   const isRead = (target: Target) => target.startsWith("file:");
 
   function fetch(target: Target) {
-    if (selection === undefined || !(shown || isRead(target))) return;
+    if (selection === undefined || !(selection.shown || isRead(target))) return;
     const inFlight = target === "changes" ? listingChanges !== undefined : asking.has(target);
     if (inFlight) {
       refetch.add(target);
@@ -177,16 +186,13 @@ export function createFileBrowser(link: Link) {
 
   // refresh lists the directory, each expanded folder, and the changes again,
   // keeping what the tree shows until the new listings arrive.
-  function refresh() {
+  function refresh(expanded = Object.keys(state.expanded)) {
     fetch("folder:");
-    for (const path of Object.keys(state.expanded)) fetch(`folder:${path}`);
+    for (const path of expanded) fetch(`folder:${path}`);
     fetch("changes");
   }
 
-  function closeFile() {
-    setState((s) => {
-      s.file = undefined;
-    });
+  function forgetReads() {
     for (const set of [asking, refetch, unsent]) {
       for (const target of set.keys()) if (isRead(target)) set.delete(target);
     }
@@ -194,33 +200,40 @@ export function createFileBrowser(link: Link) {
 
   return {
     state: state as Readonly<FilesState>,
-    // select shows the files of a session, or of none. The previous
-    // session's are dropped with their requests, except a changes listing in
-    // flight, which runs to its end and whose reply is ignored.
-    select(id: string | undefined) {
-      if (id === selection?.id) return;
-      selection = id === undefined ? undefined : { id };
-      setState((s) => {
-        s.folders = paths();
-        s.expanded = paths();
-        s.file = undefined;
-        s.changes = undefined;
-      });
-      asking.clear();
-      refetch.clear();
-      unsent.clear();
-      // Refresh reads the new selection's expanded paths.
-      flush();
-      refresh();
-    },
-    // setShown records whether the file tree is on screen. Coming on screen
-    // lists it; leaving drops the listings waiting to be sent.
-    setShown(on: boolean) {
-      if (on === shown) return;
-      shown = on;
-      if (on) return refresh();
-      for (const set of [refetch, unsent]) {
-        for (const target of set) if (!isRead(target)) set.delete(target);
+    // show takes the window's route as one operation. A new selection has
+    // no expanded folders or loaded file, even before the draft commits.
+    show(id: string | undefined, shown: boolean, path?: string) {
+      if (id !== selection?.id) {
+        selection = id === undefined ? undefined : { id, shown, path };
+        setState((s) => {
+          s.folders = paths();
+          s.expanded = paths();
+          s.file = path === undefined ? undefined : { path };
+          s.changes = undefined;
+        });
+        asking.clear();
+        refetch.clear();
+        unsent.clear();
+        refresh([]);
+        if (path !== undefined) fetch(`file:${path}`);
+        return;
+      }
+      if (!selection) return;
+      if (shown !== selection.shown) {
+        selection.shown = shown;
+        if (shown) refresh();
+        else
+          for (const set of [refetch, unsent]) {
+            for (const target of set) if (!isRead(target)) set.delete(target);
+          }
+      }
+      if (path !== selection.path) {
+        selection.path = path;
+        forgetReads();
+        setState((s) => {
+          s.file = path === undefined ? undefined : { path };
+        });
+        if (path !== undefined) fetch(`file:${path}`);
       }
     },
     // setExpanded opens or closes a folder. An opened folder is listed again.
@@ -231,18 +244,10 @@ export function createFileBrowser(link: Link) {
       });
       if (open) fetch(`folder:${path}`);
     },
-    // showFile shows a file of the selected session's and reads it.
-    showFile(path: string) {
-      if (selection === undefined) return;
-      if (state.file?.path !== path) {
-        closeFile();
-        setState((s) => {
-          s.file = { path };
-        });
-      }
-      fetch(`file:${path}`);
+    // reread reads the shown file again without clearing its text.
+    reread() {
+      if (selection?.path !== undefined) fetch(`file:${selection.path}`);
     },
-    closeFile,
     // updated refreshes the tree after an update to the selected session that
     // may follow a change to its files. before is the session's state before
     // update.

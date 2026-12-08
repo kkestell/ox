@@ -208,12 +208,8 @@ function createWindow(phone: () => boolean) {
     ({ id, route, phone }) => {
       const view = id && route.kind === "session" ? route.view : undefined;
       const shown = view?.kind === "files" || (view?.kind === "file" && !phone);
-      if (!shown) ox.files.setShown(false);
       ox.show(id);
-      if (shown) ox.files.setShown(true);
-      if (view?.kind === "file") {
-        if (ox.files.state.file?.path !== view.path) ox.files.showFile(view.path);
-      } else ox.files.closeFile();
+      ox.files.show(id, shown, view?.kind === "file" ? view.path : undefined);
     },
   );
   // A route to a session or workspace oxd no longer lists goes to the
@@ -302,7 +298,7 @@ function createWindow(phone: () => boolean) {
     openFile(path: string) {
       const r = route();
       if (r.kind !== "session") return;
-      if (r.view.kind === "file" && r.view.path === path) ox.files.showFile(path);
+      if (r.view.kind === "file" && r.view.path === path) ox.files.reread();
       else nav.navigate({ ...r, view: { kind: "file", path } });
     },
   };
