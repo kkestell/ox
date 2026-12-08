@@ -1,266 +1,185 @@
 #!/usr/bin/env python3
 """Compare the web client with Ox.app, scene by scene.
 
-The scenes are scripts/screenshots.py's, in docs/screenshots/*.json. Ox.app's
-captures are references, taken once per Ox.app source into a cache every
-checkout shares. A comparison captures the web client in headless Playwright,
-served by the `ox` relay from the same stand-in oxd, and writes images that
-set each reference beside its web capture.
+The scenes are scripts/screenshots.py's, in docs/screenshots/*.json, and the
+references are Ox.app's captures of them, which `scripts/screenshots.py
+references` keeps in a cache every checkout shares. This captures the web
+client in headless Playwright, served by the `ox` relay from the same stand-in
+oxd, and writes images that set each reference beside its web capture.
 
-    scripts/compare.py references                      # every scene, Mac and iPhone
-    scripts/compare.py references --platform ios hero  # selected scenes, iPhone only
-    scripts/compare.py web                             # every scene, desktop and phone
-    scripts/compare.py web --platform phone hero       # selected scenes, phone only
-
-Platforms pair as mac with desktop (Chromium at the Mac window's size, scale 2)
-and ios with phone (WebKit at the iPhone Simulator's safe area, scale 3).
+    scripts/compare.py                          # every scene, desktop and phone
+    scripts/compare.py --platform phone hero    # selected scenes, phone only
 """
 
 import argparse
 import contextlib
-import hashlib
 import json
-import os
 from pathlib import Path
-import socket
+import select
+import signal
 import subprocess
 import sys
 import tempfile
-import time
 
-import screenshots
-from screenshots import Fixture, ROOT, load_scene, discover_scenes, run, serve_fixture
+from screenshots import (Fixture, ROOT, SCHEMES, discover_scenes, load_scene, platforms_of, reference_dir,
+                         reference_root, run, serve_fixture, stop)
 
 WEB = ROOT / "cmd" / "ox" / "web"
 WEBSHOT = Path(__file__).resolve().parent / "webshot.mjs"
 OUT = ROOT / ".state" / "compare"
 FONT = "/System/Library/Fonts/Helvetica.ttc"
-SCHEMES = ("light", "dark")
-
-# PAIRS maps each web platform to the Ox.app platform it is compared with.
 PAIRS = {"desktop": "mac", "phone": "ios"}
-
-# The iPhone Simulator device scripts/iphone.py creates, an iPhone 17: its
-# screen in points, its safe area's insets, and its scale. Mobile Safari shows
-# a page inside the safe area, so the phone viewport is the safe area.
 PHONE_SIZE = (402, 874)
 PHONE_INSETS = (62, 34)
 PHONE_SCALE = 3
 
 
-def cache_root():
-    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return base / "ox" / "compare"
-
-
-def apple_tree():
-    """Returns the Git tree of apple/ at HEAD, which names the Ox.app the references show."""
-    return subprocess.run(["git", "rev-parse", "--short=12", "HEAD:apple"], cwd=ROOT, check=True,
-                          capture_output=True, text=True).stdout.strip()
-
-
-def scene_digest(scene):
-    """Returns a digest of what a reference shows of scene: every field but the web's."""
-    native = {k: v for k, v in scene.items() if not k.startswith("web_")}
-    return hashlib.sha256(json.dumps(native, sort_keys=True).encode()).hexdigest()
-
-
-def reference(cache, name, platform, scheme):
-    return cache / name / f"{platform}-{scheme}.png"
-
-
-def platforms_of(scene):
-    return scene.get("platforms", ["mac"])
-
-
-# References
-
-
-def cmd_references(args):
-    dirty = subprocess.run(["git", "status", "--porcelain", "--", "apple"], cwd=ROOT, check=True,
-                           capture_output=True, text=True).stdout
-    if dirty:
-        raise SystemExit("apple/ has uncommitted changes; references name Ox.app by its committed source")
-    cache = cache_root() / apple_tree()
-    loaded = [(p.stem, load_scene(p)) for p in discover_scenes(args.scenes)]
-    want = [args.platform] if args.platform else ["mac", "ios"]
-    need_mac = "mac" in want and any("mac" in platforms_of(s) for _, s in loaded)
-    need_ios = "ios" in want and any("ios" in platforms_of(s) for _, s in loaded)
-    if not args.no_build:
-        if need_mac:
-            run("make", "build-mac", cwd=ROOT)
-        if need_ios:
-            run("make", "build-ios", cwd=ROOT)
-
-    def stamp(name, scene, platform):
-        (cache / name / f"{platform}.scene").write_text(scene_digest(scene))
-
-    with tempfile.TemporaryDirectory(prefix="ox-refs.", dir="/tmp") as tmp:
-        state = Path(tmp)
-        if need_ios:
-            with screenshots.prepared_simulator(args.simulator) as sim:
-                for name, scene in loaded:
-                    if "ios" in platforms_of(scene):
-                        screenshots.capture_ios(state, sim, scene, Fixture(scene), args.settle + 1.0,
-                                                lambda scheme: reference(cache, name, "ios", scheme))
-                        stamp(name, scene, "ios")
-        if need_mac:
-            ax_bin = screenshots.compile_ax(state)
-            app_bundle = screenshots.prepare_mac_app(state)
-            for name, scene in loaded:
-                if "mac" in platforms_of(scene):
-                    screenshots.capture_mac(state, ax_bin, app_bundle, scene, Fixture(scene), args.settle,
-                                            lambda scheme: reference(cache, name, "mac", scheme), shadow=False)
-                    stamp(name, scene, "mac")
-    print(f"references: {cache}")
-
-
-# Web captures
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+class SceneFailed(Exception):
+    pass
 
 
 @contextlib.contextmanager
 def relay(ox, socket_path):
-    """Runs the ox relay on the stand-in oxd at socket_path, with the default configuration, and yields its URL."""
-    port = free_port()
     config = Path(socket_path).parent / "config.json"
-    proc = subprocess.Popen([str(ox), "-socket", socket_path, "-web-address", f"127.0.0.1:{port}",
-                             "-config", str(config)], stdout=subprocess.DEVNULL)
+    proc = subprocess.Popen([str(ox), "-socket", socket_path, "-web-address", "127.0.0.1:0", "-config", str(config)],
+                            stdout=subprocess.PIPE, text=True, start_new_session=True)
     try:
-        deadline = time.monotonic() + 15
-        while True:
-            if proc.poll() is not None:
-                raise RuntimeError(f"ox exited with status {proc.returncode}")
-            with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
-                break
-            if time.monotonic() > deadline:
-                raise RuntimeError("ox did not listen")
-            time.sleep(0.1)
-        yield f"http://127.0.0.1:{port}/"
+        ready, _, _ = select.select([proc.stdout], [], [], 15)
+        url = proc.stdout.readline().strip() if ready else ""
+        if not url.startswith("http://"):
+            raise SceneFailed(f"ox did not report its address (status {proc.poll()})")
+        yield url + "/"
     finally:
-        proc.terminate()
-        proc.wait()
+        stop(proc)
 
 
-def web_job(scene, platform, url, files):
+def web_job(scene, platform, url, files, out):
     if platform == "desktop":
         width, height = scene.get("window", [1440, 900])
-        select = scene.get("select")
-        job = dict(browser="chromium", viewport=dict(width=width, height=height), scale=2, mobile=False,
-                   actions=scene.get("web_actions", []))
+        select_id = scene.get("select")
+        job = dict(browser="chromium", viewport=dict(width=width, height=height), scale=2, mobile=False)
     else:
         width, height = PHONE_SIZE
-        select = scene.get("ios_select", scene.get("select"))
+        select_id = scene.get("ios_select", scene.get("select"))
         job = dict(browser="webkit", viewport=dict(width=width, height=height - sum(PHONE_INSETS)),
-                   scale=PHONE_SCALE, mobile=True, actions=[])
+                   scale=PHONE_SCALE, mobile=True)
     storage = {}
     if scene.get("drafts"):
         storage["ox.drafts"] = json.dumps([
             dict(workspace_id=f"ws-{d['workspace']}", text=d["text"], worktree=d.get("worktree", True))
             for d in scene["drafts"]
         ])
-    return dict(job, web=str(WEB), url=url + (f"#{select}" if select else ""), settle=2,
-                storage=storage, files=files)
+    return dict(job, web=str(WEB), url=url + (f"#{select_id}" if select_id else ""), storage=storage, files=files,
+                actions=scene.get(f"{platform}_actions", []), capture=scene.get(f"{platform}_capture"),
+                out={scheme: str(out(scheme)) for scheme in SCHEMES})
 
 
-def capture_web(state, ox, scene, platforms, out_dir):
-    """Captures the scene's web platforms and returns {platform: {scheme: path}}."""
+def capture_web(state, ox, scene, platform, out):
     fixture = Fixture(scene)
-    server, socket_path, _ = serve_fixture(state, fixture)
-    files = {}
-    for image, data in fixture.images.items():
-        path = Path(socket_path).parent / f"{image}.png"
-        path.write_bytes(data)
-        files[image] = str(path)
-    shots = {}
-    try:
-        with relay(ox, socket_path) as url:
-            for platform in platforms:
-                out = {scheme: str(out_dir / f"{platform}-{scheme}.web.png") for scheme in SCHEMES}
-                job = dict(web_job(scene, platform, url, files), out=out)
-                subprocess.run(["node", str(WEBSHOT)], input=json.dumps(job), text=True, check=True)
-                shots[platform] = {scheme: Path(p) for scheme, p in out.items()}
-    finally:
-        server.shutdown()
-    return shots
-
-
-# Comparison images
+    need = ["workspace/list", "harness/list"]
+    if scene.get("ios_select" if platform == "phone" else "select", scene.get("select")):
+        need.append("session/get")
+    with contextlib.ExitStack() as stack:
+        socket_path, tracker = stack.enter_context(serve_fixture(state, fixture))
+        files = {}
+        for image, data in fixture.images.items():
+            files[image] = str(Path(socket_path).parent / f"{image}.png")
+            Path(files[image]).write_bytes(data)
+        url = stack.enter_context(relay(ox, socket_path))
+        job = web_job(scene, platform, url, files, out)
+        node = subprocess.Popen(["node", str(WEBSHOT), json.dumps(job)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True, start_new_session=True)
+        stack.callback(stop, node)
+        for line in node.stdout:
+            message = json.loads(line)
+            try:
+                match message["step"]:
+                    case "begin":
+                        fixture.reset()
+                        tracker.reset()
+                    case "loaded":
+                        tracker.wait_for(need)
+                        tracker.wait_quiet()
+                    case "settled":
+                        tracker.wait_quiet()
+                    case "failed":
+                        raise SceneFailed(message["error"])
+                    case _:
+                        raise SceneFailed(f"unknown step {message['step']}")
+            except RuntimeError as e:
+                raise SceneFailed(str(e)) from e
+            node.stdin.write("ok\n")
+            node.stdin.flush()
+        if node.wait() != 0:
+            raise SceneFailed(f"webshot.mjs exited with status {node.returncode}")
 
 
 def magick(*args):
-    subprocess.run(["magick", *map(str, args)], check=True)
+    subprocess.run(["magick", "-limit", "thread", "2", *map(str, args)], check=True)
+
+
+def size(path):
+    out = subprocess.run(["magick", "identify", "-format", "%w %h", path], check=True, capture_output=True, text=True)
+    return tuple(map(int, out.stdout.split()))
 
 
 def label(path, text, out):
-    """Writes path with a caption bar holding text above it."""
     magick(path, "-background", "#3a3a3c", "-fill", "white", "-font", FONT, "-pointsize", 26,
            "-gravity", "center", f"label: {text} ", "+swap", "-append", "+repage", "-depth", 8, out)
 
 
 def normalize(native_png, web_png, platform, scheme, state):
-    """Returns the reference and the web capture flattened onto canvases of one size, in pixels."""
+    density = 2 if platform == "desktop" else PHONE_SCALE
     background = "white" if scheme == "light" else "black"
-    native = state / "native.png"
-    web = state / "web.png"
+    native, web = state / "native.png", state / "web.png"
     magick(native_png, "-background", background, "-flatten", "-alpha", "off", "-strip", native)
+    sizes = {"native": size(native), "web": size(web_png)}
     if platform == "phone":
         width, height = (n * PHONE_SCALE for n in PHONE_SIZE)
         magick("-size", f"{width}x{height}", "xc:#808080", web_png, "-geometry",
                f"+0+{PHONE_INSETS[0] * PHONE_SCALE}", "-composite", "-alpha", "off", "-strip", web)
     else:
         magick(web_png, "-alpha", "off", "-strip", web)
-    sizes = [tuple(map(int, subprocess.run(["magick", "identify", "-format", "%w %h", p], check=True,
-                                           capture_output=True, text=True).stdout.split())) for p in (native, web)]
-    width, height = max(s[0] for s in sizes), max(s[1] for s in sizes)
+    width = max(size(native)[0], size(web)[0])
+    height = max(size(native)[1], size(web)[1])
     for p in (native, web):
         magick(p, "-background", "#808080", "-gravity", "NorthWest", "-extent", f"{width}x{height}", p)
-    return native, web, width, height
+    points = {k: f"{w // density}×{h // density} pt" for k, (w, h) in sizes.items()}
+    return native, web, width, height, points
 
 
-def pair(native, web, platform, out, stack):
-    native_label = "Ox.app " + ("Mac" if platform == "desktop" else "iPhone")
+def pair(native, web, labels, out, stack):
     a, b = out.with_suffix(".a.png"), out.with_suffix(".b.png")
-    label(native, native_label, a)
-    label(web, "Web " + platform, b)
+    label(native, labels[0], a)
+    label(web, labels[1], b)
     magick(a, b, "-background", "#808080", "-append" if stack else "+append", "+repage", "-depth", 8, out)
     a.unlink()
     b.unlink()
 
 
 def compose(native_png, web_png, platform, scheme, out_dir, state):
-    """Writes the overview, overlay, and zoomed tiles of one pair and returns their paths."""
-    native, web, width, height = normalize(native_png, web_png, platform, scheme, state)
+    native, web, width, height, points = normalize(native_png, web_png, platform, scheme, state)
     density = 2 if platform == "desktop" else PHONE_SCALE
-    stem = out_dir / f"{platform}-{scheme}"
+    stem = f"{platform}-{scheme}"
+    labels = (f"Ox.app {'Mac' if platform == 'desktop' else 'iPhone'}, {points['native']}",
+              f"Web {platform}, {points['web']}")
+    stack = platform == "desktop"
     written = []
-
-    # The overview and overlay are at 1x, in points.
     one_x = f"{100 / density:.4f}%"
     small_native, small_web = state / "n1.png", state / "w1.png"
     magick(native, "-resize", one_x, small_native)
     magick(web, "-resize", one_x, small_web)
-    overview = stem.with_name(stem.name + ".png")
-    pair(small_native, small_web, platform, overview, stack=platform == "desktop")
+    overview = out_dir / f"{stem}.png"
+    pair(small_native, small_web, labels, overview, stack)
     written.append(overview)
-
-    # The overlay draws the reference's ink in cyan and the web's in red;
-    # where they coincide it is dark.
     negate = ["-negate"] if scheme == "dark" else []
-    overlay = stem.with_name(stem.name + "-overlay.png")
+    overlay = out_dir / f"{stem}-overlay.png"
     magick("(", small_native, "-colorspace", "gray", *negate, ")",
            "(", small_web, "-colorspace", "gray", *negate, ")",
            "(", small_web, "-colorspace", "gray", *negate, ")",
            "-set", "colorspace", "sRGB", "-combine", overlay)
     label(overlay, "Overlay: cyan Ox.app only, red web only", overlay)
     written.append(overlay)
-
-    # Tiles are at 2x: desktop quadrants stacked, phone thirds side by side.
     tile_native, tile_web = native, web
     if density != 2:
         tile_native, tile_web = state / "n2.png", state / "w2.png"
@@ -269,63 +188,62 @@ def compose(native_png, web_png, platform, scheme, out_dir, state):
         width, height = width * 2 // density, height * 2 // density
     columns, rows = (2, 2) if platform == "desktop" else (1, 3)
     tile_w, tile_h = -(-width // columns), -(-height // rows)
-    n = 0
-    for row in range(rows):
-        for column in range(columns):
-            n += 1
-            crop = f"{tile_w}x{tile_h}+{column * tile_w}+{row * tile_h}"
-            a, b = state / "ta.png", state / "tb.png"
-            magick(tile_native, "-crop", crop, "+repage", a)
-            magick(tile_web, "-crop", crop, "+repage", b)
-            tile = stem.with_name(f"{stem.name}-{n}.png")
-            pair(a, b, platform, tile, stack=platform == "desktop")
-            written.append(tile)
-    return written
+    for n, (row, column) in enumerate(((r, c) for r in range(rows) for c in range(columns)), start=1):
+        crop = f"{tile_w}x{tile_h}+{column * tile_w}+{row * tile_h}"
+        a, b = state / "ta.png", state / "tb.png"
+        magick(tile_native, "-crop", crop, "+repage", a)
+        magick(tile_web, "-crop", crop, "+repage", b)
+        tile = out_dir / f"{stem}-{n}.png"
+        pair(a, b, labels, tile, stack)
+        written.append(tile)
+    return written, points
 
 
-def ensure_web():
+def compare(args):
     if not (WEB / "package.json").exists():
         raise SystemExit(f"this checkout has no web client in {WEB.relative_to(ROOT)}")
-    run("make", "build-web", cwd=ROOT)
-    run("npx", "playwright", "install", "--only-shell", "chromium", "webkit", cwd=WEB)
-
-
-def cmd_web(args):
-    cache = cache_root() / apple_tree()
+    root = reference_root()
     loaded = [(p.stem, load_scene(p)) for p in discover_scenes(args.scenes)]
     want = [args.platform] if args.platform else list(PAIRS)
-    if not args.no_build:
-        ensure_web()
+    run("make", "build-web", cwd=ROOT)
+    run("npx", "playwright", "install", "--only-shell", "chromium", "webkit", cwd=WEB, stdout=subprocess.DEVNULL)
     problems = []
     with tempfile.TemporaryDirectory(prefix="ox-compare.", dir="/tmp") as tmp:
         state = Path(tmp)
         ox = state / "ox"
         run("go", "build", "-o", str(ox), "./cmd/ox", cwd=ROOT)
         for name, scene in loaded:
-            platforms = []
             for platform in want:
                 native = PAIRS[platform]
                 if native not in platforms_of(scene):
                     continue
-                stamp = cache / name / f"{native}.scene"
-                if not stamp.exists():
-                    problems.append(f"{name}: no {native} reference in {cache}; run make compare-references")
-                elif stamp.read_text() != scene_digest(scene):
-                    problems.append(f"{name}: the {native} reference shows another version of the scene; "
-                                    f"run make compare-references ONLY={name}")
-                else:
-                    platforms.append(platform)
-            if not platforms:
-                continue
-            out_dir = OUT / name
-            out_dir.mkdir(parents=True, exist_ok=True)
-            shots = capture_web(state, ox, scene, platforms, out_dir)
-            print(f"== {name}")
-            for platform, by_scheme in shots.items():
-                for scheme, web_png in by_scheme.items():
-                    native_png = reference(cache, name, PAIRS[platform], scheme)
-                    for path in compose(native_png, web_png, platform, scheme, out_dir, state):
-                        print(path)
+                refs = reference_dir(root, name, scene, native)
+                out_dir = OUT / name
+                out_dir.mkdir(parents=True, exist_ok=True)
+                for stale in out_dir.glob(f"{platform}-*.png"):
+                    stale.unlink()
+                if not all((refs / f"{scheme}.png").is_file() for scheme in SCHEMES):
+                    problems.append(f"{name} {platform}: no complete {native} reference for this version of the scene in "
+                                    f"{root}; run make compare-references ONLY={name}")
+                    continue
+                web_out = lambda scheme: out_dir / f"{platform}-{scheme}.web.png"
+                try:
+                    capture_web(state, ox, scene, platform, web_out)
+                except SceneFailed as e:
+                    problems.append(f"{name} {platform}: {e}")
+                    continue
+                print(f"== {name} {platform}", flush=True)
+                for scheme in SCHEMES:
+                    written, points = compose(refs / f"{scheme}.png", web_out(scheme), platform, scheme, out_dir,
+                                              state)
+                    for path in written:
+                        print(path, flush=True)
+                    expected = size(refs / f"{scheme}.png")
+                    if platform == "phone" and not scene.get("phone_capture"):
+                        expected = (expected[0], expected[1] - sum(PHONE_INSETS) * PHONE_SCALE)
+                    if size(web_out(scheme)) != expected:
+                        problems.append(f"{name} {platform} {scheme}: the web capture is {points['web']}, "
+                                        f"Ox.app's {points['native']} (expected web pixels: {expected})")
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
@@ -334,25 +252,14 @@ def cmd_web(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    refs = sub.add_parser("references", help="capture Ox.app's references into the cache")
-    refs.add_argument("scenes", nargs="*", help="scene names (default: all in docs/screenshots/)")
-    refs.add_argument("--platform", choices=["mac", "ios"], help="capture only one platform")
-    refs.add_argument("--simulator", help="reuse an existing iPhone Simulator UDID")
-    refs.add_argument("--no-build", action="store_true", help="use existing Mac and iOS builds")
-    refs.add_argument("--settle", type=float, default=2.5, help="seconds to wait after launch")
-
-    web = sub.add_parser("web", help="capture the web client and compare it with the references")
-    web.add_argument("scenes", nargs="*", help="scene names (default: all in docs/screenshots/)")
-    web.add_argument("--platform", choices=list(PAIRS), help="compare only one platform")
-    web.add_argument("--no-build", action="store_true", help="use the existing web build and browsers")
-
+    parser.add_argument("scenes", nargs="*", help="scene names (default: all in docs/screenshots/)")
+    parser.add_argument("--platform", choices=list(PAIRS), help="compare only one platform")
     args = parser.parse_args()
-    if args.command == "references":
-        cmd_references(args)
-    else:
-        cmd_web(args)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        compare(args)
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 
 if __name__ == "__main__":

@@ -92,9 +92,12 @@ Ox.app, scene by scene, using the same scenes and stand-in `oxd`. Scenes named
 `parity-*` cover the states of Ox.app's interface that the documentation scenes
 leave out.
 
-Ox.app's captures are references, captured once per Ox.app source into
-`~/.cache/ox/compare/<tree>/<scene>/<platform>-<scheme>.png`, where `<tree>` is
-the Git tree of `apple/` at `HEAD`. Every checkout reads the same cache:
+Ox.app's captures are references in
+`~/.cache/ox/compare/<key>/<scene>/<platform>-<digest12>/{light,dark}.png`. The
+key hashes the committed capture sources (`apple/`, `scripts/screenshots.py`,
+`scripts/ax.swift`, `scripts/iphone.py`, and `cmd/pairfront/`). The digest
+hashes the merged scene, excluding web and other-platform action fields. Every
+checkout reads the same cache (under `$XDG_CACHE_HOME` if set):
 
 ```sh
 make compare-references                # every scene, Mac and iPhone
@@ -102,9 +105,10 @@ make compare-references PLATFORM=ios   # iPhone only; leaves the pointer alone
 make compare-references ONLY="hero"    # selected scenes
 ```
 
-The Mac capture drives the screen, pointer, and keyboard. A reference records
-its scene's digest, so a scene whose definition changes needs its references
-captured again; `web_*` fields are left out of the digest.
+The Mac capture drives the screen, pointer, and keyboard. Reference capture
+refuses dirty capture sources, builds the app, and publishes each successful
+light/dark pair together. Capture sources or scene definitions that change need
+new references. Failed captures exit nonzero.
 
 `make compare` captures the web client headless and writes the comparison images
 under `.state/compare/<scene>/`, printing their paths:
@@ -123,23 +127,53 @@ stand-in `oxd`, and captures it with Playwright from `cmd/ox/web`:
 | `phone`      | `ios`         | WebKit   | The iPhone 17 safe area, 402×778 at y 62  | 3     |
 
 Light and dark come from `prefers-color-scheme`. The page opens at `#<select>`,
-or `#<ios_select>` on the phone. A scene's `web_actions` mirror its Mac
-`actions` as Playwright steps, each run on the desktop capture:
+or `#<ios_select>` on the phone. Each platform has its own action list. Indices
+are zero-based and default to zero.
+
+`mac_actions` uses Accessibility and CGEvent via `scripts/ax.swift`:
+
+| Step                                     | Does                                                    |
+| ---------------------------------------- | ------------------------------------------------------- |
+| `["click-id", identifier, index?]`       | Presses an element by accessibility identifier.         |
+| `["mouse-click-id", identifier, index?]` | Clicks the element's center.                            |
+| `["menu-id", identifier, index?]`        | Opens the element's context menu.                       |
+| `["click-label", label, index?]`         | Presses an element by accessibility label.              |
+| `["wait", label]`                        | Waits for a label.                                      |
+| `["shortcut", key, modifier, ...]`       | Sends a keyboard shortcut.                              |
+| `["type", text]`                         | Types into the lowest text field in the focused window. |
+| `["scroll", points]`                     | Scrolls at the window's middle; positive scrolls up.    |
+| `["sleep", seconds]`                     | Waits.                                                  |
+
+`ios_actions` uses XCUITest via the `PhoneCapture` scheme. Targets are
+identifiers or labels:
+
+| Step                             | Does                                   |
+| -------------------------------- | -------------------------------------- |
+| `["tap", target, index?]`        | Taps an element.                       |
+| `["long-press", target, index?]` | Opens an element's context menu.       |
+| `["wait", target, index?]`       | Waits for an element.                  |
+| `["type", text]`                 | Types into the composer or text field. |
+| `["swipe-down"]`                 | Swipes down.                           |
+
+`desktop_actions` and `phone_actions` use Playwright:
 
 | Step                            | Does                                                 |
 | ------------------------------- | ---------------------------------------------------- |
-| `["click", role, name, index?]` | Clicks the element with that ARIA role and name.     |
-| `["click-text", text]`          | Clicks the first element with exactly that text.     |
-| `["hover", role, name, index?]` | Hovers over the element.                             |
-| `["fill", role, name, text]`    | Fills a field.                                       |
-| `["type", role, name, text]`    | Clicks the element and types the text.               |
-| `["press", keys]`               | Presses keys, such as `Meta+N`.                      |
+| `["click", role, name, index?]` | Clicks by exact ARIA role and name.                  |
+| `["click-text", text]`          | Clicks the first exact text match.                   |
+| `["context-menu", role, name]`  | Dispatches a context-menu event.                     |
+| `["type", role, name, text]`    | Clicks and types, using Shift+Enter for line breaks. |
 | `["scroll", points]`            | Scrolls at the window's middle; positive scrolls up. |
 | `["attach", image, ...]`        | Attaches the scene's images to the file input.       |
-| `["sleep", seconds]`            | Waits.                                               |
+| `["wait", role, name]`          | Waits for an element.                                |
+| `["wait-text", text]`           | Waits for an exact text match.                       |
 
-A step that fails is reported on stderr, and the capture goes on. For each
-scene, platform, and scheme, the comparison writes:
+`desktop_capture` and `phone_capture` can select an element by `[role, name,
+index?]` rather than the full viewport. A failed action, uncaught page error,
+missing reference, or capture dimension mismatch makes comparison exit nonzero.
+Full phone viewports are compared within the native safe area. Fix the web
+client's missing behavior before expecting its corresponding scene to capture.
+For each successful scene, platform, and scheme, the comparison writes:
 
 - `<platform>-<scheme>.png`: the reference and the web capture at 1×, labeled,
   stacked on the desktop and side by side on the phone.

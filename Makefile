@@ -166,13 +166,13 @@ screenshots:
 # ones named in ONLY. Optional: PLATFORM=mac|ios, SIMULATOR=<udid>. The Mac
 # capture drives the screen and pointer while it runs.
 compare-references:
-	scripts/compare.py references $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(SIMULATOR),--simulator $(SIMULATOR)) $(ONLY)
+	scripts/screenshots.py references $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(SIMULATOR),--simulator $(SIMULATOR)) $(ONLY)
 
 # compare captures the web client headless for every scene or the ones named
 # in ONLY, and writes images that set it beside Ox.app's references.
 # Optional: PLATFORM=desktop|phone.
 compare:
-	scripts/compare.py web $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
+	scripts/compare.py $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
 
 $(GOLANGCI_LINT):
 	mkdir -p bin

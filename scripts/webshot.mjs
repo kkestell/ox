@@ -12,7 +12,8 @@ import { createInterface } from "node:readline";
 
 const job = JSON.parse(process.argv[2]);
 const playwright = createRequire(join(job.web, "package.json"))("playwright");
-const answers = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+const input = createInterface({ input: process.stdin });
+const answers = input[Symbol.asyncIterator]();
 
 // report tells compare.py a step and waits until it answers ok.
 async function report(step, fields = {}) {
@@ -117,5 +118,7 @@ try {
   process.stdout.write(`${JSON.stringify({ step: "failed", error: error.message })}\n`);
   process.exitCode = 1;
 } finally {
+  input.close();
+  process.stdin.pause();
   await browser.close();
 }
