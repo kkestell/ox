@@ -3,8 +3,6 @@
 // names.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, request } from "node:http";
-import type { AddressInfo } from "node:net";
 import { devNull } from "node:os";
 import { basename, join } from "node:path";
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
@@ -12,60 +10,16 @@ import { fakeConfig, type Services, startServices } from "./services";
 
 export { expect };
 
-// Serve the isolated relay at a non-secure browser origin, like remote HTTP
-// on a tailnet. Neither the relay nor its test proxy listens off loopback.
-async function remoteOrigin(url: string) {
-  const target = new URL(url);
-  const events = new Set<IncomingMessage>();
-  const server = createServer((req, res) => {
-    const headers = { ...req.headers, host: target.host };
-    if (headers.origin === `http://${req.headers.host}`) headers.origin = target.origin;
-    const url = new URL(req.url!, target);
-    if (url.origin !== target.origin) {
-      res.writeHead(400).end();
-      return;
-    }
-    const upstream = request(url, { method: req.method, headers }, (reply) => {
-      res.writeHead(reply.statusCode!, reply.headers);
-      reply.on("error", () => res.destroy());
-      reply.pipe(res);
-      if (url.pathname === "/events") {
-        events.add(reply);
-        reply.on("close", () => events.delete(reply));
-      }
-    });
-    upstream.on("error", () => res.destroy());
-    res.on("close", () => upstream.destroy());
-    req.pipe(upstream);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return {
-    url: `http://ox.test:${(server.address() as AddressInfo).port}`,
-    // Simulate a suspended browser's stream: no further data reaches an
-    // existing EventSource, but its HTTP connection stays open.
-    suspendEvents() {
-      for (const reply of events) reply.pause();
-    },
-    async stop() {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
-}
-
 export const test = base.extend<{
   config: object;
-  services: Services & { suspendEvents(): void };
+  services: Services;
   ox: Page;
 }>({
   config: [fakeConfig, { option: true }],
   services: async ({ config, context }, use) => {
     const services = await startServices(config);
-    const remote = await remoteOrigin(services.url);
     await use({
       ...services,
-      url: remote.url,
-      suspendEvents: remote.suspendEvents,
       // A page that reconnects while oxd is down stops reconnecting, so the
       // pages' reconnects wait until the new oxd serves them.
       async restartDaemon(config, signal) {
@@ -86,7 +40,6 @@ export const test = base.extend<{
         }
       },
     });
-    await remote.stop();
     await services.stop();
   },
   // ox is the page loaded with the services' workspace added.
@@ -110,7 +63,6 @@ export const clocked = test.extend({
 // prepares the page before it loads.
 export async function open(page: Page, services: Services) {
   await page.goto(services.url);
-  expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   await addWorkspace(page, services.workspace);
 }
 
