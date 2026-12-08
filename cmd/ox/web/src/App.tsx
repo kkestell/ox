@@ -204,8 +204,13 @@ function createWindow(phone: () => boolean) {
     return r.kind === "draft" ? liveDrafts().find((d) => d.workspaceId === r.workspaceId) : undefined;
   };
   createEffect(
-    () => session()?.id,
-    (id) => ox.show(id),
+    () => ({ id: session()?.id, route: route(), phone: phone() }),
+    ({ id, route, phone }) => {
+      const view = id && route.kind === "session" ? route.view : undefined;
+      const shown = view?.kind === "files" || (view?.kind === "file" && !phone);
+      ox.show(id);
+      ox.files.show(id, shown, view?.kind === "file" ? view.path : undefined);
+    },
   );
   // A route to a session or workspace oxd no longer lists goes to the
   // sidebar once the list is known.
@@ -292,7 +297,9 @@ function createWindow(phone: () => boolean) {
     },
     openFile(path: string) {
       const r = route();
-      if (r.kind === "session") nav.navigate({ ...r, view: { kind: "file", path } });
+      if (r.kind !== "session") return;
+      if (r.view.kind === "file" && r.view.path === path) ox.files.reread();
+      else nav.navigate({ ...r, view: { kind: "file", path } });
     },
   };
 }

@@ -1846,15 +1846,17 @@ test("a session created in a worktree runs in it, under Ox's worktree directory"
 
 test("a session's file tree shows its current branch", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
-  const branch = (name: string) => files(page).getByText(name, { exact: true });
+  const branch = (name: string) => expect(files(page).getByRole("region", { name: "Changes" })).toContainText(name);
   const current = execFileSync("git", ["-C", services.workspace, "branch", "--show-current"], { env: gitEnv })
     .toString()
     .trim();
   await newSession(page, "on a branch");
   await showFiles(page);
-  await expect(branch(current)).toBeVisible();
+  await branch(current);
   execFileSync("git", ["-C", services.workspace, "branch", "-m", "renamed"], { env: gitEnv });
-  await expect(branch("renamed")).toBeVisible();
+  await prompt(page).fill("refresh");
+  await send(page).click();
+  await branch("renamed");
 });
 
 test("a session's file tree shows the lines its branch adds and removes beside the branch", async ({
@@ -1868,6 +1870,8 @@ test("a session's file tree shows the lines its branch adds and removes beside t
   await expect(count("+0")).toBeVisible();
   await expect(count("−0")).toBeVisible();
   writeFileSync(join(services.workspace, "committed.txt"), "edited\nmore\n");
+  await prompt(page).fill("refresh");
+  await send(page).click();
   await expect(count("+2")).toBeVisible();
   await expect(count("−1")).toBeVisible();
 });
@@ -1889,7 +1893,7 @@ test("a worktree session's file tree shows its worktree's branch", async ({ ox: 
   await send(page).click();
   await expect(heading(page)).toHaveText("in a worktree");
   await showFiles(page);
-  await expect(files(page).getByText(/^ox\//)).toBeVisible();
+  await expect(files(page).getByRole("region", { name: "Changes" })).toContainText(/ox\//);
 });
 
 test("a failed worktree creation keeps the draft's text and its Worktree choice", async ({ ox: page, services }) => {

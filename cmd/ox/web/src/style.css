@@ -2,10 +2,10 @@
    controls every area shares. Each area's rules live in its own file. */
 @import "./theme.css";
 @import "./shell.css";
-@import "./layout.css";
 @import "./sidebar.css";
 @import "./transcript.css";
 @import "./composer.css";
+@import "./files.css";
 
 /* Reset */
 *, *::before, *::after { box-sizing: border-box; }
@@ -41,8 +41,6 @@ p { overflow-wrap: break-word; }
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
   --destructive-foreground: white;
   --destructive-hover: color-mix(in oklab, var(--destructive) 90%, transparent);
-  --added: light-dark(oklch(0.527 0.154 150.069), oklch(0.723 0.219 149.579));
-  --modified: light-dark(oklch(0.555 0.163 48.998), oklch(0.828 0.189 84.429));
   --border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
   --input: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 15%));
   --input-background: light-dark(transparent, oklch(1 0 0 / 4.5%));
@@ -50,7 +48,6 @@ p { overflow-wrap: break-word; }
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
   --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-  --pane: color-mix(in oklab, var(--background), var(--card));
   --composer: light-dark(var(--card), color-mix(in oklab, oklch(0.205 0 0), white 4%));
   --usage-track: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
   --warning: oklch(0.769 0.188 70.08);
@@ -80,8 +77,6 @@ p { overflow-wrap: break-word; }
   --leading: 1.5;
   --leading-sm: 1.25rem;
   --leading-lg: 1.5rem;
-  --one-line: 1lh;
-  --digit-width: 1ch;
 
   /* Spacing. --inset is the composer's edge, which the header rows and the
      alerts align to. */
@@ -125,8 +120,7 @@ p { overflow-wrap: break-word; }
   --icon-size: 1rem;
   --icon-size-sm: 0.75rem;
   --row-height: 2rem;
-  --row-height-sm: 1.75rem;
-  --touch-height: 2.5rem;
+
   --control-height: 2rem;
   --control-height-sm: 1.5rem;
   --control-height-lg: 2.25rem;
@@ -134,7 +128,6 @@ p { overflow-wrap: break-word; }
   --icon-button-size-sm: 1.25rem;
   --status-dot: 0.5rem;
   --marker-width: 1.5rem;
-  --tree-indent: 1rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
   --popover-width: 20rem;
@@ -155,6 +148,37 @@ p { overflow-wrap: break-word; }
   --tick-length: 0.375rem;
   --ticks-height: 2.25rem;
 
+  /* File tree and source view */
+  /* File rows use the sidebar's insets, height, and indent. */
+
+  --file-row-padding: 9px;
+
+  --file-icon-width: var(--space-5);
+  --file-icon-size: var(--space-5);
+  /* Lucide's strokes thinned to SF Symbols' regular weight, and thickened to
+     their semibold weight for chevrons. */
+  --file-symbol-stroke: 1.5;
+  --file-chevron-stroke: 2.75;
+  --file-icon-gap: var(--space-1-5);
+  /* The chevron after a folder's name, as the sessions list draws a
+     family's. */
+  --file-chevron-size: 15px;
+  --file-branch-size: 15px;
+
+  /* Text containers add five points of line-fragment padding to the inset. */
+  --source-inset-x: 17px;
+  /* NSTextView's default tab stops. */
+  --source-tab: 28px;
+  --source-leading: 16px;
+  --file-unavailable-symbol: 40px;
+  /* A selected row's text and icons, over the accent color. */
+  --file-selected-label: #fff;
+  --file-selected-secondary-label: rgb(255 255 255 / 70%);
+  --file-selection: light-dark(#1660ef, #216bef);
+  --file-selected-added: light-dark(#006d12, #a2ffd9);
+  --file-selected-modified: light-dark(#a35000, #ffdfb4);
+  --file-selected-deleted: light-dark(#aa0010, #ffb7ba);
+
   /* Layers */
   --z-raised: 1;
 
@@ -164,6 +188,21 @@ p { overflow-wrap: break-word; }
   /* Opacity */
   --opacity-faint: 0.5;
   --opacity-dim: 0.6;
+}
+
+@media (max-width: 700px) {
+  :root {
+
+    --file-row-padding: 18px;
+    --file-section-inset: 28px;
+
+    --file-icon-width: 26px;
+    --file-icon-size: var(--space-6);
+    --file-icon-gap: var(--space-4);
+    --file-chevron-size: 19px;
+    --file-branch-size: 16px;
+    --source-leading: 1.2;
+  }
 }
 
 /* Base elements */

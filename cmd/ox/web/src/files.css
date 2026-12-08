@@ -1,0 +1,86 @@
+/* files.css lays out the files inspector and the file view, after Ox.app's
+   FilesView and SourceView. */
+/* FileTree.tsx */
+.file-tree {
+  flex: 1; min-height: 0; overflow: auto;
+  padding: var(--space-2) var(--sidebar-row-inset) var(--bottom-inset);
+  font-family: var(--system-font); font-size: var(--body); color: var(--label);
+}
+.file-tree ul { list-style: none; }
+.file-tree .entry {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--file-icon-gap); width: 100%; min-height: var(--sidebar-row-height);
+  padding: 0 var(--file-row-padding) 0 calc(var(--file-row-padding) + var(--depth) * var(--sidebar-indent));
+  border-radius: var(--corner-small); font: inherit; color: inherit; text-align: left; cursor: default;
+}
+.file-tree .entry > .symbol { justify-content: center; width: var(--file-icon-width); color: var(--secondary-label); }
+.file-tree .entry > .symbol > svg { width: var(--file-icon-size); height: var(--file-icon-size); stroke-width: var(--file-symbol-stroke); }
+.file-tree .entry[aria-current="true"] { color: var(--file-selected-label); background: var(--file-selection); }
+.file-tree .entry[aria-current="true"] > .symbol { color: var(--file-selected-secondary-label); }
+.file-tree .entry.note { color: var(--secondary-label); }
+/* A name hugs its text, so the chevron follows it. Cut short, it scrolls
+   inside its box, and its scroll timeline is active only then, which fades its
+   end. */
+.file-tree .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; animation: fade-end linear both; animation-timeline: scroll(self inline); }
+@keyframes fade-end {
+  from, to { mask-image: linear-gradient(to right, var(--label) calc(100% - var(--space-6)), transparent); }
+}
+.file-tree .entry[data-status="added"] > .name { color: var(--system-green); }
+.file-tree .entry[data-status="modified"] > .name { color: var(--system-orange); }
+.file-tree .entry[data-status="deleted"] > .name { color: var(--system-red); }
+.file-tree .entry[aria-current="true"][data-status="added"] > .name { color: var(--file-selected-added); }
+.file-tree .entry[aria-current="true"][data-status="modified"] > .name { color: var(--file-selected-modified); }
+.file-tree .entry[aria-current="true"][data-status="deleted"] > .name { color: var(--file-selected-deleted); }
+.file-tree .chevron {
+  flex: none; display: flex; justify-content: center; width: var(--space-4); margin-left: calc(var(--space-1-5) - var(--file-icon-gap));
+  transition: rotate var(--sidebar-close-duration) ease-in-out;
+}
+.file-tree .chevron svg { width: var(--file-chevron-size); height: var(--file-chevron-size); stroke-width: var(--file-chevron-stroke); }
+.file-tree .chevron.open { rotate: 90deg; transition-duration: var(--sidebar-open-duration); }
+@media (prefers-reduced-motion: reduce) {
+  .file-tree .chevron { transition: none; }
+}
+
+/* The header: the branch, cut short in the middle, then the counts at the
+   row's end, all in semibold subheadline with digits of one width. */
+.file-tree .changes {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--sidebar-row-height); padding: 0 var(--file-row-padding);
+  font-size: var(--subheadline); font-weight: var(--font-semibold); font-variant-numeric: tabular-nums;
+}
+.file-tree .changes > .failure { font-weight: var(--font-normal); color: var(--secondary-label); }
+.file-tree .branch { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; color: var(--secondary-label); margin-right: auto; }
+.file-tree .branch > .symbol { justify-content: center; width: var(--file-icon-width); margin-right: var(--file-icon-gap); color: var(--system-accent); }
+.file-tree .branch > .symbol > svg { width: var(--file-branch-size); height: var(--file-branch-size); stroke-width: var(--file-symbol-stroke); }
+.file-tree .branch > :is(.start, .end) { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.file-tree .branch > .start { text-overflow: ellipsis; }
+.file-tree .branch > .end { display: flex; justify-content: flex-end; }
+.file-tree .changes > .added { margin-left: auto; color: var(--system-green); }
+.file-tree .changes > .removed { color: var(--system-red); }
+.phone-stack .file-tree .entry { margin-bottom: var(--space-1-5); }
+.phone-stack .file-tree .changes { padding-right: var(--file-section-inset); }
+.phone-stack .file-tree .branch { color: var(--tertiary-label); }
+.phone-stack .file-tree .branch > .symbol { width: var(--file-branch-size); margin-right: var(--space-2); color: inherit; }
+
+/* FileView.tsx */
+.file-view {
+  position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--content-background); color: var(--label);
+}
+.file-view > pre {
+  align-self: stretch; flex: 1 1 0; min-height: 0; overflow: auto; padding: var(--space-4) var(--source-inset-x) calc(var(--space-4) + var(--bottom-inset));
+  font-family: var(--system-mono); font-size: var(--code); line-height: var(--source-leading); white-space: pre; tab-size: var(--source-tab);
+}
+.phone-stack .file-view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.phone-stack .screen:has(> :is(.phone-files, .file-view)) > .phone-bar { background: var(--content-background); border-bottom-color: transparent; }
+/* Shiki gives font styles of dual themes only as these variables; both GitHub themes share them. */
+.file-view pre span[style] { font-style: var(--shiki-light-font-style); font-weight: var(--shiki-light-font-weight); }
+.file-view .unavailable {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-5);
+  text-align: center; font-family: var(--system-font); font-size: var(--body); color: var(--secondary-label);
+}
+.file-view .unavailable > .symbol > svg { width: var(--file-unavailable-symbol); height: var(--file-unavailable-symbol); }
+.file-view .unavailable > h2 { font-size: var(--title2); font-weight: var(--font-bold); color: var(--label); }
+
+/* ImageView shares the file's detail slot. */
+.viewer { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; background: var(--content-background); }
+.viewer .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--bottom-inset)); }
+.viewer .picture img { max-width: 100%; max-height: 100%; object-fit: contain; }

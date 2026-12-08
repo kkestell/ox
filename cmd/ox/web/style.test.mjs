@@ -14,7 +14,6 @@ const inline = new Set([
   "--rise",
   "--tree",
   "--columns",
-  "--digits",
   "--p",
   "--used",
   "--elapsed",

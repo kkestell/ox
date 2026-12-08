@@ -1,6 +1,6 @@
 import { Match, Show, Switch, untrack } from "solid-js";
 import type { WindowModel } from "./App";
-import { createListing, FileTree } from "./FileTree";
+import { FileTree } from "./FileTree";
 import { FileView, ImageView } from "./FileView";
 import { NewSessionView } from "./NewSessionView";
 import { type Session, useOx } from "./ox";
@@ -71,7 +71,7 @@ function SessionDetail(props: { session: Session; file?: string }) {
       </main>
       <Switch>
         <Match when={props.file} keyed>
-          {(path) => <FileView sessionId={props.session.id} path={path} />}
+          {(path) => <FileView path={path} />}
         </Match>
         <Match when={image()}>
           {(current) => <ImageView src={`/images/${props.session.id}/${current().id}`} alt={current().label} />}
@@ -83,21 +83,11 @@ function SessionDetail(props: { session: Session; file?: string }) {
 
 // Files is a session's file tree, which opens a file by its route.
 export function Files(props: { model: WindowModel; session: Session }) {
-  const ox = useOx();
-  const sessionId = untrack(() => props.session.id);
-  const listing = createListing(sessionId);
-  const control = ox.control(sessionId);
   const current = () => {
     const route = props.model.route();
-    return route.kind === "session" && route.view.kind === "file" ? route.view.path : undefined;
+    return route.kind === "session" && route.id === props.session.id && route.view.kind === "file"
+      ? route.view.path
+      : undefined;
   };
-  return (
-    <FileTree
-      sessionId={sessionId}
-      folders={control.folders}
-      listing={listing}
-      current={current()}
-      onOpen={(path) => props.model.openFile(path)}
-    />
-  );
+  return <FileTree current={current()} onOpen={(path) => props.model.openFile(path)} />;
 }

@@ -118,7 +118,7 @@ export function PhoneStack(props: { model: WindowModel }) {
               <h1>{fileName(path)}</h1>
             </header>
             <ReconnectingLabel />
-            <FileView sessionId={model.session()?.id ?? ""} path={path} />
+            <FileView path={path} />
           </section>
         )}
       </Show>
