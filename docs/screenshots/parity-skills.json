@@ -6,6 +6,6 @@
   ],
   "phone_actions": [
     ["type", "textbox", "Message", "/"],
-    ["wait-text", "/review"]
+    ["wait-text", "/ox:review"]
   ]
 }
