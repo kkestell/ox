@@ -75,6 +75,7 @@ make test-go            # run linters and Go tests (with -race)
 make test-kit           # run the tests of OxKit, the logic the Mac and iPhone apps share
 make test-web           # lint the web client and run its Node unit tests
 make test-web-e2e       # run the web client's Playwright specs in headless Chromium (ONLY=spec or -g pattern)
+make bench-web          # measure web streaming, scrolling, and bundle size (ONLY=prefix)
 make update-fixtures    # rewrite OxKit's protocol fixtures from what oxd serves, which make test-go checks
 make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make test-mac-ui        # run the macOS app's UI tests, which take over the screen (ONLY=Class or Class/testName)

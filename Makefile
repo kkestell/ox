@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev build-go build-web build-mac build-mac-release build-ios test-go test-web test-web-e2e \
+.PHONY: run-dev restart-dev build-go build-web build-mac build-mac-release build-ios test-go test-web test-web-e2e bench-web \
 	test-kit test-live update-fixtures test-mac-ui test-ios-ui lint-go lint-web format-go format-web format-docs \
 	measure install-mac install-iphone install-hooks screenshots compare compare-references
 
@@ -82,6 +82,11 @@ test-web: lint-web
 # fake harness, or the specs named in ONLY, such as ONLY=session.
 test-web-e2e: $(WEB)/node_modules
 	npm --prefix $(WEB) run e2e -- $(ONLY)
+
+# bench-web measures streaming, scrolling, and bundle size against budgets.
+# ONLY selects scenario prefixes; RUNS, BASE, and PROFILE configure the run.
+bench-web: $(WEB)/node_modules
+	npm --prefix $(WEB) run bench -- $(ONLY)
 
 # format-web rewrites the web client in the style lint-web checks.
 format-web: $(WEB)/node_modules

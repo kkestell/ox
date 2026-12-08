@@ -2277,12 +2277,12 @@ test("collapsing the open session's family leaves it open, and a new child stays
   await expect(heading(page)).toHaveText("Grandchild");
   await expect(sessionButton(page, "Parent")).not.toHaveAttribute("aria-current");
 
-  const late = await createChild(services, parent, "Late child");
-  await page.goto(`${new URL(page.url()).origin}/#${encodeURIComponent(late.session_id)}`);
-  await expect(heading(page)).toHaveText("Late child");
+  await createChild(services, parent, "Late child");
   await expect(listed).toHaveText(["Parent"]);
   await toggleChildren(page, "Parent");
   await expect(listed).toHaveText(["Parent", "Child", "Grandchild", "Late child"]);
+  await sessionButton(page, "Late child").click();
+  await expect(heading(page)).toHaveText("Late child");
 });
 
 test.describe("on a touch screen", () => {

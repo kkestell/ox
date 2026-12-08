@@ -16,8 +16,8 @@ export const test = base.extend<{
   ox: Page;
 }>({
   config: [fakeConfig, { option: true }],
-  services: async ({ config, context }, use, testInfo) => {
-    const services = await startServices(config, testInfo.parallelIndex);
+  services: async ({ config, context }, use) => {
+    const services = await startServices(config);
     await use({
       ...services,
       // A page that reconnects while oxd is down stops reconnecting, so the

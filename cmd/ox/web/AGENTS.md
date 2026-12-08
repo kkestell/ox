@@ -10,6 +10,11 @@ Ox.app on a spare port, with state under `.state/`.
   feeds once per animation frame. Keep state fine-grained: a per-session or
   per-row field in a Solid store, read where it shows, so a streamed update
   re-renders only the row it changes and costs under 4 ms of main-thread time.
+- `make bench-web [ONLY=prefix]` measures deterministic streams, scrolling, and
+  bundle size in headless Chromium against an isolated fake oxd. It reports
+  medians against budgets and saves JSON in `bench-results/`; a missed budget
+  exits nonzero. `RUNS=3` is the default, `BASE=/path/to/results.json` compares
+  medians, and `PROFILE=1` records CPU profiles. Run on a quiet machine.
 - Model a value whose fields depend on its state as a discriminated union on
   that state, so each field exists only in the states where it means
   something. Derive what a view shows from the store with `createMemo` or in
