@@ -39,7 +39,7 @@
   "ios_actions": [
     ["tap", "Reasoning"],
     ["tap", "row-tool", 0],
-    ["wait", "#1 transferring dockerfile: 1.2kB done"]
+    ["wait", "#1 [internal] load build definition from Dockerfile\n#1 transferring dockerfile: 1.2kB done\n#2 [internal] load metadata for docker.io/library/golang:1.26-alpine\nerror: failed to solve: golang:1.26-alpine: no match for platform in manifest sha256:4f1c2a9e0b7d: not found"]
   ],
   "desktop_actions": [
     ["click", "button", "Reasoning"],
