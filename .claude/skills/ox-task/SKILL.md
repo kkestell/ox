@@ -48,9 +48,9 @@ Each Claude session asks the user directly, with the AskUserQuestion tool, for a
 
 ## Visual check
 
-9. If the task changes what the web client renders, start a visual session after each review, as the last stage before the facts are checked, with this message:
+9. If the task changes what the web client renders, start a visual session once the review's final response is in, and after each fix, as the last stage before the facts are checked, with this message:
 
-   > Run `make compare ONLY="<scenes>"` and report its exit status and every problem it prints. Read each side-by-side and overlay it writes against its reference, under `docs/dev/web-ui/reference/README.md` and `<milestone file>`. Judge only <what this task delivers, plus anything earlier tasks built that this task broke; or, for the milestone's closing check, everything that milestone and earlier milestones build>. Report only what is missing or wrong: an element, icon, border, background, state, the hierarchy, or proportions far off. Differences in position, gap, or line break are not findings. Edit nothing. Reply with the exit status, then a table of findings with columns ID, Scene, Platform, Scheme, and Finding, or `No findings.`, then the paths of the side-by-sides you read.
+   > Run `make compare ONLY="<scenes>"` and report its exit status and every problem it prints. Read each side-by-side and overlay it writes against its reference, under `docs/dev/web-ui/reference/README.md` and `<milestone file>`. Judge only <what this task delivers, plus anything earlier tasks built that this task broke; or, for the milestone's closing check, everything that milestone and earlier milestones build>. Go through every element of every side-by-side before you reply, and report every finding in this one reply. Report only what a person would notice comparing the two side by side: an element, icon, border, band, background, or state that is missing or wrong, the hierarchy, or proportions far off. <For a task: A shade slightly off from its reference is not a finding. For the closing check: Also report each color that differs from its reference, with both values.> Differences in position, gap, or line break are not findings. Edit nothing. Reply with the exit status, then a table of findings with columns ID, Scene, Platform, Scheme, and Finding, or `No findings.`, then the paths of the side-by-sides you read.
 
 ## Check the facts
 
@@ -67,7 +67,7 @@ Each Claude session asks the user directly, with the AskUserQuestion tool, for a
 
     > Fix these problems in the staged change for `<plan path, or the task>`: <failures and findings, with their evidence>. Read the plan, work log, and review first, where they exist. Stage the fixes, and reply with one or two sentences on what changed and the files you changed.
 
-12. Then start a new review session on the fix, a new visual session when the task changes what renders, and check the facts again. After two rounds of fixes, stop and bring the user the remaining problems.
+12. Then start a new review session on the fix, unless the fix changed only token values in the tokens file. Start a new visual session when the task changes what renders, and check the facts again. A visual finding left after one round of fixes goes to the milestone's closing visual check: list it under Surprises. In the closing check itself, bring it to the user. After two rounds of fixes, stop and bring the user the remaining problems.
 
 ## Commit
 
