@@ -50,9 +50,6 @@ p { overflow-wrap: break-word; }
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
   --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
-  --sidebar: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
-  --sidebar-accent: light-dark(oklch(0.97 0 0), color-mix(in srgb, oklch(0.269 0 0) 50%, var(--sidebar)));
-  --sidebar-selected: light-dark(oklch(0.94 0 0), var(--secondary));
   --pane: color-mix(in oklab, var(--background), var(--card));
   --composer: light-dark(var(--card), color-mix(in oklab, oklch(0.205 0 0), white 4%));
   --usage-track: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
@@ -79,6 +76,7 @@ p { overflow-wrap: break-word; }
   --font-normal: 400;
   --font-medium: 500;
   --font-semibold: 600;
+  --font-bold: 700;
   --leading: 1.5;
   --leading-sm: 1.25rem;
   --leading-lg: 1.5rem;
@@ -111,7 +109,6 @@ p { overflow-wrap: break-word; }
 
   /* Borders and rings */
   --border-width: 1px;
-  --border-width-md: 1.5px;
   --border-width-lg: 2px;
   --ring-width: 3px;
   --ring-width-lg: 4px;
@@ -127,7 +124,6 @@ p { overflow-wrap: break-word; }
      headers beside them. */
   --icon-size: 1rem;
   --icon-size-sm: 0.75rem;
-  --header-height: 2.75rem;
   --row-height: 2rem;
   --row-height-sm: 1.75rem;
   --touch-height: 2.5rem;
@@ -138,10 +134,7 @@ p { overflow-wrap: break-word; }
   --icon-button-size-sm: 1.25rem;
   --status-dot: 0.5rem;
   --marker-width: 1.5rem;
-  --session-indent: 1.25rem;
   --tree-indent: 1rem;
-  --panel-min-width: 10rem;
-  --panel-max-width: 40rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
   --popover-width: 20rem;

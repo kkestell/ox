@@ -9,7 +9,9 @@ import {
   useContext,
 } from "solid-js";
 import { type Connection, connect, Disconnected, type Rpc, RpcError } from "./connection";
+import { createNotifier, type NoticeKey } from "./notify";
 import {
+  type ApprovalRequest,
   type Child,
   type Defaults,
   type Harness,
@@ -20,7 +22,9 @@ import {
   type SessionState,
 } from "./protocol";
 import { createSessionControl, type SessionControl } from "./sessionControl";
+import type { SidebarGroup, SidebarSection } from "./sidebarModel";
 import { apply, type SessionSnapshot, settingsOf, snapshotOf } from "./snapshot";
+import { toolLabel, toolSubject } from "./toolInput";
 
 // StoredWorkspace and StoredSession are oxd's session list as the page holds
 // it: sessions by ID, and each workspace's session IDs in oxd's order. Views
@@ -40,6 +44,9 @@ type StoredSession = {
   child?: Child;
   // label is the session's label, as oxd lists and announces it.
   label: string;
+  // createdAt is when the session was created, in milliseconds since the
+  // epoch.
+  createdAt: number;
   archived: boolean;
   // pinned is set only for a top-level session.
   pinned: boolean;
@@ -70,11 +77,10 @@ type Store = {
   sessions: Record<string, StoredSession>;
 };
 
-// directoryName is the name of a directory.
-export const directoryName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
+export { directoryName } from "./sidebarModel";
 
 // ListRequest is a session list request the page has in flight for a session.
-type ListRequest = "archive" | "unarchive" | "destroy" | "pin" | "unpin" | "rename";
+type ListRequest = "archive" | "unarchive" | "destroy" | "pin" | "unpin" | { rename: string };
 
 function createOx() {
   const [state, setStore] = createStore<Store>({
@@ -133,6 +139,10 @@ function createOx() {
     if (request === "pin") return true;
     if (request === "unpin") return false;
     return stored(session.id)?.pinned ?? false;
+  };
+  const label = (session: Session) => {
+    const request = listing.sessions[session.id];
+    return typeof request === "object" ? request.rename : session.label;
   };
   // busy is whether a session or an ancestor has a session list request in
   // flight.
@@ -230,12 +240,26 @@ function createOx() {
     if (shown && current) begin(shown, current.rpc);
   }
 
-  // marking holds the marks in flight, each a session and the position it is
-  // marked read through, so a mark goes out once.
-  const marking = new Set<string>();
+  // frontmost is whether the user sees the page: it is visible and its window
+  // has focus. A session the user sees is marked read, and notices post only
+  // for what the user does not see.
+  const seen = () => document.visibilityState === "visible" && document.hasFocus();
+  const [frontmost, setFrontmost] = createSignal(seen());
+
+  // marking holds the marks in flight, each session's position it is marked
+  // read through, so a mark goes out once and the session shows read
+  // meanwhile.
+  const [marking, setMarking] = createStore<Record<string, number>>({});
+
+  // unread is whether a session's row shows it unread: its latest turn is
+  // unread and no mark in flight covers that turn.
+  const unread = (id: string) => {
+    const through = stored(id)?.unread;
+    return through !== undefined && marking[id] !== through;
+  };
 
   // markRead marks the shown session read through its unread position once
-  // the user sees it: its snapshot is live and the page is visible. The
+  // the user sees it: its snapshot is live and the page is in front. The
   // snapshot then shows the turn at that position, since a turn's updates
   // precede its unread event and session/get answers with every update before
   // it.
@@ -243,14 +267,62 @@ function createOx() {
     const session = shown && stored(shown.id);
     const through = session?.unread;
     if (!session || through === undefined || session.load.kind !== "live") return;
-    if (document.visibilityState !== "visible") return;
-    const mark = `${session.id} ${through}`;
-    if (marking.has(mark)) return;
-    marking.add(mark);
+    if (!frontmost() || marking[session.id] === through) return;
+    const id = session.id;
+    setMarking((m) => {
+      m[id] = through;
+    });
     connection
-      .rpc("session/mark_read", { session_id: session.id, through })
+      .rpc("session/mark_read", { session_id: id, through })
       .catch(() => {})
-      .finally(() => marking.delete(mark));
+      .finally(() =>
+        setMarking((m) => {
+          if (m[id] === through) delete m[id];
+        }),
+      );
+  }
+
+  // notifier shows notices outside the page; a click on one opens its session
+  // through the URL. notified holds each notice posted and not yet
+  // withdrawn, by its key, with its session.
+  const notifier = createNotifier((id) => {
+    location.hash = `#${encodeURIComponent(id)}`;
+  });
+  const notified = new Map<NoticeKey, string>();
+
+  // notifyApproval posts a notice for an approval that arrived live, unless
+  // the user sees its session.
+  function notifyApproval(id: string, approval: { request_id: string; request: ApprovalRequest }) {
+    const session = stored(id);
+    const key: NoticeKey = `approval-${approval.request_id}`;
+    if (!session || session.archived || notified.has(key) || (shown?.id === id && frontmost())) return;
+    notified.set(key, id);
+    const { tool_name, input } = approval.request;
+    notifier.post({
+      sessionId: id,
+      key,
+      title: session.label,
+      body: `Allow ${toolLabel(tool_name)}? ${toolSubject(tool_name, input)}`,
+    });
+  }
+
+  // notifyTurn posts a notice for a turn that ended live while the page is not
+  // in front. It replaces the session's earlier turn notice.
+  function notifyTurn(id: string) {
+    const session = stored(id);
+    if (!session || frontmost()) return;
+    const key: NoticeKey = `turn-${id}`;
+    notified.set(key, id);
+    notifier.post({ sessionId: id, key, title: session.label, body: "Turn ended" });
+  }
+
+  // withdrawNotices withdraws each notice that matches ended.
+  function withdrawNotices(ended: (key: NoticeKey, session: string) => boolean) {
+    for (const [key, session] of notified) {
+      if (!ended(key, session)) continue;
+      notified.delete(key);
+      notifier.withdraw(key);
+    }
   }
 
   // begin loads a listed session that has no snapshot yet.
@@ -361,6 +433,7 @@ function createOx() {
             worktree,
             child,
             label,
+            createdAt: Date.parse(listed.created_at),
             archived,
             pinned,
             state,
@@ -370,8 +443,18 @@ function createOx() {
         }
       }
     });
+    // Commit the listing before announcing the stream as live. A selection
+    // that first appears in this listing must not start a second load.
+    flush();
     setLive({ rpc });
     setListed(true);
+    // An approval that ended while the page was disconnected sent no update:
+    // its session is gone or no longer waits. A turn's notice goes once its
+    // session is read on any device.
+    withdrawNotices((key, id) => {
+      const session = stored(id);
+      return key.startsWith("approval-") ? session?.state !== "requires_action" : session?.unread === undefined;
+    });
     if (shown && ids.has(shown.id)) begin(shown, rpc);
   }
 
@@ -385,6 +468,8 @@ function createOx() {
     // The controls and the mark read the store as the batch left it.
     flush();
     for (const effect of after) effect();
+    // One read covers the last unread position committed in this frame.
+    if (batch.some(({ method }) => method === "session/unread")) markRead();
   }
 
   // applyTo applies a notification to the store's draft, and queues on after
@@ -396,6 +481,14 @@ function createOx() {
         if (!session) return;
         if (params.type === "state") session.state = params.state;
         else if (params.type === "parked") session.state = "parked";
+        if (params.type === "approval") {
+          const { session_id, request_id, request } = params;
+          after.push(() => notifyApproval(session_id, { request_id, request }));
+        }
+        if (params.type === "approval_answered" || params.type === "approval_cancelled") {
+          const key: NoticeKey = `approval-${params.request_id}`;
+          after.push(() => withdrawNotices((k) => k === key));
+        }
         if (session.load.kind !== "live") return;
         if (params.type === "prompt" || params.type === "prompt_cancelled") {
           const { message_id } = params;
@@ -430,6 +523,7 @@ function createOx() {
           worktree: params.worktree,
           child: params.child,
           label: params.label,
+          createdAt: Date.parse(params.created_at),
           archived: false,
           pinned: false,
           state: params.state,
@@ -449,13 +543,17 @@ function createOx() {
       }
       case "session/unread": {
         const session = s.sessions[params.session_id];
-        if (session) session.unread = params.unread;
-        after.push(markRead);
+        if (!session) return;
+        session.unread = params.unread;
+        const id = params.session_id;
+        after.push(() => notifyTurn(id));
         return;
       }
       case "session/read": {
         const session = s.sessions[params.session_id];
         if (session) session.unread = undefined;
+        const key: NoticeKey = `turn-${params.session_id}`;
+        after.push(() => withdrawNotices((k) => k === key));
         return;
       }
       case "session/labeled": {
@@ -478,6 +576,9 @@ function createOx() {
       case "session/destroyed": {
         const session = s.sessions[params.session_id];
         if (!session) return;
+        const id = params.session_id;
+        // A destroyed session's approvals end with no update.
+        after.push(() => withdrawNotices((_, session) => session === id));
         controls.delete(params.session_id);
         const workspace = s.workspaces.find((w) => w.id === session.workspaceId);
         if (workspace) workspace.sessions = workspace.sessions.filter((id) => id !== params.session_id);
@@ -497,12 +598,47 @@ function createOx() {
     return () => clearInterval(interval);
   });
 
-  // A session shown while the page was hidden is read once the page shows.
+  // A session shown while the page was hidden or in the background is read
+  // once the page comes to the front.
   onSettled(() => {
-    const visible = () => markRead();
-    document.addEventListener("visibilitychange", visible);
-    return () => document.removeEventListener("visibilitychange", visible);
+    const follow = () => {
+      setFrontmost(seen());
+      flush();
+      markRead();
+    };
+    document.addEventListener("visibilitychange", follow);
+    addEventListener("focus", follow);
+    addEventListener("blur", follow);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      removeEventListener("focus", follow);
+      removeEventListener("blur", follow);
+    };
   });
+
+  // The sidebar's state lasts as long as the page: the section it shows, the
+  // workspace groups the user closed, the session rows whose families the
+  // user opened, and the group of the row the user last chose, which tells a
+  // session's rows apart when it shows in two groups.
+  const [section, setSection] = createSignal<SidebarSection>("workspaces");
+  const [collapsed, setCollapsed] = createSignal<ReadonlySet<SidebarGroup>>(new Set());
+  const [openFamilies, setOpenFamilies] = createSignal<ReadonlySet<string>>(new Set());
+  const [chosenGroup, setChosenGroup] = createSignal<SidebarGroup>();
+  const toggled = <T,>(set: ReadonlySet<T>, value: T) => {
+    const next = new Set(set);
+    if (!next.delete(value)) next.add(value);
+    return next;
+  };
+  const sidebar = {
+    section,
+    setSection,
+    collapsed,
+    toggleCollapsed: (group: SidebarGroup) => setCollapsed((set) => toggled(set, group)),
+    openFamilies,
+    toggleFamily: (row: string) => setOpenFamilies((set) => toggled(set, row)),
+    chosenGroup,
+    setChosenGroup,
+  };
 
   onSettled(() => {
     connection = connect({
@@ -535,6 +671,10 @@ function createOx() {
     sessionsOf,
     archived,
     pinned,
+    label,
+    unread,
+    frontmost,
+    sidebar,
     busy,
     workspaceBusy,
     listsWorkspace,
@@ -576,7 +716,7 @@ function createOx() {
         connection.rpc("session/archive", { session_id: id, ...(discard ? { discard_changes: true } : {}) }),
       ),
     rename: (id: string, title: string) =>
-      requestFor(id, "rename", () => connection.rpc("session/rename", { session_id: id, title })),
+      requestFor(id, { rename: title.trim() }, () => connection.rpc("session/rename", { session_id: id, title })),
     unarchive,
     pin: (id: string) => requestFor(id, "pin"),
     unpin: (id: string) => requestFor(id, "unpin"),

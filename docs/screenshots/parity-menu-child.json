@@ -14,12 +14,12 @@
   ],
   "desktop_actions": [
     ["click", "button", "Show Child Sessions", 0],
-    ["context-menu", "link", "Cache remote builds"],
+    ["context-menu", "button", "Cache remote builds"],
     ["wait", "menuitem", "Delete…"]
   ],
   "phone_actions": [
     ["click", "button", "Show Child Sessions", 0],
-    ["context-menu", "link", "Cache remote builds"],
+    ["context-menu", "button", "Cache remote builds"],
     ["wait", "menuitem", "Delete…"]
   ]
 }

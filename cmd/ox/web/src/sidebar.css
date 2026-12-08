@@ -1,111 +1,165 @@
-/* Sidebar.tsx */
-/* The session list: workspaces scroll under a header as tall as a tab strip. */
-nav {
-  --row: var(--row-height);
-  flex: none; min-width: var(--panel-min-width); max-width: var(--panel-max-width); height: 100%;
-  display: flex; flex-direction: column; background: var(--sidebar); border-right: var(--border-width) solid var(--border);
+/* Sidebar.tsx: Ox.app's session sidebar. The Mac's metrics are the defaults;
+   the iPhone layout below the breakpoint takes iOS's. */
+:root {
+  /* The selected row draws gray, as an unfocused Mac sidebar draws it. */
+  --sidebar-selection: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 10%));
+  /* Rows: a selection inset from the column's edges, the content inset in
+     it, each level of children a step further in. */
+  --sidebar-row-height: 32px;
+  --sidebar-row-inset: 10px;
+  --sidebar-row-padding: 6px;
+  --sidebar-row-corner: 8px;
+  --sidebar-indent: 20px;
+  /* The title and its family chevron, the gap before the mark, the mark's
+     column, and the fade over a cut title's end. */
+  --sidebar-chevron-gap: 6px;
+  --sidebar-chevron-width: 16px;
+  --sidebar-chevron-size: 11px;
+  --sidebar-mark-gap: 12px;
+  --sidebar-mark-width: 16px;
+  --sidebar-mark-symbol: 17px;
+  --sidebar-spinner: 16px;
+  --sidebar-fade: linear-gradient(to right, black calc(100% - 24px), transparent);
+  /* Workspace headings: 4 points below on the Mac, groups apart. */
+  --sidebar-heading-inset: 4px;
+  --sidebar-heading-height: 19px;
+  --sidebar-heading-padding: 4px;
+  --sidebar-group-gap: 14px;
+  --sidebar-open-duration: 300ms;
+  --sidebar-close-duration: 225ms;
+  /* The shimmer: a band of the secondary label color half 30% of the title
+     wide, drawn at the middle of a background three titles wide, which moves
+     from 90% to 10% to sweep the band from before the title to past it. */
+  --shimmer-gradient: linear-gradient(90deg, var(--label) 40%, var(--secondary-label) 50%, var(--label) 60%);
+  --shimmer-size: 300% 100%;
+  --shimmer-start: 90%;
+  /* The section control. */
+  --segment-width: 36px;
+  --segment-height: 28px;
+  --segment-padding: 3.5px;
+  --segment-symbol: 17px;
 }
-nav[hidden] { display: none; }
-nav > .bar {
-  flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--header-height);
-  padding: 0 var(--inset); border-bottom: var(--border-width) solid var(--border); color: var(--text);
-}
-nav > .bar > button:last-child { margin-right: calc(-1 * var(--space-1-5)); }
-nav :is(.workspaces, .pull-requests-panel) { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
-nav header {
-  --row-background: var(--sidebar);
-  position: relative; display: flex; align-items: center; height: var(--row); padding: 0 0 0 var(--space-2);
-  border-radius: var(--radius-md); font-size: var(--text-2xs); text-transform: uppercase;
-  color: var(--muted-foreground); background: var(--row-background);
-}
-nav .workspaces header:hover { --row-background: var(--sidebar-accent); }
-nav header .name { min-width: 0; overflow: hidden; white-space: nowrap; font: inherit; }
-nav header button.icon { width: var(--control-height-sm); height: var(--control-height-sm); color: var(--text); }
-nav ul { margin-bottom: var(--space-2); list-style: none; }
-nav li {
-  --actions: calc(var(--control-height-sm) + var(--space-1)); --row-background: var(--sidebar);
-  position: relative; display: flex; align-items: center; gap: var(--space-1-5); height: var(--row);
-  padding: 0 0 0 calc(var(--space-2) + var(--depth) * var(--session-indent)); border-radius: var(--radius-md);
-  cursor: default; background: var(--row-background);
-}
-nav li:hover { --row-background: var(--sidebar-accent); }
-nav li.selected { --row-background: var(--sidebar-selected); color: var(--secondary-foreground); }
-nav li.selected button.open { font-weight: var(--font-medium); }
-/* Each level indents --session-indent. A child's guide runs down from its
-   parent's status dot, or from where its previous sibling branches, --rise
-   rows up, and branches into its own dot, curving only into the last child.
-   Rows are --row tall and each dot is centered in its status box past the
-   row's padding, so a row's dot is half a row below its top. */
-nav li.child { font-size: var(--text-sm); }
-nav li.child::before {
-  content: ""; position: absolute;
-  left: calc(
-    var(--space-2) + var(--icon-size) / 2 - var(--border-width) / 2 + var(--depth) * var(--session-indent) - var(--session-indent)
-  );
-  top: calc(var(--row) / 2 - var(--rise) * var(--row)); bottom: calc(50% - var(--border-width) / 2);
-  width: calc(var(--session-indent) - var(--status-dot) / 2 + var(--border-width) / 2);
-  border: solid var(--border); border-width: 0 0 var(--border-width) var(--border-width); pointer-events: none;
-}
-nav li.child.first::before { top: calc(var(--row) / 2 + var(--status-dot) / 2 - var(--rise) * var(--row)); }
-nav li.child.last::before { border-bottom-left-radius: var(--radius-sm); }
-/* The title and a parent's chevron. The title runs to the row's edge, where
-   the clip cuts it. The chevron follows a title that fits and sticks over the
-   end of one that does not, so showing it never moves the title. The padding
-   keeps focus rings inside the clip. */
-nav li .head {
-  flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; overflow: hidden;
-  margin: calc(-1 * var(--ring-width)); padding: var(--ring-width);
-}
-nav li button.open { max-width: 100%; height: 100%; justify-content: flex-start; gap: var(--space-1-5); cursor: default; text-align: left; }
-nav li .title { min-width: 0; overflow: hidden; white-space: nowrap; }
-nav li.draft .title { color: var(--muted-foreground); }
-nav li.pinned .title { font-weight: var(--font-semibold); color: var(--foreground); }
-nav li button.icon { width: var(--control-height-sm); height: var(--control-height-sm); color: var(--muted-foreground); }
-nav li button.icon:hover { color: inherit; }
-nav li.archived button.open, nav li:has(.status.parked) button.open { opacity: var(--opacity-dim); }
-nav li .archive, nav li .circle-dashed { flex: none; width: var(--icon-size); height: var(--icon-size); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); }
-nav li .archive::before { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-/* The draft's dashed circle spans 20 of its icon's 24 units, so this size
-   draws it as wide as a status dot. */
-nav li .circle-dashed::before { width: calc(var(--status-dot) * 6 / 5); height: calc(var(--status-dot) * 6 / 5); }
-/* A row's or header's buttons, at its right end on the row's color, after a
-   fade from the text beneath them. A row's actions are --actions wide. A
-   parent's reach left beneath its chevron's icon, which stands above them, so
-   the fade lies before the icon. */
-nav :is(header, li) .actions {
-  position: absolute; top: 0; bottom: 0; right: 0; display: flex; align-items: center; padding-right: var(--space-1);
-  border-top-right-radius: inherit; border-bottom-right-radius: inherit; background: var(--row-background); opacity: 0;
-}
-nav :is(header, li) .actions::before {
-  content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: var(--space-1);
-  background: linear-gradient(to right, transparent, var(--row-background));
-}
-nav header .actions { padding-right: var(--space-0-5); }
-nav :is(header, li):is(:hover, :has(:focus-visible)) .actions { opacity: 1; }
-nav li:has(button.chevron-right) .actions { padding-left: var(--space-5); }
-/* The chevron's icon stands a space after the title, and sticks a space
-   before the ⋯ button over the end of a title that does not fit. Its box is
-   only the hit area, so hovering it leaves the row's color. */
-nav li button.chevron-right {
-  opacity: 0; position: sticky; z-index: var(--z-raised); right: calc(var(--actions) + var(--space-1));
-  width: var(--icon-button-size-sm); height: var(--icon-button-size-sm); justify-content: flex-end;
-}
-nav li button.chevron-right:hover { background: transparent; }
-nav li .chevron-right[aria-expanded="true"]::before { transform: rotate(90deg); }
-nav li:is(:hover, :has(:focus-visible)) button.chevron-right { opacity: 1; }
 
-.status { flex: none; width: var(--icon-size); height: var(--icon-size); display: flex; align-items: center; justify-content: center; }
-.status::before { content: ""; width: var(--status-dot); height: var(--status-dot); border-radius: var(--radius-full); background: currentColor; }
-.status.idle, .status.parked, .marker.done { color: var(--status-idle); }
-.status.requires_action { color: var(--warning); }
-.status.background { color: var(--status-running); }
-.status.background::before { background: transparent; border: var(--border-width-md) solid currentColor; }
-.status.running, .marker.running { animation: breathe var(--duration-loop) ease-in-out infinite alternate; }
-@keyframes breathe { from { color: var(--status-running); } to { color: var(--status-running-bright); } }
-
-@media (pointer: coarse) {
-  nav { --row: var(--touch-height); }
-  nav li.child { font-size: var(--text-xl); }
-  nav :is(header, li) .actions { opacity: 1; }
-  nav li button.chevron-right { opacity: 1; }
+@media (max-width: 700px) {
+  :root {
+    --sidebar-selection: light-dark(#d1d1d6, #3a3a3c);
+    --sidebar-row-height: 44px;
+    --sidebar-row-inset: 16px;
+    --sidebar-row-padding: 20px;
+    --sidebar-row-corner: 10px;
+    --sidebar-indent: 24px;
+    --sidebar-chevron-size: 14px;
+    --sidebar-mark-symbol: 19px;
+    --sidebar-spinner: 20px;
+    --sidebar-heading-inset: 20px;
+    --sidebar-heading-height: 44px;
+    --sidebar-heading-padding: 10px;
+    --sidebar-group-gap: 0px;
+    --segment-width: 40px;
+    --segment-height: 38px;
+    --segment-padding: 4px;
+    --segment-symbol: 21px;
+    --sidebar-phone-list-top: 3px;
+  }
 }
+
+nav.sidebar {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  font-family: var(--system-font); font-size: var(--body); color: var(--label); background: var(--sidebar-background);
+}
+nav.sidebar[hidden] { display: none; }
+
+.sections { display: flex; padding: var(--segment-padding); border-radius: var(--corner-capsule); }
+.sections .segment {
+  --symbol-size: var(--segment-symbol);
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: var(--segment-width); height: var(--segment-height); border-radius: var(--corner-capsule); color: var(--label);
+}
+.sections .segment:has(input:checked) { background: var(--sidebar-selection); }
+.sections .segment:has(input:focus-visible) { outline: var(--focus-outline); }
+.sections input { position: absolute; inset: 0; margin: 0; appearance: none; opacity: 0; cursor: default; }
+
+/* The list scrolls under the bar's edge. Each workspace is a group under
+   its heading. */
+.sidebar-list { position: relative; flex: 1; min-height: 0; overflow-y: auto;  }
+.sidebar-list ul { list-style: none; }
+@media (max-width: 700px) {
+  .sidebar-list { padding-top: var(--sidebar-phone-list-top); }
+  .phone-bar > .section-slot { position: absolute; left: 50%; translate: -50% 0; display: flex; }
+}
+.sidebar .group + .group { margin-top: var(--sidebar-group-gap); }
+.sidebar .heading {
+  display: flex; align-items: flex-end; height: var(--sidebar-heading-height);
+  margin: 0 var(--sidebar-row-inset); padding: 0 0 var(--sidebar-heading-padding) var(--sidebar-heading-inset);
+  font-size: var(--subheadline); font-weight: var(--font-semibold); color: var(--secondary-label);
+}
+.sidebar .heading button { gap: var(--sidebar-chevron-gap); flex: 1; justify-content: flex-start; min-width: 0; color: inherit; cursor: default; }
+.sidebar .heading .name { min-width: 0; overflow: hidden; white-space: nowrap; }
+.sidebar .chevron, .sidebar .row .family {
+  --symbol-size: var(--sidebar-chevron-size);
+  display: flex; justify-content: center; width: var(--sidebar-chevron-width);
+}
+.sidebar .chevron .symbol, .sidebar .row .family .symbol { transition: rotate var(--sidebar-close-duration) ease-in-out; }
+.sidebar [aria-expanded="true"] .chevron .symbol, .sidebar .row .family[aria-expanded="true"] .symbol { rotate: 90deg; }
+
+/* A row: its title and family chevron, then its mark in the trailing
+   column. A child's title is a size smaller than its parent's. */
+.sidebar .row {
+  display: flex; align-items: center; height: var(--sidebar-row-height); margin: 0 var(--sidebar-row-inset);
+  padding: 0 var(--sidebar-row-padding); border-radius: var(--sidebar-row-corner); cursor: default;
+  /* Keep long lists in the normal document flow, but skip laying out and
+     painting the rows away from the scrollport. */
+  content-visibility: auto; contain-intrinsic-block-size: var(--sidebar-row-height);
+  overflow: clip;
+  transition: height var(--sidebar-open-duration) ease-in-out, opacity var(--sidebar-open-duration) ease-in-out,
+    visibility var(--sidebar-open-duration), content-visibility var(--sidebar-open-duration) allow-discrete;
+  -webkit-touch-callout: none; user-select: none;
+}
+.sidebar .row.concealed {
+  height: 0; opacity: 0; visibility: hidden; content-visibility: hidden; pointer-events: none;
+  transition-duration: var(--sidebar-close-duration);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .row { transition: none; }
+  .sidebar .chevron .symbol, .sidebar .row .family .symbol { transition: none; }
+}
+.sidebar .row.selected { background: var(--sidebar-selection); }
+.sidebar .row.child { font-size: var(--callout); }
+.sidebar .row .open {
+  flex: 0 1 auto; min-width: 0; justify-content: flex-start; margin-left: calc(var(--depth) * var(--sidebar-indent));
+  border-radius: 0; cursor: default; text-align: left;
+}
+.sidebar .row .family { flex: none; align-self: stretch; margin-left: var(--sidebar-chevron-gap); border-radius: 0; cursor: default; }
+.sidebar .row .mark {
+  --symbol-size: var(--sidebar-mark-symbol);
+  flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: var(--sidebar-mark-width);
+  margin-left: auto; padding-left: var(--sidebar-mark-gap); color: var(--secondary-label);
+}
+.sidebar .row .mark .waiting { display: flex; color: var(--system-orange); }
+.sidebar .row .mark .unread { display: flex; color: var(--system-accent); }
+.sidebar .row .mark .progress { --symbol-size: var(--sidebar-spinner); }
+.sidebar .row .mark .age { font-size: var(--subheadline); font-variant-numeric: tabular-nums; }
+/* A filled symbol's inner strokes take the row's color. */
+.sidebar .row .symbol.filled > svg > :not(:first-child) { stroke: var(--sidebar-background); }
+.sidebar .row.selected .symbol.filled > svg > :not(:first-child) { stroke: var(--sidebar-selection); }
+
+/* A title is one line, which fades over its end when the row cuts it short:
+   the fade's animation runs only while the title can scroll, so only while
+   it overflows. */
+.sidebar .title {
+  display: block; min-width: 0; overflow: hidden; white-space: nowrap;
+  animation: sidebar-cut linear both; animation-timeline: scroll(self inline);
+}
+@keyframes sidebar-cut {
+  from, to { mask-image: var(--sidebar-fade); }
+}
+.sidebar .row.strong .title { font-weight: var(--font-bold); }
+.sidebar .title.shimmer {
+  color: transparent; background: var(--shimmer-gradient) var(--shimmer-start) 0 / var(--shimmer-size) no-repeat;
+  -webkit-background-clip: text; background-clip: text;
+}
+
+.sidebar .empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--secondary-label);
+}
+
