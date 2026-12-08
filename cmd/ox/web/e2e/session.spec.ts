@@ -1829,6 +1829,7 @@ test("Delete closes its dialog and removes the row before oxd answers, and a ref
   await expect(failure).toBeVisible();
   await failure.getByRole("button", { name: "OK" }).click();
   await expect(sessionButton(page, "delete me")).toBeVisible();
+  await expect(replies(page)).toHaveText("You said: delete me");
 });
 
 test("a session created in a worktree runs in it, under Ox's worktree directory", async ({ ox: page, services }) => {
@@ -1918,10 +1919,7 @@ test("outside a git repository, the Location menu offers only Local and the sess
   await expect(heading(page)).toHaveAccessibleDescription(services.workspace);
 });
 
-test("deleting a worktree session says it deletes the worktree and keeps the branch", async ({
-  ox: page,
-  services,
-}) => {
+test("deleting a worktree session asks for confirmation", async ({ ox: page, services }) => {
   gitRepo(services.workspace);
   await newSessionButton(page).click();
   await expect(location(page)).toHaveValue("worktree");
@@ -1930,9 +1928,10 @@ test("deleting a worktree session says it deletes the worktree and keeps the bra
   await expect(replies(page)).toHaveText(["You said: delete my worktree"]);
   await menuItem(await openMenu(sessionItem(page, "delete my worktree")), "Delete").click();
   const dialog = page.getByRole("alertdialog", { name: /^Delete “.*”\?$/ });
-  await expect(dialog).toHaveAccessibleDescription(
-    'This deletes "delete my worktree", its history, and its worktree. The branch and its commits are not deleted.',
-  );
+  await expect(dialog).toHaveAccessibleDescription("You can’t undo this action.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(sessionButton(page, "delete my worktree")).toBeVisible();
+  await menuItem(await openMenu(sessionItem(page, "delete my worktree")), "Delete").click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(sessionButton(page, "delete my worktree")).toHaveCount(0);
 });

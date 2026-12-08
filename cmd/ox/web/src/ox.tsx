@@ -538,6 +538,7 @@ function createOx() {
     busy,
     workspaceBusy,
     listsWorkspace,
+    listsSession: (id: string) => stored(id) !== undefined,
     addWorkspace: (path: string) => connection.rpc("workspace/create", { path }),
     // The Settings window's requests: the iPhone pairing code and the
     // OpenRouter API key.

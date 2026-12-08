@@ -1,10 +1,9 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import type { Selection } from "./App";
 import { createAttempt } from "./attempt";
 import { Menu, type MenuAt, MenuButton, type MenuItem } from "./Menu";
 import type { Draft } from "./NewSessionView";
 import { directoryName, type Session, useOx, type Workspace } from "./ox";
-import { settled } from "./protocol";
 import { useShell } from "./Shell";
 
 // Row is a shown session in the sidebar's tree. depth counts its ancestors;
@@ -201,17 +200,32 @@ export function Sidebar(props: {
     const workspace = ox.workspaceOf(session.id);
     return workspace ? ox.sessionsOf(workspace).filter((other) => other.child?.parent_id === session.id) : [];
   };
-  const descendantsOf = (session: Session): Session[] =>
-    childrenOf(session).flatMap((child) => [child, ...descendantsOf(child)]);
   const visible = (workspaceId: string, session: Session) => !ox.archived(session) || shown().has(workspaceId);
-
-  // oxd archives a family only when each member is settled.
-  const archiveBlocked = (session: Session) => {
-    if (!ox.ready()) return "Not connected";
-    const descendants = descendantsOf(session);
-    if ([session, ...descendants].every((s) => settled(s.state))) return undefined;
-    return descendants.length ? "Wait until it and its child sessions are idle" : "Wait until it is idle";
-  };
+  const workspaceRows = (workspace: Workspace) =>
+    rowsOf(
+      ox.sessionsOf(workspace).filter((s) => visible(workspace.id, s)),
+      collapsed(),
+      ox.pinned,
+    );
+  onSettled(() =>
+    shell.provideStepper((by) => {
+      const rows: Selection[] = ox
+        .workspaces()
+        .flatMap((workspace) => [
+          ...props.drafts
+            .filter((d) => d.workspaceId === workspace.id)
+            .map((d): Selection => ({ kind: "draft", workspaceId: d.workspaceId })),
+          ...workspaceRows(workspace).map((row): Selection => ({ kind: "session", id: row.session.id })),
+        ]);
+      const index = rows.findIndex((row) =>
+        row.kind === "session"
+          ? props.selected?.kind === "session" && row.id === props.selected.id
+          : props.selected?.kind === "draft" && row.workspaceId === props.selected.workspaceId,
+      );
+      const target = rows[index < 0 ? (by > 0 ? 0 : rows.length - 1) : index + by];
+      if (target) props.onSelect(target);
+    }),
+  );
   // A session's items wait while it or an ancestor has a request in flight.
   const sessionItems = (session: Session): MenuItem[] => {
     const parent = session.child && ox.session(session.child.parent_id);
@@ -226,7 +240,7 @@ export function Sidebar(props: {
         }
       : {
           label: "Archive",
-          disabledBecause: waiting ?? archiveBlocked(session),
+          disabledBecause: shell.archiveBlocked(session),
           onChoose: () => shell.archive(session),
         };
     const pinItems: MenuItem[] = session.child
@@ -342,13 +356,7 @@ export function Sidebar(props: {
         <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
         <For each={ox.workspaces()}>
           {(workspace) => {
-            const rows = createMemo(() =>
-              rowsOf(
-                ox.sessionsOf(workspace).filter((session) => visible(workspace.id, session)),
-                collapsed(),
-                ox.pinned,
-              ),
-            );
+            const rows = createMemo(() => workspaceRows(workspace));
             const id = createUniqueId();
             return (
               <section aria-labelledby={id}>

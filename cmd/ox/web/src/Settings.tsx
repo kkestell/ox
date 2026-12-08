@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, createUniqueId, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Match, Show, Switch } from "solid-js";
 import { ConfirmationDialog } from "./Dialogs";
 import { Icon, type SymbolName } from "./Icon";
 import { useOx } from "./ox";
@@ -25,11 +25,17 @@ const tabs: { id: Tab; title: string; symbol: SymbolName }[] = [
 // OpenRouter tab saves or removes the OpenRouter API key Ur uses. Each tab
 // asks oxd for what it shows whenever the link comes up while it is open.
 // Escape closes it.
-export function Settings(props: { onClose(): void }) {
+export function Settings(props: { open: boolean; onClose(): void }) {
   const [tab, setTab] = createSignal<Tab>("iphone");
   const id = createUniqueId();
   let dialog!: HTMLDialogElement;
-  onSettled(() => dialog.showModal());
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open && !dialog.open) dialog.showModal();
+      else if (!open && dialog.open) dialog.close();
+    },
+  );
   const current = () => tabs.find((t) => t.id === tab()) ?? tabs[0];
   return (
     <dialog ref={dialog} class="settings" aria-labelledby={`${id}-title`} onClose={() => props.onClose()}>
@@ -55,14 +61,12 @@ export function Settings(props: { onClose(): void }) {
         </div>
       </header>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab()}`} class="form">
-        <Switch>
-          <Match when={tab() === "iphone"}>
-            <IPhoneTab />
-          </Match>
-          <Match when={tab() === "openrouter"}>
-            <OpenRouterTab />
-          </Match>
-        </Switch>
+        <div hidden={tab() !== "iphone"}>
+          <IPhoneTab active={props.open && tab() === "iphone"} />
+        </div>
+        <div hidden={tab() !== "openrouter"}>
+          <OpenRouterTab active={props.open && tab() === "openrouter"} />
+        </div>
       </div>
     </dialog>
   );
@@ -71,7 +75,7 @@ export function Settings(props: { onClose(): void }) {
 // Reply is what a tab shows of oxd's reply: a note while oxd is not
 // connected or has refused, a spinner until the reply arrives, and then its
 // value.
-function Reply<T>(props: { loaded: Loaded<T> | undefined; children: (value: T) => JSX.Element }) {
+function Reply<T>(props: { loaded: Loaded<T> | undefined; children: (value: () => T) => JSX.Element }) {
   const ox = useOx();
   return (
     <Switch>
@@ -81,7 +85,9 @@ function Reply<T>(props: { loaded: Loaded<T> | undefined; children: (value: T) =
       <Match when={props.loaded?.kind === "failed" && props.loaded}>
         {(failed) => <Note headline={failed().message} />}
       </Match>
-      <Match when={props.loaded?.kind === "value" && props.loaded}>{(loaded) => props.children(loaded().value)}</Match>
+      <Match when={props.loaded?.kind === "value" && props.loaded}>
+        {(loaded) => props.children(() => loaded().value)}
+      </Match>
       <Match when={true}>
         <div class="row center">
           <Spinner label="Loading" />
@@ -105,7 +111,7 @@ function Note(props: { headline: string; detail?: JSX.Element }) {
 
 // createReply asks oxd with request each time the link comes up, at most one
 // request at a time.
-function createReply<T>(request: () => Promise<T>) {
+function createReply<T>(request: () => Promise<T>, active: () => boolean) {
   const ox = useOx();
   const [loaded, setLoaded] = createSignal<Loaded<T>>();
   const [busy, setBusy] = createSignal(false);
@@ -119,15 +125,18 @@ function createReply<T>(request: () => Promise<T>) {
       )
       .finally(() => setBusy(false));
   };
-  createEffect(ox.ready, (up) => {
-    if (up) load();
-  });
+  createEffect(
+    () => ox.ready() && active(),
+    (up) => {
+      if (up) load();
+    },
+  );
   return { loaded, setLoaded, busy, setBusy };
 }
 
-function IPhoneTab() {
+function IPhoneTab(props: { active: boolean }) {
   const ox = useOx();
-  const pairing = createReply(ox.iphonePairing);
+  const pairing = createReply(ox.iphonePairing, () => props.active);
   const unpair = () => {
     if (pairing.busy()) return;
     pairing.setBusy(true);
@@ -142,7 +151,7 @@ function IPhoneTab() {
     <Reply loaded={pairing.loaded()}>
       {(value) => (
         <Show
-          when={value.code}
+          when={value().code}
           fallback={
             <Note
               headline="iPhone connections are off."
@@ -154,7 +163,7 @@ function IPhoneTab() {
             />
           }
         >
-          {(code) => <PairingCode code={code()} onUnpair={unpair} />}
+          {(code) => <PairingCode code={code()} busy={pairing.busy()} onUnpair={unpair} />}
         </Show>
       )}
     </Reply>
@@ -163,7 +172,7 @@ function IPhoneTab() {
 
 // PairingCode is the code that pairs an iPhone with this Mac, the address it
 // sends the iPhone to, how to scan it, and the button that replaces it.
-function PairingCode(props: { code: string; onUnpair(): void }) {
+function PairingCode(props: { code: string; busy: boolean; onUnpair(): void }) {
   const [confirming, setConfirming] = createSignal(false);
   const address = () => pairingAddress(props.code) ?? "";
   return (
@@ -177,7 +186,12 @@ function PairingCode(props: { code: string; onUnpair(): void }) {
       </div>
       <p class="row footnote">Scan this code with Ox on your iPhone. Anyone who scans it can use Ox on this Mac.</p>
       <div class="row">
-        <button type="button" class="bordered destructive-role" onClick={() => setConfirming(true)}>
+        <button
+          type="button"
+          class="bordered destructive-role"
+          disabled={props.busy}
+          onClick={() => setConfirming(true)}
+        >
           Unpair All iPhones…
         </button>
       </div>
@@ -235,10 +249,11 @@ function QRCode(props: { text: string; label: string }) {
 // OpenRouterTab saves or removes oxd's OpenRouter API key. A saved key is
 // never shown again. The typed key stays in the field after a refused save,
 // and is cleared once the key is stored.
-function OpenRouterTab() {
+function OpenRouterTab(props: { active: boolean }) {
   const ox = useOx();
-  const reply = createReply<OpenRouterKey>(() =>
-    ox.openRouterKey().then(({ key_set }) => (key_set ? "present" : "absent")),
+  const reply = createReply<OpenRouterKey>(
+    () => ox.openRouterKey().then(({ key_set }) => (key_set ? "present" : "absent")),
+    () => props.active,
   );
   const key = reply.loaded;
   const id = createUniqueId();
@@ -276,7 +291,7 @@ function OpenRouterTab() {
       {(state) => (
         <>
           <Show
-            when={state === "present" || state === "saving"}
+            when={state() === "present" || state() === "saving"}
             fallback={
               <form
                 class="row labeled"
@@ -294,7 +309,7 @@ function OpenRouterTab() {
                   onInput={(event) => setTyped(event.currentTarget.value)}
                   autocomplete="off"
                 />
-                <Show when={state !== "removing"} fallback={<Spinner label="Removing" />}>
+                <Show when={state() !== "removing"} fallback={<Spinner label="Removing" />}>
                   <button type="submit" class="bordered" disabled={!canSave()}>
                     Save
                   </button>
@@ -305,7 +320,7 @@ function OpenRouterTab() {
             <div class="row labeled">
               <span>API Key</span>
               <span class="value">••••••••••••</span>
-              <Show when={state !== "saving"} fallback={<Spinner label="Saving" />}>
+              <Show when={state() !== "saving"} fallback={<Spinner label="Saving" />}>
                 <button type="button" class="bordered" disabled={reply.busy()} onClick={remove}>
                   Remove
                 </button>

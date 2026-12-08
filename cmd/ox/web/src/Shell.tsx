@@ -1,8 +1,8 @@
 import { createContext, createSignal, type ParentProps, Show, useContext } from "solid-js";
 import { RpcError } from "./connection";
 import { Alert, ConfirmationDialog, TextFieldAlert } from "./Dialogs";
-import { useOx } from "./ox";
-import { worktreeHasWork } from "./protocol";
+import { type Session, useOx } from "./ox";
+import { settled, worktreeHasWork } from "./protocol";
 import { type Confirmation, canAddWorkspace, canRename, confirmationText } from "./window";
 
 // Prompt is the question the window asks: a confirmation, the Rename
@@ -25,6 +25,17 @@ function createShell() {
   // archive archives a session and those beneath it, and asks before
   // archiving again with its worktree's work discarded when oxd refuses for
   // that work.
+  const archiveBlocked = (session: Session) => {
+    if (ox.busy(session.id)) return "Wait until Ox answers";
+    if (!ox.ready()) return "Not connected";
+    const workspace = ox.workspaceOf(session.id);
+    const family = workspace ? ox.sessionsOf(workspace) : [];
+    const children = (id: string): Session[] =>
+      family.filter((s) => s.child?.parent_id === id).flatMap((s) => [s, ...children(s.id)]);
+    const descendants = children(session.id);
+    if ([session, ...descendants].every((s) => settled(s.state))) return undefined;
+    return descendants.length ? "Wait until it and its child sessions are idle" : "Wait until it is idle";
+  };
   const archive = (session: { id: string; label: string }) =>
     ox.archive(session.id).catch((e: Error) => {
       if (e instanceof RpcError && e.code === worktreeHasWork)
@@ -51,6 +62,8 @@ function createShell() {
     rename: (session: { id: string; label: string }) => setPrompt({ kind: "rename", ...session }),
     addWorkspace: () => setPrompt({ kind: "addWorkspace" }),
     archive,
+    archiveBlocked,
+    canArchive: (session: Session) => !ox.archived(session) && !archiveBlocked(session),
     fail: setFailure,
     run,
     settings,
@@ -58,7 +71,10 @@ function createShell() {
     // step selects the sidebar's row above or below the selected one, by
     // the stepper the sidebar provides, since it knows the rows it shows.
     step: (by: -1 | 1) => stepper()?.(by),
-    provideStepper: (step: (by: -1 | 1) => void) => setStepper(() => step),
+    provideStepper: (step: (by: -1 | 1) => void) => {
+      setStepper(() => step);
+      return () => setStepper((current) => (current === step ? undefined : current));
+    },
   };
 }
 

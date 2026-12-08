@@ -71,25 +71,12 @@ export function parent(route: Route): Route {
 
 export const sameRoute = (a: Route, b: Route) => routeHash(a) === routeHash(b);
 
-// selectionOf is what the sidebar shows selected: the route without its
-// files levels.
-export function selectionOf(route: Route): Route {
-  return route.kind === "session" ? sessionRoute(route.id) : route;
-}
-
-// pushes is whether going from one route to another adds a history entry:
-// it does when the new route is pushed onto the old one's stack, as a
-// session onto the sidebar or a file onto its tree, so Back returns to the
-// old one. A move sideways, such as to another session, replaces the entry.
-export function pushes(from: Route, to: Route): boolean {
-  if (depth(to) <= depth(from)) return false;
-  let below = to;
-  while (depth(below) > depth(from)) below = parent(below);
-  return sameRoute(below, from);
-}
-
-// macBack is where the Mac layout's Back goes from a file: to the
-// transcript, since its tree stays in the inspector.
-export function macBack(route: Route): Route {
-  return route.kind === "session" ? sessionRoute(route.id) : route;
+// trail is the complete stack of levels beneath and including route.
+export function trail(route: Route): Route[] {
+  const levels = [route];
+  while (route.kind !== "none") {
+    route = parent(route);
+    levels.unshift(route);
+  }
+  return levels;
 }

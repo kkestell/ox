@@ -13,6 +13,7 @@ import {
   newSessionButton,
   prompt,
   replies,
+  sessionButton,
   sessions,
   showFiles,
   test,
@@ -68,6 +69,48 @@ test("Settings shows the iPhone tab and switches to OpenRouter", async ({ ox: pa
   await expect(openrouter.getByRole("button", { name: "Remove" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(openrouter).toBeHidden();
+});
+
+test("OpenRouter removal stays pending across tab changes and rolls back on refusal", async ({ ox: page }) => {
+  await settings(page).click();
+  await page.getByRole("tab", { name: "OpenRouter" }).click();
+  const remove = page.getByRole("button", { name: "Remove" });
+  const held = await hold(page, "openrouter/clear");
+  await remove.click();
+  await held.arrived;
+  await page.getByRole("tab", { name: "iPhone" }).click();
+  await page.getByRole("tab", { name: "OpenRouter" }).click();
+  await expect(page.getByRole("progressbar", { name: "Removing" })).toBeVisible();
+  held.fail("key refused");
+  await expect(remove).toBeEnabled();
+  await expect(page.getByText("key refused")).toBeVisible();
+});
+
+test("selecting another session from a file removes the old file stack", async ({ ox: page, services }) => {
+  writeFileSync(join(services.workspace, "a.txt"), "file text");
+  await newSession(page, "first");
+  await newSession(page, "second");
+  await sessionButton(page, "first").click();
+  await showFiles(page);
+  await entry(page, "a.txt").click();
+  await expect(heading(page)).toHaveText("a.txt");
+  await sessionButton(page, "second").click();
+  await expect(heading(page)).toHaveText("second");
+  await page.goBack();
+  await expect(heading(page)).toHaveText("second");
+  await expect(files(page)).toBeHidden();
+  await page.goForward();
+  await expect(files(page)).toBeVisible();
+  await expect(heading(page)).toHaveText("second");
+});
+
+test("previous and next select visible sidebar rows", async ({ ox: page }) => {
+  await newSession(page, "first");
+  await newSession(page, "second");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(heading(page)).toHaveText("first");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(heading(page)).toHaveText("second");
 });
 
 test("the keyboard opens a draft and sends its prompt", async ({ ox: page }) => {

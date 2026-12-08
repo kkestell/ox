@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createSignal, onSettled, Show, snapshot, untrack } from "solid-js";
 import { Disconnected } from "./connection";
 import { draftsKey, offered, parseDrafts } from "./drafts";
 import { commandOf } from "./keys";
@@ -6,9 +6,10 @@ import { createDraft, type Draft } from "./NewSessionView";
 import { OxProvider, useOx } from "./ox";
 import { MacWindow } from "./Panels";
 import { PhoneStack } from "./PhoneStack";
-import { macBack, none, parent, parseRoute, pushes, type Route, routeHash, sameRoute, sessionRoute } from "./routes";
+import { depth, none, parent, parseRoute, type Route, routeHash, sameRoute, sessionRoute, trail } from "./routes";
 import { Settings } from "./Settings";
 import { ShellDialogs, ShellProvider, useShell } from "./Shell";
+import { questionsOf } from "./toolInput";
 import { newSessionWorkspace, title } from "./window";
 
 // Selection is the sidebar's selected row: a session or a workspace's draft.
@@ -59,10 +60,9 @@ export default function App() {
   );
 }
 
-// createNavigation holds the route, which the URL's hash names. A route
-// pushed onto the stack adds a history entry that records the route beneath
-// it, so the browser's Back and the window's Back both return there; any
-// other move replaces the entry.
+// Each managed history entry contains the hash it names. Seed the ancestors
+// of a direct link, and rewind to the common ancestor before pushing a new
+// branch, so abandoned detail levels cannot appear in browser Back.
 function createNavigation(initial: Route, onArrive: (route: Route) => void) {
   const [route, setRoute] = createSignal<Route>(initial, { equals: sameRoute });
   const url = (to: Route) => location.pathname + location.search + routeHash(to);
@@ -70,37 +70,58 @@ function createNavigation(initial: Route, onArrive: (route: Route) => void) {
     onArrive(to);
     setRoute(to);
   };
-  onSettled(() => {
-    if (!sameRoute(initial, parseRoute(location.hash))) history.replaceState(null, "", url(initial));
-    onArrive(initial);
-    const follow = () => arrive(parseRoute(location.hash));
-    addEventListener("popstate", follow);
-    addEventListener("hashchange", follow);
-    return () => {
-      removeEventListener("popstate", follow);
-      removeEventListener("hashchange", follow);
-    };
-  });
-  return {
-    route,
-    navigate(to: Route) {
-      const from = route();
-      if (sameRoute(from, to)) return;
-      if (pushes(from, to)) history.pushState({ below: routeHash(from) }, "", url(to));
-      else history.replaceState(history.state, "", url(to));
-      arrive(to);
-    },
-    // back returns to the route to, by the history entry beneath when it
-    // holds that route.
-    back(to: Route) {
-      if (history.state?.below === routeHash(to)) {
-        history.back();
-        return;
-      }
-      history.replaceState(null, "", url(to));
-      arrive(to);
-    },
+  const write = (to: Route, replace = false) => {
+    const state = { oxRoute: routeHash(to) };
+    if (replace) history.replaceState(state, "", url(to));
+    else history.pushState(state, "", url(to));
   };
+  const seed = (to: Route) => {
+    for (const [i, level] of trail(to).entries()) write(level, i === 0);
+  };
+  let pending: Route | undefined;
+  const advance = (from: Route, to: Route) => {
+    for (const level of trail(to).slice(depth(from) + 1)) write(level);
+    arrive(to);
+  };
+  onSettled(() => {
+    if (history.state?.oxRoute !== routeHash(initial) || !sameRoute(initial, parseRoute(location.hash))) seed(initial);
+    onArrive(initial);
+    const follow = () => {
+      const current = parseRoute(location.hash);
+      if (pending) {
+        const target = pending;
+        pending = undefined;
+        advance(current, target);
+      } else {
+        if (history.state?.oxRoute !== routeHash(current)) seed(current);
+        arrive(current);
+      }
+    };
+    addEventListener("popstate", follow);
+    return () => removeEventListener("popstate", follow);
+  });
+  const navigate = (to: Route) => {
+    if (pending) {
+      pending = to;
+      return;
+    }
+    const from = route();
+    if (sameRoute(from, to)) return;
+    const before = trail(from);
+    const after = trail(to);
+    let common = 0;
+    while (common + 1 < Math.min(before.length, after.length) && sameRoute(before[common + 1], after[common + 1]))
+      common++;
+    // Replacing siblings at the same level retains their common ancestor.
+    if (depth(from) === depth(to) && common === depth(from) - 1) {
+      write(to, true);
+      arrive(to);
+    } else if (common < depth(from)) {
+      pending = to;
+      history.go(common - depth(from));
+    } else advance(from, to);
+  };
+  return { route, navigate };
 }
 
 // createWindow is the window's state: the route, the drafts, and what they
@@ -123,6 +144,20 @@ function createWindow(phone: () => boolean) {
       : linked;
   const nav = createNavigation(initial, ensureDraft);
   const route = nav.route;
+  // The Mac keeps its inspector preference while a draft is shown; the
+  // route remains the single source of visibility for a selected session.
+  const [inspectorWanted, setInspectorWanted] = createSignal(false);
+  createEffect(
+    () => {
+      const r = route();
+      return !phone() && r.kind === "session" ? r.view.kind !== "transcript" : undefined;
+    },
+    (shown) => {
+      if (shown !== undefined) setInspectorWanted(shown);
+    },
+  );
+  const selectedSessionRoute = (id: string): Route =>
+    !phone() && inspectorWanted() ? { kind: "session", id, view: { kind: "files" } } : sessionRoute(id);
 
   // A removed workspace's draft is hidden until the effect below drops it.
   const liveDrafts = () => drafts().filter((d) => ox.workspaces().some((w) => w.id === d.workspaceId));
@@ -178,7 +213,9 @@ function createWindow(phone: () => boolean) {
     () => {
       const r = route();
       if (!ox.ready()) return false;
-      return (r.kind === "session" && !session()) || (r.kind === "draft" && !draft());
+      return (
+        (r.kind === "session" && !ox.listsSession(r.id)) || (r.kind === "draft" && !ox.listsWorkspace(r.workspaceId))
+      );
     },
     (gone) => {
       if (gone) nav.navigate(none);
@@ -192,7 +229,7 @@ function createWindow(phone: () => boolean) {
     return undefined;
   };
   const select = (to: Selection) =>
-    nav.navigate(to.kind === "session" ? sessionRoute(to.id) : { kind: "draft", workspaceId: to.workspaceId });
+    nav.navigate(to.kind === "session" ? selectedSessionRoute(to.id) : { kind: "draft", workspaceId: to.workspaceId });
 
   // A created draft gives way to its session once the page lists it: a shown
   // draft shows the session in its place.
@@ -200,7 +237,7 @@ function createWindow(phone: () => boolean) {
     () => drafts().filter((d) => d.created() !== undefined && ox.session(d.created() as string) !== undefined),
     (done) => {
       for (const d of done) {
-        if (draft() === d) nav.navigate(sessionRoute(d.created() as string));
+        if (draft() === d) nav.navigate(selectedSessionRoute(d.created() as string));
         ox.release(d.id);
       }
       if (done.length) setDrafts((all) => all.filter((d) => !done.includes(d)));
@@ -214,7 +251,7 @@ function createWindow(phone: () => boolean) {
     navigate: nav.navigate,
     // back leaves the top of the stack: on iPhone one level down, and on the
     // Mac from a file to the transcript, since the tree stays beside it.
-    back: () => nav.back(phone() ? parent(route()) : macBack(route())),
+    back: () => nav.navigate(parent(route())),
     phone,
     session,
     draft,
@@ -246,6 +283,10 @@ function createWindow(phone: () => boolean) {
     showFiles() {
       const r = route();
       if (r.kind === "session") nav.navigate({ ...r, view: { kind: "files" } });
+    },
+    hideFiles() {
+      const r = route();
+      if (r.kind === "session") nav.navigate(sessionRoute(r.id));
     },
     openFile(path: string) {
       const r = route();
@@ -299,8 +340,26 @@ function Window() {
           if (session) ox.control(session.id).interrupt();
           break;
         case "archive":
-          if (session && !ox.archived(session)) void shell.archive(session);
+          if (session && shell.canArchive(session)) void shell.archive(session);
           break;
+        case "allow":
+        case "deny": {
+          if (!session) break;
+          const control = ox.control(session.id);
+          const approval = control.waiting()[0];
+          if (!approval || !control.canAnswer(approval.id)) break;
+          const questions = questionsOf(approval.request.tool_name, approval.request.input);
+          const reply = questions ? "" : control.cardDraft(approval.id)[0].reply.trim();
+          if (command === "allow") {
+            if (!questions && !reply)
+              control.approve(approval.id, { behavior: "allow", updatedInput: snapshot(approval.request.input) });
+          } else
+            control.approve(approval.id, {
+              behavior: "deny",
+              message: questions ? "User declined to answer" : reply || "Denied by user",
+            });
+          break;
+        }
         case "previousSession":
           shell.step(-1);
           break;
@@ -323,9 +382,7 @@ function Window() {
         <PhoneStack model={model} />
       </Show>
       <ShellDialogs />
-      <Show when={shell.settings()}>
-        <Settings onClose={() => shell.showSettings(false)} />
-      </Show>
+      <Settings open={shell.settings()} onClose={() => shell.showSettings(false)} />
       <Show when={lost()}>{(error) => <LostConnection message={error().message} />}</Show>
     </>
   );

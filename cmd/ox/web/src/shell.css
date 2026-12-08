@@ -80,6 +80,7 @@
   flex: 0 1 auto; width: var(--sidebar-width); min-width: var(--sidebar-min-width); max-width: var(--sidebar-max-width);
   display: flex; flex-direction: column; background: var(--sidebar-background);
 }
+.sidebar-column[hidden] { display: none; }
 .sidebar-column > nav { flex: 1; min-height: 0; width: auto; max-width: none; padding-top: var(--list-top); }
 .sidebar-column > .toolbar { justify-content: flex-end; padding: 0 var(--toolbar-inset); }
 .content-column { flex: 1 1 0; min-width: var(--detail-min-width); display: flex; flex-direction: column; }
@@ -148,10 +149,8 @@ main[hidden] { display: none; }
   content: ""; position: absolute; inset: 0 calc(-1 * var(--space-0-5)); cursor: col-resize;
   border-left: var(--hairline) solid var(--column-separator);
 }
-.sash.horizontal { width: auto; height: 0; }
-.sash.horizontal::before { inset: calc(-1 * var(--space-0-5)) 0; cursor: row-resize; }
-:root:has(.sash.resizing), :root:has(.sash.resizing) * { cursor: col-resize; user-select: none; }
-:root:has(.sash.horizontal.resizing), :root:has(.sash.horizontal.resizing) * { cursor: row-resize; }
+body.resizing-columns { cursor: col-resize; user-select: none; }
+body.resizing-columns .sash { cursor: col-resize; }
 
 /* iPhone layout: one screen of the stack at a time, each pushed in from
    the trailing edge over the one beneath. */

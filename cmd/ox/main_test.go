@@ -205,6 +205,26 @@ func TestRPCRefusesOversizedBody(t *testing.T) {
 	}
 }
 
+func TestRPCRefusesPairingFromRemotePeer(t *testing.T) {
+	for _, method := range []string{"iphone/pairing", "iphone/unpair"} {
+		t.Run(method, func(t *testing.T) {
+			relayEnd, daemonEnd := net.Pipe()
+			defer daemonEnd.Close()
+			defer relayEnd.Close()
+			r := &relay{conns: map[string]net.Conn{"page": relayEnd}}
+			forwarded := make(chan int, 1)
+			go func() { data, _ := io.ReadAll(daemonEnd); forwarded <- len(data) }()
+			request := httptest.NewRequest("POST", "/rpc?connection=page", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{}}`))
+			response := httptest.NewRecorder()
+			r.rpc(response, request)
+			relayEnd.Close()
+			if response.Code != http.StatusForbidden || <-forwarded != 0 {
+				t.Fatalf("remote pairing returned %d", response.Code)
+			}
+		})
+	}
+}
+
 // The largest prompt oxd takes, 1 MiB of text escaped and 10 MiB of images
 // as base64, reaches oxd whole.
 func TestRPCRelaysTheLargestPrompt(t *testing.T) {

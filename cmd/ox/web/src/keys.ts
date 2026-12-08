@@ -11,6 +11,8 @@ export type Command =
   | "send"
   | "stop"
   | "archive"
+  | "allow"
+  | "deny"
   | "previousSession"
   | "nextSession";
 
@@ -31,6 +33,8 @@ const shortcuts: [Shortcut, Command][] = [
   [{ key: "d", command: true, shift: true }, "send"],
   [{ key: ".", command: true }, "stop"],
   [{ key: "a", command: true, control: true }, "archive"],
+  [{ key: "Enter", command: true }, "allow"],
+  [{ key: "d", command: true }, "deny"],
   [{ key: "ArrowUp", option: true }, "previousSession"],
   [{ key: "ArrowDown", option: true }, "nextSession"],
 ];
