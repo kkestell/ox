@@ -1,0 +1,60 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac"],
+  "select": "Fs1aB2cDe3f",
+  "workspaces": [
+    {
+      "name": "harbor",
+      "ago": 60,
+      "sessions": [
+        {
+          "id": "Fs1aB2cDe3f",
+          "label": "Explain what this project does",
+          "state": "idle",
+          "ago": 5,
+          "model": "claude-sonnet-5-5",
+          "effort": "high",
+          "permission_mode": "manual"
+        }
+      ]
+    }
+  ],
+  "histories": {
+    "Fs1aB2cDe3f": [
+      {
+        "type": "prompt",
+        "text": "Explain what this project does. Identify its main entry point and how to run its tests, based on the files you find. Do not edit files, install anything, or run the tests."
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {"file_path": "README.md"},
+        "result": "harbor is a small static site generator."
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {"file_path": "main.go"},
+        "result": "package main..."
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {"file_path": "build_test.go"},
+        "result": "package main..."
+      },
+      {
+        "type": "text",
+        "text": "## What this project does\n\n**harbor** is a small static site generator. It turns Markdown pages into HTML using Go templates.\n\n| Folder | Purpose |\n| --- | --- |\n| `content/` | Markdown pages and their front matter |\n| `templates/` | Go templates used to render pages |\n| `public/` | Generated output, replaced by each build |\n\n## Main entry point\n\n`main.go` contains `main()`. It dispatches `build` to `Site.Build()` in `build.go`, or `serve` to a local preview server.\n\n## Tests\n\n`build_test.go` contains `TestBuildRendersPages`. It creates a temporary page and template, builds the site, and checks the rendered HTML.\n\n```sh\ngo test ./...\n```\n\nI only read the files. No tests were run and no files were changed."
+      },
+      {
+        "type": "context",
+        "tokens": 12480,
+        "window": 200000
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

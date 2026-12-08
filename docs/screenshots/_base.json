@@ -1,0 +1,493 @@
+{
+  "catalog": {
+    "harnesses": {
+      "claude": {
+        "models": [
+          {
+            "id": "claude-opus-5-5",
+            "name": "Opus 5.5",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"},
+              {"id": "xhigh", "name": "XHigh"},
+              {"id": "max", "name": "Max"}
+            ]
+          },
+          {
+            "id": "claude-sonnet-5-5",
+            "name": "Sonnet 5.5",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"},
+              {"id": "xhigh", "name": "XHigh"},
+              {"id": "max", "name": "Max"}
+            ]
+          },
+          {
+            "id": "claude-haiku-5-5",
+            "name": "Haiku 5.5",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"},
+              {"id": "xhigh", "name": "XHigh"},
+              {"id": "max", "name": "Max"}
+            ]
+          }
+        ],
+        "skills": true
+      },
+      "ur": {
+        "models": [
+          {
+            "id": "z-ai/glm-5.3-flash",
+            "name": "GLM 5.3 Flash",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "high", "name": "High"},
+              {"id": "max", "name": "Max"}
+            ]
+          },
+          {
+            "id": "deepseek/deepseek-v4.1-flash-1017",
+            "name": "DeepSeek V4.1 Flash",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "high", "name": "High"},
+              {"id": "max", "name": "Max"}
+            ]
+          }
+        ],
+        "skills": false
+      },
+      "pi": {
+        "models": [
+          {
+            "id": "openai/gpt-6.2-sol",
+            "name": "GPT-6.2 Sol",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"},
+              {"id": "xhigh", "name": "XHigh"},
+              {"id": "max", "name": "Max"}
+            ]
+          }
+        ],
+        "skills": false
+      }
+    },
+    "permission_modes": [
+      {"id": "manual", "name": "Manual"},
+      {"id": "auto", "name": "Auto"},
+      {"id": "yolo", "name": "YOLO"}
+    ],
+    "defaults": {
+      "harness": "claude",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "permission_mode": "auto"
+    },
+    "ox_tools": {
+      "server": "ox",
+      "names": [
+        "list_models",
+        "list_sessions",
+        "send_message",
+        "read_session",
+        "archive_session",
+        "unarchive_session",
+        "create_session",
+        "create_top_level_session"
+      ]
+    }
+  },
+  "skills": [
+    {
+      "name": "review",
+      "description": "Review a change with a child session on another model or harness.",
+      "argument_hint": "[diff, branch, or files]"
+    },
+    {
+      "name": "pipeline",
+      "description": "Plan, implement, and review a change across three fresh child sessions.",
+      "argument_hint": "<the change>"
+    },
+    {
+      "name": "research",
+      "description": "Fan out a question into read-only child sessions and synthesize findings.",
+      "argument_hint": "<question>"
+    },
+    {
+      "name": "sweep",
+      "description": "Survey non-overlapping areas of a codebase and fix confirmed issues.",
+      "argument_hint": "<scope and question>"
+    },
+    {
+      "name": "handoff",
+      "description": "Write session state to handoff.md and continue in a fresh session.",
+      "argument_hint": "[focus]"
+    }
+  ],
+  "iphone_pairing": {
+    "code": "ox://macbook-pro.local:9443?fingerprint=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA&secret=ISMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEE"
+  },
+  "openrouter_key": true,
+  "workspaces": [
+    {
+      "name": "atlas",
+      "ago": 9000,
+      "sessions": [
+        {
+          "id": "Rt5mB8cJy2e",
+          "label": "Release checklist for v2.4",
+          "state": "idle",
+          "ago": 1440,
+          "pinned": true,
+          "unread": 12
+        },
+        {
+          "id": "Hc3pX9fTq6u",
+          "label": "Fix flaky TestWebhookRetry",
+          "state": "parked",
+          "ago": 300,
+          "unread": 5
+        },
+        {
+          "id": "Ly8dK2wNs5r",
+          "label": "Investigate p99 latency regression",
+          "state": "background",
+          "ago": 120
+        },
+        {
+          "id": "Wq7vN2kLx4a",
+          "label": "Add per-tenant rate limiting to the public API",
+          "state": "running",
+          "ago": 48,
+          "worktree": true,
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "permission_mode": "auto",
+          "children": [
+            {
+              "id": "Sv3kD7mQa2x",
+              "label": "Survey existing middleware",
+              "state": "idle",
+              "ago": 44
+            },
+            {
+              "id": "Bk8nT4wLe6c",
+              "label": "Implement token bucket store",
+              "state": "running",
+              "ago": 43,
+              "children": [
+                {
+                  "id": "Pq4sZ7vEa1m",
+                  "label": "Write Redis integration tests for refill timing and burst limits",
+                  "state": "idle",
+                  "ago": 38
+                },
+                {
+                  "id": "Ux6gR3hWb9n",
+                  "label": "Benchmark Lua refill script",
+                  "state": "running",
+                  "ago": 31
+                }
+              ]
+            },
+            {
+              "id": "Fj2tY5cMk8p",
+              "label": "Review rate limiter diff",
+              "state": "requires_action",
+              "ago": 6,
+              "harness": "pi",
+              "model": "openai/gpt-6.2-sol",
+              "effort": "high",
+              "permission_mode": "manual"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lumen-ios",
+      "ago": 7000,
+      "sessions": [
+        {
+          "id": "Mz1aQ6dPr3t",
+          "label": "Crash in PhotoPicker on iOS 26",
+          "state": "parked",
+          "ago": 2900
+        },
+        {
+          "id": "Ng9kV4xLc7w",
+          "label": "Snapshot tests for dark mode",
+          "state": "idle",
+          "ago": 210,
+          "children": [
+            {
+              "id": "Bv5hT2jSe8y",
+              "label": "Record reference images",
+              "state": "parked",
+              "ago": 200
+            }
+          ]
+        },
+        {
+          "id": "Kd7rW1mYu4i",
+          "label": "Migrate Settings to Observation",
+          "state": "requires_action",
+          "ago": 25
+        }
+      ]
+    },
+    {
+      "name": "harbor",
+      "ago": 5000,
+      "sessions": [
+        {
+          "id": "Ae3nF8pGo2s",
+          "label": "Rotate staging database credentials",
+          "state": "parked",
+          "ago": 4000
+        },
+        {
+          "id": "Ty4cH9qZd6f",
+          "label": "Move CI to arm64 runners",
+          "state": "running",
+          "ago": 15,
+          "harness": "ur",
+          "model": "z-ai/glm-5.3-flash",
+          "children": [
+            {
+              "id": "Gs8wL3vXj1k",
+              "label": "Update the build matrix",
+              "state": "idle",
+              "ago": 12,
+              "harness": "ur",
+              "model": "z-ai/glm-5.3-flash"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "field-guide",
+      "ago": 3000,
+      "sessions": [
+        {
+          "id": "Oi6bJ5eRn9h",
+          "label": "Rewrite the quickstart",
+          "state": "idle",
+          "ago": 90,
+          "unread": 8
+        }
+      ]
+    }
+  ],
+  "files": {
+    "": [
+      ["cmd", true],
+      ["internal", true],
+      ["loadtest", true],
+      ["go.mod", false],
+      ["go.sum", false],
+      ["README.md", false]
+    ],
+    "cmd": [
+      ["atlas", true]
+    ],
+    "internal": [
+      ["http", true],
+      ["ratelimit", true],
+      ["tenant", true]
+    ],
+    "internal/http": [
+      ["auth.go", false],
+      ["log.go", false],
+      ["router.go", false]
+    ],
+    "internal/ratelimit": [
+      ["bucket.go", false],
+      ["bucket_test.go", false],
+      ["refill.lua", false]
+    ],
+    "internal/tenant": [
+      ["plan.go", false],
+      ["store.go", false]
+    ],
+    "loadtest": [
+      ["search.js", false]
+    ]
+  },
+  "file_contents": {
+    "internal/ratelimit/bucket.go": "package ratelimit\n\nimport (\n\t\"context\"\n\t_ \"embed\"\n\t\"net/http\"\n\t\"strconv\"\n\t\"time\"\n\n\t\"atlas/internal/tenant\"\n\t\"github.com/redis/go-redis/v9\"\n)\n\n//go:embed refill.lua\nvar refillScript string\n\n// Bucket enforces per-tenant token buckets backed by Redis so limits hold\n// across every API replica.\ntype Bucket struct {\n\tclient *redis.Client\n\tscript *redis.Script\n\tnow    func() time.Time\n}\n\n// New returns a Bucket using client for atomic token refills.\nfunc New(client *redis.Client) *Bucket {\n\treturn &Bucket{\n\t\tclient: client,\n\t\tscript: redis.NewScript(refillScript),\n\t\tnow:    time.Now,\n\t}\n}\n\n// Take removes one token for tenantID under limit. When the bucket is empty,\n// ok is false and wait is the time until the next token is available.\nfunc (b *Bucket) Take(ctx context.Context, tenantID string, limit tenant.Limit) (wait time.Duration, ok bool) {\n\tnowMs := b.now().UnixMilli()\n\tkey := \"rl:tenant:\" + tenantID\n\tres, err := b.script.Run(ctx, b.client, []string{key}, limit.PerMinute, limit.Burst, nowMs).Int64Slice()\n\tif err != nil {\n\t\t// Fail open when Redis is unreachable.\n\t\treturn 0, true\n\t}\n\tif res[0] == 1 {\n\t\treturn 0, true\n\t}\n\treturn time.Duration(res[1]) * time.Millisecond, false\n}\n\n// Middleware rate limits every public route by the authenticated tenant's plan.\nfunc Middleware(b *Bucket) func(http.Handler) http.Handler {\n\treturn func(next http.Handler) http.Handler {\n\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t\tt := tenant.From(r.Context())\n\t\t\tif wait, ok := b.Take(r.Context(), t.ID, t.Plan.Limit()); !ok {\n\t\t\t\tsecs := max(1, int(wait.Seconds()))\n\t\t\t\tw.Header().Set(\"Retry-After\", strconv.Itoa(secs))\n\t\t\t\thttp.Error(w, \"rate limited\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tnext.ServeHTTP(w, r)\n\t\t})\n\t}\n}\n"
+  },
+  "changes": {
+    "branch": "ox/rate-limit",
+    "files": [
+      {"path": "internal/ratelimit/bucket.go", "status": "added", "added": 64, "removed": 0},
+      {"path": "internal/ratelimit/bucket_test.go", "status": "added", "added": 52, "removed": 0},
+      {"path": "internal/ratelimit/refill.lua", "status": "added", "added": 21, "removed": 0},
+      {"path": "internal/http/router.go", "status": "modified", "added": 9, "removed": 3},
+      {"path": "internal/tenant/plan.go", "status": "modified", "added": 14, "removed": 2}
+    ]
+  },
+  "histories": {
+    "Wq7vN2kLx4a": [
+      {
+        "type": "prompt",
+        "text": "Public API clients are hammering `/v2/search` and starving everyone else. Add per-tenant rate limiting in front of the public routes. Limits should come from the tenant's plan, and it has to hold across every API replica. Split the work up however you like."
+      },
+      {
+        "type": "reasoning",
+        "text": "The router mounts the public routes under one group, so a middleware there covers them all. Limits must be shared across replicas, so an in-process limiter is out; Redis is already a dependency for sessions. A token bucket per tenant, refilled lazily in a Lua script, keeps it to one round trip per request."
+      },
+      {
+        "type": "call",
+        "tool": "Grep",
+        "input": {"pattern": "func \\w+Middleware", "path": "internal/http"},
+        "result": "internal/http/auth.go:31:func AuthMiddleware(next http.Handler) http.Handler {\ninternal/http/log.go:18:func LogMiddleware(next http.Handler) http.Handler {"
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {"file_path": "internal/http/router.go"},
+        "result": "…"
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {"file_path": "internal/tenant/plan.go"},
+        "result": "…"
+      },
+      {
+        "type": "call",
+        "tool": "Bash",
+        "input": {
+          "command": "go test ./internal/http/... ./internal/tenant/...",
+          "description": "Run the HTTP and tenant tests"
+        },
+        "result": "ok  \tatlas/internal/http\t0.412s\nok  \tatlas/internal/tenant\t0.087s"
+      },
+      {
+        "type": "text",
+        "text": "The public routes all pass through `AuthMiddleware`, which already resolves the tenant, so the limiter can sit right after it. I'll split this three ways:\n\n1. **Survey** how the existing middleware orders auth, logging, and metrics.\n2. **Implement** a Redis token bucket keyed by tenant, with limits from `Plan`.\n3. **Review** the diff once both land.\n"
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_session",
+        "input": {
+          "title": "Survey existing middleware",
+          "name": "survey",
+          "prompt": "Map the middleware chain on the public router."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_session",
+        "input": {
+          "title": "Implement token bucket store",
+          "name": "bucket",
+          "prompt": "Implement a Redis-backed token bucket keyed by tenant."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "done",
+        "text": "Two sessions are on it. I'll pick up their reports as they arrive."
+      },
+      {
+        "type": "message",
+        "from": "Sv3kD7mQa2x",
+        "from_label": "Survey existing middleware",
+        "text": "The chain is `Recover → Log → Auth → Metrics → handler`. Metrics records the status code, so a limiter placed after Auth and before Metrics counts 429s per route for free."
+      },
+      {
+        "type": "message",
+        "from": "Bk8nT4wLe6c",
+        "from_label": "Implement token bucket store",
+        "text": "`internal/ratelimit` is in, with a Lua script that refills and takes a token in one call. Tests pass against a real Redis, including 64 goroutines racing one tenant."
+      },
+      {
+        "type": "reasoning",
+        "text": "Both reports line up: mount the limiter between Auth and Metrics, then wire the plans in."
+      },
+      {
+        "type": "call",
+        "tool": "Edit",
+        "input": {"file_path": "internal/http/router.go", "old_string": "…", "new_string": "…"},
+        "result": "Updated."
+      },
+      {
+        "type": "call",
+        "tool": "Edit",
+        "input": {"file_path": "internal/tenant/plan.go", "old_string": "…", "new_string": "…"},
+        "result": "Updated."
+      },
+      {
+        "type": "call",
+        "tool": "Bash",
+        "input": {
+          "command": "go test -race ./...",
+          "description": "Run every test with the race detector"
+        },
+        "result": "ok  \tatlas/internal/http\t1.208s\nok  \tatlas/internal/ratelimit\t2.940s\nok  \tatlas/internal/tenant\t0.091s"
+      },
+      {
+        "type": "call",
+        "tool": "mcp__ox__create_session",
+        "input": {
+          "title": "Review rate limiter diff",
+          "name": "review",
+          "prompt": "Review the rate limiting change."
+        },
+        "result": "Started."
+      },
+      {
+        "type": "text",
+        "text": "## Per-tenant rate limiting\n\nEvery public route now passes through `ratelimit.Middleware`, between auth and metrics. Each tenant gets a token bucket in Redis, so the limit holds across all replicas.\n\n| Plan | Requests / min | Burst |\n| --- | ---: | ---: |\n| Free | 60 | 20 |\n| Team | 600 | 100 |\n| Enterprise | 6,000 | 1,000 |\n\n```go\nfunc Middleware(b *Bucket) func(http.Handler) http.Handler {\n\treturn func(next http.Handler) http.Handler {\n\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t\tt := tenant.From(r.Context())\n\t\t\tif wait, ok := b.Take(r.Context(), t.ID, t.Plan.Limit()); !ok {\n\t\t\t\tw.Header().Set(\"Retry-After\", seconds(wait))\n\t\t\t\thttp.Error(w, \"rate limited\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tnext.ServeHTTP(w, r)\n\t\t})\n\t}\n}\n```\n\n- A rejected request gets `429` with `Retry-After`, and Metrics counts it per route.\n- If Redis is unreachable, the limiter **fails open** and logs once a minute.\n- All tests pass with `-race`; the review session is reading the diff now.\n"
+      },
+      {
+        "type": "context",
+        "tokens": 68400,
+        "window": 200000
+      },
+      {
+        "type": "usage",
+        "windows": [
+          {"interval_seconds": 18000, "used_percent": 28, "resets_in_minutes": 142},
+          {"interval_seconds": 604800, "used_percent": 34, "resets_in_minutes": 4820}
+        ]
+      },
+      {
+        "type": "done"
+      },
+      {
+        "type": "prompt",
+        "text": "Nice. Load test it against staging with 50 tenants on the Free plan before we merge."
+      },
+      {
+        "type": "reasoning",
+        "text": "k6 can spread virtual users across tenant keys; 50 tenants at twice their limit should show flat 429s per tenant and no cross-tenant starvation."
+      },
+      {
+        "type": "call",
+        "tool": "Read",
+        "input": {"file_path": "loadtest/search.js"},
+        "result": "…"
+      },
+      {
+        "type": "call",
+        "tool": "Bash",
+        "input": {
+          "command": "k6 run -e TENANTS=50 -e RATE=120 loadtest/search.js",
+          "description": "Load test /v2/search with 50 Free tenants"
+        }
+      }
+    ]
+  }
+}

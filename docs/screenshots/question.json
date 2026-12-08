@@ -1,0 +1,67 @@
+{
+  "base": "_base.json",
+  "platforms": ["mac"],
+  "select": "Kd7rW1mYu4i",
+  "histories": {
+    "Kd7rW1mYu4i": [
+      {
+        "type": "prompt",
+        "text": "Migrate Settings from ObservableObject to @Observable, and keep backwards compatibility if needed."
+      },
+      {
+        "type": "call",
+        "tool": "Grep",
+        "input": {"pattern": "@ObservedObject|@StateObject", "path": "Lumen/Settings"},
+        "result": "Lumen/Settings/SettingsModel.swift:12:final class SettingsModel: ObservableObject {"
+      },
+      {
+        "type": "text",
+        "text": "Before I rewrite `SettingsModel` and its bindings, one quick decision on persistence and deployment target:"
+      },
+      {
+        "type": "context",
+        "tokens": 26500,
+        "window": 200000
+      }
+    ]
+  },
+  "approvals": {
+    "Kd7rW1mYu4i": {
+      "tool": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "header": "Persistence",
+            "question": "How should SettingsModel persist user preferences after migrating to @Observable?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "UserDefaults with didSet",
+                "description": "Keep direct UserDefaults backing on each stored property so existing keys stay untouched."
+              },
+              {
+                "label": "JSON file in Application Support",
+                "description": "Encode the whole model atomically to disk with clean Codable defaults."
+              }
+            ]
+          },
+          {
+            "header": "Tests",
+            "question": "Should I add unit tests for preference round-tripping?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Yes, add unit tests",
+                "description": "Use an isolated UserDefaults suite in SettingsModelTests."
+              },
+              {
+                "label": "Skip for now",
+                "description": "Only update existing tests to compile with @Observable."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

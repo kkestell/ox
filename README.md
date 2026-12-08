@@ -5,8 +5,14 @@ native app for Mac and iPhone. Sessions run on the Mac, and either device can
 drive them.
 
 <p>
-  <img src="docs/images/mac.png" alt="Ox on the Mac" height="480">
-  <img src="docs/images/ios.png" alt="Ox on iPhone" height="480">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+    <img src="docs/images/hero-light.png" alt="Ox on the Mac" height="480">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-ios-dark.png">
+    <img src="docs/images/hero-ios-light.png" alt="Ox on iPhone" height="480">
+  </picture>
 </p>
 
 ## Files
@@ -55,8 +61,7 @@ make measure            # print size and complexity of every tracked Go and Swif
 make install-mac        # build the release Ox.app, check that it opens, and install it into /Applications
 make install-iphone     # build the iPhone app in Release and install it on a paired iPhone (IPHONE=udid)
 make install-hooks      # install the git pre-commit hook
-make screenshot-mac     # capture Ox.app on the Mac into docs/images/mac.png
-make screenshot-ios     # capture Ox.app on iPhone, in dark mode, into docs/images/ios.png (SIMULATOR=id)
+make screenshots        # capture light and dark documentation screenshots into docs/images/ (ONLY=, PLATFORM=, SIMULATOR=)
 ```
 
 The screenshots show synthetic workspaces, nested sessions, and a transcript

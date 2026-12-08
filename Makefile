@@ -1,6 +1,6 @@
 .PHONY: run-dev restart-dev build-go build-mac build-mac-release build-ios test-go test-kit test-live update-fixtures \
 	test-mac-ui test-ios-ui lint-go format-go format-docs measure install-mac install-iphone \
-	install-hooks screenshot-mac screenshot-ios
+	install-hooks screenshots
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -119,14 +119,11 @@ format-docs:
 install-hooks:
 	git config core.hooksPath .githooks
 
-# screenshot-mac and screenshot-ios capture Ox.app on the Mac and, in dark
-# mode, on the iPhone Simulator whose ID is in SIMULATOR, into docs/images.
-# Each shows the fixture a stand-in oxd serves.
-screenshot-mac:
-	scripts/hero.py mac
-
-screenshot-ios:
-	scripts/hero.py ios $(SIMULATOR)
+# screenshots captures light and dark PNGs into docs/images/ for every scene in
+# docs/screenshots/ (or the scenes named in ONLY), using a stand-in oxd.
+# Optional: PLATFORM=mac|ios, SIMULATOR=<udid>.
+screenshots:
+	scripts/screenshots.py capture $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(SIMULATOR),--simulator $(SIMULATOR)) $(ONLY)
 
 $(GOLANGCI_LINT):
 	mkdir -p bin
