@@ -95,6 +95,8 @@ function createOx() {
   // list, and holds that stream's rpc.
   const [live, setLive] = createSignal<{ rpc: Rpc }>();
   const ready = () => live() !== undefined;
+  // listed is whether oxd's session list has arrived since the page loaded.
+  const [listed, setListed] = createSignal(false);
   let connection!: Connection;
 
   const stored = (id: string): StoredSession | undefined => state.sessions[id];
@@ -369,6 +371,7 @@ function createOx() {
       }
     });
     setLive({ rpc });
+    setListed(true);
     if (shown && ids.has(shown.id)) begin(shown, rpc);
   }
 
@@ -524,6 +527,7 @@ function createOx() {
     state: catalog,
     error,
     ready,
+    listed,
     clock,
     workspaceOf,
     session,
@@ -535,6 +539,13 @@ function createOx() {
     workspaceBusy,
     listsWorkspace,
     addWorkspace: (path: string) => connection.rpc("workspace/create", { path }),
+    // The Settings window's requests: the iPhone pairing code and the
+    // OpenRouter API key.
+    iphonePairing: () => connection.rpc("iphone/pairing", {}),
+    unpairIPhones: () => connection.rpc("iphone/unpair", {}),
+    openRouterKey: () => connection.rpc("openrouter/get", {}),
+    setOpenRouterKey: (key: string) => connection.rpc("openrouter/set", { key }),
+    clearOpenRouterKey: () => connection.rpc("openrouter/clear", {}),
     // removeWorkspace sends a workspace's removal, which shows at once.
     removeWorkspace(id: string) {
       setListing((l) => {

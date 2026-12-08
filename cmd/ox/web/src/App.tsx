@@ -1,12 +1,22 @@
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { Disconnected } from "./connection";
 import { draftsKey, offered, parseDrafts } from "./drafts";
-import { createDraft, type Draft, NewSessionView } from "./NewSessionView";
+import { commandOf } from "./keys";
+import { createDraft, type Draft } from "./NewSessionView";
 import { OxProvider, useOx } from "./ox";
-import { Pane } from "./Pane";
-import { createPanels, Sash, SessionsOpener } from "./Panels";
-import { SessionView } from "./SessionView";
-import { Sidebar } from "./Sidebar";
+import { MacWindow } from "./Panels";
+import { PhoneStack } from "./PhoneStack";
+import { macBack, none, parent, parseRoute, pushes, type Route, routeHash, sameRoute, sessionRoute } from "./routes";
+import { Settings } from "./Settings";
+import { ShellDialogs, ShellProvider, useShell } from "./Shell";
+import { newSessionWorkspace, title } from "./window";
+
+// Selection is the sidebar's selected row: a session or a workspace's draft.
+export type Selection = { kind: "session"; id: string } | { kind: "draft"; workspaceId: string };
+
+// phoneQuery is the width below which the page takes the iPhone layout, as
+// SwiftUI's compact size class does. theme.css switches at the same width.
+const phoneQuery = "(max-width: 700px)";
 
 // LostConnection blocks the page once the relay has refused the stream, since
 // only a reload restores it. It stays open until the reload.
@@ -16,7 +26,7 @@ function LostConnection(props: { message: string }) {
   return (
     <dialog
       ref={dialog}
-      class="lost-connection"
+      class="alert lost-connection"
       role="alertdialog"
       aria-label="Lost connection"
       closedby="none"
@@ -28,86 +38,86 @@ function LostConnection(props: { message: string }) {
           location.reload();
         }}
       >
-        <p class="description">{props.message}</p>
-        <button type="submit" class="primary">
-          Reload
-        </button>
+        <p>{props.message}</p>
+        <div class="buttons">
+          <button type="submit" class="default" autofocus>
+            Reload
+          </button>
+        </div>
       </form>
     </dialog>
   );
 }
 
-export type Selection = { kind: "session"; id: string } | { kind: "draft"; workspaceId: string };
-
-// sameSelection is whether a and b select the same session or draft.
-const sameSelection = (a: Selection | undefined, b: Selection | undefined) =>
-  a?.kind === "session" && b?.kind === "session"
-    ? a.id === b.id
-    : a?.kind === "draft" && b?.kind === "draft"
-      ? a.workspaceId === b.workspaceId
-      : a === b;
-
-// The URL's hash holds the selected session, so a reload or a hash change
-// selects it.
-function selectionFromHash(): Selection | undefined {
-  let id: string;
-  try {
-    id = decodeURIComponent(location.hash.slice(1));
-  } catch {
-    return undefined;
-  }
-  return id ? { kind: "session", id } : undefined;
-}
-
 export default function App() {
   return (
     <OxProvider>
-      <Layout />
+      <ShellProvider>
+        <Window />
+      </ShellProvider>
     </OxProvider>
   );
 }
 
-function Layout() {
-  const ox = useOx();
-  const lost = () => {
-    const error = ox.error();
-    return error instanceof Disconnected && error.closed ? error : undefined;
+// createNavigation holds the route, which the URL's hash names. A route
+// pushed onto the stack adds a history entry that records the route beneath
+// it, so the browser's Back and the window's Back both return there; any
+// other move replaces the entry.
+function createNavigation(onArrive: (route: Route) => void) {
+  const [route, setRoute] = createSignal<Route>(parseRoute(location.hash), { equals: sameRoute });
+  const url = (to: Route) => location.pathname + location.search + routeHash(to);
+  const arrive = (to: Route) => {
+    onArrive(to);
+    setRoute(to);
   };
-  // Selecting the selected session or draft again changes nothing, so the
-  // views keyed by the selection stay mounted.
-  const [selected, setSelected] = createSignal<Selection | undefined>(selectionFromHash(), { equals: sameSelection });
+  onSettled(() => {
+    onArrive(parseRoute(location.hash));
+    const follow = () => arrive(parseRoute(location.hash));
+    addEventListener("popstate", follow);
+    addEventListener("hashchange", follow);
+    return () => {
+      removeEventListener("popstate", follow);
+      removeEventListener("hashchange", follow);
+    };
+  });
+  return {
+    route,
+    navigate(to: Route) {
+      const from = route();
+      if (sameRoute(from, to)) return;
+      if (pushes(from, to)) history.pushState({ below: routeHash(from) }, "", url(to));
+      else history.replaceState(history.state, "", url(to));
+      arrive(to);
+    },
+    // back returns to the route to, by the history entry beneath when it
+    // holds that route.
+    back(to: Route) {
+      if (history.state?.below === routeHash(to)) {
+        history.back();
+        return;
+      }
+      history.replaceState(null, "", url(to));
+      arrive(to);
+    },
+  };
+}
+
+// createWindow is the window's state: the route, the drafts, and what they
+// select, with the navigation both layouts share.
+function createWindow(phone: () => boolean) {
+  const ox = useOx();
   const [drafts, setDrafts] = createSignal<Draft[]>(
     parseDrafts(localStorage.getItem(draftsKey)).map((saved) => createDraft(saved.workspace_id, ox, saved)),
   );
-  const select = (selection: Selection) => {
-    if (selection.kind === "draft" && !drafts().some((d) => d.workspaceId === selection.workspaceId)) {
-      const draft = createDraft(selection.workspaceId, ox);
-      setDrafts((all) => [...all, draft]);
-    }
-    setSelected(selection);
-    const hash = selection.kind === "session" ? `#${encodeURIComponent(selection.id)}` : "";
-    history.replaceState(null, "", location.pathname + location.search + hash);
+  // ensureDraft gives a workspace a draft when the route opens one.
+  const ensureDraft = (route: Route) => {
+    if (route.kind !== "draft" || drafts().some((d) => d.workspaceId === route.workspaceId)) return;
+    const draft = createDraft(route.workspaceId, ox);
+    setDrafts((all) => [...all, draft]);
   };
-  onSettled(() => {
-    const follow = () => setSelected(selectionFromHash());
-    addEventListener("hashchange", follow);
-    return () => removeEventListener("hashchange", follow);
-  });
-  const session = () => {
-    const s = selected();
-    if (s?.kind !== "session") return;
-    return ox.session(s.id);
-  };
-  createEffect(
-    () => session()?.id,
-    (id) => ox.show(id),
-  );
-  // loadFailure is the selected session's last failed request for its
-  // snapshot.
-  const loadFailure = () => {
-    const load = session()?.load;
-    return load?.kind === "loading" ? load.failure : undefined;
-  };
+  const nav = createNavigation(ensureDraft);
+  const route = nav.route;
+
   // A removed workspace's draft is hidden until the effect below drops it.
   const liveDrafts = () => drafts().filter((d) => ox.workspaces().some((w) => w.id === d.workspaceId));
   // Before the first workspace list arrives the store is empty, so a restored
@@ -143,36 +153,40 @@ function Layout() {
       } catch {}
     },
   );
-  const draft = () => {
-    const s = selected();
-    return s?.kind === "draft" ? liveDrafts().find((d) => d.workspaceId === s.workspaceId) : undefined;
-  };
 
-  // With no session named, the transcript is empty, so a narrow page opens
-  // with the session list.
-  const panels = createPanels(selectionFromHash() ? undefined : "sessions");
-  // Panel widths apply only to the wide layout's side-by-side panels.
-  const width = (pixels: number) => (panels.narrow() ? undefined : pixels);
-  // With nothing selected, a bare bar carries the narrow layout's button that
-  // opens the session list.
-  const BareBar = () => (
-    <section class="pane">
-      <div class="bar">
-        <Show when={panels.narrow()}>
-          <SessionsOpener panels={panels} />
-        </Show>
-      </div>
-    </section>
+  const session = () => {
+    const r = route();
+    return r.kind === "session" ? ox.session(r.id) : undefined;
+  };
+  const draft = () => {
+    const r = route();
+    return r.kind === "draft" ? liveDrafts().find((d) => d.workspaceId === r.workspaceId) : undefined;
+  };
+  createEffect(
+    () => session()?.id,
+    (id) => ox.show(id),
+  );
+  // A route to a session or workspace oxd no longer lists goes to the
+  // sidebar once the list is known.
+  createEffect(
+    () => {
+      const r = route();
+      if (!ox.ready()) return false;
+      return (r.kind === "session" && !session()) || (r.kind === "draft" && !draft());
+    },
+    (gone) => {
+      if (gone) nav.navigate(none);
+    },
   );
 
-  const discard = (discarded: Draft) => {
-    setDrafts((all) => all.filter((d) => d !== discarded));
-    ox.release(discarded.id);
-    if (draft() === discarded) {
-      setSelected(undefined);
-      history.replaceState(null, "", location.pathname + location.search);
-    }
+  const selection = (): Selection | undefined => {
+    const r = route();
+    if (r.kind === "session") return { kind: "session", id: r.id };
+    if (r.kind === "draft") return { kind: "draft", workspaceId: r.workspaceId };
+    return undefined;
   };
+  const select = (to: Selection) =>
+    nav.navigate(to.kind === "session" ? sessionRoute(to.id) : { kind: "draft", workspaceId: to.workspaceId });
 
   // A created draft gives way to its session once the page lists it: a shown
   // draft shows the session in its place.
@@ -180,107 +194,131 @@ function Layout() {
     () => drafts().filter((d) => d.created() !== undefined && ox.session(d.created() as string) !== undefined),
     (done) => {
       for (const d of done) {
-        if (draft() === d) select({ kind: "session", id: d.created() as string });
+        if (draft() === d) nav.navigate(sessionRoute(d.created() as string));
         ox.release(d.id);
       }
       if (done.length) setDrafts((all) => all.filter((d) => !done.includes(d)));
     },
   );
 
+  const canNewSession = () => ox.ready() && ox.workspaces().length > 0;
+
+  return {
+    route,
+    navigate: nav.navigate,
+    // back leaves the top of the stack: on iPhone one level down, and on the
+    // Mac from a file to the transcript, since the tree stays beside it.
+    back: () => nav.back(phone() ? parent(route()) : macBack(route())),
+    phone,
+    session,
+    draft,
+    selection,
+    select,
+    // sidebarDrafts are the drafts the sidebar lists: those with text, and
+    // the one shown.
+    sidebarDrafts: () => liveDrafts().filter((d) => d.control.sendable() || d === draft()),
+    discard(discarded: Draft) {
+      setDrafts((all) => all.filter((d) => d !== discarded));
+      ox.release(discarded.id);
+      if (draft() === discarded) nav.navigate(none);
+    },
+    title: () => title(route(), session()?.label),
+    canNewSession,
+    // newSession shows a workspace's draft: the one asked for, else the
+    // selection's, else the first.
+    newSession(asked?: string) {
+      if (!canNewSession()) return;
+      const r = route();
+      const selected = r.kind === "draft" ? r.workspaceId : session()?.workspaceId;
+      const id = newSessionWorkspace(
+        ox.workspaces().map((w) => w.id),
+        asked,
+        selected,
+      );
+      if (id) nav.navigate({ kind: "draft", workspaceId: id });
+    },
+    showFiles() {
+      const r = route();
+      if (r.kind === "session") nav.navigate({ ...r, view: { kind: "files" } });
+    },
+    openFile(path: string) {
+      const r = route();
+      if (r.kind === "session") nav.navigate({ ...r, view: { kind: "file", path } });
+    },
+  };
+}
+
+export type WindowModel = ReturnType<typeof createWindow>;
+
+function Window() {
+  const ox = useOx();
+  const shell = useShell();
+  const media = matchMedia(phoneQuery);
+  const [phone, setPhone] = createSignal(media.matches);
+  onSettled(() => {
+    const follow = () => setPhone(media.matches);
+    media.addEventListener("change", follow);
+    return () => media.removeEventListener("change", follow);
+  });
+  const model = createWindow(phone);
+  const [sidebarShown, setSidebarShown] = createSignal(true);
+  const lost = () => {
+    const error = ox.error();
+    return error instanceof Disconnected && error.closed ? error : undefined;
+  };
+
+  // The window's shortcuts, as Ox.app's menus give them.
+  onSettled(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const press = (event: KeyboardEvent) => {
+      const command = commandOf(event, mac);
+      if (!command) return;
+      const session = model.session();
+      switch (command) {
+        case "newSession":
+          model.newSession();
+          break;
+        case "settings":
+          shell.showSettings(true);
+          break;
+        case "toggleSidebar":
+          setSidebarShown((shown) => !shown);
+          break;
+        case "send":
+          if (session) ox.control(session.id).send();
+          break;
+        case "stop":
+          if (session) ox.control(session.id).interrupt();
+          break;
+        case "archive":
+          if (session && !ox.archived(session)) void shell.archive(session);
+          break;
+        case "previousSession":
+          shell.step(-1);
+          break;
+        case "nextSession":
+          shell.step(1);
+          break;
+      }
+      event.preventDefault();
+    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  });
+
   return (
-    <div class={["layout", { narrow: panels.narrow() }]}>
-      <div class={["left-panel", { closed: !panels.sessions() }]}>
-        <Sidebar
-          selected={selected()}
-          drafts={liveDrafts().filter((d) => d.control.sendable() || d === draft())}
-          onDiscard={discard}
-          onSelect={(selection) => {
-            select(selection);
-            panels.dismiss();
-          }}
-          width={width(panels.leftWidth())}
-          shown={panels.sessions()}
-        />
-        <Show when={panels.sessions() && !panels.narrow()}>
-          <Sash label="Resize sessions" drag={(before) => (dx) => panels.setLeftWidth(before + dx)} />
-        </Show>
-      </div>
-      <Show when={panels.narrow() && (panels.sessions() || (panels.right() && session() !== undefined))}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: a tap outside the drawer closes it; the header's buttons close it from the keyboard. */}
-        <div class="scrim" onClick={() => panels.dismiss()} />
+    <>
+      <Show
+        when={phone()}
+        fallback={<MacWindow model={model} sidebarShown={sidebarShown()} onToggleSidebar={setSidebarShown} />}
+      >
+        <PhoneStack model={model} />
       </Show>
-      <div class="center" style={{ "--tree": `${panels.rightWidth()}px` }}>
-        <Show when={lost()}>{(error) => <LostConnection message={error().message} />}</Show>
-        <div class="toasts">
-          <Show when={!lost() && ox.error()}>
-            {(error) => (
-              // A dropped stream that is reconnecting is routine, such as after the
-              // phone wakes the page, so it shows as a status rather than an error.
-              <Show when={error() instanceof Disconnected} fallback={<p role="alert">{error().message}</p>}>
-                <p role="status">Reconnecting…</p>
-              </Show>
-            )}
-          </Show>
-          <Show when={loadFailure()}>{(failure) => <p role="alert">{failure()}</p>}</Show>
-          <For each={liveDrafts().filter((d) => d.control.error() && d !== draft())}>
-            {(failed) => (
-              <p role="alert">
-                {failed.control.error()}{" "}
-                <button
-                  type="button"
-                  class="outline"
-                  onClick={() => select({ kind: "draft", workspaceId: failed.workspaceId })}
-                >
-                  Reopen draft
-                </button>
-              </p>
-            )}
-          </For>
-        </div>
-        <div class="panes">
-          {/* Keyed by selection, so each session and draft gets its own pane
-              and view state. */}
-          <Show
-            when={session()}
-            keyed
-            fallback={
-              <Show when={draft()} keyed fallback={<BareBar />}>
-                {(current) => (
-                  <Pane
-                    control={current.control}
-                    panels={panels}
-                    label="New session"
-                    title={ox.workspaces().find((w) => w.id === current.workspaceId)?.path}
-                    chat={<NewSessionView draft={current} />}
-                  />
-                )}
-              </Show>
-            }
-          >
-            {(current) => (
-              <Pane
-                sessionId={current.id}
-                control={ox.control(current.id)}
-                panels={panels}
-                label={current.label}
-                title={current.directory}
-                chat={
-                  <Show
-                    when={current.load.snapshot}
-                    fallback={
-                      <p role="status" class="loading">
-                        Loading session…
-                      </p>
-                    }
-                  >
-                    {(snapshot) => <SessionView session={current} snapshot={snapshot()} />}
-                  </Show>
-                }
-              />
-            )}
-          </Show>
-        </div>
-      </div>
-    </div>
+      <ShellDialogs />
+      <Show when={shell.settings()}>
+        <Settings onClose={() => shell.showSettings(false)} />
+      </Show>
+      <Show when={lost()}>{(error) => <LostConnection message={error().message} />}</Show>
+    </>
   );
 }

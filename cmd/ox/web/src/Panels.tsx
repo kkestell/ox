@@ -1,76 +1,159 @@
-import { createSignal, onSettled } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
+import type { WindowModel } from "./App";
+import { Detail, Files } from "./Detail";
+import { Icon } from "./Icon";
+import { useOx } from "./ox";
+import { useShell } from "./Shell";
+import { Sidebar } from "./Sidebar";
+import { ReconnectingLabel, ToolbarButton, ToolbarGroup } from "./Toolbar";
+import { folderOf } from "./window";
 
-// Below this width the page shows one tab at a time, with the side panels as
-// drawers. The layout's root carries the result as its narrow class, which the
-// stylesheet reads.
-const narrowQuery = "(max-width: 700px)";
-
-// createPanels holds which of the page's panels show, for the life of the
-// page. The wide layout shows the session list at the left, and the file tree
-// at the right while its flag is set, each at its own width. The narrow layout
-// shows at most one of them as a drawer over the page, starting with
-// drawerAtLoad. Crossing the breakpoint closes the drawer and leaves the wide
-// layout's panels as they were.
-export function createPanels(drawerAtLoad: "sessions" | undefined) {
-  const media = matchMedia(narrowQuery);
-  const [narrow, setNarrow] = createSignal(media.matches);
-  const [drawer, setDrawer] = createSignal<"sessions" | "right" | undefined>(drawerAtLoad);
-  const [right, setRight] = createSignal(true);
-  const [leftWidth, setLeftWidth] = createSignal(288);
-  const [rightWidth, setRightWidth] = createSignal(240);
-  onSettled(() => {
-    const follow = () => {
-      setNarrow(media.matches);
-      setDrawer(undefined);
-    };
-    media.addEventListener("change", follow);
-    return () => media.removeEventListener("change", follow);
-  });
-  return {
-    narrow,
-    // sessions is whether the session list shows.
-    sessions: () => !narrow() || drawer() === "sessions",
-    right: () => (narrow() ? drawer() === "right" : right()),
-    // openSessions is the narrow header's button.
-    openSessions: () => setDrawer("sessions"),
-    toggleRight: () =>
-      narrow() ? setDrawer((open) => (open === "right" ? undefined : "right")) : setRight((shown) => !shown),
-    // dismiss closes the open drawer; the wide layout has none.
-    dismiss: () => setDrawer(undefined),
-    leftWidth,
-    rightWidth,
-    setLeftWidth,
-    setRightWidth,
+// MacWindow is Ox.app's Mac window: the sidebar column, the detail with its
+// toolbar, and the inspector with the session's file tree beside it. The
+// sidebar and inspector resize by their sashes, within the widths
+// shell.css gives them. A file opened from the tree takes the transcript's
+// place, under Back.
+export function MacWindow(props: { model: WindowModel; sidebarShown: boolean; onToggleSidebar(shown: boolean): void }) {
+  const ox = useOx();
+  const shell = useShell();
+  const model = props.model;
+  const route = model.route;
+  // The inspector opens with a URL that names the files.
+  const [inspector, setInspector] = createSignal(
+    untrack(() => {
+      const r = route();
+      return r.kind === "session" && r.view.kind !== "transcript";
+    }),
+  );
+  const [sidebarWidth, setSidebarWidth] = createSignal<number>();
+  const [inspectorWidth, setInspectorWidth] = createSignal<number>();
+  const file = () => {
+    const r = route();
+    return r.kind === "session" && r.view.kind === "file" ? r.view.path : undefined;
   };
-}
-
-export type Panels = ReturnType<typeof createPanels>;
-
-// SessionsOpener opens the left panel on the narrow layout.
-export function SessionsOpener(props: { panels: Panels }) {
-  return (
-    <button
-      type="button"
-      class="icon panel-left"
-      aria-label="Open sessions"
-      title="Open sessions"
-      onClick={() => props.panels.openSessions()}
+  const image = () => {
+    const session = model.session();
+    const detail = session && ox.control(session.id).detail();
+    return detail?.kind === "image" ? detail : undefined;
+  };
+  // subtitle is the open file's folder, from the session's directory.
+  const subtitle = () => {
+    const path = file();
+    const session = model.session();
+    if (path === undefined || !session) return undefined;
+    const folder = folderOf(path);
+    return folder ? `${session.directory}/${folder}` : session.directory;
+  };
+  const ToggleSidebar = () => (
+    <ToolbarButton
+      label="Toggle Sidebar"
+      symbol="sidebar.left"
+      onClick={() => props.onToggleSidebar(!props.sidebarShown)}
     />
   );
-}
-
-// PanelToggle shows and hides the panel at the right: a file opens it and an
-// X closes it.
-export function PanelToggle(props: { panels: Panels }) {
   return (
-    <button
-      type="button"
-      class={["icon panel-right", props.panels.right() ? "x" : "file"]}
-      aria-label="Toggle panel"
-      title="Toggle panel"
-      aria-pressed={props.panels.right() ? "true" : "false"}
-      onClick={() => props.panels.toggleRight()}
-    />
+    <div class="mac-window">
+      <Show when={props.sidebarShown}>
+        <aside
+          class="sidebar-column"
+          aria-label="Sessions"
+          style={{ width: sidebarWidth() === undefined ? undefined : `${sidebarWidth()}px` }}
+        >
+          <div class="toolbar">
+            <div class="section-slot" />
+            <ToggleSidebar />
+          </div>
+          <Sidebar
+            selected={model.selection()}
+            drafts={model.sidebarDrafts()}
+            onDiscard={model.discard}
+            onSelect={model.select}
+            shown
+          />
+          <footer class="bottom-bar">
+            <button
+              type="button"
+              class="borderless"
+              aria-label="Add Workspace"
+              title="Add Workspace"
+              disabled={!ox.ready()}
+              onClick={() => shell.addWorkspace()}
+            >
+              <Icon name="plus" />
+            </button>
+            <ReconnectingLabel />
+            <button
+              type="button"
+              class="borderless settings-button"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => shell.showSettings(true)}
+            >
+              <Icon name="gearshape" />
+            </button>
+          </footer>
+        </aside>
+        <Sash label="Resize sidebar" drag={(before) => (dx) => setSidebarWidth(before + dx)} />
+      </Show>
+      <div class="content-column">
+        <header class="toolbar" role="toolbar" aria-label="Window">
+          <Show when={!props.sidebarShown}>
+            <ToggleSidebar />
+          </Show>
+          <Show when={file() !== undefined || image() !== undefined}>
+            <ToolbarGroup>
+              <ToolbarButton
+                label="Back"
+                symbol="chevron.left"
+                onClick={() => {
+                  const session = model.session();
+                  if (image() && session) ox.control(session.id).show({ kind: "chat" });
+                  else model.back();
+                }}
+              />
+            </ToolbarGroup>
+          </Show>
+          <div class="title">
+            <h1>{image()?.label ?? model.title()}</h1>
+            <Show when={subtitle()}>{(text) => <p class="subtitle">{text()}</p>}</Show>
+          </div>
+          <ToolbarGroup>
+            <ToolbarButton
+              label="New Session"
+              symbol="square.and.pencil"
+              disabled={!model.canNewSession()}
+              onClick={() => model.newSession()}
+            />
+            <ToolbarButton
+              label="Files"
+              symbol="folder"
+              pressed={inspector()}
+              disabled={!model.session()}
+              onClick={() => setInspector((shown) => !shown)}
+            />
+          </ToolbarGroup>
+        </header>
+        <div class="content-row">
+          <div class="detail">
+            <Detail model={model} file={file()} />
+          </div>
+          <Show when={inspector() && model.session()} keyed>
+            {(session) => (
+              <>
+                <Sash label="Resize inspector" drag={(_, after) => (dx) => setInspectorWidth(after - dx)} />
+                <aside
+                  class="inspector files"
+                  aria-label="Files"
+                  style={{ width: inspectorWidth() === undefined ? undefined : `${inspectorWidth()}px` }}
+                >
+                  <Files model={model} session={session} />
+                </aside>
+              </>
+            )}
+          </Show>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -90,12 +173,13 @@ function span(element: Element | null, axis: Axis) {
   };
 }
 
-// Sash resizes the panels on either side of it, by pointer only, as VS Code's
-// sashes do. A vertical bar, the default, sits between columns and drags
-// horizontally; a horizontal one sits between rows. A drag passes both
-// panels' sizes at its start to drag, and the pointer's travel since then to
-// the function drag returns. The drag stops where either panel reaches its
-// minimum or maximum size, and passes travel only when it changes.
+// Sash resizes the columns on either side of it, by pointer only, as the
+// divider of a split view does. A vertical bar, the default, sits between
+// columns and drags horizontally; a horizontal one sits between rows. A drag
+// passes both columns' sizes at its start to drag, and the pointer's travel
+// since then to the function drag returns. The drag stops where either
+// column reaches its minimum or maximum size, and passes travel only when it
+// changes.
 export function Sash(props: {
   label: string;
   horizontal?: boolean;
@@ -109,10 +193,8 @@ export function Sash(props: {
     const sash = event.currentTarget;
     sash.setPointerCapture(event.pointerId);
     const before = span(sash.previousElementSibling, axis());
-    // The left panel's wrapper lays out as its children, so a sash that ends
-    // it is followed by the wrapper's own next sibling.
-    const after = span(sash.nextElementSibling ?? sash.parentElement?.nextElementSibling ?? null, axis());
-    // The layout rendered both panels within their limits, so the range
+    const after = span(sash.nextElementSibling, axis());
+    // The layout rendered both columns within their limits, so the range
     // holds the current position. Layout rounding leaves sizes a fraction of a
     // pixel from their limits on either side, so the range ignores less than a
     // pixel of room in either direction.

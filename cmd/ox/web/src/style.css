@@ -1,6 +1,7 @@
 /* style.css holds the reset, the design tokens, and the base elements and
    controls every area shares. Each area's rules live in its own file. */
 @import "./theme.css";
+@import "./shell.css";
 @import "./layout.css";
 @import "./sidebar.css";
 @import "./transcript.css";
@@ -47,7 +48,6 @@ p { overflow-wrap: break-word; }
   --input-background: light-dark(transparent, oklch(1 0 0 / 4.5%));
   --ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
   --focus-ring: color-mix(in oklab, var(--ring) 50%, transparent);
-  --overlay: rgb(0 0 0 / 50%);
   --backdrop-blur: 8px;
   --scrollbar-thumb: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
   --sidebar: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
@@ -74,7 +74,6 @@ p { overflow-wrap: break-word; }
   --text-lg: 0.9375rem;
   --text-xl: 1rem;
   --text-2xl: 1.0625rem;
-  --text-3xl: 1.125rem;
   --text-h1: calc(1em + 0.25rem);
   --text-h2: calc(1em + 0.125rem);
   --font-normal: 400;
@@ -122,7 +121,6 @@ p { overflow-wrap: break-word; }
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 5%);
   --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 10%), 0 1px 2px -1px rgb(0 0 0 / 10%);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 10%), 0 4px 6px -4px rgb(0 0 0 / 10%);
   --drop-shadow-lg: drop-shadow(0 10px 8px rgb(0 0 0 / 4%)) drop-shadow(0 4px 3px rgb(0 0 0 / 10%));
 
   /* Sizes. --header-height is the height of the tab strips and of the
@@ -136,7 +134,6 @@ p { overflow-wrap: break-word; }
   --control-height: 2rem;
   --control-height-sm: 1.5rem;
   --control-height-lg: 2.25rem;
-  --touch-control-width: 2.25rem;
   --icon-button-size: 1.75rem;
   --icon-button-size-sm: 1.25rem;
   --status-dot: 0.5rem;
@@ -145,9 +142,6 @@ p { overflow-wrap: break-word; }
   --tree-indent: 1rem;
   --panel-min-width: 10rem;
   --panel-max-width: 40rem;
-  --group-min-width: 15rem;
-  --drawer-width: min(18rem, 85vw);
-  --dialog-width: 32rem;
   --menu-min-width: 11rem;
   --menu-max-width: 18rem;
   --popover-width: 20rem;
@@ -170,13 +164,8 @@ p { overflow-wrap: break-word; }
 
   /* Layers */
   --z-raised: 1;
-  --z-overlay: 2;
-  --z-drawer: 3;
 
   /* Motion */
-  --duration-fast: 0.1s;
-  --duration: 0.2s;
-  --delay-hover: 0.3s;
   --duration-loop: 1s;
 
   /* Opacity */
@@ -273,23 +262,6 @@ input[type="checkbox"]:checked::before {
 [role="alert"] { color: var(--destructive); }
 [role="status"] { color: var(--muted-foreground); }
 
-dialog {
-  margin: auto; width: calc(100% - var(--space-8)); max-width: var(--dialog-width); padding: var(--space-6);
-  border: var(--border-width) solid var(--border); border-radius: var(--radius-lg); background: var(--background);
-  color: var(--text); box-shadow: var(--shadow-lg);
-}
-dialog::backdrop { background: var(--overlay); }
-dialog form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-dialog input { width: 100%; margin-bottom: var(--space-2); }
-dialog h2 { width: 100%; font-size: var(--text-3xl); font-weight: var(--font-semibold); color: var(--foreground); }
-dialog .description { width: 100%; margin-bottom: var(--space-2); color: var(--muted-foreground); }
-dialog [role="alert"] { margin-top: var(--space-3); }
-/* The lost connection's message and its Reload button share one row. */
-dialog.lost-connection { width: fit-content; }
-dialog.lost-connection::backdrop { backdrop-filter: blur(var(--backdrop-blur)); }
-dialog.lost-connection form { flex-wrap: nowrap; align-items: center; gap: var(--space-4); }
-dialog.lost-connection .description { width: auto; margin-bottom: 0; }
-
 /* Menu.tsx */
 /* A menu opens below its button, its right edges aligned, or down and to the
    right of a secondary click's point, and flips about its anchor to stay on
@@ -322,9 +294,6 @@ dialog.lost-connection .description { width: auto; margin-bottom: 0; }
 /* Spinner.tsx: the activity indicator turns one spoke at a time. */
 .progress { display: inline-flex; color: var(--secondary-label); }
 .progress > svg { width: var(--symbol-size); height: var(--symbol-size); animation: spin var(--duration-loop) steps(var(--spinner-spokes)) infinite; }
-
-/* Dialogs.tsx: alerts and confirmations, centered with their buttons in a row. */
-dialog.alert { width: fit-content; max-width: var(--dialog-width); }
 
 /* HarnessIcon.tsx */
 .harness-icon { flex: none; width: var(--icon-size); height: var(--icon-size); }

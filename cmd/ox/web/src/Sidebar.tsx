@@ -1,127 +1,11 @@
-import { createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import type { Selection } from "./App";
 import { createAttempt } from "./attempt";
-import { RpcError } from "./connection";
-import { ConfirmationDialog } from "./Dialogs";
 import { Menu, type MenuAt, MenuButton, type MenuItem } from "./Menu";
 import type { Draft } from "./NewSessionView";
 import { directoryName, type Session, useOx, type Workspace } from "./ox";
-import { settled, worktreeHasWork } from "./protocol";
-
-type InputRequest = { kind: "add" } | { kind: "rename"; id: string; label: string };
-type ConfirmRequest =
-  | { kind: "delete"; id: string; label: string; worktree: boolean }
-  | { kind: "discard"; id: string; label: string; reason: string }
-  | { kind: "remove"; id: string; path: string };
-type DialogRequest = InputRequest | ConfirmRequest;
-
-// confirmations are the dialogs that ask before an action: their title, their
-// description, and their button.
-const confirmations = {
-  delete: (r: Extract<DialogRequest, { kind: "delete" }>) => ({
-    title: "Delete session?",
-    description: r.worktree
-      ? `This deletes "${r.label}", its history, and its worktree. The branch and its commits are not deleted.`
-      : `This deletes "${r.label}" and its history.`,
-    button: "Delete",
-  }),
-  discard: (r: Extract<DialogRequest, { kind: "discard" }>) => ({
-    title: "Archive and discard changes?",
-    description: `Archiving "${r.label}" removes its worktree, and ${r.reason}. The branch and its commits are kept.`,
-    button: "Archive",
-  }),
-  remove: (r: Extract<DialogRequest, { kind: "remove" }>) => ({
-    title: "Remove workspace?",
-    description: `This removes "${r.path}" from Ox. The directory stays on disk.`,
-    button: "Remove",
-  }),
-};
-
-// Confirm asks before a delete, discard, or remove, and reports the
-// confirmed action's request through onRequest.
-function Confirm(props: { request: ConfirmRequest; onClose(): void; onRequest(request: Promise<unknown>): void }) {
-  const ox = useOx();
-  const request = props.request;
-  const confirmation =
-    request.kind === "delete"
-      ? confirmations.delete(request)
-      : request.kind === "discard"
-        ? confirmations.discard(request)
-        : confirmations.remove(request);
-  return (
-    <ConfirmationDialog
-      title={confirmation.title}
-      message={confirmation.description}
-      button={confirmation.button}
-      destructive={request.kind !== "remove"}
-      onConfirm={() =>
-        props.onRequest(
-          request.kind === "delete"
-            ? ox.destroy(request.id)
-            : request.kind === "discard"
-              ? ox.archive(request.id, true)
-              : ox.removeWorkspace(request.id),
-        )
-      }
-      onClose={props.onClose}
-    />
-  );
-}
-
-// InputDialog adds a workspace or renames a session. It waits for oxd, which
-// checks the input, and shows its error. The keyed view gives each opening its
-// own element and attempt.
-function InputDialog(props: { request: InputRequest; onClose(): void }) {
-  const ox = useOx();
-  const [error, attempt] = createAttempt();
-  const [busy, setBusy] = createSignal(false);
-  const request = props.request;
-  const field =
-    request.kind === "add"
-      ? {
-          title: "Add workspace",
-          label: "Directory",
-          placeholder: "/absolute/path/to/directory",
-          value: "",
-          button: "Add",
-        }
-      : { title: "Rename session", label: "Title", placeholder: "", value: request.label, button: "Rename" };
-  let dialog!: HTMLDialogElement;
-  onSettled(() => dialog.showModal());
-
-  const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
-    event.preventDefault();
-    if (busy()) return;
-    setBusy(true);
-    const value = String(new FormData(event.currentTarget).get("value"));
-    const operation = request.kind === "add" ? ox.addWorkspace(value) : ox.rename(request.id, value);
-    attempt(operation.then(() => dialog.close())).finally(() => setBusy(false));
-  };
-
-  return (
-    <dialog ref={dialog} aria-label={field.title} onClose={props.onClose}>
-      <form onSubmit={submit}>
-        <input
-          type="text"
-          name="value"
-          aria-label={field.label}
-          placeholder={field.placeholder}
-          value={field.value}
-          size="40"
-          required
-          autofocus
-        />
-        <button type="button" class="outline" onClick={() => dialog.close()}>
-          Cancel
-        </button>
-        <button type="submit" class="primary" disabled={busy()}>
-          {field.button}
-        </button>
-      </form>
-      <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
-    </dialog>
-  );
-}
+import { settled } from "./protocol";
+import { useShell } from "./Shell";
 
 // Row is a shown session in the sidebar's tree. depth counts its ancestors;
 // rise counts the rows up to where its guide starts, its parent's for its
@@ -299,7 +183,7 @@ export function Sidebar(props: {
   shown: boolean;
 }) {
   const ox = useOx();
-  const [request, setRequest] = createSignal<DialogRequest>();
+  const shell = useShell();
   const [menu, setMenu] = createSignal<MenuRequest>();
   // shown holds the workspaces whose archived sessions are shown.
   const [shown, setShown] = createSignal(new Set<string>());
@@ -343,7 +227,7 @@ export function Sidebar(props: {
       : {
           label: "Archive",
           disabledBecause: waiting ?? archiveBlocked(session),
-          onChoose: () => archive(session),
+          onChoose: () => shell.archive(session),
         };
     const pinItems: MenuItem[] = session.child
       ? []
@@ -360,7 +244,7 @@ export function Sidebar(props: {
           {
             label: "Rename…",
             disabledBecause: waiting ?? (ox.ready() ? undefined : "Not connected"),
-            onChoose: () => setRequest({ kind: "rename", id: session.id, label: session.label }),
+            onChoose: () => shell.rename(session),
           },
         ];
     return [
@@ -370,20 +254,10 @@ export function Sidebar(props: {
       {
         label: "Delete",
         disabledBecause: waiting ?? (childrenOf(session).length ? "Delete its child sessions first" : undefined),
-        onChoose: () =>
-          setRequest({ kind: "delete", id: session.id, label: session.label, worktree: !!session.worktree }),
+        onChoose: () => shell.ask({ kind: "destroy", id: session.id, label: session.label }),
       },
     ];
   };
-  // archive archives a session, and asks before archiving again with its
-  // worktree's work discarded when oxd says the archive would lose it.
-  const archive = (session: Session) =>
-    attempt(
-      ox.archive(session.id).catch((e: Error) => {
-        if (!(e instanceof RpcError && e.code === worktreeHasWork)) throw e;
-        setRequest({ kind: "discard", id: session.id, label: session.label, reason: e.message });
-      }),
-    );
   const workspaceItems = (workspace: Workspace): MenuItem[] => {
     const showing = shown().has(workspace.id);
     return [
@@ -406,7 +280,7 @@ export function Sidebar(props: {
             : ox.sessionsOf(workspace).some(ox.archived)
               ? "Delete its sessions first, including archived ones"
               : "Delete its sessions first",
-        onChoose: () => setRequest({ kind: "remove", id: workspace.id, path: workspace.path }),
+        onChoose: () => shell.ask({ kind: "removeWorkspace", id: workspace.id, name: directoryName(workspace.path) }),
       },
     ];
   };
@@ -448,25 +322,6 @@ export function Sidebar(props: {
       hidden={!props.shown}
       style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
     >
-      <div class="bar">
-        <h2>Sessions</h2>
-        <button
-          type="button"
-          class="icon folder-plus"
-          aria-label="Add workspace"
-          title="Add workspace"
-          onClick={() => setRequest({ kind: "add" })}
-        />
-      </div>
-      <Show when={request()} keyed>
-        {(current) =>
-          current.kind === "add" || current.kind === "rename" ? (
-            <InputDialog request={current} onClose={() => setRequest(undefined)} />
-          ) : (
-            <Confirm request={current} onClose={() => setRequest(undefined)} onRequest={attempt} />
-          )
-        }
-      </Show>
       {/* Keyed by request, so each opening gets its own popover; a stale
           close leaves a newer request open. */}
       <Show when={openMenu()?.request} keyed>
