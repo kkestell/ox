@@ -23,13 +23,15 @@ task, or browse the user and developer references below.
   status and line counts, and preview source files.
 - [Use Ox on iPhone](iphone.md) — enable `iphone_port`, pair over your local
   network or Tailscale, and drive sessions from your phone.
+- [Use Ox in a browser](web.md) — serve the web client with `ox` and open it on
+  this Mac or over Tailscale.
 - [Troubleshoot Ox](troubleshooting.md) — read `oxd.log` and resolve startup,
   harness, pairing, and worktree errors.
 
 ## Reference
 
 - [Configuration](configuration.md) — `config.json`, model catalogs, defaults,
-  startup checks, and `iphone_port`.
+  startup checks, `iphone_port`, and the web client's addresses.
 - [Harness differences](harness-support.md) — requirements and capabilities
   across Claude Code, Ur, and Pi.
 - [Interface reference](interface.md) — keyboard shortcuts, sidebar states,
@@ -54,7 +56,7 @@ app.
 - [Project instructions](../AGENTS.md) — engineering rules, testing policy, and
   documentation ownership.
 - [Architecture](dev/architecture.md) — components, package layout, concurrency,
-  and Ox.app structure.
+  the web relay and client, and Ox.app structure.
 - [Protocol](dev/protocol.md) — `oxd` JSON-RPC protocol, session updates, iPhone
   pairing, and MCP tools.
 - [Auto shell rules](dev/shell-rules.md) — the static rules Auto checks shell

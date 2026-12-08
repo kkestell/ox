@@ -62,6 +62,15 @@ start if the port is already in use, or if it cannot read the
 [pairing file](storage.md#ox-files) or make one where none exists. The macOS
 firewall, when on, asks whether `oxd` may accept incoming connections.
 
+`ox`, the [web client](web.md)'s server, reads the same file. The optional
+`web_address` is the `host:port` it serves on, such as `localhost:8080`, which
+the built-in configuration sets; `ox -web-address` overrides it. The optional
+`tailscale_ip`, an address in Tailscale's `100.64.0.0/10` range, and
+`tailscale_port` add a second listener on that address and port; they are set
+together or not at all. `oxd` refuses to start when `web_address` is not a
+`host:port`, when only one of `tailscale_ip` and `tailscale_port` is set, or
+when `tailscale_ip` is outside that range.
+
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness
 lists no models, when a default or titling choice is not configured, when Claude
@@ -112,6 +121,7 @@ start when a default or titling choice names a model it left out.
     "effort": "low"
   },
   "max_child_depth": 2,
-  "auto_park_minutes": 5
+  "auto_park_minutes": 5,
+  "web_address": "localhost:8080"
 }
 ```

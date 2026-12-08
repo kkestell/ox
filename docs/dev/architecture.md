@@ -1,6 +1,6 @@
 # Ox architecture
 
-Ox is four programs (see [Development](../../README.md#development) for build
+Ox is five programs (see [Development](../../README.md#development) for build
 commands):
 
 - **`oxd`**: the daemon. It owns workspaces, sessions, persistence, and harness
@@ -9,6 +9,8 @@ commands):
   Ox's inter-session tools.
 - **`ur`**: Ox's built-in OpenRouter harness, which `oxd` runs for each running
   Ur session.
+- **`ox`**: the HTTP server that embeds the [web client](#web-client) and relays
+  each browser page to `oxd`.
 - **Ox.app**: the [SwiftUI client](#swiftui-client), built for Mac and iPhone.
 
 ## Runtime overview
@@ -17,6 +19,8 @@ commands):
 flowchart LR
   app["Ox.app (Mac)"]
   phone["Ox (iPhone)"]
+  browser["Web client (browser)"]
+  relay["ox (web relay)"]
   oxd["oxd (daemon)"]
   db[("SQLite (ox.db)")]
   claude["Claude Code (claude -p)"]
@@ -27,6 +31,8 @@ flowchart LR
 
   app -- "Unix socket (JSON-RPC 2.0)" --> oxd
   phone -- "TLS (JSON-RPC 2.0)" --> oxd
+  browser -- "HTTP (SSE and POST)" --> relay
+  relay -- "Unix socket (JSON-RPC 2.0)" --> oxd
   oxd --> db
   oxd -- "stream-json" --> claude
   claude -- "MCP stdio" --> oxmcp
@@ -581,8 +587,73 @@ The agent's phase is one value:
 ### The Fake agent
 
 `internal/fake` implements the same `Agent` interface in process for server
-tests; its [test prompts](../../internal/fake/fake.go) drive approvals,
-background work, running turns, and image results.
+tests and the web client's Playwright specs; its
+[test prompts](../../internal/fake/fake.go) drive approvals, background work,
+running turns, reasoning, usage and context reports, fast streaming, and image
+results.
+
+## Web client
+
+The web client in `cmd/ox/web` is a Solid 2.0 TypeScript app that Vite builds
+into `cmd/ox/web/dist`, which `ox` embeds. It lays out as Ox.app does on the Mac
+above 700 CSS pixels wide and as it does on iPhone below.
+
+### Relay
+
+`ox` serves the client on [`web_address`](../configuration.md) (or
+`-web-address`), and on `tailscale_ip`:`tailscale_port` when both are set. It
+has no authentication: whoever reaches a listener drives `oxd`.
+
+| Route                                 | Purpose                                                                                                                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /events`                         | Opens an `oxd` socket connection for the page, sends its ID as a `connection` event, and relays each line from `oxd` as a Server-Sent Event.                                                                                                   |
+| `POST /rpc?connection=`               | Writes a JSON-RPC request to that page's connection; its reply arrives on `/events`. Returns `503` when the connection is gone. The body is capped at 24 MiB, room for base64 images under [`session/send`](protocol.md#sessionsend)'s limits. |
+| `GET /images/{session_id}/{image_id}` | Fetches an image with [`session/image`](protocol.md#sessionimage) on a connection of its own, so image data never travels `/events`.                                                                                                           |
+
+`ox` answers only a `Host` of `localhost`, `127.0.0.1`, `[::1]`, the web
+address's host, or `tailscale_ip`, refuses a cross-origin `POST`, and forbids
+framing, so a page on another origin cannot reach `oxd` through DNS rebinding or
+clickjacking.
+
+### Store and connection
+
+- **Connection:** `connection.ts` opens `/events`, reopens it a second after a
+  drop or at once when the page becomes visible, and matches replies to
+  requests. A `POST` the relay answers with `503`, or that cannot reach it,
+  drops the stream.
+- **Batches:** Lines from `oxd` are applied once per animation frame, all of a
+  frame's notifications in one store update. A batch ends at a response, so a
+  response's callbacks see every update `oxd` sent before it and none after.
+- **Store:** `ox.tsx` loads the catalog, the workspaces, and the shown session's
+  snapshot on each connection, applies notifications, and owns each session's
+  control. Session state, settings, and unread marks are per-session store
+  fields, and a snapshot's rows are store entries, so an update re-renders only
+  what reads the field or row it changes.
+- **Session control:** `sessionControl.ts` outlives a session's view and holds
+  its composer text and images, its unsent approval answers, its expanded
+  folders, the file or image it shows, and its requests in flight. It applies a
+  send, Stop, an approval, or a settings change at once and reverts to `oxd`'s
+  state, with the error, when `oxd` refuses it. A creation, send, settings
+  change, and Stop exclude one another, so `oxd` receives them in the user's
+  order.
+- **Drafts:** A workspace's draft lives in browser storage until it is sent.
+  [`session/create`](protocol.md#sessioncreate) carries its first prompt, and
+  the new session's control takes the prompt and what the composer holds by
+  then.
+- **Files:** While a session shows its files, the page polls
+  [`session/list_changes`](protocol.md#sessionlist_changes) and each expanded
+  folder's [`session/list_folder`](protocol.md#sessionlist_folder) once a
+  second, one request in flight each, and reads the open file with
+  [`session/read_file`](protocol.md#sessionread_file) on the same clock.
+
+### Design system
+
+`theme.css` holds Ox.app's text styles per layout, Apple's system colors for
+light and dark, the glass surface, and radii. `Icon.tsx` draws the SF Symbols
+Ox.app uses as their Lucide counterparts. `Menu.tsx` (with `createContextMenu`),
+`Dialogs.tsx` (`Alert`, `ConfirmationDialog`), and `Spinner.tsx` are the shared
+controls. Each area's rules live in its own stylesheet, which `style.css`
+imports.
 
 ## SwiftUI client
 

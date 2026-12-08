@@ -1,0 +1,111 @@
+/* Sidebar.tsx */
+/* The session list: workspaces scroll under a header as tall as a tab strip. */
+nav {
+  --row: var(--row-height);
+  flex: none; min-width: var(--panel-min-width); max-width: var(--panel-max-width); height: 100%;
+  display: flex; flex-direction: column; background: var(--sidebar); border-right: var(--border-width) solid var(--border);
+}
+nav[hidden] { display: none; }
+nav > .bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--header-height);
+  padding: 0 var(--inset); border-bottom: var(--border-width) solid var(--border); color: var(--text);
+}
+nav > .bar > button:last-child { margin-right: calc(-1 * var(--space-1-5)); }
+nav :is(.workspaces, .pull-requests-panel) { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+nav header {
+  --row-background: var(--sidebar);
+  position: relative; display: flex; align-items: center; height: var(--row); padding: 0 0 0 var(--space-2);
+  border-radius: var(--radius-md); font-size: var(--text-2xs); text-transform: uppercase;
+  color: var(--muted-foreground); background: var(--row-background);
+}
+nav .workspaces header:hover { --row-background: var(--sidebar-accent); }
+nav header .name { min-width: 0; overflow: hidden; white-space: nowrap; font: inherit; }
+nav header button.icon { width: var(--control-height-sm); height: var(--control-height-sm); color: var(--text); }
+nav ul { margin-bottom: var(--space-2); list-style: none; }
+nav li {
+  --actions: calc(var(--control-height-sm) + var(--space-1)); --row-background: var(--sidebar);
+  position: relative; display: flex; align-items: center; gap: var(--space-1-5); height: var(--row);
+  padding: 0 0 0 calc(var(--space-2) + var(--depth) * var(--session-indent)); border-radius: var(--radius-md);
+  cursor: default; background: var(--row-background);
+}
+nav li:hover { --row-background: var(--sidebar-accent); }
+nav li.selected { --row-background: var(--sidebar-selected); color: var(--secondary-foreground); }
+nav li.selected button.open { font-weight: var(--font-medium); }
+/* Each level indents --session-indent. A child's guide runs down from its
+   parent's status dot, or from where its previous sibling branches, --rise
+   rows up, and branches into its own dot, curving only into the last child.
+   Rows are --row tall and each dot is centered in its status box past the
+   row's padding, so a row's dot is half a row below its top. */
+nav li.child { font-size: var(--text-sm); }
+nav li.child::before {
+  content: ""; position: absolute;
+  left: calc(
+    var(--space-2) + var(--icon-size) / 2 - var(--border-width) / 2 + var(--depth) * var(--session-indent) - var(--session-indent)
+  );
+  top: calc(var(--row) / 2 - var(--rise) * var(--row)); bottom: calc(50% - var(--border-width) / 2);
+  width: calc(var(--session-indent) - var(--status-dot) / 2 + var(--border-width) / 2);
+  border: solid var(--border); border-width: 0 0 var(--border-width) var(--border-width); pointer-events: none;
+}
+nav li.child.first::before { top: calc(var(--row) / 2 + var(--status-dot) / 2 - var(--rise) * var(--row)); }
+nav li.child.last::before { border-bottom-left-radius: var(--radius-sm); }
+/* The title and a parent's chevron. The title runs to the row's edge, where
+   the clip cuts it. The chevron follows a title that fits and sticks over the
+   end of one that does not, so showing it never moves the title. The padding
+   keeps focus rings inside the clip. */
+nav li .head {
+  flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; overflow: hidden;
+  margin: calc(-1 * var(--ring-width)); padding: var(--ring-width);
+}
+nav li button.open { max-width: 100%; height: 100%; justify-content: flex-start; gap: var(--space-1-5); cursor: default; text-align: left; }
+nav li .title { min-width: 0; overflow: hidden; white-space: nowrap; }
+nav li.draft .title { color: var(--muted-foreground); }
+nav li.pinned .title { font-weight: var(--font-semibold); color: var(--foreground); }
+nav li button.icon { width: var(--control-height-sm); height: var(--control-height-sm); color: var(--muted-foreground); }
+nav li button.icon:hover { color: inherit; }
+nav li.archived button.open, nav li:has(.status.parked) button.open { opacity: var(--opacity-dim); }
+nav li .archive, nav li .circle-dashed { flex: none; width: var(--icon-size); height: var(--icon-size); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); }
+nav li .archive::before { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+/* The draft's dashed circle spans 20 of its icon's 24 units, so this size
+   draws it as wide as a status dot. */
+nav li .circle-dashed::before { width: calc(var(--status-dot) * 6 / 5); height: calc(var(--status-dot) * 6 / 5); }
+/* A row's or header's buttons, at its right end on the row's color, after a
+   fade from the text beneath them. A row's actions are --actions wide. A
+   parent's reach left beneath its chevron's icon, which stands above them, so
+   the fade lies before the icon. */
+nav :is(header, li) .actions {
+  position: absolute; top: 0; bottom: 0; right: 0; display: flex; align-items: center; padding-right: var(--space-1);
+  border-top-right-radius: inherit; border-bottom-right-radius: inherit; background: var(--row-background); opacity: 0;
+}
+nav :is(header, li) .actions::before {
+  content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: var(--space-1);
+  background: linear-gradient(to right, transparent, var(--row-background));
+}
+nav header .actions { padding-right: var(--space-0-5); }
+nav :is(header, li):is(:hover, :has(:focus-visible)) .actions { opacity: 1; }
+nav li:has(button.chevron-right) .actions { padding-left: var(--space-5); }
+/* The chevron's icon stands a space after the title, and sticks a space
+   before the ⋯ button over the end of a title that does not fit. Its box is
+   only the hit area, so hovering it leaves the row's color. */
+nav li button.chevron-right {
+  opacity: 0; position: sticky; z-index: var(--z-raised); right: calc(var(--actions) + var(--space-1));
+  width: var(--icon-button-size-sm); height: var(--icon-button-size-sm); justify-content: flex-end;
+}
+nav li button.chevron-right:hover { background: transparent; }
+nav li .chevron-right[aria-expanded="true"]::before { transform: rotate(90deg); }
+nav li:is(:hover, :has(:focus-visible)) button.chevron-right { opacity: 1; }
+
+.status { flex: none; width: var(--icon-size); height: var(--icon-size); display: flex; align-items: center; justify-content: center; }
+.status::before { content: ""; width: var(--status-dot); height: var(--status-dot); border-radius: var(--radius-full); background: currentColor; }
+.status.idle, .status.parked, .marker.done { color: var(--status-idle); }
+.status.requires_action { color: var(--warning); }
+.status.background { color: var(--status-running); }
+.status.background::before { background: transparent; border: var(--border-width-md) solid currentColor; }
+.status.running, .marker.running { animation: breathe var(--duration-loop) ease-in-out infinite alternate; }
+@keyframes breathe { from { color: var(--status-running); } to { color: var(--status-running-bright); } }
+
+@media (pointer: coarse) {
+  nav { --row: var(--touch-height); }
+  nav li.child { font-size: var(--text-xl); }
+  nav :is(header, li) .actions { opacity: 1; }
+  nav li button.chevron-right { opacity: 1; }
+}

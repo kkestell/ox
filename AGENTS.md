@@ -1,8 +1,11 @@
 # Ox
 
 Ox runs Claude Code, Ur, and Pi sessions side by side in Ox.app, a native app
-for Mac and iPhone. `oxd`, the Go daemon, drives the harnesses; Ox.app is its
-SwiftUI client. Optimize for learning and code that is cheap to change.
+for Mac and iPhone, and in a web client. `oxd`, the Go daemon, drives the
+harnesses; Ox.app is its SwiftUI client, and the web client in `cmd/ox/web`,
+which `ox` serves and relays to `oxd`, rebuilds Ox.app's UI in the browser.
+[`cmd/ox/web/AGENTS.md`](cmd/ox/web/AGENTS.md) holds its rules. Optimize for
+learning and code that is cheap to change.
 
 ## Code
 
@@ -55,6 +58,10 @@ SwiftUI client. Optimize for learning and code that is cheap to change.
   runs `make run-dev`, drives the change in the iPhone Simulator and on the
   Mac, and takes screenshots. It asks the user before any step that takes the
   pointer or keyboard.
+- The web client's behavior is covered by Playwright specs. Each web feature or
+  fix adds or updates specs, and pure modules get Node unit tests. A change to
+  the web client runs `make test-web` and the specs that cover what it touches
+  with `make test-web-e2e ONLY=...`.
 - An agent runs the tests a change can break. A change limited to Go or OxKit
   runs `make test-go` or `make test-kit` and no UI tests. A change to Ox.app
   runs the iPhone UI tests that cover what it touches with
