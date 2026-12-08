@@ -671,7 +671,7 @@ and `LSUIElement` make LaunchServices register `oxd` apart from Ox.app, so
 opening Ox.app launches Ox while `oxd` runs, and keep `oxd` out of the Dock.
 `ox-mcp` and `ur` sit beside `oxd` in the helper. `DaemonLauncher` spawns `oxd`
 with `POSIX_SPAWN_SETSID`, stdin on `/dev/null`, and stdout and stderr appended
-to the [`oxd` log](../../README.md#files), so no pipe or process group ties
+to the [`oxd` log](../storage.md#ox-files), so no pipe or process group ties
 `oxd` to the app. With `--socket`, the app only dials.
 
 `DaemonLauncher` owns the one process it starts and its state: `idle`,
@@ -816,7 +816,7 @@ keystroke rewrites only the list. A save that fails is logged and tried again on
 the next change. The store reads the folder when it starts, leaving out a draft
 whose prompt holds nothing, as when its only image is gone. Each oxd has its own
 folder, since a draft names one of its workspaces: on Mac, the
-[drafts folder](../../README.md#files), or `drafts` beside the `--socket`
+[drafts folder](../storage.md#ox-files), or `drafts` beside the `--socket`
 socket; on iPhone, a folder under `drafts` in the app's Application Support
 folder named for the pairing's fingerprint, whatever endpoint the store dials.
 

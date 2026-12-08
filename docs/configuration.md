@@ -1,10 +1,10 @@
 # Configuration
 
-`oxd` reads the [configuration file](../README.md#files), or the file `-config
+`oxd` reads the [configuration file](storage.md#ox-files), or the file `-config
 PATH` names. A missing file is written with the built-in catalog of Claude Code,
 Ur, and Pi, creating its directory, and then read.
 
-The user's skills live in the [skills directory](../README.md#files), whatever
+The user's skills live in the [skills directory](storage.md#ox-files), whatever
 `-config` chooses: one directory per skill holding its `SKILL.md`. `oxd` leaves
 the skills directory to the user. Claude sessions run each as `/ox:<name>`, and
 [`skill/list`](dev/protocol.md#skilllist) lists their names.
@@ -59,7 +59,7 @@ it over the local network or a VPN such as Tailscale, and serves it only to
 iPhones [paired](dev/protocol.md#iphone-pairing) with the code in Ox.app's
 Settings. The built-in configuration omits it. When configured, `oxd` refuses to
 start if the port is already in use, or if it cannot read the
-[pairing file](../README.md#files) or make one where none exists. The macOS
+[pairing file](storage.md#ox-files) or make one where none exists. The macOS
 firewall, when on, asks whether `oxd` may accept incoming connections.
 
 `oxd` refuses to start when the file has an unknown field or content after the
