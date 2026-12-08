@@ -82,27 +82,57 @@ test("a refused Add Workspace shows a failure alert", async ({ page, services })
   await expect(failure).toBeHidden();
 });
 
-test("Settings shows the iPhone tab and switches to OpenRouter", async ({ ox: page }) => {
+test("local desktop Settings shows both sections without tabs", async ({ ox: page }) => {
   await settings(page).click();
-  const dialog = page.getByRole("dialog", { name: "iPhone" });
-  await expect(dialog.getByText("iPhone connections are off.")).toBeVisible();
-  await dialog.getByRole("tab", { name: "OpenRouter" }).click();
-  const openrouter = page.getByRole("dialog", { name: "OpenRouter" });
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const pairing = dialog.getByRole("region", { name: "iPhone Pairing" });
+  const openrouter = dialog.getByRole("region", { name: "OpenRouter" });
+  await expect(pairing.getByText("iPhone connections are off.")).toBeVisible();
   await expect(openrouter.getByRole("button", { name: "Remove" })).toBeVisible();
+  await expect(dialog.getByRole("tablist")).toBeHidden();
   await page.keyboard.press("Escape");
-  await expect(openrouter).toBeHidden();
+  await expect(dialog).toBeHidden();
 });
 
-test("OpenRouter removal stays pending across tab changes and rolls back on refusal", async ({ ox: page }) => {
+test("a desktop connection refused pairing only shows OpenRouter settings", async ({ ox: page }) => {
+  await page.route("**/rpc*", (route) => {
+    if (route.request().postDataJSON()?.method !== "iphone/pairing") return route.fallback();
+    return route.fulfill({ status: 403, body: "iPhone pairing is available only on the Mac running Ox" });
+  });
+  const denied = page.waitForResponse(
+    (response) => response.status() === 403 && response.request().postDataJSON()?.method === "iphone/pairing",
+  );
   await settings(page).click();
-  await page.getByRole("tab", { name: "OpenRouter" }).click();
-  const remove = page.getByRole("button", { name: "Remove" });
+  await denied;
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByRole("button", { name: "Remove" })).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "iPhone Pairing" })).toBeHidden();
+  await expect(dialog.getByText("iPhone pairing is available only on the Mac running Ox")).toBeHidden();
+});
+
+test("a failed local pairing request leaves OpenRouter available", async ({ ox: page }) => {
+  const held = await hold(page, "iphone/pairing");
+  await settings(page).click();
+  await held.arrived;
+  held.fail("pairing unavailable");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByRole("region", { name: "iPhone Pairing" }).getByText("pairing unavailable")).toBeVisible();
+  await expect(
+    dialog.getByRole("region", { name: "OpenRouter" }).getByRole("button", { name: "Remove" }),
+  ).toBeVisible();
+});
+
+test("OpenRouter removal stays pending across closing Settings and rolls back on refusal", async ({ ox: page }) => {
+  await settings(page).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const remove = dialog.getByRole("button", { name: "Remove" });
   const held = await hold(page, "openrouter/clear");
   await remove.click();
   await held.arrived;
-  await page.getByRole("tab", { name: "iPhone" }).click();
-  await page.getByRole("tab", { name: "OpenRouter" }).click();
-  await expect(page.getByRole("progressbar", { name: "Removing" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toBeHidden();
+  await settings(page).click();
+  await expect(dialog.getByRole("progressbar", { name: "Removing" })).toBeVisible();
   held.fail("key refused");
   await expect(remove).toBeEnabled();
   await expect(page.getByText("key refused")).toBeVisible();
@@ -229,6 +259,62 @@ test.describe("on a phone", () => {
         );
       })
       .toBe(true);
+  });
+
+  test("Settings shows only applicable settings and closes with Done", async ({ ox: page }) => {
+    await settings(page).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("heading", { name: "OpenRouter" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
+    await expect(dialog.getByText("••••••••••••")).toBeVisible();
+    await expect(dialog.getByRole("tablist")).toBeHidden();
+    await expect(dialog.getByRole("region", { name: "iPhone Pairing" })).toBeHidden();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(settings(page)).toBeVisible();
+  });
+
+  test("OpenRouter key removal updates the phone form immediately", async ({ ox: page }) => {
+    await settings(page).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const held = await hold(page, "openrouter/clear");
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await held.arrived;
+    await expect(dialog.getByRole("progressbar", { name: "Removing" })).toBeVisible();
+    await expect(dialog.getByLabel("API Key")).toBeVisible();
+    held.release();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  test("OpenRouter key save updates the phone form immediately", async ({ ox: page, services }) => {
+    await services.request("openrouter/clear", {});
+    await settings(page).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const save = dialog.getByRole("button", { name: "Save" });
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel("API Key").fill("sk-or-v1-stand-in");
+    const held = await hold(page, "openrouter/set");
+    await save.click();
+    await held.arrived;
+    await expect(dialog.getByRole("progressbar", { name: "Saving" })).toBeVisible();
+    await expect(dialog.getByText("••••••••••••")).toBeVisible();
+    held.release();
+    await expect(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
+  });
+
+  test("a refused key save keeps the entered value in the phone form", async ({ ox: page, services }) => {
+    await services.request("openrouter/clear", {});
+    await settings(page).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const key = dialog.getByLabel("API Key");
+    await key.fill("sk-or-v1-stand-in");
+    const held = await hold(page, "openrouter/set");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await held.arrived;
+    held.fail("key refused");
+    await expect(dialog.getByRole("alert")).toHaveText("key refused");
+    await expect(key).toHaveValue("sk-or-v1-stand-in");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
   test("Files and a file push levels onto the browser history", async ({ ox: page, services }) => {

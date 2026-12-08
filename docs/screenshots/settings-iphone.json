@@ -10,6 +10,6 @@
   "desktop_capture": ["dialog", "Settings"],
   "desktop_actions": [
     ["click", "button", "Settings"],
-    ["wait", "dialog", "Settings"]
+    ["wait", "img", "QR code for macbook-pro.local:9443"]
   ]
 }

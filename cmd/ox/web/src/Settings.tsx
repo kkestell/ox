@@ -1,32 +1,32 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, createUniqueId, Match, Show, Switch } from "solid-js";
+import { HttpError } from "./connection";
 import { ConfirmationDialog } from "./Dialogs";
-import { Icon, type SymbolName } from "./Icon";
 import { useOx } from "./ox";
 import { Spinner } from "./Spinner";
 import { pairingAddress } from "./window";
 
-// Loaded is a reply a tab shows: its value, or why oxd refused it.
-type Loaded<T> = { kind: "value"; value: T } | { kind: "failed"; message: string };
+// Loaded is a settings reply: its value, or why oxd refused it.
+type Loaded<T> = { kind: "value"; value: T } | { kind: "failed"; error: Error };
 
 // OpenRouterKey is whether oxd has an OpenRouter API key stored, or the
 // change to it in flight: saving starts only from absent and removing only
 // from present.
 type OpenRouterKey = "absent" | "present" | "saving" | "removing";
 
-type Tab = "iphone" | "openrouter";
-const tabs: { id: Tab; title: string; symbol: SymbolName }[] = [
-  { id: "iphone", title: "iPhone", symbol: "iphone" },
-  { id: "openrouter", title: "OpenRouter", symbol: "key" },
-];
-
-// Settings is Ox.app's Settings window: the iPhone tab shows the code Ox on
-// iPhone scans to pair with this Mac and unpairs every iPhone, and the
-// OpenRouter tab saves or removes the OpenRouter API key Ur uses. Each tab
-// asks oxd for what it shows whenever the link comes up while it is open.
-// Escape closes it.
-export function Settings(props: { open: boolean; onClose(): void }) {
-  const [tab, setTab] = createSignal<Tab>("iphone");
+// All layouts show the OpenRouter form. A desktop adds the pairing section
+// once the relay answers its pairing request without a forbidden status.
+export function Settings(props: { phone: boolean; open: boolean; onClose(): void }) {
+  const ox = useOx();
+  const pairing = createReply(ox.iphonePairing, () => props.open && !props.phone);
+  const showPairing = () => {
+    const loaded = pairing.loaded();
+    return (
+      !props.phone &&
+      loaded &&
+      !(loaded.kind === "failed" && loaded.error instanceof HttpError && loaded.error.status === 403)
+    );
+  };
   const id = createUniqueId();
   let dialog!: HTMLDialogElement;
   createEffect(
@@ -36,43 +36,36 @@ export function Settings(props: { open: boolean; onClose(): void }) {
       else if (!open && dialog.open) dialog.close();
     },
   );
-  const current = () => tabs.find((t) => t.id === tab()) ?? tabs[0];
+
   return (
     <dialog ref={dialog} class="settings" aria-labelledby={`${id}-title`} onClose={() => props.onClose()}>
       <header>
-        <button type="button" class="close" aria-label="Close" onClick={() => dialog.close()}>
-          <Icon name="xmark.circle.fill" />
+        <h2 id={`${id}-title`} tabindex={-1} autofocus>
+          Settings
+        </h2>
+        <button type="button" class="settings-done" onClick={() => dialog.close()}>
+          Done
         </button>
-        <h2 id={`${id}-title`}>{current().title}</h2>
-        <div role="tablist" aria-label="Settings">
-          {tabs.map((t) => (
-            <button
-              type="button"
-              role="tab"
-              id={`${id}-${t.id}`}
-              aria-selected={tab() === t.id ? "true" : "false"}
-              aria-controls={`${id}-panel`}
-              onClick={() => setTab(t.id)}
-            >
-              <Icon name={t.symbol} />
-              <span>{t.title}</span>
-            </button>
-          ))}
-        </div>
       </header>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab()}`} class="form">
-        <div hidden={tab() !== "iphone"}>
-          <IPhoneTab active={props.open && tab() === "iphone"} />
+      <section aria-labelledby={`${id}-openrouter`}>
+        <h3 id={`${id}-openrouter`}>OpenRouter</h3>
+        <div class="form">
+          <OpenRouterForm active={props.open} />
         </div>
-        <div hidden={tab() !== "openrouter"}>
-          <OpenRouterTab active={props.open && tab() === "openrouter"} />
-        </div>
-      </div>
+      </section>
+      <Show when={showPairing()}>
+        <section aria-labelledby={`${id}-pairing`}>
+          <h3 id={`${id}-pairing`}>iPhone Pairing</h3>
+          <div class="form">
+            <IPhonePairing pairing={pairing} />
+          </div>
+        </section>
+      </Show>
     </dialog>
   );
 }
 
-// Reply is what a tab shows of oxd's reply: a note while oxd is not
+// Reply is what a section shows of oxd's reply: a note while oxd is not
 // connected or has refused, a spinner until the reply arrives, and then its
 // value.
 function Reply<T>(props: { loaded: Loaded<T> | undefined; children: (value: () => T) => JSX.Element }) {
@@ -83,7 +76,7 @@ function Reply<T>(props: { loaded: Loaded<T> | undefined; children: (value: () =
         <Note headline="Not connected to oxd." />
       </Match>
       <Match when={props.loaded?.kind === "failed" && props.loaded}>
-        {(failed) => <Note headline={failed().message} />}
+        {(failed) => <Note headline={failed().error.message} />}
       </Match>
       <Match when={props.loaded?.kind === "value" && props.loaded}>
         {(loaded) => props.children(() => loaded().value)}
@@ -121,7 +114,7 @@ function createReply<T>(request: () => Promise<T>, active: () => boolean) {
     request()
       .then(
         (value) => setLoaded({ kind: "value", value }),
-        (e: Error) => setLoaded({ kind: "failed", message: e.message }),
+        (error: Error) => setLoaded({ kind: "failed", error }),
       )
       .finally(() => setBusy(false));
   };
@@ -134,16 +127,16 @@ function createReply<T>(request: () => Promise<T>, active: () => boolean) {
   return { loaded, setLoaded, busy, setBusy };
 }
 
-function IPhoneTab(props: { active: boolean }) {
+function IPhonePairing(props: { pairing: ReturnType<typeof createReply<{ code?: string }>> }) {
   const ox = useOx();
-  const pairing = createReply(ox.iphonePairing, () => props.active);
+  const pairing = props.pairing;
   const unpair = () => {
     if (pairing.busy()) return;
     pairing.setBusy(true);
     ox.unpairIPhones()
       .then(
         (value) => pairing.setLoaded({ kind: "value", value }),
-        (e: Error) => pairing.setLoaded({ kind: "failed", message: e.message }),
+        (error: Error) => pairing.setLoaded({ kind: "failed", error }),
       )
       .finally(() => pairing.setBusy(false));
   };
@@ -246,10 +239,10 @@ function QRCode(props: { text: string; label: string }) {
   );
 }
 
-// OpenRouterTab saves or removes oxd's OpenRouter API key. A saved key is
+// OpenRouterForm saves or removes oxd's OpenRouter API key. A saved key is
 // never shown again. The typed key stays in the field after a refused save,
 // and is cleared once the key is stored.
-function OpenRouterTab(props: { active: boolean }) {
+function OpenRouterForm(props: { active: boolean }) {
   const ox = useOx();
   const reply = createReply<OpenRouterKey>(
     () => ox.openRouterKey().then(({ key_set }) => (key_set ? "present" : "absent")),
@@ -327,7 +320,13 @@ function OpenRouterTab(props: { active: boolean }) {
               </Show>
             </div>
           </Show>
-          <Show when={error()}>{(message) => <p class="row footnote">{message()}</p>}</Show>
+          <Show when={error()}>
+            {(message) => (
+              <p role="alert" class="row footnote">
+                {message()}
+              </p>
+            )}
+          </Show>
         </>
       )}
     </Reply>
