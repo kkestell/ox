@@ -257,8 +257,26 @@ case "mouse-click-id":
 
 case "menu-id":
     activate(pid)
-    guard let el = identified(pid, target, index) else { fail("identifier not found: \(target)[\(index)]") }
-    if AXUIElementPerformAction(el, kAXShowMenuAction as CFString) != .success { fail("no menu on \(target)") }
+    guard let el = identified(pid, target, index), let center = elementCenter(el) else {
+        fail("identifier not found or has no frame: \(target)[\(index)]")
+    }
+    // SwiftUI rows can accept AXShowMenu without actually showing a menu.
+    // Right-click their accessible frame instead, only while it belongs to
+    // the focused capture app.
+    var hit: AXUIElement?
+    var owner: pid_t = 0
+    guard focusedWindow(pid) != nil,
+          AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit) == .success,
+          let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid
+    else { fail("capture app does not own the menu target") }
+    let source = CGEventSource(stateID: .hidSystemState)
+    for type in [CGEventType.rightMouseDown, .rightMouseUp] {
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: center, mouseButton: .right) else {
+            fail("could not make right-click event")
+        }
+        event.postToPid(pid)
+        Thread.sleep(forTimeInterval: 0.03)
+    }
 
 case "click-label":
     activate(pid)
