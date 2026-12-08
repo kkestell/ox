@@ -1,0 +1,86 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "workspaces": [
+    {
+      "name": "aurora",
+      "ago": 9000,
+      "sessions": [
+        {
+          "id": "Fa1Root0aaa",
+          "label": "Split the monorepo build",
+          "state": "running",
+          "ago": 120,
+          "children": [
+            {
+              "id": "Fa2Kid00aaa",
+              "label": "Port the Go services",
+              "state": "idle",
+              "ago": 110,
+              "children": [
+                {
+                  "id": "Fa3Gkid0aaa",
+                  "label": "Bazel rules for protobuf generation in every service",
+                  "state": "running",
+                  "ago": 100
+                }
+              ]
+            },
+            {
+              "id": "Fa4Kid00aaa",
+              "label": "Cache remote builds",
+              "state": "idle",
+              "ago": 105
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "basalt",
+      "ago": 8000,
+      "sessions": [
+        {
+          "id": "Fb1Root0aaa",
+          "label": "Wire up the GraphQL gateway",
+          "state": "idle",
+          "ago": 300,
+          "children": [
+            {
+              "id": "Fb2Kid00aaa",
+              "label": "Schema stitching",
+              "state": "idle",
+              "ago": 290,
+              "children": [
+                {
+                  "id": "Fb3Gkid0aaa",
+                  "label": "Approve the federation directive",
+                  "state": "requires_action",
+                  "ago": 20
+                },
+                {
+                  "id": "Fb4Gkid0aaa",
+                  "label": "Write resolver tests",
+                  "state": "idle",
+                  "ago": 280
+                }
+              ]
+            },
+            {
+              "id": "Fb5Kid00aaa",
+              "label": "Rate limit the gateway",
+              "state": "parked",
+              "ago": 270
+            }
+          ]
+        },
+        {
+          "id": "Fb6Solo0aaa",
+          "label": "Update the README",
+          "state": "idle",
+          "ago": 60
+        }
+      ]
+    }
+  ]
+}

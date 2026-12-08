@@ -1,0 +1,13 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "desktop_actions": [
+    ["click", "button", "Settings", 1],
+    ["wait", "menuitem", "Permission Mode"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Settings"],
+    ["wait", "menuitem", "Permission Mode"]
+  ]
+}

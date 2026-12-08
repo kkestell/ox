@@ -619,6 +619,4 @@ The only remaining overlap is A mounting the views of B through E.
 
 **oxd and protocol notes:**
 
-- The restored relay still reads `web_address` from config, which oxd now
-  refuses. Either oxd accepts the key again or the relay takes only its flag.
-- Nothing else in this spec needs a protocol change.
+- Nothing in this spec needs a protocol change.

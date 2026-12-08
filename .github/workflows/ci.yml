@@ -24,6 +24,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: cmd/ox/web/package-lock.json
       # Go's modules, build and test results, golangci-lint's results, and
       # golangci-lint itself. Each run starts from main's newest, so a
       # package whose code and tests are unchanged reuses its last test
@@ -39,7 +44,7 @@ jobs:
           key: go-${{ hashFiles('go.sum') }}-${{ github.run_id }}
           restore-keys: go-${{ hashFiles('go.sum') }}-
       - uses: dprint/check@v2.6
-      - run: make test-go
+      - run: make test-go test-web
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:

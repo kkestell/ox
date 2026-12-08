@@ -1,0 +1,38 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "plain_folders": ["ws-field-guide"],
+  "drafts": [
+    {
+      "id": "draft-shots",
+      "workspace": "field-guide",
+      "text": "Use these screenshots in the quickstart.",
+      "images": ["shot-a", "shot-b", "shot-c"],
+      "worktree": false
+    }
+  ],
+  "images": {
+    "shot-a": {
+      "size": "800x500",
+      "fill": "gradient:#af52de-#5856d6"
+    },
+    "shot-b": {
+      "size": "500x800",
+      "fill": "gradient:#ff2d55-#ff9500"
+    },
+    "shot-c": {
+      "size": "600x600",
+      "fill": "gradient:#00c7be-#34c759"
+    }
+  },
+  "desktop_actions": [
+    ["click-text", "Use these screenshots in the quickstart."],
+    ["attach", "shot-a", "shot-b", "shot-c"],
+    ["wait", "img", "Image 3 of 3"]
+  ],
+  "phone_actions": [
+    ["click-text", "Use these screenshots in the quickstart."],
+    ["attach", "shot-a", "shot-b", "shot-c"],
+    ["wait", "img", "Image 3 of 3"]
+  ]
+}

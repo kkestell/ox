@@ -135,5 +135,6 @@
     "effort": "low"
   },
   "max_child_depth": 2,
-  "auto_park_minutes": 5
+  "auto_park_minutes": 5,
+  "web_address": "localhost:8080"
 }

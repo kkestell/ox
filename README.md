@@ -63,24 +63,28 @@ Browse the [documentation index](docs/index.md) for all user and developer docs.
 make run-dev            # run oxd and Ox.app built from this checkout, with state under .state/, and the iPhone app
                         # in a new simulator device when .state/config.json sets iphone_port
 make restart-dev        # rebuild and restart what changed in run-dev
-make build-go           # build the Go binaries into bin/
+make build-go           # build the web client and the Go binaries into bin/
+make build-web          # build the web client into cmd/ox/web/dist
 make build-mac          # build the macOS app into apple/build/Ox.app
 make build-mac-release  # build Ox.app with oxd, ox-mcp, and ur inside, into apple/build/Ox.app
 make build-ios          # build the iPhone app for Simulator
 make test-go            # run linters and Go tests (with -race)
 make test-kit           # run the tests of OxKit, the logic the Mac and iPhone apps share
+make test-web           # lint the web client and run its Node unit tests
+make bench-web          # measure web streaming, scrolling, and bundle size (ONLY=prefix)
 make update-fixtures    # rewrite OxKit's protocol fixtures from what oxd serves, which make test-go checks
 make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make test-mac-ui        # run the macOS app's UI tests, which take over the screen (ONLY=Class or Class/testName)
 make test-ios-ui        # run the iPhone UI tests on a disposable simulator, each against its own daemon (ONLY=Class or Class/testName)
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
 make format-go          # gofmt
+make format-web         # format the web client with Biome
 make format-docs        # format docs/ with dprint
 make measure            # print size and complexity of every tracked Go and Swift file
 make install-mac        # build the release Ox.app, check that it opens, and install it into /Applications
 make install-iphone     # build the iPhone app in Release and install it on a paired iPhone (IPHONE=udid)
 make install-hooks      # install the git pre-commit hook
-make screenshots        # capture light and dark documentation screenshots into docs/images/ (ONLY=, PLATFORM=, SIMULATOR=)
+make compare            # set the web client beside its references, scene by scene (ONLY=, PLATFORM=desktop|phone)
 ```
 
 `Ox.app` reads two launch flags when started directly:

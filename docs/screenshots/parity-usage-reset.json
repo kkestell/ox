@@ -1,0 +1,40 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Oi6bJ5eRn9h",
+  "histories": {
+    "Oi6bJ5eRn9h": [
+      {
+        "type": "prompt",
+        "text": "Did the five-hour window reset?"
+      },
+      {
+        "type": "text",
+        "text": "Yes: it reset while the session was idle, so its last reading is out of date."
+      },
+      {
+        "type": "context",
+        "tokens": 12000,
+        "window": 200000
+      },
+      {
+        "type": "usage",
+        "windows": [
+          {
+            "interval_seconds": 18000,
+            "used_percent": 96,
+            "resets_in_minutes": -20
+          },
+          {
+            "interval_seconds": 604800,
+            "used_percent": 41,
+            "resets_in_minutes": 3000
+          }
+        ]
+      },
+      {
+        "type": "done"
+      }
+    ]
+  }
+}

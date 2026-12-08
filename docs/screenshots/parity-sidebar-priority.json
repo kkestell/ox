@@ -1,0 +1,54 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "workspaces": [
+    {
+      "name": "basalt",
+      "ago": 9000,
+      "sessions": [
+        {
+          "id": "Pr1Wait0aaa",
+          "label": "Waiting and unread: waiting wins",
+          "state": "requires_action",
+          "ago": 50,
+          "unread": 4
+        },
+        {
+          "id": "Pr2Run00aaa",
+          "label": "Running and unread: running wins",
+          "state": "running",
+          "ago": 40,
+          "unread": 4
+        },
+        {
+          "id": "Pr3Bkgd0aaa",
+          "label": "Background and unread: unread wins",
+          "state": "background",
+          "ago": 30,
+          "unread": 4
+        },
+        {
+          "id": "Pr4Pin00aaa",
+          "label": "Pinned and unread",
+          "state": "idle",
+          "ago": 20,
+          "pinned": true,
+          "unread": 4
+        },
+        {
+          "id": "Pr5Park0aaa",
+          "label": "Parked and unread",
+          "state": "parked",
+          "ago": 10,
+          "unread": 4
+        },
+        {
+          "id": "Pr6Bkgd0aaa",
+          "label": "Background alone",
+          "state": "background",
+          "ago": 5
+        }
+      ]
+    }
+  ]
+}

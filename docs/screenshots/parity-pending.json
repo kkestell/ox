@@ -1,0 +1,13 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "session_overrides": {
+    "Wq7vN2kLx4a": {
+      "pending": {
+        "model": "claude-sonnet-5-5",
+        "effort": "max"
+      }
+    }
+  }
+}

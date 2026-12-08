@@ -29,7 +29,7 @@ task, or browse the user and developer references below.
 ## Reference
 
 - [Configuration](configuration.md) — `config.json`, model catalogs, defaults,
-  startup checks, and `iphone_port`.
+  startup checks, `iphone_port`, and the web relay's addresses.
 - [Harness differences](harness-support.md) — requirements and capabilities
   across Claude Code, Ur, and Pi.
 - [Interface reference](interface.md) — keyboard shortcuts, sidebar states,

@@ -1,0 +1,11 @@
+{
+  "base": "parity-messages.json",
+  "desktop_actions": [
+    ["click", "button", "Image 1 of 2"],
+    ["wait", "dialog", "Image 1 of 2"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Image 1 of 2"],
+    ["wait", "dialog", "Image 1 of 2"]
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "base": "_base.json",
-  "platforms": ["mac"],
+  "platforms": ["desktop"],
   "select": "Kd7rW1mYu4i",
   "histories": {
     "Kd7rW1mYu4i": [

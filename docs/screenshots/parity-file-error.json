@@ -1,0 +1,33 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "directories": {
+    "Wq7vN2kLx4a": {
+      "files": {
+        "": [
+          ["cmd", true],
+          ["internal", true],
+          ["loadtest", true],
+          ["go.mod", false],
+          ["go.sum", false],
+          ["logo.png", false],
+          ["README.md", false]
+        ]
+      },
+      "file_errors": {
+        "logo.png": "file is binary"
+      }
+    }
+  },
+  "desktop_actions": [
+    ["click", "button", "Files"],
+    ["click-text", "logo.png"],
+    ["wait-text", "Can’t Open File"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Files"],
+    ["click-text", "logo.png"],
+    ["wait-text", "Can’t Open File"]
+  ]
+}

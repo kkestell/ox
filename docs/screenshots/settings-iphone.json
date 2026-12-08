@@ -1,10 +1,10 @@
 {
   "base": "_base.json",
-  "platforms": ["mac"],
+  "platforms": ["desktop"],
   "select": "Wq7vN2kLx4a",
-  "capture_window": "iPhone",
-  "actions": [
-    ["shortcut", ",", "command"],
-    ["sleep", 0.8]
+  "desktop_capture": ["dialog", "Settings"],
+  "desktop_actions": [
+    ["click", "button", "Settings"],
+    ["wait", "img", "QR code for macbook-pro.local:9443"]
   ]
 }

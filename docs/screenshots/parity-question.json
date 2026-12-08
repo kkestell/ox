@@ -1,0 +1,4 @@
+{
+  "base": "question.json",
+  "platforms": ["phone"]
+}

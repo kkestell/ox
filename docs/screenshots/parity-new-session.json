@@ -1,0 +1,8 @@
+{
+  "base": "_base.json",
+  "platforms": ["phone"],
+  "phone_actions": [
+    ["click", "button", "New Session"],
+    ["wait", "button", "Worktree"]
+  ]
+}
