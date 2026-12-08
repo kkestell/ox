@@ -77,7 +77,7 @@ export function TranscriptLog(props: {
                       when={row().kind === "input" && (row() as Extract<ReturnType<typeof row>, { kind: "input" }>)}
                     >
                       {(input) => (
-                        <article class="prompt" aria-label="Prompt">
+                        <article class="transcript-prompt" aria-label="Prompt">
                           <Markdown text={input().text} />
                         </article>
                       )}
@@ -379,7 +379,7 @@ function QueuedPrompt(props: { sessionId: string; input: Prompt; attachments?: A
           <QueuedMessage from={props.input.from_label ?? ""} text={props.input.text ?? ""} />
         </Match>
         <Match when={true}>
-          <article class="prompt" aria-label="Prompt">
+          <article class="transcript-prompt" aria-label="Prompt">
             <Show when={props.input.text?.trim()}>
               <Markdown text={props.input.text ?? ""} />
             </Show>

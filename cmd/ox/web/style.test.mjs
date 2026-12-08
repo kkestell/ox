@@ -184,6 +184,13 @@ test("each selector has one rule in each at-rule context of a file", () => {
   assert.deepEqual(found, []);
 });
 
+test("transcript prompt styles do not target the composer prompt", () => {
+  const found = rules
+    .filter((rule) => rule.file === "transcript.css" && /\.prompt(?![\w-])/.test(rule.selector))
+    .map((rule) => rule.selector);
+  assert.deepEqual(found, []);
+});
+
 const defined = new Set(
   rules.flatMap((rule) => rule.declarations.map((d) => d.property).filter((p) => p.startsWith("--"))),
 );
