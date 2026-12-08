@@ -628,6 +628,48 @@ test("a stalled reconnect resumes when the page is shown", async ({ ox: page, se
   await expect(send(page)).toBeEnabled();
 });
 
+for (const resume of ["visibility", "page cache"] as const) {
+  test(`a suspended stream catches up on ${resume} restoration`, async ({ ox: page, services }) => {
+    await newSession(page, "working session");
+    await prompt(page).fill("wait 60000");
+    await send(page).click();
+    await expect(stop(page)).toBeEnabled();
+    const id = sessionId(page);
+    services.suspendEvents();
+    await services.request("session/interrupt", { session_id: id });
+    await expect
+      .poll(async () => (await services.request<{ state: string }>("session/get", { session_id: id })).state)
+      .toBe("idle");
+    await expect(stop(page)).toBeEnabled();
+    if (resume === "visibility") await showPage(page);
+    else
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      });
+    await expect(send(page)).toBeVisible();
+    await expect(stop(page)).toHaveCount(0);
+    await expect(errors(page)).toHaveText(["Interrupted"]);
+  });
+}
+
+test("a foreground reconnect settles an in-flight request without repeating it", async ({ ox: page }) => {
+  await newSession(page, "working session");
+  const sends = rpcCalls(page, "session/send");
+  const held = await hold(page, "session/send");
+  await prompt(page).fill("unsent prompt");
+  await send(page).click();
+  await held.arrived;
+  await expect(prompt(page)).toHaveValue("");
+  await showPage(page);
+  await expect(prompt(page)).toHaveValue("unsent prompt");
+  await expect(send(page)).toBeEnabled();
+  await expect(main(page).getByRole("alert")).toHaveText("the connection to oxd was lost");
+  expect(sends).toHaveLength(1);
+  held.abort();
+});
+
 test("Shift+Enter starts a new line", async ({ ox: page }) => {
   await newSession(page, "keyboard test");
   await prompt(page).fill("first line");

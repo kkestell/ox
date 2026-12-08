@@ -3,7 +3,7 @@
 // names.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { createServer, request } from "node:http";
+import { createServer, type IncomingMessage, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { devNull } from "node:os";
 import { basename, join } from "node:path";
@@ -16,6 +16,7 @@ export { expect };
 // on a tailnet. Neither the relay nor its test proxy listens off loopback.
 async function remoteOrigin(url: string) {
   const target = new URL(url);
+  const events = new Set<IncomingMessage>();
   const server = createServer((req, res) => {
     const headers = { ...req.headers, host: target.host };
     if (headers.origin === `http://${req.headers.host}`) headers.origin = target.origin;
@@ -28,6 +29,10 @@ async function remoteOrigin(url: string) {
       res.writeHead(reply.statusCode!, reply.headers);
       reply.on("error", () => res.destroy());
       reply.pipe(res);
+      if (url.pathname === "/events") {
+        events.add(reply);
+        reply.on("close", () => events.delete(reply));
+      }
     });
     upstream.on("error", () => res.destroy());
     res.on("close", () => upstream.destroy());
@@ -36,6 +41,11 @@ async function remoteOrigin(url: string) {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     url: `http://ox.test:${(server.address() as AddressInfo).port}`,
+    // Simulate a suspended browser's stream: no further data reaches an
+    // existing EventSource, but its HTTP connection stays open.
+    suspendEvents() {
+      for (const reply of events) reply.pause();
+    },
     async stop() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -45,7 +55,7 @@ async function remoteOrigin(url: string) {
 
 export const test = base.extend<{
   config: object;
-  services: Services;
+  services: Services & { suspendEvents(): void };
   ox: Page;
 }>({
   config: [fakeConfig, { option: true }],
@@ -55,6 +65,7 @@ export const test = base.extend<{
     await use({
       ...services,
       url: remote.url,
+      suspendEvents: remote.suspendEvents,
       // A page that reconnects while oxd is down stops reconnecting, so the
       // pages' reconnects wait until the new oxd serves them.
       async restartDaemon(config, signal) {
