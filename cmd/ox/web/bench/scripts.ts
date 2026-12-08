@@ -132,7 +132,7 @@ function code(next: () => number): Update[] {
   for (let i = 0; out.length < 245; i++) {
     const line = codeLines[i % codeLines.length].replaceAll("apply", `apply${Math.floor(i / codeLines.length)}`);
     const cut = Math.floor(line.length / 2);
-    out.push({ type: "text_delta", text: line.slice(0, cut) });
+    if (cut > 0) out.push({ type: "text_delta", text: line.slice(0, cut) });
     out.push({ type: "text_delta", text: `${line.slice(cut)}\n` });
   }
   out.push({ type: "text_delta", text: "```\n\n" });
