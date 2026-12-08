@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ask, expect, isRequest, newDraft, prompt, send, sessionButton, stop, test, waiting } from "./ui";
+import { ask, expect, isRequest, newDraft, newSession, prompt, send, sessionButton, stop, test, waiting } from "./ui";
 
 const denial = { behavior: "deny", message: "User declined to answer" };
 
@@ -38,6 +38,19 @@ test("a working session offers Stop from Send's context menu when the draft is n
   await page.getByRole("menuitem", { name: "Stop" }).click();
   await expect(prompt(page)).toHaveValue("next prompt");
   await expect(waiting(page)).toHaveCount(0);
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("tapping Send keeps focus in the prompt", async ({ ox: page }) => {
+    await newSession(page, "hello");
+    await prompt(page).fill("next prompt");
+    await prompt(page).focus();
+    await send(page).tap();
+    await expect(prompt(page)).toHaveValue("");
+    await expect(prompt(page)).toBeFocused();
+  });
 });
 
 function skill(directory: string, name: string) {

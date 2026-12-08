@@ -71,7 +71,7 @@
     --box-radius: 24px;
     --action-size: 32px;
     --composer-glass: light-dark(rgb(255 255 255 / 60%), rgb(45 45 45 / 70%));
-    --attach-target: 44px;
+    --composer-control-target: 44px;
     --phone-menu-width: 250px;
     --menu-viewport-width: 100dvw;
     --phone-menu-radius: 28px;
@@ -107,7 +107,7 @@
 .composer .box.dragging { outline: var(--border-width-lg) dashed var(--system-accent); outline-offset: calc(-1 * var(--border-width-lg)); }
 .composer .box > hr { border: 0; border-top: var(--border-width) solid var(--separator); }
 .composer .prompt { display: flex; flex-direction: column; gap: var(--space-1); }
-.composer .prompt[inert], .composer .controls[inert], .composer .action[inert] { opacity: var(--dim); }
+.composer .prompt[inert], .composer .controls[inert] > button { opacity: var(--dim); }
 
 /* The editor grows with its text from one line to eight: a hidden copy of the
    text sets the cell's height, and the field fills it. */
@@ -121,14 +121,16 @@
   background: transparent; font: inherit; line-height: inherit; color: var(--label); overflow-wrap: anywhere;
 }
 
-.composer .controls { display: flex; align-items: center; gap: var(--composer-row-gap); min-height: var(--action-size); padding-right: var(--action-size); }
+.composer .controls { display: flex; align-items: center; gap: var(--composer-row-gap); }
+.composer .controls > button.pull-down-button { flex-shrink: 1; }
 .composer button.attach { font-size: var(--title3); color: var(--label); }
-@media (max-width: 700px) {
-  .composer button.attach { display: grid; place-items: center; width: var(--attach-target); height: var(--attach-target); }
-}
 .composer button.action {
-  position: absolute; right: var(--box-padding); bottom: var(--box-padding); width: var(--action-size); height: var(--action-size);
+  margin-left: auto; width: var(--action-size); height: var(--action-size);
   --symbol-size: var(--action-size); color: var(--system-accent);
+}
+@media (max-width: 700px) {
+  .composer .controls > button { min-height: var(--composer-control-target); }
+  .composer button.attach, .composer button.action { width: var(--composer-control-target); height: var(--composer-control-target); }
 }
 .composer button.action:disabled { opacity: var(--dim); }
 .composer button.action .symbol > svg > :first-child { fill: currentColor; }

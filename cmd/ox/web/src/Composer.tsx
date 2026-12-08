@@ -174,26 +174,25 @@ export function Composer(props: {
           <div class="controls" inert={archived()}>
             <AttachButton control={control} />
             {props.settings}
+            <button
+              type="button"
+              class="action"
+              aria-label={stopping() ? "Stop" : "Send"}
+              disabled={stopping() ? !control.canStop() : !props.canSend}
+              onClick={act}
+              onContextMenu={stopMenu.open}
+              onPointerDown={(event) => {
+                if (event.pointerType !== "touch") return;
+                const { clientX, clientY } = event;
+                press = setTimeout(() => stopMenu.open(new MouseEvent("contextmenu", { clientX, clientY })), longPress);
+              }}
+              onPointerUp={endPress}
+              onPointerCancel={endPress}
+              onPointerLeave={endPress}
+            >
+              <Icon name={stopping() ? "stop.circle.fill" : "arrow.up.circle.fill"} />
+            </button>
           </div>
-          <button
-            type="button"
-            class="action"
-            inert={archived()}
-            aria-label={stopping() ? "Stop" : "Send"}
-            disabled={stopping() ? !control.canStop() : !props.canSend}
-            onClick={act}
-            onContextMenu={stopMenu.open}
-            onPointerDown={(event) => {
-              if (event.pointerType !== "touch") return;
-              const { clientX, clientY } = event;
-              press = setTimeout(() => stopMenu.open(new MouseEvent("contextmenu", { clientX, clientY })), longPress);
-            }}
-            onPointerUp={endPress}
-            onPointerCancel={endPress}
-            onPointerLeave={endPress}
-          >
-            <Icon name={stopping() ? "stop.circle.fill" : "arrow.up.circle.fill"} />
-          </button>
           {stopMenu.view()}
         </div>
       </div>
