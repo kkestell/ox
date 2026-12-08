@@ -1,9 +1,9 @@
 // Images attached to an unsent prompt, the port of OxKit's Attachment.swift.
 
 // Attachment is an image attached to an unsent prompt: bytes that begin with
-// a PNG, JPEG, GIF, or WebP signature, the types oxd takes. Its ID names it in
-// the composer and in saved drafts.
-export type Attachment = { id: string; data: Uint8Array };
+// a PNG, JPEG, GIF, or WebP signature, the types oxd takes. Each attachment
+// is its own byte array, even when two attached files have identical bytes.
+export type Attachment = Uint8Array;
 
 // maxImageBytes is the most image data one prompt carries, as oxd allows.
 export const maxImageBytes = 10 << 20;
@@ -39,14 +39,10 @@ export function mimeType(data: Uint8Array): string {
 
 // attach adds data to images, or refuses all of it with the error to show:
 // data that is not a PNG, JPEG, GIF, or WebP image, or a total over 10 MiB.
-export function attach(
-  data: Uint8Array[],
-  images: Attachment[],
-  id: () => string = () => crypto.randomUUID(),
-): { images: Attachment[] } | { error: string } {
+export function attach(data: Uint8Array[], images: Attachment[]): { images: Attachment[] } | { error: string } {
   if (!data.every(isImage)) return { error: notImages };
-  const all = [...images, ...data.map((d) => ({ id: id(), data: d }))];
-  if (all.reduce((sum, a) => sum + a.data.length, 0) > maxImageBytes) return { error: tooLarge };
+  const all = [...images, ...data];
+  if (all.reduce((sum, a) => sum + a.length, 0) > maxImageBytes) return { error: tooLarge };
   return { images: all };
 }
 
@@ -58,5 +54,4 @@ export function base64(data: Uint8Array): string {
 }
 
 // fileOf is an attachment as a file, for views that show local files.
-export const fileOf = (image: Attachment) =>
-  new File([image.data as BlobPart], image.id, { type: mimeType(image.data) });
+export const fileOf = (image: Attachment) => new File([image as BlobPart], "Attachment", { type: mimeType(image) });

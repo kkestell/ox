@@ -382,13 +382,17 @@ test("a 503 on a send reconnects the page without resending", async ({ ox: page 
 test("the page links a manifest that opens Ox standalone with its icon", async ({ page, services }) => {
   await page.goto(services.url);
   const href = await page.locator("link[rel=manifest]").getAttribute("href");
-  const manifestResponse = await page.request.get(new URL(href ?? "", services.url).href);
-  expect(manifestResponse.ok()).toBe(true);
-  const manifest = await manifestResponse.json();
+  const manifest = await page.evaluate(async (href) => {
+    const response = await fetch(href ?? "");
+    if (!response.ok) throw new Error(`manifest response: ${response.status}`);
+    return response.json();
+  }, href);
   expect(manifest).toMatchObject({ name: "Ox", display: "standalone", start_url: "/" });
-  const icon = await page.request.get(new URL(manifest.icons[0].src, services.url).href);
-  expect(icon.status()).toBe(200);
-  expect(icon.headers()["content-type"]).toBe("image/png");
+  const icon = await page.evaluate(async (src) => {
+    const response = await fetch(src);
+    return { status: response.status, type: response.headers.get("content-type") };
+  }, manifest.icons[0].src);
+  expect(icon).toEqual({ status: 200, type: "image/png" });
 });
 
 test("the viewport lets the reader zoom the page", async ({ page, services }) => {

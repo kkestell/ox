@@ -81,13 +81,13 @@ export function AttachmentsView(props: { control: SessionControl }) {
   return (
     <Show when={props.control.images().length}>
       <div class="attachments">
-        <For each={props.control.images()} keyed={(image) => image.id}>
+        <For each={props.control.images()}>
           {(image, i) => (
             <Thumbnail
-              image={image()}
+              image={image}
               label={`Image ${i() + 1} of ${props.control.images().length}`}
               remove={`Remove Image ${i() + 1}`}
-              onRemove={() => props.control.detach(image())}
+              onRemove={() => props.control.detach(image)}
             />
           )}
         </For>
@@ -99,7 +99,7 @@ export function AttachmentsView(props: { control: SessionControl }) {
 // Thumbnail is an attached image, cropped to a square.
 function Thumbnail(props: { image: Attachment; label: string; remove: string; onRemove(): void }) {
   const image = untrack(() => props.image);
-  const url = URL.createObjectURL(new Blob([image.data as BlobPart], { type: mimeType(image.data) }));
+  const url = URL.createObjectURL(new Blob([image as BlobPart], { type: mimeType(image) }));
   onCleanup(() => URL.revokeObjectURL(url));
   return (
     <div class="thumbnail">

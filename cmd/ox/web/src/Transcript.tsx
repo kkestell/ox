@@ -388,9 +388,7 @@ function QueuedPrompt(props: { sessionId: string; input: Prompt; attachments?: A
             </Show>
             <Show when={props.attachments?.length}>
               <div class="images">
-                <For each={props.attachments} keyed={(a) => a.id}>
-                  {(image) => <LocalImage file={fileOf(image())} />}
-                </For>
+                <For each={props.attachments}>{(image) => <LocalImage file={fileOf(image)} />}</For>
               </div>
             </Show>
           </article>

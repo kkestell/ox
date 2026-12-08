@@ -8,9 +8,9 @@ import type { FormDraft } from "./approval";
 import type { Attachment } from "./attachment";
 import type { SettingsPatch } from "./protocol";
 
-// Outgoing is the prompt the page has taken from the composer, with its local
-// identity, text, and images.
-export type Outgoing = { id: string; text: string; images: Attachment[] };
+// Outgoing is the prompt the page has taken from the composer. Only Sent
+// holds a message ID, assigned by oxd when it accepts the prompt.
+export type Outgoing = { text: string; images: Attachment[] };
 
 // Sent is a prompt oxd accepted, until the harness takes or drops it.
 export type Sent = { messageId: string; prompt: Outgoing };
@@ -57,8 +57,8 @@ export const sendable = (chat: Chat, draft: string) => chat.images.length > 0 ||
 
 // take moves draft and the images into a new outgoing prompt. The caller
 // clears the draft.
-export function take(chat: Chat, draft: string, id: string = crypto.randomUUID()): Outgoing {
-  const prompt = { id, text: draft, images: chat.images };
+export function take(chat: Chat, draft: string): Outgoing {
+  const prompt = { text: draft, images: chat.images };
   chat.sent = undefined;
   chat.images = [];
   return prompt;

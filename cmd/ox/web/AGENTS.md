@@ -77,7 +77,10 @@ Ox.app on a spare port, with state under `.state/`.
 - `make test-web-e2e` runs the Playwright specs in `e2e` in headless Chromium
   against `ox` and `oxd` with the fake harness. Each test runs its own `oxd`
   and relay on a temporary socket, database, and port, through the `services`
-  fixture in `e2e/ui.ts`. `approval.spec.ts` uses Haiku and runs with
+  fixture in `e2e/ui.ts`. The browser uses a non-secure HTTP origin, resolved
+  to a loopback test proxy, so the suite covers the browser APIs available on
+  a remote connection, not the secure-context APIs available on localhost.
+  `approval.spec.ts` uses Haiku and runs with
   `OX_LIVE=1`. `make test-web` runs the Node suites in `*.test.mjs`, including
   the pure ports of OxKit's modules.
 

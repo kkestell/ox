@@ -20,7 +20,7 @@ test("a draft's pending attachment finishes in its created session", async () =>
   const creation = new Promise((resolve) => {
     created = resolve;
   });
-  const [draft, disposeDraft] = createRoot((dispose) => [control("draft", () => creation), dispose]);
+  const [draft, disposeDraft] = createRoot((dispose) => [control(undefined, () => creation), dispose]);
   const [session, disposeSession] = createRoot((dispose) => [
     control("session", () => {
       throw new Error("unexpected request");
@@ -60,10 +60,7 @@ test("a draft's pending attachment finishes in its created session", async () =>
     await reading;
     flush();
     assert.equal(session.loadingImages(), false);
-    assert.deepEqual(
-      session.images().map((image) => image.data),
-      [png],
-    );
+    assert.deepEqual(session.images(), [png]);
   } finally {
     disposeDraft();
     disposeSession();
