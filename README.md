@@ -19,7 +19,8 @@ make restart-dev        # rebuild and restart what changed in run-dev
 make build-go           # build the web client and the Go binaries into bin/
 make build-web          # build the web client into cmd/ox/web/dist
 make test-go            # run linters and Go tests (with -race)
-make lint-web           # lint the web client with Biome
+make lint-web           # lint and type-check the web client with Biome and TypeScript
+make test-web           # run the web client's lint, unit, and Playwright tests
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
 make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks

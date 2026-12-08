@@ -1,5 +1,5 @@
-.PHONY: run-dev restart-dev build-go build-web test-go test-live update-fixtures lint-go lint-web format-go \
-	format-web format-docs measure install-hooks compare
+.PHONY: run-dev restart-dev build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
+	format-go format-web format-docs measure install-hooks compare FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -16,10 +16,12 @@ GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 export OPENROUTER_API_KEY
 
 # The web client lives in cmd/ox/web. build-web builds it into dist, which ox
-# embeds; the build reruns when a file it reads changes.
+# embeds; the build reruns when a file of the client changes, or when one is
+# added, removed, or renamed, which changes WEB_FILES.
 WEB := cmd/ox/web
 WEB_DIST := $(WEB)/dist/index.html
 WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
+WEB_FILES := .state/web-files
 
 # run-dev runs oxd built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
@@ -57,16 +59,34 @@ format-go:
 
 build-web: $(WEB_DIST)
 
-$(WEB_DIST): $(WEB)/node_modules $(WEB_SOURCES)
-	npm --prefix $(WEB) run build
+# macOS ships Make 3.81, which compares timestamps only to the second.
+# find -newer also compares subsecond timestamps, for edits right after a build.
+$(WEB_DIST): $(WEB)/node_modules $(WEB_SOURCES) $(WEB_FILES) FORCE
+	@if [ ! -f $@ ] || [ -n "$$(find $(filter-out FORCE,$^) -prune -newer $@ -print)" ]; then \
+		npm --prefix $(WEB) run build; \
+	fi
 
-$(WEB)/node_modules: $(WEB)/package-lock.json
-	npm --prefix $(WEB) ci
-	touch $@
+# WEB_FILES lists the client's files. Its rule always runs and rewrites it only
+# when the list changes.
+$(WEB_FILES): FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' $(WEB_SOURCES) | cmp -s - $@ || printf '%s\n' $(WEB_SOURCES) > $@
 
-# lint-web checks the web client with Biome.
+FORCE:
+
+$(WEB)/node_modules: $(WEB)/package-lock.json FORCE
+	@if [ ! -d $@ ] || [ -n "$$(find $< -newer $@ -print)" ]; then \
+		npm --prefix $(WEB) ci && touch $@; \
+	fi
+
+# lint-web checks the web client with Biome and type-checks it with TypeScript.
 lint-web: $(WEB)/node_modules
 	npm --prefix $(WEB) run lint
+
+# test-web runs the web client's lint, its Vitest unit tests, and its
+# Playwright tests against a stand-in oxd.
+test-web: lint-web
+	npm --prefix $(WEB) test
 
 # format-web rewrites the web client in the style lint-web checks.
 format-web: $(WEB)/node_modules

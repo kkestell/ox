@@ -616,6 +616,42 @@ address's host, or `tailscale_ip`, refuses a cross-origin `POST`, and forbids
 framing, so a page on another origin cannot reach `oxd` through DNS rebinding or
 clickjacking.
 
+## Web client
+
+The web client is a React app in `cmd/ox/web/src`. It reaches `oxd` through the
+[relay](#web-relay): on each `connection` event it loads what it shows, and when
+the event stream errors, its pending calls fail and the lines it has not applied
+are dropped until the browser reopens the stream.
+
+### State
+
+One store module owns everything components show, as an immutable state replaced
+on each change, with unchanged parts kept by reference. Components read it
+through `useOx(select)`, built on React's `useSyncExternalStore`. A selector
+returns a value held in the state or a primitive, never a new object, so a
+component re-renders only when what it reads changes. The store is a module
+singleton with no state library and no React context, since context re-renders
+every consumer and selectors over `useSyncExternalStore` are all a library would
+add.
+
+### Streaming bursts
+
+The connection queues `oxd`'s lines and applies them once per animation frame
+while the page is visible, and after 50 ms while it is hidden, as one batch that
+notifies the store's subscribers once. Applying each line on its own spends
+twice the main thread on a fast stream, which the iPhone cannot spare. A batch
+ends at a response, and the lines after it wait for a task of their own, so the
+response's callbacks see every update `oxd` sent before it and none after, as
+the snapshot rules of [`workspace/list`](protocol.md#workspacelist) and
+[`session/get`](protocol.md#sessionget) require.
+
+### Long lists
+
+The sidebar and the file tree render every row, since thousands of simple
+memoized rows mount within two frames. The transcript, whose rows are Markdown
+and highlighted code, lays out a window of its newest rows that grows upward as
+the reader nears its top, correcting the scroll offset so rows in view stay put.
+
 ## SwiftUI client
 
 The Mac Swift package build and the iOS Xcode target use the same `OxKit`

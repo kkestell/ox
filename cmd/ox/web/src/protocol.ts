@@ -1,0 +1,56 @@
+// Types for the oxd protocol described in docs/dev/protocol.md.
+
+export type Option = { id: string; name: string };
+export type Model = Option & { efforts: Option[] };
+export type Harness = { models: Model[]; skills: boolean };
+export type Defaults = { harness: string; model: string; effort: string; permission_mode: string };
+
+// Catalog is harness/list's result: the choices a new or configured session
+// may take.
+export type Catalog = {
+  harnesses: Record<string, Harness>;
+  permission_modes: Option[];
+  defaults: Defaults;
+  ox_tools: { server: string; names: string[] };
+};
+
+export type SessionState = "parked" | "running" | "requires_action" | "idle" | "background";
+
+// Child makes a session a child of the session parent_id.
+export type Child = { parent_id: string; name: string; title: string };
+
+// ListedSession is a session as workspace/list gives it.
+export type ListedSession = {
+  session_id: string;
+  label: string;
+  harness: string;
+  created_at: string;
+  directory: string;
+  worktree?: string;
+  child?: Child;
+  archived?: boolean;
+  pinned?: boolean;
+  state: SessionState;
+  // unread is the history position of the latest turn the user has not read.
+  unread?: number;
+};
+
+export type Workspace = { workspace_id: string; path: string; created_at: string; sessions: ListedSession[] };
+
+type Empty = Record<string, never>;
+
+// Methods maps each method to its params and result.
+export type Methods = {
+  "workspace/list": [Empty, { workspaces: Workspace[] }];
+  "harness/list": [Empty, Catalog];
+};
+
+// Notifications maps each notification the client handles to its params.
+export type Notifications = {
+  "workspace/created": Omit<Workspace, "sessions">;
+  "workspace/removed": { workspace_id: string };
+};
+
+// Notification is any notification oxd sends. A method in Notifications
+// carries that method's params.
+export type Notification = { method: string; params: unknown };

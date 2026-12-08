@@ -20,6 +20,10 @@ prints:
 scripts/screenshots.py serve parity-messages
 ```
 
+The web client's Playwright tests in `cmd/ox/web/tests` serve the same way, as
+`make compare` does: each test writes a scene of its own onto `_base.json`,
+serves it through the stand-in `oxd`, and opens the client through `ox`.
+
 ## Comparing the web client with its references
 
 The web client's visual references are in
