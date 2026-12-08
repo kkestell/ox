@@ -15,10 +15,21 @@ Ox is replacing its deleted SwiftUI app with a React web client, built on the `w
 - The user directs every task of the build to run through `/ox-milestone`, `/ox-task`, `/ox-plan`, `/ox-work`, and `/ox-review`.
 - One session works at a time. Start one milestone orchestrator, wait for its milestone report, and start no other.
 - Start each milestone orchestrator with `create_session`, harness `claude`, model `claude-opus-5-5`, effort `high`, in this checkout, titled `Milestone: <number> <name>`. Never send a finished orchestrator more work; a new round of work is a new orchestrator.
-- A milestone orchestrator's turn ends each time it waits on a stage session, with a line beginning `Waiting:`. Such a report needs nothing from you: end your turn without replying. Act on a report that is a milestone report or names a blocker.
+- A milestone orchestrator's turn ends each time it waits on a stage session, with a line beginning `Waiting:`. Such a report needs no reply unless it shows a process problem, as Watch the process describes. Act on a report that is a milestone report or names a blocker.
 - Ask the user with the AskUserQuestion tool.
 - Every session shares the checkout's index. Commit a change of your own, such as a skill edit the user approved, with `git commit --only <files>`, never with a plain `git commit`.
 - Only the user approves a merge, a push to `main`, or a pull request.
+
+## Watch the process
+
+While a milestone runs, you own the workflow as well as the outcome. Read each report for signs that the process, not the code, is going wrong: a stage looping on fix rounds, a session struggling with a tool or an environment, sessions doing work nobody will use, a skill contradicting another skill, `AGENTS.md`, or the user's direction, or stages running out of order. When you see one, read the transcripts involved with `read_session` to find the cause.
+
+- Correct an orchestrator that departs from its skill by message, quoting the step.
+- Bring a change to a skill, a doc, or the tooling to the user with its cost and tradeoffs, and make it only once they approve. Commit it with `git commit --only`, and tell the milestone orchestrator to re-read the skill it changed.
+- Research a blocker you cannot settle yourself, such as a tool that will not drive the Simulator, in a separate child session with a bounded assignment, and bring its finding to the user.
+- Record each issue as it comes up in `.agents/retros/<milestone number>-<slug>.md`: what happened, what it cost in sessions or time, and the fix or proposal.
+
+When the milestone's last task starts, sweep the whole milestone: read the orchestrator's transcript and the stage transcripts behind each problem, and finish the retro with the issues fixed during the milestone, the open ones with a proposed fix each, the follow-ups the sessions reported, and the sessions each task took. Bring the open issues to the user and make the fixes they approve before the next milestone starts.
 
 ## Start
 
@@ -31,7 +42,7 @@ Ox is replacing its deleted SwiftUI app with a React web client, built on the `w
 
    > Run `/ox-milestone <milestone file>`. When the milestone is done, reply with `/ox-milestone`'s final response.
 
-4. When its milestone report arrives, bring the user the report, and ask with the AskUserQuestion tool whether to sign off the milestone, after they have looked through its side-by-sides under `.state/compare/` and checked the client on a real iPhone.
+4. When its milestone report arrives, bring the user the report with a link to the milestone's retro, and ask with the AskUserQuestion tool whether to sign off the milestone, after they have looked through its side-by-sides under `.state/compare/` and checked the client on a real iPhone.
 5. If the user asks for changes, archive the orchestrator and start a new one with this message, then go to step 4:
 
    > Run `/ox-milestone <milestone file> -- fix: <the user's changes>`. When the fixes are done, reply with `/ox-milestone`'s final response.
