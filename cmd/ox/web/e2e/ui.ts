@@ -19,7 +19,12 @@ async function remoteOrigin(url: string) {
   const server = createServer((req, res) => {
     const headers = { ...req.headers, host: target.host };
     if (headers.origin === `http://${req.headers.host}`) headers.origin = target.origin;
-    const upstream = request(new URL(req.url!, target), { method: req.method, headers }, (reply) => {
+    const url = new URL(req.url!, target);
+    if (url.origin !== target.origin) {
+      res.writeHead(400).end();
+      return;
+    }
+    const upstream = request(url, { method: req.method, headers }, (reply) => {
       res.writeHead(reply.statusCode!, reply.headers);
       reply.on("error", () => res.destroy());
       reply.pipe(res);
