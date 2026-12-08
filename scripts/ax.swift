@@ -263,18 +263,20 @@ case "menu-id":
     // SwiftUI rows can accept AXShowMenu without actually showing a menu.
     // Right-click their accessible frame instead, only while it belongs to
     // the focused capture app.
-    var hit: AXUIElement?
-    var owner: pid_t = 0
-    guard focusedWindow(pid) != nil,
-          AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit) == .success,
-          let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid
-    else { fail("capture app does not own the menu target") }
     let source = CGEventSource(stateID: .hidSystemState)
-    for type in [CGEventType.rightMouseDown, .rightMouseUp] {
+    for type in [CGEventType.mouseMoved, .rightMouseDown, .rightMouseUp] {
+        if type != .rightMouseUp {
+            var hit: AXUIElement?
+            var owner: pid_t = 0
+            guard focusedWindow(pid) != nil,
+                  AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit) == .success,
+                  let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid
+            else { fail("capture app does not own the menu target") }
+        }
         guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: center, mouseButton: .right) else {
             fail("could not make right-click event")
         }
-        event.postToPid(pid)
+        event.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.03)
     }
 
