@@ -20,6 +20,10 @@ DOMAIN = f"gui/{os.getuid()}"
 # Each agent runs its binary through the user's login shell, so oxd, and the
 # harnesses and tools it starts, have the user's PATH and environment.
 SHELL = os.environ.get("SHELL") or "/bin/zsh"
+# Each binary is signed with this identity and its agent's label, so its
+# designated requirement stays the same across builds, and the Keychain access
+# and privacy permissions the user grants it last.
+IDENTITY = os.environ.get("OX_SIGNING_IDENTITY") or "Apple Development"
 
 
 def install_binaries(build):
@@ -29,6 +33,11 @@ def install_binaries(build):
     for name in BINARIES:
         staged = BIN / f".{name}.new"
         shutil.copy2(build / name, staged)
+        subprocess.run(
+            ["codesign", "--force", "--timestamp=none", "--sign", IDENTITY,
+             "--identifier", f"org.kestell.{name}", str(staged)],
+            check=True,
+        )
         staged.replace(BIN / name)
 
 

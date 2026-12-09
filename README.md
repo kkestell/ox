@@ -16,7 +16,9 @@ Ox then starts at login and serves the web client at the configuration's
 which opens the web client in the default browser, and
 **Quit**, which stops `ox` and `oxd` until `make run` or the next login.
 `make install` again installs the checkout's code and restarts both; run it when
-no session is working. `oxd` and `ox` write the logs
+no session is working. It signs each binary with the Keychain's `Apple
+Development` code-signing identity, or the one `OX_SIGNING_IDENTITY` names, so
+the Keychain access and privacy permissions granted to Ox last across installs. `oxd` and `ox` write the logs
 [Files and storage](docs/storage.md#ox-files) lists.
 
 ## Reference
