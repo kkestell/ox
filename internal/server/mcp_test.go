@@ -107,7 +107,7 @@ func TestReadSession(t *testing.T) {
 			}
 		}
 	}
-	longInput := `{"text":"` + strings.Repeat("x", 300) + `"}`
+	longInput := `{"description":"` + strings.Repeat("x", 300) + `"}`
 	seed(short,
 		agent.Update{Type: "prompt", MessageID: "m1", Text: "hi"},
 		agent.Update{Type: "prompt", MessageID: "m3", Text: "see", Images: []agent.Image{{ID: "i1"}, {ID: "i2"}}},
@@ -124,21 +124,21 @@ func TestReadSession(t *testing.T) {
 		agent.Update{Type: "parked"},
 	)
 	filler := func(c string, n int) string { return strings.Repeat(c, n) }
-	seed(long, agent.Update{Type: "text_delta", MessageID: "m0", Text: filler("0", 50000)})
+	seed(long, agent.Update{Type: "text_delta", MessageID: "m0", Text: filler("0", 10000)})
 	for i := 1; i <= 5; i++ {
-		seed(long, agent.Update{Type: "text_delta", MessageID: fmt.Sprint("m", i), Text: filler(fmt.Sprint(i), 15000)})
+		seed(long, agent.Update{Type: "text_delta", MessageID: fmt.Sprint("m", i), Text: filler(fmt.Sprint(i), 3000)})
 	}
 	// The multibyte session's entries fit the page by runes, not bytes.
 	seed(multibyte,
-		agent.Update{Type: "text_delta", MessageID: "m0", Text: filler("é", 50000)},
-		agent.Update{Type: "text_delta", MessageID: "m1", Text: filler("é", 15000)},
-		agent.Update{Type: "text_delta", MessageID: "m2", Text: filler("ü", 15000)},
+		agent.Update{Type: "text_delta", MessageID: "m0", Text: filler("é", 10000)},
+		agent.Update{Type: "text_delta", MessageID: "m1", Text: filler("é", 3000)},
+		agent.Update{Type: "text_delta", MessageID: "m2", Text: filler("ü", 3000)},
 	)
 	// Each tight entry is 20,000 runes, so two fit a page only without their
 	// 2-rune separator.
 	seed(tight,
-		agent.Update{Type: "text_delta", MessageID: "m0", Text: filler("a", 19989)},
-		agent.Update{Type: "text_delta", MessageID: "m1", Text: filler("b", 19989)},
+		agent.Update{Type: "text_delta", MessageID: "m0", Text: filler("a", 3989)},
+		agent.Update{Type: "text_delta", MessageID: "m1", Text: filler("b", 3989)},
 	)
 	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
 	if err != nil {
@@ -157,8 +157,8 @@ func TestReadSession(t *testing.T) {
 		"[" + stamp + "] User: [images: 1]",
 		"[" + stamp + "] Message from Other label (other): hello",
 		"Assistant: Hello there",
-		"Tool: Bash " + longInput[:200] + "… (failed)",
-		`Tool: Read {"a":1}`,
+		"Tool: Bash " + strings.Repeat("x", 80) + "… (failed)",
+		"Tool: Read",
 		"(turn finished)",
 		"Error: boom",
 		"Exited: process died",
@@ -179,14 +179,14 @@ func TestReadSession(t *testing.T) {
 		cursor any
 		want   string
 	}{
-		{long, nil, earlier(4) + delta("4", 15000) + "\n\n" + delta("5", 15000)},
-		{long, 4, earlier(2) + delta("2", 15000) + "\n\n" + delta("3", 15000)},
-		{long, 2, earlier(1) + delta("1", 15000)},
-		{long, 1, string([]rune(delta("0", 50000))[:40000]) + "…"},
-		{multibyte, nil, earlier(1) + delta("é", 15000) + "\n\n" + delta("ü", 15000)},
-		{multibyte, 1, string([]rune(delta("é", 50000))[:40000]) + "…"},
-		{tight, nil, earlier(1) + delta("b", 19989)},
-		{tight, 1, delta("a", 19989)},
+		{long, nil, earlier(4) + delta("4", 3000) + "\n\n" + delta("5", 3000)},
+		{long, 4, earlier(2) + delta("2", 3000) + "\n\n" + delta("3", 3000)},
+		{long, 2, earlier(1) + delta("1", 3000)},
+		{long, 1, string([]rune(delta("0", 10000))[:8000]) + "…"},
+		{multibyte, nil, earlier(1) + delta("é", 3000) + "\n\n" + delta("ü", 3000)},
+		{multibyte, 1, string([]rune(delta("é", 10000))[:8000]) + "…"},
+		{tight, nil, earlier(1) + delta("b", 3989)},
+		{tight, 1, delta("a", 3989)},
 	} {
 		arguments := map[string]any{"to": page.to}
 		if page.cursor != nil {

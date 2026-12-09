@@ -1094,19 +1094,22 @@ one entry, and entries are separated by a blank line. A time is the update's, in
   line per report, `<from_label> (<from>): <text>`.
 - `text_delta`: `Assistant: <text>`, including the text of a message still
   running.
-- `tool_use`: `Tool: <tool_name> <input>`, the input on one line and cut to 200
-  characters with a trailing `…`, then ` (failed)` when the history holds a
-  `tool_result` for it with `is_error`. Tool output is not shown.
+- `tool_use`: `Tool: <tool_name> <summary>`, the summary being the first of the
+  input's `description`, `file_path`, `path`, `command`, `pattern`, `url`, and
+  `query` that holds text, on one line and cut to 80 characters with a trailing
+  `…`; a call with none of them shows only its name. Then ` (failed)` when the
+  history holds a `tool_result` for it with `is_error`. Tool output is not
+  shown.
 - `result`: `(turn finished)`, or `Error: <text>` when it is an error.
 - `exited`: `Exited: <error>`.
 - `reasoning_delta`, `tool_result`, `parked`, `usage`, and `context` are not
   shown.
 
-A page holds up to 40,000 characters of entries. It is filled from the newest
+A page holds up to 8,000 characters of entries. It is filled from the newest
 entry back, or from the entry before `cursor`. A page that leaves earlier
 entries behind begins with `Earlier entries: call read_session with cursor
 <n>.`, and `<n>` is the `cursor` that reads them. A cursor is an index into the
-history, which only grows. An entry that alone exceeds the page is cut to 40,000
+history, which only grows. An entry that alone exceeds the page is cut to 8,000
 characters and ends in `…`.
 
 The page ends with a blank line and the state in parentheses: `(idle)`,
