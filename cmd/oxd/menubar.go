@@ -9,6 +9,8 @@ import (
 	"syscall"
 
 	"fyne.io/systray"
+
+	"github.com/kkestell/ox/internal/children"
 )
 
 // menuBarIcon is the ring from Ox's logo, as a template image.
@@ -23,8 +25,9 @@ const relayAgent = "org.kestell.ox"
 // once it returns. systray.Run holds the main thread, which the item needs,
 // so run goes on its own goroutine. Show Ox opens the web client at
 // webAddress in the default browser. Quit stops ox's launch agent and sends
-// oxd SIGINT, so it stops oxd through run's one signal path, and a second Quit
-// is the second signal.
+// oxd SIGINT, so it stops oxd through run's one signal path. A second Quit
+// kills the child processes still running and exits successfully at once, so
+// launchd leaves oxd stopped.
 func runInMenuBar(run func() error, webAddress string) error {
 	done := make(chan error, 1)
 	systray.Run(func() {
@@ -36,6 +39,7 @@ func runInMenuBar(run func() error, webAddress string) error {
 		}
 		quit := systray.AddMenuItem("Quit", "Stop ox, oxd, and its sessions")
 		go func() {
+			quits := 0
 			for {
 				select {
 				case <-show.ClickedCh:
@@ -43,6 +47,10 @@ func runInMenuBar(run func() error, webAddress string) error {
 						log.Printf("open Ox: %v", err)
 					}
 				case <-quit.ClickedCh:
+					if quits++; quits > 1 {
+						children.KillAll()
+						os.Exit(0)
+					}
 					stopRelay()
 					_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
 				}
