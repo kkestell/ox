@@ -61,7 +61,8 @@ Optimize for learning and code that is cheap to change.
 - Test scenes and replay fixtures stay out of the shipped client.
 - A lasting decision about the client's structure, such as how it holds state
   or renders long lists, is recorded in `docs/dev/architecture.md` when it is
-  made.
+  made: the decision and its reason, in a sentence or two, never how a
+  component carries it out.
 
 ## Tests
 
@@ -123,8 +124,8 @@ it:
 - `AGENTS.md`: instructions for every agent.
 - `docs/configuration.md` and `docs/storage.md`: `config.json` and the files
   Ox keeps.
-- `docs/dev/architecture.md`: components, boundaries, state owners,
-  cross-component rules.
+- `docs/dev/architecture.md`: the processes and how they connect, components
+  and their boundaries, state owners, cross-component rules.
 - `docs/dev/protocol.md`: the messages, methods, updates, and errors `oxd`
   serves.
 - `docs/dev/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
