@@ -107,13 +107,12 @@ type Agent interface {
 // Event is a harness's own input, opaque to the server.
 type Event any
 
-// Harness starts an agent and may check user prompts and the configuration
+// Harness starts an agent and may check the configuration
 // offered for it. Start returns at once with the agent starting, and an error
 // only when the harness cannot be launched; a start that fails later ends the
 // agent.
 type Harness struct {
-	Start       func(Options) (Agent, error)
-	CheckPrompt func(string) error // nil means the harness accepts all prompts
+	Start func(Options) (Agent, error)
 	// CheckEfforts reports whether the harness runs model at each of
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts   func(model string, efforts []string) error
@@ -371,8 +370,17 @@ type Input struct {
 	FromName  string   `json:"from_name,omitempty"`
 	Images    []Image  `json:"images,omitempty"`  // a user prompt's images, which the model receives with Content
 	Reports   []Report `json:"reports,omitempty"` // the session reports of a reports input
-	Content   string   `json:"-"`                 // what the model receives
+	Content   string   `json:"-"`                 // model input, or instructions for Compact
+	Builtin   Builtin  `json:"-"`
 }
+
+// Builtin is an Ox command resolved before delivery. The zero value is model input.
+type Builtin string
+
+const (
+	Clear   Builtin = "clear"
+	Compact Builtin = "compact"
+)
 
 // Report is a child session's account of one of its turns, which Ox sends to
 // its parent: the reporting session's ID, its label and child name when the report was made,

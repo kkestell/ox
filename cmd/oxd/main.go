@@ -101,7 +101,7 @@ func main() {
 			log.Fatalf("write Pi's ox extension: %v", err)
 		}
 	}
-	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, extension, key)
+	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, extension, skills, key)
 	if *fakeHarness {
 		harnesses["fake"] = agent.Harness{Start: fake.Start, Ask: fake.Ask}
 	}
@@ -236,7 +236,7 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 // API key from key: Ur for its requests, Claude and Pi for Auto's decision
 // model. A Claude or Pi cfg offers has its command, by checkConfig, and one it
 // does not offer is never started.
-func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extension string, key openrouter.Key) map[string]agent.Harness {
+func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extension, skills string, key openrouter.Key) map[string]agent.Harness {
 	c, p := cfg.Harnesses["claude"], cfg.Harnesses["pi"]
 	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	models := make([]string, len(p.Models))
@@ -246,7 +246,7 @@ func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extensi
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
 		"ur":     ur.Harness(urPath, urEndpoint, "", urDir, cfg.Harnesses["ur"].Providers(), key.Get),
-		"pi":     pi.Harness(p.Command, extension, models, decider),
+		"pi":     pi.Harness(p.Command, extension, skills, models, decider),
 	}
 }
 

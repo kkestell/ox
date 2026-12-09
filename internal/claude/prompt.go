@@ -2,9 +2,7 @@ package claude
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -37,7 +35,6 @@ func harness(command string, thinkingSummaries bool, plugin string, decider auto
 			}
 			return start(options, command, thinkingSummaries, plugin, decider, l)
 		},
-		CheckPrompt:            checkPrompt,
 		CheckEfforts:           check,
 		TakesCommand:           true,
 		TakesThinkingSummaries: true,
@@ -46,13 +43,6 @@ func harness(command string, thinkingSummaries bool, plugin string, decider auto
 			return ask(ctx, command, model, effort, instructions, text)
 		},
 	}
-}
-
-func checkPrompt(text string) error {
-	if fields := strings.Fields(text); len(fields) != 0 && (fields[0] == "/model" || fields[0] == "/effort") {
-		return errors.New("change the model and effort in the session's settings")
-	}
-	return nil
 }
 
 // Send queues an input behind every input Claude has not taken. Claude takes
@@ -81,7 +71,14 @@ func (a *Agent) Send(input agent.Input) error {
 // write writes input to Claude, which holds the agent in prompting until
 // Claude reports idle with nothing untaken.
 func (a *Agent) write(input agent.Input) error {
-	if err := a.input.Prompt(input.MessageID, input.Content, input.Images); err != nil {
+	content := input.Content
+	if input.Builtin != "" {
+		content = "/" + string(input.Builtin)
+		if input.Content != "" {
+			content += " " + input.Content
+		}
+	}
+	if err := a.input.Prompt(input.MessageID, content, input.Images); err != nil {
 		return fmt.Errorf("send prompt to Claude: %w", err)
 	}
 	p, ok := a.phase.(*prompting)

@@ -54,7 +54,7 @@ func writeStandIn(t *testing.T) string {
 // The startup check takes a model Pi lists at levels Pi offers, and refuses
 // a model Pi does not list and a level it does not offer.
 func TestCheckEfforts(t *testing.T) {
-	h := Harness(writeStandIn(t), "", []string{"p/m", "q/n/x", "p/gone"}, autocheck.Decider{})
+	h := Harness(writeStandIn(t), "", "", []string{"p/m", "q/n/x", "p/gone"}, autocheck.Decider{})
 	for _, c := range []struct {
 		model   string
 		efforts []string
@@ -77,7 +77,7 @@ func TestCheckEfforts(t *testing.T) {
 
 // Without pi to run, every model is refused with the reason.
 func TestCheckEffortsWithoutPi(t *testing.T) {
-	h := Harness("ox-no-such-pi", "", []string{"p/m"}, autocheck.Decider{})
+	h := Harness("ox-no-such-pi", "", "", []string{"p/m"}, autocheck.Decider{})
 	if err := h.CheckEfforts("p/m", nil); err == nil || !strings.Contains(err.Error(), "executable file not found") {
 		t.Errorf("got %v", err)
 	}
@@ -85,7 +85,7 @@ func TestCheckEffortsWithoutPi(t *testing.T) {
 
 // Pi exiting at start ends the agent with its stderr.
 func TestStartFailsWithStderr(t *testing.T) {
-	h := Harness(writeStandIn(t), "ox.js", nil, autocheck.Decider{})
+	h := Harness(writeStandIn(t), "ox.js", "", nil, autocheck.Decider{})
 	var updates []agent.Update
 	a, err := h.Start(agent.Options{
 		SessionID: "s", Workspace: t.TempDir(), Settings: agent.Settings{Model: "bad/m", PermissionMode: agent.Manual},
@@ -105,7 +105,7 @@ func TestStartFailsWithStderr(t *testing.T) {
 
 // Ask returns the last assistant message's text, or Pi's error.
 func TestAsk(t *testing.T) {
-	h := Harness(writeStandIn(t), "", nil, autocheck.Decider{})
+	h := Harness(writeStandIn(t), "", "", nil, autocheck.Decider{})
 	if reply, err := h.Ask(context.Background(), "p/m", "low", "Be brief.", "hello"); err != nil || reply != "ok" {
 		t.Errorf("got %q, %v", reply, err)
 	}
@@ -117,10 +117,24 @@ func TestAsk(t *testing.T) {
 // Pi's extension receives Ox's MCP server in OX_PI_MCP, under its name.
 func TestStartPassesTheMCPServer(t *testing.T) {
 	command := filepath.Join(t.TempDir(), "pi")
-	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s' \"$OX_PI_MCP\" > \"$0.mcp\"\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s' \"$OX_PI_MCP\" > \"$0.mcp\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --append-system-prompt ]; then printf '%s' \"$2\" > \"$0.prompt\"; break; fi\n  shift\ndone\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := Harness(command, "ox.js", nil, autocheck.Decider{})
+	skillDir := t.TempDir()
+	for dir, text := range map[string]string{
+		"installed":   "---\nname: ox-plan\ndescription: Make a plan\n---\nSECRET INSTALLED BODY",
+		"models-only": "---\nuser-invocable: false\ndescription: Model discovery\n---\nSECRET MODEL BODY",
+		"explicit":    "---\nname: explicit-only\ndisable-model-invocation: true\n---\nSECRET EXPLICIT BODY",
+	} {
+		path := filepath.Join(skillDir, dir, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := Harness(command, "ox.js", skillDir, nil, autocheck.Decider{})
 	server := agent.MCPServer{Name: "ox-test", Command: "/x/ox-mcp", Env: map[string]string{"OX_SESSION_ID": "s"}}
 	a, err := h.Start(agent.Options{
 		SessionID: "s", Workspace: t.TempDir(), Settings: agent.Settings{Model: "p/m", PermissionMode: agent.Manual},
@@ -148,6 +162,23 @@ func TestStartPassesTheMCPServer(t *testing.T) {
 	if mcp.Name != server.Name || mcp.Command != server.Command || !maps.Equal(mcp.Env, server.Env) {
 		t.Errorf("OX_PI_MCP %s", data)
 	}
+	prompt, err := os.ReadFile(command + ".prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ox-plan: Make a plan", filepath.Join(skillDir, "installed", "SKILL.md"), "models-only: Model discovery", filepath.Join(skillDir, "models-only", "SKILL.md")} {
+		if !strings.Contains(string(prompt), want) {
+			t.Errorf("missing %q in system prompt", want)
+		}
+	}
+	for _, unwanted := range []string{"SECRET", "explicit-only", "~/.agents/skills", "/.pi/agent/skills"} {
+		if strings.Contains(string(prompt), unwanted) {
+			t.Errorf("unexpected %q in system prompt", unwanted)
+		}
+	}
+	if !h.Skills {
+		t.Error("Pi does not advertise installed skill support")
+	}
 }
 
 // A session file recorded in the run directory resumes with --session, and
@@ -158,7 +189,7 @@ func TestResumeFlag(t *testing.T) {
 	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := Harness(command, "ox.js", nil, autocheck.Decider{})
+	h := Harness(command, "ox.js", "", nil, autocheck.Decider{})
 	workspace := t.TempDir()
 	// Pi records the directory with symlinks resolved.
 	resolved, err := filepath.EvalSymlinks(workspace)

@@ -37,6 +37,26 @@ type catalog struct {
 	PermissionModes []config.Option          `json:"permission_modes"`
 	Defaults        config.Defaults          `json:"defaults"`
 	OxTools         oxTools                  `json:"ox_tools"`
+	Commands        []builtinCommand         `json:"commands"`
+}
+
+type builtinCommand struct {
+	Name        agent.Builtin `json:"name"`
+	Description string        `json:"description"`
+}
+
+var builtinCommands = []builtinCommand{
+	{agent.Clear, "Start fresh model context"},
+	{agent.Compact, "Compact the current conversation"},
+}
+
+func builtin(name string) agent.Builtin {
+	for _, command := range builtinCommands {
+		if string(command.Name) == name {
+			return command.Name
+		}
+	}
+	return ""
 }
 
 // servedHarness is what the catalog serves of a configured harness.
@@ -66,7 +86,7 @@ func (s *Server) catalog() catalog {
 	}
 	return catalog{
 		Harnesses: harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
-		OxTools: oxTools{Server: mcpServerName, Names: names},
+		OxTools: oxTools{Server: mcpServerName, Names: names}, Commands: builtinCommands,
 	}
 }
 
@@ -143,6 +163,7 @@ func (s *Server) listSkills(reply replyFunc, id json.RawMessage) {
 		reply(failure(id, err))
 		return
 	}
+	list = slices.DeleteFunc(list, func(skill skills.Skill) bool { return builtin(skill.Name) != "" })
 	reply(jsonrpc.Success(id, map[string][]skills.Skill{"skills": list}))
 }
 
@@ -523,17 +544,15 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		return
 	}
 	record := &store.Session{Harness: input.Harness, Model: input.Model, Effort: input.Effort, PermissionMode: input.PermissionMode}
-	messageID := newID()
+	messageID := prompt.MessageID
 	answer := func(c created) {
 		reply(jsonrpc.Success(id, struct {
 			SessionID string `json:"session_id"`
 			MessageID string `json:"message_id"`
 		}{c.SessionID, messageID}))
 	}
-	first := func(*session) agent.Input {
-		return agent.Input{MessageID: messageID, Text: prompt.text, Images: prompt.images, Content: prompt.text}
-	}
-	if err := s.createTopLevel(input.WorkspaceID, record, input.Worktree, prompt.text, answer, first); err != nil {
+	first := func(*session) agent.Input { return prompt }
+	if err := s.createTopLevel(input.WorkspaceID, record, input.Worktree, prompt.Text, answer, first); err != nil {
 		reply(failure(id, err))
 	}
 }
@@ -589,17 +608,10 @@ type promptParams struct {
 	Images []string `json:"images"`
 }
 
-// userPrompt is a user's prompt that passed checkPrompt.
-type userPrompt struct {
-	text   string
-	images []agent.Image
-}
-
-// checkPrompt checks a user's prompt for a session on harness and decodes its
-// images. Every refusal is invalid params.
-func (s *Server) checkPrompt(harness string, p promptParams) (userPrompt, error) {
-	refuse := func(message string) (userPrompt, error) {
-		return userPrompt{}, &codedError{jsonrpc.InvalidParams, message}
+// checkPrompt resolves a user prompt into the exact input delivered to an agent.
+func (s *Server) checkPrompt(harness string, p promptParams) (agent.Input, error) {
+	refuse := func(message string) (agent.Input, error) {
+		return agent.Input{}, &codedError{jsonrpc.InvalidParams, message}
 	}
 	switch {
 	case strings.TrimSpace(p.Text) == "" && len(p.Images) == 0:
@@ -611,12 +623,40 @@ func (s *Server) checkPrompt(harness string, p promptParams) (userPrompt, error)
 	if err != nil {
 		return refuse(err.Error())
 	}
-	if check := s.harnesses[harness].CheckPrompt; check != nil {
-		if err := check(p.Text); err != nil {
-			return refuse(err.Error())
+	input := agent.Input{MessageID: newID(), Text: p.Text, Images: images, Content: p.Text}
+	text := strings.TrimSpace(p.Text)
+	if !strings.HasPrefix(text, "/") {
+		return input, nil
+	}
+	name := strings.Fields(text)[0][1:]
+	arguments := strings.TrimSpace(text[len(name)+1:])
+	if command := builtin(name); command != "" {
+		if len(images) != 0 {
+			return refuse("/" + name + " does not take images")
+		}
+		if command == agent.Clear && arguments != "" {
+			return refuse("/clear does not take arguments")
+		}
+		input.Builtin = command
+		input.Content = ""
+		if command == agent.Compact {
+			input.Content = arguments
+		}
+		return input, nil
+	}
+	if s.harnesses[harness].Skills {
+		entries, err := skills.Scan(s.skills, false)
+		if err != nil {
+			return agent.Input{}, err
+		}
+		for _, entry := range entries {
+			if entry.Name == name {
+				input.Content = entry.Expand(arguments)
+				return input, nil
+			}
 		}
 	}
-	return userPrompt{text: p.Text, images: images}, nil
+	return refuse("Unknown skill: " + name)
 }
 
 func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage) {

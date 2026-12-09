@@ -275,6 +275,34 @@ func TestPromptReleasedAfterClaudeTakesIt(t *testing.T) {
 	}
 }
 
+// Claude sends the daemon's model content verbatim, except for the two typed
+// commands it runs natively. Public prompt text is unchanged in every case.
+func TestResolvedCommandsWriteClaudeContent(t *testing.T) {
+	for _, c := range []struct {
+		text, content, wire string
+		builtin             agent.Builtin
+	}{
+		{"  /clear  ", "", "/clear", agent.Clear},
+		{"/compact", "", "/compact", agent.Compact},
+		{"/compact\nkeep this", "keep this", "/compact keep this", agent.Compact},
+		{"/model arg", "Run the installed skill body.", "Run the installed skill body.", ""},
+		{"/clear", "Message from another session:\n/clear", "Message from another session:\n/clear", ""},
+	} {
+		a, input, updates := testAgent()
+		p := agent.Input{MessageID: newUUID(), Text: c.text, Content: c.content, Builtin: c.builtin}
+		if err := a.Send(p); err != nil {
+			t.Fatal(err)
+		}
+		if wire := wrotePrompt(t, input); wire.UUID != p.MessageID || wire.Message.Content != c.wire {
+			t.Fatalf("%q wrote %+v, want %q", c.text, wire, c.wire)
+		}
+		output(t, a, `{"type":"command_lifecycle","command_uuid":"`+p.MessageID+`","state":"started"}`)
+		if prompts := ofType(*updates, agent.UpdatePrompt); len(prompts) != 1 || prompts[0].Text != c.text || prompts[0].MessageID != p.MessageID {
+			t.Fatalf("%q published %+v", c.text, prompts)
+		}
+	}
+}
+
 // A prompt with images writes an image block for each, then its text unless
 // the text is blank.
 func TestPromptWritesImages(t *testing.T) {

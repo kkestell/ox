@@ -429,7 +429,7 @@ func TestLive(t *testing.T) {
 	section("failed start", liveFailedStart)
 	section("resume after stop", liveResumeAfterStop)
 	section("resume after restart", liveResumeAfterRestart)
-	section("local command output", liveLocalCommandOutput)
+	section("session title", liveSessionTitle)
 	section("image prompt", liveImagePrompt)
 	section("tool result image", liveToolResultImage)
 	section("configure keeps other settings", liveConfigureKeepsOtherSettings)
@@ -606,8 +606,7 @@ func liveResumeAfterRestart(l *live) {
 	}
 }
 
-func liveLocalCommandOutput(l *live) {
-	// /cost output is visible as reply text even without deltas from Claude.
+func liveSessionTitle(l *live) {
 	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, false)
 	// The first prompt labels the session at its creation, then the
 	// titling model's title relabels it.
@@ -622,11 +621,6 @@ func liveLocalCommandOutput(l *live) {
 		l.t.Errorf("the session was titled %q", title)
 	}
 	l.c.idle(id)
-	l.turn(id, "/cost", allow)
-	delta, result := l.c.update(id, "text_delta"), l.c.update(id, "result")
-	if result.Result.IsError || delta.Text == "" || delta.Text != result.Result.Text || delta.MessageID != result.MessageID {
-		l.t.Fatalf("local command output was not published as the reply: %+v, %+v", delta, result)
-	}
 }
 
 func liveImagePrompt(l *live) {
@@ -1564,7 +1558,7 @@ func TestLivePi(t *testing.T) {
 	if err := pi.WriteExtension(extension); err != nil {
 		t.Fatal(err)
 	}
-	harness := pi.Harness("pi", extension, []string{model}, autocheck.Decider{})
+	harness := pi.Harness("pi", extension, "", []string{model}, autocheck.Decider{})
 	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatalf("Pi does not run %s at low: %v", model, err)
 	}

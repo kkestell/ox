@@ -76,16 +76,17 @@ func (f *fixture) feed(records ...string) {
 
 // command is one record the agent wrote to Pi.
 type command struct {
-	ID                string `json:"id"`
-	Type              string `json:"type"`
-	Message           string `json:"message"`
-	StreamingBehavior string `json:"streamingBehavior"`
-	Provider          string `json:"provider"`
-	ModelID           string `json:"modelId"`
-	Level             string `json:"level"`
-	Value             string `json:"value"`
-	Cancelled         bool   `json:"cancelled"`
-	Images            []struct {
+	ID                 string `json:"id"`
+	Type               string `json:"type"`
+	Message            string `json:"message"`
+	StreamingBehavior  string `json:"streamingBehavior"`
+	CustomInstructions string `json:"customInstructions"`
+	Provider           string `json:"provider"`
+	ModelID            string `json:"modelId"`
+	Level              string `json:"level"`
+	Value              string `json:"value"`
+	Cancelled          bool   `json:"cancelled"`
+	Images             []struct {
 		MimeType string `json:"mimeType"`
 		Data     []byte `json:"data"`
 	} `json:"images"`
@@ -270,6 +271,61 @@ func TestSendsOnePromptAtATime(t *testing.T) {
 	f.wantKinds("result b", "state idle b")
 	if !f.a.Idle() {
 		t.Error("the agent is not idle after the run")
+	}
+}
+
+func (f *fixture) builtin(id string, kind agent.Builtin, arguments string) {
+	f.t.Helper()
+	if err := f.a.Send(agent.Input{MessageID: id, Text: "/" + string(kind), Builtin: kind, Content: arguments}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// A queued context command is a barrier: no later input can be steered into
+// the preceding run, and the command gets its own result.
+func TestCompactWaitsForRun(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		success    bool
+	}{
+		{"success", "Conversation compacted", true},
+		{"refused", "refused", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.running()
+			f.send("steer")
+			steer := f.one("prompt")
+			f.builtin("compact", agent.Compact, "retain the code changes")
+			f.send("later")
+			f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`), userMessage)
+			f.these()
+			f.feed(assistantEnd("done", "stop", ""), settled)
+			commands := f.these("get_session_stats", "compact")
+			if commands[1].CustomInstructions != "retain the code changes" {
+				t.Fatalf("compact command %+v", commands[1])
+			}
+			f.feed(response(commands[0].ID, "get_session_stats", true, "{}"))
+			if tc.success {
+				f.feed(`{"type":"compaction_start","reason":"manual"}`, `{"type":"compaction_end","reason":"manual"}`)
+			}
+			f.these()
+			f.feed(response(commands[1].ID, "compact", tc.success, "{}"))
+			stats := f.one("get_session_stats")
+			f.feed(response(stats.ID, "get_session_stats", true, "{}"))
+			if next := f.one("prompt"); next.Message != "later" {
+				t.Fatalf("next prompt %+v", next)
+			}
+			var results []agent.Update
+			for _, u := range f.updates {
+				if u.Type == agent.UpdateResult {
+					results = append(results, u)
+				}
+			}
+			if len(results) != 2 || results[0].MessageID != "steer" || results[1].MessageID != "compact" || results[1].Result.IsError == tc.success || results[1].Result.Text != tc.text {
+				t.Fatalf("results %+v", results)
+			}
+		})
 	}
 }
 
@@ -499,6 +555,61 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	}
 }
 
+// Interrupting a manual compaction drops later inputs and waits for both
+// the command's result and Pi's abort response.
+func TestInterruptCompact(t *testing.T) {
+	for _, ending := range []string{"abort", "exit"} {
+		t.Run(ending, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.ready()
+			f.builtin("compact", agent.Compact, "")
+			c := f.one("compact")
+			f.send("drop")
+			stops := 0
+			f.a.Interrupt(func(error) { stops++ })
+			abort := f.one("abort")
+			f.feed(toolCall("late", "bash", `{"command":"make"}`))
+			if c := f.one("extension_ui_response"); !c.Cancelled || c.ID != "late" {
+				t.Fatalf("late dialog %+v", c)
+			}
+			f.send("later")
+			f.feed(response(c.ID, "compact", false, ""))
+			stats := f.one("get_session_stats")
+			f.feed(response(stats.ID, "get_session_stats", true, "{}"))
+			f.these()
+			if stops != 0 {
+				t.Fatal("interrupt finished before abort")
+			}
+			if ending == "exit" {
+				f.kinds()
+				f.a.Handle(process.Exit{Err: errors.New("signal: terminated")})
+				if !f.a.Exited() || stops != 1 || len(f.a.Snapshot().Queued) != 0 {
+					t.Fatalf("exit: exited %v, callbacks %d, queued %v", f.a.Exited(), stops, f.a.Snapshot().Queued)
+				}
+				f.wantKinds("prompt_cancelled later", "exited compact")
+				f.these()
+				return
+			}
+			f.feed(response(abort.ID, "abort", true, ""))
+			if stops != 1 {
+				t.Fatalf("interrupt callbacks: %d", stops)
+			}
+			if next := f.one("prompt"); next.Message != "later" {
+				t.Fatalf("next prompt %+v", next)
+			}
+			var results []agent.Update
+			for _, u := range f.updates {
+				if u.Type == agent.UpdateResult {
+					results = append(results, u)
+				}
+			}
+			if len(results) != 1 || results[0].MessageID != "compact" || !results[0].Result.Interrupted {
+				t.Fatalf("results %+v", results)
+			}
+		})
+	}
+}
+
 // During an interrupt, a call that finishes on its own keeps its result, and a
 // call the interrupt stopped has none.
 func TestInterruptKeepsFinishedToolResults(t *testing.T) {
@@ -610,6 +721,95 @@ func TestResumable(t *testing.T) {
 	f.feed(`{"type":"message_end","message":{"role":"user","content":"a"}}`, assistantEnd("ok", "stop", ""))
 	if !slices.Equal(f.resumable, []string{"/sessions/s.jsonl"}) {
 		t.Errorf("resumable %q", f.resumable)
+	}
+}
+
+// A cancelled or refused clear leaves the working conversation alone. A
+// successful switch invalidates its token before any further RPC; the new
+// file becomes resumable at its first message, and current settings survive.
+func TestClearReplacesConversation(t *testing.T) {
+	f := newFixture(t, func(o *agent.Options) { o.Resume = "/sessions/old.jsonl" })
+	c := f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "low", "/sessions/old.jsonl", 3)))
+	for _, reply := range []struct {
+		success bool
+		data    string
+	}{{true, `{"cancelled":true}`}, {false, ""}} {
+		f.builtin("clear", agent.Clear, "")
+		c = f.one("new_session")
+		f.feed(response(c.ID, "new_session", reply.success, reply.data))
+		f.these()
+		if len(f.resumable) != 0 || !f.a.Idle() {
+			t.Fatalf("refused clear: tokens %v, idle %v", f.resumable, f.a.Idle())
+		}
+		var result *agent.Result
+		for _, u := range f.updates {
+			if u.Type == agent.UpdateResult && u.MessageID == "clear" {
+				result = u.Result
+			}
+		}
+		if result == nil || !result.IsError {
+			t.Fatalf("refused clear result %+v", result)
+		}
+		f.kinds()
+	}
+	f.a.Configure(agent.ModelEffort{Model: "q/n", Effort: "high"}, func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	c = f.one("set_model")
+	f.feed(response(c.ID, "set_model", true, "{}"))
+	c = f.one("set_thinking_level")
+	f.feed(response(c.ID, "set_thinking_level", true, ""))
+	c = f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("q/n", "high", "/sessions/old.jsonl", 3)))
+	c = f.one("get_session_stats")
+	f.feed(response(c.ID, "get_session_stats", true, `{"contextUsage":{"tokens":500,"contextWindow":200000}}`))
+	f.kinds()
+	f.builtin("clear", agent.Clear, "")
+	c = f.one("new_session")
+	f.send("later")
+	f.feed(response(c.ID, "new_session", true, `{"cancelled":false}`))
+	if !slices.Equal(f.resumable, []string{""}) {
+		t.Fatalf("tokens after switch %v", f.resumable)
+	}
+	c = f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("p/m", "low", "/sessions/new.jsonl", 0)))
+	c = f.one("set_model")
+	if c.Provider != "q" || c.ModelID != "n" {
+		t.Fatalf("restored model %+v", c)
+	}
+	f.feed(response(c.ID, "set_model", true, "{}"))
+	c = f.one("set_thinking_level")
+	if c.Level != "high" {
+		t.Fatalf("restored level %+v", c)
+	}
+	f.feed(response(c.ID, "set_thinking_level", true, ""))
+	c = f.one("get_state")
+	f.feed(response(c.ID, "get_state", true, stateData("q/n", "high", "/sessions/new.jsonl", 0)))
+	c = f.one("get_session_stats")
+	f.feed(response(c.ID, "get_session_stats", true, `{"contextUsage":{"tokens":0,"contextWindow":200000}}`))
+	if !slices.Equal(f.resumable, []string{""}) {
+		t.Fatalf("empty conversation announced as resumable: %v", f.resumable)
+	}
+	if !slices.ContainsFunc(f.updates, func(u agent.Update) bool {
+		return u.Type == agent.UpdateResult && u.MessageID == "clear" && !u.Result.IsError
+	}) {
+		t.Fatalf("clear result absent: %+v", f.updates)
+	}
+	if !slices.ContainsFunc(f.updates, func(u agent.Update) bool {
+		return u.Type == agent.UpdateContext && u.Context != nil && u.Context.Tokens == 0
+	}) {
+		t.Fatalf("context not refreshed: %+v", f.updates)
+	}
+	c = f.one("prompt")
+	if c.Message != "later" {
+		t.Fatalf("later prompt %+v", c)
+	}
+	f.feed(response(c.ID, "prompt", true, `{"disposition":"started"}`), agentStart, userMessage, `{"type":"message_end","message":{"role":"user","content":"later"}}`)
+	if !slices.Equal(f.resumable, []string{"", "/sessions/new.jsonl"}) {
+		t.Fatalf("new conversation token %v", f.resumable)
 	}
 }
 

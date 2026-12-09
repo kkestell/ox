@@ -100,23 +100,44 @@ type judged struct {
 	err  error
 }
 
-// begin starts a turn with the queued inputs. An input read during a turn is
-// taken before the turn's next request, after the commands of the response
-// before it, or waits for the turn to end if the response was its last.
+// begin starts a turn with the queued inputs. A built-in runs on its own at
+// the turn boundary. Ordinary inputs may join a running turn at its next
+// request, until a built-in blocks the queue.
 func (e *engine) begin() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.turn = &turn{start: len(e.conv.entries), ctx: ctx, cancel: cancel}
-	return e.request()
+	if e.queued[0].Builtin == "" {
+		return e.request()
+	}
+	switch command := e.take().Builtin; command {
+	case agent.Clear:
+		if err := e.clear(); err != nil {
+			return err
+		}
+	case agent.Compact:
+		return errors.New("Ur does not support /compact")
+	default:
+		return fmt.Errorf("Ur has no built-in command %q", command)
+	}
+	e.finish(agent.Result{Text: "Conversation cleared"})
+	return nil
 }
 
-// request takes every queued input into the turn and posts the next request,
-// built from Ur's instructions, read now, and the conversation, with the
-// current settings. The instructions are not part of the saved conversation.
+// take reports and removes the oldest queued input.
+func (e *engine) take() wire.Input {
+	in := e.queued[0]
+	e.queued = e.queued[1:]
+	e.emit(wire.Event{Type: wire.EventTaken, MessageID: in.MessageID})
+	return in
+}
+
+// request takes queued model inputs up to the first built-in and posts the
+// next request, built from Ur's instructions, read now, and the conversation,
+// with the current settings. The instructions are not part of the saved
+// conversation.
 func (e *engine) request() error {
-	for len(e.queued) > 0 {
-		in := e.queued[0]
-		e.queued = e.queued[1:]
-		e.emit(wire.Event{Type: wire.EventTaken, MessageID: in.MessageID})
+	for len(e.queued) > 0 && e.queued[0].Builtin == "" {
+		in := e.take()
 		var images []string
 		for _, image := range in.Images {
 			images = append(images, dataURL(image.MimeType, image.Data))

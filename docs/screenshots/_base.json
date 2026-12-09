@@ -76,9 +76,13 @@
             ]
           }
         ],
-        "skills": false
+        "skills": true
       }
     },
+    "commands": [
+      {"name": "clear", "description": "Start fresh model context"},
+      {"name": "compact", "description": "Compact the current conversation"}
+    ],
     "permission_modes": [
       {"id": "manual", "name": "Manual"},
       {"id": "auto", "name": "Auto"},
@@ -106,29 +110,34 @@
   },
   "skills": [
     {
-      "name": "review",
-      "description": "Review a change with a child session on another model or harness.",
-      "argument_hint": "[diff, branch, or files]"
+      "name": "ox-build",
+      "description": "Run the web client rewrite one milestone at a time.",
+      "argument_hint": "[milestone file to start from, if not the first unsigned one]"
     },
     {
-      "name": "pipeline",
-      "description": "Plan, implement, and review a change across three fresh child sessions.",
-      "argument_hint": "<the change>"
+      "name": "ox-milestone",
+      "description": "Carry one milestone of the web client rewrite through its tasks.",
+      "argument_hint": "[milestone file] [-- fix: changes the user asked for]"
     },
     {
-      "name": "research",
-      "description": "Fan out a question into read-only child sessions and synthesize findings.",
-      "argument_hint": "<question>"
+      "name": "ox-plan",
+      "description": "Explore a code or behavior change and write an implementation plan.",
+      "argument_hint": "[task naming its milestone file, brief path, or a small bug report or improvement]"
     },
     {
-      "name": "sweep",
-      "description": "Survey non-overlapping areas of a codebase and fix confirmed issues.",
-      "argument_hint": "<scope and question>"
+      "name": "ox-review",
+      "description": "Review changes, fix findings, and stage the review and fixes.",
+      "argument_hint": "[review scope]"
     },
     {
-      "name": "handoff",
-      "description": "Write session state to handoff.md and continue in a fresh session.",
-      "argument_hint": "[focus]"
+      "name": "ox-task",
+      "description": "Carry one web client rewrite task through plan, work, and review.",
+      "argument_hint": "[task description naming its milestone file, rules, and scenes]"
+    },
+    {
+      "name": "ox-work",
+      "description": "Implement a plan, write a work log, and stage the changes for review.",
+      "argument_hint": "[plan path or slug]"
     }
   ],
   "iphone_pairing": {

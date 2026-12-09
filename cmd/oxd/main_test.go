@@ -215,7 +215,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	harnesses := map[string]agent.Harness{
 		"claude":   claude.Harness("claude", false, "", autocheck.Decider{}),
 		"ur":       ur.Harness("ur", "", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
-		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", nil, autocheck.Decider{}),
+		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", "", nil, autocheck.Decider{}),
 		"picky":    {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"optional": {Start: fake.Start, CheckEfforts: refuseEfforts, Optional: true},
 		"plain":    {Start: fake.Start},
@@ -329,7 +329,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	plugin := t.TempDir()
-	a, err := newHarnesses(cfg, "ur", "", t.TempDir(), plugin, "", openrouter.NewMemory(""))["claude"].Start(agent.Options{
+	a, err := newHarnesses(cfg, "ur", "", t.TempDir(), plugin, "", "", openrouter.NewMemory(""))["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {

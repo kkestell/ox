@@ -792,6 +792,57 @@ func TestInputDuringTurnRunsNext(t *testing.T) {
 	}
 }
 
+// A built-in waits for the active turn (including its tool loop) to finish;
+// prompts before it may steer the turn, but it and later prompts may not.
+func TestBuiltinDuringTurnRunsNext(t *testing.T) {
+	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+		if n == 0 {
+			sseCalls(w, "pre-clear reply", call{"call_1", "shell", `{"command":"echo hi"}`})
+			return
+		}
+		sse(w, fmt.Sprint("reply ", n))
+	})
+	r.send("p1", "pre-clear sentinel")
+	r.request()
+	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+	r.send("p2", "steer before clear")
+	if err := r.agent.Send(agent.Input{MessageID: "clear", Text: "/clear", Builtin: agent.Clear}); err != nil {
+		t.Fatal(err)
+	}
+	r.send("p3", "after clear")
+	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
+		t.Fatal(err)
+	}
+	var ordered []string
+	for _, u := range r.turn() {
+		switch u.Type {
+		case agent.UpdatePrompt, agent.UpdateResult:
+			ordered = append(ordered, u.Type+" "+u.MessageID)
+			if u.Type == agent.UpdateResult && u.Result.IsError {
+				t.Errorf("%s failed: %+v", u.MessageID, u.Result)
+			}
+		}
+	}
+	want := []string{"prompt p2", "result p2", "prompt clear", "result clear", "prompt p3", "result p3"}
+	if !slices.Equal(ordered, want) {
+		t.Errorf("updates %q, not %q", ordered, want)
+	}
+	if got := contents(r.request().body); !slices.Equal(got, []string{"pre-clear sentinel", "pre-clear reply", "Exit code: 0\n\nhi\n", "steer before clear"}) {
+		t.Errorf("the preceding turn's next request: %q", got)
+	}
+	if got := contents(r.request().body); !slices.Equal(got, []string{"after clear"}) {
+		t.Errorf("the request after clear: %q", got)
+	}
+	select {
+	case req := <-r.requests:
+		t.Errorf("unexpected provider request %v", req.body)
+	default:
+	}
+	if !r.agent.Parkable() {
+		t.Error("not parkable once idle")
+	}
+}
+
 // A permission mode set mid-turn is reported once ur acknowledges it, and
 // routes ur's next tool call. A model and effort change finishes once ur
 // acknowledges it, and applies to the next request.
@@ -1056,7 +1107,12 @@ func TestResumeDuringTurn(t *testing.T) {
 // A conversation survives a new agent, which sends each reply as one message.
 func TestResume(t *testing.T) {
 	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		sse(w, [][]string{{"o", "ne"}, {"two"}, {"three"}}[n]...)
+		replies := [][]string{{"o", "ne"}, {"two"}, {"three"}, {"four"}, {"five"}}
+		if n >= len(replies) {
+			sse(w, "extra reply")
+			return
+		}
+		sse(w, replies[n]...)
 	})
 	r.send("p1", "hi")
 	r.idle()
@@ -1086,6 +1142,82 @@ func TestResume(t *testing.T) {
 	}
 	if got := systemMessages(body); len(got) != 1 || body["messages"].([]any)[0].(map[string]any)["role"] != "system" {
 		t.Errorf("the resumed request has system messages %q, not one first", got)
+	}
+
+	// Compaction fails as its own transcript turn, not as a provider request.
+	if err := r.agent.Send(agent.Input{MessageID: "compact", Text: "/compact focus", Content: "focus", Builtin: agent.Compact}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := r.until(func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
+	if prompt.MessageID != "compact" || prompt.Text != "/compact focus" {
+		t.Errorf("compact prompt: %+v", prompt)
+	}
+	result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateResult })
+	if result.MessageID != "compact" || !result.Result.IsError || result.Result.Text != "Ur does not support /compact" {
+		t.Errorf("compact result: %+v", result)
+	}
+	r.idle()
+	select {
+	case req := <-r.requests:
+		t.Errorf("compact sent a provider request: %v", req.body)
+	default:
+	}
+	r.send("p4", "fourth")
+	r.idle()
+	if got := contents(r.request().body); !slices.Equal(got, []string{"hi", "one", "again", "two", "third", "three", "fourth"}) {
+		t.Errorf("the request after compact: %q", got)
+	}
+	if len(r.tokens) != 1 {
+		t.Fatalf("compact changed the token: %q", r.tokens)
+	}
+
+	// Clear preserves the old file and publishes a new, already persisted token
+	// while keeping the same agent and transcript.
+	oldPath := r.file()
+	old, err := os.ReadFile(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.agent.Send(agent.Input{MessageID: "clear", Text: "/clear", Builtin: agent.Clear}); err != nil {
+		t.Fatal(err)
+	}
+	prompt = r.until(func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
+	if prompt.MessageID != "clear" || prompt.Text != "/clear" {
+		t.Errorf("clear prompt: %+v", prompt)
+	}
+	result = r.until(func(u agent.Update) bool { return u.Type == agent.UpdateResult })
+	if result.MessageID != "clear" || result.Result.IsError {
+		t.Errorf("clear result: %+v", result)
+	}
+	if len(r.tokens) != 2 || r.tokens[1] == "" || r.tokens[1] == r.tokens[0] {
+		t.Fatalf("clear tokens: %q", r.tokens)
+	}
+	if data, err := os.ReadFile(filepath.Join(r.dir, r.tokens[1]+".jsonl")); err != nil || len(data) != 0 {
+		t.Fatalf("new conversation file: %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(oldPath); err != nil || !bytes.Equal(data, old) {
+		t.Errorf("clear changed the old conversation file: %q, %v", data, err)
+	}
+	r.idle()
+	select {
+	case req := <-r.requests:
+		t.Errorf("clear sent a provider request: %v", req.body)
+	default:
+	}
+	if !r.agent.Parkable() {
+		t.Fatal("not parkable immediately after clear")
+	}
+	r.agent.Stop()
+	if err := r.launch(r.tokens[1]); err != nil {
+		t.Fatal(err)
+	}
+	r.send("p5", "fresh")
+	r.idle()
+	if got := contents(r.request().body); !slices.Equal(got, []string{"fresh"}) {
+		t.Errorf("the resumed request after clear: %q", got)
+	}
+	if len(r.tokens) != 2 {
+		t.Errorf("resuming the cleared conversation published another token: %q", r.tokens)
 	}
 }
 
@@ -1283,6 +1415,43 @@ func TestSaveFailure(t *testing.T) {
 		r.idle()
 		if got := contents(r.request().body); !slices.Equal(got, []string{"again"}) {
 			t.Errorf("the first request's messages %q", got)
+		}
+	})
+
+	t.Run("clear", func(t *testing.T) {
+		r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, _ int) {
+			sse(w, "ok")
+		})
+		r.send("p1", "hi")
+		r.idle()
+		r.request()
+		if err := os.Chmod(r.dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(r.dir, 0o700)
+		if err := r.agent.Send(agent.Input{MessageID: "clear", Text: "/clear", Builtin: agent.Clear}); err != nil {
+			t.Fatal(err)
+		}
+		result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateResult })
+		if result.MessageID != "clear" || !result.Result.IsError || !strings.HasPrefix(result.Result.Text, "Ur could not clear the conversation: ") {
+			t.Errorf("result %+v %+v", result, result.Result)
+		}
+		r.idle()
+		if len(r.tokens) != 1 {
+			t.Errorf("failed clear changed the token: %q", r.tokens)
+		}
+		select {
+		case req := <-r.requests:
+			t.Errorf("clear sent a provider request: %v", req.body)
+		default:
+		}
+		if err := os.Chmod(r.dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r.send("p2", "again")
+		r.idle()
+		if got := contents(r.request().body); !slices.Equal(got, []string{"hi", "ok", "again"}) {
+			t.Errorf("the request after failed clear: %q", got)
 		}
 	})
 

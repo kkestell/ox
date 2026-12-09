@@ -130,12 +130,12 @@ flowchart TD
 | `cmd/autoeval` | Measuring `autocheck` against Bash calls mined from Claude Code's auto-mode transcripts.                                                                                                                                                                                                                                                                                    |
 | `cmd/oxd`      | Resolving socket, database, and config paths, checking configured harnesses, and holding the socket until sessions stop and every process in `children` exits. A second stop signal ends `children` and exits at once. With `-menu-bar`, it binds the socket, then shows a menu bar item on the main thread while it serves; Quit sends `oxd` SIGINT, the same stop signal. |
 | `paths`        | Resolving Ox's file locations.                                                                                                                                                                                                                                                                                                                                              |
-| `skills`       | Reading the user's skills directory as Claude names its skills.                                                                                                                                                                                                                                                                                                             |
+| `skills`       | Scanning installed skill files, deciding their names and visibility, and expanding explicit invocations.                                                                                                                                                                                                                                                                    |
 | `config`       | Writing the built-in default to a missing config file, loading each harness's models and efforts, the defaults, and the titling model, and validating settings against them.                                                                                                                                                                                                |
 | `server`       | Client and MCP connections, each session's goroutine and agent, method dispatch, and error codes. Each connection writes through its own queue so sessions never wait on a client.                                                                                                                                                                                          |
 | `store`        | SQLite database of workspaces, sessions, `children`, `worktrees`, `worktree_branches`, `archived`, `pinned`, `titles`, `reads`, session events, and images, held exclusively through an adjacent lock file from open to close.                                                                                                                                              |
 | `jsonrpc`      | Request validation and the response and notification types.                                                                                                                                                                                                                                                                                                                 |
-| `agent`        | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and prompt and config checks, options, and shared updates, snapshots, settings, and errors. The harnesses share its kill and startup limits and lost-conversation notice; Claude and Pi share its instruction-file directory walk.                                                                         |
+| `agent`        | The `Agent` interface, the `Harness` of `Start`, one-shot `Ask`, and config checks, options, and shared updates, snapshots, settings, and errors. The harnesses share its kill and startup limits and lost-conversation notice; Claude and Pi share its instruction-file directory walk.                                                                                    |
 | `children`     | The set of child processes `oxd` waits for on shutdown and ends on a second stop signal: a harness receives SIGTERM, on which it ends its tool processes, and any other process is killed. A process joins on start and leaves once reaped; none can start after the set is killed.                                                                                         |
 | `process`      | A harness process on pipes `oxd` owns: each stdout line delivered as an event without blocking the reader, stderr logged with its tail kept, and the exit delivered after the last line.                                                                                                                                                                                    |
 | `claude`       | The Claude Code harness: launching and initializing `claude`, its stream-json wire format, and its `Agent` state machine.                                                                                                                                                                                                                                                   |
@@ -216,6 +216,14 @@ lifecycle. Its owners:
   one place that decides it, and every change to either position announces the
   change in the critical section that made it. A database from before read
   positions starts each session read.
+- **Command resolution:** `Server.checkPrompt` classifies actual user prompts
+  before creation or delivery, using the built-in command catalog served by
+  `harness/list` and the same installed skill scan as `skill/list`. A skill
+  invocation keeps its original text for history and supplies the model with the
+  absolute source file and directory, the body without frontmatter, and
+  arguments substituted for `$ARGUMENTS` or appended to the body. A built-in
+  becomes a typed command rather than text for each harness to parse. Messages
+  and reports between sessions do not go through this classification.
 - **Input acceptance:** The agent owns every untaken input (user prompts and
   messages) with its ID, text, and attribution until taken or dropped. The
   session hands inputs to the agent as they arrive, starting a parked session
@@ -454,7 +462,9 @@ stateDiagram-v2
   [launch flags](harnesses/claude-code.md#persistent-session)). At daemon
   startup `claude.WritePlugin` writes a plugin manifest and a symlink to the
   user's [skills directory](../configuration.md), which each Claude process
-  loads.
+  loads for model discovery. Explicit user invocations reach Claude already
+  expanded; only the two built-in commands use native Claude slash commands,
+  with Claude's existing command lifecycle and resume-token handling.
 - **Output reader:** One stdout reader runs from spawn to exit, draining the
   pipe into an independent delivery queue. Each JSON line and each other
   nonblank line (as plain text) is delivered before the exit event (which
@@ -527,7 +537,10 @@ The `ur` process:
   interrupt or stop cancels the turn's context, and the loop drops the answer of
   an ended turn.
 - Owns the JSONL conversation file named by its resume token, reconstructing an
-  interrupted call's outcome when resuming.
+  interrupted call's outcome when resuming. Typed context commands run at turn
+  boundaries in input order: clear persists an empty conversation under a new
+  token before reporting it; compact reports an error without changing context.
+  Neither calls OpenRouter.
 - Stops when its stdin ends, on `SIGTERM`, which `children.KillAll` also sends,
   or when the forwarder exits: it ends the turn, kills its commands' process
   groups, closes the forwarder's stdin, and exits once they are reaped and the
@@ -544,7 +557,11 @@ reports the conversation lost, or breaks the protocol.
 `oxd` starts one `pi --mode rpc` process per running Pi session, in the
 session's directory, with the model, thinking level, Ox's instructions, Ox's
 extension, and the session file to resume as flags, and drives it over
-[Pi's RPC protocol](harnesses/pi.md).
+[Pi's RPC protocol](harnesses/pi.md). At each persistent start, the system
+prompt includes the names, descriptions, and absolute paths of model-visible
+installed Ox skills, identifying them as the source for Ox workflows. It does
+not load the skill bodies or explicit-only skills into that prompt, and does not
+alter Pi's own resource discovery.
 
 `oxd` writes Ox's extension, embedded from
 [`internal/pi/ox.js`](../../internal/pi/ox.js), at startup when the
@@ -562,25 +579,31 @@ declined at once.
 
 The agent's phase is one value:
 
-| Phase          | Meaning                                                                                                                                              | Leaves on                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `starting`     | Pi has not answered `get_state`; inputs sent meanwhile wait unwritten. Past the startup limit, Ox has asked Pi to exit, and the exit ends the start. | `get_state` matches, mismatch, exit, `Stop`. |
-| `ready`        | Inputs are written, one `prompt` outstanding at a time.                                                                                              | Configuration, interrupt, exit, `Stop`.      |
-| `configuring`  | `set_model`, `set_thinking_level`, and `get_state` run in turn; inputs wait unwritten.                                                               | `get_state` read back, exit, `Stop`.         |
-| `interrupting` | Waiting for the outstanding `prompt`'s answer, then for `abort`'s; inputs wait unwritten, and dialogs are cancelled.                                 | `abort` answered, exit, `Stop`.              |
-| `exited`       | The agent has ended and dropped every untaken input.                                                                                                 | —                                            |
+| Phase          | Meaning                                                                                                                                              | Leaves on                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `starting`     | Pi has not answered `get_state`; inputs sent meanwhile wait unwritten. Past the startup limit, Ox has asked Pi to exit, and the exit ends the start. | `get_state` matches, mismatch, exit, `Stop`.             |
+| `ready`        | Inputs are written, one `prompt` outstanding at a time.                                                                                              | Configuration, context command, interrupt, exit, `Stop`. |
+| `commanding`   | A built-in context command is in progress; later inputs wait unwritten, and any interrupt waits for the operation to settle.                         | Command completes, exit, `Stop`.                         |
+| `configuring`  | `set_model`, `set_thinking_level`, and `get_state` run in turn; inputs wait unwritten.                                                               | `get_state` read back, exit, `Stop`.                     |
+| `interrupting` | Waiting for the outstanding `prompt`'s answer, then for `abort`'s; inputs wait unwritten, and dialogs are cancelled.                                 | `abort` answered, exit, `Stop`.                          |
+| `exited`       | The agent has ended and dropped every untaken input.                                                                                                 | —                                                        |
 
-- **Inputs:** Each input is written as a `prompt` that steers, once Pi has
-  answered the one before and is not compacting. `sent` counts the inputs
-  written and not yet taken; Pi's next user message takes the oldest.
+- **Inputs:** Each ordinary input is written as a `prompt` that steers, once Pi
+  has answered the one before and is not compacting. `sent` counts the inputs
+  written and not yet taken; Pi's next user message takes the oldest. Built-in
+  commands hold later inputs until the preceding run settles and the command
+  completes, using `new_session` for clear and `compact` for compaction.
 - **Interrupts:** Drop every unwritten input. While Pi runs or holds inputs, the
   agent waits for the outstanding `prompt`'s answer, cancels every open dialog,
   since Pi answers `abort` only once none is open, writes `clear_queue` and
   `abort`, and on `abort`'s answer drops the inputs Pi held.
 - **Resume:** The resume token is Pi's session file, reported at the first
-  completed non-system message after a new session or fork starts. `resumeFlag`
-  chooses `--fork` when the recorded directory differs from the run directory;
-  see [Pi's resume behavior](harnesses/pi.md#resume).
+  completed non-system message after a new session or fork starts. A successful
+  clear invalidates the prior token before reading the new session file from
+  `get_state`; Ox rechecks the model and thinking level and publishes the new
+  token when it is resumable. `resumeFlag` chooses `--fork` when the recorded
+  directory differs from the run directory; see
+  [Pi's resume behavior](harnesses/pi.md#resume).
 - **Startup check:** `pi.Harness.CheckEfforts` reads Pi's catalog once, and
   `cmd/oxd` applies the [configuration checks](../configuration.md) through
   `config.Withhold`.

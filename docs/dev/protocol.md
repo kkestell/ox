@@ -84,13 +84,16 @@ how its harness tracks background work and schedules.
 
 Returns `harnesses`, the configured harnesses, each with `models`, its models
 and effort levels as the [configuration file](../configuration.md) lists them,
-and `skills`, whether its sessions run the user's [skills](#skilllist);
-`permission_modes`, the permission modes every harness takes, `manual`, `auto`,
-and `yolo`; `defaults`, the harness, model, effort, and permission mode a new
-session starts with; and `ox_tools`, Ox's [MCP tools](#mcp-methods): `server`,
-the name the harnesses register the server under, and `names`, the tools' names
-without the harness's prefix. Claude and Pi name each tool
-`mcp__<server>__<name>`; Ur names it `<name>`.
+and `skills`, whether its sessions run the user's [skills](#skilllist) (true for
+Claude and Pi, false for Ur); `permission_modes`, the permission modes every
+harness takes, `manual`, `auto`, and `yolo`; `defaults`, the harness, model,
+effort, and permission mode a new session starts with; `ox_tools`, Ox's
+[MCP tools](#mcp-methods): `server`, the name the harnesses register the server
+under, and `names`, the tools' names without the harness's prefix; and
+`commands`, the built-in commands, each with its bare `name` and `description`.
+Claude and Pi name each tool `mcp__<server>__<name>`; Ur names it `<name>`.
+Clients autocomplete `/name` from `commands` on every harness and from
+[`skill/list`](#skilllist) on harnesses with `skills: true`.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
@@ -103,7 +106,7 @@ refusal in `exited`.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","notify_user","send_message","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]}}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","notify_user","send_message","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
 ```
 
 ## Skill methods
@@ -115,14 +118,15 @@ Each has `name`, and `description` and `argument_hint` when its `SKILL.md`
 frontmatter sets `description` and `argument-hint`. The daemon reads the
 directory on every request.
 
-Skills are named as Claude names them. A skill is a directory holding a
-`SKILL.md`; its name is the frontmatter's `name` when that is nonblank and has
-no whitespace, and the directory's name otherwise. A `SKILL.md` without
-frontmatter is a skill under its directory's name. A skill whose name has
-whitespace, or whose frontmatter sets `user-invocable` to anything but `true`,
-`yes`, `on`, or `1` in any case, is left out. Where two directories give one
-name, the first by directory name is listed. A missing skills directory lists no
-skills; any other failure to read it fails the request with `-32000`.
+A skill is a directory holding a `SKILL.md`; its name is the frontmatter's
+`name` when that is nonblank and has no whitespace, and the directory's name
+otherwise. A `SKILL.md` without frontmatter is a skill under its directory's
+name. A skill whose name has whitespace, or whose frontmatter sets
+`user-invocable` to anything but `true`, `yes`, `on`, or `1` in any case, is
+left out. Where two directories give one name, the first eligible directory by
+directory name is listed. Names reserved by built-in commands (`clear` and
+`compact`) are left out. A missing skills directory lists no skills; any other
+failure to read it fails the request with `-32000`.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"skill/list","params":{}}
@@ -371,11 +375,24 @@ with the reason. Any other session whose directory no longer exists returns
 prompt was given to the harness, or is held until it has started or a pending
 model or effort change has applied or failed; its output and eventual result
 arrive through `session/update` notifications. A failed start drops the prompt
-with `prompt_cancelled` and reports why with `exited`. For Claude, a prompt
-whose first word is `/model` or `/effort` is refused with `-32602`, without
-starting a parked session. Use [`session/configure`](#sessionconfigure) to
-change those settings. An archived session refuses the prompt with `-32000`
-`session is archived`.
+with `prompt_cancelled` and reports why with `exited`. An archived session
+refuses the prompt with `-32000` `session is archived`.
+
+A first word beginning with `/` in a user prompt names a command or installed
+skill. The commands `/clear` and `/compact [instructions]` are reserved on all
+harnesses. `/clear` starts fresh model context, keeping the session, settings,
+and visible transcript, including across parking or daemon restart. `/compact`
+compacts the current conversation without changing its identity. Ur accepts
+`/compact`, but reports an unsupported-command error in that prompt's result
+without changing the conversation. Built-in commands do not take images, and
+`/clear` does not take arguments; either is refused with `-32602`. Otherwise
+`/name [arguments]` runs the installed skill of that name on a harness with
+skill support. An unrecognized name, including a skill hidden from user
+invocation, returns `-32602` `Unknown skill: <name>` before starting a parked
+session, queueing an input, or creating a session. Native harness commands and a
+namespace such as `/ox:` are not passed through. Use
+[`session/configure`](#sessionconfigure) to change model and effort.
+Inter-session messages and reports are not user commands.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"session/send","params":{"session_id":"session-id","text":"Explain this repository."}}

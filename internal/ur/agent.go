@@ -226,13 +226,14 @@ func (a *Agent) Snapshot() agent.Snapshot {
 	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
 
-// Send writes the input to ur at once. Ur takes it into its running turn before
-// the turn's next request, or starts a turn with it.
+// Send writes the input to ur at once. Ur takes ordinary inputs into its
+// running turn at the next request, up to the first built-in, which runs in a
+// turn of its own.
 func (a *Agent) Send(input agent.Input) error {
 	if a.exited {
 		return agent.ErrExited
 	}
-	in := &wire.Input{MessageID: input.MessageID, Content: input.Content}
+	in := &wire.Input{MessageID: input.MessageID, Content: input.Content, Builtin: input.Builtin}
 	for _, image := range input.Images {
 		in.Images = append(in.Images, wire.Image{MimeType: image.MimeType, Data: image.Data})
 	}

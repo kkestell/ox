@@ -28,7 +28,7 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
 
-Every stage session, on either harness, gets the same message below and follows its skill from the file. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle.
+Every stage session, on either harness, gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle.
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
@@ -50,7 +50,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 4. Start the planning session with this message:
 
-   > Read `skills/ox-plan/SKILL.md` and follow it to plan <task>. Record each answer the user gives you under "Decisions made during the build" in the milestone file it belongs to, and stage that file. When the plan is staged, reply with that skill's final response.
+   > Run the installed `/ox-plan <task>`. Record each answer the user gives you under "Decisions made during the build" in the milestone file it belongs to, and stage that file. When the plan is staged, reply with that skill's final response.
 
 5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. Take the plan path from its response.
 
@@ -58,7 +58,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 6. Start the work session with this message:
 
-   > Read `skills/ox-work/SKILL.md` and follow it to implement `<plan path>`. When the work is staged, reply with that skill's final response.
+   > Run the installed `/ox-work <plan path>`. When the work is staged, reply with that skill's final response.
 
 7. Take the review scope from the Next line of its response.
 
@@ -66,7 +66,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 8. Start the review session with this message:
 
-   > Read `skills/ox-review/SKILL.md` and follow it to review <review scope>. Start no other sessions. When the review is staged, reply with that skill's final response.
+   > Run the installed `/ox-review <review scope>`. Start no other sessions. When the review is staged, reply with that skill's final response.
 
 ## Visual check
 

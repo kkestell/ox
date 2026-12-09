@@ -33,11 +33,12 @@ type Command struct {
 	Settings  *agent.Settings `json:"settings,omitempty"`   // configure
 }
 
-// Input is a prompt for the model.
+// Input is model input or a resolved Ox command.
 type Input struct {
-	MessageID string  `json:"message_id"`
-	Content   string  `json:"content"`
-	Images    []Image `json:"images,omitempty"`
+	MessageID string        `json:"message_id"`
+	Content   string        `json:"content"`
+	Builtin   agent.Builtin `json:"builtin,omitempty"`
+	Images    []Image       `json:"images,omitempty"`
 }
 
 // Image is an image attached to an input or returned by a tool. Data travels

@@ -102,11 +102,10 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 
 // sendPrompt refuses a user prompt while any input waits for the agent to
 // take it; a message waits its turn instead.
-func (sess *session) sendPrompt(prompt userPrompt) (string, error) {
+func (sess *session) sendPrompt(input agent.Input) (string, error) {
 	if len(sess.snapshot().Queued) != 0 {
 		return "", agent.ErrBusy
 	}
-	input := agent.Input{MessageID: newID(), Text: prompt.text, Images: prompt.images, Content: prompt.text}
 	if err := sess.deliver(input); err != nil {
 		return "", err
 	}
