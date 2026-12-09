@@ -10,7 +10,12 @@ const html = `<meta name="viewport" content="width=device-width,initial-scale=1,
     window.first = [window.token, sessionStorage.getItem('last')];
     sessionStorage.setItem('last', window.token);
     window.samples = [];
-    addEventListener('click', e => samples.push({id:e.target.id, trusted:e.isTrusted, x:e.clientX, y:e.clientY}), true);
+    for (const type of ['touchstart','touchend','pointerdown','pointerup','mousedown','mouseup','click','dblclick'])
+      addEventListener(type, e => {
+        const point = e.changedTouches?.[0] ?? e;
+        samples.push({t: performance.timeOrigin + e.timeStamp, type, id:e.target.id, trusted:e.isTrusted,
+          x:point.clientX, y:point.clientY, detail:e.detail});
+      }, {capture:true, passive:true});
   </script>
   <style>body { height: 300vh } section { position:fixed; display:flex } button { width:42px;height:32px }
     .upper {top:4px;left:4px} .lower {bottom:4px;right:4px}</style>
@@ -33,6 +38,26 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 const browser = await webkit.launch({ executablePath: resolve(import.meta.dirname, "browser.py") });
 const failures = [];
 const counts = {};
+
+async function singleClicks(page, ids, action) {
+  const before = await page.evaluate(() => window.samples.length);
+  await action();
+  await page.waitForFunction(
+    ([start, count]) => window.samples.slice(start).filter((e) => e.type === "click").length >= count,
+    [before, ids.length],
+  );
+  const events = await page.evaluate((n) => window.samples.slice(n), before);
+  if (process.env.OX_IOS_INPUT_TRACE) console.log(JSON.stringify({ ids, events }));
+  for (const type of ["touchstart", "touchend", "click"]) {
+    assert.deepEqual(
+      events.filter((e) => e.type === type).map((e) => [e.id, e.trusted, e.detail]),
+      [...ids].map((id) => [id, true, type === "click" ? 1 : 0]),
+      JSON.stringify(events),
+    );
+  }
+  assert.ok(!events.some((e) => e.type === "dblclick"), JSON.stringify(events));
+}
+
 async function check(cycle, name, fn) {
   counts[name] = (counts[name] ?? 0) + 1;
   try {
@@ -93,16 +118,20 @@ try {
         for (const id of order) {
           await check(cycle, `${phase} tap ${id}`, async () => {
             const button = page.getByRole("button", { name: id, exact: true });
-            const before = await page.evaluate(() => window.samples.length);
-            const rect = await button.boundingBox();
-            await button.click();
-            await page.waitForFunction((n) => window.samples.length > n, before, { timeout: 1000 });
-            const [event] = await page.evaluate((n) => window.samples.slice(n), before);
-            assert.equal(event.id, id, JSON.stringify({ rect, event }));
-            assert.equal(event.trusted, true);
+            await singleClicks(page, id, () => button.click());
           });
         }
       }
+      await check(cycle, "three independent single clicks", async () => {
+        const centers = {};
+        for (const id of ["A", "B"]) {
+          const { x, y, width, height } = await page.getByRole("button", { name: id, exact: true }).boundingBox();
+          centers[id] = [x + width / 2, y + height / 2];
+        }
+        await singleClicks(page, "ABB", async () => {
+          for (const id of "ABB") await page.mouse.click(...centers[id]);
+        });
+      });
     } finally {
       await page.close();
     }

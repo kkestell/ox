@@ -4,8 +4,13 @@ import asyncio
 import base64
 import json
 import os
+import time
 import uuid
 from inspector import Inspector, http_page, run
+
+
+# UITapGestureRecognizer.maximumIntervalBetweenSuccessiveTaps on the target iOS 27.2 runtime.
+MULTI_TAP_WINDOW = 0.350
 
 
 def log(*parts):
@@ -26,6 +31,8 @@ class Bridge:
         self.i = Inspector(self.event)
         self.axe = os.environ['OX_IOS_AXE']
         self.udid = os.environ['OX_IOS_UDID']
+        self.tap_lock = asyncio.Lock()
+        self.next_single_tap = 0.0
 
     def send(self, msg):
         self.out.write(json.dumps(msg, separators=(',', ':')).encode() + b'\0')
@@ -149,8 +156,16 @@ class Bridge:
                 # Measured with trusted touchstart on this portrait iPhone 17 Pro,
                 # expanded bottom address bar, unzoomed page. Units: points, not pixels.
                 x, y = p['x'], p['y'] + 62
-                await run(self.axe, 'tap', '--udid', self.udid, '-x', str(x), '-y', str(y), '--tap-style', 'physical')
-                log('tap', x, y)
+                # clickCount=1 means a new gesture, not the next contact in a double tap.
+                async with self.tap_lock:
+                    loop = asyncio.get_running_loop()
+                    remaining = self.next_single_tap - loop.time()
+                    if remaining > 0:
+                        await asyncio.sleep(remaining)
+                    log('tap-begin', x, y, time.time_ns() // 1_000_000)
+                    await run(self.axe, 'tap', '--udid', self.udid, '-x', str(x), '-y', str(y), '--tap-style', 'physical')
+                    self.next_single_tap = loop.time() + MULTI_TAP_WINDOW
+                    log('tap', x, y, time.time_ns() // 1_000_000)
             return {}
         raise ValueError('unsupported browser command '+m)
 

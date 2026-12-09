@@ -1,10 +1,10 @@
 # Unchanged Playwright tests on Simulator Safari
 
-**Yes for `navigation.spec.ts`; no as a drop-in replacement for Ox’s `phone` project.** Playwright 1.65.1 ran its own selectors, actionability checks, request listeners and assertions against Mobile Safari 27.2 in a headless iPhone 17 Pro Simulator. No spec, fixture, client, dependency or Playwright source was modified. The stock inspector can intercept requests and install code before the first inline script. All 70 navigation taps worked. A separate adjacent-button stress probe recorded **four wrong-target events in 48 requested clicks**. A green navigation run does not make the input layer generally dependable. No synthetic DOM clicks were used.
+**Yes for `navigation.spec.ts`; no as a drop-in replacement for Ox’s `phone` project.** Playwright 1.65.1 ran its own selectors, actionability checks, request listeners and assertions against Mobile Safari 27.2 in a headless iPhone 17 Pro Simulator. No spec, fixture, client, dependency or Playwright source was modified. The stock inspector can intercept requests and install code before the first inline script. The bridge separates independent single clicks by UIKit’s multi-tap interval. Without that rule two contacts on adjacent buttons could become a double click on the first button. With it, all 66 requested stress clicks produced independent trusted clicks on their intended buttons. No synthetic DOM clicks were used.
 
 ## Reproduce
 
-Use a **disposable**, booted iPhone 17 Pro running iOS 27.2, portrait, Safari with the expanded bottom address bar and Web Inspector available. Do not point the bridge at a working Simulator: it opens and closes Safari tabs. The test device was `924223B5-5710-45D7-A0C4-8041C777363C` (Ox Safari Spike). It was shut down and deleted after measurement; Ox Dev remained booted and untouched. The bridge needs Python 3.11+, Xcode’s `xcrun` and a local AXe executable (tested with 2.2.0). No Appium server, SafariDriver, Simulator.app window, system installation or Playwright browser download is required for `ios`.
+Use a **disposable**, booted iPhone 17 Pro running iOS 27.2, portrait, Safari with the expanded bottom address bar and Web Inspector available. Do not point the bridge at a working Simulator: it opens and closes Safari tabs. The test device was `924223B5-5710-45D7-A0C4-8041C777363C` (Ox Safari Spike). The follow-up used a separate iPhone 17 Pro, `95D47B47-0F70-47AB-BDEF-4994DCFBDDDA`. Both are disposable; Ox Dev is not used by this project. The bridge needs Python 3.11+, Xcode’s `xcrun` and a local AXe executable (tested with 2.2.0). No Appium server, SafariDriver, Simulator.app window, system installation or Playwright browser download is required for `ios`.
 
 ```sh
 # From the root; provide the new disposable device’s actual UDID.
@@ -17,7 +17,7 @@ npm ci
 python3 ios/probe.py                               # raw inspector behavior
 node ios/features.mjs                              # public Playwright API probe
 npx playwright test navigation.spec.ts --project=ios --workers=1 --repeat-each=10 --retries=0
-node ios/stress.mjs                                # independent bounded run; nonzero on any mismatch
+OX_IOS_INPUT_TRACE=1 node ios/stress.mjs            # include timestamped DOM events; nonzero on any mismatch
 ```
 
 `playwright.config.ts` only adds `ios` when `OX_IOS_UDID` is set; it selects navigation only and runs one worker at a time. The existing global setup builds the current client and Go relay. Each test runs its own unchanged Unix-socket stand-in and loopback relay. Network assertions inspect the request Safari actually sent; the adapter neither submits a substitute RPC nor manufactures the assertion result.
@@ -63,7 +63,7 @@ These are **all distinct commands** used for the navigation run, including envel
 | `Runtime.enable`, `Runtime.callFunctionOn`, `Runtime.releaseObject`, `Console.enable`, `Worker.enable`, `Network.enable`, `Network.setExtraHTTPHeaders` | Pass. Playwright sends its real injected selector/expectation JS through `Runtime`; nothing returns hardcoded elements. |
 | `Runtime.evaluate` | Pass after mapping the synthetic context ID, if present. |
 | `DOM.getContentQuads`, `DOM.scrollIntoViewIfNeeded` | Emulate on the real remote object via `Runtime.callFunctionOn`: DOM client rectangles and nearest `scrollIntoView`. Rectangles are not transformed quads; single frame and no sub-rect scrolling. |
-| `Input.dispatchMouseEvent` | Emulate the move/down/up sequence as **one native left tap** on up. Physical AXe input, no move/hover, independent down/up, drag or right button semantics. |
+| `Input.dispatchMouseEvent` | Emulate the move/down/up sequence as **one native left tap** on up. Physical AXe input. For `clickCount:1`, start no earlier than 350 ms after the preceding tap completed: the requested gesture is not a double tap. No move/hover, independent down/up, drag, right button or explicit double-click semantics. |
 
 RWI handshake verbs sent: `_rpc_reportIdentifier:`, `_rpc_forwardGetListing:`, `_rpc_forwardSocketSetup:`, `_rpc_forwardSocketData:`, `_rpc_forwardDidClose:`. Receive app list/connection and listing messages, then `_rpc_applicationSentData:`; unwrap `Target.dispatchMessageFromTarget`. Native `Page.loadEventFired` / `Page.domContentEventFired` lack Playwright’s `frameId`; attach the known main-frame ID. Keep real `Page.frameNavigated` loader IDs. A document-start `navigation.currententrychange` listener reports actual `location.href` via a per-bridge console marker; turn it into `Page.navigatedWithinDocument` (stock did not emit one on a hash change). Forward `Network` lifecycle events; convert stock text `request.postData` into the base64 expected by `WKInterceptableRequest`. `Runtime.executionContextCreated` supplies the underlying context. Unknown browser commands error; the fixed-device configuration commands above are **no-ops**, not a complete emulator.
 
@@ -83,19 +83,19 @@ Additional commands in the capability and stress probes: **pass** `Network.setIn
 
 During development the initial raw-coordinate click missed; measuring the trusted event fixed it. Two pre-measurement spec runs stopped at the third test in `createPage` (15.6 and 11.1 s); the second diagnostic showed `page=None, app=None` although the seed page had loaded. Those were attachment failures, not failed assertions or taps. Replacing fresh inspector connections with a worker-long connection, handling both app discovery messages and acquiring fresh page senders gave six distinct attached tabs in a bounded lifecycle probe. The next complete spec took 13.5 s: six passed (1.4, 1.4, 2.0, 3.4, 2.0, 1.2 s in spec order), one desktop skip.
 
-**Ten repetitions on the same device, no retries, no failures:** 60 passed, 10 expected desktop skips, 0 unexpected, 0 flaky, 109.08 s wall time. The protocol trace recorded exactly 70 native tap dispatches for 70 requested clicks. Results below are test durations in seconds from the Playwright JSON reporter, in repetition order; skip times include fixture setup. No failed run was discarded.
+**Ten repetitions of the corrected bridge, no retries, no failures:** 60 passed, 10 expected desktop skips, 0 unexpected, 0 flaky, 119.01 s wall time. The protocol trace recorded exactly 70 native tap dispatches for 70 requested clicks. The original bridge also passed navigation 10/10 in 109.08 s; only the independent stress probe exposed the original gesture defect. Results below are the corrected run’s test durations in seconds from the Playwright JSON reporter, in repetition order; skip times include fixture setup. No failed run was discarded.
 
 | Test (`navigation.spec.ts` line) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Result |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Listing/catalog/selected session (37) | 3.01 | 1.43 | 2.33 | 2.29 | 2.58 | 1.50 | 1.38 | 2.46 | 1.33 | 2.31 | 10 pass |
-| Another session URL shows its content (53) | 1.78 | 1.32 | 1.04 | 1.04 | 1.10 | 1.38 | 1.38 | 1.02 | 1.39 | 1.03 | 10 pass |
-| Refused session (65) | 1.69 | 1.48 | 1.54 | 1.56 | 1.58 | 1.51 | 1.48 | 1.75 | 1.44 | 1.58 | 10 pass |
-| Desktop Files (74) | 0.54 | 0.55 | 0.55 | 0.54 | 0.55 | 0.56 | 0.56 | 0.56 | 0.55 | 0.55 | 10 skip |
-| Files / Back / Forward stack (90) | 2.03 | 2.04 | 2.03 | 2.02 | 2.05 | 2.04 | 2.04 | 2.04 | 2.03 | 2.03 | 10 pass |
-| Back from linked file (117) | 2.06 | 1.56 | 1.53 | 1.55 | 2.09 | 2.12 | 1.51 | 2.10 | 1.58 | 1.55 | 10 pass |
-| Another session closes the file (129) | 1.05 | 1.02 | 1.01 | 1.03 | 1.05 | 1.08 | 1.06 | 1.43 | 1.06 | 1.03 | 10 pass |
+| Listing/catalog/selected session (37) | 1.53 | 1.50 | 1.50 | 1.43 | 1.63 | 1.50 | 1.65 | 1.66 | 1.52 | 1.61 | 10 pass |
+| Another session URL shows its content (53) | 1.73 | 1.17 | 1.58 | 1.68 | 1.15 | 1.17 | 1.13 | 1.12 | 1.12 | 1.54 | 10 pass |
+| Refused session (65) | 1.49 | 1.45 | 1.71 | 1.68 | 1.46 | 1.45 | 1.48 | 1.47 | 1.45 | 1.48 | 10 pass |
+| Desktop Files (74) | 0.55 | 0.55 | 0.55 | 0.54 | 0.55 | 0.55 | 0.55 | 0.55 | 0.55 | 0.55 | 10 skip |
+| Files / Back / Forward stack (90) | 2.96 | 3.00 | 2.97 | 3.00 | 2.94 | 2.97 | 2.96 | 2.90 | 2.97 | 3.07 | 10 pass |
+| Back from linked file (117) | 2.52 | 2.60 | 2.48 | 2.45 | 2.45 | 2.45 | 2.49 | 2.60 | 2.59 | 2.45 | 10 pass |
+| Another session closes the file (129) | 0.93 | 0.95 | 0.99 | 1.02 | 0.95 | 0.98 | 1.03 | 0.95 | 0.91 | 0.98 | 10 pass |
 
-### Independent stress result — not green
+### Original stress result — before the gesture fix
 
 `ios/stress.mjs` ran once after the ten navigation repetitions. It creates six tabs on one origin, checks the init-script token and absence of the preceding tab’s `sessionStorage`, holds the first of two concurrently intercepted POSTs until the rewritten second reply reaches the page, then alternates taps across adjacent 42×32 CSS-point buttons, before and after scrolling. It inspects the **first DOM click recorded after each request**, including target and `isTrusted`; it does not retry a failed assertion. The target buttons have no application behavior that could make a wrong tap look correct.
 
@@ -106,9 +106,29 @@ During development the initial raw-coordinate click missed; measuring the truste
 | Initial four targets | **20/24 passed** |
 | Same targets after scrolling one viewport | 24/24 passed |
 
-**Every failure:** cycles **2, 3, 4 and 6**, first A→B transition, one failed check per cycle. B’s box was `(46,4,42,32)`, requested center CSS `(67,20)`, AXe screen `(67,82)`; the first click observed for B was trusted but reported **A at `(25,20)`**, A’s previous center. In each failing cycle the pipe received **two** down/up sequences at B’s center for one `locator.click()`; the two passing cycles got one. Total: **52 physical taps for 48 requested clicks**. The probe exited 1; it was not rerun. The trace establishes the mismatch and Playwright’s additional dispatch, not whether AXe repeated a previous touch, Safari retargeted it, or a delayed click crossed operations. Next diagnostic: correlate timestamped touch/pointer/click sequences with the HID command boundaries. Do not mask it with retries or a fixed sleep.
+**Every failure:** cycles **2, 3, 4 and 6**, first A→B transition, one failed check per cycle. B’s box was `(46,4,42,32)`, requested center CSS `(67,20)`, AXe screen `(67,82)`; the first click observed for B was trusted but reported **A at `(25,20)`**, A’s previous center. In each failing cycle the pipe received **two** down/up sequences at B’s center for one `locator.click()`; the two passing cycles got one. Total: **52 physical taps for 48 requested clicks**. The probe exited 1. That first trace alone did not identify where the target changed.
 
-Local evidence: `.state/ios/nav-ten.{json,txt,log}`, `.state/ios/features.log`, `.state/ios/stress{.log,-result.txt}`. With `OX_IOS_UDID` unset the unmodified `desktop`/`phone` projects also passed: 78 passed, 10 existing skips. Web unit tests: 119 passed; `npm run lint` passed.
+### Diagnosis and correction: two contacts, one double click
+
+The diagnostic recorded each AXe command’s timestamps and Safari’s trusted touch, pointer, mouse, click and double-click sequence. On the unchanged input path it caught 12 double clicks in 48 contacts. In cycle 4, initial A→B, with time relative to A’s release:
+
+| Time | Observation |
+| ---: | --- |
+| 0 ms | `touchend` A, x=25 |
+| +19 ms | `click` A, x=25, `detail=1` |
+| +127 ms | Begin `axe tap -x 67 -y 82 --tap-style physical` |
+| +333 ms | `pointerdown` and `touchstart` **B**, CSS x=67 |
+| +437 ms | `pointerup` and `touchend` **B**, CSS x=67 |
+| +453 ms | `mousedown`, `mouseup`, `click(detail=2)` and `dblclick` **A**, CSS x=25 |
+| +477 ms | AXe command returns |
+
+Safari recognized the second physical contact correctly and then generated the double-click mouse events at the **first** tap position. The first A click had already arrived. This was neither an x-offset error nor a recorder mistaking that first click for B. A raw inspector/AXe control (no Playwright) also showed `click(A,1), click(B,1)` without a `dblclick` listener versus `click(A,1), click(A,2), dblclick(A,2)` with one when using simulator-style taps. Merely changing AXe’s tap style does not fix it. Playwright’s injected `_setupHitTargetInterceptors()` listens on `window` for `dblclick` as well as `click`. WebKit’s [`WKContentViewInteraction.mm`](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/ios/WKContentViewInteraction.mm) enables `_doubleTapGestureRecognizerForDoubleClick` when the hit node or window has a double-click listener. No app-specific double-click handler was necessary.
+
+**Fix:** preserve the `clickCount:1` in the *timing* of physical contacts. A two-tap `UITapGestureRecognizer` instantiated inside the iOS 27.2 Simulator reported `maximumIntervalBetweenSuccessiveTaps = 0.350000000` seconds. This is a target-runtime measurement, not the macOS double-click preference. The bridge serializes tap dispatches and stores the monotonic deadline at the previous **completed touch**. If the deadline is already past (or this is the first tap), it sends immediately. Otherwise it waits only the remainder. It does not sleep after every click, retry a failed tap, alter Safari’s event listeners or suppress legitimate DOM events. Recheck the UIKit value and the physical regression case on runtime upgrades; deliberate multi-tap gestures are not implemented.
+
+The corrected stress regression checks all touchstart/touchend/click targets, event counts, trust, `click.detail === 1` and absence of `dblclick`. In addition to 48 locator-driven taps it issues an unpaced coordinate sequence A→B→B in each of six tabs, testing adjacent **and identical** targets. Expected: 66 contacts, 66 single clicks. The AXe trace and DOM probe both observed exactly 66, with no wrong targets, double clicks or extra dispatches. All six fresh-tab and out-of-order POST checks also passed.
+
+Local evidence: `.state/ios/nav-{ten,fixed-ten}.{json,txt,log}`, `.state/ios/touch-final.{log,jsonl}`, `.state/ios/features.log`, `.state/ios/stress{.log,-result.txt}` (original run), `.state/ios/touch-{before,after}.{log,jsonl}` (diagnosis and fixed stress), `.state/ios/doubletap-styles.txt` (raw control), `.state/ios/tap-interval.m` (UIKit measurement). With `OX_IOS_UDID` unset the unmodified `desktop`/`phone` projects also passed: 78 passed, 10 existing skips. Web unit tests: 119 passed; `npm run lint` passed.
 
 ## Coverage beyond navigation
 
