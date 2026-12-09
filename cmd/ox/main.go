@@ -57,9 +57,6 @@ func main() {
 	if *webAddress == "" {
 		*webAddress = cfg.WebAddress
 	}
-	if *webAddress == "" {
-		log.Fatalf("%s: web_address is not configured", *configPath)
-	}
 	r, err := newRelay(*socketPath, *webAddress, cfg.Tailnet())
 	if err != nil {
 		log.Fatal(err)

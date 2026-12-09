@@ -34,9 +34,6 @@ func runInMenuBar(run func() error, webAddress string) error {
 		systray.SetTemplateIcon(menuBarIcon, menuBarIcon)
 		systray.SetTooltip("Ox")
 		show := systray.AddMenuItem("Show Ox", "Open Ox in the default browser")
-		if webAddress == "" {
-			show.Disable()
-		}
 		quit := systray.AddMenuItem("Quit", "Stop ox, oxd, and its sessions")
 		go func() {
 			quits := 0

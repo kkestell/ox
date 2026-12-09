@@ -39,8 +39,8 @@ type Config struct {
 	// RemotePort is the optional remote port, the TCP port for paired clients
 	// on other devices, on every interface.
 	RemotePort *uint16 `json:"remote_port,omitempty"`
-	// WebAddress is the host:port ox serves the web UI on, empty when the
-	// configuration sets none.
+	// WebAddress is the host:port ox serves the web UI on this machine,
+	// defaultWebAddress when the configuration sets none.
 	WebAddress string `json:"web_address,omitempty"`
 	// TailscaleIP and TailscalePort, set together, are this machine's
 	// Tailscale IPv4 address and the port ox also serves the web UI on there.
@@ -129,10 +129,11 @@ func Load(path string) (*Config, error) {
 	if config.RemotePort != nil && *config.RemotePort < 1024 {
 		return nil, fmt.Errorf("%s: remote_port must be at least 1024", path)
 	}
-	if config.WebAddress != "" {
-		if _, err := WebHost(config.WebAddress); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
+	if config.WebAddress == "" {
+		config.WebAddress = defaultWebAddress
+	}
+	if _, err := WebHost(config.WebAddress); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if config.TailscaleIP.IsValid() != (config.TailscalePort != 0) {
 		return nil, fmt.Errorf("%s: tailscale_ip and tailscale_port are set together", path)
@@ -173,6 +174,10 @@ func (c *Config) Tailnet() netip.AddrPort {
 	}
 	return netip.AddrPortFrom(c.TailscaleIP, c.TailscalePort)
 }
+
+// defaultWebAddress is where ox serves the web UI when the configuration sets
+// no web_address. 79 and 88 are "OX" in ASCII.
+const defaultWebAddress = "localhost:7988"
 
 // WebHost returns the host addr names, which is localhost or a loopback
 // address. ox has no sign-in, so whoever reaches it drives oxd; only this

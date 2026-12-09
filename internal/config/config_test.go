@@ -117,7 +117,6 @@ func TestTailnet(t *testing.T) {
 // ox has no sign-in.
 func TestWebAddress(t *testing.T) {
 	for addr, ok := range map[string]bool{
-		"":                 true,
 		":8080":            false,
 		"0.0.0.0:8080":     false,
 		"[::]:8080":        false,
@@ -134,6 +133,17 @@ func TestWebAddress(t *testing.T) {
 		if (err == nil) != ok || err == nil && cfg.WebAddress != addr {
 			t.Errorf("web_address %q: want accepted %v, got %v", addr, ok, err)
 		}
+	}
+}
+
+// A configuration without web_address serves on localhost:7988.
+func TestDefaultWebAddress(t *testing.T) {
+	cfg, err := load(t, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.WebAddress != "localhost:7988" {
+		t.Errorf("web_address defaults to %q, want localhost:7988", cfg.WebAddress)
 	}
 }
 
