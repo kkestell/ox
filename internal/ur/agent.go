@@ -79,7 +79,7 @@ func startAgent(command, endpoint, decisions, dir string, providers map[string][
 		return nil, err
 	}
 	a.proc, a.stdin = proc, json.NewEncoder(stdin)
-	a.tracker = agent.NewTracker(a.publish)
+	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
 	// ur judges its own calls, so its approvals hold no judgments.
 	a.approvals = agent.NewApprovals(a.tracker, a.events, a.done)
 	return a, nil

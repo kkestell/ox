@@ -58,7 +58,7 @@ type session struct {
 	// session: its builder until run starts, then run, under Server.mu once
 	// the session is published.
 	state string
-	// finished is the history position of the session's latest result or
+	// finished is the history position of the session's latest non-quiet result or
 	// exit, 0 before any, and read is the position through which the user has
 	// read it, never above finished. Written only by run, under the lock, so
 	// run reads them without it.
@@ -74,6 +74,7 @@ type session struct {
 	settings    agent.Settings
 	resumeToken string
 	history     history
+	notify      bool // the running turn took a user prompt or called notify_user
 
 	// The session's agent and where the session is between creation and its
 	// end, read and written through the methods in lifecycle.go.
@@ -290,13 +291,31 @@ func (sess *session) runDirectory() (string, error) {
 	return sess.directory, nil
 }
 
+func fromUser(update agent.Update) bool {
+	return update.From == "" && len(update.Reports) == 0
+}
+
 // update records an update and, for a member session, broadcasts it under
 // Server.mu, where membership is decided. A state or parked update sets the
 // published state in the same critical section, so it and workspace/list
 // reach every connection in one order, and the session's readiness to take
 // the reports sent to it is decided there too.
 func (sess *session) update(update agent.Update) {
-	if update.Type == agent.UpdateToolResult {
+	switch update.Type {
+	case agent.UpdatePrompt:
+		if fromUser(update) {
+			sess.notify = true
+		}
+	case agent.UpdateResult:
+		if !sess.notify && !update.Result.IsError && !update.Result.Interrupted {
+			result := *update.Result
+			result.Quiet = true
+			update.Result = &result
+		}
+		sess.notify = false
+	case agent.UpdateExited, agent.UpdateParked:
+		sess.notify = false
+	case agent.UpdateToolResult:
 		images, err := sess.storeImages(update.Images)
 		if err != nil {
 			log.Printf("session %s: store tool result images: %v", sess.id, err)
@@ -319,7 +338,7 @@ func (sess *session) update(update agent.Update) {
 	case agent.UpdateResult, agent.UpdateExited:
 		// A turn that is not recorded has no position, and is not read or
 		// unread.
-		if position > 0 {
+		if position > 0 && (update.Type == agent.UpdateExited || !update.Result.Quiet) {
 			sess.finished = position
 			// A session that reports to another session has its turns read
 			// as they end, so one that later reports to no one starts with
@@ -348,7 +367,7 @@ func (sess *session) update(update agent.Update) {
 		if update.From != "" {
 			sess.tellDropped(update)
 		}
-	case update.Type == agent.UpdatePromptQueued && update.From == "" && update.Reports == nil && sess.child == nil:
+	case update.Type == agent.UpdatePromptQueued && fromUser(update) && sess.child == nil:
 		sess.labelFrom(update.Text)
 	}
 	sess.report(update)

@@ -360,6 +360,7 @@ func (sess *session) start() error {
 			Approved:     approvedTools(),
 		},
 		OnUpdate:     sess.fromAgent,
+		OnIdle:       func() { sess.notify = false },
 		OnResumable:  sess.markResumable,
 		OnConfigured: sess.adopt,
 		OnError:      func(err error) { log.Printf("session %s: %v", sess.id, err) },

@@ -206,11 +206,16 @@ lifecycle. Its owners:
   arrives, and its row's ID is its history position.
 - **Read positions:** A session's read position is stored in `reads`, moves only
   forward, and goes with the session. Its latest finished turn is the position
-  of its latest recorded `result` or `exited`, loaded at startup. A session is
-  unread when it reports to no other session and that turn is past its read
-  position. `session.unreadLocked` is the one place that decides it, and every
-  change to either position announces the change in the critical section that
-  made it. A database from before read positions starts each session read.
+  of its latest non-quiet `result` or `exited`, loaded from history at startup.
+  The session goroutine owns the current turn's notify flag. A user prompt taken
+  into the turn or a `notify_user` call sets it. A successful result without the
+  flag is recorded as `quiet`. A result, exit, park, or the harness reporting
+  idle to its tracker clears the flag, even while queued input keeps the
+  published state running. A session is unread when it reports to no other
+  session and that turn is past its read position. `session.unreadLocked` is the
+  one place that decides it, and every change to either position announces the
+  change in the critical section that made it. A database from before read
+  positions starts each session read.
 - **Input acceptance:** The agent owns every untaken input (user prompts and
   messages) with its ID, text, and attribution until taken or dropped. The
   session hands inputs to the agent as they arrive, starting a parked session

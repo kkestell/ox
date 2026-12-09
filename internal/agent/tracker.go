@@ -6,6 +6,7 @@ package agent
 // to the published state.
 type Tracker struct {
 	publish  func(Update)
+	onIdle   func()
 	queued   []Input // untaken, oldest first
 	reported string  // the harness's last reported state
 	tasks    int     // background tasks running
@@ -13,8 +14,8 @@ type Tracker struct {
 
 // NewTracker returns an idle tracker that publishes through publish, the
 // harness's own publisher, which sets the update's Time and tags its turn.
-func NewTracker(publish func(Update)) *Tracker {
-	return &Tracker{publish: publish, reported: StateIdle}
+func NewTracker(publish func(Update), onIdle func()) *Tracker {
+	return &Tracker{publish: publish, onIdle: onIdle, reported: StateIdle}
 }
 
 // State is the published state: the reported state, except that an idle
@@ -140,6 +141,9 @@ func interrupted(in Input) Update {
 func (t *Tracker) Report(state, messageID string) {
 	was := t.State()
 	t.reported = state
+	if state == StateIdle && t.onIdle != nil {
+		t.onIdle()
+	}
 	t.changed(was, messageID)
 }
 

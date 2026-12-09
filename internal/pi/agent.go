@@ -112,7 +112,7 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 	for _, tool := range options.MCP.Approved {
 		a.approved[a.oxToolPrefix+tool] = true
 	}
-	a.tracker = agent.NewTracker(a.publish)
+	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
 	a.approvals = agent.NewApprovals(a.tracker, events, done)
 	return a
 }

@@ -15,7 +15,7 @@ func tracked() (*Tracker, *[]string) {
 			line += " interrupted"
 		}
 		updates = append(updates, line)
-	})
+	}, func() { updates = append(updates, "reported idle") })
 	return t, &updates
 }
 
@@ -34,8 +34,9 @@ func TestTrackerQueuedInputIsRunning(t *testing.T) {
 	tr.Accept(Input{MessageID: "p2"})
 	expect(t, updates, "prompt_queued p2 ")
 
+	tr.Report(StateRunning, "")
 	tr.Report(StateIdle, "")
-	expect(t, updates)
+	expect(t, updates, "reported idle")
 	if tr.State() != StateRunning || tr.Idle() {
 		t.Fatalf("an idle report with inputs queued left %s", tr.State())
 	}
@@ -55,7 +56,7 @@ func TestTrackerQueuedInputIsRunning(t *testing.T) {
 	}
 
 	tr.Report(StateIdle, "p1")
-	expect(t, updates, "state p1 idle")
+	expect(t, updates, "reported idle", "state p1 idle")
 	if !tr.Idle() {
 		t.Fatal("idle is not idle")
 	}
@@ -129,7 +130,7 @@ func TestTrackerBackground(t *testing.T) {
 	tr.SetTasks(1)
 	expect(t, updates)
 	tr.Report(StateIdle, "")
-	expect(t, updates, "state  background")
+	expect(t, updates, "reported idle", "state  background")
 	if !tr.Idle() || tr.Tasks() != 1 {
 		t.Fatalf("background is not idle, or lost its task: %d", tr.Tasks())
 	}

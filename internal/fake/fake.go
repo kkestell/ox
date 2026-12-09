@@ -74,7 +74,7 @@ func Start(options agent.Options) (agent.Agent, error) {
 		events: make(chan agent.Event), done: make(chan struct{}),
 		onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, settings: options.Settings,
 	}
-	a.tracker = agent.NewTracker(a.publish)
+	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
 	if options.Resume == "" {
 		a.onResumable = options.OnResumable
 	}
@@ -212,17 +212,17 @@ func (a *Agent) begin() {
 		a.reply += fmt.Sprintf(" [images: %d]", len(input.Images))
 	}
 	a.steps = nil
-	if thought, ok := strings.CutPrefix(input.Content, "think "); ok {
+	if thought, ok := strings.CutPrefix(input.Text, "think "); ok {
 		a.steps = append(a.steps, deltas(agent.UpdateReasoningDelta, thought)...)
 	}
-	if input.Content == "read image" {
+	if input.Text == "read image" {
 		id := rand.Text()
 		a.steps = append(a.steps,
 			agent.Update{Type: agent.UpdateToolUse, ToolUseID: id, ToolName: "Read", Input: json.RawMessage(`{"file_path":"red.png"}`)},
 			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
 	a.pace = step
-	if pace, ok := durationRequest("stream", input.Content); ok {
+	if pace, ok := durationRequest("stream", input.Text); ok {
 		a.pace = pace
 		var lines []string
 		for i := range streamLines {
@@ -232,7 +232,7 @@ func (a *Agent) begin() {
 		for _, line := range lines {
 			a.steps = append(a.steps, agent.Update{Type: agent.UpdateTextDelta, Text: line})
 		}
-	} else if pace, path, ok := playRequest(input.Content); ok {
+	} else if pace, path, ok := playRequest(input.Text); ok {
 		a.pace = pace
 		updates, err := script(path)
 		if err != nil {
@@ -243,18 +243,18 @@ func (a *Agent) begin() {
 	} else {
 		a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
 	}
-	a.usage = usageRequest(input.Content)
-	a.context = contextRequest(input.Content)
-	if d, ok := durationRequest("background", input.Content); ok {
+	a.usage = usageRequest(input.Text)
+	a.context = contextRequest(input.Text)
+	if d, ok := durationRequest("background", input.Text); ok {
 		a.tracker.SetTasks(a.tracker.Tasks() + 1)
 		a.after(d, taskEnded{})
 	}
-	if tool, toolInput, ok := approvalRequest(input.Content); ok {
+	if tool, toolInput, ok := approvalRequest(input.Text); ok {
 		a.ask(tool, toolInput)
 		return
 	}
 	delay := step
-	if d, ok := durationRequest("wait", input.Content); ok {
+	if d, ok := durationRequest("wait", input.Text); ok {
 		delay = d
 	}
 	a.after(delay, tick{a.turn})

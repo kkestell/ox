@@ -19,7 +19,7 @@ func run(t *testing.T, text string) []agent.Update {
 		t.Fatal(err)
 	}
 	defer a.Stop()
-	if err := a.Send(agent.Input{MessageID: "m", Content: text}); err != nil {
+	if err := a.Send(agent.Input{MessageID: "m", Text: text, Content: text}); err != nil {
 		t.Fatal(err)
 	}
 	var got []agent.Update

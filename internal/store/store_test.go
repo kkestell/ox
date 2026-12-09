@@ -347,9 +347,10 @@ func TestReads(t *testing.T) {
 		return byID
 	}
 
-	t.Log("positions grow, and only results and exits finish a turn")
+	t.Log("positions grow, and only non-quiet results and exits advance Finished")
 	prompt := add("a", `{"type":"prompt"}`)
 	result := add("a", `{"type":"result"}`)
+	add("a", `{"type":"result","result":{"quiet":true}}`)
 	add("b", `{"type":"text_delta"}`)
 	exited := add("b", `{"type":"exited"}`)
 	trailing := add("a", `{"type":"parked"}`)
