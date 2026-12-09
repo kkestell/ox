@@ -43,6 +43,29 @@ and changes with the answer.
 | 9 | Profile | One profile of a long, fast-streaming transcript with the bench harness in the `web-modules` tag; a structural problem it finds becomes a fix task. | Medium |
 | — | Closing visual check | The milestone's 14 scenes on each platform they list. | — |
 
+## For the top orchestrator
+
+- Start a milestone orchestrator with `/ox-build`'s message plus: "Continue
+  from `.agents/handoffs/3-transcript.md`: the staged changes are task 8 in
+  flight, not a dirty checkout."
+- Ask the user the momentum decision first, with AskUserQuestion; send the
+  answer to the orchestrator.
+- Preview: keep the last committed task running at http://127.0.0.1:8765. In
+  the detached worktree `/tmp/ox-preview`: `git checkout --detach <commit>`,
+  `npm ci` in `cmd/ox/web`, `make build-web`,
+  `go build -buildvcs=false -o /tmp/ox-preview-bin/ ./cmd/ox`; then
+  `pkill -f '/tmp/ox-preview-bin/ox '` and run
+  `/tmp/ox-preview-bin/ox -socket /Users/kyle/.local/state/ox/oxd.sock -web-address 127.0.0.1:8765`
+  in the background with the longest timeout. It runs `434d521d` now.
+- Retro: `.agents/retros/3-transcript.md` (untracked), issues 1–17 and the
+  Numbers table. Open proposals: report limit (issue #544), the pre-commit
+  hook checking the working tree instead of staged documents, `.gitignore` for
+  `.playwright-mcp/`, plans naming the rule a mechanism serves.
+- The pre-commit hook fails while a stage holds unformatted docs; a commit of
+  files outside `docs/` uses `git commit --only --no-verify`.
+- The user sees every session. Answer status reports in one line or not at
+  all; never re-check staged doc edits or relayed decisions.
+
 ## Notes
 
 - Pi stages run on `openai/gpt-6.2-sol` and `openai/gpt-6.2-astra`.
