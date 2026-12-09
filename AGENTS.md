@@ -33,8 +33,8 @@ Optimize for learning and code that is cheap to change.
   the web client: the protocol's, such as `permission_mode`.
 - Files live under `internal/paths`'s XDG directories. `oxd` errors are
   lowercase with no trailing period. Log lines name the session by ID.
-- An agent never answers a system prompt it did not raise, such as a Keychain
-  dialog. It stops and asks the user.
+- An agent never answers a dialog on the user's Mac that it did not raise, such
+  as a Keychain or permission prompt. It stops and asks the user.
 
 ## Web client
 
