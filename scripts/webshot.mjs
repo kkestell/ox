@@ -1,6 +1,6 @@
-// Captures the web client in headless Playwright for scripts/compare.py. It
-// takes a job as JSON in its first argument, reports each step to compare.py
-// as a JSON line on stdout, and waits for compare.py's answer on stdin, so
+// Captures the web client in headless Playwright for scripts/capture.py. It
+// takes a job as JSON in its first argument, reports each step to capture.py
+// as a JSON line on stdout, and waits for capture.py's answer on stdin, so
 // each step waits until the stand-in oxd has answered what it set off. Any
 // failed step or uncaught page error fails the capture. The steps a scene's
 // desktop_actions and phone_actions take are listed in
@@ -15,11 +15,11 @@ const playwright = createRequire(join(job.web, "package.json"))("@playwright/tes
 const input = createInterface({ input: process.stdin });
 const answers = input[Symbol.asyncIterator]();
 
-// report tells compare.py a step and waits until it answers ok.
+// report tells capture.py a step and waits until it answers ok.
 async function report(step, fields = {}) {
   process.stdout.write(`${JSON.stringify({ step, ...fields })}\n`);
   const { value, done } = await answers.next();
-  if (done || value !== "ok") throw new Error(`${step}: ${done ? "compare.py stopped" : value}`);
+  if (done || value !== "ok") throw new Error(`${step}: ${done ? "capture.py stopped" : value}`);
 }
 
 // target is the element an action names by ARIA role and accessible name,

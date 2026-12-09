@@ -72,8 +72,8 @@ Optimize for learning and code that is cheap to change.
   on what Ox did, never on what the model wrote or chose.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
-- How the web client looks is checked with `make compare` and screenshots,
-  never by a test.
+- How the web client looks is checked with `make screenshots`, never by a
+  test.
 - Unit tests, with Vitest, cover the web client's modules and hooks that hold
   state and rules.
 - Playwright tests cover every feature the user reaches: each interaction, and
@@ -129,10 +129,8 @@ it:
   serves.
 - `docs/dev/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
 - `docs/dev/harnesses/`: observed Claude Code and Pi behavior.
-- `docs/dev/documentation.md`: scenes, the stand-in `oxd`, and comparing the
-  web client with its references.
-- `docs/dev/web-ui/`: the web client rewrite's milestones, and the reference
-  screenshots with the rules for comparing against them.
+- `docs/dev/documentation.md`: scenes, the stand-in `oxd`, and capturing the
+  web client's screenshots.
 
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`

@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev install run build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
-	format-go format-web format-docs measure install-hooks install-skills compare profile-transcript profile-web FORCE
+	format-go format-web format-docs measure install-hooks install-skills screenshots profile-transcript profile-web FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -112,12 +112,11 @@ profile-transcript: $(WEB)/node_modules
 format-web: $(WEB)/node_modules
 	npm --prefix $(WEB) run format
 
-# compare captures the web client headless for every scene in
-# docs/screenshots/, or the ones named in ONLY, and writes images that set it
-# beside its references in docs/dev/web-ui/reference/. Optional:
-# PLATFORM=desktop|phone.
-compare: $(WEB)/node_modules
-	scripts/compare.py $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
+# screenshots captures the web client headless, light and dark, for every
+# scene in docs/screenshots/, or the ones named in ONLY, into
+# .state/screenshots/. Optional: PLATFORM=desktop|phone.
+screenshots: $(WEB)/node_modules
+	scripts/capture.py $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
 
 # update-fixtures rewrites the client fixtures from what oxd serves, which
 # test-go checks them against.

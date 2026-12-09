@@ -23,7 +23,7 @@ Implement the plan, record what was done, and stage the changes for review.
 4. Keep names consistent across the plan, code, and documentation. Keep the work within the user's authorized scope.
 5. Revise the design when implementation exposes a weakness in the plan or a simpler complete solution. Preserve the user's requirements and accepted decisions, record material departures in the work log, and report them under Surprises.
 6. Decide every question the work raises yourself, including how rare cases behave, such as races, crashes, failures that coincide, and states everyday use does not reach; handle those the simplest reasonable way. When the change needs a product decision beyond the requirements and accepted decisions, ask the user with the AskUserQuestion tool, as the user experiences the product, without code names, and build what they choose.
-7. Validate the change. Fix failures before continuing. When the change alters the web client, drive it at desktop and phone widths and inspect one representative screenshot of each. When it alters the phone layout, also drive it in Safari in the iOS Simulator, tapping through AXe as `docs/dev/documentation.md` describes, and inspect one representative capture. Capture more only to resolve a specific problem. Leave scene parity comparisons to the milestone's closing Visual stage; do not run `make compare` in Work. Record each check and its result in the work log.
+7. Validate the change. Fix failures before continuing. When the change alters the web client, drive it at desktop and phone widths and inspect one representative screenshot of each. When it alters the phone layout, also drive it in Safari in the iOS Simulator, tapping through AXe as `docs/dev/documentation.md` describes, and inspect one representative capture. Capture more only to resolve a specific problem. Record each check and its result in the work log.
 
 ## Write the work log
 
@@ -32,7 +32,6 @@ Implement the plan, record what was done, and stage the changes for review.
 
 ## Stage
 
-When the user answers a product question that later tasks of the web client rewrite need, also add the answer under "Decisions made during the build" in its milestone file in `docs/dev/web-ui/milestones/`, and stage that file.
 10. Stage the implementation, the work log, and the plan if it is not already staged. Do not stage unrelated changes. Do not commit.
 11. Give the final response and stop.
 
