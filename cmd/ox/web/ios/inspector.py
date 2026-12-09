@@ -24,17 +24,27 @@ class Inspector:
         self.sequence = 0
         self.target = None
         self.ready = asyncio.Event()
+        self.writer = None
 
-    async def open(self, url):
+    async def open(self, url, document_ready=None):
         self.url = url
+        self.target = None
+        self.ready.clear()
         udid = os.environ['OX_IOS_UDID']
         socket = await run('xcrun', 'simctl', 'getenv', udid, 'RWI_LISTEN_SOCKET')
         await run('xcrun', 'simctl', 'openurl', udid, url)
-        self.reader, self.writer = await asyncio.open_unix_connection(socket)
-        self.loop = asyncio.create_task(self.receive())
-        self.send('reportIdentifier')
-        async with asyncio.timeout(15):
-            await self.ready.wait()
+        if document_ready:
+            await asyncio.wait_for(document_ready.wait(), 10)
+        if not self.writer:
+            self.reader, self.writer = await asyncio.open_unix_connection(socket)
+            self.loop = asyncio.create_task(self.receive())
+            self.send('reportIdentifier')
+        else:
+            self.send('forwardGetListing')
+        try:
+            await asyncio.wait_for(self.ready.wait(), 10)
+        except TimeoutError:
+            raise RuntimeError(f'inspector attach timed out: {url}, page={self.keys.get("WIRPageIdentifierKey")}, app={self.keys.get("WIRApplicationIdentifierKey")}') from None
         await self.outer('Target.setPauseOnStart', {'pauseOnStart': True})
 
     def send(self, selector, **args):
@@ -42,9 +52,14 @@ class Inspector:
                               fmt=plistlib.FMT_BINARY)
         self.writer.write(struct.pack('>I', len(data)) + data)
 
-    def close(self):
+    def detach(self):
         if 'WIRPageIdentifierKey' in self.keys:
             self.send('forwardDidClose')
+            del self.keys['WIRPageIdentifierKey'], self.keys['WIRSenderKey']
+        self.url = None
+
+    def close(self):
+        self.detach()
         self.loop.cancel()
         self.writer.close()
         for f in self.pending.values():
@@ -55,13 +70,14 @@ class Inspector:
             size, = struct.unpack('>I', await self.reader.readexactly(4))
             p = plistlib.loads(await self.reader.readexactly(size))
             s, a = p['__selector'], p['__argument']
-            if s == '_rpc_reportConnectedApplicationList:':
-                for app, info in a['WIRApplicationDictionaryKey'].items():
-                    if info.get('WIRApplicationBundleIdentifierKey') == 'com.apple.mobilesafari':
+            if s in ('_rpc_reportConnectedApplicationList:', '_rpc_applicationConnected:'):
+                apps = a['WIRApplicationDictionaryKey'] if s.startswith('_rpc_report') else {a['WIRApplicationIdentifierKey']: a}
+                for app, info in apps.items():
+                    if info.get('WIRApplicationBundleIdentifierKey') == 'com.apple.mobilesafari' and app != self.keys.get('WIRApplicationIdentifierKey'):
                         self.keys['WIRApplicationIdentifierKey'] = app
                         self.send('forwardGetListing')
             elif s == '_rpc_applicationSentListing:' and 'WIRPageIdentifierKey' not in self.keys:
-                if a['WIRApplicationIdentifierKey'] != self.keys.get('WIRApplicationIdentifierKey'):
+                if not self.url or a['WIRApplicationIdentifierKey'] != self.keys.get('WIRApplicationIdentifierKey'):
                     continue
                 for page in a['WIRListingKey'].values():
                     if page.get('WIRURLKey') == self.url:
@@ -70,6 +86,8 @@ class Inspector:
                         self.send('forwardSocketSetup', WIRMessageDataTypeChunkSupportedKey=0)
                         break
             elif s == '_rpc_applicationSentData:':
+                if a.get('WIRDestinationKey') != self.keys.get('WIRSenderKey'):
+                    continue
                 msg = json.loads(a['WIRMessageDataKey'])
                 target = None
                 if msg.get('method') == 'Target.dispatchMessageFromTarget':
@@ -106,11 +124,14 @@ class Inspector:
         return await f
 
 
-async def http_page(body, hits):
+async def http_page(body, hits, document_ready=None):
     async def serve(reader, writer):
         try:
             request = await reader.readuntil(b'\r\n\r\n')
-            hits.append(request.split(b' ')[1].decode())
+            path = request.split(b' ')[1].decode()
+            hits.append(path)
+            if document_ready and path == '/ready':
+                document_ready.set()
             writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n'
                          + f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
             await writer.drain()
