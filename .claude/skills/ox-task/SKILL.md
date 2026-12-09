@@ -16,7 +16,8 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 | Stage | Harness | Model | Effort |
 | ----- | ------- | ----- | ------ |
-| Plan | `pi` | `openai/gpt-6.2-astra` | `high` |
+| Plan, Easy or Medium task | `pi` | `openai/gpt-6.2-sol` | `high` |
+| Plan, Hard task | `pi` | `openai/gpt-6.2-astra` | `high` |
 | Work, Easy or Medium task | `pi` | `openai/gpt-6.2-sol` | `high` |
 | Work, Hard task | `pi` | `openai/gpt-6.2-astra` | `high` |
 | Work, documentation task | `pi` | `openai/gpt-6.2-sol` | `high` |
