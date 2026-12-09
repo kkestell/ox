@@ -34,7 +34,6 @@
 }
 
 .trigger [data-harness="claude"] { color: var(--color-claude); }
-.trigger [data-harness="pi"] { color: var(--color-pi); }
 
 .control [popover] {
   background: var(--color-settings-menu);

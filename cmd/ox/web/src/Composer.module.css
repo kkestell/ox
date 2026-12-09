@@ -110,10 +110,9 @@
   gap: var(--space-4);
   min-width: 0;
   /* It sits closer to the frame than the composer's gap. Its edges line up
-     with the transcript's, less the settings trigger's padding and the space
-     Lucide leaves inside the harness mark, 5 of 24 units as in the plus. */
+     with the transcript's, less the settings trigger's padding. */
   margin-block-start: calc(var(--space-2) - var(--space-4));
-  padding-inline: calc(var(--transcript-inset-start) - var(--space-6) - var(--space-4) - var(--text-body) * 5 / 24)
+  padding-inline: calc(var(--transcript-inset-start) - var(--space-6) - var(--space-4))
     calc(var(--transcript-inset-end) - var(--space-6));
 }
 

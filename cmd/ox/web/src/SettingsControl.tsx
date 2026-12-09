@@ -1,5 +1,5 @@
-import { Asterisk, Pi, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { HarnessIcon } from "./HarnessIcon.tsx";
 import { Menu, type MenuGroup, type MenuItem } from "./Menu.tsx";
 import type { Point } from "./menu.ts";
 import styles from "./SettingsControl.module.css";
@@ -15,7 +15,6 @@ export function SettingsControl({
   active: boolean;
   onChoose: (selection: Selection) => void;
 }) {
-  const Mark = view.harness === "claude" ? Asterisk : view.harness === "pi" ? Pi : Terminal;
   const [page, setPage] = useState<{ at: Point; field?: Selection["field"] }>();
   const close = useCallback(() => setPage(undefined), []);
   const field = view.fields.find((f) => f.field === page?.field);
@@ -40,7 +39,7 @@ export function SettingsControl({
           setPage({ at: { x: left, y: top } });
         }}
       >
-        <Mark aria-hidden data-harness={view.harness} />
+        <HarnessIcon harness={view.harness} />
         <span className={styles.model}>{model?.label}</span>
         {effort?.label && <span>{effort.label}</span>}
         {view.pending && <Spinner role="img" aria-label="Settings pending" className="spin" />}
