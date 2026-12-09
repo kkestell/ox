@@ -5,6 +5,17 @@ function parser(breaks: boolean) {
   const md = new MarkdownIt({ html: false, breaks, highlight: highlightCode });
   md.renderer.rules.image = (tokens, i, options, env, renderer) =>
     md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
+  md.renderer.rules.table_open = () => '<div class="markdown-table"><table>';
+  md.renderer.rules.table_close = () => "</table></div>";
+  // Table alignment is a property of the transcript, not the source delimiter row.
+  md.renderer.rules.th_open = () => "<th>";
+  md.renderer.rules.td_open = () => "<td>";
+  md.core.ruler.after("inline", "reasoning_summary", ({ env, tokens }) => {
+    if (!env.reasoning || tokens[0]?.type !== "paragraph_open") return;
+    const boundary = tokens[1].children?.find((t) => t.type === "softbreak" || t.type === "hardbreak");
+    if (boundary) boundary.type = "summary_break";
+  });
+  md.renderer.rules.summary_break = () => '<span class="reasoning-break">\n</span>';
   return md;
 }
 const reply = parser(false);
@@ -17,7 +28,9 @@ const finished = new WeakMap<MarkdownSource, Html>();
 export function renderRow(row: MarkdownSource): Html {
   const cached = finished.get(row);
   if (cached) return cached;
-  const rendered = { __html: (row.kind === "prompt" ? prompt : reply).render(row.text) };
+  const rendered = {
+    __html: (row.kind === "prompt" ? prompt : reply).render(row.text, { reasoning: row.kind === "reasoning" }),
+  };
   finished.set(row, rendered);
   return rendered;
 }

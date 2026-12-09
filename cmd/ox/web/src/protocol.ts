@@ -58,7 +58,7 @@ export type Update =
   | ({ type: "approval" } & Approval)
   | { type: "approval_answered" | "approval_cancelled"; request_id: string }
   | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; tool_use_id: string; result: { text: string; is_error: boolean } }
+  | { type: "tool_result"; tool_use_id: string; images?: string[]; result: { text: string; is_error: boolean } }
   | { type: "result"; result: { text: string; is_error: boolean; interrupted?: boolean } }
   | { type: "exited"; error?: string }
   | { type: "parked" | "usage" | "context" };

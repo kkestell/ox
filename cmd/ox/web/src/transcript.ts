@@ -13,7 +13,7 @@ type PromptRow = {
 };
 type CallState =
   | { readonly kind: "active"; readonly approvals: readonly string[] }
-  | { readonly kind: "done" | "failed"; readonly output?: string }
+  | { readonly kind: "done" | "failed"; readonly output?: string; readonly images?: readonly string[] }
   | { readonly kind: "stopped" };
 export type ToolRow = {
   readonly key: number;
@@ -88,7 +88,7 @@ function equalTool(a: ToolRow, b: ToolRow): boolean {
       first.approvals.length === second.approvals.length && first.approvals.every((id) => second.approvals.includes(id))
     );
   if ((first.kind === "done" || first.kind === "failed") && (second.kind === "done" || second.kind === "failed"))
-    return first.output === second.output;
+    return first.output === second.output && JSON.stringify(first.images) === JSON.stringify(second.images);
   return true;
 }
 
@@ -184,6 +184,7 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
           settle(update.tool_use_id, {
             kind: update.result.is_error ? "failed" : "done",
             output: isShell(row.input.name) ? update.result.text : undefined,
+            images: update.images,
           });
         }
         break;

@@ -8,6 +8,7 @@ import { ReasoningRow } from "./ReasoningRow.tsx";
 import { listedSession, type State, useOx } from "./store.ts";
 import { ToolRow } from "./ToolRow.tsx";
 import styles from "./Transcript.module.css";
+import { TranscriptImages } from "./TranscriptImages.tsx";
 import { presentTool } from "./toolInput.ts";
 import type { Transcript as Projection, RowKey, TranscriptRow } from "./transcript.ts";
 import { useTranscriptFollow } from "./useTranscriptFollow.ts";
@@ -43,13 +44,13 @@ const Row = memo(function Row({
           {...disclosure}
         />
       );
-    return <ToolRow row={row} presentation={presentation} open={open} onToggle={onToggle} />;
+    return <ToolRow row={row} session={session} presentation={presentation} open={open} onToggle={onToggle} />;
   }
   if (row.kind === "reasoning") return <ReasoningRow row={row} open={open} onToggle={onToggle} />;
   if (row.kind === "error")
     return (
       <div className={styles.error}>
-        <TriangleAlert role="img" aria-label="Error" />
+        <TriangleAlert className={styles.warningIcon} role="img" aria-label="Error" />
         <span>{row.text}</span>
       </div>
     );
@@ -60,18 +61,7 @@ const Row = memo(function Row({
           // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
           <div className={styles.prompt} dangerouslySetInnerHTML={renderRow(row)} />
         )}
-        {row.images.length > 0 && (
-          <div className={styles.attachments}>
-            {row.images.map((id, index) => (
-              <img
-                key={id}
-                src={`/images/${encodeURIComponent(session)}/${encodeURIComponent(id)}`}
-                // biome-ignore lint/a11y/noRedundantAlt: attachments have no supplied description; name them by position.
-                alt={`Attached image ${index + 1}`}
-              />
-            ))}
-          </div>
-        )}
+        <TranscriptImages images={row.images} session={session} label="Attached image" />
       </div>
     );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.

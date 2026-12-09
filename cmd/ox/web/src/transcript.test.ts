@@ -19,7 +19,7 @@ it("projects compact history and fragmented batches into the same rows and conti
     delta("c", "one"),
     { type: "tool_use", tool_use_id: "call", tool_name: "Read", input: { file_path: "notes.md" } },
     delta("d", "one"),
-    { type: "tool_result", tool_use_id: "call", result: { text: "notes", is_error: false } },
+    { type: "tool_result", tool_use_id: "call", result: { text: "notes", is_error: false }, images: ["x"] },
     delta("e"),
     delta("f", "two"),
     success,
@@ -83,7 +83,7 @@ it("projects compact history and fragmented batches into the same rows and conti
     [15, "reply", "g"],
     [16, "reply", "autonomous"],
   ]);
-  expect(history.rows[8]).toMatchObject({ call: { kind: "done" } });
+  expect(history.rows[8]).toMatchObject({ call: { kind: "done", images: ["x"] } });
   expect(history.tail).toMatchObject({ key: 17, kind: "reasoning", text: "Tail thought" });
   expect(history.rows.slice(12, 15)).toEqual([
     { key: "input:p2:0", kind: "received", from: "parent", from_label: "Parent", text: "foreign\nfull" },
@@ -115,7 +115,12 @@ it("projects compact history and fragmented batches into the same rows and conti
               ? { ...update, images: ["b", "a"] }
               : update,
   );
-  const refreshed = project(emptyTranscript, changed, history.rows);
+  const refreshed = project(
+    emptyTranscript,
+    changed.map((u) => (u.type === "tool_result" ? { ...u, images: ["y"] } : u)),
+    history.rows,
+  );
+  expect(refreshed.rows[8]).toMatchObject({ call: { images: ["y"] } });
   expect(refreshed.rows[0]).not.toBe(history.rows[0]);
   expect(refreshed.rows[0]).toMatchObject({ images: ["b", "a"] });
   expect(refreshed.rows[12]).not.toBe(history.rows[12]);

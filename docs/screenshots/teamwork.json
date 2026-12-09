@@ -81,8 +81,8 @@
     ]
   },
   "desktop_actions": [
+    ["click", "button", "Show Child Sessions", 1],
     ["click", "button", "Show Child Sessions", 0],
-    ["click", "button", "Show Child Sessions", 0],
-    ["wait-text", "Survey existing middleware"]
+    ["wait-text", "Update the build matrix"]
   ]
 }

@@ -16,7 +16,7 @@
 }
 
 .selected {
-  background: var(--color-fill);
+  background: var(--color-row-selected);
 }
 
 /* The select button's ::after covers the whole row, so a click anywhere on it

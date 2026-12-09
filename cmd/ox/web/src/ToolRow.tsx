@@ -2,6 +2,7 @@ import { Loader, TriangleAlert } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { Disclosure } from "./Disclosure.tsx";
 import styles from "./Transcript.module.css";
+import { TranscriptImages } from "./TranscriptImages.tsx";
 import type { presentTool } from "./toolInput.ts";
 import type { ToolRow as Row } from "./transcript.ts";
 
@@ -14,11 +15,13 @@ function scrollOutput(event: KeyboardEvent<HTMLElement>) {
 
 export function ToolRow({
   row,
+  session,
   presentation,
   open,
   onToggle,
 }: {
   row: Row;
+  session: string;
   presentation: ReturnType<typeof presentTool>;
   open: boolean;
   onToggle: (key: number) => void;
@@ -35,14 +38,17 @@ export function ToolRow({
       <Disclosure
         icon={
           <span className={styles[status]} role="img" aria-label={status}>
-            <Icon aria-hidden className={status === "running" ? "spin" : undefined} />
+            <Icon
+              aria-hidden
+              className={status === "running" ? "spin" : status === "failed" ? styles.warningIcon : undefined}
+            />
           </span>
         }
         summary={
-          <>
+          <span className={styles.toolTitle}>
             <span>{label}</span>
             {summary && <span className={styles.toolSummary}> {summary}</span>}
-          </>
+          </span>
         }
         toggle={
           command || output
@@ -70,7 +76,11 @@ export function ToolRow({
               }
             : undefined
         }
-      />
+      >
+        {"images" in call && call.images && (
+          <TranscriptImages images={call.images} session={session} label="Result image" />
+        )}
+      </Disclosure>
     </article>
   );
 }

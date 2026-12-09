@@ -351,13 +351,23 @@ test.describe("tools", () => {
       workspaces: [
         { name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Tools", state: "requires_action", ago: 1 }] },
       ],
-      histories: { Aa1: [{ type: "call", tool: "Read", input: { file_path: "notes.md" }, result: "not displayed" }] },
+      histories: {
+        Aa1: [
+          { type: "call", tool: "view_image", input: { path: "notes.png" }, result: "Done", images: ["wide"] },
+          { type: "call", tool: "Read", input: { file_path: "notes.md" }, result: "not displayed" },
+        ],
+      },
+      images: { wide: { size: "480x300", fill: "gradient:#5ac8fa-#007aff" } },
       approvals: { Aa1: { tool: "Bash", input: { command, description: "Inspect command" } } },
     },
   });
   test("keeps a call in one row through approval, output and stopping", async ({ page, oxd }, info) => {
     await page.goto("/#Aa1");
     const transcript = page.getByRole("region", { name: "Transcript" });
+    const photo = transcript
+      .getByRole("article", { name: "View: notes.png" })
+      .getByRole("img", { name: "Result image 1" });
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
     const read = transcript.getByRole("article", { name: "Read: notes.md" });
     await expect(read.getByText("Read", { exact: true })).toBeVisible();
     await expect(read.getByText("notes.md")).toBeVisible();

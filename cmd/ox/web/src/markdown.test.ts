@@ -31,6 +31,15 @@ it("keeps prompt breaks, escapes markup, image alt text and code, and preserves 
   expect(documentOf(renderRow({ ...row, kind: "reply" }).__html).querySelector("br")).toBeNull();
 });
 
+it("separates the reasoning summary without breaking cross-line link definitions", () => {
+  const text = "See [notes].\nThe detail continues\non the next line.\n\n[notes]: https://example.org";
+  const body = documentOf(renderRow({ kind: "reasoning", text }).__html);
+  expect(body.querySelector("a")?.href).toBe("https://example.org/");
+  const boundary = body.querySelector(".reasoning-break");
+  expect(boundary?.previousSibling?.textContent).toBe(".");
+  expect(boundary?.nextSibling?.textContent).toBe("The detail continues\non the next line.");
+});
+
 it.each([
   ["swift", "struct Point {}", ["struct"]],
   ["go", "package main", ["package"]],

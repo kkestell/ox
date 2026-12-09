@@ -10,12 +10,14 @@ export function Disclosure({
   toggle,
   contentRef,
   preview,
+  children,
 }: {
   icon: ReactNode;
   summary: ReactNode;
   toggle?: Toggle;
   contentRef?: Ref<HTMLDivElement>;
   preview?: ReactNode;
+  children?: ReactNode;
 }) {
   const panel = useId();
   const selectedBeforePress = useRef<string | undefined>(undefined);
@@ -68,6 +70,7 @@ export function Disclosure({
             {toggle.open && toggle.body}
           </div>
         )}
+        {children}
       </div>
     </div>
   );
