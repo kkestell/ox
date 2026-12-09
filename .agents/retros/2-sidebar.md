@@ -38,8 +38,8 @@ Where it went, largest first:
 
 ## Cuts
 
-The user approved 2, 3, 5, and the items below them, and kept the two-level
-orchestration. The skills carry them in the commit after this retro:
+The user kept the two-level orchestration and the full `make compare` output,
+and approved the rest, which the skills carry:
 orchestrators never call `read_session`; only the closing check runs a visual
 session, and its fixes get no recheck; planning, Medium work, and complex fixes
 run on Pi; a fix of a few lines gets no review; no session but the top
