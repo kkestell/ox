@@ -1,48 +1,39 @@
 export type Sample = { width: number; height: number; content: number; top: number };
-export type Cause = "layout" | "reveal" | "reader" | "scroll" | "end" | "disclosure" | "jump";
-type Mode = "following" | "displaced" | "scrolling" | "away";
+export type Cause = "measure" | "reveal" | "disclosure" | "jump";
 
 // One instance per visible transcript, not per session in the store.
 export function transcriptFollow() {
   let previous: Sample | undefined;
-  let mode: Mode = "following";
+  let following = true;
 
-  return (sample: Sample, cause: Cause) => {
+  function measure(sample: Sample, cause: Cause) {
     const bottom = Math.max(0, sample.content - sample.height);
-    const top = Math.min(bottom, Math.max(0, sample.top));
+    const clamp = (top: number) => Math.min(bottom, Math.max(0, top));
+    const top = clamp(sample.top);
     const near = bottom - top <= 8;
-    const settled = near ? "following" : "away";
     let pin = false;
 
     if (!previous || cause === "jump") {
-      mode = "following";
+      following = true;
       pin = true;
-    } else if (cause === "disclosure") {
-      mode = settled;
     } else if (cause === "reveal") {
-      if (mode === "scrolling") mode = settled;
-      pin = mode === "following";
-    } else if (cause === "reader" && top !== Math.min(previous.top, bottom)) {
-      // Motion beyond browser clamping takes precedence over concurrent layout.
-      mode = "scrolling";
+      pin = following;
+    } else if (cause === "disclosure" || top !== clamp(previous.top)) {
+      // Beyond the browser's clamp, movement wins even if a resize arrived first.
+      following = near;
     } else if (previous.width !== sample.width || previous.height !== sample.height) {
-      // Browser clamping can send scroll before the resize observer runs.
-      pin = mode === "following";
+      pin = following;
     } else if (previous.content !== sample.content) {
-      if (near && mode !== "scrolling") mode = "following";
-      pin = mode === "following";
-    } else if (top !== previous.top) {
-      if (mode !== "scrolling") {
-        if (near) mode = "following";
-        else if (top < previous.top && mode !== "away") {
-          mode = mode === "displaced" || top === 0 ? "away" : "displaced";
-        }
-      }
+      following ||= near;
+      pin = following;
     }
-    if (cause === "end" && mode === "scrolling") mode = settled;
 
-    const write = pin && top !== bottom ? bottom : undefined;
-    previous = { ...sample, top: write ?? top };
-    return { write, show: mode === "away" || (mode === "scrolling" && !near) };
-  };
+    previous = { ...sample, top };
+    return { write: pin && top !== bottom ? bottom : undefined, show: !following };
+  }
+
+  function recordWrite(top: number) {
+    if (previous) previous.top = top;
+  }
+  return { measure, recordWrite };
 }

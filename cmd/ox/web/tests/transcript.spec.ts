@@ -123,18 +123,7 @@ test.describe("following", () => {
     await expect(line("Remote answer")).toBeInViewport();
     await notify("text_delta", `\n\n${paragraphs("Followed")}`);
     await expect(line("Followed 50.")).toBeInViewport();
-    // Deliver distinct native scroll events, without accompanying input events.
-    const moveUp = () =>
-      transcript.evaluate(
-        (el) =>
-          new Promise<void>((resolve) => {
-            el.addEventListener("scroll", () => resolve(), { once: true });
-            el.scrollBy(0, -100);
-          }),
-      );
-    await moveUp();
-    await expect(jump).toHaveCount(0);
-    await moveUp();
+    await transcript.evaluate((el) => el.scrollBy(0, -200));
     await expect(jump).toBeInViewport();
     const original = page.viewportSize()!;
     await page.setViewportSize({ ...original, height: original.height + 300 });

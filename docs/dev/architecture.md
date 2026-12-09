@@ -746,12 +746,16 @@ current listing, not the projection. Message disclosure depends on source lines,
 not viewport width.
 
 The session-keyed transcript view owns following. It measures the scroll region
-and its naturally sized content, including growth after rendering. Reader moves
-suspend pinning; resize clamping and offsets written to keep the last line in
-view are layout corrections, not reader moves. A disclosure commit settles
-without moving its header. The phone session level uses `layout.ts`'s visual
-viewport insets together with its safe area to leave the transcript above the
-keyboard. Files hides the view without replacing its last visible measurement.
+and its naturally sized content on both scroll and resize. Its offset baseline
+is the last visible measurement or the offset the browser accepted through the
+view's single scroll-write path. Clamping that baseline to the current scroll
+range accounts for movement a resize or content shrink forces. Any remaining
+difference is a reader move, whichever callback observes it first: the view
+follows within 8 CSS pixels of the end and otherwise shows the return button. A
+resize alone preserves following. A disclosure commit settles without moving its
+header. The phone session level uses `layout.ts`'s visual viewport insets
+together with its safe area to leave the transcript above the keyboard. Files
+hides the view without replacing its last visible measurement.
 
 A tail-only batch extends the tail without copying the row array or re-rendering
 the sidebar or existing rows. For replies, `markdown.ts` parses only the open

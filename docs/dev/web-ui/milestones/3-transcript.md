@@ -71,8 +71,6 @@ It builds the shared disclosure component that `AGENTS.md` describes.
 - A scroll by the reader that ends above the bottom stops following. Scrolling
   back to the bottom, or new content that brings the bottom into view, resumes
   it. A resize alone doesn't.
-- A jump upward without a scroll gesture, such as tapping the iPhone's status
-  bar, stops following on a second move or on reaching the top.
 - Opening a row holds the view still.
 - Content shorter than the view never scrolls.
 - While not following, a return-to-bottom button shows.
@@ -93,3 +91,5 @@ cheap to fix.
   session report as `from_name` when it is sent, from the sender's `name` as a
   child session. A message from a top-level session, which has no name, shows
   its `from_label`.
+- A tap on the iPhone's status bar never scrolls the transcript: Safari sends it
+  only to the page's own scroller, never to the transcript's.

@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { type Cause, transcriptFollow } from "./follow.ts";
 import type { RowKey } from "./transcript.ts";
 
-const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
-
 export function useTranscriptFollow(open: ReadonlySet<RowKey>) {
   const viewport = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -11,104 +9,40 @@ export function useTranscriptFollow(open: ReadonlySet<RowKey>) {
   const [show, setShow] = useState(false);
   useLayoutEffect(() => {
     const el = viewport.current!;
-    const decide = transcriptFollow();
+    const follow = transcriptFollow();
     let hidden = false;
     let shown = false;
+    const writeTop = (top: number) => {
+      el.scrollTop = top;
+      follow.recordWrite(el.scrollTop);
+    };
     const measure = (cause: Cause) => {
       const height = el.clientHeight;
       if (!height) {
         hidden = true;
         return;
       }
-      const { write, show } = decide(
+      const { write, show } = follow.measure(
         { height, width: el.clientWidth, content: el.scrollHeight, top: el.scrollTop },
         hidden ? "reveal" : cause,
       );
       hidden = false;
-      if (write !== undefined) el.scrollTop = write;
+      if (write !== undefined) writeTop(write);
       if (show !== shown) {
         shown = show;
         setShow(show);
       }
     };
     apply.current = measure;
-    measure("layout");
-
-    // Wheel and key events precede the browser's scroll step. An input at the
-    // limit may not move anything: expire its unused intent after that step.
-    let frame = 0;
-    const intent = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-        });
-      });
-    };
-    const listeners = new AbortController();
-    const options = { passive: true, signal: listeners.signal };
-    el.addEventListener(
-      "wheel",
-      (e) => {
-        if (!e.defaultPrevented && !e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) intent();
-      },
-      options,
-    );
-    el.addEventListener(
-      "keydown",
-      (e) => {
-        if (e.target === el && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && scrollKeys.has(e.key))
-          intent();
-      },
-      options,
-    );
-    let touch: Touch | undefined;
-    el.addEventListener(
-      "touchstart",
-      (e) => {
-        touch = e.touches[0];
-      },
-      options,
-    );
-    el.addEventListener(
-      "touchmove",
-      (e) => {
-        const next = e.touches[0];
-        if (
-          touch &&
-          next &&
-          e.touches.length === 1 &&
-          Math.abs(next.clientY - touch.clientY) > Math.abs(next.clientX - touch.clientX)
-        )
-          intent();
-        touch = next;
-      },
-      options,
-    );
-    let scrollbar = false;
-    el.addEventListener(
-      "pointerdown",
-      (e) => {
-        scrollbar =
-          e.pointerType === "mouse" && e.target === el && e.clientX >= el.getBoundingClientRect().left + el.clientWidth;
-      },
-      options,
-    );
-    const release = () => {
-      scrollbar = false;
-    };
-    el.addEventListener("pointerup", release, options);
-    el.addEventListener("pointercancel", release, options);
-    const measureMotion = (cause: "layout" | "scroll") => measure(frame || scrollbar ? "reader" : cause);
-    el.addEventListener("scroll", () => measureMotion("scroll"), options);
-    el.addEventListener("scrollend", () => measure("end"), options);
-    const observer = new ResizeObserver(() => measureMotion("layout"));
+    const sample = () => measure("measure");
+    sample();
+    el.addEventListener("scroll", sample);
+    const observer = new ResizeObserver(sample);
     observer.observe(el);
     observer.observe(content.current!);
     return () => {
       observer.disconnect();
-      listeners.abort();
-      cancelAnimationFrame(frame);
+      el.removeEventListener("scroll", sample);
       apply.current = undefined;
     };
   }, []);

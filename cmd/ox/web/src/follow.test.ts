@@ -2,87 +2,91 @@ import { describe, expect, it } from "vitest";
 import { type Cause, type Sample, transcriptFollow } from "./follow.ts";
 
 function view() {
-  const decide = transcriptFollow();
+  const follow = transcriptFollow();
   let box: Sample = { width: 320, height: 200, content: 1000, top: 0 };
-  return (cause: Cause, change: Partial<Sample> = {}) => {
+  const write = (top: number) => {
+    box.top = top;
+    follow.recordWrite(top);
+  };
+  const step = (change: Partial<Sample> = {}, cause: Cause = "measure") => {
     box = { ...box, ...change };
-    const action = decide(box, cause);
-    if (action.write !== undefined) box.top = action.write;
+    const action = follow.measure(box, cause);
+    if (action.write !== undefined) write(action.write);
     return action;
   };
+  return { step, write };
 }
 const still = { write: undefined, show: false };
 const away = { write: undefined, show: true };
 const pin = (write: number) => ({ write, show: false });
 
 describe("transcript following", () => {
-  it("opens at the end and pins even small growth, not fitting content or scroll echoes", () => {
-    const step = view();
-    expect(step("layout", { content: 130 })).toEqual(still);
-    expect(step("layout", { content: 1000 })).toEqual(pin(800));
-    expect(step("scroll")).toEqual(still);
-    expect(step("layout", { content: 1002 })).toEqual(pin(802));
-    expect(step("layout", { height: 250 })).toEqual(still);
-    expect(step("scroll", { top: 780 })).toEqual(still);
-    expect(step("layout", { height: 150, top: 752 })).toEqual(pin(852));
+  it("pins growth but not fitting content, client write echoes or a move before the echo", () => {
+    const { step, write } = view();
+    expect(step({ content: 130 })).toEqual(still);
+    expect(step({ content: 1000 })).toEqual(pin(800));
+    expect(step()).toEqual(still);
+    expect(step({ content: 1002 })).toEqual(pin(802));
+    write(600);
+    expect(step()).toEqual(still);
+    expect(step({ content: 1003 })).toEqual(pin(803));
+    expect(step({ top: 600 })).toEqual(away);
   });
 
-  it.each([8, 9])("yields through momentum and settles %i pixels from the end", (gap) => {
-    const step = view();
-    expect(step("layout")).toEqual(pin(800));
-    // A real reader move may be delivered in the same sample as streamed growth.
-    expect(step("reader", { top: 799, content: 1001 })).toEqual(still);
-    expect(step("layout", { content: 1050 })).toEqual(away);
-    expect(step("scroll", { top: 850 - gap })).toEqual(gap === 8 ? still : away);
-    expect(step("end")).toEqual(gap === 8 ? still : away);
-    expect(step("layout", { content: 1060 })).toEqual(gap === 8 ? pin(860) : away);
-    expect(step("reader", { top: 870 })).toEqual(still);
-    expect(step("end")).toEqual(still);
-    expect(step("layout", { content: 1100 })).toEqual(pin(900));
+  it.each([8, 9])("yields to movement through growth and follows from a gap of 8, not 9: %i", (gap) => {
+    const { step } = view();
+    expect(step()).toEqual(pin(800));
+    expect(step({ top: 799, content: 1001 })).toEqual(still);
+    expect(step({ top: 790, content: 1002 })).toEqual(away);
+    expect(step({ top: 789, content: 1003 })).toEqual(away);
+    expect(step({ top: 803 - gap })).toEqual(gap === 8 ? still : away);
+    expect(step({ content: 1010 })).toEqual(gap === 8 ? pin(810) : away);
+    expect(step({ top: 820 })).toEqual(still);
+    expect(step({ top: 810 })).toEqual(still);
+    expect(step({ content: 1100 })).toEqual(pin(900));
   });
 
-  it("waits for two distinct unwitnessed moves; layout and scrollend are not moves", () => {
-    const step = view();
-    step("layout");
-    expect(step("scroll", { top: 790 })).toEqual(still);
-    expect(step("layout", { content: 1020 })).toEqual(still);
-    expect(step("scroll")).toEqual(still);
-    expect(step("end")).toEqual(still);
-    expect(step("scroll", { top: 789 })).toEqual(away);
-    expect(step("jump")).toEqual(pin(820));
-    expect(step("scroll")).toEqual(still);
-    expect(step("layout", { content: 1030 })).toEqual(pin(830));
-    expect(step("scroll", { top: 800 })).toEqual(still);
-    expect(step("scroll", { top: 830 })).toEqual(still);
-    expect(step("layout", { content: 1050 })).toEqual(pin(850));
-    expect(step("scroll", { top: -10 })).toEqual(away);
-    expect(step("scroll", { top: 0 })).toEqual(away);
+  it("one upward move shows the button and holds through growth until a jump", () => {
+    const { step } = view();
+    expect(step()).toEqual(pin(800));
+    expect(step({ top: 790 })).toEqual(away);
+    expect(step()).toEqual(away);
+    expect(step({ content: 1020 })).toEqual(away);
+    expect(step({}, "jump")).toEqual(pin(820));
+    expect(step({ content: 1030 })).toEqual(pin(830));
+    expect(step({ top: -10 })).toEqual(away);
+    expect(step({ top: 0 })).toEqual(away);
   });
 
-  it.each([{ height: 810 }, { width: 500, content: 390 }])("a resize to the end preserves away: %o", (resize) => {
-    const step = view();
-    step("layout");
-    step("reader", { top: 200 });
-    step("end");
-    // Unused input intent must not turn browser clamping into reader motion.
-    expect(step("reader", { ...resize, top: 190 })).toEqual(away);
-    expect(step("end")).toEqual(away);
-    expect(step("layout")).toEqual(away);
-    expect(step("scroll")).toEqual(away);
-    expect(step("jump")).toEqual(still);
-  });
+  it.each([{ height: 810 }, { width: 500, content: 390 }])(
+    "a resize to the end preserves following or away: %o",
+    (resize) => {
+      const { step } = view();
+      expect(step()).toEqual(pin(800));
+      expect(step({ ...resize, top: 190 })).toEqual(still);
+      expect(step()).toEqual(still);
+      expect(step({ width: 320, height: 200, content: 1000 })).toEqual(pin(800));
+      expect(step({ top: 200 })).toEqual(away);
+      expect(step({ ...resize, top: 190 })).toEqual(away);
+      expect(step()).toEqual(away);
+      expect(step({}, "jump")).toEqual(still);
+      expect(step({ height: 150 })).toEqual(pin((resize.content ?? 1000) - 150));
+    },
+  );
 
   it("a content change into range resumes; a disclosure commit never pins", () => {
-    const step = view();
-    step("layout");
-    expect(step("disclosure", { content: 1004 })).toEqual(still);
-    expect(step("layout")).toEqual(still);
-    expect(step("layout", { content: 1005 })).toEqual(pin(805));
-    expect(step("disclosure", { content: 1200 })).toEqual(away);
-    expect(step("layout", { content: 1210 })).toEqual(away);
-    expect(step("disclosure", { content: 1005 })).toEqual(still);
-    expect(step("scroll", { top: 0 })).toEqual(away);
-    expect(step("layout", { content: 200 })).toEqual(still);
-    expect(step("layout", { content: 201 })).toEqual(pin(1));
+    const { step } = view();
+    step();
+    expect(step({ content: 1004 }, "disclosure")).toEqual(still);
+    expect(step()).toEqual(still);
+    expect(step({ content: 1005 })).toEqual(pin(805));
+    expect(step({ content: 1200 }, "disclosure")).toEqual(away);
+    expect(step({ content: 1210 })).toEqual(away);
+    expect(step({ content: 1005 }, "disclosure")).toEqual(still);
+    expect(step({ top: 12 })).toEqual(away);
+    expect(step({ content: 201, top: 1 })).toEqual(still);
+    expect(step()).toEqual(still);
+    expect(step({ content: 200, top: 0 })).toEqual(still);
+    expect(step({ content: 201 })).toEqual(pin(1));
   });
 });
