@@ -6,6 +6,7 @@ export const messageId = "profile-live";
 export const turns = 1000;
 export const fragments = 240;
 export const rate = 40;
+export const scrollSteps = 120;
 export const checkpointEvery = 30;
 export const historyUpdates = turns * 5;
 export const historyRows = turns * 3;
@@ -18,10 +19,11 @@ export type TextFragment = Extract<Notifications["session/update"], { type: "tex
   message_id: string;
 };
 
-export const scene: Scene = {
-  workspaces: [
-    { name: "atlas", ago: 1200, sessions: [{ id: sessionId, label: "Transcript profile", state: "running", ago: 1 }] },
-  ],
+const longSession = { id: sessionId, label: "Transcript profile", state: "running", ago: 1 };
+const shortSession = { id: "Short", label: "Short chat", state: "parked", ago: 2 };
+
+export const scene = {
+  workspaces: [{ name: "atlas", ago: 1200, sessions: [longSession] }],
   histories: {
     [sessionId]: Array.from({ length: turns }, (_, i) => {
       const n = i + 1;
@@ -41,6 +43,47 @@ export const scene: Scene = {
     }).flat(),
   },
 };
+
+const thousand = Array.from({ length: 1000 }, (_, i) => i);
+const filename = (i: number) => `module-${String(i).padStart(3, "0")}.ts`;
+export const scenarios = {
+  session: {
+    workspaces: [{ name: "atlas", ago: 1200, sessions: [shortSession, longSession] }],
+    histories: { ...scene.histories, Short: [{ type: "prompt", text: "Short chat ready." }, { type: "done" }] },
+  },
+  stream: scene,
+  scroll: scene,
+  sidebar: {
+    workspaces: Array.from({ length: 10 }, (_, ws) => ({
+      name: `workspace-${ws}`,
+      ago: 2000 + ws,
+      sessions: Array.from({ length: 100 }, (_, i) => {
+        const n = 100 * ws + i;
+        return { id: `Session${n}`, label: `Session ${n}`, state: "parked", ago: n + 1 };
+      }),
+    })),
+  },
+  files: {
+    workspaces: [{ name: "atlas", ago: 1200, sessions: [shortSession] }],
+    directories: {
+      Short: {
+        files: { "": [["src", true]], src: thousand.map((i) => [filename(i), false]) },
+        changes: {
+          branch: "main",
+          files: thousand
+            .filter((i) => i % 20 === 0)
+            .map((i) => ({
+              path: `src/${filename(i)}`,
+              status: "modified",
+              added: 4,
+              removed: 2,
+            })),
+        },
+      },
+    },
+  },
+} satisfies Record<string, Scene>;
+export type Scenario = keyof typeof scenarios;
 
 export type Rendered = { tag: "h2" | "p" | "li" | "code"; text: string };
 const expected: Rendered[] = [{ tag: "h2", text: heading }];

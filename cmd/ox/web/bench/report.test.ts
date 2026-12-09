@@ -1,7 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { validateAndSummarize } from "./report.ts";
+import {
+  cases,
+  checkControl,
+  engines,
+  frameP95,
+  type Limits,
+  type Measurement,
+  matrix,
+  validateAndSummarize,
+  workMetric,
+} from "./report.ts";
 import type { Sample } from "./sample.ts";
-import { checkpoints, fragments, stream, turns } from "./scripts.ts";
+import { checkpoints, fragments, scrollSteps, stream, turns } from "./scripts.ts";
 
 function valid(): Sample {
   return {
@@ -29,6 +39,63 @@ function valid(): Sample {
     },
   };
 }
+
+describe("production budgets", () => {
+  const budgets: Limits = Object.fromEntries(
+    engines.map((engine) => [engine, Object.fromEntries(cases.map((name) => [name, 20]))]),
+  ) as Limits;
+  const samples = (): Measurement[] =>
+    engines.flatMap((engine) =>
+      cases.flatMap((scenario) => [26, 16, 20].map((ms, repetition) => ({ engine, scenario, repetition, ms }))),
+    );
+  test("uses nearest-rank frame p95 and the median of three; equality passes", () => {
+    expect(frameP95([...Array.from({ length: 19 }, (_, i) => i + 1), 40])).toBe(19);
+    const rows = matrix(samples(), budgets);
+    expect(rows).toHaveLength(10);
+    for (const row of rows) expect(row).toMatchObject({ median: 20, range: [16, 26], verdict: "PASS" });
+  });
+  test("budgets all main-thread CPU work, normalized by the fixed workload for stream and scroll", () => {
+    for (const scenario of ["session", "sidebar", "files"] as const) expect(workMetric(scenario, 25)).toBe(25);
+    expect(workMetric("stream", fragments * 5)).toBe(5);
+    expect(workMetric("scroll", scrollSteps * 8)).toBe(8);
+    for (const invalid of [0, -1, NaN, Infinity])
+      expect(() => workMetric("stream", invalid)).toThrow("missing or invalid main-thread CPU time");
+    expect(
+      matrix(
+        samples().map((s) => ({ ...s, ms: 0 })),
+        budgets,
+      ).every((r) => r.verdict === "INVALID"),
+    ).toBe(true);
+  });
+  test("retains every miss without rounding near the limit", () => {
+    const batch = samples();
+    for (const sample of batch) if (sample.scenario === "session" && sample.ms === 20) sample.ms += 0.00001;
+    const misses = matrix(batch, budgets).filter((r) => r.verdict === "MISS");
+    expect(misses.map((r) => [r.engine, r.scenario])).toEqual([
+      ["chromium", "session"],
+      ["safari", "session"],
+    ]);
+  });
+  test("rejects absent engines, cases, repetitions, duplicate repetitions and nonfinite measurements", () => {
+    const batch = samples();
+    const invalid = (rows: Measurement[]) => matrix(rows, budgets).filter((r) => r.verdict === "INVALID").length;
+    expect(invalid(batch.filter((s) => s.engine !== "safari"))).toBe(5);
+    expect(invalid(batch.filter((s) => s.scenario !== "stream"))).toBe(2);
+    expect(invalid(batch.slice(1))).toBe(1);
+    expect(invalid([...batch, batch[0]])).toBe(1);
+    batch[0].ms = NaN;
+    expect(invalid(batch)).toBe(1);
+    expect(() => frameP95([16, Infinity])).toThrow("invalid frame intervals");
+  });
+  test("an empty-page cadence miss invalidates the measurement environment", () => {
+    expect(() => checkControl([16.7, 20], [])).not.toThrow();
+    expect(() => checkControl([16.7, 66.7], [])).toThrow("measurement environment is too slow");
+    expect(() => checkControl([16.7], ["visibility changed to hidden"])).toThrow("visibility changed to hidden");
+  });
+  test("a missing limit is not a measurement or a pass", () => {
+    expect(matrix(samples(), { ...budgets, safari: {} }).filter((r) => r.verdict === "NO LIMIT")).toHaveLength(5);
+  });
+});
 
 describe("profile samples", () => {
   test("summarizes known timings per verified delivered fragment", () => {

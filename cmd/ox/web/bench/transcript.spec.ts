@@ -3,10 +3,10 @@ import { rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { arch, cpus, platform, release } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { Locator, Page } from "@playwright/test";
 import { expect, root, test } from "../tests/oxd.ts";
 import * as instruments from "./page.ts";
+import { produce } from "./producer.ts";
 import { validateAndSummarize } from "./report.ts";
 import type { Mode, Sample } from "./sample.ts";
 import {
@@ -76,8 +76,7 @@ test("long fast-streaming transcript", async ({ page, oxd, browser, browserName 
     },
     fixture: { turns, historyRows, historyUpdates, fragments, rate },
   };
-  const sends: number[] = [];
-  let acknowledgments = 0;
+  const source = { sends: [] as number[], acknowledgments: 0 };
   let sample: Sample | undefined;
   let began = false;
   let metrics: Awaited<ReturnType<typeof instruments.counters>> | undefined;
@@ -105,14 +104,7 @@ test("long fast-streaming transcript", async ({ page, oxd, browser, browserName 
     await metrics.start();
     await instruments.start(page);
     began = true;
-    const start = performance.now();
-    for (const [i, fragment] of stream.entries()) {
-      const wait = start + (i * 1000) / rate - performance.now();
-      if (wait > 0) await delay(wait);
-      sends.push(performance.now());
-      await oxd.notify("session/update", fragment);
-      acknowledgments++;
-    }
+    await produce(oxd, source);
     await expect(transcript.getByText(finalMarker, { exact: true })).toBeAttached({ timeout: 20_000 });
     await instruments.stop(page);
     const counters = await metrics.stop();
@@ -121,8 +113,7 @@ test("long fast-streaming transcript", async ({ page, oxd, browser, browserName 
     sample = {
       browser: browserName as Sample["browser"],
       mode,
-      sends,
-      acknowledgments,
+      ...source,
       elapsed,
       page: observed,
       counters,
@@ -148,7 +139,7 @@ test("long fast-streaming transcript", async ({ page, oxd, browser, browserName 
     const observed = await instruments.observations(page).catch(() => undefined);
     writeFileSync(
       info.outputPath("diagnostic.json"),
-      JSON.stringify({ ...metadata, sends, acknowledgments, sample, observed, error: String(error) }, null, 2),
+      JSON.stringify({ ...metadata, ...source, sample, observed, error: String(error) }, null, 2),
     );
     throw error;
   } finally {
