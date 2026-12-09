@@ -261,11 +261,11 @@ export const Sidebar = memo(function Sidebar({
               id={group.id}
               name={group.name}
               collapsed={group.collapsed}
-              toggles={group.rows.length + group.drafts.length > 0}
+              toggles={group.toggles}
               onToggle={() => onToggleCollapsed(section, group.id)}
               onMenu={openWorkspaceMenu}
             />
-            {!group.collapsed && group.rows.length + group.drafts.length > 0 && (
+            {group.rows.length + group.drafts.length > 0 && (
               <ul className={styles.list}>
                 {group.drafts.map((draft) => (
                   <li key={`draft:${draft.id}`}>

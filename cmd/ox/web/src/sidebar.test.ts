@@ -81,6 +81,10 @@ it("puts nonblank drafts newest first, includes draft-only Active groups, and om
   expect(groups("active")[0].drafts.map((d) => d.id)).toEqual(["new", "old"]);
   expect(groups("workspaces")[0].drafts.map(draftTitle)).toEqual(["second", "Edited first"]);
   expect(groups("archived")).toEqual([]);
+  const collapsed = toggleCollapsed(noneCollapsed, "active", "/a");
+  expect(sidebarGroups(listing, "active", collapsed, none, drafts)).toEqual([
+    { id: "/a", name: "a", collapsed: true, toggles: true, rows: [], drafts: [] },
+  ]);
 });
 
 it("lists children beneath their parent, oldest first, in closed families", () => {
@@ -115,7 +119,7 @@ it("a closed family shows the path to each waiting descendant", () => {
   expect(rows(listing, "workspaces", opened("p", "c"))).toEqual([["a", ["q+", "p-", ".c-", "..g", "..g2", ".s"]]]);
 });
 
-it("keeps pinned or live families in Active; a live descendant counts at any depth", () => {
+it("keeps pinned or active families in Active; running and unread paths survive closed families", () => {
   const quiet = workspace("/b", [
     session("nap"),
     session("archived kid", { archived: true, state: "idle", child: child("nap") }),
@@ -134,24 +138,63 @@ it("keeps pinned or live families in Active; a live descendant counts at any dep
       session("g"),
       session("gc", { child: child("g") }),
       session("ggc", { state: "running", child: child("gc") }),
-      session("archived pin", { archived: true, pinned: true, state: "idle" }),
+      session("archived pin", { archived: true, pinned: true, state: "idle", unread: 4 }),
+      session("archived child", { archived: true, unread: 4, child: child("archived pin") }),
       session("top", { state: "running" }),
       session("top idle", { state: "idle", child: child("top") }),
+      session("top background", { state: "background", child: child("top") }),
+      session("top unread", { state: "background", unread: 4, child: child("top") }),
       session("top parked", { child: child("top") }),
-      session("top archived", { archived: true, state: "idle", child: child("top") }),
+      session("top archived", { archived: true, state: "idle", unread: 4, child: child("top") }),
       session("q"),
       session("ask", { state: "requires_action", child: child("q") }),
     ]),
     quiet,
+    workspace("/c", [
+      session("unread root", { unread: 4 }),
+      session("unread parent"),
+      session("unread child", { child: child("unread parent") }),
+      session("unread grandchild", { unread: 4, child: child("unread child") }),
+      session("quiet sibling", { child: child("unread child") }),
+    ]),
   ];
   expect(rows(listing, "active")).toEqual([
-    ["a", ["pin", "q+", ".ask", "top+", "g+", "p+", "wait", "bg", "run", "idle"]],
+    ["a", ["pin", "q+", ".ask", "top+", ".top unread", "g+", ".gc+", "..ggc", "p+", ".c", "wait", "bg", "run", "idle"]],
+    ["c", ["unread parent+", ".unread child+", "..unread grandchild", "unread root"]],
   ]);
-  expect(rows(listing, "active", opened("p", "g", "gc", "top"))).toEqual([
-    ["a", ["pin", "q+", ".ask", "top-", ".top idle", "g-", ".gc-", "..ggc", "p-", ".c", "wait", "bg", "run", "idle"]],
+  expect(rows(listing, "active", opened("p", "g", "gc", "top", "unread parent", "unread child"))).toEqual([
+    [
+      "a",
+      [
+        "pin",
+        "q+",
+        ".ask",
+        "top-",
+        ".top idle",
+        ".top background",
+        ".top unread",
+        "g-",
+        ".gc-",
+        "..ggc",
+        "p-",
+        ".c",
+        "wait",
+        "bg",
+        "run",
+        "idle",
+      ],
+    ],
+    ["c", ["unread parent-", ".unread child-", "..unread grandchild", "unread root"]],
   ]);
-  expect(rows(listing, "workspaces")[0][1]).toContain("pin+");
-  expect(rows([quiet], "active")).toEqual([]);
+  expect(rows(listing, "workspaces")).toEqual([
+    ["a", ["pin+", "q+", ".ask", "top+", "g+", "p+", "wait", "bg", "run", "idle"]],
+    ["b", ["nap+"]],
+    ["c", ["unread parent+", "unread root"]],
+  ]);
+  expect(rows(listing, "archived")).toEqual([["a", ["archived pin+"]]]);
+  expect(rows(listing, "archived", opened("archived pin"))).toEqual([["a", ["archived pin-", ".archived child"]]]);
+  const read = { ...listing[2], sessions: listing[2].sessions.map((s) => ({ ...s, unread: undefined })) };
+  expect(rows([quiet, read], "active")).toEqual([]);
   expect(emptyText("active")).toBe("No Active Sessions");
 });
 
@@ -172,15 +215,30 @@ it("lists only archived top-level sessions in Archived", () => {
 });
 
 it("shares collapsed workspaces between Workspaces and Active but not Archived", () => {
-  const listing = [workspace("/a", [session("idle", { state: "idle" }), session("old", { archived: true })])];
+  const listing = [
+    workspace("/a", [
+      session("idle", { state: "idle" }),
+      session("pin", { pinned: true }),
+      session("old", { archived: true, unread: 4 }),
+      session("unread", { unread: 4 }),
+      session("p"),
+      session("running", { state: "running", child: child("p") }),
+      session("waiting", { state: "requires_action", child: child("p") }),
+      session("idle child", { state: "idle", child: child("p") }),
+    ]),
+  ];
   let collapsed = toggleCollapsed(noneCollapsed, "workspaces", "/a");
-  const isCollapsed = (section: Section) => sidebarGroups(listing, section, collapsed, none)[0].collapsed;
-  expect(isCollapsed("active")).toBe(true);
-  expect(isCollapsed("archived")).toBe(false);
+  const group = (section: Section) => sidebarGroups(listing, section, collapsed, opened("p"))[0];
+  expect(group("active")).toMatchObject({ collapsed: true, toggles: true });
+  expect(group("active").rows.map(row)).toEqual(["p-", ".running", "unread"]);
+  expect(group("workspaces")).toMatchObject({ collapsed: true, toggles: true, rows: [] });
+  expect(group("archived").collapsed).toBe(false);
+  expect(group("archived").rows.map(row)).toEqual(["old"]);
   collapsed = toggleCollapsed(collapsed, "archived", "/a");
   collapsed = toggleCollapsed(collapsed, "active", "/a");
-  expect(isCollapsed("workspaces")).toBe(false);
-  expect(isCollapsed("archived")).toBe(true);
+  expect(group("active").rows.map(row)).toEqual(["pin", "p-", ".running", ".waiting", ".idle child", "unread", "idle"]);
+  expect(group("workspaces").collapsed).toBe(false);
+  expect(group("archived")).toMatchObject({ collapsed: true, toggles: true, rows: [] });
 });
 
 it("marks a row with the first of waiting, running, unread, background, and age", () => {

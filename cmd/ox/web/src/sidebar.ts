@@ -37,6 +37,7 @@ export type SidebarGroup = {
   drafts: readonly Draft[];
   rows: readonly SidebarRow[];
   collapsed: boolean;
+  toggles: boolean;
 };
 export const workspaceName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
 const finder = new Intl.Collator(undefined, { numeric: true });
@@ -61,8 +62,11 @@ export function sidebarGroups(
   return ordered.flatMap(({ workspace_id, path, sessions }) => {
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
     const kids = (s: ListedSession) => children.get(s.session_id) ?? [];
-    const live = (s: ListedSession): boolean => (!s.archived && s.state !== "parked") || kids(s).some(live);
-    const listed = (s: ListedSession) => (section === "active" ? kids(s).filter(live) : kids(s));
+    const active = (s: ListedSession): boolean =>
+      !s.archived && (s.state !== "parked" || s.unread !== undefined || kids(s).some(active));
+    const priority = (s: ListedSession): boolean =>
+      !s.archived && (s.state === "running" || s.unread !== undefined || kids(s).some(priority));
+    const listed = (s: ListedSession) => (section === "active" ? kids(s).filter(active) : kids(s));
     const waiting = (s: ListedSession): boolean =>
       !s.archived && (s.state === "requires_action" || kids(s).some(waiting));
     // oxd lists oldest first. Partition in reverse listing order, not by timestamp.
@@ -71,11 +75,13 @@ export function sidebarGroups(
     for (let i = sessions.length - 1; i >= 0; i--) {
       const s = sessions[i];
       if (s.child || !!s.archived !== (section === "archived")) continue;
-      if (section === "active" && !s.pinned && !live(s)) continue;
+      if (section === "active" && !s.pinned && !active(s)) continue;
       (s.pinned ? pinned : others).push(s);
     }
     const local = byWorkspace.get(workspace_id) ?? [];
-    if (section !== "workspaces" && !pinned.length && !others.length && !local.length) return [];
+    const toggles = pinned.length + others.length + local.length > 0;
+    if (section !== "workspaces" && !toggles) return [];
+    const closed = collapsed[collapseSection(section)].has(workspace_id);
     const rows: SidebarRow[] = [];
     const add = (session: ListedSession, depth: number) => {
       const beneath = listed(session);
@@ -85,16 +91,23 @@ export function sidebarGroups(
       }
       const open = openFamilies.has(session.session_id);
       rows.push({ session, depth, family: open ? "open" : "closed" });
-      for (const child of beneath) if (open || waiting(child)) add(child, depth + 1);
+      for (const child of beneath) {
+        if (closed ? priority(child) : open || waiting(child) || (section === "active" && priority(child))) {
+          add(child, depth + 1);
+        }
+      }
     };
-    for (const s of pinned.concat(others)) add(s, 0);
+    for (const s of pinned.concat(others)) {
+      if (!closed || (section === "active" && priority(s))) add(s, 0);
+    }
     return [
       {
         id: workspace_id,
         name: workspaceName(path),
-        drafts: local,
+        drafts: closed ? [] : local,
         rows,
-        collapsed: collapsed[collapseSection(section)].has(workspace_id),
+        collapsed: closed,
+        toggles,
       },
     ];
   });

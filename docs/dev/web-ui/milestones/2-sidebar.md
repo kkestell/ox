@@ -20,8 +20,9 @@ from the bottom.
 - Within a workspace: pinned top-level sessions newest first, then other
   top-level sessions newest first. Children sit beneath their parent, oldest
   first.
-- Active keeps a top-level session that is pinned, or where it or any descendant
-  is neither parked nor archived, along with the rows leading to it. A workspace
+- Active keeps an unarchived top-level session that is pinned, or where it or
+  any unarchived descendant is unread or not parked, along with the rows leading
+  to it. Parked unread sessions count; archived sessions do not. A workspace
   with nothing listed drops out. With nothing left, it reads "No Active
   Sessions".
 - Archived lists archived top-level families, grouped by workspace.
@@ -29,12 +30,16 @@ from the bottom.
 ## Families and workspace groups
 
 - A family is closed until opened. A closed family still shows each waiting
-  descendant and the rows on the path down to it.
+  descendant and the rows on the path down to it. In Active it also shows each
+  running or unread descendant and the rows leading to it.
 - The family chevron is its own button: it opens and closes without selecting
   the row.
 - A workspace group collapses from anywhere on its heading. A heading has no
   chevron when its group lists nothing. Workspaces and Active share collapse
-  state; Archived keeps its own.
+  state; Archived keeps its own. A collapsed workspace in Active still shows
+  each running or unread session and the rows leading to it. These visibility
+  exceptions do not open the workspace or family: once a session stops running
+  and is read, the ordinary section and collapse rules apply again.
 
 ## Rows
 

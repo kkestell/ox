@@ -45,7 +45,7 @@ test.describe("workspace groups", () => {
             old,
             { id: "Zz2Pin00aaa", label: "Pinned parked", state: "parked", pinned: true, ago: 50 },
             { id: "Zz3Run00aaa", label: "Running", state: "running", ago: 40 },
-            archived,
+            { ...archived, unread: 4 },
             {
               id: "Zz5Par00aaa",
               label: "Parked parent",
@@ -61,7 +61,7 @@ test.describe("workspace groups", () => {
     },
   });
 
-  test("filters and orders the groups and their top-level sessions", async ({ page }) => {
+  test("filters and orders the groups and their top-level sessions", async ({ page, oxd }) => {
     await page.goto("/");
     const headings = nav(page).getByRole("heading");
     const rows = titles(page, "zinc");
@@ -71,13 +71,18 @@ test.describe("workspace groups", () => {
     await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Running", "Old idle"]);
     await section(page, "Active").check();
     await expect(headings).toHaveText(["zinc"]);
-    await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Running"]);
+    await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Busy child", "Running"]);
+    await oxd.notify("session/unread", { session_id: "Am1Nap00aaa", unread: 4 });
+    await expect(headings).toHaveText(["amber", "zinc"]);
+    await expect(titles(page, "amber")).toHaveText(["Napping"]);
+    await oxd.notify("session/read", { session_id: "Am1Nap00aaa" });
+    await expect(headings).toHaveText(["zinc"]);
     await section(page, "Archived").check();
     await expect(headings).toHaveText(["zinc"]);
     await expect(rows).toHaveText(["Archived one"]);
   });
 
-  test("collapses anywhere on the heading, separately for archived sessions", async ({ page }) => {
+  test("collapses anywhere on the heading, separately for archived sessions", async ({ page, oxd }) => {
     await page.goto("/");
     const group = button(page, "zinc");
     const rows = titles(page, "zinc");
@@ -86,9 +91,16 @@ test.describe("workspace groups", () => {
     await expect(rows).toHaveCount(0);
     await section(page, "Active").check();
     await expect(group).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toHaveText(["Parked parent", "Busy child", "Running"]);
+    await oxd.notify("session/unread", { session_id: old.id, unread: 4 });
+    await expect(rows).toHaveText(["Parked parent", "Busy child", "Running", "Old idle"]);
+    await oxd.notify("session/read", { session_id: old.id });
+    await expect(rows).toHaveText(["Parked parent", "Busy child", "Running"]);
     await group.click();
+    await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Busy child", "Running"]);
     await section(page, "Workspaces").check();
     await expect(group).toHaveAttribute("aria-expanded", "true");
+    await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Running", "Old idle"]);
     await section(page, "Archived").check();
     await expect(group).toHaveAttribute("aria-expanded", "true");
     await group.click();
@@ -295,22 +307,46 @@ test.describe("families", () => {
     await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
   });
 
-  test("Active keeps the rows leading to a live descendant", async ({ page }) => {
+  test("Active keeps the rows leading to a running or unread descendant", async ({ page, oxd }) => {
     await page.goto("/");
     await section(page, "Active").check();
     const aurora = titles(page, "aurora");
     const basalt = titles(page, "basalt");
+    const root = family(page, "Root");
+    const port = family(page, "Port services");
+    const path = ["Root", "Port services", "Bazel rules"];
+    await expect(aurora).toHaveText(path);
+    await expect(root).toHaveAttribute("aria-expanded", "false");
+    await expect(port).toHaveAttribute("aria-expanded", "false");
+    await oxd.notify("session/update", { session_id: "Au3Baz00aaa", type: "state", state: "idle" });
     await expect(aurora).toHaveText(["Root"]);
-    await family(page, "Root").click();
-    await expect(aurora).toHaveText(["Root", "Port services"]);
-    await family(page, "Port services").click();
-    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules"]);
+    await oxd.notify("session/update", { session_id: "Au3Baz00aaa", type: "state", state: "running" });
+    await expect(aurora).toHaveText(path);
+    await root.click();
+    await port.click();
+    await expect(root).toHaveAttribute("aria-expanded", "true");
+    await expect(port).toHaveAttribute("aria-expanded", "true");
+    await expect(aurora).toHaveText(path);
+    await root.click();
+    await expect(root).toHaveAttribute("aria-expanded", "false");
+    await expect(aurora).toHaveText(path);
     const gateway = family(page, "Gateway");
     await gateway.click();
     await expect(gateway).toHaveAccessibleName("Hide Child Sessions");
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    const waitingPath = ["Solo", "Gateway", "Stitching", "Approve"];
+    await expect(basalt).toHaveText(waitingPath);
+    await gateway.click();
+    await expect(gateway).toHaveAttribute("aria-expanded", "false");
+    await oxd.notify("session/unread", { session_id: "Ba5Rat00aaa", unread: 4 });
+    await expect(basalt).toHaveText([...waitingPath, "Rate limit"]);
+    await oxd.notify("session/read", { session_id: "Ba5Rat00aaa" });
+    await expect(basalt).toHaveText(waitingPath);
+    await gateway.click();
     await section(page, "Workspaces").check();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Rate limit"]);
+    await expect(aurora).toHaveText(["Root"]);
+    await expect(basalt).toHaveText([...waitingPath, "Rate limit"]);
+    await gateway.click();
+    await expect(basalt).toHaveText(waitingPath);
   });
 
   test("Archived lists archived families with their children", async ({ page }) => {
