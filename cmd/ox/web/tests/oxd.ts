@@ -80,7 +80,15 @@ async function line(child: ChildProcess, prefix: string): Promise<string> {
 function standInNotify(socket: string, method: string, params: unknown): Promise<void> {
   return new Promise((resolve, reject) => {
     const connection = createConnection(socket);
+    const timer = setTimeout(
+      () => connection.destroy(new Error("stand-in notification acknowledgment timed out")),
+      10_000,
+    );
     connection.on("error", reject);
+    connection.on("close", () => {
+      clearTimeout(timer);
+      reject(new Error("stand-in closed before acknowledging notification"));
+    });
     connection.write(
       `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "stand-in/notify", params: { method, params } })}\n`,
     );
@@ -89,6 +97,7 @@ function standInNotify(socket: string, method: string, params: unknown): Promise
     createInterface({ input: connection }).on("line", (text) => {
       const message = JSON.parse(text);
       if (message.id !== 1) return;
+      clearTimeout(timer);
       connection.end();
       if (message.error) reject(new Error(message.error.message));
       else resolve();

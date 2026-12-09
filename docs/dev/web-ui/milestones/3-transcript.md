@@ -97,3 +97,50 @@ cheap to fix.
   its one content block keeps normal reading order. Adding older rows leaves the
   visible passage still through a momentum swipe without `overflow-anchor` or a
   client scroll write. This adds no iOS version requirement.
+
+## Initial profile
+
+2026-12-09 UTC, Apple M4 arm64, Darwin 27.2.0, React 19.3.1, headless Chromium
+159.0.8154.6 (1440×900) and WebKit 27.2 (402×778), dark mode. Client revision
+`b8599602` with the benchmark change uncommitted. One validated sample per mode,
+using the [profiling runner](../../documentation.md#profiling-long-transcripts).
+Each pass delivered all 240 fragments at 39.99–40.00 updates/s (rounded),
+rendered all seven intermediate checkpoints before the final fragment arrived,
+and followed the final marker. The snapshot contained 3,000 finished rows.
+
+Normal production build:
+
+| Browser  | Elapsed (ms) | Frames | Frame p50/p95/max (ms) | Long tasks / longest (ms) |
+| -------- | -----------: | -----: | ---------------------- | ------------------------- |
+| Chromium |        6,044 |    362 | 16.7 / 16.7 / 16.8     | 0 / 0                     |
+| WebKit   |        6,026 |    360 | 17 / 25 / 28           | Unavailable               |
+
+Chromium's CDP counters, from the normal production build:
+
+| Counter             | Total (ms) | ms/fragment | % elapsed |
+| ------------------- | ---------: | ----------: | --------: |
+| TaskDuration        |     365.16 |       1.521 |      6.04 |
+| ScriptDuration      |      88.03 |       0.367 |      1.46 |
+| LayoutDuration      |      35.76 |       0.149 |      0.59 |
+| RecalcStyleDuration |      21.65 |       0.090 |      0.36 |
+
+Separate production profiling build, React scheduler commit intervals:
+
+| Browser  | Intervals | Total (ms) | p50/p95/max (ms) | ms/fragment |
+| -------- | --------: | ---------: | ---------------- | ----------: |
+| Chromium |       178 |       22.6 | 0.1 / 0.2 / 0.3  |       0.094 |
+| WebKit   |        79 |         79 | 1 / 1 / 1        |       0.329 |
+
+WebKit does not support the `longtask` PerformanceObserver entry type or
+Chromium's CDP Performance domain. Its `console.timeStamp` does expose the React
+scheduler intervals, at 1 ms clock granularity; zero-duration commits are
+omitted by the renderer. These numbers therefore do not estimate the count or
+cost of those omitted commits. Frame intervals measure rAF cadence, not paint
+cost.
+
+No structural concern is apparent in this workload: the row window stays active,
+both browsers show progressive text at the requested rate, Chromium has
+substantial main-thread headroom, and the recorded React commit intervals are
+short. WebKit's greater frame variability does not delay the checkpoints or
+break following. This is a single headless run on a Mac, not a performance claim
+about physical iPhones or arbitrarily large open Markdown blocks.

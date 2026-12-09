@@ -28,6 +28,57 @@ The web client's Playwright tests in `cmd/ox/web/tests` serve the same way, as
 `make compare` does: each test writes a scene of its own onto `_base.json`,
 serves it through the stand-in `oxd`, and opens the client through `ox`.
 
+## Profiling long transcripts
+
+`make profile-transcript` runs an opt-in Playwright benchmark, separate from the
+ordinary test suite. It generates a scene on `_base.json` with 1,000 completed
+prompt/reply/tool turns (3,000 finished rows and 5,000 recorded updates). The
+existing stand-in `oxd` and real relay deliver the snapshot and then 240 text
+fragments at 40 updates/s after a live prompt. The reply contains paragraphs, a
+list, and growing TypeScript fences. The page opens at the newest passage in
+dark mode without admitting older rows. Each browser and build mode gets a fresh
+scene and page; the four passes run serially without retries.
+
+The normal production build supplies frame intervals and browser measurements. A
+separate production React profiling build aliases `react-dom/client` to
+`react-dom/profiling`; the page observes the renderer's scheduler `Commit`
+intervals through `console.timeStamp` without changing the app. The reported
+intervals measure the synchronous commit phase, not rendering time or the full
+update cost. React emits only positive-duration intervals at the browser's clock
+resolution, so their count is not necessarily the number of commits.
+Profiling-build frame and browser measurements are not production figures.
+
+The runner records monotonic notification-send timestamps; a page init script
+observes the actual SSE arrival timestamps and checks checkpoint paragraphs as
+the transcript DOM changes. The measurement starts after the snapshot, prompt,
+and fonts settle and ends after the final marker appears and two animation
+frames elapse. The production figures include `requestAnimationFrame` intervals
+(not GPU paint costs), `PerformanceObserver` long-task count and longest
+duration, and Chromium CDP `TaskDuration`, `ScriptDuration`, `LayoutDuration`,
+and `RecalcStyleDuration` deltas in milliseconds, per fragment and as a
+percentage of elapsed time. Task duration is browser work, not React cost. Where
+an API is absent, the report names the reason rather than reporting zero. CDP
+and the long-task observer are unavailable in the measured WebKit version.
+
+A sample is valid only if the snapshot contains the expected history, older rows
+are not mounted, all 240 acknowledged fragments arrive in order with exact
+identity and content, the source rate is within 10% of its target, and at least
+four intermediate checkpoints appear before the final fragment arrives. The
+runner checks the content and bottom following before and after turn
+finalization; page errors, reconnects, or visibility changes invalidate the
+sample. A profiling pass with a supported timestamp API must observe commits at
+mount and while streaming. There is no timing budget: a slow valid sample is
+evidence, not a failed assertion.
+
+The run replaces `.state/transcript-profile/`. Its project-separated folders
+contain `result.json` (environment, fixture, raw timestamps, samples, and
+summary) and `transcript.png` on success, or `diagnostic.json` and a trace on
+failure. Detailed content checks, artifact capture, and finalization are outside
+the streaming measurement. Generated scenes and profiling builds are temporary.
+Results are machine-specific; see the
+[initial profile](web-ui/milestones/3-transcript.md#initial-profile) for the
+first measurements.
+
 ## Comparing the web client with its references
 
 The web client's visual references are in

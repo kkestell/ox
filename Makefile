@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
-	format-go format-web format-docs measure install-hooks install-skills compare FORCE
+	format-go format-web format-docs measure install-hooks install-skills compare profile-transcript FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -87,6 +87,10 @@ lint-web: $(WEB)/node_modules
 # Playwright tests against a stand-in oxd.
 test-web: lint-web
 	npm --prefix $(WEB) test
+
+# profile-transcript measures streaming in production and React profiling builds.
+profile-transcript: $(WEB)/node_modules
+	cd $(WEB) && npx playwright install --only-shell chromium webkit && npx playwright test -c bench/playwright.config.ts
 
 # format-web rewrites the web client in the style lint-web checks.
 format-web: $(WEB)/node_modules
