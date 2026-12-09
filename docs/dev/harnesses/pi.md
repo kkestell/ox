@@ -1,3 +1,17 @@
+---
+covers: >-
+  Pi's RPC mode as observed: its launch flags, records, commands, and behavior,
+  each with the version it was observed in.
+does_not_belong:
+  - >-
+    How Ox uses Pi, including what Ox's extension does, which
+    docs/dev/architecture.md covers.
+  - >-
+    Ox's own settings or behavior.
+  - >-
+    Behavior stated without the version it was observed in.
+---
+
 # Pi
 
 Observed with Pi 1.5.2. Pi's own reference is its RPC documentation, installed
@@ -89,21 +103,14 @@ Pi's `new_session` RPC switches to a new conversation; its response reports
 whether the switch was cancelled. `get_state` reports the new session file and
 the model and thinking level. The `compact` RPC compacts the current
 conversation, taking optional `customInstructions` without starting a new
-session. Ox calls these RPCs at a run boundary rather than sending slash
-commands as `prompt` text.
+session.
 
-## OpenAI progress updates
+## Provider requests
 
-Ox's extension removes `reasoning.summary` from requests to `openai` without
-changing reasoning effort. On the first request of a run and after 15 seconds
-without nonblank `text_delta` output, its `before_provider_request` handler
-appends a developer message asking for a brief progress update before further
-tool calls. The reminder is not saved in Pi's conversation. This hook is
-verified with Pi 1.8.0.
-
-Progress is ordinary assistant text. Reminders are checked only between model
-requests, so they cannot interrupt a long inference or tool call, and the model
-may ignore them. Other providers and one-shot prompts are unchanged.
+An extension's `before_provider_request` handler can change the request payload
+before Pi sends it, such as appending a message, without saving the change in
+Pi's conversation. It runs only between model requests, so it cannot interrupt a
+long inference or tool call (Pi 1.8.0).
 
 ## Approval dialogs
 

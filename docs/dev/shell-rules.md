@@ -1,3 +1,19 @@
+---
+covers: >-
+  The rules Auto checks a shell command against, and the verdict and reason
+  each gives.
+does_not_belong:
+  - >-
+    How the decision model judges a command, and how a permission mode routes
+    a call, which docs/dev/protocol.md covers.
+  - >-
+    Which functions implement a rule. The rules are stated as behavior; a test
+    checks them against the code.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
+---
+
 # Shell rules
 
 In Auto, Ox checks each shell command against these rules before it runs. The

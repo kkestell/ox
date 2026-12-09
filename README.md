@@ -16,15 +16,15 @@ Ox then starts at login and serves the web client at the configuration's
 which opens the web client in the default browser, and
 **Quit**, which stops `ox` and `oxd` until `make run` or the next login.
 `make install` again installs the checkout's code and restarts both; run it when
-no session is working. `oxd` and `ox` log to `~/.local/state/ox/oxd.log` and
-`ox.log`.
+no session is working. `oxd` and `ox` write the logs
+[Files and storage](docs/storage.md#ox-files) lists.
 
 ## Reference
 
-- [Configuration](docs/configuration.md) — `config.json`, model catalogs,
-  defaults, startup checks, and `remote_port`.
-- [Files and storage](docs/storage.md) — XDG paths, Keychain items, and worktree
-  cleanup rules.
+- [Configuration](docs/configuration.md) — `config.json`'s fields, defaults,
+  and startup checks.
+- [Files and storage](docs/storage.md) — XDG paths, Keychain items, and what
+  archiving or deleting a session leaves behind.
 
 ## Development
 
@@ -46,13 +46,16 @@ make format-web         # format the web client with Biome
 make format-docs        # format docs/ with dprint
 make measure            # print size and complexity of every tracked Go file
 make install-hooks      # install the git pre-commit hook
+make install-skills     # copy the checkout's skills in skills/ into Ox's skills directory, replacing installed copies
 make screenshots        # capture the web client in every scene, light and dark (ONLY=, PLATFORM=desktop|phone)
 ```
 
 ## Developer documentation
 
-- [docs/dev/architecture.md](docs/dev/architecture.md) — package layout,
-  concurrency, and the client's structure
+- [docs/dev/architecture.md](docs/dev/architecture.md) — processes,
+  boundaries, and state owners
+- [docs/dev/web-client.md](docs/dev/web-client.md) — the web client's structure
+  and conventions
 - [docs/dev/protocol.md](docs/dev/protocol.md) — `oxd` JSON-RPC protocol and MCP
   tools
 - [docs/dev/shell-rules.md](docs/dev/shell-rules.md) — the static rules Auto
@@ -62,7 +65,5 @@ make screenshots        # capture the web client in every scene, light and dark 
 - [docs/dev/harnesses/pi.md](docs/dev/harnesses/pi.md) — observed Pi RPC
   behavior
 - [docs/dev/documentation.md](docs/dev/documentation.md) — scenes, the stand-in
-  `oxd`, [performance budgets](docs/dev/documentation.md#checking-performance-budgets)
-  (artifacts in `.state/web-profile/`), [transcript profiling](docs/dev/documentation.md#profiling-long-transcripts)
-  (artifacts in `.state/transcript-profile/`), and capturing the web client's screenshots
+  `oxd`, screenshots, the iOS Simulator, and performance checks
 - [AGENTS.md](AGENTS.md) — instructions for agents

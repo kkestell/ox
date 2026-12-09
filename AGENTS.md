@@ -60,8 +60,9 @@ Optimize for learning and code that is cheap to change.
   specific to Claude.
 - Test scenes and replay fixtures stay out of the shipped client.
 - A lasting decision about the client's structure, such as how it holds state
-  or renders long lists, is recorded in `docs/dev/architecture.md` when it is
-  made.
+  or renders long lists, is recorded in `docs/dev/web-client.md` when it is
+  made: the decision and its reason, in a sentence or two, never how a
+  component carries it out.
 
 ## Tests
 
@@ -117,20 +118,12 @@ Optimize for learning and code that is cheap to change.
 
 Code describes the implementation, and Git records history. Comments explain
 only non-obvious reasons. Each fact lives in one document, and others link to
-it:
-
-- `README.md`: what Ox is and development commands.
-- `AGENTS.md`: instructions for every agent.
-- `docs/configuration.md` and `docs/storage.md`: `config.json` and the files
-  Ox keeps.
-- `docs/dev/architecture.md`: components, boundaries, state owners,
-  cross-component rules.
-- `docs/dev/protocol.md`: the messages, methods, updates, and errors `oxd`
-  serves.
-- `docs/dev/shell-rules.md`: Auto's shell rules in `internal/autocheck`.
-- `docs/dev/harnesses/`: observed Claude Code and Pi behavior.
-- `docs/dev/documentation.md`: scenes, the stand-in `oxd`, and capturing the
-  web client's screenshots.
+it. `README.md` owns what Ox is and the development commands, and `AGENTS.md`
+the instructions for every agent. Each document in `docs/` opens with
+frontmatter: `covers` states what the document is about, and `does_not_belong`
+lists what stays out of it, naming where each kind of content goes when it has a
+home. Read a document's frontmatter before adding to it, and add nothing it
+lists.
 
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`

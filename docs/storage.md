@@ -1,8 +1,24 @@
+---
+covers: >-
+  The files and Keychain items Ox keeps, where they live, and what archiving or
+  deleting a session leaves behind.
+does_not_belong:
+  - >-
+    What the web client shows or asks when a session is archived or deleted,
+    which docs/dev/web-client.md covers.
+  - >-
+    When oxd refuses an operation, and why, which docs/dev/protocol.md covers.
+  - >-
+    What config.json holds, which docs/configuration.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
+---
+
 # Files and storage
 
 `oxd` stores workspaces, session transcripts, attached images, worktree records,
-and pairing credentials in standard XDG directories on your Mac. Harnesses also
-keep their own native conversation files so parked sessions can resume.
+and pairing credentials in standard XDG directories on your Mac.
 
 ## Ox files
 
@@ -39,9 +55,8 @@ Unsent prompts are local to the browser and relay origin. Local storage holds
 forms and prompts, in creation order. Both hold prompt text and ordered image
 keys; IndexedDB holds the corresponding image bytes, not daemon image IDs.
 Deleting a session removes its unsent prompt; removing a workspace removes its
-local new-session drafts. Input taken by an in-flight send or creation remains
-saved until acknowledgment. Reload restores it for review, never automatic
-retry.
+local new-session drafts. A prompt being sent stays saved until `oxd` accepts
+it.
 
 ## Keychain items
 
@@ -59,24 +74,16 @@ disk so parked sessions resume cleanly:
 - **Ur:** JSONL files under `~/.local/state/ox/ur/`.
 - **Pi:** Pi's native session files.
 
-Deleting a session removes its rows, transcript, and images from `ox.db`, while
-leaving the harness's own files on disk.
-
 ## Session cleanup
 
-| Action        | Conversation history in `ox.db`                                                 | Managed Git worktree and branch                                                                                  |
-| ------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Archive**   | Kept read-only under **Archived**; family leaves **Active** and **Workspaces**. | Worktree directory is removed after Git safety checks; the Git branch (`ox/<id>` or renamed branch) is **kept**. |
-| **Unarchive** | Returns to active use (starts parked until prompted).                           | On the next prompt, the worktree is recreated from its saved branch and `.worktreeinclude` files are re-copied.  |
-| **Delete**    | The session and its descendants are permanently deleted from `ox.db`.           | Worktree directory is removed after Git safety checks; the Git branch is kept.                                   |
+| Action      | In `ox.db`                                                                   | Worktree session's folder and branch     | Harness's files |
+| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------- | --------------- |
+| **Archive** | The session and its descendants are kept, archived.                          | The folder is removed; the branch stays. | Kept            |
+| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays. | Kept            |
 
-Before removing a managed worktree, `oxd` refuses if removal would lose work:
-
-1. The worktree has uncommitted changes or untracked files.
-2. The worktree has submodule commits that are not pushed to a remote.
-3. The worktree `HEAD` is detached (not on a branch).
-
-On **Archive**, the web client shows the exact reason in a confirmation dialog
-and lets you confirm **Archive** to discard the worktree anyway. On **Delete**,
-there is no force-discard override—commit or archive first. Local workspace
-folders (sessions started with **Work Locally**) are never removed.
+A session in a workspace's own folder, rather than a worktree, leaves that
+folder in place. [`session/destroy`](dev/protocol.md#sessiondestroy) and
+[`session/archive`](dev/protocol.md#sessionarchive) state when `oxd` refuses to
+remove a worktree that holds work, and
+[`session/send`](dev/protocol.md#sessionsend) how a session's worktree is made
+again when it next starts.
