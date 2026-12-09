@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -72,31 +70,25 @@ type calibration struct{ X, Y, Width, Height, DPR float64 }
 
 // The seed tab measures screen points -> client coordinates at native scale.
 // Keep its HTTP listener alive until webinspectord lists this exact URL.
-func (d *device) openSeed(trace func(string, ...any)) (string, calibration, func(), error) {
-	var c calibration
+func (d *device) openSeed(trace func(string, ...any)) (string, func(), error) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return "", c, nil, err
+		return "", nil, err
 	}
-	url := "http://" + l.Addr().String() + "/" + unique()
-	ready := make(chan calibration, 1)
+	path := "/" + unique()
+	url := "http://" + l.Addr().String() + path
+	requested := make(chan struct{}, 1)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
 		trace("seed GET %s%s", r.Host, r.URL.Path)
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0;background:white}</style><script>onpageshow=()=>fetch('/ready',{method:'POST',body:JSON.stringify({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})})</script>`)
+		fmt.Fprint(w, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0;background:white}</style>`)
 		for n, m := range marks {
 			fmt.Fprintf(w, `<i style="position:fixed;left:%dpx;%s:%dpx;width:%dpx;height:%dpx;background:%s"></i>`, m.X, [2]string{"top", "bottom"}[n], m.Y, side, side, [2]string{"magenta", "cyan"}[n])
-		}
-	})
-	mux.HandleFunc("POST /ready", func(w http.ResponseWriter, r *http.Request) {
-		trace("seed POST %s/ready", r.Host)
-		var p calibration
-		if json.NewDecoder(io.LimitReader(r.Body, 512)).Decode(&p) == nil {
-			select {
-			case ready <- p:
-			default:
-			}
 		}
 	})
 	s := http.Server{Handler: mux}
@@ -107,17 +99,14 @@ func (d *device) openSeed(trace func(string, ...any)) (string, calibration, func
 	trace("simctl openurl returned: %v", err)
 	if err == nil {
 		select {
-		case c = <-ready:
-		case <-time.After(10 * time.Second):
-			err = fmt.Errorf("seed pageshow timed out")
+		case <-requested:
+		case <-time.After(25 * time.Second):
+			err = fmt.Errorf("Safari did not request seed %s", url)
 		}
-	}
-	if err == nil {
-		c, err = d.calibrate(c)
 	}
 	if err != nil {
 		closeSeed()
-		return "", c, nil, err
+		return "", nil, err
 	}
-	return url, c, closeSeed, nil
+	return url, closeSeed, nil
 }

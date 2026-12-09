@@ -1,6 +1,8 @@
 // Evaluated by the native inspector before one physical AXe command. Only
 // observe: no event dispatch, focus changes, value assignment or default actions.
 (input => {
+  if (Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get.call(document) !== 'visible')
+    throw Error('refusing physical input: owned Safari tab is not visible');
   const viewport = visualViewport;
   const field = document.activeElement;
   if (input.kind === 'key') {

@@ -42,12 +42,13 @@ type message struct {
 type reply func(obj, error)
 type inspector struct {
 	net.Conn
-	keys     obj
-	seq      int
-	pending  map[int]reply
-	url      string
-	attached func(string)
-	event    func(string, message)
+	keys      obj
+	seq       int
+	pending   map[int]reply
+	url       string
+	attached  func(string)
+	onListing func(obj)
+	event     func(string, message)
 }
 
 func readPackets(conn net.Conn, packets chan<- packet) error {
@@ -103,10 +104,17 @@ func (i *inspector) receive(p packet) error {
 	case "_rpc_applicationConnected:":
 		i.listApp(a["WIRApplicationIdentifierKey"].(string), a)
 	case "_rpc_applicationSentListing:":
-		if i.url == "" || i.keys["WIRPageIdentifierKey"] != nil || i.keys["WIRApplicationIdentifierKey"] != a["WIRApplicationIdentifierKey"] {
+		if i.keys["WIRApplicationIdentifierKey"] != a["WIRApplicationIdentifierKey"] {
 			break
 		}
-		for _, value := range a["WIRListingKey"].(obj) {
+		listing := a["WIRListingKey"].(obj)
+		if i.onListing != nil {
+			i.onListing(listing)
+		}
+		if i.url == "" || i.keys["WIRPageIdentifierKey"] != nil {
+			break
+		}
+		for _, value := range listing {
 			page := value.(obj)
 			if page["WIRURLKey"] == i.url {
 				i.keys["WIRPageIdentifierKey"] = page["WIRPageIdentifierKey"]

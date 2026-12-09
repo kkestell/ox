@@ -32,6 +32,7 @@ type tab struct {
 	nav                       reply
 	down                      obj
 	keyDown                   string
+	closing                   []reply
 }
 
 func (b *bridge) trace(format string, args ...any) {
@@ -94,43 +95,96 @@ func (b *bridge) createPage(done reply) error {
 	if b.tab != nil {
 		return errors.New("only one foreground tab supported")
 	}
-	url, cal, closeSeed, err := b.dev.openSeed(b.trace)
+	url, closeSeed, err := b.dev.openSeed(b.trace)
 	if err != nil {
 		return err
 	}
-	b.trace("calibrated dx=%g dy=%g viewport=%gx%g", cal.X, cal.Y, cal.Width, cal.Height)
-	t := &tab{id: unique(), cal: cal, marker: unique() + ":", closeSeed: closeSeed}
+	t := &tab{id: unique(), marker: unique() + ":", closeSeed: closeSeed}
 	b.tab = t
-	b.timeout = time.After(10 * time.Second)
+	b.timeout = time.After(25 * time.Second)
 	b.i.attach(url, func(target string) {
 		t.target = target
-		b.i.request("", "Target.setPauseOnStart", obj{"pauseOnStart": true}, func(_ obj, err error) {
-			b.timeout = nil
+		b.i.eval(target, `[screen.width,devicePixelRatio,screen.orientation.type]`, func(r obj, err error) {
+			if err == nil {
+				g := r["result"].(obj)["value"].([]any)
+				if g[2] != "portrait-primary" {
+					err = errors.New("only primary portrait orientation supported")
+				} else {
+					t.cal, err = b.dev.calibrate(calibration{Width: g[0].(float64), DPR: g[1].(float64)})
+				}
+			}
 			if err != nil {
+				b.timeout = nil
 				done(nil, err)
 				return
 			}
-			b.emit("", "", event("Playwright.pageProxyCreated", obj{"pageProxyId": t.id, "browserContextId": b.context}))
-			b.emit(t.id, "", event("Target.targetCreated", obj{"targetInfo": obj{"type": "page", "targetId": target}}))
-			done(obj{"pageProxyId": t.id}, nil)
+			b.trace("calibrated dx=%g dy=%g viewport=%gx%g", t.cal.X, t.cal.Y, t.cal.Width, t.cal.Height)
+			b.i.request("", "Target.setPauseOnStart", obj{"pauseOnStart": true}, func(_ obj, err error) {
+				b.timeout = nil
+				if err != nil {
+					done(nil, err)
+					return
+				}
+				b.emit("", "", event("Playwright.pageProxyCreated", obj{"pageProxyId": t.id, "browserContextId": b.context}))
+				b.emit(t.id, "", event("Target.targetCreated", obj{"targetInfo": obj{"type": "page", "targetId": target}}))
+				done(obj{"pageProxyId": t.id}, nil)
+			})
 		})
 	})
 	return nil
 }
-func (b *bridge) closePage() error {
+func (b *bridge) closePage(done reply) {
 	t := b.tab
 	if t == nil {
-		return nil
+		done(nil, nil)
+		return
 	}
-	b.trace("closing Safari page %v", b.i.keys["WIRPageIdentifierKey"])
-	b.i.detach()
-	t.closeSeed()
-	b.tab = nil
-	if err := b.dev.closeTab(); err != nil {
-		return err
+	t.closing = append(t.closing, done)
+	if len(t.closing) > 1 {
+		return
 	}
-	b.emit("", "", event("Playwright.pageProxyDestroyed", obj{"pageProxyId": t.id}))
-	return nil
+	id := b.i.keys["WIRPageIdentifierKey"]
+	finish := func(err error) {
+		b.timeout = nil
+		b.i.onListing = nil
+		if err == nil {
+			t.closeSeed()
+			b.tab = nil
+			b.emit("", "", event("Playwright.pageProxyDestroyed", obj{"pageProxyId": t.id}))
+		}
+		waiters := t.closing
+		t.closing = nil
+		for _, cb := range waiters {
+			cb(nil, err)
+		}
+	}
+	b.timeout = time.After(10 * time.Second)
+	b.i.eval(t.target, `Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState').get.call(document)`, func(r obj, err error) {
+		if err != nil {
+			finish(err)
+			return
+		}
+		if r["result"].(obj)["value"] != "visible" {
+			finish(errors.New("refusing Command-W: owned Safari tab is not visible"))
+			return
+		}
+		b.trace("closing Safari page %v", id)
+		b.i.detach()
+		b.i.onListing = func(list obj) {
+			for _, v := range list {
+				if v.(obj)["WIRPageIdentifierKey"] == id {
+					return
+				}
+			}
+			b.trace("Safari page %v no longer listed", id)
+			finish(nil)
+		}
+		if err := b.dev.closeTab(); err != nil {
+			finish(err)
+			return
+		}
+		b.i.send("forwardGetListing", nil)
+	})
 }
 func (b *bridge) command(m string, p obj, done reply) {
 	var err error
@@ -153,10 +207,13 @@ func (b *bridge) command(m string, p obj, done reply) {
 			return
 		}
 	case "Playwright.closePage", "Playwright.deleteContext":
-		err = b.closePage()
-		if m == "Playwright.deleteContext" {
-			b.context = ""
-		}
+		b.closePage(func(_ obj, err error) {
+			if err == nil && m == "Playwright.deleteContext" {
+				b.context = ""
+			}
+			done(nil, err)
+		})
+		return
 	case "Playwright.setDownloadBehavior":
 		if p["behavior"] != "allow" {
 			err = errors.New("download policy unsupported")
@@ -236,6 +293,7 @@ func serve() error {
 	packets := make(chan packet)
 	commands := make(chan message)
 	fail := make(chan error, 2)
+	closed := make(chan error, 1)
 	go func() { fail <- readPackets(c, packets) }()
 	go func() { fail <- pipeRead(os.NewFile(3, "playwright-in"), commands) }()
 	for {
@@ -246,10 +304,16 @@ func serve() error {
 			}
 		case m := <-commands:
 			if m.Method == "Playwright.close" {
-				return b.closePage()
+				b.closePage(func(_ obj, err error) { closed <- err })
+				continue
 			}
 			b.handle(m)
+		case err := <-closed:
+			return err
 		case <-b.timeout:
+			if b.tab != nil && len(b.tab.closing) > 0 {
+				return errors.New("Safari did not confirm closure of the owned tab")
+			}
 			return errors.New("Safari RWI attach timed out on seed URL " + b.i.url)
 		case err := <-fail:
 			if errors.Is(err, io.EOF) {
