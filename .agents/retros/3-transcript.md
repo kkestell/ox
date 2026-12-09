@@ -2,7 +2,8 @@
 
 Milestone orchestrators: `8kwQDpRWFqp` through task 7's redesign, then
 `XG6HaH1RKRC` after the handoff. Top orchestrators: `Z8sVbm3MzoX`, then
-`9d2jwagV5fS`.
+`9d2jwagV5fS`. Commit hashes are from `web-ui` before it was rebased onto
+`main` and squash-merged as `7e12325e`.
 
 ## Issues
 
@@ -37,8 +38,10 @@ Milestone orchestrators: `8kwQDpRWFqp` through task 7's redesign, then
 | 27 | `create_session` refuses a `dir` in another session's worktree, so a top orchestrator's successor cannot run the build in its predecessor's checkout (issue 18). | One user decision and a manual move of `web-ui` between worktrees. | Open. Proposed Ox change: a session may start children in its parent's or an archived session's worktree; otherwise the handoff moves the branch first. |
 | 28 | The closing visual check read 52 side-by-sides plus their overlays and crops one image at a time, filled its context with near-identical screenshots, and was compacted before it could report; its findings survived only because it wrote `.state/compare/milestone-3-findings.md`. | One stopped and resumed visual session; much of its context. | Open. Proposed: the Visual stage writes its findings to `.state/compare/<milestone>-findings.md` and replies with only the path and counts; it reads each scene's side-by-side once and opens an overlay only for a suspected difference. |
 | 29 | The top orchestrator answered every `Waiting:` report with text, though the user sees every session. | User irritation; one turn each. | Fixed by practice; with issue 24's skill change the reports stop coming. |
-| 30 | The phone sidebar's session selection replaced history instead of pushing it, so Back from a session never reached the sidebar, against `1-foundation.md`'s phone stack rule. Milestone 1's reviews and tests missed it; the user found it on an iPhone. | One fix session. | Fix staged by a single Sol fix session, not yet committed; `navigation.spec.ts` covers Back and Forward. Simulator edge-swipe can't be injected with AXe, so toolbar Back stands in for the swipe. |
+| 30 | The phone sidebar's session selection replaced history instead of pushing it, so Back from a session never reached the sidebar, against `1-foundation.md`'s phone stack rule. Milestone 1's reviews and tests missed it; the user found it on an iPhone. | One fix session. | Fixed by a single Sol fix session (`43c317df`); `navigation.spec.ts` covers Back and Forward. Simulator edge-swipe can't be injected with AXe, so toolbar Back stands in for the swipe. |
 | 31 | Task 9's work session staged no work log; its review wrote one as a finding. | One review finding. | Open. Proposed: `/ox-work`'s final step checks the work log is staged. |
+| 32 | A Pi session committed "Enable Ox skill completion in Pi sessions" straight onto `main` in the main checkout while the web client was about to replace `apple/`; most of it edited the deleted SwiftUI app. | One unpushed commit the user deleted. | Open. Proposed: a session works only in its own worktree and never commits to `main`. |
+| 33 | Asked to merge `web-ui` into `main`, the top orchestrator opened a pull request; the user wanted a direct merge. | None; the PR merged as `7e12325e`. | A request to merge a branch is done as asked, without a PR, unless the user asks for one. |
 
 ## Numbers
 
@@ -55,5 +58,5 @@ Milestone orchestrators: `8kwQDpRWFqp` through task 7's redesign, then
 | Follow detection redesign | `434d521d` | 3 (plan, work, review); task 8's first attempt before it: plan, work, two fix rounds |
 | 8 Long transcripts | `3098e5cf` | 5 after the handoff (fix, stopped and resumed; review; two flaky-test fixes) and one wasted Sol session on Pi skills |
 | 9 Profile | `5c000dc6` | 3 (plan, work, review) |
-| Phone Back | in flight | 1 fix (a stopped plan session before it) |
-| Closing visual check | in flight | 2 visual (one stopped and resumed, one duplicate stopped) and 1 fix for all 20 findings |
+| Phone Back | `43c317df` | 1 fix (a stopped plan session before it) |
+| Closing visual check | `75393c72` | 2 visual (one stopped and resumed, one duplicate stopped) and 1 fix for all 20 findings |
