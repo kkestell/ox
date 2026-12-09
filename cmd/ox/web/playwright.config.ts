@@ -6,7 +6,6 @@ const ios: Project[] = process.env.PLAYWRIGHT_IOS_EXECUTABLE
       {
         name: "ios",
         workers: 1,
-        testMatch: "navigation.spec.ts",
         use: {
           browserName: "webkit",
           launchOptions: { executablePath: process.env.PLAYWRIGHT_IOS_EXECUTABLE },

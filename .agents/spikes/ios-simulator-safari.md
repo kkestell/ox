@@ -59,6 +59,31 @@ Only this opt-in project knows `PLAYWRIGHT_IOS_EXECUTABLE`. The executable itsel
 - `Console.enable`, `Worker.enable`, `Dialog.enable`, `Emulation.setActiveAndFocused`, `Emulation.setAuthCredentials`, `Input.dispatchMouseEvent`.
 - Additional in the **new standalone** probe: `DOM.resolveNode`, `Network.setInterceptionEnabled`, `Network.setResourceCachingDisabled`, `Network.addInterception`, `Network.interceptWithRequest`. Native `Page.snapshotRect` and fulfill/abort were investigated on the earlier prototype, **not** measured here. There were no device metrics, screen size or orientation override commands.
 
+## Full suite on Simulator Safari
+
+The opt-in `ios` project discovers all seven spec files. `npx playwright test --project=ios --workers=1 --retries=0` ran all 44 cases once on a fresh iPhone 17 Pro, iOS 27.2, with the same Go bridge. **21 passed, 16 failed, 7 explicitly desktop-only cases skipped; 568.33 seconds.** No spec or skip condition was changed. These results are separate from the ten navigation-only repetitions above.
+
+| Spec | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| connection | 3 | 1 | 0 |
+| layout | 0 | 0 | 6 |
+| navigation | 5 | 1 | 1 |
+| shell | 1 | 0 | 0 |
+| sidebar | 9 | 9 | 0 |
+| transcript | 0 | 4 | 0 |
+| unread | 3 | 1 | 0 |
+
+**Twelve failures reached an unsupported input command.** Six sidebar cases (lines 333, 394, 414, 447, 542, 584) attempted a right-click; `Input.dispatchMouseEvent` rejected it. Sidebar line 135 opened the Add Workspace dialog but `fill()` needed `Page.insertText`. Transcript lines 23 and 166 attempted mouse movement with a button held for drag selection. Transcript lines 78 and 302 and unread line 183 requested Enter, Space and Escape, respectively; `Input.dispatchKeyEvent` is unsupported. None of the transcript cases reached a viewport-resize failure in this run. These are the first blocking operations, not proof that the rest of each test would pass.
+
+**The other four failures are not explained by missing input commands:**
+
+- Connection line 27: the first worker timed out waiting for the seed document’s `pageshow`, before any Ox assertion. The other three connection tests passed, including actual stream recovery and clock-driven timeout.
+- Navigation line 65: the test waiting for the refused-session heading timed out; context teardown also timed out and Playwright killed the bridge. This case had passed all ten navigation-only runs. The full-suite trace does not establish why it stalled.
+- Sidebar line 116: Playwright resolved the Active radio and tried `check()`, but its checked state did not change. This trace does not distinguish an input miss from application behavior.
+- Sidebar line 495: Rename hung while locating the target for its first right-click; no mouse dispatch was logged. Teardown also timed out. Do not count this as a confirmed right-click rejection.
+
+JSON report, protocol log and per-test artifacts: `.state/ios/go/all-specs/{results.json,results.log,test-results/}`. This run used disposable device `DB5059D9-7DE0-4009-BDCC-4C31992EB4C2`. Spec-level retries were disabled; ordinary Playwright actionability polling still took place within each attempt.
+
 Normal lane (iOS opt-in unset): `make test-web` passed lint/typecheck, 119 unit tests, 78 desktop/phone Playwright tests with 10 existing skips in 22.0 s. `make test-go` passed. In the independent module, `go vet ./...` and `go test -race ./...` passed.
 
 **Evidence:** `tools/playwright-ios/probe.mjs`, `tools/playwright-ios/calibrate_test.go`; local `.state/ios/go/{probe-1,probe-2,probe-3,probe-4,probe-5,nav-ten,default-web,root-go}.log`, `.state/ios/go/nav-ten.json`. Build SHA-256 `5c66060944f78d99028afbe89322397a200911ff5971c9d139835791cacb21bb`. For the original 66-contact stress test, raw inspector experiments, double-click diagnosis and broader suite inventory, see the [historical Python measurements](ios-simulator-safari-python.md), through commit `14b9b529`. Those results were not rerun or relabeled as Go results.
