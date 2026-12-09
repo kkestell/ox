@@ -24,6 +24,13 @@
 
   --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
 
+  /* Components */
+  --color-segmented-track: light-dark(#f5f5f5, #282828);
+  --color-segmented-selected: light-dark(#dedede, #494949);
+  --color-segmented-border: light-dark(#d8d8d8, #414141);
+  --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
+  --color-menu-label-disabled: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+
   /* Accents */
   --color-accent: light-dark(#007aff, #0a84ff);
   --color-on-accent: #fff;
@@ -64,7 +71,8 @@
   --weight-semibold: 600;
   --weight-bold: 700;
 
-  /* Border; a hairline 1px border is written in place. */
+  /* Border; a 1px border is written in place. */
+  --border-width-hairline: 0.5px;
   --border-width-thick: 2px;
   --focus-ring-width: 3px;
 
@@ -97,6 +105,7 @@
   /* Controls */
   --dialog-width: 320px;
   --menu-min-width: 176px;
+  --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
   --icon-size: 18px;
@@ -107,6 +116,7 @@
    <html> with data-layout. */
 :root[data-layout="phone"] {
   --color-background: light-dark(#fff, #000);
+  --color-label-secondary: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));
   --color-separator: light-dark(#c6c6c8, #323235);
   /* The phone's header sits on the background, separated by a hairline. */
   --color-header: var(--color-background);
@@ -114,8 +124,8 @@
   --text-body: var(--text-xl);
   --text-subheading: var(--text-lg);
   --text-callout: var(--text-lg);
-  --menu-min-width: 180px;
   --row-height: 44px;
+  --menu-item-height: 37.5px;
   --icon-button-size: 44px;
   --icon-size: 24px;
 }

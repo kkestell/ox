@@ -55,7 +55,7 @@
   color: var(--color-label-secondary);
 }
 
-/* A row's trailing mark. A filled icon's inner strokes stand out on its fill. */
+/* A row's trailing mark. */
 .waiting,
 .running,
 .unread,
@@ -79,13 +79,8 @@
   color: var(--color-accent);
 }
 
-.waiting svg,
 .unread svg {
   fill: currentColor;
-}
-
-.waiting svg > :not(:first-child) {
-  stroke: var(--color-on-accent);
 }
 
 /* The spinner turns one spoke at a time, and keeps turning under reduced

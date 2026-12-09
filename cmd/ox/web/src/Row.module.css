@@ -11,12 +11,6 @@
   border-radius: var(--radius-sm);
 }
 
-@media (hover: hover) {
-  .row:hover {
-    background: var(--color-fill-subtle);
-  }
-}
-
 .nested {
   font-size: var(--text-callout);
 }

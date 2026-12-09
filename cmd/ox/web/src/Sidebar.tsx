@@ -2,8 +2,8 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
   Clock,
+  createLucideIcon,
   Folder,
   Loader,
   type LucideIcon,
@@ -43,8 +43,23 @@ export function SectionControl({ section, onChange }: { section: Section; onChan
   return <SegmentedControl label="Sections" options={sections} value={section} onChange={onChange} />;
 }
 
+// CircleAlertFilled is Lucide's CircleAlert as a filled disc with the
+// exclamation cut out, so the row behind it shows through in every state.
+const CircleAlertFilled = createLucideIcon("circle-alert-filled", [
+  [
+    "path",
+    {
+      d: "M12 1a11 11 0 1 0 0 22a11 11 0 1 0 0-22ZM12 7a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0V8a1 1 0 0 0-1-1ZM12 15a1 1 0 1 0 0 2a1 1 0 1 0 0-2Z",
+      fill: "currentColor",
+      fillRule: "evenodd",
+      stroke: "none",
+      key: "disc",
+    },
+  ],
+]);
+
 const markIcons: Record<Exclude<SessionMark, "age">, { icon: LucideIcon; label: string; className: string }> = {
-  waiting: { icon: CircleAlert, label: "Waiting", className: styles.waiting },
+  waiting: { icon: CircleAlertFilled, label: "Waiting", className: styles.waiting },
   running: { icon: Loader, label: "Running", className: styles.running },
   unread: { icon: MessageSquare, label: "Unread", className: styles.unread },
   background: { icon: Clock, label: "Background Work", className: styles.background },
