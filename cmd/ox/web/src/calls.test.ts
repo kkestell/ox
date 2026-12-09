@@ -41,7 +41,7 @@ function recordingRpc() {
       case "harness/list":
         return Promise.resolve(catalog as Methods[M][1]);
       case "session/get":
-        return Promise.resolve({ history: [], approvals: [] } as Methods[M][1]);
+        return Promise.resolve({ history: [], approvals: [], queued: [] } as Methods[M][1]);
       case "session/mark_read":
         marks.push(params as Methods["session/mark_read"][0]);
         return new Promise<Methods[M][1]>((resolve, reject) => {

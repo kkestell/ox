@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { memo, useCallback, useState } from "react";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
@@ -7,17 +8,19 @@ import { listedSession, type State, useOx } from "./store.ts";
 import { ToolRow } from "./ToolRow.tsx";
 import styles from "./Transcript.module.css";
 import { presentTool } from "./toolInput.ts";
-import type { TranscriptRow } from "./transcript.ts";
+import type { RowKey, TranscriptRow } from "./transcript.ts";
 
-type Toggle = (key: number) => void;
+type Toggle = (key: RowKey) => void;
 const Row = memo(function Row({
   row,
   open,
   onToggle,
   catalog,
   recipient,
+  session,
 }: {
   row: TranscriptRow;
+  session: string;
   open: boolean;
   onToggle: Toggle;
   catalog?: Catalog["ox_tools"];
@@ -41,8 +44,36 @@ const Row = memo(function Row({
     return <ToolRow row={row} presentation={presentation} open={open} onToggle={onToggle} />;
   }
   if (row.kind === "reasoning") return <ReasoningRow row={row} open={open} onToggle={onToggle} />;
+  if (row.kind === "error")
+    return (
+      <div className={styles.error}>
+        <TriangleAlert role="img" aria-label="Error" />
+        <span>{row.text}</span>
+      </div>
+    );
+  if (row.kind === "prompt")
+    return (
+      <div className={styles.promptRow}>
+        {row.text.trim() && (
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
+          <div className={styles.prompt} dangerouslySetInnerHTML={renderRow(row)} />
+        )}
+        {row.images.length > 0 && (
+          <div className={styles.attachments}>
+            {row.images.map((id, index) => (
+              <img
+                key={id}
+                src={`/images/${encodeURIComponent(session)}/${encodeURIComponent(id)}`}
+                // biome-ignore lint/a11y/noRedundantAlt: attachments have no supplied description; name them by position.
+                alt={`Attached image ${index + 1}`}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-  return <div className={styles[row.kind]} dangerouslySetInnerHTML={renderRow(row)} />;
+  return <div className={styles.reply} dangerouslySetInnerHTML={renderRow(row)} />;
 });
 const Finished = memo(function Finished({
   rows,
@@ -50,17 +81,20 @@ const Finished = memo(function Finished({
   onToggle,
   catalog,
   listing,
+  session,
 }: {
   rows: readonly TranscriptRow[];
+  session: string;
   listing: State["listing"];
   catalog?: Catalog["ox_tools"];
-  open: ReadonlySet<number>;
+  open: ReadonlySet<RowKey>;
   onToggle: Toggle;
 }) {
   return rows.map((row) => (
     <Row
       key={row.key}
       row={row}
+      session={session}
       open={open.has(row.key)}
       onToggle={onToggle}
       catalog={row.kind === "tool" ? catalog : undefined}
@@ -83,9 +117,9 @@ export function Transcript({ id }: { id: string }) {
   const transcript = useOx((s) => (s.load?.id === id && "transcript" in s.load ? s.load.transcript : undefined));
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
+  const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
   const toggle = useCallback(
-    (key: number) =>
+    (key: RowKey) =>
       setOpen((previous) => {
         const next = new Set(previous);
         if (next.has(key)) next.delete(key);
@@ -95,15 +129,26 @@ export function Transcript({ id }: { id: string }) {
     [],
   );
   if (!transcript) return null;
-  const { rows, tail } = transcript;
+  const { rows, tail, queued } = transcript;
+  const pending = Array.from(queued.values()).flat();
   return (
     <section className={styles.transcript} aria-label="Transcript">
-      <Finished rows={rows} open={open} onToggle={toggle} catalog={catalog} listing={listing} />
-      {tail?.kind === "reasoning" && <Row key={tail.key} row={tail} open={open.has(tail.key)} onToggle={toggle} />}
+      <Finished rows={rows} open={open} onToggle={toggle} catalog={catalog} listing={listing} session={id} />
+      {tail?.kind === "reasoning" && (
+        <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />
+      )}
       {tail?.kind === "reply" && (
         <div key={tail.key} className={styles.reply}>
           <Blocks blocks={tail.preview.stable} />
           <Blocks blocks={tail.preview.open} />
+        </div>
+      )}
+      {pending.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
+        <div role="group" aria-label="Queued input" className={styles.queued}>
+          {pending.map((row) => (
+            <Row key={row.key} row={row} session={id} open={open.has(row.key)} onToggle={toggle} />
+          ))}
         </div>
       )}
     </section>

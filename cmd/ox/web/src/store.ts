@@ -110,11 +110,15 @@ export function createStore() {
       set({ ...state, load });
       return load;
     },
-    loaded(request: PendingLoad, { history, approvals }: SessionSnapshot) {
+    loaded(request: PendingLoad, { history, approvals, queued }: SessionSnapshot) {
       if (state.load !== request) return;
       const transcript = project(
         emptyTranscript,
-        [...history, ...approvals.map((approval): Update => ({ type: "approval", ...approval }))],
+        [
+          ...history,
+          ...approvals.map((approval): Update => ({ type: "approval", ...approval })),
+          ...queued.map((input): Update => ({ type: "prompt_queued", ...input })),
+        ],
         request.status === "refreshing" ? request.transcript.rows : undefined,
       );
       set({ ...state, load: { id: request.id, status: "loaded", transcript } });

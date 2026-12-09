@@ -1,6 +1,5 @@
 import MarkdownIt, { type Env } from "markdown-it";
 import { highlightCode } from "./syntax.ts";
-import type { TextRow } from "./transcript.ts";
 
 function parser(breaks: boolean) {
   const md = new MarkdownIt({ html: false, breaks, highlight: highlightCode });
@@ -13,8 +12,9 @@ const prompt = parser(true);
 
 // This object goes directly to React's HTML sink. Only the parser constructs it.
 type Html = { readonly __html: string };
-const finished = new WeakMap<TextRow, Html>();
-export function renderRow(row: TextRow): Html {
+type MarkdownSource = { readonly kind: "prompt" | "reply" | "reasoning"; readonly text: string };
+const finished = new WeakMap<MarkdownSource, Html>();
+export function renderRow(row: MarkdownSource): Html {
   const cached = finished.get(row);
   if (cached) return cached;
   const rendered = { __html: (row.kind === "prompt" ? prompt : reply).render(row.text) };

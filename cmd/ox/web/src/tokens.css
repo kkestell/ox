@@ -118,6 +118,9 @@
   --inspector-max-width: 400px;
   --detail-min-width: 240px;
 
+  --thumbnail-size: 160px;
+  --opacity-muted: 0.5;
+
   /* Controls */
   --dialog-width: 320px;
   --menu-min-width: 176px;

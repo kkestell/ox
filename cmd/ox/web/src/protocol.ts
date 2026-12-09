@@ -40,25 +40,28 @@ export type Workspace = { workspace_id: string; path: string; created_at: string
 type Empty = Record<string, never>;
 
 type Approval = { request_id: string; request: unknown };
-export type SessionSnapshot = { history: Update[]; approvals: Approval[] };
+export type SessionSnapshot = { history: Update[]; approvals: Approval[]; queued: Input[] };
 
 export type Sender = { from: string; from_label: string; from_name?: string };
 export type Report = Sender & { text: string };
 
+type Input = { message_id: string; text?: string } & (
+  | { from?: never; reports?: never; images?: string[] }
+  | (Sender & { reports?: never; images?: never })
+  | { from?: never; reports: Report[]; images?: never }
+);
+
 export type Update =
-  | ({ type: "prompt" } & (
-      | { text?: string; from?: never; reports?: never }
-      | (Report & { reports?: never })
-      | { text?: string; from?: never; reports: Report[] }
-    ))
+  | ({ type: "prompt" | "prompt_queued" | "prompt_cancelled" } & Input)
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
   | { type: "state"; state: Exclude<SessionState, "parked"> }
   | ({ type: "approval" } & Approval)
   | { type: "approval_answered" | "approval_cancelled"; request_id: string }
   | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }
   | { type: "tool_result"; tool_use_id: string; result: { text: string; is_error: boolean } }
-  | { type: "result" | "exited" | "parked" }
-  | { type: "prompt_queued" | "prompt_cancelled" | "usage" | "context" };
+  | { type: "result"; result: { text: string; is_error: boolean; interrupted?: boolean } }
+  | { type: "exited"; error?: string }
+  | { type: "parked" | "usage" | "context" };
 
 // Methods maps each method to its params and result.
 export type Methods = {

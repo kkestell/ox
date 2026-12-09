@@ -5,14 +5,22 @@ test.use({
     workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Field notes", state: "running", ago: 1 }] }],
     histories: {
       Aa1: [
-        { type: "prompt", text: "Read *carefully*.\nKeep both lines.\n\n![A diagram](photo.png)" },
+        {
+          type: "prompt",
+          text: "Read *carefully*.\nKeep both lines.\n\n![A diagram](photo.png)",
+          images: ["wide", "tall"],
+        },
         { type: "text", text: "## First block\n\nSecond block is **still" },
       ],
+    },
+    images: {
+      wide: { size: "640x320", fill: "gradient:#ff3b30-#ff9500" },
+      tall: { size: "500x800", fill: "gradient:#af52de-#5856d6" },
     },
   },
 });
 
-test("streams selectable Markdown across blocks and keeps the prompt's line break", async ({ page, oxd }) => {
+test("streams selectable Markdown across blocks and keeps the prompt's line break", async ({ page, oxd }, info) => {
   await page.goto("/#Aa1");
   const transcript = page.getByRole("region", { name: "Transcript" });
   await expect(transcript.getByRole("emphasis")).toHaveText("carefully");
@@ -20,7 +28,15 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   // biome-ignore lint/performance/useDomNodeTextContent: the rendered line break is the behavior under test.
   await expect.poll(() => prompt.innerText()).toBe("Read carefully.\nKeep both lines.");
   await expect(transcript.getByText("A diagram", { exact: true })).toBeVisible();
-  await expect(transcript.getByRole("img")).toHaveCount(0);
+  for (const name of ["Attached image 1", "Attached image 2"]) {
+    const image = transcript.getByRole("img", { name });
+    await expect(image).toBeVisible();
+    await expect
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0))
+      .toBe(true);
+  }
+  await expect(transcript.getByRole("img")).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath("prompt-images.png") });
   const first = transcript.getByRole("heading", { name: "First block" });
   await expect(first).toBeVisible();
   await expect(transcript.getByText("Second block is **still")).toBeVisible();
@@ -201,8 +217,10 @@ test.describe("tools", () => {
     await notify({ type: "tool_use", tool_use_id: "later", tool_name: "Edit", input: { path: "notes.md" } });
     const edit = transcript.getByRole("article", { name: "Edit: notes.md" });
     await expect(edit.getByRole("img", { name: "running" })).toBeVisible();
-    await notify({ type: "result" });
+    await notify({ type: "result", result: { text: "Interrupted", is_error: true, interrupted: true } });
     await expect(edit.getByRole("img", { name: "stopped" })).toBeVisible();
+    await expect(transcript.getByRole("img", { name: "Error" })).toBeVisible();
+    await expect(transcript.getByText("Interrupted", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("tools-open.png") });
     await region.focus();
     await expect(region).toBeFocused();
@@ -243,6 +261,19 @@ test.describe("messages", () => {
           ],
         },
       ],
+      session_overrides: {
+        Aa1: {
+          queued: [
+            { message_id: "queued-image", text: "", images: ["wide", "tall", "square"] },
+            { message_id: "queued-message", text: "Pending top-level message", from: "top", from_label: "Top level" },
+          ],
+        },
+      },
+      images: {
+        wide: { size: "640x320", fill: "gradient:#ff3b30-#ff9500" },
+        tall: { size: "500x800", fill: "gradient:#af52de-#5856d6" },
+        square: { size: "600x600", fill: "gradient:#00c7be-#34c759" },
+      },
       histories: {
         Aa1: [
           { type: "message", from: "parent-id", from_label: "Parent", text: wrapped },
@@ -293,6 +324,55 @@ test.describe("messages", () => {
     await expect(reportToggle).toHaveAttribute("aria-expanded", "false");
     await expect(report.getByRole("listitem")).toHaveCount(0);
     const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
+    const queue = transcript.getByRole("group", { name: "Queued input" });
+    const queuedImage = queue.getByRole("img", { name: "Attached image 1" });
+    await expect(queuedImage).toBeVisible();
+    await expect
+      .poll(() => queuedImage.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0))
+      .toBe(true);
+    await expect(queue.getByRole("article", { name: "From: Top level" })).toHaveText(/Pending top-level message/);
+    const reports = {
+      message_id: "queued-reports",
+      reports: [
+        {
+          from: "child-id",
+          from_label: "Child title",
+          from_name: "queued-worker",
+          text: "Queued summary\n\n**Full report**",
+        },
+        { from: "child-id", from_label: "Child title", from_name: "queued-worker", text: "Second report" },
+      ],
+    };
+    await notify({ type: "prompt_queued", ...reports });
+    const queuedReport = queue
+      .getByRole("article", { name: "From: queued-worker" })
+      .filter({ hasText: "Queued summary" });
+    await queuedReport.getByRole("button").click();
+    await expect(queuedReport.getByRole("strong")).toHaveText("Full report");
+    await page.screenshot({ path: info.outputPath("queued-input.png") });
+    await notify({
+      type: "prompt_cancelled",
+      message_id: "queued-message",
+      text: "Pending top-level message",
+      from: "top",
+      from_label: "Top level",
+    });
+    await expect(transcript.getByText("Pending top-level message")).toHaveCount(0);
+    await notify({ type: "prompt", message_id: "queued-image", images: ["wide", "tall", "square"] });
+    await expect(queuedImage).toHaveCount(0);
+    const takenImage = transcript.getByRole("img", { name: "Attached image 1" });
+    await expect(takenImage).toHaveCount(1);
+    await expect
+      .poll(() => takenImage.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0))
+      .toBe(true);
+    await notify({ type: "prompt", ...reports });
+    await expect(queue).toHaveCount(0);
+    const takenReport = article("From: queued-worker").filter({ hasText: "Full report" });
+    await expect(takenReport.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+    await expect(takenReport.getByRole("strong")).toHaveText("Full report");
+    await expect(article("From: queued-worker")).toHaveCount(2);
+    await expect(transcript.getByText("Second report")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("taken-input.png") });
     const send = (tool_use_id: string, text: string) =>
       notify({ type: "tool_use", tool_use_id, tool_name: "send_message", input: { to: "Bb2", text } });
     const result = (tool_use_id: string, is_error: boolean) =>
@@ -320,8 +400,13 @@ test.describe("messages", () => {
     await send("stopped", "Stopped send\nNot delivered");
     const stopped = article("SendMessage: Stopped send");
     await expect(stopped.getByRole("img", { name: "running" })).toBeVisible();
-    await notify({ type: "result" });
+    await notify({ type: "exited", error: "Process exited\n<literal reason>" });
+    await notify({ type: "parked" });
     await expect(stopped.getByRole("img", { name: "stopped" })).toBeVisible();
+    await expect(transcript.getByRole("img", { name: "Error" })).toHaveCount(1);
+    await expect(transcript.getByText("Process exited <literal reason>")).toBeVisible();
+    await expect(article("From: other").getByText("Turn failed: Interrupted")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("exit-error.png") });
     await expect(stopped.getByRole("button")).toHaveCount(0);
     await expect(unnamed).toHaveCount(1);
     await expect(transcript.getByText("Not delivered")).toHaveCount(0);

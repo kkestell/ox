@@ -718,25 +718,32 @@ invocation and replaced at that ordinal as its call changes state. The
 projection indexes only unfinished calls by tool use ID; matching results remove
 them, and turn boundaries stop the rest. Pending snapshot approvals, linked by
 tool use ID, restore waiting on refresh; answering or cancelling a request does
-not finish the call. The append ordinal identifies a row, even when a turn has
-no message ID or has text on both sides of a tool call. Reasoning fragments join
-only across adjacent recorded entries of the same kind and message ID; ephemeral
+not finish the call. Non-input rows are identified by their append ordinal, even
+when a turn has no message ID or has text on both sides of a tool call. Input
+row keys instead combine their message ID and their position within that input,
+so a queued disclosure keeps its identity when taken. The ordered queue projects
+untaken inputs after the growing tail, without inserting them into history or
+splitting its runs. Acceptance adds a group, cancellation removes that input,
+and uptake removes its group and appends rows from the taken update. Prompt
+attachments use the relay's `/images/` route. Reasoning fragments join only
+across adjacent recorded entries of the same kind and message ID; ephemeral
 notifications do not end the run. Recorded metadata ends reasoning but not a
 reply. While a load is pending, the store applies sidebar notifications but not
 transcript deltas: the snapshot includes every update before its reply. A
 same-session refresh keeps the transcript mounted until authoritative history
 replaces it, reusing equal rows at the same ordinal after folding results and
-pending approvals. The mounted transcript owns the set of open row ordinals,
-preserving expansion through finalization and same-session refresh. Selecting a
-different session starts a new set. Reasoning uses the first nonblank source
-line as a summary and measures whether it fits beside the icon, without
-budgeting for a chevron. Only an expanded reasoning row renders its full
-Markdown document. Received messages and individual reports become rows from
-their recorded attribution; their heading uses the recorded child name or label.
-A successful Ox send or child creation takes its tool call's ordinal and uses
-its retained message input. Tool identity comes from the catalog, and a send
-recipient's label comes from the current listing, not the projection. Message
-disclosure depends on source lines, not viewport width.
+pending approvals, and replacing the queue with the snapshot's queued inputs.
+The mounted transcript owns the set of open row keys, preserving expansion
+through finalization and same-session refresh. Selecting a different session
+starts a new set. Reasoning uses the first nonblank source line as a summary and
+measures whether it fits beside the icon, without budgeting for a chevron. Only
+an expanded reasoning row renders its full Markdown document. Received messages
+and individual reports become rows from their recorded attribution; their
+heading uses the recorded child name or label. A successful Ox send or child
+creation takes its tool call's ordinal and uses its retained message input. Tool
+identity comes from the catalog, and a send recipient's label comes from the
+current listing, not the projection. Message disclosure depends on source lines,
+not viewport width.
 
 A tail-only batch extends the tail without copying the row array or re-rendering
 the sidebar or existing rows. For replies, `markdown.ts` parses only the open

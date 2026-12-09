@@ -14,7 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 it("keeps prompt breaks, escapes markup, image alt text and code, and preserves safe links", () => {
   const code = '<img src="photo.png"> &\n';
   const text = `one\ntwo <u>raw</u> ![*<b>* & \\>](photo.png) [site](https://example.org) [unsafe](javascript:alert)\n\n\`\`\`HTML extra info\n${code}\`\`\`\n\n\`\`\`unknown\n${code}\`\`\`\n\n\`\`\`\n${code}\`\`\``;
-  const row = { key: 0, kind: "prompt", text } as const;
+  const row = { kind: "prompt", text } as const;
   const html = renderRow(row);
   expect(renderRow(row)).toBe(html);
   const prompt = documentOf(html.__html);
@@ -51,7 +51,7 @@ it.each([
   ["toml", "[server]\nport = 8080", ["[server]", "port", "8080"]],
 ])("highlights %s fences", (language, code, lexemes) => {
   const text = `\`\`\`${language}\n${code}\n\`\`\``;
-  const block = documentOf(renderRow({ key: 0, kind: "reply", text }).__html).querySelector("pre code")!;
+  const block = documentOf(renderRow({ kind: "reply", text }).__html).querySelector("pre code")!;
   expect(block.textContent).toBe(`${code}\n`);
   const marked = Array.from(block.querySelectorAll("span[class^='hljs-']"), (span) => span.textContent);
   expect(marked).toEqual(expect.arrayContaining(lexemes));
@@ -85,7 +85,7 @@ it("freezes only stable top-level blocks and resolves forward references in the 
   text += "\r\nSee [later][target].";
   const last = previewMarkdown(text, next);
   expect(visible(last).querySelector("a")?.textContent).toBe("later");
-  const finished = documentOf(renderRow({ key: 0, kind: "reply", text }).__html);
+  const finished = documentOf(renderRow({ kind: "reply", text }).__html);
   expect(finished.querySelectorAll('a[href="https://example.org"]')).toHaveLength(2);
   expect(finished.querySelectorAll("li p")).toHaveLength(3);
   expect(finished.querySelector("code")?.textContent).toBe("a\n\nb\n");
