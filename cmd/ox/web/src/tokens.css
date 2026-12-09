@@ -38,6 +38,22 @@
   --color-destructive: light-dark(#ff3b30, #ff453a);
   --color-success: light-dark(#28cd41, #32d74b);
 
+  /* Code scopes, from Highlight.js's GitHub and GitHub Dark themes. */
+  --syntax-foreground: light-dark(#24292e, #c9d1d9);
+  --syntax-keyword: light-dark(#d73a49, #ff7b72);
+  --syntax-entity: light-dark(#6f42c1, #d2a8ff);
+  --syntax-constant: light-dark(#005cc5, #79c0ff);
+  --syntax-string: light-dark(#032f62, #a5d6ff);
+  --syntax-variable: light-dark(#e36209, #ffa657);
+  --syntax-comment: light-dark(#6a737d, #8b949e);
+  --syntax-tag: light-dark(#22863a, #7ee787);
+  --syntax-heading: light-dark(#005cc5, #1f6feb);
+  --syntax-bullet: light-dark(#735c0f, #f2cc60);
+  --syntax-addition: light-dark(#22863a, #aff5b4);
+  --syntax-addition-background: light-dark(#f0fff4, #033a16);
+  --syntax-deletion: light-dark(#b31d28, #ffdcd7);
+  --syntax-deletion-background: light-dark(#ffeef0, #67060c);
+
   /* Spacing */
   --space-1: 2px;
   --space-2: 4px;

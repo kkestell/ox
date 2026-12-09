@@ -717,11 +717,19 @@ re-rendering the sidebar or finished rows. `markdown.ts` parses only the open
 suffix, retaining complete top-level blocks for the preview. When the run ends,
 the finished row renders on first use as one document, so later reference
 definitions resolve earlier links. A weak cache keeps that rendering for the
-row's lifetime. At ¼ CPU on an M4 in Chromium, parsing 94,398 characters took 7
-ms versus 0.014 ms for a short paragraph. Updating one of 10,000 rows for each
-of 256 fragments took 1.2 ms versus 0.004 ms for a batch. The row is the unit
-for the [long-list policy](#long-lists), not the Markdown block; the text
-projection does not implement a row window.
+row's lifetime. Markdown-it owns fence rendering and calls the synchronous
+Highlight.js registry in `syntax.ts` for named, supported languages. This pays
+for tokenizing a changing fence on the main thread rather than coordinating
+asynchronous rendering. The preview retains only the fence results from its last
+suffix pass, keyed by language and exact code, so an unchanged fence inside an
+open block is not tokenized again. Closing the row discards this preview cache;
+the finished-row weak cache holds only the whole rendered HTML. GitHub's light
+and dark syntax colors come from CSS tokens, with the same highlighted markup in
+both schemes. At ¼ CPU on an M4 in Chromium, parsing 94,398 characters took 7 ms
+versus 0.014 ms for a short paragraph. Updating one of 10,000 rows for each of
+256 fragments took 1.2 ms versus 0.004 ms for a batch. The row is the unit for
+the [long-list policy](#long-lists), not the Markdown block; the text projection
+does not implement a row window.
 
 ### Navigation
 

@@ -5,7 +5,7 @@ test.use({
     workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Field notes", state: "running", ago: 1 }] }],
     histories: {
       Aa1: [
-        { type: "prompt", text: "Read *carefully*.\nKeep both lines." },
+        { type: "prompt", text: "Read *carefully*.\nKeep both lines.\n\n![A diagram](photo.png)" },
         { type: "text", text: "## First block\n\nSecond block is **still" },
       ],
     },
@@ -19,6 +19,8 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   const prompt = transcript.getByRole("paragraph").filter({ hasText: "Keep both lines." });
   // biome-ignore lint/performance/useDomNodeTextContent: the rendered line break is the behavior under test.
   await expect.poll(() => prompt.innerText()).toBe("Read carefully.\nKeep both lines.");
+  await expect(transcript.getByText("A diagram", { exact: true })).toBeVisible();
+  await expect(transcript.getByRole("img")).toHaveCount(0);
   const first = transcript.getByRole("heading", { name: "First block" });
   await expect(first).toBeVisible();
   await expect(transcript.getByText("Second block is **still")).toBeVisible();
@@ -29,6 +31,22 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
     text: " arriving**.",
   });
   await expect(transcript.getByRole("strong")).toHaveText("still arriving");
+  await oxd.notify("session/update", {
+    session_id: "Aa1",
+    message_id: "msg-0",
+    type: "text_delta",
+    text: "\n\n```typescript\nconst count = 2;\n",
+  });
+  const code = transcript.getByRole("code");
+  await expect(code).toBeVisible();
+  await expect(code).toHaveText(/^const count = 2;\n$/);
+  await oxd.notify("session/update", {
+    session_id: "Aa1",
+    message_id: "msg-0",
+    type: "text_delta",
+    text: "return count + 1;\n```",
+  });
+  await expect(code).toHaveText(/^const count = 2;\nreturn count \+ 1;\n$/);
   const second = transcript.getByRole("paragraph").filter({ hasText: "Second block is still arriving." });
   const start = (await first.boundingBox())!;
   const end = (await second.boundingBox())!;

@@ -86,3 +86,6 @@ long, fast-streaming transcript, to catch a structural problem while it is still
 cheap to fix.
 
 ## Decisions made during the build
+
+- A code block in a reply still streaming is highlighted as it grows; only the
+  open block is highlighted again on each update.
