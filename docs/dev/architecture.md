@@ -713,39 +713,44 @@ transcript; absence from the first listing does not clear a linked session.
 
 The store holds only the selected session's transcript. `transcript.ts` projects
 `session/get` history and batches of live `session/update` notifications into
-finished rows and at most one growing reply or reasoning run. The append ordinal
-identifies a row, even when a turn has no message ID or has text on both sides
-of a tool call. Reasoning fragments join only across adjacent recorded entries
-of the same kind and message ID; ephemeral notifications do not end the run.
-Recorded metadata ends reasoning but not a reply. While a load is pending, the
-store applies sidebar notifications but not transcript deltas: the snapshot
-includes every update before its reply. A same-session refresh keeps the
-transcript mounted until authoritative history replaces it, reusing equal
-finished rows at the same ordinal. The mounted transcript owns the set of open
-row ordinals, preserving expansion through finalization and same-session
-refresh. Selecting a different session starts a new set. Reasoning uses the
-first nonblank source line as a summary and measures whether it fits beside the
-icon, without budgeting for a chevron. Only an expanded reasoning row renders
-its full Markdown document.
+rows and at most one growing reply or reasoning run. A tool row is appended at
+invocation and replaced at that ordinal as its call changes state. The
+projection indexes only unfinished calls by tool use ID; matching results remove
+them, and turn boundaries stop the rest. Pending snapshot approvals, linked by
+tool use ID, restore waiting on refresh; answering or cancelling a request does
+not finish the call. The append ordinal identifies a row, even when a turn has
+no message ID or has text on both sides of a tool call. Reasoning fragments join
+only across adjacent recorded entries of the same kind and message ID; ephemeral
+notifications do not end the run. Recorded metadata ends reasoning but not a
+reply. While a load is pending, the store applies sidebar notifications but not
+transcript deltas: the snapshot includes every update before its reply. A
+same-session refresh keeps the transcript mounted until authoritative history
+replaces it, reusing equal rows at the same ordinal after folding results and
+pending approvals. The mounted transcript owns the set of open row ordinals,
+preserving expansion through finalization and same-session refresh. Selecting a
+different session starts a new set. Reasoning uses the first nonblank source
+line as a summary and measures whether it fits beside the icon, without
+budgeting for a chevron. Only an expanded reasoning row renders its full
+Markdown document.
 
-A tail-only batch extends the tail without copying the finished array or
-re-rendering the sidebar or finished rows. For replies, `markdown.ts` parses
-only the open suffix, retaining complete top-level blocks for the preview. When
-the run ends, the finished row renders on first use as one document, so later
-reference definitions resolve earlier links. A weak cache keeps that rendering
-for the row's lifetime. Markdown-it owns fence rendering and calls the
-synchronous Highlight.js registry in `syntax.ts` for named, supported languages.
-This pays for tokenizing a changing fence on the main thread rather than
-coordinating asynchronous rendering. The preview retains only the fence results
-from its last suffix pass, keyed by language and exact code, so an unchanged
-fence inside an open block is not tokenized again. Closing the row discards this
-preview cache; the finished-row weak cache holds only the whole rendered HTML.
-GitHub's light and dark syntax colors come from CSS tokens, with the same
-highlighted markup in both schemes. At ¼ CPU on an M4 in Chromium, parsing
-94,398 characters took 7 ms versus 0.014 ms for a short paragraph. Updating one
-of 10,000 rows for each of 256 fragments took 1.2 ms versus 0.004 ms for a
-batch. The row is the unit for the [long-list policy](#long-lists), not the
-Markdown block; the text projection does not implement a row window.
+A tail-only batch extends the tail without copying the row array or re-rendering
+the sidebar or existing rows. For replies, `markdown.ts` parses only the open
+suffix, retaining complete top-level blocks for the preview. When the run ends,
+the finished row renders on first use as one document, so later reference
+definitions resolve earlier links. A weak cache keeps that rendering for the
+row's lifetime. Markdown-it owns fence rendering and calls the synchronous
+Highlight.js registry in `syntax.ts` for named, supported languages. This pays
+for tokenizing a changing fence on the main thread rather than coordinating
+asynchronous rendering. The preview retains only the fence results from its last
+suffix pass, keyed by language and exact code, so an unchanged fence inside an
+open block is not tokenized again. Closing the row discards this preview cache;
+the finished-row weak cache holds only the whole rendered HTML. GitHub's light
+and dark syntax colors come from CSS tokens, with the same highlighted markup in
+both schemes. At ¼ CPU on an M4 in Chromium, parsing 94,398 characters took 7 ms
+versus 0.014 ms for a short paragraph. Updating one of 10,000 rows for each of
+256 fragments took 1.2 ms versus 0.004 ms for a batch. The row is the unit for
+the [long-list policy](#long-lists), not the Markdown block; the text projection
+does not implement a row window.
 
 ### Navigation
 

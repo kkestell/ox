@@ -24,7 +24,7 @@ function loadSelected() {
   if (id === undefined) return store.unload();
   const request = store.loading(id);
   call("session/get", { session_id: id }).then(
-    ({ history }) => store.loaded(request, history),
+    (snapshot) => store.loaded(request, snapshot),
     (error) => {
       if (error instanceof RpcError) store.failed(request, error.message);
       else quiet(error);

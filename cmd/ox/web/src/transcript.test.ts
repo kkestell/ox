@@ -16,9 +16,9 @@ it("projects compact history and fragmented batches into the same rows and conti
     { type: "context" },
     reasoning("After context"),
     delta("c", "one"),
-    { type: "tool_use" },
+    { type: "tool_use", tool_use_id: "call", tool_name: "Read", input: { file_path: "notes.md" } },
     delta("d", "one"),
-    { type: "tool_result" },
+    { type: "tool_result", tool_use_id: "call", result: { text: "notes", is_error: false } },
     delta("e"),
     delta("f", "two"),
     { type: "result" },
@@ -32,9 +32,9 @@ it("projects compact history and fragmented batches into the same rows and conti
     reasoning("Tail thought"),
   ];
   const replyTail = project(emptyTranscript, input.slice(0, -2));
-  expect(replyTail.tail).toMatchObject({ key: 12, kind: "reply", text: "autonomous" });
+  expect(replyTail.tail).toMatchObject({ key: 13, kind: "reply", text: "autonomous" });
   const finishedReply = project(replyTail, [delta(" reply"), { type: "result" }]);
-  expect(finishedReply.rows.slice(12)).toEqual([{ key: 12, kind: "reply", text: "autonomous reply" }]);
+  expect(finishedReply.rows.slice(13)).toEqual([{ key: 13, kind: "reply", text: "autonomous reply" }]);
   expect(finishedReply.tail).toBeUndefined();
   const history = project(emptyTranscript, input);
   const live = [
@@ -51,7 +51,7 @@ it("projects compact history and fragmented batches into the same rows and conti
     ...input.slice(5),
   ].reduce((current, update) => project(current, [update]), emptyTranscript);
   expect(live).toEqual(history);
-  expect(history.rows.map(({ key, kind, text }) => [key, kind, text])).toEqual([
+  expect(history.rows.map((row) => [row.key, row.kind, row.kind === "tool" ? row.input.name : row.text])).toEqual([
     [0, "prompt", " A prompt\nwith lines"],
     [1, "reply", "a b"],
     [2, "reasoning", "First thought\ncontinued"],
@@ -60,19 +60,83 @@ it("projects compact history and fragmented batches into the same rows and conti
     [5, "reasoning", "After usage"],
     [6, "reasoning", "After context"],
     [7, "reply", "c"],
-    [8, "reply", "d"],
-    [9, "reply", "e"],
-    [10, "reply", "f"],
-    [11, "reply", "g"],
-    [12, "reply", "autonomous"],
+    [8, "tool", "Read"],
+    [9, "reply", "d"],
+    [10, "reply", "e"],
+    [11, "reply", "f"],
+    [12, "reply", "g"],
+    [13, "reply", "autonomous"],
   ]);
-  expect(history.tail).toMatchObject({ key: 13, kind: "reasoning", text: "Tail thought" });
+  expect(history.rows[8]).toMatchObject({ call: { kind: "done" } });
+  expect(history.tail).toMatchObject({ key: 14, kind: "reasoning", text: "Tail thought" });
   const growing = project(history, [reasoning(" continues")]);
   expect(growing.rows).toBe(history.rows);
   const completed = project(growing, [delta(" reply"), { type: "result" }]);
-  expect(completed.rows.slice(13)).toEqual([
-    { key: 13, kind: "reasoning", text: "Tail thought continues" },
-    { key: 14, kind: "reply", text: " reply" },
+  expect(completed.rows.slice(14)).toEqual([
+    { key: 14, kind: "reasoning", text: "Tail thought continues" },
+    { key: 15, kind: "reply", text: " reply" },
   ]);
   expect(completed.tail).toBeUndefined();
+});
+
+it.each(["result", "exited", "parked"] as const)("settles unfinished calls only on %s", (boundary) => {
+  const use = (id: string, tool_name = "Bash"): Update => ({
+    type: "tool_use",
+    tool_use_id: id,
+    tool_name,
+    input: { command: "echo hi\n" },
+  });
+  const approval = (request_id: string, tool_use_id: string): Update => ({
+    type: "approval",
+    request_id,
+    request: { tool_use_id },
+  });
+  const result = (id: string, is_error: boolean): Update => ({
+    type: "tool_result",
+    tool_use_id: id,
+    result: { text: "  <text>\n next\n", is_error },
+  });
+  const history: Update[] = [
+    use("a"),
+    use("b", "shell"),
+    use("c", "Read"),
+    { type: "prompt", text: "Continue" },
+    delta("text", "new"),
+  ];
+  const initial = project(emptyTranscript, history);
+  const waiting = project(initial, [approval("r1", "a"), approval("r2", "a"), approval("r3", "b")]);
+  expect(waiting).toEqual(
+    project(emptyTranscript, [...history, approval("r1", "a"), approval("r2", "a"), approval("r3", "b")]),
+  );
+  expect(waiting.rows[0]).toMatchObject({ call: { kind: "active", approvals: ["r1", "r2"] } });
+  expect(waiting.rows[1]).toMatchObject({ call: { kind: "active", approvals: ["r3"] } });
+  expect(waiting.rows[2]).toBe(initial.rows[2]);
+  expect(waiting.tail).toBe(initial.tail);
+  const unrelated = project(waiting, [
+    approval("r4", "missing"),
+    { type: "approval", request_id: "r5", request: null },
+    { type: "approval_cancelled", request_id: "missing" },
+  ]);
+  expect(unrelated).toBe(waiting);
+  const grown = project(unrelated, [delta(" continues", "new")]);
+  expect(grown.rows).toBe(waiting.rows);
+  expect(grown.tail?.text).toBe("text continues");
+  const answered = project(grown, [{ type: "approval_answered", request_id: "r1" }]);
+  expect(answered.rows[0]).toMatchObject({ call: { kind: "active", approvals: ["r2"] } });
+  expect(answered.rows[1]).toBe(waiting.rows[1]);
+  const cancelled = project(answered, [{ type: "approval_cancelled", request_id: "r2" }]);
+  expect(cancelled.rows[0]).toMatchObject({ call: { kind: "active", approvals: [] } });
+  const outcomes = project(cancelled, [result("b", true), result("a", false)]);
+  expect(outcomes.rows[0]).toMatchObject({ call: { kind: "done", output: "  <text>\n next\n" } });
+  expect(outcomes.rows[1]).toMatchObject({ call: { kind: "failed", output: "  <text>\n next\n" } });
+  expect(outcomes.rows[2]).toBe(initial.rows[2]);
+  const stopped = project(outcomes, [{ type: boundary }]);
+  expect(stopped.rows[2]).toMatchObject({ call: { kind: "stopped" } });
+  expect(stopped.rows[0]).toBe(outcomes.rows[0]);
+  expect(stopped.rows[1]).toBe(outcomes.rows[1]);
+  expect(stopped.unfinished.size).toBe(0);
+  expect(stopped.rows).toHaveLength(5);
+  expect(project(stopped, [result("c", true), { type: "approval_answered", request_id: "r3" }])).toBe(stopped);
+  const replay = [...history, delta(" continues", "new"), result("b", true), result("a", false), { type: boundary }];
+  expect(project(emptyTranscript, replay, stopped.rows).rows.every((row, i) => row === stopped.rows[i])).toBe(true);
 });

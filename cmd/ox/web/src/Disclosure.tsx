@@ -1,8 +1,8 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, type Ref, useId, useRef } from "react";
 import styles from "./Disclosure.module.css";
 
-type Toggle = { label: string; open: boolean; onToggle: () => void; body: ReactNode };
+type Toggle = { label: string; open: boolean; onToggle: () => void; body: ReactNode; summaryButton?: true };
 
 export function Disclosure({
   icon,
@@ -16,26 +16,50 @@ export function Disclosure({
   contentRef?: Ref<HTMLDivElement>;
 }) {
   const panel = useId();
+  const selectedBeforePress = useRef<string | undefined>(undefined);
   const Chevron = toggle?.open ? ChevronDown : ChevronRight;
   return (
     <div className={styles.row}>
       {toggle ? (
         <button
           type="button"
-          className={styles.toggle}
+          className={toggle.summaryButton ? styles.header : styles.toggle}
           aria-label={toggle.label}
           aria-expanded={toggle.open}
           aria-controls={panel}
-          onClick={toggle.onToggle}
+          onPointerDown={
+            toggle.summaryButton
+              ? () => {
+                  selectedBeforePress.current = window.getSelection()?.toString();
+                }
+              : undefined
+          }
+          onClick={(event) => {
+            // A drag selecting summary text can also fire a native button click.
+            const before = selectedBeforePress.current;
+            selectedBeforePress.current = undefined;
+            const selection = window.getSelection();
+            if (
+              toggle.summaryButton &&
+              event.detail > 0 &&
+              selection &&
+              !selection.isCollapsed &&
+              event.currentTarget.contains(selection.anchorNode) &&
+              selection.toString() !== before
+            )
+              return;
+            toggle.onToggle();
+          }}
         >
           {icon}
+          {toggle.summaryButton && <span className={styles.summary}>{summary}</span>}
           <Chevron className={styles.chevron} aria-hidden="true" />
         </button>
       ) : (
         <span className={styles.icon}>{icon}</span>
       )}
       <div ref={contentRef} className={styles.content}>
-        <div className={toggle ? styles.summary : styles.static}>{summary}</div>
+        {!toggle?.summaryButton && <div className={toggle ? styles.summary : styles.static}>{summary}</div>}
         {toggle && (
           <div id={panel} hidden={!toggle.open}>
             {toggle.open && toggle.body}

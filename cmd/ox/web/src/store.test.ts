@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Catalog, ListedSession, Notification, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Notification, Update, Workspace } from "./protocol.ts";
 import { createStore, readThrough } from "./store.ts";
 
 const workspace = (id: string): Workspace => ({
@@ -68,10 +68,13 @@ describe("store", () => {
   it("notifies a subscriber once for a batch of several changes", () => {
     const store = createStore();
     store.setListing([]);
-    store.loaded(store.loading("s"), [
-      { type: "prompt", text: "Go" },
-      { type: "text_delta", text: "a" },
-    ]);
+    store.loaded(store.loading("s"), {
+      history: [
+        { type: "prompt", text: "Go" },
+        { type: "text_delta", text: "a" },
+      ],
+      approvals: [],
+    });
     const before = shown(store);
     const listener = vi.fn();
     store.subscribe(listener);
@@ -179,15 +182,43 @@ describe("store", () => {
     store.apply([delta("a", "one")]);
     expect(store.get().load).toEqual({ id: "a", status: "loading" });
     const prompt = { type: "prompt", text: "Start" } as const;
-    store.loaded(request, [prompt, { type: "text_delta", text: "one" }]);
+    const history: Update[] = [
+      prompt,
+      { type: "tool_use", tool_use_id: "call", tool_name: "Bash", input: { command: "echo hi" } },
+      { type: "text_delta", text: "one" },
+    ];
+    const approval = { request_id: "r1", request: { tool_use_id: "call" } };
+    store.loaded(request, { history, approvals: [approval] });
+    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", approvals: ["r1"] } });
     store.apply([delta("a", " two")]);
     const before = shown(store);
     expect(before.tail?.text).toBe("one two");
     const refresh = store.loading("a");
     store.apply([delta("a", " ignored")]);
     expect(shown(store)).toBe(before);
-    store.loaded(refresh, [prompt, { type: "text_delta", text: "replacement" }]);
-    expect(shown(store).tail?.text).toBe("replacement");
+    store.loaded(refresh, { history, approvals: [approval] });
+    expect(shown(store).rows[1]).toBe(before.rows[1]);
+    const nextApproval = { ...approval, request_id: "r2" };
+    store.loaded(store.loading("a"), { history, approvals: [nextApproval] });
+    expect(shown(store).rows[1]).not.toBe(before.rows[1]);
+    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", approvals: ["r2"] } });
+    expect(shown(store).rows[0]).toBe(before.rows[0]);
+    store.apply([
+      { method: "session/update", params: { session_id: "a", type: "approval_answered", request_id: "r2" } },
+    ]);
+    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", approvals: [] } });
+    store.apply([
+      {
+        method: "session/update",
+        params: {
+          session_id: "a",
+          type: "tool_result",
+          tool_use_id: "call",
+          result: { text: "hi\n", is_error: false },
+        },
+      },
+    ]);
+    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "done", output: "hi\n" } });
     expect(shown(store).rows[0]).toBe(before.rows[0]);
   });
 
@@ -197,10 +228,10 @@ describe("store", () => {
     store.loading("b");
     const current = store.loading("a");
     store.failed(old, "session not found");
-    store.loaded(old, []);
+    store.loaded(old, { history: [], approvals: [] });
     expect(store.get().load).toBe(current);
     store.unload();
-    store.loaded(current, []);
+    store.loaded(current, { history: [], approvals: [] });
     expect(store.get().load).toBeUndefined();
   });
 
@@ -209,7 +240,7 @@ describe("store", () => {
     store.setListing([{ ...workspace("a"), sessions: [{ ...session("s"), unread: 7 }, session("t")] }]);
     const request = store.loading("s");
     expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
-    store.loaded(request, []);
+    store.loaded(request, { history: [], approvals: [] });
     expect(readThrough(store.get(), "s", "focused")).toBe(7);
     expect(readThrough(store.get(), "s", "visible")).toBeUndefined();
     expect(readThrough(store.get(), "s", "hidden")).toBeUndefined();

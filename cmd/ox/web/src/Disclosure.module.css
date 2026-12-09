@@ -14,7 +14,8 @@
   min-height: var(--icon-size);
 }
 
-.toggle {
+.toggle,
+.header {
   color: inherit;
   background: none;
   border: 0;
@@ -22,13 +23,29 @@
   cursor: pointer;
 }
 
-.toggle:focus-visible {
+.header {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: var(--icon-size) minmax(0, 1fr) var(--icon-size);
+  gap: var(--space-3);
+  align-items: center;
+  text-align: start;
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.toggle:focus-visible,
+.header:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   border-radius: var(--radius-sm);
 }
 
 .icon svg,
-.toggle svg {
+.toggle svg,
+.header svg {
   width: var(--icon-size);
   height: var(--icon-size);
 }
@@ -41,6 +58,11 @@
 
 .content {
   min-width: 0;
+  grid-column: 2;
+}
+
+.header + .content:has(> [hidden]) {
+  display: none;
 }
 
 .summary {
@@ -52,6 +74,15 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.header .summary {
+  margin: 0;
+}
+
+.header .chevron {
+  position: static;
+  color: var(--color-label-secondary);
 }
 
 .toggle[aria-expanded="true"] + .content {

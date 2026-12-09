@@ -39,6 +39,9 @@ export type Workspace = { workspace_id: string; path: string; created_at: string
 
 type Empty = Record<string, never>;
 
+type Approval = { request_id: string; request: unknown };
+export type SessionSnapshot = { history: Update[]; approvals: Approval[] };
+
 export type Update =
   | ({ type: "prompt"; text?: string } & (
       | { from?: never; reports?: never }
@@ -47,15 +50,18 @@ export type Update =
     ))
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
   | { type: "state"; state: Exclude<SessionState, "parked"> }
-  | { type: "approval"; request_id: string; request: unknown }
-  | { type: "tool_use" | "tool_result" | "result" | "exited" | "parked" }
-  | { type: "prompt_queued" | "prompt_cancelled" | "approval_answered" | "approval_cancelled" | "usage" | "context" };
+  | ({ type: "approval" } & Approval)
+  | { type: "approval_answered" | "approval_cancelled"; request_id: string }
+  | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }
+  | { type: "tool_result"; tool_use_id: string; result: { text: string; is_error: boolean } }
+  | { type: "result" | "exited" | "parked" }
+  | { type: "prompt_queued" | "prompt_cancelled" | "usage" | "context" };
 
 // Methods maps each method to its params and result.
 export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
-  "session/get": [{ session_id: string }, { history: Update[] }];
+  "session/get": [{ session_id: string }, SessionSnapshot];
   "session/pin": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
   "session/rename": [{ session_id: string; title: string }, Empty];

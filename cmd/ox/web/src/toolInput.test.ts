@@ -1,0 +1,147 @@
+import {
+  Archive,
+  FileText,
+  Folder,
+  Globe,
+  Image,
+  List,
+  ListChecks,
+  MessageCircleQuestion,
+  MessageSquarePlus,
+  MessageSquareText,
+  Pencil,
+  Search,
+  Send,
+  Sparkles,
+  SquarePen,
+  Terminal,
+  Wrench,
+} from "lucide-react";
+import { expect, it } from "vitest";
+import { presentTool, toolInput } from "./toolInput.ts";
+
+const catalog = {
+  server: "other_ox",
+  names: [
+    "send_message",
+    "read_session",
+    "list_sessions",
+    "list_models",
+    "create_session",
+    "create_top_level_session",
+    "archive_session",
+    "unarchive_session",
+    "new_tool",
+  ],
+};
+const present = (name: string, input: Record<string, unknown> = {}) => presentTool(toolInput(name, input), catalog);
+
+it.each([
+  ["shell", "Bash"],
+  ["bash", "Bash"],
+  ["read", "Read"],
+  ["edit", "Edit"],
+  ["write", "Write"],
+  ["grep", "Grep"],
+  ["find", "Glob"],
+  ["ls", "LS"],
+  ["view_image", "View"],
+])("maps native %s to %s", (name, label) => expect(present(name).label).toBe(label));
+
+it.each([
+  ["Bash", Terminal],
+  ["Read", FileText],
+  ["Edit", Pencil],
+  ["Write", SquarePen],
+  ["Grep", Search],
+  ["Glob", Folder],
+  ["LS", Folder],
+  ["View", Image],
+  ["WebFetch", Globe],
+  ["WebSearch", Globe],
+  ["Skill", Sparkles],
+  ["AskUserQuestion", MessageCircleQuestion],
+  ["TodoWrite", ListChecks],
+  ["SendMessage", Send],
+  ["ReadSession", MessageSquareText],
+  ["ListSessions", List],
+  ["ListModels", List],
+  ["CreateSession", MessageSquarePlus],
+  ["CreateTopLevelSession", MessageSquarePlus],
+  ["ArchiveSession", Archive],
+  ["UnarchiveSession", Archive],
+  ["unknownTool", Wrench],
+] as const)("preserves %s and selects its icon", (name, icon) =>
+  expect(present(name)).toEqual({ label: name, icon, summary: undefined }),
+);
+
+it("resolves Ox identity only from the catalog, including when it arrives later", () => {
+  for (const name of ["send_message", "mcp__other_ox__send_message"]) {
+    const input = toolInput(name, { command: "command", text: "message" });
+    expect(presentTool(input)).toMatchObject({ label: "send_message", summary: "command", icon: Wrench });
+    expect(presentTool(input, catalog)).toMatchObject({ label: "SendMessage", summary: "message", icon: Send });
+  }
+  expect(present("mcp__foreign__send_message", { command: "command", text: "message" })).toMatchObject({
+    label: "send_message",
+    summary: "command",
+    icon: Wrench,
+  });
+  expect(present("mcp__foreign__read").label).toBe("read");
+  expect(present("new_tool").label).toBe("NewTool");
+  expect(toolInput("mcp__foreign__Bash", { command: "cmd" }).command).toBeUndefined();
+});
+
+it("chooses the first usable string in the stated order", () => {
+  const keys = [
+    "command",
+    "file_path",
+    "path",
+    "pattern",
+    "url",
+    "query",
+    "prompt",
+    "description",
+    "skill",
+    "name",
+    "alpha",
+    "zeta",
+  ];
+  for (const [i, key] of keys.entries()) {
+    const input = Object.fromEntries(
+      keys
+        .slice(i)
+        .reverse()
+        .map((k) => [k, k]),
+    );
+    expect(present("Unknown", input).summary).toBe(key);
+  }
+  for (const name of ["Bash", "shell", "bash"]) {
+    expect(present(name, { command: "cmd", description: "describe" }).summary).toBe("describe");
+    expect(present(name, { command: "cmd", description: "\nignored" }).summary).toBe("cmd");
+  }
+  expect(present("send_message", { text: "message", recipient: "recipient", prompt: "prompt" }).summary).toBe(
+    "message",
+  );
+  expect(present("create_session", { title: "title", name: "name", prompt: "prompt" }).summary).toBe("title");
+  expect(present("create_top_level_session", { title: "title", prompt: "prompt" }).summary).toBe("prompt");
+  expect(
+    present("Read", {
+      command: {},
+      file_path: [],
+      path: "",
+      pattern: " \t\r\nunused",
+      url: "  https://example.com \rsecond",
+    }).summary,
+  ).toBe("https://example.com");
+  expect(present("Read", { path: false, name: " \nnext" }).summary).toBeUndefined();
+  expect(present("Read", { path: " first\nsecond" }).summary).toBe("first");
+});
+
+it("caps a summary at 120 graphemes while keeping literal shell commands", () => {
+  const prefix = `${"a".repeat(118)}e\u0301👨‍👩‍👧‍👦`;
+  const command = `${prefix}b\r\n  echo hi\n`;
+  const input = toolInput("Bash", { command });
+  expect(presentTool(input).summary).toBe(prefix);
+  expect(input.command).toBe(command);
+  expect(toolInput("Edit", { body: command }).candidates.body).toBe(prefix);
+});

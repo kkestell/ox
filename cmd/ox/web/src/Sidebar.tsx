@@ -72,7 +72,7 @@ function Mark({ session, now }: { session: ListedSession; now: number }) {
   const { icon: Icon, label, className } = markIcons[mark];
   return (
     <span role="img" aria-label={label} className={className}>
-      <Icon aria-hidden />
+      <Icon aria-hidden className={mark === "running" ? "spin" : undefined} />
     </span>
   );
 }

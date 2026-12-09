@@ -134,3 +134,97 @@ test("reasoning opens independently, survives finishing, and holds its place", a
   await expect(reasoning("Long thought").getByText("Inside 50.")).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 });
+
+test.describe("tools", () => {
+  const command = "printf '<literal>  command'\n  pwd\n";
+  const output = `  <strong>literal</strong>\n${"abc ".repeat(48)}very-last-suffix\n`;
+  test.use({
+    scene: {
+      workspaces: [
+        { name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Tools", state: "requires_action", ago: 1 }] },
+      ],
+      histories: { Aa1: [{ type: "call", tool: "Read", input: { file_path: "notes.md" }, result: "not displayed" }] },
+      approvals: { Aa1: { tool: "Bash", input: { command, description: "Inspect command" } } },
+    },
+  });
+  test("keeps a call in one row through approval, output and stopping", async ({ page, oxd }, info) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const read = transcript.getByRole("article", { name: "Read: notes.md" });
+    await expect(read.getByText("Read", { exact: true })).toBeVisible();
+    await expect(read.getByText("notes.md")).toBeVisible();
+    await expect(read.getByRole("img", { name: "done" })).toBeVisible();
+    await expect(read.getByRole("button")).toHaveCount(0);
+    const shell = transcript.getByRole("article", { name: "Bash: Inspect command" });
+    const toggle = shell.getByRole("button");
+    await expect(shell.getByText("Bash", { exact: true })).toBeVisible();
+    await expect(shell.getByRole("img", { name: "waiting" })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const selectionStart = (await shell.getByText("Inspect command").boundingBox())!;
+    const selectionEnd = (await read.getByText("Read", { exact: true }).boundingBox())!;
+    await page.mouse.move(selectionEnd.x + 1, selectionEnd.y + selectionEnd.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(selectionStart.x + selectionStart.width - 1, selectionStart.y + selectionStart.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+      .toMatch(/Read.*notes\.md\s+Bash.*Inspect command/s);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    if (info.project.name === "desktop") {
+      await read.getByText("Read", { exact: true }).click();
+      const box = selectionStart;
+      await page.mouse.move(box.x + 1, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 12 });
+      await page.mouse.up();
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim())).toBe("Inspect command");
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    }
+    await page.screenshot({ path: info.outputPath("tools-waiting.png") });
+    const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
+    await notify({ type: "approval_answered", request_id: "req-Aa1" });
+    await expect(shell.getByRole("img", { name: "running" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("tools-running.png") });
+    await shell.getByText("Inspect command").click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(shell.getByText(command)).toBeVisible();
+    await expect(shell.getByRole("region", { name: "Command output" })).toHaveCount(0);
+    await notify({ type: "tool_result", tool_use_id: "toolu_wait", result: { text: output, is_error: true } });
+    await expect(shell.getByRole("img", { name: "failed" })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(shell).toHaveCount(1);
+    const region = shell.getByRole("region", { name: "Command output" });
+    await expect.poll(() => region.textContent()).toBe(output);
+    await expect(region.getByRole("strong")).toHaveCount(0);
+    await notify({ type: "tool_use", tool_use_id: "later", tool_name: "Edit", input: { path: "notes.md" } });
+    const edit = transcript.getByRole("article", { name: "Edit: notes.md" });
+    await expect(edit.getByRole("img", { name: "running" })).toBeVisible();
+    await notify({ type: "result" });
+    await expect(edit.getByRole("img", { name: "stopped" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("tools-open.png") });
+    await region.focus();
+    await expect(region).toBeFocused();
+    // Mobile WebKit does not support Playwright mouse-wheel events. Use the focused region's keyboard scrolling.
+    for (let i = 0; i < 32; i++) await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(() =>
+        region.evaluate((element) => {
+          const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!;
+          const end = text.textContent!.indexOf("very-last-suffix") + "very-last-suffix".length;
+          const range = document.createRange();
+          range.setStart(text, end - 1);
+          range.setEnd(text, end);
+          const rect = range.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        }),
+      )
+      .toBe(true);
+    await page.screenshot({ path: info.outputPath("tools-scrolled.png") });
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(region).toHaveCount(0);
+  });
+});

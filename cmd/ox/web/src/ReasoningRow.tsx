@@ -2,7 +2,7 @@ import { Brain } from "lucide-react";
 import { Disclosure } from "./Disclosure.tsx";
 import { renderRow } from "./markdown.ts";
 import styles from "./Transcript.module.css";
-import type { TranscriptRow } from "./transcript.ts";
+import type { TextRow } from "./transcript.ts";
 import { useLineFit } from "./useLineFit.ts";
 
 export function ReasoningRow({
@@ -10,7 +10,7 @@ export function ReasoningRow({
   open,
   onToggle,
 }: {
-  row: TranscriptRow;
+  row: TextRow;
   open: boolean;
   onToggle: (key: number) => void;
 }) {

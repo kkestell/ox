@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Attention } from "./attention.ts";
 import type { Link } from "./connection.ts";
-import type { Catalog, ListedSession, Notification, Update, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
@@ -110,11 +110,11 @@ export function createStore() {
       set({ ...state, load });
       return load;
     },
-    loaded(request: PendingLoad, history: readonly Update[]) {
+    loaded(request: PendingLoad, { history, approvals }: SessionSnapshot) {
       if (state.load !== request) return;
       const transcript = project(
         emptyTranscript,
-        history,
+        [...history, ...approvals.map((approval): Update => ({ type: "approval", ...approval }))],
         request.status === "refreshing" ? request.transcript.rows : undefined,
       );
       set({ ...state, load: { id: request.id, status: "loaded", transcript } });

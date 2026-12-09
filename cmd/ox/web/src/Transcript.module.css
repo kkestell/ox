@@ -12,6 +12,49 @@
   margin-block-start: var(--space-6);
 }
 
+.transcript > .tool + .tool {
+  margin-block-start: var(--space-2);
+}
+
+.toolSummary {
+  color: var(--color-label-secondary);
+  font-family: var(--font-mono);
+}
+
+.tool :is(.done, .running) {
+  color: var(--color-label-secondary);
+}
+
+.waiting {
+  color: var(--color-warning);
+}
+
+.failed {
+  color: var(--color-destructive);
+}
+
+.stopped {
+  color: var(--color-label-tertiary);
+}
+
+.shellBody {
+  border-radius: var(--radius-sm);
+  background: var(--color-fill-subtle);
+}
+
+.shellBody .output {
+  overflow-x: auto;
+  color: var(--color-label-secondary);
+}
+
+.command + .output {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.output:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
 .prompt {
   width: fit-content;
   max-width: 90%;
@@ -80,6 +123,24 @@
   padding: var(--space-5);
   border-radius: var(--radius-sm);
   background: var(--color-fill-subtle);
+}
+
+.shellBody pre {
+  background: none;
+  border-radius: 0;
+  font-family: var(--font-mono);
+}
+
+.shellBody .command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output pre {
+  width: max-content;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow: visible;
 }
 
 .transcript pre code {

@@ -83,18 +83,6 @@
   fill: currentColor;
 }
 
-/* The spinner turns one spoke at a time, and keeps turning under reduced
-   motion, as the system's activity indicators do. */
-.running svg {
-  animation: spin var(--duration-loop) steps(8) infinite;
-}
-
-@keyframes spin {
-  to {
-    rotate: 1turn;
-  }
-}
-
 .age {
   font-size: var(--text-subheading);
   font-variant-numeric: tabular-nums;
