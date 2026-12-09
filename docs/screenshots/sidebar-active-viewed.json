@@ -1,0 +1,11 @@
+{
+  "base": "parity-sidebar-marks.json",
+  "select": "Mk6Park0aaa",
+  "desktop_actions": [
+    ["click", "radio", "Active"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Back"],
+    ["click", "radio", "Active"]
+  ]
+}
