@@ -19,7 +19,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 - Record each workflow or tooling problem as it comes up in `.agents/retros/<milestone file name>`: what happened, what it cost, and the fix or proposal.
 - Work on `main` and commit there.
 - After every three tasks committed in your run, hand off before starting the next: write `.agents/handoffs/<milestone file name>` with the task list (committed tasks with their commits; remaining tasks with their rules, scenes, and difficulty), open decisions, and anything a fresh orchestrator needs that the milestone file, the skills, and the commits do not hold. Commit it with `git commit --only` and reply with one line, `Handoff: <path>`.
-- A task is small: one reviewable change, such as one rule group, one component, or one tool. Order tasks so each builds on committed work.
+- A task is session-sized: the most that one plan session, one work session, and one review session each carry through in a single context, such as a whole section of the milestone file or several related ones. Split the milestone into the fewest such tasks. Order tasks so each builds on committed work.
 - Every session shares the checkout's index. A change that belongs to no task in flight, such as a decision for later milestones recorded in their files, lands at once as its own commit with `git commit --only <files>`, never with a plain `git commit`.
 
 ## Start
