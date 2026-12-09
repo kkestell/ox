@@ -534,7 +534,7 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		reply(invalidParams(id, err.Error()))
 		return
 	}
-	if input.WorkspaceID == "" || input.Harness == "" || input.PermissionMode == "" {
+	if input.WorkspaceID == "" || input.Harness == "" || input.Model == "" || input.PermissionMode == "" {
 		reply(invalidParams(id, "workspace_id, harness, model, and permission_mode are required"))
 		return
 	}

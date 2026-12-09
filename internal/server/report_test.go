@@ -47,21 +47,21 @@ func (r *reporting) child(name, title, message string) string {
 }
 
 // When a child's turn ends, a parked parent starts and takes the child's
-// reply as a report, cut to its first 400 characters.
+// reply as a report, cut to its first reportRunes characters.
 func TestReportStartsParkedParent(t *testing.T) {
 	r := newReporting(t)
 	c, p := r.c, r.p
 
-	t.Log("a parked parent starts for a report, which carries the first 400 characters of a longer reply")
-	one := r.child("one", "One", "hi "+strings.Repeat("x", 100))
+	t.Logf("a parked parent starts for a report, which carries the first %d characters of a longer reply", reportRunes)
+	one := r.child("one", "One", "hi "+strings.Repeat("x", reportRunes))
 	full := c.update(one, agent.UpdateResult).Result.Text
 	n := utf8.RuneCountInString(full)
-	if n <= 400 {
+	if n <= reportRunes {
 		t.Fatalf("the child's reply has only %d characters", n)
 	}
 	// The reply names the test's temporary directory, so the cut can fall
 	// after a space, which the report trims.
-	cutText := strings.TrimRightFunc(string([]rune(full)[:400]), unicode.IsSpace) + fmt.Sprintf("…\n(first 400 of %d characters; read the rest with read_session on %s.)", n, one)
+	cutText := strings.TrimRightFunc(string([]rune(full)[:reportRunes]), unicode.IsSpace) + fmt.Sprintf("…\n(first %d of %d characters; read the rest with read_session on %s.)", reportRunes, n, one)
 	got := reportsTaken(t, c, p, map[string]int{one: 1})
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{{From: one, FromLabel: "One", FromName: "one", Text: cutText}}) {
 		t.Fatalf("the parent took reports %+v", prompts)

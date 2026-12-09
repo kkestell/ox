@@ -294,10 +294,9 @@ use, by name, description, and path.
 
 ### The fake agent
 
-`internal/fake` implements `Agent` in process, for server tests and for `oxd
--fake`. Its [test prompts](../../internal/fake/fake.go) drive approvals,
-background work, reasoning, usage and context reports, image results, and paced
-streams.
+`internal/fake` implements `Agent` in process, for server tests. Its
+[test prompts](../../internal/fake/fake.go) drive approvals, background work,
+reasoning, usage and context reports, image results, and paced streams.
 
 ## Web relay
 
