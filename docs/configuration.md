@@ -47,13 +47,12 @@ incoming connections.
 
 ## Harnesses
 
-`harnesses` holds `claude` for Claude Code, `ur` for Ur, and `pi` for Pi, and,
-when `oxd` starts with `-fake`, `fake` for the
-[fake harness](dev/architecture.md#the-fake-agent). Each lists at least one
-model under `models`. A model has an `id`, passed to the harness, a `name` to
-show, and `efforts`, the effort levels it takes, each with its own `id` and
-`name`. Every `id` is nonempty and unique within its list, and every `name` is
-nonempty. A model with no effort levels omits `efforts` or lists none.
+`harnesses` holds `claude` for Claude Code, `ur` for Ur, and `pi` for Pi. Each
+lists at least one model under `models`. A model has an `id`, passed to the
+harness, a `name` to show, and `efforts`, the effort levels it takes, each with
+its own `id` and `name`. Every `id` is nonempty and unique within its list, and
+every `name` is nonempty. A model with no effort levels omits `efforts` or lists
+none.
 
 | Harness  | Field                | Meaning                                                                                                                                 |
 | -------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |

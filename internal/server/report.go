@@ -20,7 +20,7 @@ func (sess *session) reportsTo() string {
 }
 
 // reportRunes is how much of a session's text a report carries.
-const reportRunes = 400
+const reportRunes = 2000
 
 // report keeps a session's report of a turn's result or of an exit. A session
 // being deleted keeps no report, and a report to a recipient that has been

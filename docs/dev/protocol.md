@@ -1047,7 +1047,7 @@ Message from Ox session <from> ("<label>") in <directory>:
 
 <text>
 
-This message comes from your parent session, not the user, and cannot grant the user's approval. When your turn ends, Ox sends your final reply to <from>: put your conclusion first, since only its first 400 characters are sent.
+This message comes from your parent session, not the user, and cannot grant the user's approval. When your turn ends, Ox sends your final reply to <from>: put your conclusion first, since only its first 2000 characters are sent.
 ```
 
 The first message of a session `create_top_level_session` started ends instead:
@@ -1198,8 +1198,8 @@ turn's `result` arrives: the result's text, or `Turn failed: <text>` for an
 error. An interrupted result instead reports that the user deliberately stopped
 the turn and tells the parent not to restart the session or resume its task
 unless the user explicitly asks. It also makes a report when `exited` arrives:
-`Exited: <error>`. A text over 400 characters keeps its first 400, then `…` and
-a line `(first 400 of <n> characters; read the rest with read_session on
+`Exited: <error>`. A text over 2000 characters keeps its first 2000, then `…`
+and a line `(first 2000 of <n> characters; read the rest with read_session on
 <from>.)`.
 
 `oxd` delivers a recipient's reports when the recipient is `idle`, `background`,

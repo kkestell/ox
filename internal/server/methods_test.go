@@ -536,6 +536,9 @@ func TestSettingsValidation(t *testing.T) {
 			t.Errorf("invalid creation %s: %+v", params, response.Error)
 		}
 	}
+	if response := answer(s, request("session/create", `{"workspace_id":"missing","harness":"h","effort":"low","permission_mode":"auto","text":"hi"}`)); response.Error == nil || response.Error.Code != -32602 || response.Error.Message != "workspace_id, harness, model, and permission_mode are required" {
+		t.Errorf("creation without a model: %+v", response.Error)
+	}
 	// A permission mode Ox does not offer is refused, named.
 	for method, params := range map[string]string{
 		"session/create":    `{"workspace_id":"missing","harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`,
