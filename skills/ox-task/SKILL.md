@@ -67,7 +67,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 ## Check the facts
 
-10. Check what the stages report, without reviewing the code or reading the captures yourself:
+9. Check what the stages report, without reviewing the code or reading the captures yourself:
     - Run the tests the change can break yourself, as `AGENTS.md` says, rather than relying on a stage's report. They pass. A test that fails and then passes on its one rerun is flaky: save the failing run's trace before the rerun, and fix the test with Fix when its fix leaves product behavior as it is; otherwise ask the user with the AskUserQuestion tool, giving the trace.
     - `git diff --cached --name-only -- . ':(exclude).agents'` lists code changes.
     - The plan, a work log in `.agents/work/`, and a review in `.agents/reviews/` exist and are staged.
@@ -75,15 +75,15 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 ## Fix
 
-11. If a test fails or a check above fails, start a fix session with this message:
+10. If a test fails or a check above fails, start a fix session with this message:
 
     > Fix these problems in the staged change for `<plan path, or the task>`: <failures and findings, with their evidence>. Read the plan, work log, and review first, where they exist. Stage the fixes, and reply with one or two sentences on what changed and the files you changed.
 
-12. Then start a new review session on the fix, unless the fix changed only a few lines. Check the facts again. After two rounds of fixes, ask the user with the AskUserQuestion tool about the remaining problems.
+11. Then start a new review session on the fix, unless the fix changed only a few lines. Check the facts again. After two rounds of fixes, ask the user with the AskUserQuestion tool about the remaining problems.
 
 ## Commit
 
-13. Commit everything staged in one commit. The subject is the plan's title, its first line. The body is two or three sentences on what changed, taken from the sessions' responses.
+12. Commit everything staged in one commit. The subject is the plan's title, its first line. The body is two or three sentences on what changed, taken from the sessions' responses.
 
 ## Final response
 

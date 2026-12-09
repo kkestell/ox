@@ -10,3 +10,163 @@ leaves:
 ---
 
 # Web client
+
+The web client is a React app in `cmd/ox/web/src`, built by Vite and embedded in
+`ox`. It reaches `oxd` only through the [relay](architecture.md#web-relay): one
+event stream carries every line from `oxd`, and each call is a `POST` whose
+reply arrives on that stream.
+
+## Who owns what
+
+Each fact has one owner. Plain modules hold the rules and state; components take
+props and render.
+
+| Owner                 | Owns                                                                                                                                                                                                                                                                        |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connection.ts`       | The event stream and its link state, the calls awaiting replies, and the lines from `oxd` not yet applied.                                                                                                                                                                  |
+| `calls.ts`            | Every call to `oxd`. Nothing else sends one.                                                                                                                                                                                                                                |
+| The store, `store.ts` | Everything components show except the route: the link, the listing, the catalog, the selected session's load and transcript, unsent prompts and their requests, the file tree and preview, the open dialog, and the sidebar's section, collapsed groups, and open families. |
+| `navigation.ts`       | The route, held in the URL's hash, and the page's history.                                                                                                                                                                                                                  |
+| `notices.ts`          | The browser notifications shown and not yet withdrawn.                                                                                                                                                                                                                      |
+| `DesktopLayout`       | The column widths and whether the sidebar and inspector show, as React state reset on each mount.                                                                                                                                                                           |
+| The transcript view   | Its mounted range of rows, whether it follows the end, and which rows are open.                                                                                                                                                                                             |
+
+The rules behind the interface live in plain modules beside the components that
+render them, such as `sidebar.ts` for the sidebar's groups, order, and marks,
+`transcript.ts` for the transcript's rows, and `files.ts` for the file tree,
+where unit tests reach them.
+
+## Routes
+
+The URL's hash names the route, each segment URI-encoded:
+
+| Hash                          | Shows                                  |
+| ----------------------------- | -------------------------------------- |
+| empty                         | No session                             |
+| `#new/<id>`                   | A new-session draft, local to the page |
+| `#<session>`                  | The session's chat                     |
+| `#<session>/files`            | Its files                              |
+| `#<session>/files/<path>`     | A file in its directory                |
+| `#<session>/image/<image-id>` | An image from its transcript           |
+
+Every route has a parent: a file's is the session's files, and Files' and an
+image's is the chat. On the phone, opening a level pushes a history entry, so
+Back returns to its parent; a level reached by a link or a typed URL replaces
+its entry with the parent's on Back. On the desktop, selection replaces the
+entry. A URL change takes the page straight to the level it names.
+
+## Layouts
+
+The client has a desktop layout, with a sidebar, the detail, and an inspector
+for files, and a phone layout, a stack of levels. The viewport's width picks
+one, at the `--phone-max-width` token, and the page is marked with
+`data-layout`, under which the tokens whose phone values differ are overridden,
+so a shared component reads one token in either layout.
+
+The phone's level is the route's depth, with no state of its own. It renders
+every level on the route's parent chain and shows only the deepest, so a level
+keeps its scroll and state under the ones above it. On the phone, the session
+level and centered dialogs follow the visual viewport's insets and the safe
+area, so the transcript, the composer, and a prompt stay above the on-screen
+keyboard.
+
+## Decisions
+
+### State
+
+- **One store, read through selectors.** The store is a module singleton with
+  immutable state, replaced on each change with unchanged parts kept by
+  reference. Components read it through `useOx(select)`, built on
+  `useSyncExternalStore`, and a selector returns a held value or a primitive. A
+  component re-renders only when what it reads changes; React context would
+  re-render every consumer, and selectors are all a state library would add.
+- **The transcript renders apart from the shell.** `App` subscribes to the
+  shell's state, not the transcript, and the transcript and composer are
+  siblings, so streaming renders neither the shell nor the composer, and typing
+  does not render the transcript.
+- **Only the latest reply settles.** Each read the store holds, the selected
+  session's load, the file tree, a file preview, and Settings' key state,
+  accepts only the reply to its outstanding request and keeps the previous
+  reading until the new one settles. A reply to a request the reader has moved
+  on from, or that a reconnect superseded, is dropped.
+- **`oxd` decides what happened.** A sent prompt, an answered approval, and a
+  new session appear only when `oxd` reports them. The store holds one in-flight
+  request per session and restores the prompt when `oxd` refuses it.
+- **Unsent prompts survive a reload.** The page saves unsent prompts and drafts
+  in the browser, as [Files and storage](../storage.md#browser-storage)
+  describes, and restores them for review, never sending them on its own.
+
+### Connection
+
+- **One source of retries.** `connection.ts` alone reopens the stream: when it
+  fails, the client closes it so the browser does not retry, fails the calls
+  awaiting replies, and reopens it every second for a bounded time before
+  offering a reload. A first connection that fails offers the reload at once.
+- **A page coming to the front gets a new stream.** iOS can suspend a page and
+  leave a stream that looks open but is dead, so returning to a hidden page
+  replaces it, and the new connection reloads what shows.
+- **A reconnect keeps the page mounted.** The link only adds or removes a
+  notice, so every level keeps its scroll and state.
+- **Lines apply in batches.** The client applies `oxd`'s lines once per
+  animation frame, or on a timer while the page is hidden, notifying subscribers
+  once per batch, since applying each line alone doubles the main thread's work
+  on a fast stream. A batch ends at a response, so its callbacks see every
+  update before it and none after, as the snapshot rules of
+  [`workspace/list`](protocol.md#workspacelist) and
+  [`session/get`](protocol.md#sessionget) require.
+
+### Transcript
+
+- **History projects into rows.** `transcript.ts` turns `session/get`'s history
+  and live updates into rows, with at most one growing reply or reasoning run at
+  the end. A row keeps its key as its call changes state and as a queued input
+  is taken, so open disclosures stay open.
+- **The transcript mounts a window of rows.** It mounts the newest rows, the
+  live tail, and every queued input, and adds older rows as the reader nears the
+  top. Mounting every row of a long session makes opening it slow.
+- **The scroller is a reversed column.** Its scroll origin is the bottom, so
+  rows mounted or resized above the reader leave the visible rows in place,
+  including during momentum scrolling, with no scroll anchoring or scroll
+  writes.
+- **The view follows the end until the reader leaves it.** Near the end it
+  follows new rows; away from it, it holds the reader's passage and offers a
+  button back.
+- **A growing reply parses only its open end.** Complete blocks of a streaming
+  reply are kept, and a finished reply renders once as one document, so its
+  reference links resolve. Markdown-it renders Markdown and Highlight.js
+  highlights code synchronously, which is cheaper than coordinating asynchronous
+  highlighting of a changing fence.
+
+### Sidebar and lists
+
+- **Lists render every row.** The sidebar and the file tree mount every row,
+  memoized so one session's update re-renders its row alone. Only the transcript
+  mounts a window.
+- **Row ages share one clock.** `App` owns a minute clock and passes the time to
+  each row.
+
+### Notifications
+
+- **Unread follows what the page shows.** The selected session is marked read
+  only while the page is visible and focused and its load has answered.
+- **Notices mirror the sidebar's marks.** While the page is hidden, a turn
+  ending unread or a session waiting on the user posts a browser notification,
+  one per session and kind, withdrawn when the sidebar's mark would clear.
+  Browsers offer notifications only in a secure context, so they show on the Mac
+  at `localhost`, not over the tailnet.
+
+### Menus and dialogs
+
+- **Menus are popovers; dialogs are native.** A menu is a manual popover at the
+  point of the right-click or long press. A dialog is a modal `<dialog>`, held
+  in the store so a failed action can show its message after the component that
+  started it has gone.
+
+### Styling
+
+- **Tokens hold every design value.** `src/tokens.css` defines each value as a
+  custom property, each color a `light-dark()` pair following the system scheme,
+  and `src/base.css` holds the rules every page shares. Each component styles
+  itself in a CSS module beside it and reads values only through `var(--…)`. The
+  Biome plugins in `cmd/ox/web/lint/` refuse raw colors, lengths, and literal
+  inline styles elsewhere.
