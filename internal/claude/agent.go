@@ -303,7 +303,7 @@ func (a *Agent) userMessage(m message) {
 	for _, r := range m.toolResults() {
 		// An interrupt answers each running tool with an error
 		// result. A call an interrupt stopped has no result, as for
-		// Ur, and Ox.app shows it stopped.
+		// Ur, and the client shows it stopped.
 		if r.IsError && len(a.stops) > 0 {
 			continue
 		}

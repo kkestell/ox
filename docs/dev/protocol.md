@@ -6,8 +6,8 @@ This reference describes the interface served by `oxd`. See
 ## Connection and messages
 
 Clients connect to `oxd`'s Unix [socket](../storage.md#ox-files) or, from a
-[paired](#iphone-pairing) iPhone, over TLS to the optional
-[iPhone port](../configuration.md).
+[paired](#pairing) client on another device, over TLS to the optional
+[remote port](../configuration.md).
 
 Each message is one JSON object terminated by a newline. Requests use JSON-RPC
 `"2.0"`, a string, number, or null `id`, and a `method`. The envelope accepts an
@@ -18,7 +18,7 @@ requests return `-32600`.
 
 Clients must continuously read the socket: responses and notifications share the
 stream. Unix clients receive every notification for every session from
-connection time, and iPhones from the reply to
+connection time, and paired clients from the reply to
 [`iphone/authenticate`](#iphoneauthenticate). A connection attached with
 [`mcp/attach`](#mcp) stops receiving notifications. Notifications can arrive
 before the response to the request that caused them. Each session handles its
@@ -136,35 +136,36 @@ failure to read it fails the request with `-32000`.
 {"jsonrpc":"2.0","id":1,"result":{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"<text>"},{"name":"review"}]}}
 ```
 
-## iPhone pairing
+## Pairing
 
 `oxd` keeps one pairing: a self-signed TLS certificate and a 32-byte secret,
 made together in the [pairing file](../storage.md#ox-files). The pairing code
-carries both to the iPhone that scans it:
+carries both to the client that reads it:
 
 ```
 ox://kyles-mac.local:8765?fingerprint=t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdrw&secret=tw3kTqf7DUuzw-t1jpenrWxjz0N4Xy7_dLZO1Ow9xtU
 ```
 
 The host is the Mac's local hostname under `.local` and the port is the
-configured `iphone_port`. `fingerprint` is the SHA-256 of the certificate's DER
-and `secret` is the secret, each in unpadded URL-safe Base64.
+configured `iphone_port`, the remote port. `fingerprint` is the SHA-256 of the
+certificate's DER and `secret` is the secret, each in unpadded URL-safe Base64.
 
-The iPhone port serves TLS 1.3 with that certificate, the `X25519MLKEM768` key
-exchange alone, and no session resumption. The iPhone accepts only the
+The remote port serves TLS 1.3 with that certificate, the `X25519MLKEM768` key
+exchange alone, and no session resumption. The client accepts only the
 certificate whose fingerprint the code holds, whatever name it dialed. The
 certificate's key is ECDSA P-256, the signature Apple's TLS accepts, and the two
 sides also prove to each other that they hold the secret, so a forged
 certificate pairs with neither. A proof is the HMAC-SHA256, keyed with the
 secret, of the 32 bytes the TLS session exports
 ([RFC 8446 §7.5](https://www.rfc-editor.org/rfc/rfc8446#section-7.5)) with no
-context under the sender's label: `EXPERIMENTAL-ox-iphone` for the iPhone and
+context under the sender's label: `EXPERIMENTAL-ox-iphone` for the client and
 `EXPERIMENTAL-ox-mac` for `oxd`.
 
 ### `iphone/authenticate`
 
-The first line an iPhone sends, with `proof`, its proof in Base64. `oxd` answers
-with its own `proof`, which the iPhone checks before it sends anything else:
+The first line a paired client sends, with `proof`, its proof in Base64. `oxd`
+answers with its own `proof`, which the client checks before it sends anything
+else:
 
 ```json
 {"jsonrpc":"2.0","id":0,"method":"iphone/authenticate","params":{"proof":"Q5kOFnecTp/TTV4m6kLcOb5BHFgo0CmP7T1aze3pky4="}}
@@ -184,8 +185,8 @@ open, the method returns `-32601`.
 ### `iphone/pairing`
 
 Returns `code`, the pairing code, omitted when no `iphone_port` is configured.
-`iphone/pairing` and `iphone/unpair` are served on the Unix socket; an iPhone's
-connection returns `-32601` for both.
+`iphone/pairing` and `iphone/unpair` are served on the Unix socket; a paired
+client's connection returns `-32601` for both.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"iphone/pairing","params":{}}
@@ -197,10 +198,10 @@ connection returns `-32601` for both.
 
 ### `iphone/unpair`
 
-Replaces the pairing with a new certificate and secret, closes every iPhone's
-connection, and returns the new `code` as `iphone/pairing` does. An iPhone
-connects again once it scans that code. Without an `iphone_port` it returns
-`-32000` `iphone_port is not configured`.
+Replaces the pairing with a new certificate and secret, closes every paired
+client's connection, and returns the new `code` as `iphone/pairing` does. A
+client connects again once it reads that code. Without an `iphone_port` it
+returns `-32000` `iphone_port is not configured`.
 
 ## OpenRouter methods
 

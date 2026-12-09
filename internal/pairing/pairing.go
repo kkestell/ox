@@ -1,7 +1,7 @@
-// Package pairing holds what pairs an iPhone with this Mac: the TLS
-// certificate oxd serves the iPhone port with, and a secret both sides prove
-// they hold. The iPhone reads the certificate's fingerprint and the secret
-// from the code Ox.app's Settings show.
+// Package pairing holds what pairs a client with this Mac: the TLS
+// certificate oxd serves the remote port with, and a secret both sides prove
+// they hold. The client reads the certificate's fingerprint and the secret
+// from the pairing code.
 //
 // The certificate's signature is elliptic-curve, the only kind Apple's TLS
 // accepts, so neither secrecy nor trust rests on it alone: the key exchange
@@ -51,7 +51,7 @@ func generate() (*Pairing, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The iPhone trusts the certificate by its fingerprint alone, so the name
+	// The client trusts the certificate by its fingerprint alone, so the name
 	// and dates say nothing: 9999 is X.509's date for no expiry.
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
@@ -68,7 +68,7 @@ func generate() (*Pairing, error) {
 	return &Pairing{secret: secret, certificate: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}}, nil
 }
 
-// Code is what the iPhone scans to pair: where it reaches oxd, the
+// Code is what the client reads to pair: where it reaches oxd, the
 // fingerprint of the certificate oxd serves, and the secret.
 func (p *Pairing) Code(host string, port uint16) string {
 	fingerprint := sha256.Sum256(p.certificate.Certificate[0])
@@ -80,8 +80,8 @@ func (p *Pairing) Code(host string, port uint16) string {
 	return code.String()
 }
 
-// Answer checks the proof an iPhone sent on the connection with state, and
-// returns the Mac's proof for it, or false when the iPhone does not hold the
+// Answer checks the proof a client sent on the connection with state, and
+// returns the Mac's proof for it, or false when the client does not hold the
 // secret.
 func (p *Pairing) Answer(state tls.ConnectionState, proof []byte) ([]byte, bool) {
 	iphone, mac, err := Proofs(p.secret, state)
@@ -92,7 +92,7 @@ func (p *Pairing) Answer(state tls.ConnectionState, proof []byte) ([]byte, bool)
 }
 
 // Proofs are the two proofs that the holders of secret exchange on the TLS
-// connection with state, the iPhone's first: each the HMAC-SHA256, keyed with
+// connection with state, the client's first: each the HMAC-SHA256, keyed with
 // secret, of keying material the connection exports under that side's label.
 // The material differs on every connection and is known only to its two ends,
 // so a proof passes on no other connection, such as one to an impostor
@@ -116,7 +116,7 @@ func Proofs(secret []byte, state tls.ConnectionState) (iphone, mac []byte, err e
 	return iphone, mac, nil
 }
 
-// Proof is the parameters of an iPhone's iphone/authenticate request and the
+// Proof is the parameters of a client's iphone/authenticate request and the
 // result of oxd's reply: the sender's proof.
 type Proof struct {
 	Proof []byte `json:"proof"`
@@ -189,7 +189,7 @@ func (f *File) Current() *Pairing {
 }
 
 // Reset replaces the pairing with a new one, which it writes before it
-// returns it. An iPhone paired with the old one no longer is.
+// returns it. A client paired with the old one no longer is.
 func (f *File) Reset() (*Pairing, error) {
 	p, err := generate()
 	if err != nil {
@@ -227,7 +227,7 @@ func (f *File) Reset() (*Pairing, error) {
 	return p, nil
 }
 
-// TLS is how oxd serves the iPhone port: TLS 1.3 with the current pairing's
+// TLS is how oxd serves the remote port: TLS 1.3 with the current pairing's
 // certificate, on a key exchange that stays secret if either elliptic curves
 // or ML-KEM hold. Every connection makes a full handshake.
 func (f *File) TLS() *tls.Config {

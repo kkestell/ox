@@ -168,13 +168,13 @@ func (s *Server) listSkills(reply replyFunc, id json.RawMessage) {
 }
 
 // iphonePairing is what `iphone/pairing` and `iphone/unpair` serve: the code
-// an iPhone scans to pair, absent without an iPhone port.
+// a client reads to pair, absent without a remote port.
 type iphonePairing struct {
 	Code string `json:"code,omitempty"`
 }
 
 // pairingCode is the code for p: this Mac's name on the local network, the
-// iPhone port, and p's fingerprint and secret.
+// remote port, and p's fingerprint and secret.
 func (s *Server) pairingCode(p *pairing.Pairing) (iphonePairing, error) {
 	host, err := s.host()
 	if err != nil {
@@ -197,7 +197,7 @@ func (s *Server) getIPhonePairing(reply replyFunc, id json.RawMessage) {
 	reply(jsonrpc.Success(id, code))
 }
 
-// unpairIPhones replaces the pairing and closes every iPhone's connection,
+// unpairIPhones replaces the pairing and closes every client's connection,
 // then serves the new code.
 func (s *Server) unpairIPhones(reply replyFunc, id json.RawMessage) {
 	if s.pairing == nil {

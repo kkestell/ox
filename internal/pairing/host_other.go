@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Host is the name iPhones on the local network reach this machine by: its
+// Host is the name clients on the local network reach this machine by: its
 // hostname's first label, which mDNS answers to, under .local.
 func Host() (string, error) {
 	name, err := os.Hostname()

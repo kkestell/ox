@@ -242,7 +242,7 @@ func (a *Agent) record(r record) {
 		}
 	case "tool_execution_end":
 		// An interrupt ends each running call with an error result. A call
-		// an interrupt stopped has no result, and Ox.app shows it stopped.
+		// an interrupt stopped has no result, and the client shows it stopped.
 		if r.ParentToolCallID == "" && (!r.IsError || !a.stopping()) {
 			text, images := r.toolResult()
 			a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: r.ToolCallID, Result: &agent.Result{Text: text, IsError: r.IsError}, Images: images})

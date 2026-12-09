@@ -500,7 +500,7 @@ func (e *engine) fail(err error) {
 
 // interrupt drops every queued input and ends the turn at once. A call it
 // leaves without a result is answered with stopped in the next request, and
-// Ox.app shows it stopped.
+// the client shows it stopped.
 func (e *engine) interrupt() {
 	for _, in := range e.queued {
 		e.emit(wire.Event{Type: wire.EventDropped, MessageID: in.MessageID})

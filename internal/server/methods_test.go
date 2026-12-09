@@ -56,7 +56,7 @@ func answer(s *Server, line string) *jsonrpc.Response {
 	return <-responses
 }
 
-// pairedServer serves st with an iPhone port: a pairing of its own, the name
+// pairedServer serves st with a remote port: a pairing of its own, the name
 // mac.local, and a loopback listener whose address it returns.
 func pairedServer(t *testing.T, st *store.Store) (*Server, string) {
 	t.Helper()
@@ -100,7 +100,7 @@ func pairingCode(t *testing.T, result json.RawMessage) pairingtest.Code {
 	return code
 }
 
-// A paired iPhone works as a client on the Unix socket does, apart from
+// A paired client works as a connection on the Unix socket does, apart from
 // mcp/attach and the methods that show and replace the pairing.
 func TestRemoteConnection(t *testing.T) {
 	st := openStore(t)
@@ -127,7 +127,7 @@ func TestRemoteConnection(t *testing.T) {
 		}
 	}
 	if kept := pairingCode(t, local.call("iphone/pairing", struct{}{})); !bytes.Equal(kept.Secret, code.Secret) {
-		t.Fatal("an iPhone's iphone/unpair replaced the pairing")
+		t.Fatal("a client's iphone/unpair replaced the pairing")
 	}
 	got := remote.call("workspace/list", struct{}{})
 	if want := local.call("workspace/list", struct{}{}); !bytes.Equal(got, want) || !bytes.Contains(got, []byte(`"session_id":"remote-session"`)) {
@@ -142,7 +142,7 @@ func TestRemoteConnection(t *testing.T) {
 	}
 }
 
-// The iPhone port answers only an iPhone that proves it holds the secret: one
+// The remote port answers only a client that proves it holds the secret: one
 // that does not is told it is not paired, and a stream that is not TLS
 // carrying iphone/authenticate first is closed with no answer.
 func TestRemoteConnectionNeedsThePairing(t *testing.T) {
@@ -152,7 +152,7 @@ func TestRemoteConnectionNeedsThePairing(t *testing.T) {
 	stranger := code
 	stranger.Secret = bytes.Repeat([]byte{1}, len(code.Secret))
 	if _, err := pairingtest.Dial(address, stranger); !errors.Is(err, pairingtest.ErrNotPaired) || !strings.Contains(err.Error(), "not paired") {
-		t.Errorf("an iPhone with another secret got %v", err)
+		t.Errorf("a client with another secret got %v", err)
 	}
 
 	plain, err := net.DialTimeout("tcp4", address, 5*time.Second)
@@ -189,7 +189,7 @@ func TestRemoteConnectionNeedsThePairing(t *testing.T) {
 }
 
 // Connections that have not proved they are paired hold a bounded number of
-// oxd's files: one beyond maxUnproven is closed, even a paired iPhone's.
+// oxd's files: one beyond maxUnproven is closed, even a paired client's.
 func TestUnprovenConnectionsAreBounded(t *testing.T) {
 	s, address := pairedServer(t, openStore(t))
 	code := pairingCode(t, connect(t, s).call("iphone/pairing", struct{}{}))
@@ -206,7 +206,7 @@ func TestUnprovenConnectionsAreBounded(t *testing.T) {
 	}
 }
 
-// iphone/unpair replaces the pairing: it closes every iPhone's connection,
+// iphone/unpair replaces the pairing: it closes every client's connection,
 // refuses the old secret, and serves the code that pairs again.
 func TestUnpairDisconnectsIPhones(t *testing.T) {
 	s, address := pairedServer(t, openStore(t))
@@ -228,7 +228,7 @@ func TestUnpairDisconnectsIPhones(t *testing.T) {
 	}
 	for range remote.messages {
 	}
-	// The old secret is refused even by an iPhone that learned the new
+	// The old secret is refused even by a client that learned the new
 	// certificate.
 	lost := replaced
 	lost.Secret = old.Secret
@@ -243,7 +243,7 @@ func TestUnpairDisconnectsIPhones(t *testing.T) {
 	local.call("workspace/list", struct{}{})
 }
 
-// Without an iPhone port, iphone/pairing serves no code and iphone/unpair
+// Without a remote port, iphone/pairing serves no code and iphone/unpair
 // fails.
 func TestIPhonePairingWithoutAPort(t *testing.T) {
 	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
