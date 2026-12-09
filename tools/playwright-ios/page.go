@@ -25,7 +25,7 @@ func (b *bridge) pageCommand(target, m string, p obj, done reply) {
 	switch m {
 	case "Page.insertText":
 		if text, ok := p["text"].(string); ok && text != "" {
-			done(nil, b.dev.typeText(text))
+			b.enter(text, "", func() error { return b.dev.typeText(text) }, done)
 			return
 		}
 	case "Page.getResourceTree":
@@ -42,6 +42,17 @@ func (b *bridge) pageCommand(target, m string, p obj, done reply) {
 			return
 		}
 	case "Runtime.evaluate":
+		// These pinned Playwright helpers mutate controls entirely in JS. There
+		// is no subsequent input command at which the bridge could refuse them.
+		const ctor = "return new (module.exports.InjectedScript())(globalThis, "
+		if expr, ok := p["expression"].(string); ok && strings.Contains(expr, ctor) {
+			p["expression"] = strings.Replace(expr, ctor, `return new (class extends (module.exports.InjectedScript()) {
+				focusNode(node, forKey){ if(forKey && !node.matches?.('input,textarea')) throw Error('physical keys require a focused editable text field'); return super.focusNode(node,forKey) }
+				selectOptions(){ throw Error('selectOption unsupported: Playwright changes the selection without physical input') }
+				dispatchEvent(){ throw Error('synthetic dispatchEvent unsupported') }
+				fill(node,value){ const field=this.retarget(node,'follow-label'); if(field?.nodeName==='INPUT' && !['text','search','url','tel','password','email'].includes(field.type)) throw Error('physical fill requires a text field'); return super.fill(node,value) }
+			})(globalThis, `, 1)
+		}
 		if id, _ := p["contextId"].(float64); id < 0 {
 			p["contextId"] = -id
 		}
@@ -49,6 +60,9 @@ func (b *bridge) pageCommand(target, m string, p obj, done reply) {
 		return
 	case "Page.setBootstrapScript":
 		src, _ := p["source"].(string)
+		if b.debug {
+			src = `for(const type of ['touchstart','touchend','touchcancel','click','input','change','keydown','keyup','scroll']) addEventListener(type,e=>{if(e.isTrusted)console.debug('pw-ios trusted '+JSON.stringify([Math.round(performance.timeOrigin+e.timeStamp),type,e.target.tagName,e.target.type,e.target.id,e.clientX??e.changedTouches?.[0]?.clientX,e.clientY??e.changedTouches?.[0]?.clientY,e.target.checked]))},true);` + src
+		}
 		p["source"] = `navigation.addEventListener('currententrychange',()=>console.debug(` + stringify(t.marker) + `+location.href));` + "\n" + src
 		native(m, p, done)
 		return
@@ -138,6 +152,9 @@ func (b *bridge) inspectorEvent(target string, m message) {
 		p["frameId"] = t.frame
 	case "Console.messageAdded":
 		text, _ := p["message"].(obj)["text"].(string)
+		if strings.HasPrefix(text, "pw-ios trusted ") {
+			b.trace("%s", text)
+		}
 		if url, ok := strings.CutPrefix(text, t.marker); ok {
 			m.Method = "Page.navigatedWithinDocument"
 			p = obj{"frameId": t.frame, "url": url}
@@ -187,20 +204,7 @@ func (b *bridge) mouse(p obj, done reply) {
 		if d == nil || p["button"] != d["button"] || p["clickCount"] != 1.0 || p["modifiers"] != 0.0 || d["x"] != p["x"] || d["y"] != p["y"] {
 			break
 		}
-		x, y := p["x"].(float64), p["y"].(float64)
-		c := t.cal
-		b.i.eval(t.target, `[innerWidth,innerHeight,visualViewport.scale,visualViewport.offsetLeft,visualViewport.offsetTop]`, func(r obj, err error) {
-			if err == nil {
-				g := r["result"].(obj)["value"].([]any)
-				if g[0] != c.Width || g[1] != c.Height || g[2] != 1.0 || g[3] != 0.0 || g[4] != 0.0 || x < 0 || y < 0 || x >= c.Width || y >= c.Height {
-					err = fmt.Errorf("page geometry %v or point (%g,%g) outside calibration %+v", g, x, y, c)
-				} else {
-					b.trace("%s click css=(%g,%g) screen=(%g,%g)", p["button"], x, y, x+c.X, y+c.Y)
-					err = b.dev.contact(x+c.X, y+c.Y, p["button"] == "right")
-				}
-			}
-			done(nil, err)
-		})
+		b.contact(p, p["button"] == "right", done)
 		return
 	}
 	done(nil, errors.New("only independent, unmodified, stationary left or right clicks supported"))
@@ -217,7 +221,9 @@ func (b *bridge) keyboard(p obj, done reply) {
 	t := b.tab
 	code, _ := p["code"].(string)
 	hid, ok := hidKeys[code]
-	if ok && p["modifiers"] == 0.0 && p["isKeypad"] == false {
+	key, _ := p["key"].(string)
+	printable := len(key) == 1 && key[0] >= ' ' && key[0] <= '~'
+	if (ok || printable) && p["modifiers"] == 0.0 && p["isKeypad"] == false {
 		switch p["type"] {
 		case "keyDown":
 			if t.keyDown == "" && p["autoRepeat"] == false {
@@ -228,7 +234,11 @@ func (b *bridge) keyboard(p obj, done reply) {
 		case "keyUp":
 			if t.keyDown == code {
 				t.keyDown = ""
-				done(nil, b.dev.key(hid))
+				if ok {
+					b.enter("", key, func() error { return b.dev.key(hid) }, done)
+				} else {
+					b.enter(key, "", func() error { return b.dev.typeText(key) }, done)
+				}
 				return
 			}
 		}

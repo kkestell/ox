@@ -1,60 +1,66 @@
 # playwright-ios
 
-Run Playwright's WebKit client against **shipping Mobile Safari in a headless iOS Simulator**. This is a standalone experimental browser executable, not a browser distribution, Playwright fork, driver server or test fixture. Copy this directory anywhere to build it; the binary does not read files relative to its source, executable or working directory. Selectors, actionability, timers and assertions belong to Playwright. The document, network and input events belong to Safari.
+A standalone Go executable that connects Playwright's WebKit backend to shipping Mobile Safari in a headless iOS Simulator. Playwright owns selectors, actionability and assertions. Safari owns the document, network and input events. Input commands use AXe, not JavaScript clicks, key events or field assignments.
 
-## Run
+## Setup
 
-Tested combination: macOS/arm64, Xcode with the iPhone 17 Pro (`iPhone18,1`) iOS 27.2 runtime, AXe 2.2.0 (keep its bundled frameworks beside it), Go ≥1.25 to build, **Playwright 1.65.1** in the consuming project. The wire API is private. No Python, Appium, patched browser download, host clicks or Simulator.app window required.
+Supported configuration: macOS arm64, Playwright **1.65.1**, AXe **2.2.0** with its bundled frameworks, Go 1.25+, Xcode with the **iPhone 17 Pro (`iPhone18,1`), iOS 27.2 (24B8117), portrait**. Other orientations, device models and runtime versions are outside the contract. No Simulator.app, Appium, patched Playwright or browser download is required.
 
 ```sh
-# From this module, install only into a directory you own:
-go build -o "$HOME/bin/playwright-ios" .
-
-# Create a dedicated, disposable device. Never share one between workers or users.
+cd tools/playwright-ios
+go build -o playwright-ios .
+export PLAYWRIGHT_IOS_EXECUTABLE="$PWD/playwright-ios"
+export PLAYWRIGHT_IOS_AXE="$(command -v axe)"
 export PLAYWRIGHT_IOS_UDID=$(xcrun simctl create 'Playwright Safari' \
   com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
 xcrun simctl boot "$PLAYWRIGHT_IOS_UDID"
 xcrun simctl bootstatus "$PLAYWRIGHT_IOS_UDID" -b
-export PLAYWRIGHT_IOS_AXE=/absolute/path/to/axe
 ```
 
-These are the only required runtime settings; supply them in the process environment or WebKit `launchOptions.env` (preserve `process.env`). The UUID must name a booted disposable device with Safari inspectable and able to open a loopback URL. The executable never selects, creates, boots, resets or deletes a device. It **does** open and close tabs, including via native Command+W on the foreground app. Use one foreground owner, native portrait size, expanded bottom address bar, English-US defaults and an unzoomed mobile page with `width=device-width,initial-scale=1,viewport-fit=cover`. Do not change chrome or cover the page while driving it. Keyboard commands can target a focused text field. Its native keyboard can cover or shift the page; subsequent taps still require the calibrated geometry and an unobstructed point. Device model/runtime are checked at startup. This has not been validated on physical phones.
+Give one worker **exclusive foreground use** of this disposable device. Do not use `booted` in another Simulator job. The executable opens and closes Safari tabs; it never provisions, selects or deletes devices. Use the default expanded bottom address bar, English-US keyboard, and an unzoomed mobile page with `width=device-width,initial-scale=1,viewport-fit=cover`.
 
-```js
-// In an unrelated project with playwright@1.65.1 installed:
-import { webkit } from 'playwright';
-const browser = await webkit.launch({executablePath: '/absolute/path/to/playwright-ios'});
-try {
-  const page = await browser.newPage({viewport: null, hasTouch: true});
-  await page.goto('http://127.0.0.1:8080/');
-  await page.getByRole('button', {name: 'Continue'}).click();
-} finally { await browser.close(); }
+```ts
+import { defineConfig } from '@playwright/test';
+export default defineConfig({
+  workers: 1,
+  use: { browserName: 'webkit', viewport: null, hasTouch: true, trace: 'off',
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_IOS_EXECUTABLE } },
+});
 ```
 
-With Playwright Test set `workers: 1`, `use: {browserName:'webkit', launchOptions:{executablePath:…}, viewport:null, hasTouch:true, trace:'off'}`. Set `viewport:null` on the **context**, not the launch. Do not spread a device preset: Playwright refuses `isMobile:true` or `deviceScaleFactor` with a null viewport, and its default desktop viewport would request a resize. `page.viewportSize()` can be `null`; use DOM geometry when you want the actual size. `PLAYWRIGHT_IOS_DEBUG=1 DEBUG=pw:browser` prints commands, calibrations and physical dispatches on stderr, not page payloads. A test artifact, trace recorder, browser version string or device preset is not a measurement of this phone.
+The executable needs `PLAYWRIGHT_IOS_UDID` and `PLAYWRIGHT_IOS_AXE`; the consumer chooses its `executablePath`. Do not spread an emulated device preset. The viewport and user agent are Safari's own. `page.viewportSize()` can be null. For a timestamped command and trusted-event log, set `PLAYWRIGHT_IOS_DEBUG=1 DEBUG=pw:browser`. Use trusted test pages only; Playwright's utility world shares the page's globals.
 
-For an independent acceptance check, copy `probe.mjs` into the consuming project and run `node probe.mjs /absolute/path/to/playwright-ios`. It serves unrelated HTML, checks document-start bootstrap/clock, verifies rewritten POST data at both the HTTP server and the page, records trusted touch/click counts, details and targets, and checks key pairs, form submission, exact text replacement and clearing. It also asserts native `contextmenu` parity for long press, which fails on this runtime. It does not retry assertions. On completion delete **only the device you created**:
+## Contract
+
+| Action | Behavior and boundary |
+| --- | --- |
+| `locator.tap`, `touchscreen.tap`, stationary left `click`, `check` | One physical contact at the calibrated screen point. Independent taps are separated by the measured 350 ms UIKit multi-tap interval. The observer is armed before dispatch and waits for a trusted click, not AXe process exit. A page that consumes the touch can suppress the compatibility click. No repeated physical dispatch to make a radio select. |
+| Keyboard-up and scrolled targets | At native scale Safari's client coordinates are relative to the visual viewport. Visible points use the calibrated screen origin even when `visualViewport.offsetTop` is nonzero. `locator.scrollIntoViewIfNeeded()` is programmatic nearest-edge scrolling; it is **not** a physical swipe. |
+| Long press | Stationary `click({button:'right'})` holds one contact for 800 ms. On nonselectable content with native callouts disabled, Safari sends trusted touchstart/touchend, no click and no `contextmenu`. A native callout can cancel the touch. This is not desktop right-click parity. |
+| Text entry | Tap a text input or textarea to activate the native keyboard. `fill`, clearing a selection with Delete, and `pressSequentially` use physical US-layout keys. Printable ASCII only. Completion is observed from trusted key releases, including repeated characters. Physical typing can also produce Shift events; `keyboard.insertText` does **not** provide keyless insertion. No IME, arbitrary Unicode or multiline paste. |
+| Hardware keys | Unmodified Enter, Escape, Tab, Space, arrows, Home, End and Delete in an activated editable field. Tab can change focus. Safari does not deliver these uniformly to noneditable DOM elements even when UIKit receives the HID events. Noneditable locator presses are rejected. |
+| Documents and network | Main-frame `goto`, reload, same-document back/forward, document-start init scripts, Playwright clock, UTF-8 POST interception/rewrite via `route.continue`, native viewport PNG screenshots, ordinary DOM reads and locator assertions. No binary POST guarantee, isolated selector world or general frame/process-swap support. |
+| Explicit rejections | `selectOption` (Playwright's stock helper assigns the selection and emits untrusted events), non-text date fill, locator `dispatchEvent`, viewport emulation, mouse wheel and modified keys. A native select picker and physical scroll gesture do not have adapter mappings. |
+
+One foreground tab and one logical context at a time, **not** a fresh Safari profile: cookies and site data persist. No drag, hover, deliberate double-click, held-key semantics, multi-touch, popups, downloads, OS dialog handling, trace recording or video. Unknown browser/target commands are rejected. Some public APIs have no distinct wire command: e.g. a buttonless mouse move looks identical to a click prelude and cannot be rejected as hover in isolation. Playwright can retry protocol errors inside locator actions. A startup acknowledgement of a default setting is not emulation of that feature.
+
+## Verify
+
+The TypeScript suite serves its own HTML and uses the `playwright-ios` binary in this directory, independently of any consuming project. The HTML records event target, trust and order alongside resulting state.
+
+```sh
+npm ci
+npx tsc --noEmit
+go vet ./... && go test ./...
+npm test -- --workers=1 --retries=0
+```
+
+On completion, delete **only the device you created**:
 
 ```sh
 xcrun simctl shutdown "$PLAYWRIGHT_IOS_UDID" && xcrun simctl delete "$PLAYWRIGHT_IOS_UDID"
 ```
 
-## How the executable works
+## Wire boundary
 
-- `main.go` owns the private browser/context/page-proxy lifecycle in one event loop. One goroutine reads NUL-delimited JSON on fd 3; replies and events go to fd 4. Another reads Simulator RWI. Inspector requests are asynchronous: a fetch awaiting a reply must not block delivery of the route that will release it.
-- `rwi.go` uses one worker-long connection to `simctl getenv <UUID> RWI_LISTEN_SOCKET`: 4-byte big-endian length + binary plist (`howett.net/plist`), containing stock inspector JSON. Select `com.apple.mobilesafari` and the **exact unique seed URL**, not the first application or tab. Match the per-page sender and correlate nested target replies separately from envelope acknowledgments. RWI sends `_rpc_reportIdentifier:`, `_rpc_forwardGetListing:`, `_rpc_forwardSocketSetup:`, `_rpc_forwardSocketData:` and `_rpc_forwardDidClose:`.
-- `device.go` opens a short-lived loopback seed via `simctl openurl`. `calibrate.go` locates two colored CSS squares on a **native Simulator screenshot**. Their extents must match the seed's device-pixel ratio; their top and bottom anchors locate the viewport in screen points. This is a measurement, not a viewport override. `pageshow` alone can precede the toolbar settling. Before a tap, compare inner dimensions, zoom, visual viewport offset and the requested point to the calibration. This cannot detect every possible obstruction or change of chrome that preserves those values. It is **not** general coordinate calibration for arbitrary layouts, zoom, keyboard or orientation.
-- `page.go` maps a stationary left mouse sequence to one `axe tap --tap-style physical` and a stationary right mouse sequence to `axe touch --down --up --delay 0.8`. Wait until at least 350 ms after the preceding AXe contact returned, using monotonic time. That is the two-contact interval measured on this UIKit runtime; without it, Safari can send a trusted second click and double-click to the *previous* target. The 800 ms hold delivers trusted touch events without a click on nonselectable, callout-disabled content; Safari does not deliver `contextmenu` on that content. Matched key-down/up sequences map to one `axe key` with the USB HID usage code, including Delete for clearing selected text. `Page.insertText` maps to `axe type --layout us` on the field Playwright has focused and selected. Safari can process key events after AXe returns: allow 300 ms for a key and 500 ms plus 10 ms per byte for text. This runtime delivers keyboard events to a focused editable field, not ordinary focused page items. No JavaScript click, synthetic keyboard events, value assignment, coordinate guessing or retry of a physical dispatch. Playwright's own locator actionability/polling is unchanged. `hasTouch:true` is a startup setting, **not** an implementation of `page.touchscreen.tap`.
-
-## Private command boundary (Playwright 1.65.1)
-
-| Disposition | Commands and scope |
-| --- | --- |
-| Browser façade | `Playwright.enable`, `createContext`, `createPage`, `navigate`, `closePage`, `deleteContext`, `close` (worker only). One logical context, one foreground tab at a time. `Playwright.pageProxyCreated/Destroyed`, `Target.targetCreated` and `Target.sendMessageToTarget` wrap the actual RWI target; `Target.setPauseOnStart` and `Target.resume` go to the inspector. Navigation uses `location.assign` and reports the native committed loader ID or a same-document event. |
-| Native page / network | `Page.enable`, `getResourceTree`, `reload`, `setEmulatedMedia`, `overrideUserPreference`, `snapshotRect`; `Runtime.enable`, `evaluate`, `callFunctionOn`, `awaitPromise`, `releaseObject`; `Console.enable`, `Worker.enable`; `Network.enable`, `setExtraHTTPHeaders`, `setInterceptionEnabled`, `setResourceCachingDisabled`, `addInterception`, `interceptWithRequest`, `interceptRequestWithError`, `interceptRequestWithResponse`. Forwarding a command is not certification of all its options. The POST translation is for UTF-8 text, not arbitrary binary data. |
-| Document and history | `Page.setBootstrapScript`: pass the actual script to native document start after adding a same-document navigation observer. Its per-tab console marker becomes `Page.navigatedWithinDocument`. Add the known main-frame ID to native lifecycle events. `Page.goBack` / `goForward` invoke real history traversal; valid same-document destinations only tested. |
-| Selector world | Native Safari lacks `Page.createUserWorld`. Alias only `__playwright_utility_world__` to each normal context using a negative logical ID; `Runtime.evaluate` maps it back. `DOM.resolveNode` returns a handle to the same object via `Runtime.callFunctionOn`. **No isolated world**: page code and selectors share globals. Use only trusted pages. No mapping to Safari's private extension worlds. |
-| Element/input | `DOM.getContentQuads` returns axis-aligned client rectangles, not true transformed quads. `DOM.scrollIntoViewIfNeeded` uses nearest block and inline scrolling; no sub-rect. `Input.dispatchMouseEvent`: unmodified stationary left or right `down`/`up` only; right maps to a native long press, not guaranteed to emit `contextmenu`. A buttonless move is acknowledged as a click prelude, not delivered as hover. `Input.dispatchKeyEvent`: matched, unmodified Enter, Escape, Tab, Space, arrow keys, Home, End and Delete presses in editable fields. `Page.insertText`: physical keyboard entry of US-layout text, including replacement of selected text during fill. No drag, hover, deliberate double-click, multi-touch, held keys, modifier combinations or general mouse semantics. |
-| Startup acknowledgments, **not implemented features** | `Dialog.enable` does not handle dialogs. `Playwright.setDownloadBehavior(allow)` does not configure downloads or produce download artifacts. `Playwright.setLanguages([en-US])`, `Emulation.setActiveAndFocused(true)`, `setAuthCredentials([])`, `Page.setTouchEmulationEnabled(true)`, `setForcedColors(None)`, `Network.setEmulateOfflineState(false)` accept only the indicated values. `Page.overrideUserAgent` accepts only the desktop UA Playwright sends by default and **retains the actual mobile UA**. `Page.overrideSetting` acknowledges only the seven port defaults sent with `viewport:null` (fullscreen, notifications, pointer lock, month/week inputs, fixed backgrounds, push API); it does not change Safari's settings. |
-
-Use Playwright's ordinary headless pipe launch only. The binary uses fd 3/4 and doesn't interpret custom browser CLI switches, a profile directory, proxy server, or headful/window settings. Playwright options that do not generate a pipe command are not validated by the bridge. Unknown browser and target protocol commands are rejected. In particular no `Emulation.setDeviceMetricsOverride`, `Page.setScreenSizeOverride` or rotation; there is **no fixed viewport impersonation**. No full browser profile isolation: cookies and site data survive across logical contexts. No popups/multi-tab, iframe/OOPIF guarantees, complex target swaps, worker automation, downloads, tracing/video, OS dialogs, service-worker routing or verified cancellation/recovery on crashes. Use ordinary patched Playwright WebKit when those semantics are the subject of the test. Use this lane when real foreground Mobile Safari behavior is.
+Playwright speaks its private NUL-delimited WebKit protocol on fd 3/4. The adapter matches Mobile Safari and an exact unique seed URL on the simulator's RWI Unix socket, then correlates enveloped requests with the native target. It measures two colored marks on a native screenshot instead of guessing the toolbar inset. DOM rectangles are axis-aligned, not transformed quads. The adapter aliases Playwright's utility context to the normal execution context, guards known synthetic input helpers for this pinned version, and forwards supported inspector operations. The binary embeds its input observer; it does not load files relative to its install directory.

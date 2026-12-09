@@ -94,7 +94,7 @@ func (b *bridge) createPage(done reply) error {
 	if b.tab != nil {
 		return errors.New("only one foreground tab supported")
 	}
-	url, cal, closeSeed, err := b.dev.openSeed()
+	url, cal, closeSeed, err := b.dev.openSeed(b.trace)
 	if err != nil {
 		return err
 	}
@@ -122,6 +122,7 @@ func (b *bridge) closePage() error {
 	if t == nil {
 		return nil
 	}
+	b.trace("closing Safari page %v", b.i.keys["WIRPageIdentifierKey"])
 	b.i.detach()
 	t.closeSeed()
 	b.tab = nil
@@ -189,6 +190,13 @@ func (b *bridge) command(m string, p obj, done reply) {
 	case "Target.resume":
 		b.i.request("", m, p, done)
 		return
+	case "Input.dispatchTapEvent":
+		if p["modifiers"] != 0.0 {
+			err = errors.New("modified taps unsupported")
+			break
+		}
+		b.contact(p, false, done)
+		return
 	case "Input.dispatchMouseEvent":
 		b.mouse(p, done)
 		return
@@ -253,6 +261,7 @@ func serve() error {
 }
 func main() {
 	log.SetPrefix("playwright-ios: ")
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	if err := serve(); err != nil {
 		log.Fatal(err)
 	}
