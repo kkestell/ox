@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { type KeyboardEvent, useId, useState } from "react";
 import styles from "./ApprovalCard.module.css";
 import {
@@ -141,7 +142,7 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
             const preview = option.preview ? `${id}-${index}-preview` : undefined;
             return (
               <label className={styles.option} key={option.label}>
-                <span className={styles.optionText}>
+                <span>
                   {option.label}
                   {description && (
                     <span id={description} className={styles.description}>
@@ -158,17 +159,19 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
                   checked={a.labels.includes(option.label)}
                   onChange={(event) => setDraft((d) => pick(d, q, option.label, event.target.checked))}
                 />
+                <Check aria-hidden />
               </label>
             );
           })}
           <label className={styles.option}>
-            <span className={styles.optionText}>Other</span>
+            <span className={styles.description}>Other</span>
             <input
               type={type}
               name="choice"
               checked={a.other}
               onChange={(event) => setDraft((d) => chooseOther(d, q, event.target.checked))}
             />
+            <Check aria-hidden />
           </label>
           {a.other && (
             <input
@@ -188,7 +191,7 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
           <Button disabled={!step.back} onClick={() => setDraft(previousQuestion)}>
             Back
           </Button>
-          <Button type="submit" variant="prominent" disabled={!step.enabled}>
+          <Button type="submit" variant="prominent" className={styles.advance} disabled={!step.enabled}>
             {step.last ? "Submit" : "Next"}
           </Button>
         </div>

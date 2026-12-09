@@ -1,4 +1,4 @@
-import { ChevronDown, LoaderCircle } from "lucide-react";
+import { Asterisk, LoaderCircle, Pi, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Menu, type MenuGroup, type MenuItem } from "./Menu.tsx";
 import type { Point } from "./menu.ts";
@@ -14,6 +14,7 @@ export function SettingsControl({
   active: boolean;
   onChoose: (selection: Selection) => void;
 }) {
+  const Mark = view.harness === "claude" ? Asterisk : view.harness === "pi" ? Pi : Terminal;
   const [page, setPage] = useState<{ at: Point; field?: Selection["field"] }>();
   const close = useCallback(() => setPage(undefined), []);
   const field = view.fields.find((f) => f.field === page?.field);
@@ -38,13 +39,10 @@ export function SettingsControl({
           setPage({ at: { x: left, y: top } });
         }}
       >
+        <Mark aria-hidden data-harness={view.harness} />
         <span className={styles.model}>{model?.label}</span>
         {effort?.label && <span>{effort.label}</span>}
-        {view.pending ? (
-          <LoaderCircle role="img" aria-label="Settings pending" className={styles.spinner} />
-        ) : (
-          <ChevronDown aria-hidden />
-        )}
+        {view.pending && <LoaderCircle role="img" aria-label="Settings pending" className={styles.spinner} />}
       </button>
       {page && canOpen && (
         <Menu

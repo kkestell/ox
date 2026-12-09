@@ -23,6 +23,7 @@
   border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-lg);
   background: var(--color-composer);
+  box-shadow: var(--shadow-md);
 }
 
 .surface[aria-disabled="true"] {
@@ -79,21 +80,26 @@
   margin-inline-start: auto;
 }
 
-.actions .action {
-  --icon-button-size: var(--composer-action-size);
+.actions .action,
+.actions .action:enabled:is(:hover, :active) {
+  --icon-size: var(--icon-sm);
   border-radius: var(--radius-full);
-  background: var(--color-accent);
+  padding: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2);
+  background: var(--color-accent) content-box;
   color: var(--color-on-accent);
 }
 
-.actions .action:enabled:is(:hover, :active) {
-  background: var(--color-accent);
+.actions .action:disabled {
+  opacity: var(--opacity-muted);
+  pointer-events: none;
 }
 
-.actions .action:disabled {
-  background: var(--color-fill);
-  color: var(--color-label-tertiary);
-  pointer-events: none;
+.action svg {
+  stroke-width: var(--icon-stroke-bold);
+}
+
+.stop svg {
+  fill: currentColor;
 }
 
 .overlay {
@@ -107,12 +113,18 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
-  color: var(--color-destructive);
+  color: var(--color-composer-error);
   overflow-wrap: anywhere;
 }
 
 .error svg {
   flex: none;
-  width: var(--icon-size);
-  height: var(--icon-size);
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-block-start: var(--space-1);
+  fill: currentColor;
+}
+
+.error svg path ~ path {
+  stroke: var(--color-background);
 }

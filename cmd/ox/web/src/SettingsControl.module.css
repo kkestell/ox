@@ -10,6 +10,7 @@
   gap: var(--space-3);
   align-items: center;
   min-width: 0;
+  min-height: var(--icon-button-size);
   max-width: 100%;
   border: 0;
   padding: var(--space-4);
@@ -19,6 +20,8 @@
 }
 
 .model {
+  font-weight: var(--weight-semibold);
+  color: var(--color-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -26,8 +29,22 @@
 
 .trigger svg {
   flex: none;
-  width: var(--icon-size);
-  height: var(--icon-size);
+  width: var(--text-body);
+  height: var(--text-body);
+}
+
+.trigger [data-harness="claude"] { color: var(--color-claude); }
+.trigger [data-harness="pi"] { color: var(--color-pi); }
+
+.control [popover] {
+  background: var(--color-settings-menu);
+  backdrop-filter: blur(var(--menu-blur));
+  box-shadow: var(--shadow-lg);
+}
+
+:global([data-layout="phone"]) .control [popover] {
+  border-radius: var(--radius-xl);
+  padding: var(--space-4);
 }
 
 .spinner {

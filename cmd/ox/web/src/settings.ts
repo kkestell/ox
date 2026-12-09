@@ -13,7 +13,7 @@ export type SettingMenu = {
   groups: ChoiceGroup[];
   enabled: boolean;
 };
-export type SettingsView = { fields: SettingMenu[]; enabled: boolean; pending: boolean };
+export type SettingsView = { harness: string; fields: SettingMenu[]; enabled: boolean; pending: boolean };
 
 export function efforts(catalog: Catalog | undefined, harness: string, model: string): readonly Option[] {
   return catalog?.harnesses[harness]?.models.find((m) => m.id === model)?.efforts ?? [];
@@ -79,6 +79,7 @@ function projectSettings(
     };
   };
   return {
+    harness: chosen.harness,
     fields: [
       menu("model", "Model", modelGroups),
       menu("effort", "Effort", flat("effort", efforts(catalog, chosen.harness, chosen.model)), 2),

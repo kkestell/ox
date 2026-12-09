@@ -11,13 +11,14 @@ export function StatusLine({ status }: { status: UsageStatus }) {
       {status.usage.map((window) => {
         const value = reading(window, now);
         return (
-          <span key={window.interval_seconds}>
+          <span key={window.interval_seconds} className={styles.window}>
             {windowName(window)}{" "}
             {value.kind === "reset" ? (
               "reset"
             ) : (
               <>
-                <span className={value.pace && styles[value.pace]}>{value.percent}%</span> {value.left}
+                <span className={value.pace && styles[value.pace]}>{value.percent}%</span>{" "}
+                <span className={styles.remaining}>{value.left}</span>
               </>
             )}
           </span>

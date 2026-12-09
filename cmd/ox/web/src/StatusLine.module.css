@@ -1,10 +1,18 @@
 .status {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-2) var(--space-4);
   color: var(--color-label-secondary);
   align-items: center;
   font-size: var(--text-sm);
+}
+
+.remaining,
+.window + .window::before { color: var(--color-label-tertiary); }
+
+.window + .window::before {
+  content: "·" / "";
+  margin-inline-end: var(--space-4);
 }
 
 .very-under { color: var(--color-usage-blue); }

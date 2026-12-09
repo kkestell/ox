@@ -181,12 +181,16 @@ test.describe("question", () => {
     await expect(form.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
     await expect(button(page, "Next")).toBeDisabled();
     await page.screenshot({ path: info.outputPath("question.png") });
-    await option("SQLite").check();
+    await option("SQLite").focus();
+    await expect(option("SQLite")).toBeFocused();
+    await option("SQLite").press("Space");
+    await expect(option("SQLite")).toBeChecked();
     await button(page, "Next").click();
     await expect(form.getByText("2 of 2")).toBeVisible();
     await form.getByRole("button", { name: "Back", exact: true }).click();
     await expect(option("SQLite")).toBeChecked();
-    await option("Other").check();
+    await form.getByText("Other", { exact: true }).click();
+    await expect(option("Other")).toBeChecked();
     await expect(option("SQLite")).not.toBeChecked();
     await other.fill("custom database");
     await page.screenshot({ path: info.outputPath("other.png") });

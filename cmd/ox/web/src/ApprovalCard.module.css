@@ -1,4 +1,5 @@
 .card {
+  --color-fill: var(--color-composer-control);
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
@@ -30,7 +31,7 @@
 
 .detail,
 .option {
-  background: var(--color-fill-subtle);
+  background: var(--color-composer-panel);
   border-radius: var(--radius-sm);
   padding: var(--space-4);
 }
@@ -99,23 +100,27 @@
 }
 
 .option {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: var(--space-3);
   cursor: pointer;
 }
 
-.optionText {
-  flex: 1;
-  min-width: 0;
+.option input,
+.option svg {
+  grid-area: 1 / 2;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin: 0;
 }
 
-.option input {
-  width: var(--icon-size);
-  height: var(--icon-size);
-  margin: 0;
-  accent-color: var(--color-accent);
-  flex: none;
+.option input { opacity: 0; }
+.option svg { color: var(--color-label-tertiary); pointer-events: none; }
+.option input:checked + svg { color: var(--color-accent); stroke-width: var(--icon-stroke-heavy); }
+.option:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
 .description {
@@ -129,8 +134,32 @@
   white-space: nowrap;
 }
 
+.card button:disabled {
+  color: var(--color-label);
+  opacity: var(--opacity-muted);
+}
+
+:global([data-layout="desktop"]) .card .advance:disabled {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+:global([data-layout="phone"]) .card button {
+  border: 1px solid var(--color-composer-border);
+  background: var(--color-composer-control);
+  color: var(--color-label);
+  min-height: var(--row-height);
+}
+
 :global([data-layout="phone"]) .permissionActions .text {
-  flex: 1 0 100%;
+  border-radius: var(--radius-full);
+  background: var(--color-composer-panel);
+  border-color: var(--color-composer-border);
+  min-height: var(--row-height);
+}
+
+:global([data-layout="phone"]) .option {
+  min-height: var(--row-height);
 }
 
 :global([data-layout="phone"]) .questionActions .count {

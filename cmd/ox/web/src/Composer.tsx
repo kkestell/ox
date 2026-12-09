@@ -5,6 +5,7 @@ import { byteCount, maxImageBytes, pastedImages, tooLarge } from "./attachment.t
 import { Button, IconButton } from "./Button.tsx";
 import { CommandMenu } from "./CommandMenu.tsx";
 import styles from "./Composer.module.css";
+import { classNames } from "./classNames.ts";
 import { type ComposerState, eligible, primary, sendOnReturn } from "./composer.ts";
 import type { Layout } from "./layout.ts";
 import { Menu } from "./Menu.tsx";
@@ -120,7 +121,6 @@ export function Composer({
                 event.preventDefault();
                 if (!locked) onFiles(files);
               }}
-              placeholder="Message"
               onChange={(event) => onEdit(event.target.value)}
               onKeyDown={(event) => {
                 if (commands.onKeyDown(event)) return;
@@ -137,7 +137,7 @@ export function Composer({
               <IconButton
                 icon={action.kind === "send" ? ArrowUp : Square}
                 label={action.kind === "send" ? "Send" : "Stop"}
-                className={styles.action}
+                className={classNames(styles.action, action.kind === "interrupt" && styles.stop)}
                 disabled={!action.enabled}
                 onMouseDown={(event) => {
                   if (document.activeElement === editor.current) event.preventDefault();

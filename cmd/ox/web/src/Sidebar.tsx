@@ -4,7 +4,7 @@ import {
   ChevronRight,
   Clock,
   createLucideIcon,
-  FileText,
+  File,
   Folder,
   Loader,
   type LucideIcon,
@@ -273,8 +273,8 @@ export const Sidebar = memo(function Sidebar({
                       title={draftTitle(draft)}
                       selected={selectedDraft === draft.id}
                       mark={
-                        <span role="img" aria-label="Draft">
-                          <FileText aria-hidden />
+                        <span role="img" aria-label="Draft" className={styles.draft}>
+                          <File aria-hidden />
                         </span>
                       }
                       onClick={() => onDraft(draft.id)}

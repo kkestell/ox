@@ -402,7 +402,7 @@
 }
 
 .transcript thead {
-  border-block-end: 1px solid var(--color-transcript-rule);
+  border-block-end: 1px solid var(--color-table-rule);
 }
 
 .transcript a {
