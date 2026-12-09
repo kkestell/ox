@@ -1,4 +1,4 @@
-import { FolderPlus, MessagesSquare, Plus, TriangleAlert, Unplug } from "lucide-react";
+import { FolderPlus, MessagesSquare, Plus, SquarePen, TriangleAlert, Unplug } from "lucide-react";
 import { type ReactElement, useLayoutEffect } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
@@ -16,11 +16,13 @@ import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { useLayout, useVisibleInsets } from "./layout.ts";
-import { back, open, openSession, select, useRoute } from "./navigation.ts";
+import { NewSessionDetail } from "./NewSessionDetail.tsx";
+import { back, open, openSession, replace, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
+import { sortedWorkspaces } from "./sidebar.ts";
 import { type Dialog, listedSession, store, useOx } from "./store.ts";
 
 export function App() {
@@ -33,6 +35,8 @@ export function App() {
   const collapsed = useOx((s) => s.collapsed);
   const openFamilies = useOx((s) => s.openFamilies);
   const dialog = useOx((s) => s.dialog);
+  const drafts = useOx((s) => s.drafts);
+  const defaults = useOx((s) => s.catalog?.defaults);
   const now = useMinuteClock();
   const layout = useLayout();
   useVisibleInsets();
@@ -40,7 +44,26 @@ export function App() {
   const id = selectedSession(route);
   // title is the selected session's label, or "Ox" with none selected or one
   // the listing does not hold.
-  const title = useOx((s) => (id === undefined ? undefined : listedSession(s, id)?.label)) ?? "Ox";
+  const label = useOx((s) => (id === undefined ? undefined : listedSession(s, id)?.label));
+  const selectedDraft = route.kind === "draft" ? drafts.get(route.id) : undefined;
+  const title = selectedDraft ? "New Session" : (label ?? "Ox");
+  const chooseDraft = (id: string) =>
+    (layout === "phone" && route.kind === "none" ? open : replace)({ kind: "draft", id });
+  const launch =
+    defaults && listing?.length
+      ? (workspace_id?: string) => {
+          const destination =
+            workspace_id ??
+            selectedDraft?.form.workspace_id ??
+            listing.find((w) => w.sessions.some((s) => s.session_id === id))?.workspace_id ??
+            sortedWorkspaces(listing)[0].workspace_id;
+          const slot = store.startDraft(destination, selectedDraft?.id);
+          if (slot) chooseDraft(slot);
+        }
+      : undefined;
+  const launchButton = (
+    <IconButton icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
+  );
   const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
   useLayoutEffect(() => {
     document.documentElement.dataset.layout = layout;
@@ -69,6 +92,11 @@ export function App() {
       collapsed={collapsed}
       openFamilies={openFamilies}
       selected={id}
+      selectedDraft={selectedDraft?.id}
+      drafts={drafts}
+      onNew={launch}
+      onDraft={chooseDraft}
+      onDiscard={store.discardDraft}
       now={now}
       onToggleCollapsed={store.toggleCollapsed}
       onToggleFamily={store.toggleFamily}
@@ -80,7 +108,9 @@ export function App() {
 
   const body =
     failure ??
-    (id === undefined ? (
+    (selectedDraft ? (
+      <NewSessionDetail key={selectedDraft.id} draft={selectedDraft} layout={layout} active={!dialog} />
+    ) : id === undefined ? (
       <EmptyState icon={MessagesSquare} title="No Session Selected" />
     ) : failed ? (
       <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={failed.message} />
@@ -102,6 +132,7 @@ export function App() {
         sessions={sessions}
         title={title}
         files={id !== undefined}
+        launch={launchButton}
         notice={notice}
         footer={footer}
       >
@@ -113,6 +144,7 @@ export function App() {
         sections={sections}
         sessions={sessions}
         route={route}
+        launch={launchButton}
         title={title}
         notice={notice}
         footer={footer}
@@ -144,7 +176,7 @@ function SessionDialog({ dialog }: { dialog: Dialog }): ReactElement {
           verbatim
           action="Add"
           accepts={(path) => path.startsWith("/")}
-          onSubmit={addWorkspace}
+          onSubmit={(path) => addWorkspace(path, dialog.draftId)}
           onClose={store.closeDialog}
         />
       );

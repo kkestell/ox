@@ -1,3 +1,5 @@
+import { nonblank } from "./composer.ts";
+import type { Draft, Drafts } from "./drafts.ts";
 import { type ListedSession, type Workspace, working } from "./protocol.ts";
 
 export type Section = "active" | "workspaces" | "archived";
@@ -29,19 +31,32 @@ export function emptyText(section: Section): string {
 // when the section lists sessions beneath it, whether its family is open.
 export type SidebarRow = { session: ListedSession; depth: number; family?: "open" | "closed" };
 
-export type SidebarGroup = { id: string; name: string; rows: readonly SidebarRow[]; collapsed: boolean };
+export type SidebarGroup = {
+  id: string;
+  name: string;
+  drafts: readonly Draft[];
+  rows: readonly SidebarRow[];
+  collapsed: boolean;
+};
 export const workspaceName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
 const finder = new Intl.Collator(undefined, { numeric: true });
 
+export const sortedWorkspaces = (listing: readonly Workspace[]) =>
+  listing.toSorted(
+    (a, b) =>
+      finder.compare(workspaceName(a.path), workspaceName(b.path)) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+  );
 export function sidebarGroups(
   listing: readonly Workspace[],
   section: Section,
   collapsed: Collapsed,
   openFamilies: ReadonlySet<string>,
+  drafts: Drafts = new Map(),
 ): SidebarGroup[] {
-  const ordered = listing.toSorted(
-    (a, b) =>
-      finder.compare(workspaceName(a.path), workspaceName(b.path)) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+  const ordered = sortedWorkspaces(listing);
+  const byWorkspace = Map.groupBy(
+    section === "archived" ? [] : Array.from(drafts.values()).filter(nonblank).reverse(),
+    (d) => d.form.workspace_id,
   );
   return ordered.flatMap(({ workspace_id, path, sessions }) => {
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
@@ -59,7 +74,8 @@ export function sidebarGroups(
       if (section === "active" && !s.pinned && !live(s)) continue;
       (s.pinned ? pinned : others).push(s);
     }
-    if (section !== "workspaces" && !pinned.length && !others.length) return [];
+    const local = byWorkspace.get(workspace_id) ?? [];
+    if (section !== "workspaces" && !pinned.length && !others.length && !local.length) return [];
     const rows: SidebarRow[] = [];
     const add = (session: ListedSession, depth: number) => {
       const beneath = listed(session);
@@ -76,6 +92,7 @@ export function sidebarGroups(
       {
         id: workspace_id,
         name: workspaceName(path),
+        drafts: local,
         rows,
         collapsed: collapsed[collapseSection(section)].has(workspace_id),
       },

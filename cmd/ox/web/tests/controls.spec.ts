@@ -1,0 +1,314 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./oxd.ts";
+
+const settings = (page: Page) => page.getByRole("button", { name: "Session Settings", exact: true });
+const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const sent = (page: Page, method: string) =>
+  page.waitForRequest(
+    (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
+  );
+const choose = async (page: Page, field: string, choice: string) => {
+  await settings(page).click();
+  await page.getByRole("menuitem", { name: new RegExp(`^${field}`) }).click();
+  await page.getByRole("menuitemradio", { name: choice, exact: true }).click();
+};
+const model = { model: "claude-opus-5-5", effort: "high", permission_mode: "auto" };
+
+test.describe("session settings", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [
+            { id: "a", label: "Alpha", state: "parked", ago: 1, ...model, accept_prompts: true },
+            { id: "b", label: "Beta", state: "requires_action", ago: 2, ...model, accept_prompts: true },
+          ],
+        },
+      ],
+      approvals: { b: { tool: "Read", input: { file_path: "/notes" } } },
+    },
+  });
+
+  test("selects one catalog setting at a time on a parked session", async ({ page }, info) => {
+    await page.goto("/#a");
+    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    await settings(page).click();
+    await page.getByRole("menuitem", { name: /^Model/ }).click();
+    await expect(page.getByRole("menuitemradio", { name: "Opus 5.5" })).toBeChecked();
+    await page.screenshot({ path: info.outputPath("model-menu.png") });
+    const request = sent(page, "session/configure");
+    await page.getByRole("menuitemradio", { name: "Sonnet 5.5" }).click();
+    expect((await request).postDataJSON().params).toEqual({ session_id: "a", model: "claude-sonnet-5-5" });
+    await expect(settings(page)).toHaveText(/Sonnet 5.5/);
+    const effort = sent(page, "session/configure");
+    await choose(page, "Effort", "Low");
+    expect((await effort).postDataJSON().params).toEqual({ session_id: "a", effort: "low" });
+    await expect(settings(page)).toHaveText(/Low/);
+    const mode = sent(page, "session/configure");
+    await choose(page, "Permission Mode", "Manual");
+    expect((await mode).postDataJSON().params).toEqual({ session_id: "a", permission_mode: "manual" });
+    await settings(page).click();
+    await page.getByRole("menuitem", { name: /^Permission Mode/ }).click();
+    await expect(page.getByRole("menuitemradio", { name: "Manual" })).toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+
+  test("shows the server-held choice without locking a working prompt", async ({ page, oxd }, info) => {
+    await page.goto("/#b");
+    await editor(page).fill("keep this");
+    await choose(page, "Model", "Sonnet 5.5");
+    await expect(settings(page)).toHaveText(/Sonnet 5.5/);
+    await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
+    await expect(settings(page)).toBeEnabled();
+    await expect(editor(page)).toHaveValue("keep this");
+    await page.screenshot({ path: info.outputPath("pending.png") });
+    await choose(page, "Model", "Opus 5.5");
+    await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
+    await choose(page, "Model", "Sonnet 5.5");
+    await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
+    await expect(settings(page)).toBeEnabled();
+    const request = sent(page, "session/send");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "keep this" });
+    await oxd.notify("session/configured", { session_id: "b", ...model, model: "claude-sonnet-5-5" });
+    await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
+    await oxd.notify("session/configured", { session_id: "b", ...model, error: "change refused" });
+    await expect(page.getByRole("alertdialog", { name: "Can’t Configure Session" })).toBeVisible();
+    await page.getByRole("button", { name: "OK" }).click();
+    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    await editor(page).fill("another message");
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  });
+
+  test("a refused configure leaves the prompt and applied settings intact", async ({ page }) => {
+    await page.goto("/#a");
+    await editor(page).fill("unsent message");
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/rpc?*", async (route) => {
+      if (route.request().postDataJSON().method === "session/configure") {
+        await gate.promise;
+        await route.fulfill({ status: 400, body: "configuration refused" });
+      } else await route.continue();
+    });
+    const request = sent(page, "session/configure");
+    await choose(page, "Model", "Sonnet 5.5");
+    await request;
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeDisabled();
+    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    gate.resolve();
+    await expect(page.getByRole("alertdialog", { name: "Can’t Configure Session" })).toContainText(
+      "configuration refused",
+    );
+    await page.getByRole("button", { name: "OK" }).click();
+    await expect(send).toBeEnabled();
+    await expect(editor(page)).toHaveValue("unsent message");
+    await expect(settings(page)).toHaveText(/Opus 5.5/);
+  });
+});
+
+test.describe("restricted catalog", () => {
+  const longName = "A deliberately very long model display name used to prove that the Send control remains reachable";
+  test.use({
+    scene: {
+      catalog: {
+        harnesses: {
+          pi: {
+            skills: false,
+            models: [
+              { id: "long", name: longName, efforts: [{ id: "low", name: "Low" }] },
+              { id: "none", name: "None", efforts: null },
+              {
+                id: "many",
+                name: "Many",
+                efforts: [
+                  { id: "low", name: "Low" },
+                  { id: "high", name: "High" },
+                ],
+              },
+            ],
+          },
+        },
+        commands: [],
+        permission_modes: [{ id: "auto", name: "Auto" }],
+        ox_tools: { server: "ox", names: [] },
+        defaults: { harness: "pi", model: "long", effort: "low", permission_mode: "auto" },
+      },
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [{ id: "a", label: "Alpha", harness: "pi", state: "parked", ago: 1, model: "unavailable" }],
+        },
+      ],
+    },
+  });
+  test("missing models remain displayed; one or no effort disables the effort picker", async ({ page, oxd }, info) => {
+    await page.goto("/#a");
+    await expect(settings(page)).toHaveText(/unavailable/);
+    await settings(page).click();
+    await page.getByRole("menuitem", { name: /^Model/ }).click();
+    await expect(page.getByRole("menuitemradio", { name: "unavailable" })).toHaveCount(0);
+    await page.getByRole("menuitemradio", { name: longName }).click();
+    await expect(settings(page)).toHaveText(new RegExp(longName));
+    await editor(page).fill("message");
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("long-model.png") });
+    await settings(page).click();
+    await expect(page.getByRole("menuitem", { name: /^Effort/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await choose(page, "Model", "None");
+    await expect(settings(page)).toHaveText(/None/);
+    await settings(page).click();
+    await expect(page.getByRole("menuitem", { name: /^Effort/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await choose(page, "Model", "Many");
+    await expect(settings(page)).toHaveText(/Many/);
+    await settings(page).click();
+    await page.getByRole("menuitem", { name: /^Effort/ }).click();
+    await expect(page.getByRole("menuitemradio", { name: "High" })).toBeVisible();
+    await oxd.notify("session/configured", { session_id: "a", model: "none", effort: "", permission_mode: "auto" });
+    await expect(settings(page)).toHaveText(/None/);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await settings(page).click();
+    await expect(page.getByRole("menuitem", { name: /^Effort/ })).toBeDisabled();
+  });
+});
+
+test.describe("command completion", () => {
+  const skills = Array.from({ length: 8 }, (_, i) => ({
+    name: `skill-${i}`,
+    description: `Skill ${i}`,
+    argument_hint: "<file>",
+  }));
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [
+            { id: "a", label: "Alpha", harness: "pi", state: "parked", ago: 1, accept_prompts: true },
+            { id: "b", label: "Beta", harness: "ur", state: "parked", ago: 2, accept_prompts: true },
+          ],
+        },
+      ],
+      skills,
+    },
+  });
+  test("filters, navigates and completes without sending", async ({ page }, info) => {
+    await page.goto("/#a");
+    const input = editor(page);
+    const options = page.getByRole("option");
+    await input.fill("/");
+    await expect(options).toHaveCount(10);
+    const last = page.getByRole("option", { name: /^\/skill-7/ });
+    await expect(last).toContainText("<file>");
+    await input.press("ArrowUp");
+    await expect(last).toHaveAttribute("aria-selected", "true");
+    await expect(last).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("commands.png") });
+    await input.press("Tab");
+    await expect(input).toHaveValue("/skill-7 ");
+    await expect(input).toBeFocused();
+    await input.fill("/CO");
+    await expect(options).toHaveCount(1);
+    await input.press("Enter");
+    await expect(input).toHaveValue("/compact ");
+    await input.fill("/skill-1");
+    await page.getByRole("option", { name: /^\/skill-1/ }).click();
+    await expect(input).toHaveValue("/skill-1 ");
+    await expect(input).toBeFocused();
+    const request = sent(page, "session/send");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "/skill-1 " });
+  });
+  test("Ur offers only built-ins and does not request skills", async ({ page }) => {
+    const calls: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc") calls.push(r.postDataJSON().method);
+    });
+    await page.goto("/#b");
+    await editor(page).fill("/");
+    await expect(page.getByRole("option")).toHaveCount(2);
+    await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
+    await expect(page.getByRole("option", { name: /^\/compact/ })).toBeVisible();
+    expect(calls).not.toContain("skill/list");
+    await editor(page).fill("/unknown");
+    await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
+  });
+  test("a skill read failure leaves built-ins usable and Tab dismisses an error-only menu", async ({ page }) => {
+    await page.route("**/rpc?*", async (route) => {
+      if (route.request().postDataJSON().method === "skill/list") {
+        await route.fulfill({ status: 400, body: "skills unreadable" });
+      } else await route.continue();
+    });
+    await page.goto("/#a");
+    const input = editor(page);
+    await input.fill("/");
+    await expect(page.getByRole("alert")).toContainText("skills unreadable");
+    await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
+    await input.fill("/missing");
+    await expect(page.getByRole("option")).toHaveCount(0);
+    await input.press("Tab");
+    await expect(input).not.toBeFocused();
+    await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
+    await input.fill("/compact");
+    await input.press("Enter");
+    await expect(input).toHaveValue("/compact ");
+  });
+  test("discarded skill replies cannot reopen completion", async ({ page }) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/rpc?*", async (route) => {
+      if (route.request().postDataJSON().method === "skill/list") await gate.promise;
+      await route.continue();
+    });
+    await page.goto("/#a");
+    const request = sent(page, "skill/list");
+    await editor(page).fill("/");
+    await request;
+    await expect(page.getByRole("option")).toHaveCount(2);
+    await editor(page).fill("not a command");
+    const response = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.request().postDataJSON().method === "skill/list",
+    );
+    gate.resolve();
+    await response;
+    await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
+    await expect(editor(page)).toHaveValue("not a command");
+  });
+});
+
+test.describe("status readings", () => {
+  test.use({
+    scene: {
+      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1 }] }],
+    },
+  });
+  test("shows and clears live readings, resetting the countdown on a minute tick", async ({ page, oxd }, info) => {
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    await page.clock.install({ time: now });
+    await page.goto("/#a");
+    await expect(editor(page)).toBeEditable();
+    const status = page.getByRole("group", { name: "Session Status" });
+    await expect(status).toHaveCount(0);
+    await oxd.notify("session/update", {
+      session_id: "a",
+      type: "usage",
+      usage: [{ interval_seconds: 18000, used_percent: 28.4, resets_at: new Date(now + 30_000).toISOString() }],
+    });
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 2000, window: 8000 } });
+    const ring = page.getByRole("img", { name: "25% of 8,000 tokens used" });
+    await expect(ring).toBeVisible();
+    await expect(status).toContainText("5h 28%");
+    await expect(status).toContainText("1m");
+    await page.screenshot({ path: info.outputPath("usage.png") });
+    await page.clock.fastForward(60_000);
+    await expect(status).toHaveText("5h reset");
+    await oxd.notify("session/update", { session_id: "a", type: "context" });
+    await expect(ring).toHaveCount(0);
+  });
+});

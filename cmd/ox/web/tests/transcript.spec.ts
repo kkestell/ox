@@ -394,6 +394,7 @@ test.describe("tools", () => {
     const toggle = shell.getByRole("button");
     await expect(shell.getByText("Bash", { exact: true })).toBeVisible();
     await expect(shell.getByRole("img", { name: "waiting" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     const selectionStart = (await shell.getByText("Inspect command").boundingBox())!;
     const selectionEnd = (await read.getByText("Read", { exact: true }).boundingBox())!;
@@ -420,6 +421,7 @@ test.describe("tools", () => {
     await page.screenshot({ path: info.outputPath("tools-waiting.png") });
     const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
     await notify({ type: "approval_answered", request_id: "req-Aa1" });
+    await expect(page.getByRole("form", { name: "Permission request" })).toHaveCount(0);
     await expect(shell.getByRole("img", { name: "running" })).toBeVisible();
     await page.screenshot({ path: info.outputPath("tools-running.png") });
     await shell.getByText("Inspect command").click();

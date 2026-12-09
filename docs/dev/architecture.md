@@ -740,15 +740,39 @@ transcript; absence from the first listing does not clear a linked session.
 
 ### Composer
 
-The store owns unsent text and one in-flight send or interrupt per existing
-session. `calls.ts` takes text through the store before issuing a send, and
-settles the same request on its originating session. A refusal restores the sent
-text before any subsequent edits and displays its error above the editor.
-Acceptance, queuing and execution come only from `oxd`. The page persists only
-the unsent text projection, as
+The store owns unsent prompts and one in-flight send, interrupt, or configure
+request per existing session. `calls.ts` takes the prompt through the store
+before issuing a send, and settles the request on its originating session. A
+refusal restores the sent text and images before subsequent edits and displays
+its error above the editor. Acceptance, queuing and execution come only from
+`oxd`. The page persists only the unsent prompt projection, as
 [Files and storage](../storage.md#browser-storage) describes. A started local
 send invokes the transcript's jump through a view-local reference in
 `SessionDetail`; remote prompts do not.
+
+The selected load separately projects applied settings, the daemon's held
+model/effort pair, and its latest usage windows and context reading. These share
+the transcript's snapshot/live boundary and survive a same-session refresh until
+its reply arrives. Configure releases the in-flight gate on RPC settlement; the
+server's held change remains visible but does not gate input. The settings
+control presents catalog choices, and slash completion reads skills only at menu
+activation on a capable harness, discarding obsolete replies.
+
+The front pending approval occupies the top of the composer. Its unsent reply or
+question answers and current page are view-local state keyed by session and
+request, independent of the prompt draft. The store gates each local answer by
+its outstanding request ID and the loaded session's readiness, independently of
+the prompt send/interrupt gate. Local answer starts invoke the same jump as
+local sends; remote answers and cancellations do not. The card remains until an
+authoritative update or replacement snapshot removes the request.
+
+A `#new/<id>` route names a local form and prompt in the store, not a session.
+Only the selected draft probes its workspace for repository support, on open,
+workspace change and reconnect. A blank editor is temporary. Creating locks that
+draft until the reply; success replaces its still-selected route with the real
+session and releases the local draft. The listing changes only on the server's
+notification. File reads and follow-up sends belong to the editor that started
+them, even across navigation.
 
 ### Transcript
 
@@ -757,12 +781,15 @@ The store holds only the selected session's transcript. `transcript.ts` projects
 rows and at most one growing reply or reasoning run. A tool row is appended at
 invocation and replaced at that ordinal as its call changes state. The
 projection indexes only unfinished calls by tool use ID; matching results remove
-them, and turn boundaries stop the rest. Pending snapshot approvals, linked by
-tool use ID, restore waiting on refresh; answering or cancelling a request does
-not finish the call. Non-input rows are identified by their append ordinal, even
-when a turn has no message ID or has text on both sides of a tool call. Input
-row keys instead combine their message ID and their position within that input,
-so a queued disclosure keeps its identity when taken. The ordered queue projects
+them, and turn boundaries stop the rest. The projection keeps pending approvals
+in a separate ordered map, replaced by snapshot approvals and changed only by
+arrival, answer or cancellation. Active rows derive waiting from that map's
+linked tool use IDs. Unlinked requests and requests whose rows have finished
+remain available to the composer; answering or cancelling does not finish the
+call. Non-input rows are identified by their append ordinal, even when a turn
+has no message ID or has text on both sides of a tool call. Input row keys
+instead combine their message ID and their position within that input, so a
+queued disclosure keeps its identity when taken. The ordered queue projects
 untaken inputs after the growing tail, without inserting them into history or
 splitting its runs. Acceptance adds a group, cancellation removes that input,
 and uptake removes its group and appends rows from the taken update. Prompt
@@ -822,16 +849,16 @@ does not implement a row window.
 
 ### Navigation
 
-The URL's hash names the route: empty for none, `#<session>`,
-`#<session>/files`, or `#<session>/files/<path>`, each segment URI-encoded.
-`navigation.ts` owns the page's history and is the route's one source; nothing
-else holds the selection. Opening a session from the phone sidebar, or opening
-Files or a file on the phone, pushes an entry, so a pushed entry's previous
-entry is its parent. Back pops a pushed entry, and otherwise, for a level
-reached by a link or a typed URL, replaces the entry with the parent. Desktop
-and outside selection replace the entry. A URL change takes the page straight to
-the level it names, and a URL naming another session names none of its files, so
-an open file closes.
+The URL's hash names the route: empty for none, `#new/<id>` for a draft,
+`#<session>`, `#<session>/files`, or `#<session>/files/<path>`, each segment
+URI-encoded. `navigation.ts` owns the page's history and is the route's one
+source; nothing else holds the selection. Opening a session from the phone
+sidebar, or opening Files or a file on the phone, pushes an entry, so a pushed
+entry's previous entry is its parent. Back pops a pushed entry, and otherwise,
+for a level reached by a link or a typed URL, replaces the entry with the
+parent. Desktop and outside selection replace the entry. A URL change takes the
+page straight to the level it names, and a URL naming another session names none
+of its files, so an open file closes.
 
 ### Unread and notifications
 

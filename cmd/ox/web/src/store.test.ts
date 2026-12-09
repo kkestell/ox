@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Catalog, ListedSession, Notification, Update, Workspace } from "./protocol.ts";
-import { createStore, readThrough } from "./store.ts";
+import { createStore, frontApproval, readThrough } from "./store.ts";
 
 const workspace = (id: string): Workspace => ({
   workspace_id: id,
@@ -37,7 +37,9 @@ const shown = (store: ReturnType<typeof createStore>) => {
 };
 const removed = (id: string): Notification => ({ method: "workspace/removed", params: { workspace_id: id } });
 
+const settings = { model: "m", effort: "low", permission_mode: "manual", state: "idle" } as const;
 const catalog: Catalog = {
+  commands: [],
   harnesses: {},
   permission_modes: [],
   defaults: { harness: "claude", model: "m", effort: "low", permission_mode: "manual" },
@@ -67,6 +69,24 @@ describe("store", () => {
     store.setListing([]);
     expect(store.get().composers.size).toBe(0);
   });
+  it("keeps new-session forms independent, temporary while blank, and prunes by workspace rather than session ID", () => {
+    const store = createStore();
+    store.setCatalog(catalog);
+    store.setListing([{ ...workspace("a"), sessions: [session("same")] }, workspace("b")]);
+    const id = store.startDraft("b")!;
+    expect(store.startDraft("b", id)).toBe(id);
+    const target = { kind: "draft", id } as const;
+    store.editPrompt(target, () => ({ text: "first" }));
+    const second = store.startDraft("b", id)!;
+    expect(second).not.toBe(id);
+    const draft = store.get().drafts.get(id)!;
+    store.editForm(id, { ...draft.form, worktree: false });
+    expect(store.get().drafts.get(second)!.form.worktree).toBe(true);
+    store.hydrateComposers(new Map([["same", { text: "session" }]]), new Map([["same", { ...draft, id: "same" }]]));
+    store.apply([removed("b")]);
+    expect(store.get().drafts.size).toBe(0);
+    expect(store.get().composers.get("same")?.text).toBe("session");
+  });
   it("appends a created workspace, with no sessions, to a loaded listing", () => {
     const store = createStore();
     store.setListing([workspace("a")]);
@@ -91,6 +111,7 @@ describe("store", () => {
     const store = createStore();
     store.setListing([]);
     store.loaded(store.loading("s"), {
+      ...settings,
       history: [
         { type: "prompt", message_id: "go", text: "Go" },
         { type: "text_delta", text: "a" },
@@ -221,9 +242,13 @@ describe("store", () => {
       params: { session_id, ...update },
     });
     store.apply([update("a", { type: "prompt_queued", message_id: "ignored", text: "Ignored" })]);
-    store.loaded(request, { history, approvals: [approval], queued });
+    store.loaded(request, { ...settings, history, approvals: [approval], queued });
     expect([...shown(store).queued.keys()]).toEqual(["take", "drop", "pending"]);
-    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", approvals: ["r1"] } });
+    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", tool_use_id: "call" } });
+    expect(frontApproval(store.get(), "a")?.request_id).toBe("r1");
+    store.apply([update("other", { type: "approval_answered", request_id: "r1" })]);
+    expect(frontApproval(store.get(), "a")?.request_id).toBe("r1");
+    expect(frontApproval(store.get(), "other")).toBeUndefined();
     store.apply([delta("a", " two")]);
     expect(shown(store).tail?.text).toBe("one two");
     const take = { type: "prompt", ...queued[0] } as const;
@@ -241,20 +266,28 @@ describe("store", () => {
       update("a", { type: "prompt_queued", message_id: "ignored", text: "Ignored" }),
     ]);
     expect(shown(store)).toBe(before);
+    expect(frontApproval(store.get(), "a")).toBe(before.approvals.get("r1"));
     history.push({ type: "text_delta", text: " two" }, take);
-    store.loaded(refresh, { history, approvals: [approval], queued: [{ message_id: "new", text: "New" }] });
+    store.loaded(refresh, {
+      ...settings,
+      history,
+      approvals: [approval],
+      queued: [{ message_id: "new", text: "New" }],
+    });
     expect([...shown(store).queued.keys()]).toEqual(["new"]);
     expect(shown(store).rows.every((row, i) => row === before.rows[i])).toBe(true);
     expect(shown(store).rows[1]).toBe(before.rows[1]);
     const nextApproval = { ...approval, request_id: "r2" };
-    store.loaded(store.loading("a"), { history, approvals: [nextApproval], queued: [] });
-    expect(shown(store).rows[1]).not.toBe(before.rows[1]);
-    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", approvals: ["r2"] } });
+    store.loaded(store.loading("a"), { ...settings, history, approvals: [nextApproval], queued: [] });
+    expect(shown(store).rows[1]).toBe(before.rows[1]);
+    expect([...shown(store).approvals.keys()]).toEqual(["r2"]);
+    expect(frontApproval(store.get(), "a")?.request_id).toBe("r2");
     expect(shown(store).rows[0]).toBe(before.rows[0]);
     store.apply([
       { method: "session/update", params: { session_id: "a", type: "approval_answered", request_id: "r2" } },
     ]);
-    expect(shown(store).rows[1]).toMatchObject({ call: { kind: "active", approvals: [] } });
+    expect(shown(store).rows[1]).toBe(before.rows[1]);
+    expect(frontApproval(store.get(), "a")).toBeUndefined();
     store.apply([
       {
         method: "session/update",
@@ -270,16 +303,67 @@ describe("store", () => {
     expect(shown(store).rows[0]).toBe(before.rows[0]);
   });
 
+  it("replaces selected settings and readings at the snapshot boundary", () => {
+    const store = createStore();
+    const usage = [{ interval_seconds: 3600, used_percent: 12, resets_at: "2026-12-09T10:00:00Z" }];
+    const context = { tokens: 10, window: 100 };
+    const pending = { model: "other", effort: "high" };
+    const snapshot = { ...settings, history: [], approvals: [], queued: [] };
+    const loaded = () => {
+      const load = store.get().load;
+      if (!load || !("configuration" in load)) throw Error("not loaded");
+      return load;
+    };
+    store.loaded(store.loading("a"), {
+      ...snapshot,
+      pending,
+      history: [
+        { type: "usage", usage },
+        { type: "context", context },
+      ],
+    });
+    const initial = loaded();
+    expect(initial.configuration).toMatchObject({ model: "m", pending });
+    expect(initial.usageStatus).toEqual({ usage, context });
+    store.apply([delta("a", "text")]);
+    expect(loaded().configuration).toBe(initial.configuration);
+    expect(loaded().usageStatus).toBe(initial.usageStatus);
+    const before = shown(store);
+    const configured = (id: string, next?: typeof pending): Notification => ({
+      method: "session/configured",
+      params: { ...settings, session_id: id, pending: next },
+    });
+    store.apply([configured("other"), configured("a", { model: "later", effort: "low" })]);
+    expect(loaded().configuration.pending?.model).toBe("later");
+    expect(shown(store)).toBe(before);
+    store.apply([
+      configured("a"),
+      { method: "session/update", params: { session_id: "a", type: "context" } },
+      { method: "session/update", params: { session_id: "a", type: "usage", usage: [] } },
+    ]);
+    expect(loaded().configuration.pending).toBeUndefined();
+    expect(loaded().usageStatus).toEqual({ usage: [], context: undefined });
+    const refresh = store.loading("a");
+    store.apply([
+      configured("a", pending),
+      { method: "session/update", params: { session_id: "a", type: "context", context } },
+    ]);
+    expect(loaded().configuration.pending).toBeUndefined();
+    expect(loaded().usageStatus.context).toBeUndefined();
+    store.loaded(refresh, snapshot);
+    expect(loaded().usageStatus).toEqual({ usage: [] });
+  });
+
   it("drops a reply for a session no longer selected", () => {
     const store = createStore();
     const old = store.loading("a");
     store.loading("b");
     const current = store.loading("a");
     store.failed(old, "session not found");
-    store.loaded(old, { history: [], approvals: [], queued: [] });
+    store.loaded(old, { ...settings, history: [], approvals: [], queued: [] });
     expect(store.get().load).toBe(current);
     store.unload();
-    store.loaded(current, { history: [], approvals: [], queued: [] });
+    store.loaded(current, { ...settings, history: [], approvals: [], queued: [] });
     expect(store.get().load).toBeUndefined();
   });
 
@@ -288,7 +372,7 @@ describe("store", () => {
     store.setListing([{ ...workspace("a"), sessions: [{ ...session("s"), unread: 7 }, session("t")] }]);
     const request = store.loading("s");
     expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
-    store.loaded(request, { history: [], approvals: [], queued: [] });
+    store.loaded(request, { ...settings, history: [], approvals: [], queued: [] });
     expect(readThrough(store.get(), "s", "focused")).toBe(7);
     expect(readThrough(store.get(), "s", "visible")).toBeUndefined();
     expect(readThrough(store.get(), "s", "hidden")).toBeUndefined();

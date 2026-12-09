@@ -19,8 +19,10 @@ export function ToolRow({
   presentation,
   open,
   onToggle,
+  waiting,
 }: {
   row: Row;
+  waiting: boolean;
   session: string;
   presentation: ReturnType<typeof presentTool>;
   open: boolean;
@@ -28,7 +30,7 @@ export function ToolRow({
 }) {
   const { label, icon, summary } = presentation;
   const { call } = row;
-  const status = call.kind === "active" ? (call.approvals.length ? "waiting" : "running") : call.kind;
+  const status = call.kind === "active" ? (waiting ? "waiting" : "running") : call.kind;
   const Icon = status === "running" ? Loader : status === "failed" ? TriangleAlert : icon;
   const command = row.input.command;
   const output = call.kind === "done" || call.kind === "failed" ? call.output : undefined;

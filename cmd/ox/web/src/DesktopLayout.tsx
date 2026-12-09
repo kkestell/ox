@@ -16,6 +16,7 @@ export function DesktopLayout({
   sessions,
   title,
   files,
+  launch,
   notice,
   footer,
   children,
@@ -26,6 +27,7 @@ export function DesktopLayout({
   title: string;
   // files is whether a session is selected, whose files the inspector shows.
   files: boolean;
+  launch: ReactNode;
   notice: ReactNode;
   footer: ReactNode;
   children: ReactNode;
@@ -60,6 +62,7 @@ export function DesktopLayout({
         <header className={styles.detailHeader}>
           {!sidebarShown && <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />}
           <h1 className={styles.title}>{title}</h1>
+          {launch}
           <IconButton
             icon={Folder}
             label="Files"

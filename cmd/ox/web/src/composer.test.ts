@@ -5,6 +5,7 @@ import {
   emptyComposer,
   encodeComposers,
   primary,
+  ready,
   restore,
   sendOnReturn,
 } from "./composer.ts";
@@ -41,6 +42,18 @@ it("sends only for desktop Return without shift or composition", () => {
   expect(sendOnReturn("desktop", "Enter", false, true)).toBe(false);
   expect(sendOnReturn("phone", "Enter", false, false)).toBe(false);
   expect(sendOnReturn("desktop", "Escape", false, false)).toBe(false);
+});
+it("persists taken image keys ahead of current ones and gates pending reads or oversized restores", () => {
+  const first = { key: "one", bytes: new Uint8Array(10 << 20), type: "image/png" };
+  const next = { ...first, key: "two", bytes: new Uint8Array(1) };
+  expect(ready({ text: "", images: [first] })).toBe(true);
+  expect(ready({ text: "x", reading: new Set([Symbol()]) })).toBe(false);
+  expect(ready({ text: "", images: [first, next] })).toBe(false);
+  const saved = encodeComposers(
+    new Map([["s", { text: "later", images: [next], pending: { kind: "send", text: "", images: [first] } }]]),
+  );
+  expect(JSON.parse(saved)).toEqual([["s", "later", ["one", "two"]]]);
+  expect(restore("", "later")).toBe("later");
 });
 it("restores the taken text ahead of later editing and saves only unsent text", () => {
   expect(restore("first", "")).toBe("first");

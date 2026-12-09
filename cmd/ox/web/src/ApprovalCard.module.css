@@ -1,0 +1,139 @@
+.card {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border-bottom: 1px solid var(--color-separator);
+  padding: var(--space-2) var(--space-2) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  gap: var(--space-4);
+}
+
+.fields h2,
+.fields p {
+  margin: 0;
+  font-size: var(--text-body);
+}
+
+.fields h2,
+.question {
+  font-weight: var(--weight-semibold);
+}
+
+.detail,
+.option {
+  background: var(--color-fill-subtle);
+  border-radius: var(--radius-sm);
+  padding: var(--space-4);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.card pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-callout);
+  color: var(--color-label-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.permissionActions,
+.questionActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-fill);
+  color: var(--color-label);
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+.card button {
+  border-radius: var(--radius-full);
+  padding: var(--space-3) var(--space-5);
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: var(--space-4);
+}
+
+.header {
+  display: block;
+  font-size: var(--text-subheading);
+  color: var(--color-label-secondary);
+  text-transform: uppercase;
+}
+
+.question {
+  display: block;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.optionText {
+  flex: 1;
+  min-width: 0;
+}
+
+.option input {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  margin: 0;
+  accent-color: var(--color-accent);
+  flex: none;
+}
+
+.description {
+  display: block;
+  color: var(--color-label-secondary);
+}
+
+.count {
+  flex: 1;
+  color: var(--color-label-secondary);
+  white-space: nowrap;
+}
+
+:global([data-layout="phone"]) .permissionActions .text {
+  flex: 1 0 100%;
+}
+
+:global([data-layout="phone"]) .questionActions .count {
+  order: 1;
+  text-align: end;
+}

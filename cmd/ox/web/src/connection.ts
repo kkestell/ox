@@ -1,3 +1,4 @@
+import { parse, rawJSON, stringify } from "@ungap/raw-json";
 import { isKnownNotification, type Methods, type Notification, type WireNotification } from "./protocol.ts";
 import { createScheduler } from "./scheduler.ts";
 
@@ -22,6 +23,35 @@ type Message =
   | { id: number; result: unknown }
   | { id: number; error: { code: number; message: string } };
 
+// Only approval payloads need lossless numeric tokens. Recorded tool inputs
+// and ordinary protocol fields keep their usual Number representation.
+function parseMessage(line: string): Message {
+  const message: Message = JSON.parse(line);
+  const approval =
+    "method" in message &&
+    isKnownNotification(message) &&
+    message.method === "session/update" &&
+    message.params.type === "approval";
+  const snapshot =
+    "result" in message &&
+    message.result &&
+    typeof message.result === "object" &&
+    "approvals" in message.result &&
+    Array.isArray(message.result.approvals) &&
+    message.result.approvals.length;
+  if (approval || snapshot) {
+    const exact = parse(line, (_key, value, context?: { source?: string }) =>
+      typeof value === "number" && context?.source && String(value) !== context.source
+        ? rawJSON(context.source)
+        : value,
+    );
+    if (approval && message.params.type === "approval") message.params.request = exact.params.request;
+    else if (snapshot && "result" in message)
+      Object.assign(message.result as object, { approvals: exact.result.approvals });
+  }
+  return message;
+}
+
 // takeBatch takes from lines the next batch to apply: the notifications up to
 // and including the first response to a pending call, which it removes from
 // pending and returns as settle. The lines after that response stay queued, so
@@ -33,7 +63,7 @@ export function takeBatch(
 ): { notifications: Notification[]; settle?: () => void } {
   const notifications: Notification[] = [];
   while (lines.length) {
-    const message: Message = JSON.parse(lines.shift()!);
+    const message = parseMessage(lines.shift()!);
     if ("method" in message) {
       if (isKnownNotification(message)) notifications.push(message);
       continue;
@@ -155,7 +185,7 @@ export function connect(handlers: {
         };
         fetch(`/rpc?connection=${encodeURIComponent(sentOn)}`, {
           method: "POST",
-          body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+          body: stringify({ jsonrpc: "2.0", id, method, params }),
         }).then(
           async (response) => {
             if (response.ok) return;

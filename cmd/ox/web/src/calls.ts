@@ -1,10 +1,13 @@
 import { attention } from "./attention.ts";
+import { wirePrompt } from "./composer.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
+import { temporaryDraft } from "./drafts.ts";
 import { currentRoute, select } from "./navigation.ts";
-import type { ListedSession, Workspace } from "./protocol.ts";
+import type { ApprovalResponse, ListedSession, Workspace } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
+import type { Selection } from "./settings.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
-import { listedSession, readThrough, type State, store } from "./store.ts";
+import { frontApproval, listedSession, readThrough, type State, store } from "./store.ts";
 
 // A call before the first connection fails just like one on a closed connection.
 let call: Rpc = () => Promise.reject(new Disconnected("not connected to oxd"));
@@ -37,6 +40,49 @@ export function connected(next: Rpc) {
   call("workspace/list", {}).then(({ workspaces }) => store.setListing(workspaces), quiet);
   call("harness/list", {}).then(store.setCatalog, quiet);
   loadSelected();
+  probeSelected(true);
+}
+
+function probeSelected(force = false) {
+  const state = store.get();
+  const route = currentRoute();
+  if (route.kind !== "draft") return store.setProbe();
+  const draft = state.drafts.get(route.id);
+  if (!draft) return select(undefined);
+  if (state.link !== "connected") return store.setProbe();
+  const { workspace_id } = draft.form;
+  if (!force && state.probe?.id === route.id && state.probe.workspace_id === workspace_id) return;
+  const probe = { id: route.id, workspace_id, status: "loading" } as const;
+  store.setProbe(probe);
+  call("workspace/get", { workspace_id }).then(
+    ({ repository }) => {
+      if (store.get().probe === probe) store.setProbe({ ...probe, status: "loaded", repository });
+    },
+    (e: Error) => {
+      if (store.get().probe === probe && !(e instanceof Disconnected))
+        store.setProbe({ ...probe, status: "failed", error: e.message });
+    },
+  );
+}
+
+export function createSession(id: string): boolean {
+  const probe = store.get().probe;
+  const draft = store.beginCreate(id);
+  if (!draft) return false;
+  const { worktree, ...form } = draft.form;
+  call("session/create", {
+    ...form,
+    ...(worktree && probe?.status === "loaded" && probe.repository ? { worktree: true } : {}),
+    ...wirePrompt(draft),
+  }).then(
+    ({ session_id }) => {
+      const selected = currentRoute();
+      if (selected.kind === "draft" && selected.id === id) select(session_id);
+      store.settleCreate(id);
+    },
+    (error: Error) => store.settleCreate(id, error.message),
+  );
+  return true;
 }
 
 // failed shows the alert titled title with the call's error.
@@ -66,9 +112,21 @@ export function sessionAction(action: SessionAction, session: ListedSession) {
 export function sendPrompt(id: string): boolean {
   const request = store.beginComposer(id, "send");
   if (request?.kind !== "send") return false;
-  call("session/send", { session_id: id, text: request.text }).then(
+  call("session/send", { session_id: id, ...wirePrompt(request) }).then(
     () => store.settleComposer(id, request),
     (error: Error) => store.settleComposer(id, request, error.message),
+  );
+  return true;
+}
+
+export function approveSession(id: string, request_id: string, response: ApprovalResponse): boolean {
+  if (!store.beginApproval(id, request_id)) return false;
+  call("session/approve", { session_id: id, request_id, response }).then(
+    () => store.settleApproval(id, request_id),
+    (error: Error) => {
+      store.settleApproval(id, request_id);
+      if (frontApproval(store.get(), id)?.request_id === request_id) failed("Can’t Answer Request")(error);
+    },
   );
   return true;
 }
@@ -81,6 +139,23 @@ export function interruptSession(id: string): boolean {
     (error: Error) => store.settleComposer(id, request, error.message),
   );
   return true;
+}
+
+export function configureSession(id: string, selection: Selection): boolean {
+  const request = store.beginConfigure(id, selection);
+  if (!request) return false;
+  call("session/configure", { session_id: id, ...request.patch }).then(
+    () => store.settleComposer(id, request),
+    (error: Error) => {
+      store.settleComposer(id, request);
+      if (listedSession(store.get(), id)) failed("Can’t Configure Session")(error);
+    },
+  );
+  return true;
+}
+
+export async function listSkills() {
+  return (await call("skill/list", {})).skills;
 }
 
 // renameSession sends the title as typed; oxd trims it.
@@ -98,8 +173,12 @@ export function deleteSession(id: string) {
 
 // The workspace reaches the listing through workspace/created. Turn to the
 // one section that lists a workspace with no sessions.
-export function addWorkspace(path: string) {
-  call("workspace/create", { path }).then(() => store.setSection("workspaces"), failed("Can’t Add Workspace"));
+export function addWorkspace(path: string, draftId?: string) {
+  call("workspace/create", { path }).then(({ workspace_id }) => {
+    if (!draftId) return store.setSection("workspaces");
+    const draft = store.get().drafts.get(draftId);
+    if (draft) store.editForm(draftId, { ...draft.form, workspace_id });
+  }, failed("Can’t Add Workspace"));
 }
 
 export function confirmRemoveWorkspace(workspace: Workspace) {
@@ -130,11 +209,29 @@ export function markRead() {
 
 export function listingChanged(previous: State) {
   const current = store.get();
+  if (previous.drafts !== current.drafts) {
+    const route = currentRoute();
+    for (const draft of current.drafts.values()) {
+      if (
+        previous.drafts.get(draft.id)?.reading?.size &&
+        temporaryDraft(draft) &&
+        (route.kind !== "draft" || route.id !== draft.id)
+      )
+        store.discardDraft(draft.id);
+    }
+  }
+  if (previous.drafts !== current.drafts || (previous.link !== current.link && current.link !== "connected"))
+    probeSelected();
   if (previous.listing === current.listing) return;
   const id = selectedSession(currentRoute());
   if (id !== undefined && listedSession(previous, id) && !listedSession(current, id)) select(undefined);
 }
 
 export function routeChanged() {
-  if (selectedSession(currentRoute()) !== store.get().load?.id) loadSelected();
+  const route = currentRoute();
+  for (const draft of store.get().drafts.values()) {
+    if ((route.kind !== "draft" || draft.id !== route.id) && temporaryDraft(draft)) store.discardDraft(draft.id);
+  }
+  probeSelected();
+  if (selectedSession(route) !== store.get().load?.id) loadSelected();
 }

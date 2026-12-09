@@ -203,11 +203,14 @@ class Fixture:
             for spec in ws.get("sessions", []):
                 add(spec)
             self.declared.append(dict(workspace_id=f"ws-{ws['name']}", path=path, ago=ws["ago"], sessions=ids))
+        self.declared_sessions = self.sessions
         self.reset()
 
     def reset(self):
         self.now = datetime.now(timezone.utc)
-        self.workspaces = list(self.declared)
+        self.workspaces = copy.deepcopy(self.declared)
+        self.sessions = dict(self.declared_sessions)
+        self.accepted_images = {}
         self.openrouter_key = bool(self.scene.get("openrouter_key", False))
         self.live = {}
         self.removed = set()
@@ -215,11 +218,15 @@ class Fixture:
         for sid, spec in self.sessions.items():
             settings = default_settings(spec["harness"])
             settings.update({k: spec[k] for k in ("model", "effort", "permission_mode") if k in spec})
+            approval = self.scene.get("approvals", {}).get(sid)
+            approvals = [dict(request_id=f"req-{sid}", request=dict(
+                subtype="can_use_tool", tool_name=approval["tool"], input=approval.get("input", {}),
+                tool_use_id="toolu_wait"))] if approval else []
             self.live[sid] = dict(settings, label=spec["label"], unread=spec.get("unread"), pending=spec.get("pending"),
                                   pinned=bool(spec.get("pinned")), archived=bool(spec.get("archived")),
                                   worktree_work=spec.get("worktree_work"), state=spec["state"],
                                   queued=copy.deepcopy(spec.get("queued", [])),
-                                  approval=self.scene.get("approvals", {}).get(sid))
+                                  approvals=approvals)
 
     def session(self, params):
         sid = params.get("session_id")
@@ -263,6 +270,8 @@ class Fixture:
 
     def history(self, sid):
         spec = self.sessions[sid]
+        if sid not in self.declared_sessions:
+            return []
         steps = self.scene.get("histories", {}).get(sid)
         if steps is not None:
             history = compile_history(steps, spec["ago"], self.now)
@@ -310,7 +319,7 @@ class Fixture:
             model = params.get("model", chosen["model"])
             if model not in models:
                 raise StandInError(-32602, f"unknown model {model}")
-            efforts = [e["id"] for e in models[model]["efforts"]]
+            efforts = [e["id"] for e in models[model]["efforts"] or []]
             effort = params.get("effort") or (chosen["effort"] if chosen["effort"] in efforts else (efforts or [""])[0])
             if (efforts and effort not in efforts) or (not efforts and effort):
                 raise StandInError(-32602, f"unknown effort {effort} for {model}")
@@ -343,7 +352,41 @@ class Fixture:
             self.live[sid][flag] = enabled
             self.notify(notification, dict(session_id=sid))
 
-    def answer(self, method, params):
+    def prompt(self, params):
+        text = params.get("text", "")
+        encoded = params.get("images", [])
+        if not isinstance(text, str) or not isinstance(encoded, list) or not (text.strip() or encoded):
+            raise StandInError(-32602, "text or images are required")
+        images = []
+        total = 0
+        for value in encoded:
+            try:
+                data = base64.b64decode(value, validate=True)
+            except (ValueError, TypeError):
+                raise StandInError(-32602, "invalid image data")
+            total += len(data)
+            if total > 10 << 20:
+                raise StandInError(-32602, "images are larger than 10 MiB")
+            if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                mime = "image/png"
+            elif data.startswith(b"\xff\xd8\xff"):
+                mime = "image/jpeg"
+            elif data.startswith((b"GIF89a", b"GIF87a")):
+                mime = "image/gif"
+            elif data.startswith(b"RIFF") and data[8:14] == b"WEBPVP":
+                mime = "image/webp"
+            else:
+                raise StandInError(-32602, "unsupported image type")
+            images.append((mime, data))
+        self.message_serial += 1
+        prompt = dict(message_id=f"accepted-{self.message_serial}", text=text)
+        if images:
+            keys = [f"image-{self.message_serial}-{i}" for i in range(len(images))]
+            self.accepted_images.update(zip(keys, images))
+            prompt["images"] = keys
+        return prompt
+
+    def answer(self, method, params, after_reply):
         match method:
             case "workspace/list":
                 return self.listing()
@@ -390,14 +433,8 @@ class Fixture:
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
-                approval = live["approval"]
-                approvals = []
-                if approval:
-                    approvals.append(dict(request_id=f"req-{sid}", request=dict(
-                        subtype="can_use_tool", tool_name=approval["tool"], input=approval.get("input", {}),
-                        tool_use_id="toolu_wait")))
                 reply = dict(model=live["model"], effort=live["effort"], permission_mode=live["permission_mode"],
-                             state=live["state"], queued=live["queued"], approvals=approvals,
+                             state=live["state"], queued=live["queued"], approvals=live["approvals"],
                              history=self.history(sid))
                 if live["pending"]:
                     reply["pending"] = live["pending"]
@@ -446,9 +483,15 @@ class Fixture:
             case "session/image":
                 spec = self.session(params)
                 image = params.get("image_id")
-                if image not in self.session_images(spec["id"]) or image not in self.images:
+                if image not in self.session_images(spec["id"]):
                     raise not_found("image")
-                return dict(mime_type="image/png", data=base64.b64encode(self.images[image]).decode())
+                if image in self.accepted_images:
+                    mime, data = self.accepted_images[image]
+                elif image in self.images:
+                    mime, data = "image/png", self.images[image]
+                else:
+                    raise not_found("image")
+                return dict(mime_type=mime, data=base64.b64encode(data).decode())
             case "session/list_folder":
                 path = self.relative(params, allow_empty=True)
                 directory, spec = self.directory(params)
@@ -488,12 +531,20 @@ class Fixture:
                     live["unread"] = notified_params.get("unread")
                 elif live is not None and notified == "session/read":
                     live["unread"] = None
+                elif live is not None and notified == "session/configured":
+                    live.update({k: notified_params[k] for k in ("model", "effort", "permission_mode")})
+                    live["pending"] = notified_params.get("pending")
                 elif live is not None and notified == "session/update":
                     kind = notified_params.get("type")
                     if kind == "state":
                         live["state"] = notified_params["state"]
                     elif kind == "parked":
                         live["state"] = "parked"
+                    elif kind == "approval":
+                        if not any(a["request_id"] == notified_params["request_id"] for a in live["approvals"]):
+                            live["approvals"].append({k: notified_params[k] for k in ("request_id", "request")})
+                    elif kind in ("approval_answered", "approval_cancelled"):
+                        live["approvals"] = [a for a in live["approvals"] if a["request_id"] != notified_params.get("request_id")]
                     elif kind == "prompt_queued":
                         live["queued"].append({k: v for k, v in notified_params.items() if k not in ("type", "session_id")})
                     elif kind in ("prompt", "prompt_cancelled"):
@@ -502,26 +553,72 @@ class Fixture:
                 return {}
             case "session/configure":
                 return self.configure(params)
+            case "session/create":
+                ws = self.workspace(params)
+                if params.get("worktree") and ws["workspace_id"] in self.scene.get("plain_folders", []):
+                    raise StandInError(-32000, "not a git repository")
+                harness = params.get("harness")
+                models = self.catalog["harnesses"].get(harness, {}).get("models", [])
+                model = next((m for m in models if m["id"] == params.get("model")), None)
+                if (not model or params.get("effort", "") not in ([e["id"] for e in model["efforts"] or []] or [""])
+                    or params.get("permission_mode") not in [m["id"] for m in self.catalog["permission_modes"]]):
+                    raise StandInError(-32602, "unknown session settings")
+                queued = self.prompt(params)
+                sid = f"created-{self.message_serial}"
+                directory = f"{HOME}/.ox-worktrees/{sid}" if params.get("worktree") else ws["path"]
+                label = next((line.strip()[:48] for line in queued["text"].splitlines() if line.strip()), "New Session")
+                spec = dict(id=sid, label=label, state="running", ago=0, harness=harness, parent=None,
+                            directory=directory, accept_prompts=True)
+                created = dict(session_id=sid, workspace_id=ws["workspace_id"], label=label, state="parked",
+                               created_at=stamp(self.now, 0), harness=harness, directory=directory)
+                if params.get("worktree"):
+                    created["worktree"] = spec["worktree"] = directory
+                self.sessions[sid] = spec
+                ws["sessions"].append(sid)
+                self.live[sid] = dict(label=label, state="running", queued=[queued], approvals=[], unread=None,
+                                      pending=None, pinned=False, archived=False, worktree_work=None,
+                                      model=model["id"], effort=params.get("effort", ""), permission_mode=params["permission_mode"])
+                after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),
+                                    ("session/update", dict(type="state", session_id=sid, state="running"))])
+                return dict(session_id=sid, message_id=queued["message_id"])
             case "session/send":
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
                 if live["archived"]:
                     raise StandInError(-32000, "session is archived")
-                if not params.get("text", "").strip():
-                    raise StandInError(-32602, "text is empty")
                 if live["queued"]:
                     raise StandInError(-32002, "session is busy")
                 if not spec.get("accept_prompts"):
                     raise StandInError(-32000, "the stand-in oxd runs no harness")
-                self.message_serial += 1
-                queued = dict(message_id=f"accepted-{self.message_serial}", text=params["text"])
+                queued = self.prompt(params)
                 live["queued"].append(queued)
                 self.notify("session/update", dict(session_id=sid, type="prompt_queued", **queued))
                 if live["state"] not in ("running", "requires_action"):
                     live["state"] = "running"
                     self.notify("session/update", dict(session_id=sid, type="state", state="running"))
                 return dict(message_id=queued["message_id"])
+            case "session/approve":
+                spec = self.session(params)
+                sid = spec["id"]
+                live = self.live[sid]
+                response = params.get("response")
+                if not isinstance(response, dict) or not (
+                    (response.get("behavior") == "allow" and set(response) <= {"behavior", "updatedInput"}
+                     and ("updatedInput" not in response or isinstance(response["updatedInput"], dict))) or
+                    (response.get("behavior") == "deny" and set(response) <= {"behavior", "message"}
+                     and ("message" not in response or isinstance(response["message"], str)))
+                ):
+                    raise StandInError(-32602, "invalid approval response")
+                request_id = params.get("request_id")
+                if not any(a["request_id"] == request_id for a in live["approvals"]):
+                    raise StandInError(-32003, "approval request is no longer pending")
+                live["approvals"] = [a for a in live["approvals"] if a["request_id"] != request_id]
+                self.notify("session/update", dict(session_id=sid, type="approval_answered", request_id=request_id))
+                if not live["approvals"] and live["state"] == "requires_action":
+                    live["state"] = "running"
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running"))
+                return {}
             case "session/interrupt":
                 spec = self.session(params)
                 sid = spec["id"]
@@ -529,9 +626,9 @@ class Fixture:
                 for queued in live["queued"]:
                     self.notify("session/update", dict(session_id=sid, type="prompt_cancelled", **queued))
                 live["queued"] = []
-                if live["approval"]:
-                    self.notify("session/update", dict(session_id=sid, type="approval_cancelled", request_id=f"req-{sid}"))
-                    live["approval"] = None
+                for approval in live["approvals"]:
+                    self.notify("session/update", dict(session_id=sid, type="approval_cancelled", request_id=approval["request_id"]))
+                live["approvals"] = []
                 live["state"] = "idle"
                 self.notify("session/update", dict(session_id=sid, type="state", state="idle"))
                 return {}
@@ -627,12 +724,15 @@ def serve_fixture(state, fixture):
                     if "id" not in request:
                         continue
                     method = request["method"]
+                    after_reply = []
                     try:
-                        reply = dict(result=fixture.answer(method, request.get("params") or {}))
+                        reply = dict(result=fixture.answer(method, request.get("params") or {}, after_reply))
                     except StandInError as e:
                         reply = dict(error=dict(code=e.code, message=e.message))
                     reply.update(jsonrpc="2.0", id=request["id"])
                     send(connection, reply)
+                    for notification, params in after_reply:
+                        notify(notification, params)
                     tracker.record(method)
             finally:
                 with connections_lock:

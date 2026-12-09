@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { none, parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
+import { none, parent, parseRoute, type Route, routeHash, sessionRoute } from "./route.ts";
 
 // navigation owns the page's history, the one source of the route. Opening
 // a deeper level of the phone stack pushes an entry, and back pops it.
@@ -34,11 +34,12 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
-export function select(id: string | undefined) {
-  if (selectedSession(currentRoute()) === id) return;
-  history.replaceState(null, "", url(id === undefined ? none : sessionRoute(id)));
+export function replace(route: Route) {
+  if (routeHash(currentRoute()) === routeHash(route)) return;
+  history.replaceState(route.kind === "none" ? null : history.state, "", url(route));
   changed();
 }
+export const select = (id: string | undefined) => replace(id === undefined ? none : sessionRoute(id));
 
 // open goes one level deeper, to route, so a pushed entry's previous entry is
 // always its parent.

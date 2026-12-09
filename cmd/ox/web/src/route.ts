@@ -1,6 +1,9 @@
 // Route is where the page is: the phone's stack, which the desktop shows as
 // columns. A session shows its detail, its files over it, or a file over them.
-export type Route = { kind: "none" } | { kind: "session"; id: string; view: SessionView };
+export type Route =
+  | { kind: "none" }
+  | { kind: "draft"; id: string }
+  | { kind: "session"; id: string; view: SessionView };
 
 export type SessionView = { kind: "detail" } | { kind: "files" } | { kind: "file"; path: string };
 
@@ -20,6 +23,7 @@ export function parseRoute(hash: string): Route {
   }
   const [id, level, ...rest] = segments;
   if (!id) return none;
+  if (id === "new" && level !== undefined) return level && !rest.length ? { kind: "draft", id: level } : none;
   if (level !== "files") return sessionRoute(id);
   const path = rest.join("/");
   return { kind: "session", id, view: path ? { kind: "file", path } : { kind: "files" } };
@@ -27,6 +31,7 @@ export function parseRoute(hash: string): Route {
 
 export function routeHash(route: Route): string {
   if (route.kind === "none") return "";
+  if (route.kind === "draft") return `#new/${encodeURIComponent(route.id)}`;
   const id = `#${encodeURIComponent(route.id)}`;
   switch (route.view.kind) {
     case "detail":
@@ -42,12 +47,13 @@ export function routeHash(route: Route): string {
 // files, and a file.
 export function depth(route: Route): 0 | 1 | 2 | 3 {
   if (route.kind === "none") return 0;
+  if (route.kind === "draft") return 1;
   return ({ detail: 1, files: 2, file: 3 } as const)[route.view.kind];
 }
 
 // parent is the route one level down the stack.
 export function parent(route: Route): Route {
-  if (route.kind === "none") return none;
+  if (route.kind !== "session") return none;
   switch (route.view.kind) {
     case "detail":
       return none;

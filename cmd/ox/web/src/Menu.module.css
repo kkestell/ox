@@ -2,6 +2,7 @@
   position: fixed;
   inset: auto;
   min-width: var(--menu-min-width);
+  max-width: 100%;
   margin: 0;
   padding: var(--space-2);
   border: 1px solid var(--color-menu-border);
@@ -13,7 +14,9 @@
 }
 
 .menu button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   width: 100%;
   height: var(--menu-item-height);
   padding-inline: var(--space-4);
@@ -24,6 +27,27 @@
   font: inherit;
   font-size: var(--text-body);
   text-align: start;
+}
+
+.menu button span:first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu button svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.detail {
+  color: var(--color-label-secondary);
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menu button:disabled {

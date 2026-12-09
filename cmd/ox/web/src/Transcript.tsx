@@ -1,5 +1,5 @@
 import { ArrowDown, TriangleAlert } from "lucide-react";
-import { memo, type RefObject, useCallback, useLayoutEffect, useState } from "react";
+import { memo, type RefObject, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
@@ -21,8 +21,10 @@ const Row = memo(function Row({
   catalog,
   recipient,
   session,
+  waiting = false,
 }: {
   row: TranscriptRow;
+  waiting?: boolean;
   session: string;
   open: boolean;
   onToggle: Toggle;
@@ -44,7 +46,16 @@ const Row = memo(function Row({
           {...disclosure}
         />
       );
-    return <ToolRow row={row} session={session} presentation={presentation} open={open} onToggle={onToggle} />;
+    return (
+      <ToolRow
+        row={row}
+        session={session}
+        presentation={presentation}
+        open={open}
+        onToggle={onToggle}
+        waiting={waiting}
+      />
+    );
   }
   if (row.kind === "reasoning") return <ReasoningRow row={row} open={open} onToggle={onToggle} />;
   if (row.kind === "error")
@@ -75,8 +86,10 @@ const Finished = memo(function Finished({
   catalog,
   listing,
   session,
+  waiting,
 }: {
   rows: readonly TranscriptRow[];
+  waiting: ReadonlySet<string>;
   first: number;
   session: string;
   listing: State["listing"];
@@ -94,6 +107,7 @@ const Finished = memo(function Finished({
         open={open.has(row.key)}
         onToggle={onToggle}
         catalog={row.kind === "tool" ? catalog : undefined}
+        waiting={row.kind === "tool" && row.call.kind === "active" && waiting.has(row.call.tool_use_id)}
         recipient={
           row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send"
             ? listedSession({ listing }, row.input.message.to)?.label
@@ -129,7 +143,12 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
       }),
     [],
   );
-  const { rows, tail, queued } = transcript;
+  const { rows, tail, queued, approvals } = transcript;
+  const waiting = useMemo(
+    () =>
+      new Set([...approvals.values()].flatMap((card) => (card.tool_use_id === undefined ? [] : [card.tool_use_id]))),
+    [approvals],
+  );
   const follow = useTranscriptFollow(open, rows.length);
   useLayoutEffect(() => {
     jump.current = follow.jump;
@@ -151,6 +170,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             catalog={catalog}
             listing={listing}
             session={id}
+            waiting={waiting}
           />
           {tail?.kind === "reasoning" && (
             <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />

@@ -18,6 +18,7 @@ export function PhoneLayout({
   title,
   notice,
   footer,
+  launch,
   failure,
   children,
   onBack,
@@ -30,6 +31,7 @@ export function PhoneLayout({
   title: string;
   notice: ReactNode;
   footer: ReactNode;
+  launch: ReactNode;
   failure?: ReactNode;
   children: ReactNode;
   onBack: () => void;
@@ -39,7 +41,10 @@ export function PhoneLayout({
   return (
     <>
       <main hidden={top !== 0} className={styles.level}>
-        <header className={styles.header}>{sections}</header>
+        <header className={styles.header}>
+          {sections}
+          {launch}
+        </header>
         {notice}
         {failure ?? (
           <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
@@ -53,7 +58,7 @@ export function PhoneLayout({
           <header className={styles.pushedHeader}>
             <IconButton icon={ChevronLeft} label="Back" onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
-            <IconButton icon={Folder} label="Files" onClick={onFiles} />
+            {route.kind === "session" && <IconButton icon={Folder} label="Files" onClick={onFiles} />}
           </header>
           {notice}
           <div className={styles.body}>{children}</div>

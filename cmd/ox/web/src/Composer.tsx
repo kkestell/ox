@@ -1,46 +1,86 @@
 import { ArrowUp, Square, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { AttachButton, Attachments } from "./Attachments.tsx";
+import { byteCount, maxImageBytes, pastedImages, tooLarge } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
+import { CommandMenu } from "./CommandMenu.tsx";
 import styles from "./Composer.module.css";
 import { type ComposerState, eligible, primary, sendOnReturn } from "./composer.ts";
 import type { Layout } from "./layout.ts";
 import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession } from "./protocol.ts";
+import { SettingsControl } from "./SettingsControl.tsx";
+import { StatusLine } from "./StatusLine.tsx";
+import type { Selection, SettingsView } from "./settings.ts";
+import type { UsageStatus } from "./usage.ts";
+import { type CommandSource, useCommandMenu } from "./useCommandMenu.ts";
 import { useComposerKeys } from "./useComposerKeys.ts";
 
 export function Composer({
-  session,
+  target,
   draft,
+  onFiles,
+  onRemove,
   layout,
   active,
   storageError,
   onEdit,
   onSend,
-  onStop,
-  onUnarchive,
+  settings,
+  onChoose,
+  commandSource,
+  usageStatus,
+  approval,
 }: {
-  session: ListedSession;
+  target:
+    | { kind: "session"; session: ListedSession; onStop: () => void; onUnarchive?: () => void }
+    | { kind: "draft"; creating: boolean; canCreate: boolean };
+  onFiles: (files: File[]) => void;
+  onRemove: (key: string) => void;
   draft: ComposerState;
   layout: Layout;
   active: boolean;
   storageError: boolean;
   onEdit: (text: string) => void;
   onSend: () => void;
-  onStop: () => void;
-  onUnarchive?: () => void;
+  settings?: SettingsView;
+  onChoose?: (selection: Selection) => void;
+  commandSource?: CommandSource;
+  usageStatus?: UsageStatus;
+  approval?: ReactNode;
 }) {
-  const action = primary(session, draft);
-  const canStop = eligible(session, draft, "interrupt");
+  const session = target.kind === "session" ? target.session : undefined;
+  const onStop = target.kind === "session" ? target.onStop : () => {};
+  const onUnarchive = target.kind === "session" ? target.onUnarchive : undefined;
+  const locked = !!session?.archived || (target.kind === "draft" && target.creating);
+  const action =
+    target.kind === "session" ? primary(target.session, draft) : { kind: "send", enabled: target.canCreate };
+  const canStop = !!session && eligible(session, draft, "interrupt");
+  const error = byteCount(draft.images) > maxImageBytes ? tooLarge : draft.error;
   const editor = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<Point>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
-  const menuEnabled = active && !session.archived;
+  const menuEnabled = active && !!session && !locked;
   const trigger = useMenuTrigger(menuEnabled ? setMenu : undefined);
   useEffect(() => {
     if (!menuEnabled) closeMenu();
   }, [menuEnabled, closeMenu]);
-  useComposerKeys(active, canStop, onStop);
+  const commands = useCommandMenu(active, !locked, draft.text, commandSource, editor, onEdit);
+  useComposerKeys(active, canStop, onStop, commands.open ? commands.dismiss : undefined);
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!commands.eligible) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        !frame.current?.contains(event.target as Node) ||
+        (event.target !== editor.current && !(event.target as Element).closest('[role="listbox"]'))
+      )
+        commands.dismiss();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [commands.eligible, commands.dismiss]);
   return (
     <div className={styles.composer}>
       {storageError && (
@@ -48,14 +88,17 @@ export function Composer({
           <TriangleAlert aria-hidden /> Drafts could not be saved on this device.
         </div>
       )}
-      {draft.error && (
+      {error && (
         <div role="alert" className={styles.error}>
           <TriangleAlert aria-hidden />
-          {draft.error}
+          {error}
         </div>
       )}
-      <div className={styles.frame}>
-        <div className={styles.surface} aria-disabled={!!session.archived}>
+      <div className={styles.frame} ref={frame}>
+        <div className={styles.surface} aria-disabled={locked}>
+          {approval}
+          <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
+          <CommandMenu menu={commands} />
           <div className={styles.editor}>
             <div className={styles.mirror} aria-hidden>
               {draft.text}{" "}
@@ -63,12 +106,24 @@ export function Composer({
             <textarea
               ref={editor}
               aria-label="Message"
+              aria-controls={commands.open ? commands.id : undefined}
+              aria-activedescendant={
+                commands.open && commands.selected ? commands.optionID(commands.selected.name) : undefined
+              }
               rows={1}
               value={draft.text}
-              disabled={session.archived}
+              disabled={session?.archived}
+              readOnly={locked}
+              onPaste={(event) => {
+                const files = pastedImages(event.clipboardData);
+                if (!files.length) return;
+                event.preventDefault();
+                if (!locked) onFiles(files);
+              }}
               placeholder="Message"
               onChange={(event) => onEdit(event.target.value)}
               onKeyDown={(event) => {
+                if (commands.onKeyDown(event)) return;
                 if (!sendOnReturn(layout, event.key, event.shiftKey, event.nativeEvent.isComposing)) return;
                 event.preventDefault();
                 onSend();
@@ -76,6 +131,8 @@ export function Composer({
             />
           </div>
           <div className={styles.actions}>
+            <AttachButton disabled={locked} onFiles={onFiles} />
+            {settings && onChoose && <SettingsControl view={settings} active={active} onChoose={onChoose} />}
             <div {...trigger}>
               <IconButton
                 icon={action.kind === "send" ? ArrowUp : Square}
@@ -90,7 +147,7 @@ export function Composer({
             </div>
           </div>
         </div>
-        {session.archived && (
+        {session?.archived && (
           <div className={styles.overlay}>
             <Button variant="prominent" disabled={!onUnarchive} onClick={onUnarchive}>
               Unarchive
@@ -98,6 +155,9 @@ export function Composer({
           </div>
         )}
       </div>
+      {!session?.archived && usageStatus && (usageStatus.usage.length > 0 || usageStatus.context) && (
+        <StatusLine status={usageStatus} />
+      )}
       {menuEnabled && menu && (
         <Menu
           label="Message Actions"

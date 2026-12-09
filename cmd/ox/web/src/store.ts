@@ -1,18 +1,30 @@
 import { useSyncExternalStore } from "react";
+import { localId } from "./attachment.ts";
 import type { Attention } from "./attention.ts";
-import { type ComposerState, type Composers, eligible, emptyComposer, type Operation, restore } from "./composer.ts";
+import {
+  type ComposerState,
+  type Composers,
+  type Editor,
+  eligible,
+  emptyComposer,
+  type Operation,
+  ready,
+  restored,
+} from "./composer.ts";
 import type { Link } from "./connection.ts";
+import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
 import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
+import { type Configuration, canChoose, type Selection, settingMenus } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
-
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
+import { emptyUsage, projectUsage, type UsageStatus } from "./usage.ts";
 
 export type Dialog =
   | { readonly kind: "rename"; readonly session_id: string; readonly label: string }
   | { readonly kind: "delete"; readonly session_id: string; readonly label: string }
   // archive asks before archiving a session whose worktree holds work; reason is oxd's.
   | { readonly kind: "archive"; readonly session_id: string; readonly label: string; readonly reason: string }
-  | { readonly kind: "add" }
+  | { readonly kind: "add"; readonly draftId?: string }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
   | { readonly kind: "failed"; readonly title: string; readonly message: string };
 
@@ -33,16 +45,24 @@ export type State = {
   // load is the selected session's session/get, absent with none selected.
   readonly load?: SessionLoad;
   readonly dialog?: Dialog;
+  readonly drafts: Drafts;
+  readonly probe?: Probe;
   readonly composers: Composers;
   readonly composerStorageError?: boolean;
+  readonly approvalFlights: ReadonlySet<string>;
 };
 
+type SessionReadings = {
+  readonly transcript: Transcript;
+  readonly configuration: Configuration;
+  readonly usageStatus: UsageStatus;
+};
 type PendingLoad =
   | { readonly id: string; readonly status: "loading" }
-  | { readonly id: string; readonly status: "refreshing"; readonly transcript: Transcript };
+  | ({ readonly id: string; readonly status: "refreshing" } & SessionReadings);
 export type SessionLoad =
   | PendingLoad
-  | { readonly id: string; readonly status: "loaded"; readonly transcript: Transcript }
+  | ({ readonly id: string; readonly status: "loaded" } & SessionReadings)
   | { readonly id: string; readonly status: "failed"; readonly message: string };
 
 export type Store = ReturnType<typeof createStore>;
@@ -53,7 +73,9 @@ export function createStore(composers: Composers = new Map()) {
     section: "workspaces",
     collapsed: noneCollapsed,
     openFamilies: new Set(),
+    drafts: new Map(),
     composers,
+    approvalFlights: new Set(),
   };
   const listeners = new Set<(previous: State) => void>();
   const set = (next: State) => {
@@ -64,36 +86,133 @@ export function createStore(composers: Composers = new Map()) {
   };
   function putComposer(id: string, draft: ComposerState) {
     const composers = new Map(state.composers);
-    if (!draft.text && !draft.pending && !draft.error) composers.delete(id);
+    if (!draft.text && !draft.images?.length && !draft.reading?.size && !draft.pending && !draft.error)
+      composers.delete(id);
     else composers.set(id, draft);
     set({ ...state, composers });
   }
+  function putDraft(draft: Draft) {
+    set({ ...state, drafts: new Map(state.drafts).set(draft.id, draft) });
+  }
+  function dropDraft(id: string) {
+    const drafts = new Map(state.drafts);
+    if (drafts.delete(id)) set({ ...state, drafts });
+  }
+  function reveal(workspace_id: string) {
+    const section = state.section === "archived" ? "workspaces" : state.section;
+    const collapsed = state.collapsed.workspaces.has(workspace_id)
+      ? toggleCollapsed(state.collapsed, section, workspace_id)
+      : state.collapsed;
+    if (collapsed !== state.collapsed || section !== state.section) set({ ...state, collapsed, section });
+  }
+  function editPrompt(target: Target, change: (editor: Editor) => Partial<Editor>) {
+    if (target.kind === "draft") {
+      const draft = state.drafts.get(target.id);
+      if (draft && !draft.creating) putDraft({ ...draft, ...change(draft) });
+    } else {
+      const session = listedSession(state, target.id);
+      const draft = composer(state, target.id);
+      if (session && !session.archived) putComposer(target.id, { ...draft, ...change(draft) });
+    }
+  }
   return {
     get: () => state,
+    editPrompt,
+    startDraft(workspace_id: string, blank?: string) {
+      if (!state.catalog || !state.listing?.some((w) => w.workspace_id === workspace_id)) return;
+      reveal(workspace_id);
+      const current = blank && state.drafts.get(blank);
+      if (current && temporaryDraft(current)) {
+        if (current.form.workspace_id !== workspace_id)
+          putDraft({ ...current, form: { ...current.form, workspace_id } });
+        return current.id;
+      }
+      const id = localId();
+      putDraft({ id, text: "", form: { ...state.catalog.defaults, workspace_id, worktree: true } });
+      return id;
+    },
+    editForm(id: string, form: NewSessionForm) {
+      const draft = state.drafts.get(id);
+      if (!draft || draft.creating) return;
+      if (form.workspace_id !== draft.form.workspace_id) reveal(form.workspace_id);
+      putDraft({ ...draft, form });
+    },
+    discardDraft(id: string) {
+      if (!state.drafts.get(id)?.creating) dropDraft(id);
+    },
+    setProbe(probe?: Probe) {
+      if (state.probe !== probe) set({ ...state, probe });
+    },
+    beginCreate(id: string) {
+      const draft = state.drafts.get(id);
+      if (!draft || draft.creating || !createReady(state, draft)) return;
+      putDraft({ ...draft, creating: true, error: undefined });
+      return draft;
+    },
+    settleCreate(id: string, error?: string) {
+      const draft = state.drafts.get(id);
+      if (!draft?.creating) return;
+      if (error === undefined) dropDraft(id);
+      else putDraft({ ...draft, creating: false, error });
+    },
+    beginApproval(id: string, request_id: string): boolean {
+      if (!canAnswerApproval(state, id, request_id)) return false;
+      set({ ...state, approvalFlights: new Set([...state.approvalFlights, approvalKey(id, request_id)]) });
+      return true;
+    },
+    settleApproval(id: string, request_id: string) {
+      const key = approvalKey(id, request_id);
+      if (!state.approvalFlights.has(key)) return;
+      const approvalFlights = new Set(state.approvalFlights);
+      approvalFlights.delete(key);
+      set({ ...state, approvalFlights });
+    },
     composerStorageFailed() {
       if (!state.composerStorageError) set({ ...state, composerStorageError: true });
     },
-    hydrateComposers(composers: Composers) {
-      set({ ...state, composers });
+    hydrateComposers(composers: Composers, drafts: Drafts = new Map()) {
+      set(pruneComposers({ ...state, composers, drafts }));
     },
     editComposer(id: string, text: string) {
       const session = listedSession(state, id);
       const draft = composer(state, id);
       if (session && !session.archived && text !== draft.text) putComposer(id, { ...draft, text });
     },
-    beginComposer(id: string, kind: Operation["kind"]): Operation | undefined {
+    beginComposer(id: string, kind: Exclude<Operation["kind"], "configure">): Operation | undefined {
       const session = listedSession(state, id);
       const draft = composer(state, id);
       if (!session || !eligible(session, draft, kind)) return;
-      const pending: Operation = kind === "send" ? { kind, text: draft.text } : { kind };
-      putComposer(id, { text: kind === "send" ? "" : draft.text, pending });
+      const pending: Operation = kind === "send" ? { kind, text: draft.text, images: draft.images } : { kind };
+      putComposer(id, { ...(kind === "send" ? emptyComposer : draft), pending, error: undefined });
+      return pending;
+    },
+    beginConfigure(id: string, selection: Selection) {
+      const session = listedSession(state, id);
+      const draft = composer(state, id);
+      const load = state.load;
+      if (!session || load?.id !== id || load.status !== "loaded") return;
+      const view = settingMenus(
+        state.catalog,
+        session.harness,
+        load.configuration,
+        state.link === "connected" && !session.archived && !draft.pending,
+      );
+      if (!canChoose(view, selection)) return;
+      const pending = { kind: "configure", patch: { [selection.field]: selection.value } } as const;
+      putComposer(id, { ...draft, pending, error: undefined });
       return pending;
     },
     settleComposer(id: string, request: Operation, error?: string) {
       const draft = composer(state, id);
       if (draft.pending !== request) return;
+      if (request.kind === "configure") {
+        putComposer(id, { ...draft, pending: undefined });
+        return;
+      }
       putComposer(id, {
-        text: error !== undefined && request.kind === "send" ? restore(request.text, draft.text) : draft.text,
+        ...draft,
+        ...(error !== undefined && request.kind === "send" ? restored(request, draft) : {}),
+        pending: undefined,
         error,
       });
     },
@@ -110,12 +229,19 @@ export function createStore(composers: Composers = new Map()) {
       const load = state.load;
       if (load?.status === "loaded") {
         const updates: Update[] = [];
+        let configuration = load.configuration;
         for (const { method, params } of notifications) {
-          if (method !== "session/update") continue;
-          if (params.session_id === load.id) updates.push(params);
+          if (method === "session/update" && params.session_id === load.id) updates.push(params);
+          if (method === "session/configured" && params.session_id === load.id) {
+            const { model, effort, permission_mode, pending, error } = params;
+            configuration = { model, effort, permission_mode, pending };
+            if (error) next = { ...next, dialog: { kind: "failed", title: "Can’t Configure Session", message: error } };
+          }
         }
         const transcript = project(load.transcript, updates);
-        if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
+        const usageStatus = projectUsage(load.usageStatus, updates);
+        if (transcript !== load.transcript || configuration !== load.configuration || usageStatus !== load.usageStatus)
+          next = { ...next, load: { ...load, transcript, configuration, usageStatus } };
       }
       set(next.listing !== state.listing ? pruneComposers(next) : next);
     },
@@ -146,13 +272,14 @@ export function createStore(composers: Composers = new Map()) {
     loading(id: string) {
       const old = state.load;
       const load: PendingLoad =
-        old?.id === id && "transcript" in old
-          ? { id, status: "refreshing", transcript: old.transcript }
-          : { id, status: "loading" };
+        old?.id === id && "transcript" in old ? { ...old, status: "refreshing" } : { id, status: "loading" };
       set({ ...state, load });
       return load;
     },
-    loaded(request: PendingLoad, { history, approvals, queued }: SessionSnapshot) {
+    loaded(
+      request: PendingLoad,
+      { history, approvals, queued, model, effort, permission_mode, pending }: SessionSnapshot,
+    ) {
       if (state.load !== request) return;
       const transcript = project(
         emptyTranscript,
@@ -163,7 +290,16 @@ export function createStore(composers: Composers = new Map()) {
         ],
         request.status === "refreshing" ? request.transcript.rows : undefined,
       );
-      set({ ...state, load: { id: request.id, status: "loaded", transcript } });
+      set({
+        ...state,
+        load: {
+          id: request.id,
+          status: "loaded",
+          transcript,
+          configuration: { model, effort, permission_mode, pending },
+          usageStatus: projectUsage(emptyUsage, history),
+        },
+      });
     },
     failed(request: PendingLoad, message: string) {
       if (state.load === request) set({ ...state, load: { id: request.id, status: "failed", message } });
@@ -178,13 +314,55 @@ export function composer(state: State, id: string): ComposerState {
   return state.composers.get(id) ?? emptyComposer;
 }
 
+export function createReady(state: State, draft: Draft) {
+  const probe = state.probe;
+  return (
+    ready(draft) &&
+    !draft.creating &&
+    !!state.catalog &&
+    !!state.listing?.some((w) => w.workspace_id === draft.form.workspace_id) &&
+    state.link === "connected" &&
+    probe?.status === "loaded" &&
+    probe.id === draft.id &&
+    probe.workspace_id === draft.form.workspace_id
+  );
+}
+
+const approvalKey = (id: string, request_id: string) => JSON.stringify([id, request_id]);
+
+export function frontApproval(state: State, id: string) {
+  const load = state.load;
+  if (load?.id === id && "transcript" in load) return load.transcript.approvals.values().next().value;
+  return undefined;
+}
+
+export function canAnswerApproval(state: State, id: string, request_id: string): boolean {
+  const session = listedSession(state, id);
+  return (
+    state.link === "connected" &&
+    !!session &&
+    !session.archived &&
+    state.load?.status === "loaded" &&
+    frontApproval(state, id)?.request_id === request_id &&
+    !state.approvalFlights.has(approvalKey(id, request_id))
+  );
+}
+
 function pruneComposers(state: State): State {
-  if (!state.listing) return state;
-  const missing = [...state.composers.keys()].filter((id) => !listedSession(state, id));
-  if (!missing.length) return state;
-  const composers = new Map(state.composers);
-  for (const id of missing) composers.delete(id);
-  return { ...state, composers };
+  const listing = state.listing;
+  if (!listing) return state;
+  const drafts = [...state.drafts].filter(([, d]) => listing.some((w) => w.workspace_id === d.form.workspace_id));
+  if (drafts.length !== state.drafts.size) state = { ...state, drafts: new Map(drafts) };
+  let composers: Map<string, ComposerState> | undefined;
+  for (const [id, editor] of state.composers) {
+    const session = listedSession(state, id);
+    if (!session || (session.archived && editor.reading?.size)) {
+      composers ??= new Map(state.composers);
+      if (session) composers.set(id, { ...editor, reading: undefined });
+      else composers.delete(id);
+    }
+  }
+  return composers ? { ...state, composers } : state;
 }
 
 // Before the listing loads, its reply already reflects these notifications.
@@ -236,13 +414,20 @@ function reduce(state: State, notification: Notification): State {
       const { session_id } = notification.params;
       const key = method === "session/archived" || method === "session/unarchived" ? "archived" : "pinned";
       const enabled = method === "session/archived" || method === "session/pinned";
-      return changeSession(state, session_id, (s) => {
+      const next = changeSession(state, session_id, (s) => {
         if (!!s[key] === enabled) return s;
         if (enabled) return { ...s, [key]: true };
         const { [key]: _, ...rest } = s;
         return rest;
       });
+      // An archive invalidates unfinished file reads even if a later notification
+      // in the same batch unarchives the session.
+      const editor = next.composers.get(session_id);
+      if (method !== "session/archived" || !editor?.reading?.size) return next;
+      return { ...next, composers: new Map(next.composers).set(session_id, { ...editor, reading: undefined }) };
     }
+    case "session/configured":
+      return state;
     case "session/update": {
       const update = notification.params;
       if (update.type !== "state" && update.type !== "parked") return state;

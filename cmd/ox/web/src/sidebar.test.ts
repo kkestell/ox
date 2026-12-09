@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { draftTitle } from "./drafts.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import {
   canUnarchive,
@@ -68,6 +69,18 @@ it("lists top-level sessions pinned first, newest first within each tier", () =>
   ]);
   expect(rows([], "workspaces")).toEqual([]);
   expect(emptyText("workspaces")).toBe("No Workspaces");
+});
+
+it("puts nonblank drafts newest first, includes draft-only Active groups, and omits them from Archived", () => {
+  const form = { workspace_id: "/a", worktree: true, harness: "pi", model: "m", effort: "", permission_mode: "auto" };
+  const draft = (id: string, text: string) => ({ id, text, form });
+  const drafts = new Map([draft("old", "first"), draft("new", "second"), draft("blank", " \n ")].map((d) => [d.id, d]));
+  drafts.set("old", draft("old", " \n Edited first\nother"));
+  const listing = [workspace("/a")];
+  const groups = (section: Section) => sidebarGroups(listing, section, noneCollapsed, none, drafts);
+  expect(groups("active")[0].drafts.map((d) => d.id)).toEqual(["new", "old"]);
+  expect(groups("workspaces")[0].drafts.map(draftTitle)).toEqual(["second", "Edited first"]);
+  expect(groups("archived")).toEqual([]);
 });
 
 it("lists children beneath their parent, oldest first, in closed families", () => {

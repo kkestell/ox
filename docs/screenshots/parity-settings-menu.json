@@ -3,11 +3,11 @@
   "platforms": ["desktop", "phone"],
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
-    ["click", "button", "Settings", 1],
+    ["click", "button", "Session Settings"],
     ["wait", "menuitem", "Permission Mode"]
   ],
   "phone_actions": [
-    ["click", "button", "Settings"],
+    ["click", "button", "Session Settings"],
     ["wait", "menuitem", "Permission Mode"]
   ]
 }

@@ -44,6 +44,8 @@
   --color-warning: light-dark(#ff9500, #ff9f0a);
   --color-destructive: light-dark(#ff3b30, #ff453a);
   --color-success: light-dark(#28cd41, #32d74b);
+  --color-usage-blue: var(--color-accent);
+  --color-usage-cyan: light-dark(#32ade6, #64d2ff);
 
   /* GitHub Primer code scopes */
   --syntax-foreground: var(--color-label);
@@ -128,6 +130,8 @@
   --inspector-max-width: 400px;
   --detail-min-width: 240px;
 
+  --draft-column-width: 832px;
+  --attachment-size: 56px;
   --thumbnail-width: 240px;
   --thumbnail-height: 160px;
   --opacity-muted: 0.5;
@@ -144,6 +148,8 @@
   --jump-icon: 24px;
   --composer-line: 1.4em;
   --composer-action-size: var(--icon-button-size);
+  --command-row-height: 44px;
+  --context-ring-size: 14px;
 }
 
 /* The tokens whose value differs in the phone layout, which App marks on

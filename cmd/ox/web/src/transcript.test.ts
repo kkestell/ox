@@ -12,7 +12,7 @@ it("projects compact history and fragmented batches into the same rows and conti
     reasoning("First thought\ncontinued", "one"),
     reasoning("Different ID", "two"),
     reasoning("Same absent ID"),
-    { type: "usage" },
+    { type: "usage", usage: [] },
     reasoning("After usage"),
     { type: "context" },
     reasoning("After context"),
@@ -51,7 +51,7 @@ it("projects compact history and fragmented batches into the same rows and conti
     { type: "prompt_queued", message_id: "drop-a", text: "same" } as const,
     { type: "prompt_queued", message_id: "drop-b", text: "same" } as const,
     { type: "prompt_cancelled", message_id: "drop-b", text: "same" } as const,
-    { type: "usage" } as const,
+    { type: "usage", usage: [] } as const,
     delta(" b", "one"),
     reasoning("First thought", "one"),
     { type: "prompt_cancelled", message_id: "drop-a", text: "same" } as const,
@@ -176,8 +176,10 @@ it.each<{ boundary: Update; error?: string }>([
   expect(waiting).toEqual(
     project(emptyTranscript, [...history, approval("r1", "a"), approval("r2", "a"), approval("r3", "b")]),
   );
-  expect(waiting.rows[0]).toMatchObject({ call: { kind: "active", approvals: ["r1", "r2"] } });
-  expect(waiting.rows[1]).toMatchObject({ call: { kind: "active", approvals: ["r3"] } });
+  expect(waiting.rows[0]).toMatchObject({ call: { kind: "active", tool_use_id: "a" } });
+  expect(waiting.rows[1]).toMatchObject({ call: { kind: "active", tool_use_id: "b" } });
+  expect(waiting.rows).toBe(initial.rows);
+  expect([...waiting.approvals.keys()]).toEqual(["r1", "r2", "r3"]);
   expect(waiting.rows[2]).toBe(initial.rows[2]);
   expect(waiting.tail).toBe(initial.tail);
   const unrelated = project(waiting, [
@@ -185,15 +187,22 @@ it.each<{ boundary: Update; error?: string }>([
     { type: "approval", request_id: "r5", request: null },
     { type: "approval_cancelled", request_id: "missing" },
   ]);
-  expect(unrelated).toBe(waiting);
+  expect([...unrelated.approvals.keys()]).toEqual(["r1", "r2", "r3", "r4", "r5"]);
+  expect(unrelated.rows).toBe(waiting.rows);
+  expect(unrelated.tail).toBe(waiting.tail);
+  expect(project(unrelated, [approval("r1", "a"), { type: "approval_cancelled", request_id: "absent" }])).toBe(
+    unrelated,
+  );
   const grown = project(unrelated, [delta(" continues", "new")]);
   expect(grown.rows).toBe(waiting.rows);
   expect(grown.tail?.text).toBe("text continues");
   const answered = project(grown, [{ type: "approval_answered", request_id: "r1" }]);
-  expect(answered.rows[0]).toMatchObject({ call: { kind: "active", approvals: ["r2"] } });
-  expect(answered.rows[1]).toBe(waiting.rows[1]);
+  expect(grown.approvals).toBe(unrelated.approvals);
+  expect([...answered.approvals.keys()]).toEqual(["r2", "r3", "r4", "r5"]);
+  expect(answered.rows).toBe(waiting.rows);
   const cancelled = project(answered, [{ type: "approval_cancelled", request_id: "r2" }]);
-  expect(cancelled.rows[0]).toMatchObject({ call: { kind: "active", approvals: [] } });
+  expect([...cancelled.approvals.keys()]).toEqual(["r3", "r4", "r5"]);
+  expect(cancelled.rows).toBe(waiting.rows);
   const outcomes = project(cancelled, [result("b", true), result("a", false)]);
   expect(outcomes.rows[0]).toMatchObject({ call: { kind: "done", output: "  <text>\n next\n" } });
   expect(outcomes.rows[1]).toMatchObject({ call: { kind: "failed", output: "  <text>\n next\n" } });
@@ -208,7 +217,11 @@ it.each<{ boundary: Update; error?: string }>([
     { key: 5, kind: "reply", text: "Partial reply" },
     ...(error ? [{ key: 6, kind: "error", text: error }] : []),
   ]);
-  expect(project(stopped, [result("c", true), { type: "approval_answered", request_id: "r3" }])).toBe(stopped);
+  expect(stopped.approvals).toBe(cancelled.approvals);
+  expect(project(stopped, [result("c", true)])).toBe(stopped);
+  const remaining = project(stopped, [{ type: "approval_answered", request_id: "r3" }]);
+  expect([...remaining.approvals.keys()]).toEqual(["r4", "r5"]);
+  expect(remaining.rows).toBe(stopped.rows);
   const replay = [
     ...history,
     delta(" continues", "new"),

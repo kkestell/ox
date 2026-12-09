@@ -31,12 +31,14 @@ keep their own native conversation files so parked sessions can resume.
 
 ## Browser storage
 
-The web client saves unsent text for existing sessions in local storage under
-`ox.messages`, keyed by session ID. It is local to the browser and relay origin,
-not shared with other devices. The client removes a draft when its session is
-destroyed. Text taken by an in-flight send remains in the saved draft until
-acknowledgment. Reloading during a send restores that text for review, without
-automatically retrying a send whose acceptance is unknown.
+Unsent prompts are local to the browser and relay origin. Local storage holds
+`ox.messages` for existing sessions and `ox.drafts` for nonblank new-session
+forms and prompts, in creation order. Both hold prompt text and ordered image
+keys; IndexedDB holds the corresponding image bytes, not daemon image IDs.
+Deleting a session removes its unsent prompt; removing a workspace removes its
+local new-session drafts. Input taken by an in-flight send or creation remains
+saved until acknowledgment. Reload restores it for review, never automatic
+retry.
 
 ## Keychain items
 

@@ -1,0 +1,170 @@
+import type { Page } from "@playwright/test";
+import { imageFile, png } from "./imageFiles.ts";
+import { expect, test } from "./oxd.ts";
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const phone = () => test.info().project.name !== "desktop";
+const sidebar = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+const goSidebar = async (page: Page) => {
+  if (phone()) await button(page, "Back").click();
+};
+const openFromHeading = async (page: Page, name: string) => {
+  await sidebar(page).getByRole("heading", { name }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New Session", exact: true }).click();
+};
+const workspace = (page: Page) => button(page, "Workspace");
+test.use({
+  scene: {
+    workspaces: [
+      { name: "zinc", ago: 60 },
+      {
+        name: "atlas",
+        ago: 120,
+        sessions: [{ id: "pinned", label: "Pinned session", state: "parked", ago: 45, pinned: true }],
+      },
+    ],
+    plain_folders: ["ws-zinc"],
+  },
+});
+
+test("opens local slots, lists saved drafts newest first, restores and discards them independently", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST") requests.push(r.postDataJSON().method);
+  });
+  await page.goto("/");
+  await button(page, "New Session").click();
+  await expect(workspace(page)).toHaveText("atlas");
+  const blank = page.url();
+  if (phone()) {
+    await goSidebar(page);
+    await page.goForward();
+    await expect(sidebar(page)).toBeVisible();
+  } else {
+    await button(page, "New Session").click();
+    await expect(page).toHaveURL(blank);
+  }
+  if (phone()) await page.goto(blank);
+  else await page.reload();
+  await expect(page).not.toHaveURL(/#new\//);
+  await openFromHeading(page, "atlas");
+  await expect(page.getByRole("heading", { name: "New Session" })).toBeVisible();
+  if (phone()) await expect(button(page, "Files")).toHaveCount(0);
+  else await expect(button(page, "Files")).toBeDisabled();
+  await editor(page).fill("\n  First draft \nbody");
+  await goSidebar(page);
+  await button(page, "New Session").click();
+  await editor(page).fill("Second draft");
+  await goSidebar(page);
+  const list = sidebar(page).getByRole("region", { name: "atlas" }).getByRole("list");
+  await expect(list.getByRole("button")).toHaveText(["Second draft", "First draft", "Pinned session"]);
+  await expect(button(page, "First draft")).toHaveAccessibleDescription("Draft");
+  await button(page, "First draft").click();
+  await page.reload();
+  await expect(editor(page)).toHaveValue("\n  First draft \nbody");
+  if (phone()) {
+    await goSidebar(page);
+    await page.goForward();
+    await expect(editor(page)).toHaveValue("\n  First draft \nbody");
+    await goSidebar(page);
+  }
+  for (const name of ["Second draft", "First draft"]) {
+    await button(page, name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Discard Draft" }).click();
+    await expect(button(page, name)).toHaveCount(0);
+  }
+  await expect(sidebar(page)).toBeVisible();
+  expect(requests.filter((m) => ["session/get", "session/create", "session/destroy"].includes(m))).toEqual([]);
+});
+
+test("moves a draft between a repo, a plain folder and the exact added workspace", async ({ page }, info) => {
+  await page.goto("/");
+  await openFromHeading(page, "zinc");
+  await expect(workspace(page)).toHaveText("zinc");
+  await expect(button(page, "Worktree")).toHaveCount(0);
+  await editor(page).fill("Keep this draft");
+  const pick = async (name: string) => {
+    await workspace(page).click();
+    await page.getByRole("menuitemradio", { name, exact: true }).click();
+  };
+  await pick("atlas");
+  await expect(button(page, "Worktree")).toHaveText("New Worktree");
+  await button(page, "Worktree").click();
+  await page.getByRole("menuitemradio", { name: "Work Locally" }).click();
+  await page.screenshot({ path: info.outputPath("work-locally.png") });
+  const add = async () => {
+    await workspace(page).click();
+    await page.getByRole("menuitem", { name: "Add Workspace…" }).click();
+  };
+  await add();
+  await button(page, "Cancel").click();
+  await expect(workspace(page)).toHaveText("atlas");
+  await add();
+  await page.getByRole("textbox", { name: "Absolute path on Mac" }).fill("/src/harbor");
+  await button(page, "Add").click();
+  await expect(workspace(page)).toHaveText("harbor");
+  await expect(button(page, "Worktree")).toHaveText("Work Locally");
+  await expect(editor(page)).toHaveValue("Keep this draft");
+});
+
+test("locks a pending create, retains a refusal, then creates exactly once with the first image-only prompt", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await button(page, "New Session").click();
+  await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  const draftURL = page.url();
+  await page.reload();
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("ready-image-only.png") });
+  const gate = Promise.withResolvers<void>();
+  const creates: unknown[] = [];
+  await page.route("**/rpc?*", async (route) => {
+    const req = route.request().postDataJSON();
+    if (req.method === "session/create") {
+      creates.push(req.params);
+      if (creates.length === 1) {
+        await gate.promise;
+        await route.fulfill({ status: 400, body: "workspace unavailable" });
+        return;
+      }
+    }
+    await route.continue();
+  });
+  await button(page, "Send").click();
+  await expect(editor(page)).not.toBeEditable();
+  await expect(button(page, "Send")).toBeDisabled();
+  await expect(workspace(page)).toBeDisabled();
+  await expect(button(page, "Attach Images")).toBeDisabled();
+  await expect(button(page, "Remove Image 1")).toBeDisabled();
+  await editor(page).press("Enter");
+  gate.resolve();
+  await expect(page.getByRole("alert")).toHaveText("workspace unavailable");
+  await expect(page).toHaveURL(draftURL);
+  await expect(editor(page)).toBeEditable();
+  await button(page, "Send").click();
+  await expect(page).toHaveURL(/#created-\d+$/);
+  await expect(
+    page.getByRole("group", { name: "Queued input" }).getByRole("img", { name: "Attached image 1" }),
+  ).toBeVisible();
+  const expected = {
+    workspace_id: "ws-atlas",
+    harness: "claude",
+    model: "claude-opus-5-5",
+    effort: "high",
+    permission_mode: "auto",
+    worktree: true,
+    text: "",
+    images: [png],
+  };
+  expect(creates).toEqual([expected, expected]);
+  if (phone()) {
+    await goSidebar(page);
+    await expect(sidebar(page)).toBeVisible();
+  }
+  await expect(sidebar(page).getByRole("img", { name: "Draft" })).toHaveCount(0);
+});

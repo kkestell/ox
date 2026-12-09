@@ -1,14 +1,15 @@
 import { useEffect } from "react";
 
-export function useComposerKeys(active: boolean, canStop: boolean, onStop: () => void) {
+export function useComposerKeys(active: boolean, canStop: boolean, onStop: () => void, dismissCommands?: () => void) {
   useEffect(() => {
-    if (!active || !canStop) return;
+    if (!active || (!canStop && !dismissCommands)) return;
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
-      onStop();
+      if (dismissCommands) dismissCommands();
+      else onStop();
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [active, canStop, onStop]);
+  }, [active, canStop, onStop, dismissCommands]);
 }

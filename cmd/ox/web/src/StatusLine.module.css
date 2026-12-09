@@ -1,0 +1,30 @@
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  color: var(--color-label-secondary);
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.very-under { color: var(--color-usage-blue); }
+.under { color: var(--color-usage-cyan); }
+.over { color: var(--color-warning); }
+.very-over { color: var(--color-destructive); }
+
+.ring {
+  position: relative;
+  display: inline-block;
+  width: var(--context-ring-size);
+  height: var(--context-ring-size);
+  border-radius: var(--radius-full);
+  background: conic-gradient(from 180deg, var(--color-label-secondary) calc(var(--fraction) * 100%), var(--color-fill) calc(var(--fraction) * 100%));
+}
+
+.ring::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-background);
+}

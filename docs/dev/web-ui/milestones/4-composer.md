@@ -75,3 +75,5 @@ before it scrolls.
 
 - Each existing session keeps its own unsent message in the browser across
   session switches, reloads, and browser restarts.
+- A new-session draft appears in the sidebar and survives reload once it holds
+  nonblank text or an image. An empty editor does neither.

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   createLucideIcon,
+  FileText,
   Folder,
   Loader,
   type LucideIcon,
@@ -11,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
+import { type Drafts, draftTitle } from "./drafts.ts";
 import { Menu, type MenuItem } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
@@ -90,17 +92,32 @@ const actionLabels: Record<SessionAction, string> = {
 // longer holds its session or workspace.
 function shownMenu(
   listing: readonly Workspace[],
-  menu: { kind: "session" | "workspace"; id: string },
+  menu: { kind: "session" | "workspace" | "draft"; id: string },
+  drafts: Drafts,
+  onDiscard: (id: string) => void,
+  onNew: ((id: string) => void) | undefined,
   onAction: (action: SessionAction, session: ListedSession) => void,
   onRemoveWorkspace: (workspace: Workspace) => void,
 ): { label: string; items: MenuItem[] } | undefined {
+  if (menu.kind === "draft") {
+    const draft = drafts.get(menu.id);
+    return (
+      draft && {
+        label: draftTitle(draft),
+        items: [{ label: "Discard Draft", onSelect: draft.creating ? undefined : () => onDiscard(draft.id) }],
+      }
+    );
+  }
   if (menu.kind === "workspace") {
     const found = workspaceMenu(listing, menu.id);
     if (!found) return undefined;
     const { workspace, removable } = found;
     return {
       label: workspaceName(workspace.path),
-      items: [{ label: "Remove Workspace…", onSelect: removable ? () => onRemoveWorkspace(workspace) : undefined }],
+      items: [
+        { label: "New Session", onSelect: onNew && (() => onNew(workspace.workspace_id)) },
+        { label: "Remove Workspace…", onSelect: removable ? () => onRemoveWorkspace(workspace) : undefined },
+      ],
     };
   }
   const found = sessionMenu(listing, menu.id);
@@ -194,6 +211,11 @@ export const Sidebar = memo(function Sidebar({
   collapsed,
   openFamilies,
   selected,
+  drafts,
+  selectedDraft,
+  onNew,
+  onDraft,
+  onDiscard,
   now,
   onToggleCollapsed,
   onToggleFamily,
@@ -206,6 +228,11 @@ export const Sidebar = memo(function Sidebar({
   collapsed: Collapsed;
   openFamilies: ReadonlySet<string>;
   selected?: string;
+  selectedDraft?: string;
+  drafts: Drafts;
+  onNew?: (id: string) => void;
+  onDraft: (id: string) => void;
+  onDiscard: (id: string) => void;
   // now is the minute clock's time, which row ages count to.
   now: number;
   onToggleCollapsed: (section: Section, workspaceId: string) => void;
@@ -214,15 +241,15 @@ export const Sidebar = memo(function Sidebar({
   onAction: (action: SessionAction, session: ListedSession) => void;
   onRemoveWorkspace: (workspace: Workspace) => void;
 }) {
-  const [menu, setMenu] = useState<{ kind: "session" | "workspace"; id: string; at: Point }>();
+  const [menu, setMenu] = useState<{ kind: "session" | "workspace" | "draft"; id: string; at: Point }>();
   const openSessionMenu = useCallback((id: string, at: Point) => setMenu({ kind: "session", id, at }), []);
   const openWorkspaceMenu = useCallback((id: string, at: Point) => setMenu({ kind: "workspace", id, at }), []);
   const closeMenu = useCallback(() => setMenu(undefined), []);
-  const shown = menu && shownMenu(listing, menu, onAction, onRemoveWorkspace);
+  const shown = menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRemoveWorkspace);
   if (menu && !shown) setMenu(undefined);
   const groups = useMemo(
-    () => sidebarGroups(listing, section, collapsed, openFamilies),
-    [listing, section, collapsed, openFamilies],
+    () => sidebarGroups(listing, section, collapsed, openFamilies, drafts),
+    [listing, section, collapsed, openFamilies, drafts],
   );
   if (!groups.length) return <p className={styles.empty}>{emptyText(section)}</p>;
   return (
@@ -234,12 +261,27 @@ export const Sidebar = memo(function Sidebar({
               id={group.id}
               name={group.name}
               collapsed={group.collapsed}
-              toggles={group.rows.length > 0}
+              toggles={group.rows.length + group.drafts.length > 0}
               onToggle={() => onToggleCollapsed(section, group.id)}
               onMenu={openWorkspaceMenu}
             />
-            {!group.collapsed && group.rows.length > 0 && (
+            {!group.collapsed && group.rows.length + group.drafts.length > 0 && (
               <ul className={styles.list}>
+                {group.drafts.map((draft) => (
+                  <li key={`draft:${draft.id}`}>
+                    <Row
+                      title={draftTitle(draft)}
+                      selected={selectedDraft === draft.id}
+                      mark={
+                        <span role="img" aria-label="Draft">
+                          <FileText aria-hidden />
+                        </span>
+                      }
+                      onClick={() => onDraft(draft.id)}
+                      onMenu={(at) => setMenu({ kind: "draft", id: draft.id, at })}
+                    />
+                  </li>
+                ))}
                 {group.rows.map(({ session, depth, family }) => (
                   <li key={session.session_id}>
                     <SessionRow

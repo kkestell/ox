@@ -1,8 +1,16 @@
+import { Check, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import styles from "./Menu.module.css";
 import { menuPosition, type Point } from "./menu.ts";
 
-export type MenuItem = { label: string; onSelect?: () => void };
+export type MenuItem = {
+  id?: string;
+  label: string;
+  onSelect?: () => void;
+  checked?: boolean;
+  detail?: string;
+  chevron?: boolean;
+};
 
 export function Menu({
   label,
@@ -82,18 +90,21 @@ export function Menu({
         enabled[next]?.focus();
       }}
     >
-      {items.map(({ label, onSelect }) => (
+      {items.map(({ id, label, onSelect, checked, detail, chevron }) => (
         <button
-          key={label}
+          key={id ?? label}
           type="button"
-          role="menuitem"
+          {...(checked === undefined ? { role: "menuitem" } : { role: "menuitemradio", "aria-checked": checked })}
           disabled={!onSelect}
           onClick={() => {
             onClose();
             onSelect?.();
           }}
         >
-          {label}
+          <span>{label}</span>
+          {detail && <span className={styles.detail}>{detail}</span>}
+          {checked && <Check aria-hidden />}
+          {chevron && <ChevronRight aria-hidden />}
         </button>
       ))}
     </div>

@@ -1,0 +1,62 @@
+import { Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import styles from "./Attachments.module.css";
+import { type Attachment, acceptImages } from "./attachment.ts";
+import { IconButton } from "./Button.tsx";
+
+export function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <IconButton icon={Plus} label="Attach Images" disabled={disabled} onClick={() => input.current?.click()} />
+      <input
+        hidden
+        type="file"
+        aria-label="Image files"
+        multiple
+        accept={acceptImages}
+        disabled={disabled}
+        ref={input}
+        onChange={(event) => {
+          onFiles(Array.from(event.currentTarget.files ?? []));
+          event.currentTarget.value = "";
+        }}
+      />
+    </>
+  );
+}
+function Preview({ image, name }: { image: Attachment; name: string }) {
+  const [url, setURL] = useState<string>();
+  useEffect(() => {
+    const url = URL.createObjectURL(new Blob([image.bytes], { type: image.type }));
+    setURL(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+  return <img src={url} alt={name} />;
+}
+export function Attachments({
+  images,
+  disabled,
+  onRemove,
+}: {
+  images?: readonly Attachment[];
+  disabled: boolean;
+  onRemove: (key: string) => void;
+}) {
+  if (!images?.length) return null;
+  return (
+    <div className={styles.strip}>
+      {images.map((image, i) => (
+        <div className={styles.thumb} key={image.key}>
+          <Preview image={image} name={`Image ${i + 1} of ${images.length}`} />
+          <IconButton
+            icon={X}
+            label={`Remove Image ${i + 1}`}
+            disabled={disabled}
+            onClick={() => onRemove(image.key)}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

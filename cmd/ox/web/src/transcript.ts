@@ -1,3 +1,4 @@
+import { type ApprovalCard, approvalCard } from "./approval.ts";
 import { type Preview, previewMarkdown } from "./markdown.ts";
 import type { Report, Update } from "./protocol.ts";
 import { isShell, type ToolInput, toolInput } from "./toolInput.ts";
@@ -12,7 +13,7 @@ type PromptRow = {
   readonly images: readonly string[];
 };
 type CallState =
-  | { readonly kind: "active"; readonly approvals: readonly string[] }
+  | { readonly kind: "active"; readonly tool_use_id: string }
   | { readonly kind: "done" | "failed"; readonly output?: string; readonly images?: readonly string[] }
   | { readonly kind: "stopped" };
 export type ToolRow = {
@@ -32,10 +33,11 @@ type Tail = { readonly key: number; readonly message_id?: string; readonly text:
 export type Transcript = {
   readonly rows: readonly TranscriptRow[];
   readonly unfinished: ReadonlyMap<string, number>;
+  readonly approvals: ReadonlyMap<string, ApprovalCard>;
   readonly queued: ReadonlyMap<string, readonly InputRow[]>;
   readonly tail?: Tail;
 };
-export const emptyTranscript: Transcript = { rows: [], unfinished: new Map(), queued: new Map() };
+export const emptyTranscript: Transcript = { rows: [], unfinished: new Map(), queued: new Map(), approvals: new Map() };
 
 function inputRows(input: Extract<Update, { type: "prompt" | "prompt_queued" | "prompt_cancelled" }>): InputRow[] {
   const key = (index: number) => `input:${input.message_id}:${index}`;
@@ -83,10 +85,7 @@ function equalTool(a: ToolRow, b: ToolRow): boolean {
     first.kind !== second.kind
   )
     return false;
-  if (first.kind === "active" && second.kind === "active")
-    return (
-      first.approvals.length === second.approvals.length && first.approvals.every((id) => second.approvals.includes(id))
-    );
+  if (first.kind === "active" && second.kind === "active") return first.tool_use_id === second.tool_use_id;
   if ((first.kind === "done" || first.kind === "failed") && (second.kind === "done" || second.kind === "failed"))
     return first.output === second.output && JSON.stringify(first.images) === JSON.stringify(second.images);
   return true;
@@ -97,6 +96,7 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
   let changed: TranscriptRow[] | undefined;
   let indexed: Map<string, number> | undefined;
   let pending: Map<string, readonly InputRow[]> | undefined;
+  let requests: Map<string, ApprovalCard> | undefined;
   let previous = current.tail;
   let kind = previous?.kind;
   let text = previous?.text ?? "";
@@ -108,6 +108,8 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
   const mutableIndex = () => (indexed ??= new Map(current.unfinished));
   const queued = () => pending ?? current.queued;
   const mutableQueue = () => (pending ??= new Map(current.queued));
+  const approvals = () => requests ?? current.approvals;
+  const mutableApprovals = () => (requests ??= new Map(current.approvals));
   function removeInput(id: string) {
     if (queued().has(id)) mutableQueue().delete(id);
   }
@@ -126,7 +128,7 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
   function active(key: number) {
     const row = rows()[key];
     if (row.kind !== "tool" || row.call.kind !== "active") throw new Error("unfinished call is not active");
-    return { row, approvals: row.call.approvals };
+    return { row };
   }
   function settle(id: string, call: CallState) {
     const key = unfinished().get(id);
@@ -172,7 +174,7 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
           key,
           kind: "tool",
           input: toolInput(update.tool_name, update.input),
-          call: { kind: "active", approvals: [] },
+          call: { kind: "active", tool_use_id: update.tool_use_id },
         });
         break;
       }
@@ -189,29 +191,12 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
         }
         break;
       }
-      case "approval": {
-        const request = update.request;
-        const id = request && typeof request === "object" && "tool_use_id" in request ? request.tool_use_id : undefined;
-        if (typeof id !== "string") break;
-        const key = unfinished().get(id);
-        if (key === undefined) break;
-        const { row, approvals } = active(key);
-        if (!approvals.includes(update.request_id))
-          mutableRows()[key] = { ...row, call: { kind: "active", approvals: [...approvals, update.request_id] } };
+      case "approval":
+        if (!approvals().has(update.request_id)) mutableApprovals().set(update.request_id, approvalCard(update));
         break;
-      }
       case "approval_answered":
       case "approval_cancelled":
-        for (const key of unfinished().values()) {
-          const { row, approvals } = active(key);
-          if (approvals.includes(update.request_id)) {
-            mutableRows()[key] = {
-              ...row,
-              call: { kind: "active", approvals: approvals.filter((id) => id !== update.request_id) },
-            };
-            break;
-          }
-        }
+        if (approvals().has(update.request_id)) mutableApprovals().delete(update.request_id);
         break;
       case "result":
       case "exited":
@@ -240,7 +225,10 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
         : kind === "reply"
           ? { ...base, kind, preview: previewMarkdown(text, previous?.kind === "reply" ? previous.preview : undefined) }
           : { ...base, kind };
-  return finalRows === current.rows && tail === current.tail && queued() === current.queued
+  return finalRows === current.rows &&
+    tail === current.tail &&
+    queued() === current.queued &&
+    approvals() === current.approvals
     ? current
-    : { rows: finalRows, tail, unfinished: unfinished(), queued: queued() };
+    : { rows: finalRows, tail, unfinished: unfinished(), queued: queued(), approvals: approvals() };
 }

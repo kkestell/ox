@@ -126,6 +126,7 @@ test.describe("with no workspaces", () => {
   test("labels the empty Workspaces and Archived sections", async ({ page }) => {
     await page.goto("/");
     await expect(nav(page).getByText("No Workspaces", { exact: true })).toBeVisible();
+    await expect(button(page, "New Session")).toBeDisabled();
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
     await section(page, "Archived").check();
     await expect(nav(page).getByText("No Archived Sessions", { exact: true })).toBeVisible();
@@ -594,7 +595,7 @@ test.describe("menu dialogs", () => {
     const removes = recorded(page, "workspace/remove");
     const remove = item(page, "Remove Workspace…");
     await heading(page, "empty").click({ button: "right" });
-    await expect(menu(page, "empty").getByRole("menuitem")).toHaveText(["Remove Workspace…"]);
+    await expect(menu(page, "empty").getByRole("menuitem")).toHaveText(["New Session", "Remove Workspace…"]);
     await expect(remove).toBeEnabled();
     await page.keyboard.press("Escape");
     for (const name of ["attic", "cobalt"]) {

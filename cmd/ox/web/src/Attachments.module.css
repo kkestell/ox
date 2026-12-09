@@ -1,0 +1,29 @@
+.strip {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  overflow-x: auto;
+  padding: var(--space-2);
+}
+.thumb {
+  position: relative;
+  flex: none;
+  width: var(--attachment-size);
+  height: var(--attachment-size);
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+.thumb button {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  --icon-button-size: var(--text-xl);
+  --icon-size: var(--text-xs);
+  background: var(--color-overlay);
+  color: var(--color-on-accent);
+  border-radius: var(--radius-full);
+}

@@ -1,9 +1,13 @@
 // Types for the oxd protocol described in docs/dev/protocol.md.
 
 export type Option = { id: string; name: string };
-export type Model = Option & { efforts: Option[] };
+export type Model = Option & { efforts: Option[] | null };
 export type Harness = { models: Model[]; skills: boolean };
-export type Defaults = { harness: string; model: string; effort: string; permission_mode: string };
+export type ModelEffort = { model: string; effort: string };
+export type Settings = ModelEffort & { permission_mode: string };
+export type SettingsPatch = Partial<Settings>;
+export type Defaults = Settings & { harness: string };
+export type Skill = { name: string; description?: string; argument_hint?: string };
 
 // Catalog is harness/list's result: the choices a new or configured session
 // may take.
@@ -11,6 +15,7 @@ export type Catalog = {
   harnesses: Record<string, Harness>;
   permission_modes: Option[];
   defaults: Defaults;
+  commands: { name: string; description: string }[];
   ox_tools: { server: string; names: string[] };
 };
 
@@ -41,8 +46,20 @@ export type Workspace = { workspace_id: string; path: string; created_at: string
 
 type Empty = Record<string, never>;
 
-type Approval = { request_id: string; request: unknown };
-export type SessionSnapshot = { history: Update[]; approvals: Approval[]; queued: Input[] };
+export type Approval = { request_id: string; request: unknown };
+export type ApprovalResponse =
+  | { behavior: "allow"; updatedInput?: Record<string, unknown> }
+  | { behavior: "deny"; message?: string };
+export type SessionSnapshot = Settings & {
+  state: SessionState;
+  pending?: ModelEffort;
+  history: Update[];
+  approvals: Approval[];
+  queued: Input[];
+};
+
+export type UsageWindow = { interval_seconds: number; used_percent: number; resets_at: string };
+export type ContextUsage = { tokens: number; window: number };
 
 export type Sender = { from: string; from_label: string; from_name?: string };
 export type Report = Sender & { text: string };
@@ -63,14 +80,24 @@ export type Update =
   | { type: "tool_result"; tool_use_id: string; images?: string[]; result: { text: string; is_error: boolean } }
   | { type: "result"; result: { text: string; is_error: boolean; interrupted?: boolean } }
   | { type: "exited"; error?: string }
-  | { type: "parked" | "usage" | "context" };
+  | { type: "usage"; usage: readonly UsageWindow[] }
+  | { type: "context"; context?: ContextUsage }
+  | { type: "parked" };
 
 // Methods maps each method to its params and result.
 export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
+  "skill/list": [Empty, { skills: Skill[] }];
+  "session/configure": [SettingsPatch & { session_id: string }, Empty];
   "session/get": [{ session_id: string }, SessionSnapshot];
-  "session/send": [{ session_id: string; text: string }, { message_id: string }];
+  "session/send": [{ session_id: string; text: string; images?: string[] }, { message_id: string }];
+  "workspace/get": [{ workspace_id: string }, { repository: boolean }];
+  "session/create": [
+    Defaults & { workspace_id: string; worktree?: true; text: string; images?: string[] },
+    { session_id: string; message_id: string },
+  ];
+  "session/approve": [{ session_id: string; request_id: string; response: ApprovalResponse }, Empty];
   "session/interrupt": [{ session_id: string }, Empty];
   "session/pin": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
@@ -97,6 +124,7 @@ export type Notifications = {
   "session/unread": { session_id: string; unread: number };
   "session/read": { session_id: string };
   "session/update": { session_id: string } & Update;
+  "session/configured": Settings & { session_id: string; pending?: ModelEffort; error?: string };
 };
 
 export type Notification = { [M in keyof Notifications]: { method: M; params: Notifications[M] } }[keyof Notifications];
@@ -116,6 +144,7 @@ const knownMethods = {
   "session/unread": true,
   "session/read": true,
   "session/update": true,
+  "session/configured": true,
 } satisfies Record<keyof Notifications, true>;
 
 export function isKnownNotification(notification: WireNotification): notification is Notification {

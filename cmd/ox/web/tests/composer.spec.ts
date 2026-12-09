@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { gif, imageFile, pasteImage, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
@@ -26,6 +27,7 @@ const sessions = [
 test.use({
   scene: {
     workspaces: [{ name: "atlas", ago: 60, sessions }],
+    histories: { c: [{ type: "context", tokens: 100, window: 1000 }] },
     approvals: {
       f: { tool: "Read", input: { file_path: "/notes" } },
       g: {
@@ -62,7 +64,14 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await page.keyboard.insertText("end");
   await expect(send).toBeInViewport();
   await page.screenshot({ path: info.outputPath("capped.png") });
-  await editor.fill("  first\nsecond  ");
+  await editor.fill("second");
+  await editor.press("ControlOrMeta+a");
+  await editor.press("ControlOrMeta+c");
+  await editor.fill("  first\nreplace");
+  for (const _ of "replace") await editor.press("Shift+ArrowLeft");
+  await editor.press("ControlOrMeta+v");
+  await expect(editor).toHaveValue("  first\nsecond");
+  await page.keyboard.insertText("  ");
   const request = sent(page, "session/send");
   if (phone()) await send.click();
   else await editor.press("Enter");
@@ -114,11 +123,19 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   await expect(send).toBeDisabled();
   await restart();
   await expect(stop).toBeEnabled();
-  await editor.fill("keep this");
+  await editor.fill("/");
+  const commands = page.getByRole("listbox", { name: "Commands" });
+  await expect(commands).toBeVisible();
+  await editor.press("Escape");
+  await expect(commands).toHaveCount(0);
+  await expect(editor).toHaveValue("/");
   const fourth = sent(page, "session/interrupt");
   await editor.press("Escape");
   await fourth;
-  await expect(editor).toHaveValue("keep this");
+  await expect(editor).toHaveValue("/");
+  await editor.fill("/c");
+  await expect(commands).toBeVisible();
+  await editor.fill("keep this");
   await expect(send).toBeEnabled();
   const interrupts: unknown[] = [];
   page.on("request", (r) => {
@@ -154,11 +171,15 @@ test("restores a refused send ahead of text typed during the request", async ({ 
     await route.continue();
   });
   await editor.fill("first");
+  await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   const request = sent(page, "session/send");
   await send.click();
   await request;
   await expect(editor).toHaveValue("");
   await editor.fill("next");
+  await pasteImage(editor);
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   await expect(send).toBeDisabled();
   gate.resolve();
   await expect(page.getByRole("alert")).toHaveText("the stand-in oxd runs no harness");
@@ -166,7 +187,7 @@ test("restores a refused send ahead of text typed during the request", async ({ 
   gate = Promise.withResolvers<void>();
   const retry = sent(page, "session/send");
   await send.click();
-  await retry;
+  expect((await retry).postDataJSON().params.images).toEqual([png, gif]);
   await expect(page.getByRole("alert")).toHaveCount(0);
   gate.resolve();
   await expect(page.getByRole("alert")).toHaveText("the stand-in oxd runs no harness");
@@ -196,6 +217,10 @@ test("keeps drafts across selection and reload, and removes accepted text", asyn
   await page.goto("/");
   await button(page, "Alpha").click();
   await editor.fill("alpha draft");
+  await page.getByLabel("Image files").setInputFiles([imageFile("gif"), imageFile("png")]);
+  await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
+  await button(page, "Remove Image 1").click();
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   if (phone()) await button(page, "Back").click();
   await button(page, "Beta").click();
   await expect(editor).toHaveValue("");
@@ -205,26 +230,66 @@ test("keeps drafts across selection and reload, and removes accepted text", asyn
   await expect(editor).toHaveValue("alpha draft");
   await page.reload();
   await expect(editor).toHaveValue("alpha draft");
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   await button(page, "Send").click();
   await expect(button(page, "Stop")).toBeEnabled();
   await editor.fill("next draft");
   await expect(button(page, "Send")).toBeEnabled();
   await page.reload();
   await expect(editor).toHaveValue("next draft");
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toHaveCount(0);
+  await expect(
+    page.getByRole("group", { name: "Queued input" }).getByRole("img", { name: "Attached image 1" }),
+  ).toBeVisible();
+});
+
+test("pastes images into a working session without replacing typed text and sends just the images", async ({
+  page,
+}, info) => {
+  await page.goto("/#b");
+  const input = page.getByLabel("Image files");
+  const edit = message(page);
+  await expect(button(page, "Stop")).toBeEnabled();
+  await edit.fill("keep");
+  await edit.press("ControlOrMeta+a");
+  await pasteImage(edit);
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await expect(edit).toHaveValue("keep");
+  await edit.fill("");
+  await input.setInputFiles(imageFile("png"));
+  await input.setInputFiles(imageFile("png"));
+  await expect(page.getByRole("img", { name: "Image 3 of 3" })).toBeVisible();
+  await button(page, "Remove Image 2").click();
+  await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
+  await input.setInputFiles({ name: "bad.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
+  await expect(page.getByRole("alert")).toHaveText(/Attach PNG/);
+  await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("working-attachments.png") });
+  const request = sent(page, "session/send");
+  await button(page, "Send").click();
+  expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "", images: [gif, png] });
+  await expect(
+    page.getByRole("group", { name: "Queued input" }).getByRole("img", { name: "Attached image 2" }),
+  ).toBeVisible();
 });
 
 test("offers Unarchive instead of editing an archived session", async ({ page }, info) => {
   await page.goto("/#d");
   await expect(message(page)).toBeDisabled();
+  await expect(button(page, "Attach Images")).toBeDisabled();
   await expect(button(page, "Send")).toBeDisabled();
   await expect(button(page, "Unarchive")).toBeDisabled();
   if (phone()) await button(page, "Back").click();
   await page.getByRole("radio", { name: "Archived" }).check();
   await button(page, "Archived notes").click();
   await expect(button(page, "Unarchive")).toBeEnabled();
+  await expect(button(page, "Session Settings")).toBeDisabled();
+  await expect(page.getByRole("group", { name: "Session Status" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("archived.png") });
   const request = sent(page, "session/unarchive");
   await button(page, "Unarchive").click();
   expect((await request).postDataJSON().params).toEqual({ session_id: "c" });
   await expect(message(page)).toBeEditable();
+  await expect(button(page, "Session Settings")).toBeEnabled();
+  await expect(page.getByRole("img", { name: "10% of 1,000 tokens used" })).toBeVisible();
 });

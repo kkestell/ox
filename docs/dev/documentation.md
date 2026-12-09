@@ -10,21 +10,24 @@ scenes leave out.
 stand-in `oxd` on a Unix socket in a temporary folder. It answers `oxd`'s
 JSON-RPC methods (`workspace/list`, `workspace/get`, `harness/list`,
 `skill/list`, `iphone/pairing`, `openrouter/get`, `openrouter/set`,
-`openrouter/clear`, `session/get`, `session/image`, `session/list_folder`,
-`session/list_changes`, `session/read_file`, `session/mark_read`,
-`session/configure`, `session/send`, `session/interrupt`, `session/pin`,
-`session/unpin`, `session/rename`, `session/archive`, `session/unarchive`,
-`session/destroy`, `workspace/create`, `workspace/remove`). It also answers
-`stand-in/notify`, `{ method, params }`, which tests use to send every
-connection a notification as `oxd` would; the `unread` a `session/unread` sets,
-or a `session/read` clears, holds for later calls and listings. Sends normally
-fail with "the stand-in oxd runs no harness". Sessions with `accept_prompts:
-true` instead accept one queued prompt, publish its assigned message ID and
-working state, and preserve a pending approval's state. Interrupt cancels a
-queued prompt and ends the simulated turn. The live state and queue are used by
-later snapshots and listings, including state and queue changes from scripted
-`stand-in/notify` updates. A scene's `images` are drawn by ImageMagick. To open
-a scene in a browser, serve it and run the relay command it prints:
+`openrouter/clear`, `session/create`, `session/get`, `session/image`,
+`session/list_folder`, `session/list_changes`, `session/read_file`,
+`session/mark_read`, `session/configure`, `session/send`, `session/interrupt`,
+`session/pin`, `session/unpin`, `session/rename`, `session/archive`,
+`session/unarchive`, `session/destroy`, `workspace/create`, `workspace/remove`).
+It also answers `stand-in/notify`, `{ method, params }`, which tests use to send
+every connection a notification as `oxd` would; the `unread` a `session/unread`
+sets, or a `session/read` clears, holds for later calls and listings. Sends
+normally fail with "the stand-in oxd runs no harness". Sessions with
+`accept_prompts: true` instead accept one queued prompt, publish its assigned
+message ID and working state, and preserve a pending approval's state. Interrupt
+cancels a queued prompt and ends the simulated turn. The live state and queue
+are used by later snapshots and listings, including state and queue changes from
+scripted `stand-in/notify` updates. Creation returns the new IDs before
+publishing the listed session and its first queued input. Create and send accept
+text, image bytes, or both; `session/image` serves each accepted image by its
+assigned ID and detected type. A scene's `images` are drawn by ImageMagick. To
+open a scene in a browser, serve it and run the relay command it prints:
 
 ```sh
 scripts/screenshots.py serve parity-messages

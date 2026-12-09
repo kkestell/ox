@@ -25,6 +25,16 @@ describe("route", () => {
     expect(parent(none)).toEqual(none);
   });
 
+  it("opens a local draft one level above the sidebar", () => {
+    const draft = { kind: "draft", id: "slot #1" } as const;
+    expect(routeHash(draft)).toBe("#new/slot%20%231");
+    expect(parseRoute(routeHash(draft))).toEqual(draft);
+    expect(depth(draft)).toBe(1);
+    expect(parent(draft)).toEqual(none);
+    expect(parseRoute("#new/")).toEqual(none);
+    expect(parseRoute("#new/id/files")).toEqual(none);
+  });
+
   it("names a file by its last segment", () => {
     expect(fileName("docs/README.md")).toBe("README.md");
     expect(fileName("README.md")).toBe("README.md");

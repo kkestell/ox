@@ -1,16 +1,27 @@
+import { type Attachment, base64, byteCount, maxImageBytes, storedKeys } from "./attachment.ts";
+import type { SettingsPatch } from "./protocol.ts";
 import { type ListedSession, working } from "./protocol.ts";
 
-export type Operation = { readonly kind: "send"; readonly text: string } | { readonly kind: "interrupt" };
-export type ComposerState = { readonly text: string; readonly pending?: Operation; readonly error?: string };
+export type Prompt = { readonly text: string; readonly images?: readonly Attachment[] };
+export type Editor = Prompt & { readonly reading?: ReadonlySet<symbol>; readonly error?: string };
+export const nonblank = (prompt: Prompt) => !!(prompt.text.trim() || prompt.images?.length);
+export const ready = (editor: Editor) =>
+  nonblank(editor) && !editor.reading?.size && byteCount(editor.images) <= maxImageBytes;
+export function wirePrompt({ text, images }: Prompt) {
+  return images?.length ? { text, images: images.map((image) => base64(image.bytes)) } : { text };
+}
+export type PromptOperation = ({ readonly kind: "send" } & Prompt) | { readonly kind: "interrupt" };
+export type Operation = PromptOperation | { readonly kind: "configure"; readonly patch: SettingsPatch };
+export type ComposerState = Editor & { readonly pending?: Operation };
 export const emptyComposer: ComposerState = { text: "" };
 export type Composers = ReadonlyMap<string, ComposerState>;
 
-export function eligible(session: ListedSession, draft: ComposerState, kind: Operation["kind"]): boolean {
-  return !session.archived && !draft.pending && (kind === "send" ? !!draft.text.trim() : working(session.state));
+export function eligible(session: ListedSession, draft: ComposerState, kind: PromptOperation["kind"]): boolean {
+  return !session.archived && !draft.pending && (kind === "send" ? ready(draft) : working(session.state));
 }
 
 export function primary(session: ListedSession, draft: ComposerState) {
-  const kind = !draft.text.trim() && working(session.state) ? "interrupt" : "send";
+  const kind = !nonblank(draft) && working(session.state) ? "interrupt" : "send";
   return { kind, enabled: eligible(session, draft, kind) } as const;
 }
 
@@ -19,21 +30,30 @@ export function sendOnReturn(layout: "desktop" | "phone", key: string, shift: bo
 }
 
 export function restore(taken: string, text: string) {
-  return text ? `${taken}\n${text}` : taken;
+  return taken && text ? `${taken}\n${text}` : taken || text;
 }
 
+export function restored(taken: Prompt, later: Prompt): Prompt {
+  const images = [...(taken.images ?? []), ...(later.images ?? [])];
+  return { text: restore(taken.text, later.text), images: images.length ? images : undefined };
+}
+export function unsent(draft: ComposerState): Prompt {
+  return draft.pending?.kind === "send" ? restored(draft.pending, draft) : draft;
+}
 export const messagesKey = "ox.messages";
 
 export function encodeComposers(composers: Composers): string {
   return JSON.stringify(
-    Array.from(composers, ([id, draft]) => [
-      id,
-      draft.pending?.kind === "send" ? restore(draft.pending.text, draft.text) : draft.text,
-    ]).filter(([, text]) => text !== ""),
+    Array.from(composers).flatMap(([id, draft]) => {
+      const { text, images } = unsent(draft);
+      const keys = storedKeys(images);
+      return keys.length ? [[id, text, keys]] : text ? [[id, text]] : [];
+    }),
   );
 }
 
-export function decodeComposers(saved: string | null): Composers {
+export type LoadImages = (keys: unknown) => readonly Attachment[];
+export function decodeComposers(saved: string | null, load: LoadImages = () => []): Composers {
   const drafts = new Map<string, ComposerState>();
   if (!saved) return drafts;
   let entries: unknown;
@@ -46,12 +66,14 @@ export function decodeComposers(saved: string | null): Composers {
   for (const entry of entries) {
     if (
       Array.isArray(entry) &&
-      entry.length === 2 &&
+      (entry.length === 2 || entry.length === 3) &&
       typeof entry[0] === "string" &&
-      typeof entry[1] === "string" &&
-      entry[1]
-    )
-      drafts.set(entry[0], { text: entry[1] });
+      typeof entry[1] === "string"
+    ) {
+      const images = load(entry[2] ?? []);
+      if (images.length || entry[1])
+        drafts.set(entry[0], images.length ? { text: entry[1], images } : { text: entry[1] });
+    }
   }
   return drafts;
 }
