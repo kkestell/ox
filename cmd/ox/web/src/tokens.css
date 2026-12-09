@@ -47,8 +47,7 @@
   --color-on-accent: #fff;
   --color-accent-selection: color-mix(in srgb, var(--color-accent) 20%, var(--color-composer));
   --color-composer-error: light-dark(#e50000, #ff6467);
-  --color-claude: light-dark(#c15f3c, #da8060);
-  --color-pi: light-dark(#22769b, #67b7d9);
+  --color-claude: #d97757;
   --color-warning: light-dark(#ff9500, #ff9f0a);
   --color-destructive: light-dark(#ff3b30, #ff453a);
   --color-usage-blue: var(--color-accent);
