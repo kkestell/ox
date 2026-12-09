@@ -3,11 +3,18 @@ import { depth, fileName, none, parent, parseRoute, type Route, routeHash, sessi
 
 const files: Route = { kind: "session", id: "Aa1", view: { kind: "files" } };
 const file: Route = { kind: "session", id: "Aa1", view: { kind: "file", path: "docs/my notes/#1.md" } };
-const chain: Route[] = [none, sessionRoute("Aa1"), files, file];
+const image: Route = { kind: "session", id: "Aa1", view: { kind: "image", image_id: "an image/#1" } };
+const chain: Route[] = [none, sessionRoute("Aa1"), files, file, image];
 
 describe("route", () => {
   it("round-trips each level through its hash", () => {
-    expect(chain.map(routeHash)).toEqual(["", "#Aa1", "#Aa1/files", "#Aa1/files/docs/my%20notes/%231.md"]);
+    expect(chain.map(routeHash)).toEqual([
+      "",
+      "#Aa1",
+      "#Aa1/files",
+      "#Aa1/files/docs/my%20notes/%231.md",
+      "#Aa1/image/an%20image%2F%231",
+    ]);
     for (const route of chain) expect(parseRoute(routeHash(route))).toEqual(route);
   });
 
@@ -18,7 +25,10 @@ describe("route", () => {
   });
 
   it("gives each level its depth and parent", () => {
-    expect(chain.map(depth)).toEqual([0, 1, 2, 3]);
+    expect(chain.map(depth)).toEqual([0, 1, 2, 3, 2]);
+    expect(parent(image)).toEqual(sessionRoute("Aa1"));
+    for (const invalid of ["#Aa1/image", "#Aa1/image/", "#Aa1/image/a/b"])
+      expect(parseRoute(invalid)).toEqual(sessionRoute("Aa1"));
     expect(parent(file)).toEqual(files);
     expect(parent(files)).toEqual(sessionRoute("Aa1"));
     expect(parent(sessionRoute("Aa1"))).toEqual(none);

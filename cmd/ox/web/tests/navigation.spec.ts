@@ -134,15 +134,25 @@ test.describe("desktop", () => {
     await expect(first).toHaveAccessibleDescription("modified");
     await first.click();
     await expect(heading(page, "rate #1.ts")).toBeVisible();
+    const preview = page.getByRole("region", { name: "File preview" });
+    await expect(preview).toHaveText("const firstRate = 1;");
+    await expect(page.getByText("/Users/sam/Developer/.ox-worktrees/Aa1/src", { exact: true })).toBeVisible();
     await expect(first).toHaveAttribute("aria-current", "page");
     await button(page, "second.ts").click();
     await expect(page).toHaveURL(/#Aa1\/files\/src\/second\.ts$/);
+    await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
+    await expect(preview).toContainText("const secondRate = 2;");
+    await expect(preview).not.toContainText("firstRate");
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
     await button(page, "Files").click();
     await expect(heading(page, "second.ts")).toBeVisible();
+    await expect(preview).toContainText("const secondRate = 2;");
     await button(page, "Files").click();
+    await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
+    await expect(preview).toContainText("const secondRate = 2;");
     await button(page, "Back").click();
     await expect(heading(page, "Alpha notes")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await expect(button(page, "src")).toBeVisible();
     await page.goBack();
     await expect(heading(page, "Beta")).toBeVisible();
@@ -209,11 +219,15 @@ test.describe("phone", () => {
     await button(page, "rate #1.ts").click();
     await expect(page).toHaveURL(/#Aa1\/files\/src\/rate%20%231\.ts$/);
     await expect(heading(page, "rate #1.ts")).toBeVisible();
+    const preview = page.getByRole("region", { name: "File preview" });
+    await expect(preview).toHaveText("const firstRate = 1;");
+    await expect(page.getByText("/Users/sam/Developer/.ox-worktrees/Aa1/src", { exact: true })).toBeVisible();
     await button(page, "Back").click();
     await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
     await expect(button(page, "rate #1.ts")).toBeVisible();
     await page.goForward();
     await expect(heading(page, "rate #1.ts")).toBeVisible();
+    await expect(preview).toHaveText("const firstRate = 1;");
     await page.goBack();
     await expect(heading(page, "Files")).toBeVisible();
     await tail("\n\nArrived while away.");
@@ -246,6 +260,7 @@ test.describe("phone", () => {
   test("Back from a linked file walks down the stack", async ({ page }) => {
     await page.goto("/#Aa1/files/docs/README.md");
     await expect(heading(page, "README.md")).toBeVisible();
+    await expect(page.getByRole("region", { name: "File preview" })).toHaveText("Linked notes");
 
     await button(page, "Back").click();
     await expect(heading(page, "Files")).toBeVisible();
@@ -258,10 +273,81 @@ test.describe("phone", () => {
   test("a URL naming another session shows it and closes the file", async ({ page }) => {
     await page.goto("/#Aa1/files/docs/README.md");
     await expect(heading(page, "README.md")).toBeVisible();
+    await expect(page.getByRole("region", { name: "File preview" })).toHaveText("Linked notes");
 
     await page.goto("/#Bb2");
     await expect(heading(page, "Beta")).toBeVisible();
     await expect(heading(page, "README.md")).toHaveCount(0);
     await expect(heading(page, "Files")).toHaveCount(0);
+    await expect(page.getByText("Linked notes", { exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe("viewer states", () => {
+  const markup = "<strong>literal</strong>\n# Not Markdown";
+  const source = `const x = "<literal>";\n${"// A source line\n".repeat(150)}${" ".repeat(240)}"Far right token";\n"Last line";`;
+  test.use({
+    scene: {
+      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
+      directories: {
+        Aa1: {
+          files: {
+            "": ["empty.txt", "plain.txt", "long.js", "unreadable", "photo.png", "corrupt.png"].map((name) => [
+              name,
+              false,
+            ]),
+          },
+          file_contents: { "empty.txt": "", "plain.txt": markup, "long.js": source },
+          file_errors: { unreadable: "file is binary" },
+          file_images: {
+            "photo.png": { size: "640x480", fill: "gradient:#af52de-#5856d6" },
+            "corrupt.png": { size: "2x2", fill: "xc:red", corrupt: true },
+          },
+        },
+      },
+    },
+  });
+  test("reads source, decodes raster images and isolates local failures", async ({ page }, info) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/rpc?*", async (route) => {
+      const call = rpcCall(route.request());
+      if (call?.method === "session/read_file" && call.params.path === "empty.txt") await gate.promise;
+      await route.continue();
+    });
+    await page.goto("/#Aa1/files/empty.txt");
+    const preview = page.getByRole("region", { name: "File preview" });
+    await expect(preview).toHaveAttribute("aria-busy", "true");
+    gate.resolve();
+    await expect(preview).toHaveAttribute("aria-busy", "false");
+    await expect(preview).toBeEmpty();
+    const choose = async (name: string) => {
+      if (isPhone()) await button(page, "Back").click();
+      await button(page, name).click();
+      await expect(heading(page, name)).toBeVisible();
+    };
+    await choose("plain.txt");
+    await expect(preview).toHaveText(markup);
+    await expect(preview.getByRole("strong")).toHaveCount(0);
+    await choose("unreadable");
+    await expect(heading(page, "Can’t Open File")).toBeVisible();
+    await expect(preview.getByText("file is binary")).toBeVisible();
+    await choose("photo.png");
+    const photo = preview.getByRole("img", { name: "photo.png" });
+    await expect(photo).toBeVisible();
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    await page.screenshot({ path: info.outputPath("file-image.png") });
+    await choose("corrupt.png");
+    await expect(heading(page, "Can’t Open File")).toBeVisible();
+    await expect(preview.getByText("Image could not be decoded")).toBeVisible();
+    await choose("long.js");
+    const literal = preview.getByText('"<literal>"', { exact: true });
+    await expect(literal).toBeInViewport();
+    await literal.selectText();
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('"<literal>"');
+    await page.screenshot({ path: info.outputPath("file-source.png") });
+    await preview.press("End");
+    await expect(preview.getByText('"Last line"', { exact: true })).toBeInViewport();
+    await preview.evaluate((el) => el.scrollTo({ left: el.scrollWidth, top: el.scrollHeight }));
+    await expect(preview.getByText('"Far right token"', { exact: true })).toBeInViewport();
   });
 });

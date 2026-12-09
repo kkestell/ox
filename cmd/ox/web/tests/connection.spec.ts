@@ -163,19 +163,52 @@ test("a phone file stays selected on reconnect above the expanded tree", async (
   await page.goto("/#Aa1/files");
   await button(page, "src").click();
   await button(page, "rate #1.ts").click();
+  const preview = page.getByRole("region", { name: "File preview" });
+  await expect(preview).toHaveText("const firstRate = 1;");
   await oxd.stop();
   await expect(reconnecting(page)).toBeVisible();
   await expect(heading(page, "rate #1.ts")).toBeVisible();
+  await expect(preview).toHaveText("const firstRate = 1;");
+  const read = page.waitForRequest(
+    (request) => rpcMethod(request) === "session/read_file" && request.postDataJSON().params.path === "src/rate #1.ts",
+  );
   const child = page.waitForRequest(
     (request) => rpcMethod(request) === "session/list_folder" && request.postDataJSON().params.path === "src",
   );
   await oxd.start();
   await child;
+  await read;
+  await expect(preview).toHaveText("const firstRate = 1;");
   await expect(reconnecting(page)).toHaveCount(0);
   await expect(heading(page, "rate #1.ts")).toBeVisible();
   await button(page, "Back").click();
   await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
   await expect(button(page, "rate #1.ts")).toBeVisible();
+});
+
+test("a desktop preview stays open on reconnect with the inspector closed", async ({ page, oxd }) => {
+  test.skip(isPhone(), "covers the desktop inspector");
+  await page.goto("/#Aa1/files/src/second.ts");
+  const preview = page.getByRole("region", { name: "File preview" });
+  await expect(preview).toContainText("const secondRate = 2;");
+  await button(page, "Files").click();
+  await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "false");
+  const last = preview.getByText('"Last rate note"', { exact: true });
+  await preview.press("End");
+  await expect(last).toBeInViewport();
+  await oxd.stop();
+  await expect(reconnecting(page)).toBeVisible();
+  await expect(last).toBeInViewport();
+  const read = page.waitForRequest(
+    (request) => rpcMethod(request) === "session/read_file" && request.postDataJSON().params.path === "src/second.ts",
+  );
+  await oxd.start();
+  await read;
+  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(last).toBeInViewport();
+  await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "false");
+  await button(page, "Files").click();
+  await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
 });
 
 test("a link down for 30 seconds stops retrying and offers a reload", async ({ page, oxd }) => {

@@ -26,8 +26,12 @@ are used by later snapshots and listings, including state and queue changes from
 scripted `stand-in/notify` updates. Creation returns the new IDs before
 publishing the listed session and its first queued input. Create and send accept
 text, image bytes, or both; `session/image` serves each accepted image by its
-assigned ID and detected type. A scene's `images` are drawn by ImageMagick. To
-open a scene in a browser, serve it and run the relay command it prints:
+assigned ID and detected type. A scene's `images` are drawn by ImageMagick. A
+session's `directories` entry maps paths to text in `file_contents`, refusal
+reasons in `file_errors`, and ImageMagick specifications in `file_images`. A
+file image specification with `corrupt: true` returns only its PNG signature for
+exercising browser decode failure. To open a scene in a browser, serve it and
+run the relay command it prints:
 
 ```sh
 scripts/screenshots.py serve parity-messages

@@ -205,9 +205,12 @@ test.describe("desktop", () => {
       await page.goto("/#Aa1/files/src/second.ts");
       const file = page.getByRole("heading", { name: "second.ts" });
       await expect(file).toBeVisible();
+      const preview = page.getByRole("region", { name: "File preview" });
+      await expect(preview).toContainText("const secondRate = 2;");
       await expect(inspector(page).getByRole("button", { name: "second.ts" })).toHaveAttribute("aria-current", "page");
       await page.setViewportSize({ width: 700, height: 900 });
       await expect(file).toBeVisible();
+      await expect(preview).toContainText("const secondRate = 2;");
       await expect(inspector(page)).toHaveCount(0);
       await page.getByRole("button", { name: "Back" }).click();
       await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();

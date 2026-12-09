@@ -6,6 +6,6 @@
     ["click-text", "internal"],
     ["click-text", "ratelimit"],
     ["click-text", "bucket.go"],
-    ["wait-text", "package ratelimit"]
+    ["wait-text", "package"]
   ]
 }

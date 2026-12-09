@@ -37,6 +37,33 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   }
   await expect(transcript.getByRole("img")).toHaveCount(2);
   await page.screenshot({ path: info.outputPath("prompt-images.png") });
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await editor.fill("Unsent draft");
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/rpc")
+      requests.push(request.postDataJSON().method);
+  });
+  await transcript.getByRole("button", { name: "Open attached image 2" }).click();
+  await expect(page).toHaveURL(/#Aa1\/image\/tall$/);
+  const image = page.getByRole("region", { name: "File preview" }).getByRole("img", { name: "Image" });
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 500))
+    .toBe(true);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(editor).toBeHidden();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(editor).toHaveValue("Unsent draft");
+  if (info.project.name !== "desktop") {
+    await page.goForward();
+    await expect(image).toBeVisible();
+    await page.goBack();
+    await expect(editor).toHaveValue("Unsent draft");
+  }
+  expect(requests).not.toContain("session/list_folder");
+  expect(requests).not.toContain("session/list_changes");
+  await editor.fill("");
   const first = transcript.getByRole("heading", { name: "First block" });
   await expect(first).toBeVisible();
   await expect(transcript.getByText("Second block is **still")).toBeVisible();
@@ -143,6 +170,14 @@ test.describe("following", () => {
     await notify("text_delta", `\n\n${paragraphs("Final note")}`);
     await expect(line("Final note 50.")).toBeInViewport();
   });
+});
+
+test("an unavailable stored image fails in the viewer and Back restores chat", async ({ page }) => {
+  await page.goto("/#Aa1/image/missing");
+  await expect(page.getByRole("heading", { name: "Can’t Open File" })).toBeVisible();
+  await expect(page.getByText("image not found")).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Field notes" })).toBeVisible();
 });
 
 test.describe("long history", () => {
@@ -252,6 +287,15 @@ test.describe("long history", () => {
     await expect(header).toHaveAttribute("aria-expanded", "true");
     await expect(jump).toBeInViewport();
     await holds();
+    const thumbnail = region.getByRole("button", { name: "Open attached image 1" });
+    await thumbnail.scrollIntoViewIfNeeded();
+    await expect(thumbnail).toBeInViewport();
+    await thumbnail.click();
+    await expect(page.getByRole("region", { name: "File preview" }).getByRole("img", { name: "Image" })).toBeVisible();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(thumbnail).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await expect(header).toHaveAttribute("aria-expanded", "true");
     await page.screenshot({ path: info.outputPath("window-retained.png") });
     await expect(station(9)).not.toBeAttached();
     // A single native Home animation can admit several windows. Only scroll again
@@ -385,6 +429,14 @@ test.describe("tools", () => {
       .getByRole("article", { name: "View: notes.png" })
       .getByRole("img", { name: "Result image 1" });
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    await transcript.getByRole("button", { name: "Open result image 1" }).click();
+    await expect(page).toHaveURL(/#Aa1\/image\/wide$/);
+    const preview = page.getByRole("region", { name: "File preview" }).getByRole("img", { name: "Image" });
+    await expect
+      .poll(() => preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 480))
+      .toBe(true);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(photo).toBeVisible();
     const read = transcript.getByRole("article", { name: "Read: notes.md" });
     await expect(read.getByText("Read", { exact: true })).toBeVisible();
     await expect(read.getByText("notes.md")).toBeVisible();

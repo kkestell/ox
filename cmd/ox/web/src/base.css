@@ -23,3 +23,96 @@ body {
     rotate: 1turn;
   }
 }
+
+pre code {
+  background: none;
+  color: var(--syntax-foreground);
+}
+
+pre code .hljs-doctag,
+pre code .hljs-keyword,
+pre code .hljs-meta .hljs-keyword,
+pre code .hljs-template-tag,
+pre code .hljs-template-variable,
+pre code .hljs-operator,
+pre code .hljs-variable.language_ {
+  color: var(--syntax-keyword);
+}
+
+pre code .hljs-title,
+pre code .hljs-title.function_ {
+  color: var(--syntax-entity);
+}
+
+pre code .hljs-attr,
+pre code .hljs-attribute,
+pre code .hljs-literal,
+pre code .hljs-meta,
+pre code .hljs-number,
+pre code .hljs-property,
+pre code .hljs-literal .hljs-keyword,
+pre code .hljs-variable,
+pre code .hljs-selector-attr,
+pre code .hljs-selector-class,
+pre code .hljs-selector-id {
+  color: var(--syntax-constant);
+}
+
+pre code .hljs-regexp,
+pre code .hljs-string,
+pre code .hljs-meta .hljs-string {
+  color: var(--syntax-string);
+}
+
+pre code .hljs-built_in,
+pre code .hljs-type,
+pre code .hljs-title.class_,
+pre code .hljs-symbol {
+  color: var(--syntax-variable);
+}
+
+pre code .hljs-comment,
+pre code .hljs-code,
+pre code .hljs-formula {
+  color: var(--syntax-comment);
+}
+
+pre code .hljs-name,
+pre code .hljs-quote,
+pre code .hljs-selector-tag,
+pre code .hljs-selector-pseudo {
+  color: var(--syntax-tag);
+}
+
+pre code .hljs-subst {
+  color: var(--syntax-foreground);
+}
+
+pre code .hljs-section {
+  color: var(--syntax-heading);
+  font-weight: var(--weight-bold);
+}
+
+pre code .hljs-bullet {
+  color: var(--syntax-bullet);
+}
+
+pre code .hljs-emphasis {
+  color: var(--syntax-foreground);
+  font-style: italic;
+}
+
+pre code .hljs-strong {
+  color: var(--syntax-foreground);
+  font-weight: var(--weight-bold);
+}
+
+pre code .hljs-addition {
+  color: var(--syntax-addition);
+  background-color: var(--syntax-addition-background);
+}
+
+pre code .hljs-deletion {
+  color: var(--syntax-deletion);
+  background-color: var(--syntax-deletion-background);
+}

@@ -1,0 +1,26 @@
+.heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.heading h1,
+.heading p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.heading h1 {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.heading p {
+  font-size: var(--text-sm);
+  color: var(--color-label-secondary);
+}
+
+:global([data-layout="phone"]) .heading h1 {
+  font-size: var(--text-xl);
+}

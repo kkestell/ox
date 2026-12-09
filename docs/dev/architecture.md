@@ -630,7 +630,7 @@ administrative operations: only a loopback peer may call them through the relay.
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /events`                         | Opens an `oxd` socket connection for the page, sends its ID as a `connection` event, and relays each line from `oxd` as a Server-Sent Event.                                                                                                   |
 | `POST /rpc?connection=`               | Writes a JSON-RPC request to that page's connection; its reply arrives on `/events`. Returns `503` when the connection is gone. The body is capped at 24 MiB, room for base64 images under [`session/send`](protocol.md#sessionsend)'s limits. |
-| `GET /images/{session_id}/{image_id}` | Fetches an image with [`session/image`](protocol.md#sessionimage) on a connection of its own, so image data never travels `/events`.                                                                                                           |
+| `GET /images/{session_id}/{image_id}` | Fetches a thumbnail with [`session/image`](protocol.md#sessionimage) on a connection of its own, keeping thumbnail reads off the page's `/events` stream.                                                                                      |
 
 `ox` answers only a `Host` of `localhost`, `127.0.0.1`, `[::1]`, the web
 address's host, or `tailscale_ip`, refuses a cross-origin `POST`, and forbids
@@ -739,6 +739,16 @@ its read into one trailing read. Losing a folder, closing Files, changing
 session or replacing the connection invalidates obsolete replies. Only entries
 from a listed folder can be expanded; Git colors those entries but never adds
 rows of its own.
+
+The store holds one preview read keyed to the selected file or transcript image
+route, independent of the tree's demand. It reads on selection and connection;
+filesystem previews also refresh on the tree's invalidations, coalescing them
+into one trailing read. A refresh retains the old content until settlement. Only
+the exact outstanding reading may settle, even when the same route is selected
+again or the connection is replaced. Leaving the preview clears it. `FileViewer`
+alone subscribes to the matching reading, displays raster images or literal
+source, and shares the transcript's syntax highlighting and colors. Read and
+image decode failures belong to the viewer.
 
 The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
@@ -860,17 +870,20 @@ does not implement a row window.
 ### Navigation
 
 The URL's hash names the route: empty for none, `#new/<id>` for a draft,
-`#<session>`, `#<session>/files`, or `#<session>/files/<path>`, each segment
-URI-encoded. `navigation.ts` owns the page's history and is the route's one
-source; nothing else holds the selection. Opening a session from the phone
-sidebar, or opening Files or a file on the phone, pushes an entry, so a pushed
-entry's previous entry is its parent. Back pops a pushed entry, and otherwise,
-for a level reached by a link or a typed URL, replaces the entry with the
-parent. Desktop and outside selection replace the entry. A URL change takes the
-page straight to the level it names, and a URL naming another session names none
-of its files, so an open file closes. Desktop file selection replaces the
-current entry, including when selecting another file. Its Back button returns to
-chat. A linked file reveals its ancestors as their directory listings arrive.
+`#<session>`, `#<session>/files`, `#<session>/files/<path>`, or
+`#<session>/image/<image-id>`, each segment URI-encoded. `navigation.ts` owns
+the page's history and is the route's one source; nothing else holds the
+selection. Opening a session from the phone sidebar, or opening Files, a file,
+or an image on the phone, pushes an entry, so a pushed entry's previous entry is
+its parent. Back pops a pushed entry, and otherwise, for a level reached by a
+link or a typed URL, replaces the entry with the parent. Desktop and outside
+selection replace the entry. A URL change takes the page straight to the level
+it names, and a URL naming another session names none of its files, so an open
+file closes. Desktop file selection replaces the current entry, including when
+selecting another file. Its Back button returns to chat. A linked file reveals
+its ancestors as their directory listings arrive. A transcript image has chat as
+its parent and opens without demanding the file tree; it replaces the desktop
+detail or pushes over chat on the phone.
 
 ### Unread and notifications
 
@@ -905,11 +918,12 @@ layout. The desktop's column widths and the sidebar's and inspector's visibility
 are `DesktopLayout`'s state, starting from the tokens each time it mounts, and a
 resize keeps the detail at its minimum width. The phone's level is the route's
 depth, with no state of its own: the sidebar, the session, its files, and a
-file. It renders every level up to that one and shows only the deepest, so a
-lower level keeps its scroll and state under the ones above it, including the
-file tree beneath a selected file. On desktop the Files toggle controls the
-inspector independently of the selected file. A Files or file link opens the
-inspector. The chat remains mounted but inactive while a file covers it.
+file, or a transcript image directly above the session. It renders every level
+on the route's parent chain and shows only the deepest, so a lower level keeps
+its scroll and state under the ones above it, including the file tree beneath a
+selected file. On desktop the Files toggle controls the inspector independently
+of the selected preview. A Files or file link opens the inspector; an image link
+does not. The chat remains mounted but inactive while a preview covers it.
 
 ### Sidebar
 

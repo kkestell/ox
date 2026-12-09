@@ -456,16 +456,19 @@ session being deleted returns `-32000` `session is being deleted`.
 ### `session/read_file`
 
 Requires `session_id` and `path`, a slash-separated path to a file relative to
-the session's `directory`. Returns the file's `text`. The startup and deletion
+the session's `directory`. Returns either the file's `text` (including an empty
+string) or its raster `image`, identified by its bytes as PNG, JPEG, GIF, or
+WebP. The image contains `mime_type` and base64 `data`. The startup and deletion
 rules of [`session/list_folder`](#sessionlist_folder) also apply.
 
 A `path` that is empty, absolute, or leaves the directory returns `-32602` `path
 must be relative to the directory`. An unknown session returns `-32001` `session
 not found`. Each of these returns `-32000` with the reason: a path that is not a
 regular file (`not a regular file`), a file larger than 1 MiB (`file is larger
-than 1 MiB`), one with a NUL byte in its first 8000 bytes (`file is binary`),
-one that is not valid UTF-8 (`file is not UTF-8 text`), and one that cannot be
-read, including one reached through a symlink that leads outside the directory.
+than 1 MiB`), and one that cannot be read, including one reached through a
+symlink that leads outside the directory. Files other than the four recognized
+image types with a NUL byte in the first 8000 bytes return `file is binary`;
+invalid UTF-8 returns `file is not UTF-8 text`.
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"session/read_file","params":{"session_id":"session-id","path":"go.mod"}}
@@ -473,6 +476,12 @@ read, including one reached through a symlink that leads outside the directory.
 
 ```json
 {"jsonrpc":"2.0","id":8,"result":{"text":"module github.com/kkestell/ox\n"}}
+```
+
+An image result:
+
+```json
+{"jsonrpc":"2.0","id":8,"result":{"image":{"mime_type":"image/png","data":"iVBORw0KGgo..."}}}
 ```
 
 ### `session/list_changes`

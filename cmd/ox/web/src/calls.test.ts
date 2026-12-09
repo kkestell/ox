@@ -17,7 +17,8 @@ import {
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { replace, select, subscribeRoute } from "./navigation.ts";
 import { attachFiles } from "./promptStorage.ts";
-import type { Catalog, Changes, FolderEntry, Methods, Workspace } from "./protocol.ts";
+import type { Catalog, Changes, FileContent, FolderEntry, ImageData, Methods, Workspace } from "./protocol.ts";
+import { parseRoute } from "./route.ts";
 import { composer, frontApproval, store } from "./store.ts";
 
 const listing = (...ids: string[]): Workspace[] => [
@@ -65,6 +66,12 @@ function recordingRpc() {
   }[] = [];
   const changes: { session_id: string; resolve(data: Changes): Promise<void>; reject(error: Error): Promise<void> }[] =
     [];
+  const previews: {
+    method: string;
+    params: unknown;
+    resolve(data: FileContent | ImageData): Promise<void>;
+    reject(error: Error): Promise<void>;
+  }[] = [];
   const marks: Methods["session/mark_read"][0][] = [];
   const replies: { resolve: () => void; reject: () => void }[] = [];
   const operations: { method: string; params: unknown; resolve: () => void; reject: (error: Error) => void }[] = [];
@@ -95,6 +102,24 @@ function recordingRpc() {
             },
             async reject(error) {
               reject(error);
+              await Promise.resolve();
+            },
+          }),
+        );
+      case "session/read_file":
+      case "session/image":
+        return new Promise<Methods[M][1]>((resolve, reject) =>
+          previews.push({
+            method,
+            params,
+            async resolve(data) {
+              resolve(data as Methods[M][1]);
+              await Promise.resolve();
+              await Promise.resolve();
+            },
+            async reject(error) {
+              reject(error);
+              await Promise.resolve();
               await Promise.resolve();
             },
           }),
@@ -147,7 +172,7 @@ function recordingRpc() {
         throw new Error(`unexpected call: ${method}`);
     }
   };
-  return { rpc, marks, replies, operations, probes, folders, changes };
+  return { rpc, marks, replies, operations, probes, folders, changes, previews };
 }
 
 let recording: ReturnType<typeof recordingRpc>;
@@ -164,8 +189,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  for (const stop of unsubscribe) stop();
   select(undefined);
+  for (const stop of unsubscribe) stop();
   demandFiles();
   store.unload();
   store.hydrateComposers(new Map());
@@ -184,6 +209,78 @@ const folder = (name: string) => ({ name, folder: true });
 const file = (name: string) => ({ name, folder: false });
 const invalidate = (session_id = "a") =>
   filesChanged([{ method: "session/update", params: { session_id, type: "exited" } }]);
+
+const go = (hash: string) => replace(parseRoute(hash));
+
+it("reads route-selected previews, rejects obsolete successes and failures, and clears on Back", async () => {
+  const { previews } = recording;
+  go("#a");
+  go("#a/files");
+  expect(previews).toHaveLength(0);
+  go("#a/files/one");
+  go("#b/files/one");
+  go("#a/files/one");
+  expect(previews.map(({ method, params }) => ({ method, params }))).toEqual(
+    ["a", "b", "a"].map((session_id) => ({ method: "session/read_file", params: { session_id, path: "one" } })),
+  );
+  await previews[2].resolve({ text: "current" });
+  const current = store.get().preview;
+  routeChanged();
+  demandFiles("a");
+  demandFiles();
+  expect(previews).toHaveLength(3);
+  await previews[0].resolve({ text: "old" });
+  await previews[1].reject(new Error("old failure"));
+  expect(store.get().preview).toBe(current);
+  go("#a/files/two");
+  go("#a/files");
+  await previews[3].resolve({ text: "obsolete" });
+  expect(store.get().preview).toBeUndefined();
+  go("#a/image/one");
+  expect(previews[4]).toMatchObject({ method: "session/image", params: { session_id: "a", image_id: "one" } });
+  await previews[4].reject(new RpcError("image not found", -32001));
+  expect(store.get().preview?.reading).toEqual({ status: "failed", error: "image not found" });
+});
+
+it("retains preview on reconnect and coalesces file invalidations independently of the tree", async () => {
+  go("#a/files/one");
+  const { previews } = recording;
+  await previews[0].resolve({ text: "original" });
+  invalidate();
+  invalidate();
+  invalidate("b");
+  invalidate();
+  expect(previews).toHaveLength(2);
+  expect(store.get().preview?.reading).toEqual({ status: "loading", data: { text: "original" } });
+  await previews[1].resolve({ text: "updated" });
+  expect(previews).toHaveLength(3);
+  const next = recordingRpc();
+  connected(next.rpc);
+  expect(next.previews).toHaveLength(1);
+  expect(store.get().preview?.reading).toEqual({ status: "loading", data: { text: "updated" } });
+  await previews[2].reject(new Error("old connection"));
+  await next.previews[0].resolve({ text: "fresh" });
+  expect(store.get().preview?.reading).toEqual({ status: "ready", data: { text: "fresh" } });
+  go("#a/image/one");
+  const image = { mime_type: "image/png", data: "bytes" };
+  await next.previews[1].resolve(image);
+  invalidate();
+  expect(next.previews).toHaveLength(2);
+  expect(store.get().preview?.reading).toEqual({ status: "ready", data: { image } });
+});
+
+it("waits for a connection when opening a preview offline", async () => {
+  store.setLink("reconnecting");
+  go("#a/image/one");
+  expect(recording.previews).toHaveLength(0);
+  expect(store.get().preview?.reading).toMatchObject({ status: "loading" });
+  store.setLink("connected");
+  const next = recordingRpc();
+  connected(next.rpc);
+  expect(next.previews[0]).toMatchObject({ method: "session/image", params: { session_id: "a", image_id: "one" } });
+  await next.previews[0].reject(new Disconnected("closed"));
+  expect(store.get().preview?.reading).toMatchObject({ status: "loading" });
+});
 
 it("reads only requested paths, coalesces invalidations independently and forgets collapsed reads", async () => {
   const { folders, changes } = recording;

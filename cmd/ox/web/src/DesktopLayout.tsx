@@ -3,10 +3,12 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { demandFiles } from "./calls.ts";
 import styles from "./DesktopLayout.module.css";
+import { FileHeading } from "./FileHeading.tsx";
 import { FileTree } from "./FileTree.tsx";
+import type { PreviewHeading } from "./files.ts";
 import { replace, select } from "./navigation.ts";
 import { ResizeHandle } from "./ResizeHandle.tsx";
-import { fileName, type Route } from "./route.ts";
+import type { Route } from "./route.ts";
 import { useColumnWidth } from "./useColumnWidth.ts";
 
 // The desktop inspector is a column preference, not a history level. A link
@@ -17,6 +19,8 @@ export function DesktopLayout({
   sessions,
   title,
   route,
+  heading,
+  viewer,
   failure,
   launch,
   notice,
@@ -28,6 +32,8 @@ export function DesktopLayout({
   sessions: ReactNode;
   title: string;
   route: Route;
+  heading?: PreviewHeading;
+  viewer?: ReactNode;
   failure?: ReactNode;
   launch: ReactNode;
   notice: ReactNode;
@@ -37,7 +43,10 @@ export function DesktopLayout({
   const [sidebarShown, setSidebarShown] = useState(true);
   const session = route.kind === "session" ? route : undefined;
   const path = session?.view.kind === "file" ? session.view.path : undefined;
-  const linked = session && session.view.kind !== "detail" ? `${session.id}/files/${path ?? ""}` : undefined;
+  const linked =
+    session && (session.view.kind === "file" || session.view.kind === "files")
+      ? `${session.id}/files/${path ?? ""}`
+      : undefined;
   const [filesShown, setFilesShown] = useState(!!linked);
   useLayoutEffect(() => {
     if (linked) setFilesShown(true);
@@ -71,8 +80,8 @@ export function DesktopLayout({
       <div className={styles.detail}>
         <header className={styles.detailHeader}>
           {!sidebarShown && <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />}
-          {path && <IconButton icon={ChevronLeft} label="Back" onClick={() => select(session?.id)} />}
-          <h1 className={styles.title}>{path ? fileName(path) : title}</h1>
+          {heading && <IconButton icon={ChevronLeft} label="Back" onClick={() => select(session?.id)} />}
+          {heading ? <FileHeading {...heading} /> : <h1 className={styles.title}>{title}</h1>}
           {launch}
           <IconButton
             icon={Folder}
@@ -84,10 +93,10 @@ export function DesktopLayout({
         </header>
         <div className={styles.row}>
           <main ref={detail} className={styles.body}>
-            <div className={styles.session} hidden={!!path}>
+            <div className={styles.session} hidden={!!heading}>
               {children}
             </div>
-            {path && failure}
+            {heading && (failure ?? viewer)}
           </main>
           {inspectorShown && (
             <>

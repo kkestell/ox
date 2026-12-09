@@ -1,4 +1,58 @@
-import type { ChangedFile, Changes, FolderEntry, Notification } from "./protocol.ts";
+import type { ChangedFile, Changes, FileContent, FolderEntry, Notification } from "./protocol.ts";
+import { fileName, type PreviewView, type Route, routeHash } from "./route.ts";
+
+export type PreviewTarget = { id: string; view: PreviewView; key: string };
+export function previewTarget(route: Route): PreviewTarget | undefined {
+  if (route.kind === "session" && (route.view.kind === "file" || route.view.kind === "image"))
+    return { id: route.id, view: route.view, key: routeHash(route) };
+  return undefined;
+}
+export type Preview = { key: string; reading: Reading<FileContent> };
+export type PreviewHeading = { title: string; subtitle?: string };
+export function previewHeading(target: PreviewTarget, directory?: string): PreviewHeading {
+  if (target.view.kind === "image") return { title: "Image" };
+  const path = target.view.path;
+  const folder = path.split("/").slice(0, -1).join("/");
+  return {
+    title: fileName(path),
+    subtitle: directory && folder ? `${directory.replace(/\/$/, "")}/${folder}` : directory,
+  };
+}
+
+const languages: Readonly<Record<string, string>> = {
+  swift: "swift",
+  go: "go",
+  py: "python",
+  js: "javascript",
+  jsx: "javascript",
+  ts: "typescript",
+  tsx: "typescript",
+  json: "json",
+  bash: "bash",
+  sh: "bash",
+  rs: "rust",
+  c: "c",
+  h: "c",
+  cpp: "cpp",
+  cc: "cpp",
+  cxx: "cpp",
+  hpp: "cpp",
+  html: "xml",
+  xml: "xml",
+  svg: "xml",
+  css: "css",
+  rb: "ruby",
+  java: "java",
+  yaml: "yaml",
+  yml: "yaml",
+  toml: "ini",
+  ini: "ini",
+};
+export function fileLanguage(path: string): string | undefined {
+  const name = fileName(path);
+  const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  return name.includes(".") && Object.hasOwn(languages, extension) ? languages[extension] : undefined;
+}
 
 const collator = new Intl.Collator(undefined, { numeric: true });
 export function fileOrder(entries: FolderEntry[]) {

@@ -140,9 +140,24 @@
   margin-block-start: var(--space-2);
 }
 
-.attachments img {
+.attachments button {
   flex: none;
   max-width: min(100%, var(--thumbnail-width));
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.attachments button:focus-visible {
+  outline: var(--border-width-hairline) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--space-1));
+}
+
+.attachments img {
+  display: block;
+  max-width: 100%;
   max-height: var(--thumbnail-height);
   border-radius: var(--radius-sm);
 }
@@ -286,99 +301,6 @@
   white-space: pre;
   overflow-wrap: normal;
   overflow: visible;
-}
-
-.transcript pre code {
-  background: none;
-  color: var(--syntax-foreground);
-}
-
-.transcript pre code :global(.hljs-doctag),
-.transcript pre code :global(.hljs-keyword),
-.transcript pre code :global(.hljs-meta .hljs-keyword),
-.transcript pre code :global(.hljs-template-tag),
-.transcript pre code :global(.hljs-template-variable),
-.transcript pre code :global(.hljs-operator),
-.transcript pre code :global(.hljs-variable.language_) {
-  color: var(--syntax-keyword);
-}
-
-.transcript pre code :global(.hljs-title),
-.transcript pre code :global(.hljs-title.function_) {
-  color: var(--syntax-entity);
-}
-
-.transcript pre code :global(.hljs-attr),
-.transcript pre code :global(.hljs-attribute),
-.transcript pre code :global(.hljs-literal),
-.transcript pre code :global(.hljs-meta),
-.transcript pre code :global(.hljs-number),
-.transcript pre code :global(.hljs-property),
-.transcript pre code :global(.hljs-literal .hljs-keyword),
-.transcript pre code :global(.hljs-variable),
-.transcript pre code :global(.hljs-selector-attr),
-.transcript pre code :global(.hljs-selector-class),
-.transcript pre code :global(.hljs-selector-id) {
-  color: var(--syntax-constant);
-}
-
-.transcript pre code :global(.hljs-regexp),
-.transcript pre code :global(.hljs-string),
-.transcript pre code :global(.hljs-meta .hljs-string) {
-  color: var(--syntax-string);
-}
-
-.transcript pre code :global(.hljs-built_in),
-.transcript pre code :global(.hljs-type),
-.transcript pre code :global(.hljs-title.class_),
-.transcript pre code :global(.hljs-symbol) {
-  color: var(--syntax-variable);
-}
-
-.transcript pre code :global(.hljs-comment),
-.transcript pre code :global(.hljs-code),
-.transcript pre code :global(.hljs-formula) {
-  color: var(--syntax-comment);
-}
-
-.transcript pre code :global(.hljs-name),
-.transcript pre code :global(.hljs-quote),
-.transcript pre code :global(.hljs-selector-tag),
-.transcript pre code :global(.hljs-selector-pseudo) {
-  color: var(--syntax-tag);
-}
-
-.transcript pre code :global(.hljs-subst) {
-  color: var(--syntax-foreground);
-}
-
-.transcript pre code :global(.hljs-section) {
-  color: var(--syntax-heading);
-  font-weight: var(--weight-bold);
-}
-
-.transcript pre code :global(.hljs-bullet) {
-  color: var(--syntax-bullet);
-}
-
-.transcript pre code :global(.hljs-emphasis) {
-  color: var(--syntax-foreground);
-  font-style: italic;
-}
-
-.transcript pre code :global(.hljs-strong) {
-  color: var(--syntax-foreground);
-  font-weight: var(--weight-bold);
-}
-
-.transcript pre code :global(.hljs-addition) {
-  color: var(--syntax-addition);
-  background-color: var(--syntax-addition-background);
-}
-
-.transcript pre code :global(.hljs-deletion) {
-  color: var(--syntax-deletion);
-  background-color: var(--syntax-deletion-background);
 }
 
 .transcript :global(.markdown-table) {

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"maps"
 	"os"
@@ -28,6 +30,21 @@ func TestSessionFiles(t *testing.T) {
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	images := map[string]struct{ mime, encoded string }{
+		"png.txt":    {"image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg=="},
+		"pixel.jpg":  {"image/jpeg", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAABAAEDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAHCf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ADoDFU3/2Q=="},
+		"pixel.gif":  {"image/gif", "R0lGODlhAQABAPAAAP8AAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="},
+		"pixel.webp": {"image/webp", "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA="},
+	}
+	for name, image := range images {
+		data, err := base64.StdEncoding.DecodeString(image.encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,6 +93,9 @@ func TestSessionFiles(t *testing.T) {
 		"src": true, "empty": true, "inside": true, "outside": false, "absolute": false, "notes": false,
 		".gitignore": false, "bin.dat": false, "big.txt": false, "latin1.txt": false, "pipe": false, "leak": false,
 	}
+	for name := range images {
+		want[name] = false
+	}
 	if !maps.Equal(got, want) {
 		t.Errorf("root listed %v, want %v", got, want)
 	}
@@ -103,22 +123,43 @@ func TestSessionFiles(t *testing.T) {
 		refused(method, map[string]string{"session_id": "missing", "path": "notes"}, -32001, "session not found")
 	}
 
+	readContent := func(path, field string) json.RawMessage {
+		t.Helper()
+		var result map[string]json.RawMessage
+		raw := c.call("session/read_file", in(path))
+		if err := json.Unmarshal(raw, &result); err != nil || len(result) != 1 || result[field] == nil {
+			t.Fatalf("reading %q returned %s, want only %q", path, raw, field)
+		}
+		return result[field]
+	}
 	read := func(path string) string {
 		t.Helper()
-		var result struct {
-			Text *string `json:"text"`
-		}
-		raw := c.call("session/read_file", in(path))
-		if err := json.Unmarshal(raw, &result); err != nil || result.Text == nil {
+		raw := readContent(path, "text")
+		var text *string
+		if err := json.Unmarshal(raw, &text); err != nil || text == nil {
 			t.Fatalf("reading %q returned %s", path, raw)
 		}
-		return *result.Text
+		return *text
 	}
 	if got := read("src/main.go"); got != "package main\n" {
 		t.Errorf("src/main.go read %q", got)
 	}
 	if got := read("notes"); got != "ignored.log\n" {
 		t.Errorf("notes read %q", got)
+	}
+	if got := read(".DS_Store"); got != "" {
+		t.Errorf("empty file read %q", got)
+	}
+	for name, image := range images {
+		var result struct {
+			MimeType string `json:"mime_type"`
+			Data     []byte `json:"data"`
+		}
+		raw := readContent(name, "image")
+		data, _ := base64.StdEncoding.DecodeString(image.encoded)
+		if err := json.Unmarshal(raw, &result); err != nil || result.MimeType != image.mime || !bytes.Equal(result.Data, data) {
+			t.Errorf("reading %q returned %s", name, raw)
+		}
 	}
 	refused("session/read_file", in("bin.dat"), -32000, "file is binary")
 	refused("session/read_file", in("big.txt"), -32000, "file is larger than 1 MiB")

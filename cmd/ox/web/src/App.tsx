@@ -15,6 +15,8 @@ import { useMinuteClock } from "./clock.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
+import { FileViewer } from "./FileViewer.tsx";
+import { previewHeading, previewTarget } from "./files.ts";
 import { useLayout, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
 import { back, open, openSession, replace, select, useRoute } from "./navigation.ts";
@@ -44,7 +46,11 @@ export function App() {
   const id = selectedSession(route);
   // title is the selected session's label, or "Ox" with none selected or one
   // the listing does not hold.
-  const label = useOx((s) => (id === undefined ? undefined : listedSession(s, id)?.label));
+  const session = useOx((s) => (id === undefined ? undefined : listedSession(s, id)));
+  const label = session?.label;
+  const target = previewTarget(route);
+  const heading = target && previewHeading(target, session?.directory);
+  const viewer = target && heading && <FileViewer key={target.key} target={target} title={heading.title} />;
   const selectedDraft = route.kind === "draft" ? drafts.get(route.id) : undefined;
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
   const chooseDraft = (id: string) =>
@@ -135,6 +141,8 @@ export function App() {
         sessions={sessions}
         title={title}
         route={route}
+        heading={heading}
+        viewer={viewer}
         failure={failure}
         launch={launchButton}
         notice={notice}
@@ -148,6 +156,8 @@ export function App() {
         sections={sections}
         sessions={sessions}
         route={route}
+        heading={heading}
+        viewer={viewer}
         launch={launchButton}
         title={title}
         notice={notice}

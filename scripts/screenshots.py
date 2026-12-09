@@ -503,6 +503,12 @@ class Fixture:
                 directory, spec = self.directory(params)
                 if path in spec.get("file_errors", {}):
                     raise StandInError(-32000, spec["file_errors"][path])
+                if path in spec.get("file_images", {}):
+                    image_spec = spec["file_images"][path]
+                    data = render_image(image_spec)
+                    if image_spec.get("corrupt"):
+                        data = data[:8]  # PNG signature without a decodable image.
+                    return dict(image=dict(mime_type="image/png", data=base64.b64encode(data).decode()))
                 if path not in spec.get("file_contents", {}):
                     raise StandInError(-32000, f"open {directory}/{path}: no such file or directory")
                 return dict(text=spec["file_contents"][path])

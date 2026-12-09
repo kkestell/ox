@@ -32,3 +32,7 @@ The milestone files and this list win over the references.
 
 - `settings-iphone` and `parity-settings-unpair` show iPhone pairing, which the
   client leaves out. No `make compare` run names them.
+- `parity-image-view` shows the file viewer replacing the desktop detail or
+  occupying its own phone level, not the reference's dialog.
+- `file-preview` on the phone shows the containing folder subtitle and unwrapped
+  source lines, as required by Milestone 5.

@@ -84,6 +84,8 @@ export type Update =
   | { type: "context"; context?: ContextUsage }
   | { type: "parked" };
 
+export type ImageData = { mime_type: string; data: string };
+export type FileContent = { text: string; image?: never } | { image: ImageData; text?: never };
 export type FolderEntry = { name: string; folder: boolean };
 export type ChangedFile = { path: string; status: "added" | "modified" | "deleted"; added: number; removed: number };
 export type Changes = { branch?: string; files: ChangedFile[] };
@@ -96,6 +98,8 @@ export type Methods = {
   "session/configure": [SettingsPatch & { session_id: string }, Empty];
   "session/list_folder": [{ session_id: string; path: string }, { entries: FolderEntry[] }];
   "session/list_changes": [{ session_id: string }, Changes];
+  "session/read_file": [{ session_id: string; path: string }, FileContent];
+  "session/image": [{ session_id: string; image_id: string }, ImageData];
   "session/get": [{ session_id: string }, SessionSnapshot];
   "session/send": [{ session_id: string; text: string; images?: string[] }, { message_id: string }];
   "workspace/get": [{ workspace_id: string }, { repository: boolean }];

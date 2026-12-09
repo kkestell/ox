@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"unicode/utf8"
 
+	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/jsonrpc"
 )
 
@@ -73,42 +74,56 @@ var (
 	errNotText    = errors.New("file is not UTF-8 text")
 )
 
-// readFile returns the text of the regular file at the slash-separated local
-// path within dir. It checks the file's type before opening it, so a FIFO or
-// device cannot block the open.
-func readFile(dir, file string) (string, error) {
+type imageData struct {
+	MimeType string `json:"mime_type"`
+	Data     []byte `json:"data"`
+}
+
+type fileContent struct {
+	Text  *string    `json:"text,omitempty"`
+	Image *imageData `json:"image,omitempty"`
+}
+
+// readFile returns the text or raster image of the regular file at the
+// slash-separated local path within dir. It checks the file's type before
+// opening it, so a FIFO or device cannot block the open.
+func readFile(dir, file string) (fileContent, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return fileContent{}, err
 	}
 	defer root.Close()
 	info, err := root.Stat(file)
 	if err != nil {
-		return "", err
+		return fileContent{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", errNotRegular
+		return fileContent{}, errNotRegular
 	}
 	f, err := root.Open(file)
 	if err != nil {
-		return "", err
+		return fileContent{}, err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err != nil {
-		return "", err
+		return fileContent{}, err
 	}
-	switch {
-	case len(data) > maxFileSize:
-		return "", errTooLarge
-	case bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0:
-		// A NUL byte in the first 8000 bytes marks a binary file, as Git
-		// decides.
-		return "", errBinary
-	case !utf8.Valid(data):
-		return "", errNotText
+	if len(data) > maxFileSize {
+		return fileContent{}, errTooLarge
 	}
-	return string(data), nil
+	if image, ok := agent.NewImage(data); ok {
+		return fileContent{Image: &imageData{image.MimeType, image.Data}}, nil
+	}
+	// A NUL byte in the first 8000 bytes marks a binary file, as Git decides.
+	if bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
+		return fileContent{}, errBinary
+	}
+	if !utf8.Valid(data) {
+		return fileContent{}, errNotText
+	}
+	text := string(data)
+	return fileContent{Text: &text}, nil
 }
 
 // fileParams are the params of the file methods: a session and a path
@@ -155,16 +170,14 @@ func (s *Server) listSessionFolder(reply replyFunc, id, params json.RawMessage) 
 	})
 }
 
-// readSessionFile returns the text of a file in a session's directory.
+// readSessionFile returns the content of a file in a session's directory.
 func (s *Server) readSessionFile(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionPath(reply, id, params, false, func(dir, path string) {
-		text, err := readFile(dir, path)
+		content, err := readFile(dir, path)
 		if err != nil {
 			reply(failure(id, err))
 			return
 		}
-		reply(jsonrpc.Success(id, struct {
-			Text string `json:"text"`
-		}{text}))
+		reply(jsonrpc.Success(id, content))
 	})
 }

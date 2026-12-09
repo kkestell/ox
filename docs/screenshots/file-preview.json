@@ -7,13 +7,13 @@
     ["click-text", "internal"],
     ["click-text", "ratelimit"],
     ["click-text", "bucket.go"],
-    ["wait-text", "package ratelimit"]
+    ["wait-text", "package"]
   ],
   "desktop_actions": [
     ["click", "button", "Files"],
     ["click-text", "internal"],
     ["click-text", "ratelimit"],
     ["click-text", "bucket.go"],
-    ["wait-text", "package ratelimit"]
+    ["wait-text", "package"]
   ]
 }

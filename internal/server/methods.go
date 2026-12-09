@@ -704,10 +704,7 @@ func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 		case image == nil:
 			reply(jsonrpc.Failure(id, notFound, "image not found"))
 		default:
-			reply(jsonrpc.Success(id, struct {
-				MimeType string `json:"mime_type"`
-				Data     []byte `json:"data"`
-			}{image.MimeType, image.Data}))
+			reply(jsonrpc.Success(id, imageData{image.MimeType, image.Data}))
 		}
 	})
 }

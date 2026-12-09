@@ -9,11 +9,13 @@ import {
   gitChanges,
   invalidatesFiles,
   joinPath,
+  type PreviewTarget,
+  previewTarget,
   type Reading,
   setFolder,
 } from "./files.ts";
 import { currentRoute, select } from "./navigation.ts";
-import type { ApprovalResponse, FolderEntry, ListedSession, Notification, Workspace } from "./protocol.ts";
+import type { ApprovalResponse, FileContent, FolderEntry, ListedSession, Notification, Workspace } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import type { Selection } from "./settings.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
@@ -52,6 +54,7 @@ export function connected(next: Rpc) {
   loadSelected();
   probeSelected(true);
   refreshFiles(true);
+  syncPreview(true);
 }
 
 // Each loading value identifies its own request. Dropping its folder, switching
@@ -116,9 +119,48 @@ function refreshFiles(force = false) {
   );
 }
 
+function readPreview(target: PreviewTarget, force: boolean) {
+  const old = store.get().preview;
+  const previous = old?.key === target.key ? old.reading : undefined;
+  if (!force && previous?.status === "loading") {
+    trailing.add(previous);
+    return;
+  }
+  const request: Reading<FileContent> = {
+    status: "loading",
+    data: previous && "data" in previous ? previous.data : undefined,
+  };
+  store.setPreview({ key: target.key, reading: request });
+  if (store.get().link !== "connected") return;
+  const { id: session_id, view } = target;
+  const fetch =
+    view.kind === "file"
+      ? call("session/read_file", { session_id, path: view.path })
+      : call("session/image", { session_id, image_id: view.image_id }).then((image) => ({ image }));
+  const settle = (reading: Reading<FileContent>) => {
+    if (store.get().preview?.reading !== request) return;
+    store.setPreview({ key: target.key, reading });
+    if (trailing.has(request)) readPreview(target, true);
+  };
+  fetch.then(
+    (data) => settle({ status: "ready", data }),
+    (e: Error) => {
+      if (!(e instanceof Disconnected)) settle({ status: "failed", error: e.message });
+    },
+  );
+}
+
+function syncPreview(force = false) {
+  const target = previewTarget(currentRoute());
+  if (!target) return store.setPreview();
+  if (force || store.get().preview?.key !== target.key) readPreview(target, true);
+}
+
 export function filesChanged(batch: readonly Notification[]) {
   const files = store.get().files;
   if (files && invalidatesFiles(batch, files.id)) refreshFiles();
+  const target = previewTarget(currentRoute());
+  if (target?.view.kind === "file" && invalidatesFiles(batch, target.id)) readPreview(target, false);
 }
 
 // A linked path is an instruction to reveal its ancestors once, not to keep
@@ -350,4 +392,5 @@ export function routeChanged() {
   }
   probeSelected();
   if (selectedSession(route) !== store.get().load?.id) loadSelected();
+  syncPreview();
 }
