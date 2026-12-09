@@ -143,16 +143,27 @@ export function connect(handlers: {
   function open(down?: number) {
     const source = new EventSource("/events");
     stream = { kind: "opening", source, down };
+    // A source the page has replaced can still fire: WebKit reconnects one
+    // when it restores the page from the back forward cache. Such a source
+    // closes itself and leaves the current stream alone.
+    const current = () => {
+      if ((stream.kind === "opening" || stream.kind === "open") && stream.source === source) return true;
+      source.close();
+      return false;
+    };
     source.addEventListener("connection", (event) => {
+      if (!current()) return;
       stream = { kind: "open", source, connection: event.data };
       handlers.onLink("connected");
       handlers.onConnect(send(event.data));
     });
     source.onmessage = (event) => {
+      if (!current()) return;
       lines.push(event.data);
       scheduler.schedule();
     };
     source.onerror = () => {
+      if (!current()) return;
       const down = end();
       if (down === undefined) return handlers.onLink("unreachable");
       if (Date.now() - down >= giveUpAfter) return handlers.onLink("lost");
