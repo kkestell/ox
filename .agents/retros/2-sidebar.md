@@ -46,7 +46,37 @@ sessions' transcripts.
    Proposed: `/ox-task`'s visual message names any differences the work
    session reported, and the visual session rules on each.
 
+5. **Five of the six milestone 1 scenes still can't be judged.** The user's
+   direction for the closing check took `files`, `parity-files`,
+   `file-preview`, `parity-file-preview`, and `parity-file-error` to reach
+   their state through sidebar rows. They also click file-tree rows, which
+   milestone 5 builds, so all nine of their captures timed out and
+   `make compare` exited 2. Retro 1's Open 8 made the same assumption. Cost:
+   one decision; the captures ran in the same visual session. Proposed: the
+   scenes move to milestone 5's closing check, recorded in its file.
+
+6. **The preview relay stops at the background-command time limit.** The
+   first relay ran at the 30-minute default and stopped mid-task. Restarted at
+   the 2-hour maximum, and restarted again with every rebuild, it stays up as
+   long as a task commits every two hours. Cost: one gap in the preview.
+   Proposed: nothing; it holds while tasks keep committing.
+
 ## Product follow-ups the sessions reported
+
+- iPhone notifications need HTTPS on the tailnet, a manifest, a service worker,
+  and Web Push sent by `oxd` (task 7). Today notifications post only at
+  `localhost` or `127.0.0.1`.
+- A notification posts only while the page is hidden, as the milestone file
+  says. Ox.app also notified while its window was visible but another app had
+  focus; that is a one-line change in `notices.ts` (task 7).
+- The desktop notification path was tested only against a stubbed
+  notification API. Allowing the permission prompt and seeing a real
+  notification needs a person (task 7).
+- Mark icons are 17 px in both layouts; the phone reference uses 19 px, and no
+  token holds that size (task 3).
+- The age mark's once-a-minute tick re-renders every row: 2.8 ms at 1,000 rows
+  on a CPU slowed to a quarter, against 1.6 ms for updating the labels alone
+  (task 1). Left for the performance milestone.
 
 ## Numbers
 
@@ -58,3 +88,4 @@ sessions' transcripts.
 | 4 Session menus | `e982728` | 5 (two plans, after three decisions) |
 | 5 Menu dialogs | `d4e4a4e` | 4 (one decision, no replan: the plan already held the answer) |
 | 6 Add Workspace | `36f0738` | 7 (one decision, no replan; one fix round: desktop icon) |
+| 7 Unread and notifications | `255ba79` | 3 (three decisions, no replan; no visual: nothing renders) |
