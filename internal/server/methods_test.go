@@ -2013,9 +2013,9 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 	}
 }
 
-// A family is not archived while a member's delete waits for its processes to
-// exit.
-func TestArchiveRefusedWhileMemberDeletes(t *testing.T) {
+// An archive or another delete of a family is refused while a member's delete
+// waits for its processes to exit.
+func TestFamilyRefusedWhileMemberDeletes(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
 		Models: []config.Model{{ID: "m"}},
 	}}, MaxChildDepth: 1}
@@ -2041,6 +2041,10 @@ func TestArchiveRefusedWhileMemberDeletes(t *testing.T) {
 	refused := c.request("session/archive", map[string]string{"session_id": parent})
 	if refused.Error == nil || refused.Error.Code != sessionBusy {
 		t.Fatalf("archiving the parent of a session being deleted got %+v, not %d", refused.Error, sessionBusy)
+	}
+	refused = c.request("session/destroy", map[string]string{"session_id": parent})
+	if refused.Error == nil || refused.Error.Message != "session is being deleted" {
+		t.Fatalf("deleting the parent of a session being deleted got %+v", refused.Error)
 	}
 	close(gate)
 	if response := c.response(destroy); response.Error != nil {

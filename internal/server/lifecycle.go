@@ -62,9 +62,8 @@ func (r *phaseRunning) shown(state string) string {
 	return state
 }
 
-// phaseDeleting holds a session from the start of its delete until the delete
-// ends. reply answers the delete.
-type phaseDeleting struct{ reply func(error) }
+// phaseDeleting holds a session while its family is being deleted.
+type phaseDeleting struct{}
 
 // phaseEnded holds a session whose goroutine has returned or is about to.
 type phaseEnded struct{}
@@ -128,14 +127,6 @@ func (sess *session) free() bool {
 // agents whose processes may still be running.
 func (sess *session) retiredProcesses() []<-chan struct{} {
 	return slices.Clone(sess.life.retired)
-}
-
-// takeRetired takes the Reaped channels of the session's dropped agents whose
-// processes may still be running, and leaves none.
-func (sess *session) takeRetired() []<-chan struct{} {
-	retired := sess.life.retired
-	sess.life.retired = nil
-	return retired
 }
 
 func (sess *session) run() {
@@ -416,73 +407,76 @@ func (sess *session) retire(a agent.Agent) {
 	sess.update(agent.Update{Type: agent.UpdateParked, Time: time.Now()})
 }
 
-// destroy puts the session into deleting and stops the agent, then waits off
-// the goroutine for every process the session started to exit and removes
-// its worktree, so the goroutine keeps answering meanwhile. finishDelete
-// takes the outcome back on the goroutine and replies. destroy refuses while
-// the session has children; a child is created only on its parent's
-// goroutine, which refuses while deleting, so none appears before the delete
-// finishes. It refuses a worktree holding work its removal would lose before
-// it stops anything; work written after that check is refused by the
-// removal, with the agent stopped. Nothing starts the agent while it waits,
-// since only the goroutine starts it and it refuses while deleting. While
-// deleting, the session makes no report, its untaken reports wait, and
-// reports to it wait.
+// destroy holds the family through preflight so no child can join between
+// the check and its parent's entry into deleting. Only a top-level session
+// owns a worktree; all its descendants may be using it.
 func (sess *session) destroy(reply func(error)) {
 	if sess.deleting() {
 		reply(errDeleting)
 		return
 	}
-	s := sess.server
-	s.mu.Lock()
-	hasChildren := len(s.children(sess)) > 0
-	s.mu.Unlock()
-	if hasChildren {
-		reply(errors.New("session has child sessions"))
+	family := sess.holdFamily()
+	sess.server.mu.Lock()
+	overlap := slices.ContainsFunc(family.members[1:], (*session).deleting)
+	sess.server.mu.Unlock()
+	if overlap {
+		family.release(nil)
+		reply(errDeleting)
 		return
 	}
 	if sess.worktree != "" {
 		if err := unsavedRefusal(sess.worktree); err != nil {
+			family.release(nil)
 			reply(err)
 			return
 		}
 	}
-	// The session is deleting before it stops, so its stop makes no report
-	// and delivers none to it.
+	retired := family.release((*session).beginDelete)
+	go func() {
+		for _, reaped := range retired {
+			<-reaped
+		}
+		var err error
+		if sess.worktree != "" {
+			err = deleteWorktree(sess.id, sess.workspace, sess.worktree)
+		}
+		// A worktree refusal parks everyone without deleting a row. On
+		// success, remove children before their parent, on each owner.
+		finished := make(chan error)
+		for _, child := range slices.Backward(family.members[1:]) {
+			if child.post(func() { finished <- child.finishDelete(err) }) {
+				err = <-finished
+			} else {
+				err = errShuttingDown
+			}
+		}
+		if !sess.post(func() { reply(sess.finishDelete(err)) }) {
+			reply(errShuttingDown)
+		}
+	}()
+}
+
+// beginDelete enters deleting before stopping, so the stop sends no report
+// and delivers none to this session.
+func (sess *session) beginDelete() {
 	running, _ := sess.life.phase.(*phaseRunning)
 	if running != nil && running.parkTimer != nil {
 		running.parkTimer.Stop()
 	}
-	sess.enter(phaseDeleting{reply})
+	sess.enter(phaseDeleting{})
 	// The process stops first, so it records nothing after the events are gone.
 	if running != nil {
 		running.agent.Stop()
 		sess.settleEnded(running)
 		sess.retire(running.agent)
 	}
-	retired := sess.takeRetired()
-	id, workspace, worktree := sess.id, sess.workspace, sess.worktree
-	go func() {
-		for _, reaped := range retired {
-			<-reaped
-		}
-		var err error
-		if worktree != "" {
-			err = deleteWorktree(id, workspace, worktree)
-		}
-		if !sess.post(func() { sess.finishDelete(err) }) {
-			reply(errShuttingDown)
-		}
-	}()
 }
 
 // finishDelete ends the delete in progress: it deletes the session and
 // removes it from every client, dropping its untaken reports, or, when that
 // fails, leaves the session parked and listed, with its reports and the
-// reports to it delivered as if no delete had been tried. Either way it
-// replies.
-func (sess *session) finishDelete(err error) {
-	reply := sess.life.phase.(phaseDeleting).reply
+// reports to it delivered as if no delete had been tried.
+func (sess *session) finishDelete(err error) error {
 	if err == nil {
 		if err = sess.server.store.DeleteSession(sess.id); err != nil {
 			log.Printf("session %s: delete: %v", sess.id, err)
@@ -491,8 +485,7 @@ func (sess *session) finishDelete(err error) {
 	s := sess.server
 	if err != nil {
 		sess.enter(phaseParked{})
-		reply(err)
-		return
+		return err
 	}
 	s.mu.Lock()
 	delete(s.sessions, sess.id)
@@ -504,7 +497,7 @@ func (sess *session) finishDelete(err error) {
 	}{sess.id})
 	sess.enterLocked(phaseEnded{})
 	s.mu.Unlock()
-	reply(nil)
+	return nil
 }
 
 // end stops the agent and ends the session's goroutine.

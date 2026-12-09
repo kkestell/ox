@@ -649,20 +649,22 @@ When no turn is running, Claude's interrupt ends with the cancellations and
 
 ### `session/destroy`
 
-Requires `session_id`. Removes the session from the daemon. A running process
-receives SIGTERM so Claude can clean up its tool processes, and is killed if it
-has not exited after ten seconds; the destroy waits until every process the
-session started, including one an earlier park or archive stopped, has exited.
-Pending approvals are withdrawn, and an active prompt receives an `exited`
-update before the destroy response. Claude's transcript and Ur's and Pi's
-conversation files stay on disk. A session with children returns `-32000`
-`session has child sessions`. While a destroy waits, the session answers other
-requests, and refuses a prompt, a message, a child, and another destroy with
-`-32000` `session is being deleted`.
+Requires `session_id`. Removes the session and every session beneath it,
+including archived descendants, deepest first. Each removal is announced with
+`session/destroyed` before the response. A running process receives SIGTERM so
+Claude can clean up its tool processes, and is killed if it has not exited after
+ten seconds. The destroy waits until every process any family member started,
+including one an earlier park or archive stopped, has exited. Pending approvals
+are withdrawn, and an active prompt receives an `exited` update before the
+destroy response. Claude's transcript and Ur's and Pi's conversation files stay
+on disk. While a destroy waits, family members answer other requests, and refuse
+a prompt, a message, a child, and an overlapping destroy with `-32000` `session
+is being deleted`.
 
-A worktree session's worktree is checked before anything stops. A worktree
-holding work its removal would lose returns `-32004` and leaves the session as
-it was, its turn running:
+Deleting a child leaves its top-level session's worktree alone. When the target
+owns a worktree, it is checked before anything stops. A worktree holding work
+its removal would lose returns `-32004` and leaves the whole family as it was,
+with running turns uninterrupted:
 
 - untracked files or uncommitted changes: `-32004` `worktree has uncommitted
   changes`;
@@ -674,7 +676,7 @@ Once every process has exited, the worktree is removed with git, with its
 submodules; its branch is not deleted. Files git ignores are deleted with the
 worktree. Work written to the worktree after the check returns the same `-32004`
 refusal, and any refusal of git's own, such as a locked worktree, returns
-`-32000` with git's reason; either leaves the session parked and listed.
+`-32000` with git's reason; either leaves every family member parked and listed.
 
 A worktree whose folder is gone has its registration cleared. A worktree whose
 workspace folder is gone is still removed; when both are gone, its registration

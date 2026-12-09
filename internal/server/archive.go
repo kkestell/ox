@@ -19,9 +19,13 @@ import (
 func (sess *session) archive(discardChanges bool) error {
 	family := sess.holdFamily()
 	err := sess.markArchived(family, discardChanges)
-	retired := family.release(err == nil)
-	if err != nil || sess.worktree == "" {
+	if err != nil {
+		family.release(nil)
 		return err
+	}
+	retired := family.release((*session).stop)
+	if sess.worktree == "" {
+		return nil
 	}
 	return sess.removeArchivedWorktree(retired, discardChanges)
 }

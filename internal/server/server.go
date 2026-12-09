@@ -320,7 +320,7 @@ func (s *Server) children(parent *session) []*session {
 }
 
 // topLocked is sess's top-level ancestor (or sess itself) and the number
-// of its ancestors. A session with children cannot be deleted, so every
+// of its ancestors. Children are deleted first, so every
 // ancestor of a member is a member. The caller holds s.mu.
 func (s *Server) topLocked(sess *session) (*session, int) {
 	depth := 0

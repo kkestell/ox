@@ -214,10 +214,10 @@ it("lists a session's menu", () => {
     "archive (disabled)",
     "delete",
   ]);
-  expect(menu("root", root, archived)).toContain("delete (disabled)");
+  expect(menu("root", root, archived)).toContain("delete");
   expect(family(leaf)).toContain("archive");
   expect(family({ ...leaf, state: "requires_action" })).toContain("archive (disabled)");
-  expect(menu("kid", root, kid, { ...leaf, state: "running" })).toEqual(["archive (disabled)", "delete (disabled)"]);
+  expect(menu("kid", root, kid, { ...leaf, state: "running" })).toEqual(["archive (disabled)", "delete"]);
   expect(menu("leaf", root, kid, leaf)).toEqual(["archive", "delete"]);
   const shelved = { ...root, archived: true };
   expect(menu("root", shelved)).toEqual(["pin", "rename", "unarchive", "delete"]);

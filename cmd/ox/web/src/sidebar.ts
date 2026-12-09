@@ -103,7 +103,7 @@ export function sessionMenu(listing: readonly Workspace[], id: string) {
         disabled: !!parent && sessions.some((s) => s.session_id === parent && s.archived),
       });
     } else items.push({ action: "archive", disabled: busy(session) });
-    items.push({ action: "delete", disabled: children.has(id) });
+    items.push({ action: "delete" });
     return { session, items };
   }
   return undefined;

@@ -255,7 +255,6 @@ func TestArchive(t *testing.T) {
 
 	t.Log("an archived session can be deleted, and keeps its workspace")
 	c.call("session/archive", map[string]string{"session_id": k})
-	c.call("session/destroy", map[string]string{"session_id": g})
 	c.call("session/destroy", map[string]string{"session_id": k})
 	c.call("session/archive", map[string]string{"session_id": a})
 	refused(c.request("workspace/remove", map[string]string{"workspace_id": workspace}), operationFailed, "workspace has sessions")
@@ -744,7 +743,7 @@ func (l *lifecycle) apply(m message) {
 			sess.open = max(sess.open-max(sess.taken, 1), 0)
 			sess.taken = 0
 			sess.long = false
-			if l.sessions[sess.recipient] != nil && (u.Type != agent.UpdateExited || !sess.deleting) {
+			if l.sessions[sess.recipient] != nil && (u.Type != agent.UpdateExited || !l.beingDeleted(sess)) {
 				l.pending[sess.id]++
 			}
 		}
@@ -914,9 +913,6 @@ func (l *lifecycle) send(target *lifecycleSession, text string) {
 func (l *lifecycle) refusal(method string, target *lifecycleSession) string {
 	switch method {
 	case "session/destroy":
-		if slices.ContainsFunc(l.sorted(), func(other *lifecycleSession) bool { return other.parent == target.id }) {
-			return "session has child sessions"
-		}
 		if target.dirty {
 			return "worktree has uncommitted changes"
 		}
@@ -938,6 +934,11 @@ func (l *lifecycle) refusal(method string, target *lifecycleSession) string {
 // busy is whether sess or a session beneath it runs a long turn.
 func (l *lifecycle) busy(sess *lifecycleSession) bool {
 	return sess.long || slices.ContainsFunc(l.sorted(), func(other *lifecycleSession) bool { return other.parent == sess.id && l.busy(other) })
+}
+
+// beingDeleted includes descendants of the session named in the request.
+func (l *lifecycle) beingDeleted(sess *lifecycleSession) bool {
+	return sess != nil && (sess.deleting || l.beingDeleted(l.sessions[sess.parent]))
 }
 
 // predicted sends a request the model predicts oxd accepts or refuses, and
