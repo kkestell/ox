@@ -12,7 +12,7 @@ Write a plan without changing the code.
 
 ## Establish the work
 
-1. Read `<feature_description> $ARGUMENTS </feature_description>`. If it is empty, ask the user what to plan with the AskUserQuestion tool and stop.
+1. Read `<feature_description> $ARGUMENTS </feature_description>`. If it is empty, reply that it names nothing to plan and stop.
 2. If it names a milestone file in `docs/dev/web-ui/milestones/`, read that file, the milestone files before it, and `docs/dev/web-ui/reference/README.md`. Together they are the brief: plan to deliver only the rules the task names, keep every rule and decision they record, and settle what they leave open yourself, except product questions. Each behavior rule the task delivers gets a test; how it looks is left to the visual check. If it names a brief in `.agents/briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
 
 ## Explore the code
@@ -41,14 +41,12 @@ Write a plan without changing the code.
 
 ## Check your assumptions
 
-15. If the list is `None.`, go to Stage. Otherwise, present the entries to the user with the AskUserQuestion tool, in one call, numbered, most consequential first. Give each entry in the same form as in the plan. The user answers only the entries they want changed; the rest stand. Wait for the answer.
-16. Edit the affected lines of the plan for each changed entry; do not rewrite the plan. Mark each entry kept or changed, and to what. If a change reopens a product question, present it the same way.
+15. Ask the user nothing. Plan each entry's recommended option, and list every entry in the final response as `Needs decision`, numbered, most consequential first, in the same form as in the plan. The orchestrator carries any other answer into the work.
 
 ## Stage
 
-When the user answers a product question that later tasks of the web client rewrite need, also add the answer under "Decisions made during the build" in its milestone file in `docs/dev/web-ui/milestones/`, and stage that file.
-17. Stage the plan. Do not stage anything else. Do not commit.
-18. Give the final response and stop.
+16. Stage the plan. Do not stage anything else. Do not commit.
+17. Give the final response and stop.
 
 ## Final response
 

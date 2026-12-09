@@ -36,7 +36,17 @@ Where it went, largest first:
    finding cost a fix, a review, and a second visual session; two of the four
    such rounds fixed the capture script, not the client.
 
-## Proposed cuts
+## Cuts
+
+The user approved 2, 3, 5, and the items below them, and kept the two-level
+orchestration. The skills carry them in the commit after this retro:
+orchestrators never call `read_session`; only the closing check runs a visual
+session, and its fixes get no recheck; planning, Medium work, and complex fixes
+run on Pi; a fix of a few lines gets no review; no session but the top
+orchestrator asks the user; and a finished session is archived in the turn that
+starts the next.
+
+Proposed:
 
 1. **One orchestrator.** The top orchestrator runs `/ox-milestone` and
    `/ox-task` itself, with no milestone orchestrator between it and the stage

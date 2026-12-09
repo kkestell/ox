@@ -22,7 +22,7 @@ Ox is replacing its deleted SwiftUI app with a React web client, built on the `w
 
 ## Watch the process
 
-While a milestone runs, you own the workflow as well as the outcome. Read each report for signs that the process, not the code, is going wrong: a stage looping on fix rounds, a session struggling with a tool or an environment, sessions doing work nobody will use, a skill contradicting another skill, `AGENTS.md`, or the user's direction, or stages running out of order. When you see one, read the transcripts involved with `read_session` to find the cause.
+While a milestone runs, you own the workflow as well as the outcome. Read each report for signs that the process, not the code, is going wrong: a stage looping on fix rounds, a session struggling with a tool or an environment, sessions doing work nobody will use, a skill contradicting another skill, `AGENTS.md`, or the user's direction, or stages running out of order. When you see one, find the cause from the reports, the repository, and the files the stages wrote. Never call `read_session`.
 
 - Correct an orchestrator that departs from its skill by message, quoting the step.
 - Bring a change to a skill, a doc, or the tooling to the user with its cost and tradeoffs, and make it only once they approve. Commit it with `git commit --only`, and tell the milestone orchestrator to re-read the skill it changed.

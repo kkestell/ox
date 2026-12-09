@@ -37,20 +37,19 @@ This skill and `.agents/reviews/` are for code reviews. Plan critiques and stand
 ## Fix
 
 8. Fix every `Trivial` finding. If a fix turns out to need a decision, revert it and mark the finding `Needs decision`.
-9. Ask the user to decide each `Needs decision` finding with the AskUserQuestion tool, one focused question at a time, and wait for the answer. Ask as the user experiences the product: what they would see happen, the options as they would experience them, and a recommendation. Leave out code names and internal mechanisms. The user should be able to answer without reading the code.
-10. Fix each `Needs decision` finding as the user decided.
-11. Validate the fixes. Fix failures before continuing. Change each finding's label to `Fixed`.
+9. Ask the user nothing. Leave each `Needs decision` finding unfixed, and list it in the final response as the user experiences the product: what they would see happen, the options as they would experience them, and a recommendation, without code names or internal mechanisms.
+10. Validate the fixes. Fix failures before continuing. Change each finding's label to `Fixed`.
 
 ## Report
 
-12. Read `.agents/reviews/_template.md`, or this skill's `assets/_template.md` if the workspace has none, and use it to write the review in `.agents/reviews/`. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
-13. State the scope, the brief you checked against if any, and significant gaps in coverage. Give every finding an ID in severity order, most severe first, and list it in the summary table with its fix label. Give each finding its own section with its severity, category, fix label, source location, what can happen, the evidence, and the fix. The fix is the change you made, and for a finding that needed a decision, the decision the user made. Record the checks you ran. If there are no findings, say so. End with a short verdict.
+11. Read `.agents/reviews/_template.md`, or this skill's `assets/_template.md` if the workspace has none, and use it to write the review in `.agents/reviews/`. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
+12. State the scope, the brief you checked against if any, and significant gaps in coverage. Give every finding an ID in severity order, most severe first, and list it in the summary table with its fix label. Give each finding its own section with its severity, category, fix label, source location, what can happen, the evidence, and the fix. The fix is the change you made, and a finding that needs a decision stays unfixed. Record the checks you ran. If there are no findings, say so. End with a short verdict.
 
 ## Stage
 
 When the user answers a product question that later tasks of the web client rewrite need, also add the answer under "Decisions made during the build" in its milestone file in `docs/dev/web-ui/milestones/`, and stage that file.
-14. Stage the review and the fixes. Do not stage anything else. Do not commit.
-15. Give the final response and stop.
+13. Stage the review and the fixes. Do not stage anything else. Do not commit.
+14. Give the final response and stop.
 
 ## Final response
 
