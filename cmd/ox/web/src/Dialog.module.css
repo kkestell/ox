@@ -24,7 +24,7 @@
   margin: var(--space-4) 0 var(--space-6);
 }
 
-.modal form {
+.closingForm {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -63,7 +63,7 @@
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 
-:root[data-layout="phone"] .confirmation form {
+:root[data-layout="phone"] .confirmation .closingForm {
   flex-direction: column-reverse;
 }
 

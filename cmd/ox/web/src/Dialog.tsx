@@ -5,10 +5,9 @@ import styles from "./Dialog.module.css";
 
 type DialogProps = { title: string; message: string; onClose: () => void };
 
-// Modal is a modal dialog whose form's buttons close it. Only a confirmation
-// takes the phone's bottom placement, and a prompt is a plain dialog rather
-// than an alert.
-function Modal({
+// Only a confirmation takes the phone's bottom placement. Settings has an
+// ordinary form instead of the closing form used by alerts and prompts.
+export function Modal({
   kind,
   title,
   message,
@@ -16,7 +15,7 @@ function Modal({
   onConfirm,
   children,
 }: {
-  kind: "alert" | "confirmation" | "prompt";
+  kind: "alert" | "confirmation" | "prompt" | "settings";
   title: string;
   message?: string;
   onClose: () => void;
@@ -32,7 +31,7 @@ function Modal({
   return (
     <dialog
       ref={ref}
-      role={kind === "prompt" ? undefined : "alertdialog"}
+      role={kind === "alert" || kind === "confirmation" ? "alertdialog" : undefined}
       aria-labelledby={heading}
       aria-describedby={message === undefined ? undefined : description}
       className={classNames(styles.modal, kind === "confirmation" && styles.confirmation)}
@@ -43,7 +42,13 @@ function Modal({
     >
       <h2 id={heading}>{title}</h2>
       {message !== undefined && <p id={description}>{message}</p>}
-      <form method="dialog">{children}</form>
+      {kind === "settings" ? (
+        children
+      ) : (
+        <form className={styles.closingForm} method="dialog">
+          {children}
+        </form>
+      )}
     </dialog>
   );
 }

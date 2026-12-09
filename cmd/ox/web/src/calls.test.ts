@@ -10,7 +10,10 @@ import {
   interruptSession,
   listingChanged,
   markRead,
+  openSettings,
+  removeOpenRouter,
   routeChanged,
+  saveOpenRouter,
   sendPrompt,
   toggleFolder,
 } from "./calls.ts";
@@ -72,6 +75,12 @@ function recordingRpc() {
     resolve(data: FileContent | ImageData): Promise<void>;
     reject(error: Error): Promise<void>;
   }[] = [];
+  const openrouter: {
+    method: string;
+    params: unknown;
+    resolve: (data?: { key_set: boolean }) => void;
+    reject: (error: Error) => void;
+  }[] = [];
   const marks: Methods["session/mark_read"][0][] = [];
   const replies: { resolve: () => void; reject: () => void }[] = [];
   const operations: { method: string; params: unknown; resolve: () => void; reject: (error: Error) => void }[] = [];
@@ -124,6 +133,12 @@ function recordingRpc() {
             },
           }),
         );
+      case "openrouter/get":
+      case "openrouter/set":
+      case "openrouter/clear":
+        return new Promise<Methods[M][1]>((resolve, reject) => {
+          openrouter.push({ method, params, resolve: (data) => resolve((data ?? {}) as Methods[M][1]), reject });
+        });
       case "workspace/list":
         return Promise.resolve({ workspaces: listing("a", "b") } as Methods[M][1]);
       case "harness/list":
@@ -172,7 +187,7 @@ function recordingRpc() {
         throw new Error(`unexpected call: ${method}`);
     }
   };
-  return { rpc, marks, replies, operations, probes, folders, changes, previews };
+  return { rpc, marks, replies, operations, probes, folders, changes, previews, openrouter };
 }
 
 let recording: ReturnType<typeof recordingRpc>;
@@ -193,6 +208,7 @@ afterEach(async () => {
   for (const stop of unsubscribe) stop();
   demandFiles();
   store.unload();
+  store.closeDialog();
   store.hydrateComposers(new Map());
   for (const reply of recording.replies) reply.resolve();
   await Promise.resolve();
@@ -211,6 +227,104 @@ const invalidate = (session_id = "a") =>
   filesChanged([{ method: "session/update", params: { session_id, type: "exited" } }]);
 
 const go = (hash: string) => replace(parseRoute(hash));
+
+const openRouterReading = () => {
+  const dialog = store.get().dialog;
+  expect(dialog?.kind).toBe("settings");
+  return dialog?.kind === "settings" && dialog.openrouter;
+};
+
+it("reads OpenRouter only on demand and settles key changes through daemon replies", async () => {
+  const { openrouter } = recording;
+  expect(openrouter).toHaveLength(0);
+  openSettings();
+  expect(openrouter).toHaveLength(1);
+  expect(openrouter[0]).toMatchObject({ method: "openrouter/get", params: {} });
+  expect(openRouterReading()).toEqual({ status: "loading" });
+  saveOpenRouter("key");
+  removeOpenRouter();
+  expect(openrouter).toHaveLength(1);
+  openrouter[0].resolve({ key_set: false });
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "ready", key_set: false });
+  saveOpenRouter("");
+  saveOpenRouter(" \t ");
+  removeOpenRouter();
+  store.setLink("connecting");
+  saveOpenRouter("key");
+  store.setLink("connected");
+  expect(openrouter).toHaveLength(1);
+  saveOpenRouter(" key ");
+  saveOpenRouter("other");
+  removeOpenRouter();
+  expect(openrouter).toHaveLength(2);
+  expect(openrouter[1]).toMatchObject({ method: "openrouter/set", params: { key: " key " } });
+  expect(openRouterReading()).toEqual({ status: "saving" });
+  openrouter[1].reject(new RpcError("write refused", -32000));
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "ready", key_set: false, error: "write refused" });
+  saveOpenRouter("key");
+  expect(openRouterReading()).toEqual({ status: "saving" });
+  openrouter[2].resolve();
+  await Promise.resolve();
+  expect(openRouterReading()).toMatchObject({ status: "ready", key_set: true });
+  saveOpenRouter("other");
+  expect(openrouter).toHaveLength(3);
+  removeOpenRouter();
+  removeOpenRouter();
+  saveOpenRouter("other");
+  expect(openrouter).toHaveLength(4);
+  expect(openrouter[3]).toMatchObject({ method: "openrouter/clear", params: {} });
+  expect(openRouterReading()).toEqual({ status: "removing" });
+  openrouter[3].reject(new RpcError("clear refused", -32000));
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "ready", key_set: true, error: "clear refused" });
+  removeOpenRouter();
+  openrouter[4].resolve();
+  await Promise.resolve();
+  expect(openRouterReading()).toMatchObject({ status: "ready", key_set: false });
+});
+
+it("distinguishes a failed presence read and ignores replies after closing or reconnecting", async () => {
+  const { openrouter } = recording;
+  openSettings();
+  store.closeDialog();
+  openSettings();
+  openrouter[0].resolve({ key_set: true });
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "loading" });
+  connected(recording.rpc);
+  openrouter[1].reject(new RpcError("obsolete", -32000));
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "loading" });
+  openrouter[2].reject(new RpcError("read refused", -32000));
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "failed", error: "read refused" });
+  saveOpenRouter("key");
+  removeOpenRouter();
+  expect(openrouter).toHaveLength(3);
+  connected(recording.rpc);
+  openrouter[3].resolve({ key_set: true });
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "ready", key_set: true });
+  removeOpenRouter();
+  connected(recording.rpc);
+  expect(openrouter).toHaveLength(6);
+  expect(openrouter[5]).toMatchObject({ method: "openrouter/get", params: {} });
+  openrouter[4].resolve();
+  await Promise.resolve();
+  expect(openRouterReading()).toEqual({ status: "loading" });
+  openrouter[5].resolve({ key_set: false });
+  await Promise.resolve();
+  saveOpenRouter("key");
+  store.closeDialog();
+  store.showDialog({ kind: "add" });
+  openrouter[6].reject(new RpcError("obsolete write", -32000));
+  await Promise.resolve();
+  expect(store.get().dialog).toEqual({ kind: "add" });
+  connected(recording.rpc);
+  expect(openrouter).toHaveLength(7);
+});
 
 it("reads route-selected previews, rejects obsolete successes and failures, and clears on Back", async () => {
   const { previews } = recording;

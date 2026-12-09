@@ -67,7 +67,7 @@ export function DesktopLayout({
         style={{ width: sidebar.width }}
       >
         <header className={styles.sidebarHeader}>
-          <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
+          <IconButton variant="header" icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
           {sections}
           {launch}
         </header>
@@ -80,10 +80,15 @@ export function DesktopLayout({
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}
       <div className={styles.detail}>
         <header className={styles.detailHeader}>
-          {!sidebarShown && <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />}
-          {heading && <IconButton icon={ChevronLeft} label="Back" onClick={() => select(session?.id)} />}
+          {!sidebarShown && (
+            <IconButton variant="header" icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />
+          )}
+          {heading && (
+            <IconButton variant="header" icon={ChevronLeft} label="Back" onClick={() => select(session?.id)} />
+          )}
           {heading ? <FileHeading {...heading} /> : <h1 className={styles.title}>{title}</h1>}
           <IconButton
+            variant="header"
             icon={Folder}
             label="Files"
             disabled={!session}

@@ -120,16 +120,17 @@ A scene's `drafts` are written to the page's `localStorage` before it loads.
 `desktop_actions` and `phone_actions` then bring the page to the state to
 capture. Indices are zero-based and default to zero:
 
-| Step                            | Does                                                 |
-| ------------------------------- | ---------------------------------------------------- |
-| `["click", role, name, index?]` | Clicks by exact ARIA role and name.                  |
-| `["click-text", text]`          | Clicks the first exact text match.                   |
-| `["context-menu", role, name]`  | Dispatches a context-menu event.                     |
-| `["type", role, name, text]`    | Clicks and types, using Shift+Enter for line breaks. |
-| `["scroll", points]`            | Scrolls at the window's middle; positive scrolls up. |
-| `["attach", image, ...]`        | Attaches the scene's images to the file input.       |
-| `["wait", role, name]`          | Waits for an element.                                |
-| `["wait-text", text]`           | Waits for an exact text match.                       |
+| Step                            | Does                                                    |
+| ------------------------------- | ------------------------------------------------------- |
+| `["click", role, name, index?]` | Clicks by exact ARIA role and name.                     |
+| `["click-text", text]`          | Clicks the first exact text match.                      |
+| `["context-menu", role, name]`  | Dispatches a context-menu event.                        |
+| `["type", role, name, text]`    | Clicks and types, using Shift+Enter for line breaks.    |
+| `["type-label", name, text]`    | Clicks and types into a field found by its exact label. |
+| `["scroll", points]`            | Scrolls at the window's middle; positive scrolls up.    |
+| `["attach", image, ...]`        | Attaches the scene's images to the file input.          |
+| `["wait", role, name]`          | Waits for an element.                                   |
+| `["wait-text", text]`           | Waits for an exact text match.                          |
 
 Each step waits until the stand-in `oxd` has answered the requests it set off.
 `desktop_capture` and `phone_capture` capture an element by `[role, name,

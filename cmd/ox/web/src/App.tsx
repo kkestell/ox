@@ -1,4 +1,4 @@
-import { FolderPlus, MessagesSquare, Plus, SquarePen, TriangleAlert, Unplug } from "lucide-react";
+import { FolderPlus, MessagesSquare, Plus, Settings, SquarePen, TriangleAlert, Unplug } from "lucide-react";
 import { type ReactElement, useLayoutEffect } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
@@ -7,11 +7,15 @@ import {
   archiveAnyway,
   confirmRemoveWorkspace,
   deleteSession,
+  openSettings,
+  removeOpenRouter,
   removeWorkspace,
   renameSession,
+  saveOpenRouter,
   sessionAction,
 } from "./calls.ts";
 import { useMinuteClock } from "./clock.ts";
+import type { Link } from "./connection.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
@@ -23,6 +27,7 @@ import { back, open, openSession, replace, select, useRoute } from "./navigation
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
+import { SettingsDialog } from "./SettingsDialog.tsx";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
 import { sortedWorkspaces } from "./sidebar.ts";
 import { type Dialog, listedSession, store, useOx } from "./store.ts";
@@ -68,7 +73,7 @@ export function App() {
         }
       : undefined;
   const launchButton = (
-    <IconButton icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
+    <IconButton variant="header" icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
   );
   const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
   useLayoutEffect(() => {
@@ -83,11 +88,14 @@ export function App() {
     ) : undefined;
   const notice = <ConnectionNotice link={link} />;
   const footer = (
-    <IconButton
-      icon={layout === "desktop" ? Plus : FolderPlus}
-      label="Add Workspace"
-      onClick={() => store.showDialog({ kind: "add" })}
-    />
+    <>
+      <IconButton
+        icon={layout === "desktop" ? Plus : FolderPlus}
+        label="Add Workspace"
+        onClick={() => store.showDialog({ kind: "add" })}
+      />
+      <IconButton icon={Settings} label="Settings" onClick={openSettings} />
+    </>
   );
 
   const sections = <SectionControl section={section} onChange={store.setSection} />;
@@ -174,13 +182,23 @@ export function App() {
   return (
     <>
       {screen}
-      {dialog && <SessionDialog key={dialog.kind} dialog={dialog} />}
+      {dialog && <OpenDialog key={dialog.kind} dialog={dialog} link={link} />}
     </>
   );
 }
 
-function SessionDialog({ dialog }: { dialog: Dialog }): ReactElement {
+function OpenDialog({ dialog, link }: { dialog: Dialog; link: Link }): ReactElement {
   switch (dialog.kind) {
+    case "settings":
+      return (
+        <SettingsDialog
+          reading={dialog.openrouter}
+          link={link}
+          onSave={saveOpenRouter}
+          onRemove={removeOpenRouter}
+          onClose={store.closeDialog}
+        />
+      );
     case "add":
       return (
         <Prompt

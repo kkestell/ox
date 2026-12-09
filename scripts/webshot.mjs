@@ -40,9 +40,13 @@ async function act(page, [kind, ...args]) {
       return text(page, args[0]).click();
     case "context-menu":
       return target(page, args[0], args[1]).dispatchEvent("contextmenu");
-    case "type": {
-      await target(page, args[0], args[1]).click();
-      const lines = args[2].split("\n");
+    case "type":
+    case "type-label": {
+      const [locator, value] = kind === "type"
+        ? [target(page, args[0], args[1]), args[2]]
+        : [page.getByLabel(args[0], { exact: true }), args[1]];
+      await locator.click();
+      const lines = value.split("\n");
       for (const [i, line] of lines.entries()) {
         if (i > 0) await page.keyboard.press("Shift+Enter");
         await page.keyboard.type(line);

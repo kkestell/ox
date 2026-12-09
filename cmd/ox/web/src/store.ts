@@ -27,7 +27,24 @@ export type Dialog =
   | { readonly kind: "archive"; readonly session_id: string; readonly label: string; readonly reason: string }
   | { readonly kind: "add"; readonly draftId?: string }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
-  | { readonly kind: "failed"; readonly title: string; readonly message: string };
+  | { readonly kind: "failed"; readonly title: string; readonly message: string }
+  | { readonly kind: "settings"; readonly openrouter: OpenRouterReading };
+
+type OpenRouterLoad = { readonly status: "loading" };
+type OpenRouterMutation = { readonly status: "saving" } | { readonly status: "removing" };
+export type OpenRouterReading =
+  | OpenRouterLoad
+  | OpenRouterMutation
+  | { readonly status: "failed"; readonly error: string }
+  | { readonly status: "ready"; readonly key_set: boolean; readonly error?: string };
+
+export function canSaveOpenRouter(reading: OpenRouterReading, link: Link, key: string): boolean {
+  return link === "connected" && reading.status === "ready" && !reading.key_set && key.trim() !== "";
+}
+
+export function canRemoveOpenRouter(reading: OpenRouterReading, link: Link): boolean {
+  return link === "connected" && reading.status === "ready" && reading.key_set;
+}
 
 // State is everything the client shows. It is replaced on each change, with
 // the parts that did not change kept by reference, so a selector that returns
@@ -283,6 +300,33 @@ export function createStore(composers: Composers = new Map()) {
     },
     closeDialog() {
       set({ ...state, dialog: undefined });
+    },
+    beginOpenRouterRead(open = false) {
+      if (!open && state.dialog?.kind !== "settings") return;
+      const request: OpenRouterLoad = { status: "loading" };
+      set({ ...state, dialog: { kind: "settings", openrouter: request } });
+      return request;
+    },
+    settleOpenRouterRead(request: OpenRouterLoad, reading: OpenRouterReading) {
+      if (state.dialog?.kind !== "settings" || state.dialog.openrouter !== request) return;
+      set({ ...state, dialog: { kind: "settings", openrouter: reading } });
+    },
+    beginOpenRouterSave(key: string) {
+      if (state.dialog?.kind !== "settings" || !canSaveOpenRouter(state.dialog.openrouter, state.link, key)) return;
+      const request: OpenRouterMutation = { status: "saving" };
+      set({ ...state, dialog: { kind: "settings", openrouter: request } });
+      return request;
+    },
+    beginOpenRouterRemove() {
+      if (state.dialog?.kind !== "settings" || !canRemoveOpenRouter(state.dialog.openrouter, state.link)) return;
+      const request: OpenRouterMutation = { status: "removing" };
+      set({ ...state, dialog: { kind: "settings", openrouter: request } });
+      return request;
+    },
+    settleOpenRouterMutation(request: OpenRouterMutation, error?: string) {
+      if (state.dialog?.kind !== "settings" || state.dialog.openrouter !== request) return;
+      const key_set = error === undefined ? request.status === "saving" : request.status === "removing";
+      set({ ...state, dialog: { kind: "settings", openrouter: { status: "ready", key_set, error } } });
     },
     loading(id: string) {
       const old = state.load;

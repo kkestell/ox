@@ -14,3 +14,9 @@ whole client.
 - `oxd` keeps its pairing as it is, for later use.
 
 ## Decisions made during the build
+
+- Settings places the API Key label above a full-width password input, with Done
+  and Save (or Remove) in a separate footer. This replaces the cramped
+  single-line reference arrangement and heading's Done button.
+- Header icon buttons share the same bordered track in both layouts, including
+  the phone’s New Session, Back and Files controls.

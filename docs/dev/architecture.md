@@ -750,6 +750,13 @@ alone subscribes to the matching reading, displays raster images or literal
 source, and shares the transcript's syntax highlighting and colors. Read and
 image decode failures belong to the viewer.
 
+The open Settings dialog holds only the OpenRouter key's presence and its read
+or mutation state. `calls.ts` reads presence on opening Settings and on
+replacing the connection while it is open. A save or removal settles only its
+owning reading, never replaying on reconnect. The daemon owns the key; the
+password input's local draft exists only while the empty-key entry is mounted,
+and goes to the daemon only in `openrouter/set`.
+
 The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
 workspace, and the listing. Unrelated updates and repeated values keep the state
@@ -949,7 +956,10 @@ finger after a long press does not. A dialog is a native modal `<dialog>`. The
 store holds the open dialog so a failed action can show its message even after
 the component that started it has unmounted. On the phone, a centered dialog
 sits between `--visible-inset-top` and `--visible-inset-bottom`, which follow
-`visualViewport`, so a prompt stays above the on-screen keyboard.
+`visualViewport`, so a prompt stays above the on-screen keyboard. Alerts,
+confirmations and prompts use a closing form; Settings shares the modal shell
+with a non-closing form, a full-width password field beneath its label, and
+footer actions.
 
 ### Long lists
 

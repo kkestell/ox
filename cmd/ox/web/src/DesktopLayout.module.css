@@ -35,24 +35,6 @@
   margin-inline-end: auto;
 }
 
-/* The headers' buttons share the sections control's track: a bordered pill
-   one segment wide, whose inner segment fills while pressed. */
-:is(.sidebarHeader, .detailHeader) > button,
-:is(.sidebarHeader, .detailHeader) > button:is(:hover, :active, [aria-pressed="true"]):enabled {
-  box-sizing: content-box;
-  width: var(--icon-button-size);
-  height: calc(var(--icon-button-size) - var(--space-4));
-  padding: var(--space-1);
-  border: 1px solid var(--color-segmented-border);
-  border-radius: var(--radius-full);
-  background: var(--fill, var(--color-segmented-track));
-}
-
-:is(.sidebarHeader, .detailHeader) > button[aria-pressed="true"] {
-  --fill: var(--color-segmented-selected);
-  box-shadow: inset 0 0 0 var(--space-1) var(--color-segmented-track);
-}
-
 .detailHeader {
   border-bottom: 1px solid var(--color-header-separator);
   background: var(--color-header);
@@ -80,6 +62,7 @@
   flex: none;
   gap: var(--space-4);
   align-items: center;
+  justify-content: space-between;
 }
 
 .sidebarFooter button {

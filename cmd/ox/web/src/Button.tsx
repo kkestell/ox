@@ -21,14 +21,15 @@ export function IconButton({
   label,
   type = "button",
   className,
+  variant,
   ...props
-}: Omit<ButtonProps, "children"> & { icon: LucideIcon; label: string }) {
+}: Omit<ButtonProps, "children"> & { icon: LucideIcon; label: string; variant?: "header" }) {
   return (
     <button
       type={type}
       aria-label={label}
       title={label}
-      className={classNames(styles.iconButton, className)}
+      className={classNames(styles.iconButton, variant && styles[variant], className)}
       {...props}
     >
       <Icon aria-hidden />

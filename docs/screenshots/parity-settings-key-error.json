@@ -4,8 +4,8 @@
   "openrouter_error": "write the key: database is locked",
   "desktop_actions": [
     ["click", "button", "Settings"],
-    ["wait", "img", "QR code for macbook-pro.local:9443"],
-    ["type", "textbox", "API Key", "sk-or-v1-0123456789abcdef"],
+    ["wait", "heading", "OpenRouter"],
+    ["type-label", "API Key", "sk-or-v1-0123456789abcdef"],
     ["click", "button", "Save"],
     ["wait-text", "write the key: database is locked"]
   ]

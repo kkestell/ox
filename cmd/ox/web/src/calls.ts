@@ -55,6 +55,38 @@ export function connected(next: Rpc) {
   probeSelected(true);
   refreshFiles(true);
   syncPreview(true);
+  readOpenRouter();
+}
+
+function readOpenRouter(open = false) {
+  const request = store.beginOpenRouterRead(open);
+  if (!request) return;
+  call("openrouter/get", {}).then(
+    ({ key_set }) => store.settleOpenRouterRead(request, { status: "ready", key_set }),
+    (error: Error) => store.settleOpenRouterRead(request, { status: "failed", error: error.message }),
+  );
+}
+
+export function openSettings() {
+  readOpenRouter(true);
+}
+
+export function saveOpenRouter(key: string) {
+  const request = store.beginOpenRouterSave(key);
+  if (!request) return;
+  call("openrouter/set", { key }).then(
+    () => store.settleOpenRouterMutation(request),
+    (error: Error) => store.settleOpenRouterMutation(request, error.message),
+  );
+}
+
+export function removeOpenRouter() {
+  const request = store.beginOpenRouterRemove();
+  if (!request) return;
+  call("openrouter/clear", {}).then(
+    () => store.settleOpenRouterMutation(request),
+    (error: Error) => store.settleOpenRouterMutation(request, error.message),
+  );
 }
 
 // Each loading value identifies its own request. Dropping its folder, switching
