@@ -963,14 +963,25 @@ footer actions.
 
 ### Long lists
 
-The sidebar and the file tree render every row, since 1,000 simple memoized rows
-mount and paint within two frames. The mounted transcript owns its range: it
-starts with the newest 32 finished rows, the live tail, and every queued input.
-Within one viewport height of the start it adds 16 older rows at a time. Rows
-stay mounted across appends, returns to the end, and same-session refreshes. In
-production Chromium on an M4 at 4× CPU slowdown, projecting the same 2,000 mixed
-rows but mounting only 32 cut median time to first transcript paint from 749 ms
-to 153 ms.
+The sidebar and file tree render every row. An earlier isolated measurement
+mounted and painted 1,000 simple memoized rows within two frames; that is not an
+end-to-end budget for either list. `make profile-web` drives the unmodified
+production client through the real relay and scene stand-in. Playwright opens
+Chromium, and SafariDriver opens installed Safari. Shared in-page actions verify
+the same content. Chromium budgets renderer main-thread CPU time over each
+activation, and CPU time per fragment or scroll step over streaming and
+scrolling. Safari budgets activation through two frames after commit and frame
+cadence during streaming and scrolling, checked against an empty-page control.
+React profiling builds remain separate diagnostics.
+[Milestone 7](web-ui/milestones/7-performance.md#production-baseline) records
+whole-interaction baselines and budgets.
+
+The mounted transcript owns its range: it starts with the newest 32 finished
+rows, the live tail, and every queued input. Within one viewport height of the
+start it adds 16 older rows at a time. Rows stay mounted across appends, returns
+to the end, and same-session refreshes. In production Chromium on an M4 at 4×
+CPU slowdown, projecting the same 2,000 mixed rows but mounting only 32 cut
+median time to first transcript paint from 749 ms to 153 ms.
 
 The scroller is a reversed flex column with one content block in normal reading
 order. Its scroll origin is the bottom: mounting or resizing rows above the

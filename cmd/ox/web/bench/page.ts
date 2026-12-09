@@ -219,8 +219,12 @@ export async function counters(page: Page): Promise<{
       async close() {},
     };
   }
+  return chromiumCounters(page, "timeTicks");
+}
+
+export async function chromiumCounters(page: Page, timeDomain: "timeTicks" | "threadTicks") {
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Performance.enable");
+  await cdp.send("Performance.enable", { timeDomain });
   const read = async () => {
     const { metrics } = await cdp.send("Performance.getMetrics");
     return Object.fromEntries(

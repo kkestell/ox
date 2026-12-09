@@ -41,16 +41,60 @@ The web client's Playwright tests in `cmd/ox/web/tests` serve the same way, as
 `make compare` does: each test writes a scene of its own onto `_base.json`,
 serves it through the stand-in `oxd`, and opens the client through `ox`.
 
+## Checking performance budgets
+
+On the Mac, run `make profile-web` with Safari's Settings → Developer → Allow
+remote automation enabled. Keep the Mac awake and the Safari automation window
+visible and undisturbed. The target drives the normal production client through
+`ox` against the scene stand-in, first in Playwright's pinned headless Chromium,
+then in installed, headed Safari through `safaridriver`. Both use a desktop
+viewport without CPU throttling. This is not an iPhone run.
+
+Each browser gets three independent scenes and pages for each of five actions:
+open a 1,000-turn session from a short chat; follow 240 fragments at 40/s;
+scroll the long history upward over 120 frames; show 1,000 sessions in
+Workspaces from empty Active; and expand a folder with 1,000 files. Keep the
+machine otherwise quiet. The metrics are lab measures, not field input latency
+or GPU paint time.
+
+- Chromium reads the CDP `Performance` counters in the `threadTicks` time domain
+  before and after each action, including two animation frames after the content
+  commits or the scroll ends. `TaskDuration` measures main-thread CPU time
+  including short tasks, rather than time waiting for a frame or relay response.
+  Activation uses the total; streaming divides by 240 delivered fragments and
+  scrolling by 120 steps. The sample retains script, layout and style CPU times,
+  plus activation wall time or frame intervals for diagnosis. Missing or zero
+  main-thread CPU time fails the sample.
+- Safari measures DOM activation to two frames after commit, and nearest-rank
+  frame-interval p95 during streaming and scrolling. Before and after each
+  action, an empty Safari page must sustain a frame p95 of at most 20 ms over
+  120 intervals; otherwise the sample is invalid.
+
+Each sample must reach its content, not just a loading or selection flag. The
+stream needs the acknowledged source cadence, checkpoints on distinct frames,
+the exact rendered reply and bottom following; the scroll must reveal an older,
+previously unmounted passage. List checks reach a distant row after the timed
+action. A hidden page or page error invalidates the sample. The median of three
+valid samples is compared at full precision to the fixed
+[Milestone 7 limits](web-ui/milestones/7-performance.md#production-baseline). A
+slow sample is not retried. The run replaces `.state/web-profile/` with
+per-repetition `result.json` files (environment, raw timing and outcome) or
+failure diagnostics, plus `matrix.json` (all samples, ranges, medians, limits
+and verdicts). An over-budget median, missing or invalid measurement, absent
+limit or browser/driver failure makes the command exit nonzero. WebKit is not a
+substitute for Safari.
+
 ## Profiling long transcripts
 
 `make profile-transcript` runs an opt-in Playwright benchmark, separate from the
-ordinary test suite. It generates a scene on `_base.json` with 1,000 completed
-prompt/reply/tool turns (3,000 finished rows and 5,000 recorded updates). The
-existing stand-in `oxd` and real relay deliver the snapshot and then 240 text
-fragments at 40 updates/s after a live prompt. The reply contains paragraphs, a
-list, and growing TypeScript fences. The page opens at the newest passage in
-dark mode without admitting older rows. Each browser and build mode gets a fresh
-scene and page; the four passes run serially without retries.
+ordinary test suite and `make profile-web`. Its WebKit project is Playwright's
+engine, not installed Safari. It generates a scene on `_base.json` with 1,000
+completed prompt/reply/tool turns (3,000 finished rows and 5,000 recorded
+updates). The existing stand-in `oxd` and real relay deliver the snapshot and
+then 240 text fragments at 40 updates/s after a live prompt. The reply contains
+paragraphs, a list, and growing TypeScript fences. The page opens at the newest
+passage in dark mode without admitting older rows. Each browser and build mode
+gets a fresh scene and page; the four passes run serially without retries.
 
 The normal production build supplies frame intervals and browser measurements. A
 separate production React profiling build aliases `react-dom/client` to
