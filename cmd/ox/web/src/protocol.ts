@@ -95,6 +95,9 @@ export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
   "skill/list": [Empty, { skills: Skill[] }];
+  "openrouter/get": [Empty, { key_set: boolean }];
+  "openrouter/set": [{ key: string }, Empty];
+  "openrouter/clear": [Empty, Empty];
   "session/configure": [SettingsPatch & { session_id: string }, Empty];
   "session/list_folder": [{ session_id: string; path: string }, { entries: FolderEntry[] }];
   "session/list_changes": [{ session_id: string }, Changes];
