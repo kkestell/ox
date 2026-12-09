@@ -29,6 +29,15 @@ keep their own native conversation files so parked sessions can resume.
 - **Generated plugin and extension:** regenerated on `oxd` startup from your
   installed skills and Ox's built-in Pi extension.
 
+## Browser storage
+
+The web client saves unsent text for existing sessions in local storage under
+`ox.messages`, keyed by session ID. It is local to the browser and relay origin,
+not shared with other devices. The client removes a draft when its session is
+destroyed. Text taken by an in-flight send remains in the saved draft until
+acknowledgment. Reloading during a send restores that text for review, without
+automatically retrying a send whose acceptance is unknown.
+
 ## Keychain items
 
 | Platform | Service / Account                                        | Purpose                                                          |

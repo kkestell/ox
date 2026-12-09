@@ -211,12 +211,15 @@ class Fixture:
         self.openrouter_key = bool(self.scene.get("openrouter_key", False))
         self.live = {}
         self.removed = set()
+        self.message_serial = 0
         for sid, spec in self.sessions.items():
             settings = default_settings(spec["harness"])
             settings.update({k: spec[k] for k in ("model", "effort", "permission_mode") if k in spec})
             self.live[sid] = dict(settings, label=spec["label"], unread=spec.get("unread"), pending=spec.get("pending"),
                                   pinned=bool(spec.get("pinned")), archived=bool(spec.get("archived")),
-                                  worktree_work=spec.get("worktree_work"))
+                                  worktree_work=spec.get("worktree_work"), state=spec["state"],
+                                  queued=copy.deepcopy(spec.get("queued", [])),
+                                  approval=self.scene.get("approvals", {}).get(sid))
 
     def session(self, params):
         sid = params.get("session_id")
@@ -242,7 +245,7 @@ class Fixture:
                     continue
                 spec = self.sessions[sid]
                 entry = dict(session_id=sid, label=self.live[sid]["label"], harness=spec["harness"],
-                             created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=spec["state"])
+                             created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=self.live[sid]["state"])
                 if spec["parent"]:
                     entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
                 if self.live[sid]["unread"]:
@@ -274,7 +277,7 @@ class Fixture:
 
     def session_images(self, sid):
         ids = set()
-        for entry in self.history(sid) + self.sessions[sid].get("queued", []):
+        for entry in self.history(sid) + self.live[sid]["queued"]:
             ids.update(entry.get("images", []))
         return ids
 
@@ -312,7 +315,7 @@ class Fixture:
             if (efforts and effort not in efforts) or (not efforts and effort):
                 raise StandInError(-32602, f"unknown effort {effort} for {model}")
             change = dict(model=model, effort=effort)
-            if spec["state"] in ("running", "requires_action"):
+            if live["state"] in ("running", "requires_action"):
                 live["pending"] = None if change == dict(model=live["model"], effort=live["effort"]) else change
             else:
                 live.update(change)
@@ -387,14 +390,14 @@ class Fixture:
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
-                approval = self.scene.get("approvals", {}).get(sid)
+                approval = live["approval"]
                 approvals = []
                 if approval:
                     approvals.append(dict(request_id=f"req-{sid}", request=dict(
                         subtype="can_use_tool", tool_name=approval["tool"], input=approval.get("input", {}),
                         tool_use_id="toolu_wait")))
                 reply = dict(model=live["model"], effort=live["effort"], permission_mode=live["permission_mode"],
-                             state=spec["state"], queued=spec.get("queued", []), approvals=approvals,
+                             state=live["state"], queued=live["queued"], approvals=approvals,
                              history=self.history(sid))
                 if live["pending"]:
                     reply["pending"] = live["pending"]
@@ -410,7 +413,7 @@ class Fixture:
                 spec = self.session(params)
                 archive = method == "session/archive"
                 members = list(self.family(spec))
-                if archive and any(s["state"] in ("running", "requires_action") or s.get("configuring") for s in members):
+                if archive and any(self.live[s["id"]]["state"] in ("running", "requires_action") or s.get("configuring") for s in members):
                     raise StandInError(-32002, "session is busy")
                 if not archive and spec["parent"] and self.live[spec["parent"]]["archived"]:
                     raise StandInError(-32000, "parent session is archived")
@@ -485,17 +488,53 @@ class Fixture:
                     live["unread"] = notified_params.get("unread")
                 elif live is not None and notified == "session/read":
                     live["unread"] = None
+                elif live is not None and notified == "session/update":
+                    kind = notified_params.get("type")
+                    if kind == "state":
+                        live["state"] = notified_params["state"]
+                    elif kind == "parked":
+                        live["state"] = "parked"
+                    elif kind == "prompt_queued":
+                        live["queued"].append({k: v for k, v in notified_params.items() if k not in ("type", "session_id")})
+                    elif kind in ("prompt", "prompt_cancelled"):
+                        live["queued"] = [q for q in live["queued"] if q["message_id"] != notified_params.get("message_id")]
                 self.notify(notified, notified_params)
                 return {}
             case "session/configure":
                 return self.configure(params)
             case "session/send":
                 spec = self.session(params)
-                if self.live[spec["id"]]["archived"]:
+                sid = spec["id"]
+                live = self.live[sid]
+                if live["archived"]:
                     raise StandInError(-32000, "session is archived")
-                if spec.get("queued"):
+                if not params.get("text", "").strip():
+                    raise StandInError(-32602, "text is empty")
+                if live["queued"]:
                     raise StandInError(-32002, "session is busy")
-                raise StandInError(-32000, "the stand-in oxd runs no harness")
+                if not spec.get("accept_prompts"):
+                    raise StandInError(-32000, "the stand-in oxd runs no harness")
+                self.message_serial += 1
+                queued = dict(message_id=f"accepted-{self.message_serial}", text=params["text"])
+                live["queued"].append(queued)
+                self.notify("session/update", dict(session_id=sid, type="prompt_queued", **queued))
+                if live["state"] not in ("running", "requires_action"):
+                    live["state"] = "running"
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running"))
+                return dict(message_id=queued["message_id"])
+            case "session/interrupt":
+                spec = self.session(params)
+                sid = spec["id"]
+                live = self.live[sid]
+                for queued in live["queued"]:
+                    self.notify("session/update", dict(session_id=sid, type="prompt_cancelled", **queued))
+                live["queued"] = []
+                if live["approval"]:
+                    self.notify("session/update", dict(session_id=sid, type="approval_cancelled", request_id=f"req-{sid}"))
+                    live["approval"] = None
+                live["state"] = "idle"
+                self.notify("session/update", dict(session_id=sid, type="state", state="idle"))
+                return {}
             case _:
                 raise StandInError(-32601, "method not found")
 

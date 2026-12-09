@@ -19,10 +19,9 @@ import { useLayout, useVisibleInsets } from "./layout.ts";
 import { back, open, openSession, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
+import { SessionDetail } from "./SessionDetail.tsx";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
 import { type Dialog, listedSession, store, useOx } from "./store.ts";
-
-import { Transcript } from "./Transcript.tsx";
 
 export function App() {
   const link = useOx((s) => s.link);
@@ -86,7 +85,13 @@ export function App() {
     ) : failed ? (
       <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={failed.message} />
     ) : (
-      <Transcript key={id} id={id} />
+      <SessionDetail
+        key={id}
+        id={id}
+        layout={layout}
+        visible={layout === "desktop" || (route.kind === "session" && route.view.kind === "detail")}
+        dialogOpen={!!dialog}
+      />
     ));
 
   const screen =

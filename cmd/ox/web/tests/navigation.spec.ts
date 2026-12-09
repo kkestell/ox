@@ -116,6 +116,8 @@ test.describe("phone", () => {
     await expect(heading(page, "Alpha")).toBeVisible();
     await expect(button(page, "Back")).toBeVisible();
     await expect(sessions(page)).toBeHidden();
+    const editor = page.getByRole("textbox", { name: "Message" });
+    await editor.fill("Unsent notes");
     const transcript = page.getByRole("region", { name: "Transcript" });
     const tail = (text: string) => oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text });
     await tail(Array.from({ length: 80 }, (_, i) => `Passage ${i + 1}.`).join("\n\n"));
@@ -130,6 +132,7 @@ test.describe("phone", () => {
 
     await tail("\n\nArrived while away.");
     await page.goBack();
+    await expect(editor).toHaveValue("Unsent notes");
     await expect(heading(page, "Alpha notes")).toBeInViewport();
     await expect(jump).toBeInViewport();
     await expect(page.getByText("Arrived while away.")).toBeAttached();

@@ -88,6 +88,8 @@ test.describe(() => {
     await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: "Only before refresh" });
     const transient = page.getByText("Only before refresh", { exact: true });
     await expect(transient).toBeVisible();
+    const editor = page.getByRole("textbox", { name: "Message" });
+    await editor.fill("Unsent field notes");
     const resize = page.getByRole("separator", { name: "Resize Inspector" });
     let width = "";
     if (!isPhone()) {
@@ -123,6 +125,7 @@ test.describe(() => {
     await expect(body).toBeVisible();
     gate.resolve();
     await expect(transient).toHaveCount(0);
+    await expect(editor).toHaveValue("Unsent field notes");
     await expect(notes).toBeInViewport();
     await expect(jump).toBeInViewport();
     await expect(tail).not.toBeInViewport();

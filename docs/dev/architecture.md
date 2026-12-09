@@ -670,8 +670,9 @@ Across components:
 
 - `calls.ts` is the one caller of `oxd`.
 - `App` alone reads the route and layout and selects the shell's state.
-  `Transcript` reads the selected session's projection directly from the store;
-  every other component takes props and renders.
+  `SessionDetail` reads the selected session's composer state and listing;
+  `Transcript` independently reads its projection. Presentation components take
+  props and render.
 - Each fact has one owner:
 
 | Owner           | Owns                                                                                                                                            | Access                                                                             |
@@ -724,9 +725,10 @@ every consumer and selectors over `useSyncExternalStore` are all a library would
 add.
 
 `App` subscribes to the shell's state, including a matching failed session load,
-not the transcript itself. The transcript, keyed by session ID, subscribes to
-its matching projection. Replacing the growing projection renders the transcript
-without rendering the shell or layout.
+not the transcript itself. The detail is keyed by session ID and contains the
+memoized transcript and the composer as column siblings. Replacing the growing
+projection renders the transcript without rendering the shell or composer;
+editing the composer does not render the transcript.
 
 The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
@@ -735,6 +737,18 @@ itself. Replacing the listing on reconnect or switching layouts preserves the
 sidebar's section, collapsed groups, and open families. When a listing change
 removes the selected session, the client clears the route and unloads the
 transcript; absence from the first listing does not clear a linked session.
+
+### Composer
+
+The store owns unsent text and one in-flight send or interrupt per existing
+session. `calls.ts` takes text through the store before issuing a send, and
+settles the same request on its originating session. A refusal restores the sent
+text before any subsequent edits and displays its error above the editor.
+Acceptance, queuing and execution come only from `oxd`. The page persists only
+the unsent text projection, as
+[Files and storage](../storage.md#browser-storage) describes. A started local
+send invokes the transcript's jump through a view-local reference in
+`SessionDetail`; remote prompts do not.
 
 ### Transcript
 
@@ -784,8 +798,8 @@ following. To hold a passage while away, or a header when opening a disclosure,
 the view measures the distance from the leading visible row to the content's
 end. A change below that row changes this distance; a prepend does not. The
 phone session level uses `layout.ts`'s visual viewport insets together with its
-safe area to leave the transcript above the keyboard. Files hides the view
-without replacing its last visible measurement.
+safe area to leave the transcript and its in-flow composer above the keyboard.
+Files hides the view without replacing its last visible measurement.
 
 A tail-only batch extends the tail without copying the row array or re-rendering
 the sidebar or existing rows. For replies, `markdown.ts` parses only the open

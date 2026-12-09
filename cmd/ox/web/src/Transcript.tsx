@@ -1,5 +1,5 @@
 import { ArrowDown, TriangleAlert } from "lucide-react";
-import { memo, useCallback, useState } from "react";
+import { memo, type RefObject, useCallback, useLayoutEffect, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
@@ -109,12 +109,13 @@ const PreviewBlock = memo(function PreviewBlock({ block }: { block: Block }) {
 const Blocks = memo(function Blocks({ blocks }: { blocks: readonly Block[] }) {
   return blocks.map((block) => <PreviewBlock key={block.start} block={block} />);
 });
-export function Transcript({ id }: { id: string }) {
+type JumpRef = RefObject<(() => void) | undefined>;
+export const Transcript = memo(function Transcript({ id, jump }: { id: string; jump: JumpRef }) {
   const transcript = useOx((s) => (s.load?.id === id && "transcript" in s.load ? s.load.transcript : undefined));
-  return transcript ? <TranscriptView id={id} transcript={transcript} /> : null;
-}
+  return transcript ? <TranscriptView id={id} transcript={transcript} jump={jump} /> : null;
+});
 
-function TranscriptView({ id, transcript }: { id: string; transcript: Projection }) {
+function TranscriptView({ id, transcript, jump }: { id: string; transcript: Projection; jump: JumpRef }) {
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
   const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
@@ -130,6 +131,12 @@ function TranscriptView({ id, transcript }: { id: string; transcript: Projection
   );
   const { rows, tail, queued } = transcript;
   const follow = useTranscriptFollow(open, rows.length);
+  useLayoutEffect(() => {
+    jump.current = follow.jump;
+    return () => {
+      jump.current = undefined;
+    };
+  }, [jump, follow.jump]);
   const pending = Array.from(queued.values()).flat();
   return (
     <div className={styles.frame}>

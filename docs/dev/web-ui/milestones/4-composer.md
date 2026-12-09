@@ -72,3 +72,6 @@ before it scrolls.
   line of its prompt and a document mark.
 
 ## Decisions made during the build
+
+- Each existing session keeps its own unsent message in the browser across
+  session switches, reloads, and browser restarts.

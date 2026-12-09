@@ -63,6 +63,26 @@ export function sessionAction(action: SessionAction, session: ListedSession) {
   }
 }
 
+export function sendPrompt(id: string): boolean {
+  const request = store.beginComposer(id, "send");
+  if (request?.kind !== "send") return false;
+  call("session/send", { session_id: id, text: request.text }).then(
+    () => store.settleComposer(id, request),
+    (error: Error) => store.settleComposer(id, request, error.message),
+  );
+  return true;
+}
+
+export function interruptSession(id: string): boolean {
+  const request = store.beginComposer(id, "interrupt");
+  if (!request) return false;
+  call("session/interrupt", { session_id: id }).then(
+    () => store.settleComposer(id, request),
+    (error: Error) => store.settleComposer(id, request, error.message),
+  );
+  return true;
+}
+
 // renameSession sends the title as typed; oxd trims it.
 export function renameSession(id: string, title: string) {
   call("session/rename", { session_id: id, title }).catch(failed("Can’t Rename Session"));

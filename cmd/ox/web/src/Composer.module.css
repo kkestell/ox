@@ -1,0 +1,111 @@
+.composer {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: var(--space-4) var(--space-6);
+  gap: var(--space-4);
+}
+
+.frame {
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+
+.surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-composer);
+}
+
+.surface[aria-disabled="true"] {
+  opacity: var(--opacity-muted);
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: var(--composer-line);
+  max-height: calc(8 * var(--composer-line) + 2 * var(--space-2));
+  overflow: hidden;
+}
+
+.editor > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2);
+  border: 0;
+  font: inherit;
+  font-size: var(--text-body);
+  line-height: var(--composer-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mirror {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.editor textarea {
+  resize: none;
+  background: transparent;
+  color: var(--color-label);
+  outline: none;
+  overflow-y: auto;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding-top: var(--space-2);
+}
+
+.actions .action {
+  --icon-button-size: var(--composer-action-size);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.actions .action:enabled:is(:hover, :active) {
+  background: var(--color-accent);
+}
+
+.actions .action:disabled {
+  background: var(--color-fill);
+  color: var(--color-label-tertiary);
+  pointer-events: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--color-destructive);
+  overflow-wrap: anywhere;
+}
+
+.error svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}

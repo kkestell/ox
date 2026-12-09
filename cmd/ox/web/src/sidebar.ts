@@ -1,4 +1,4 @@
-import type { ListedSession, Workspace } from "./protocol.ts";
+import { type ListedSession, type Workspace, working } from "./protocol.ts";
 
 export type Section = "active" | "workspaces" | "archived";
 export type Collapsed = Readonly<Record<"workspaces" | "archived", ReadonlySet<string>>>;
@@ -86,22 +86,21 @@ export function sidebarGroups(
 export type SessionAction = "pin" | "unpin" | "rename" | "archive" | "unarchive" | "delete";
 export type SessionMenuItem = { action: SessionAction; disabled?: boolean };
 
+export function canUnarchive(listing: readonly Workspace[], session: ListedSession): boolean {
+  return !listing.some(({ sessions }) => sessions.some((s) => s.session_id === session.child?.parent_id && s.archived));
+}
+
 // Menu rules count the whole family, including archived and hidden rows.
 export function sessionMenu(listing: readonly Workspace[], id: string) {
   for (const { sessions } of listing) {
     const session = sessions.find((s) => s.session_id === id);
     if (!session) continue;
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
-    const busy = (s: ListedSession): boolean =>
-      s.state === "running" || s.state === "requires_action" || !!children.get(s.session_id)?.some(busy);
+    const busy = (s: ListedSession): boolean => working(s.state) || !!children.get(s.session_id)?.some(busy);
     const items: SessionMenuItem[] = [];
     if (!session.child) items.push({ action: session.pinned ? "unpin" : "pin" }, { action: "rename" });
     if (session.archived) {
-      const parent = session.child?.parent_id;
-      items.push({
-        action: "unarchive",
-        disabled: !!parent && sessions.some((s) => s.session_id === parent && s.archived),
-      });
+      items.push({ action: "unarchive", disabled: !canUnarchive(listing, session) });
     } else items.push({ action: "archive", disabled: busy(session) });
     items.push({ action: "delete" });
     return { session, items };

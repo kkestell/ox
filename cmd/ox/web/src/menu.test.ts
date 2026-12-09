@@ -8,4 +8,11 @@ it("places a menu at its point, flipped to stay on screen", () => {
   expect(place(100, 20)).toEqual({ x: 20, y: 20 });
   expect(place(30, 75)).toEqual({ x: 30, y: 25 });
   expect(place(60, 80)).toEqual({ x: 0, y: 30 });
+  expect(
+    menuPosition(
+      { x: 100, y: 170 },
+      { width: 80, height: 50 },
+      { width: 120, height: 100, offsetTop: 80, offsetLeft: 20 },
+    ),
+  ).toEqual({ x: 20, y: 120 });
 });

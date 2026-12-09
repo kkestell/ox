@@ -3,9 +3,19 @@ import { type MouseEvent, type PointerEvent, useCallback, useEffect, useRef } fr
 export type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 
-export function menuPosition(at: Point, size: Size, viewport: Size): Point {
-  const place = (p: number, length: number, limit: number) => Math.max(0, p + length <= limit ? p : p - length);
-  return { x: place(at.x, size.width, viewport.width), y: place(at.y, size.height, viewport.height) };
+export function menuPosition(
+  at: Point,
+  size: Size,
+  viewport: Size & { offsetLeft?: number; offsetTop?: number },
+): Point {
+  const place = (p: number, length: number, limit: number, offset: number) => {
+    const local = p - offset;
+    return offset + Math.max(0, Math.min(limit - length, local + length <= limit ? local : local - length));
+  };
+  return {
+    x: place(at.x, size.width, viewport.width, viewport.offsetLeft ?? 0),
+    y: place(at.y, size.height, viewport.height, viewport.offsetTop ?? 0),
+  };
 }
 
 export function useMenuTrigger(onMenu?: (at: Point) => void) {

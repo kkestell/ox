@@ -20,9 +20,15 @@ export function Menu({
     const menu = ref.current!;
     const previous = document.activeElement;
     menu.showPopover();
-    const { x, y } = menuPosition(at, menu.getBoundingClientRect(), { width: innerWidth, height: innerHeight });
-    menu.style.left = `${x}px`;
-    menu.style.top = `${y}px`;
+    const viewport = visualViewport!;
+    const position = () => {
+      const { x, y } = menuPosition(at, menu.getBoundingClientRect(), viewport);
+      menu.style.left = `${x}px`;
+      menu.style.top = `${y}px`;
+    };
+    position();
+    viewport.addEventListener("resize", position);
+    viewport.addEventListener("scroll", position);
     (menu.querySelector<HTMLButtonElement>("button:enabled") ?? menu).focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {
       if (!menu.contains(event.target as Node)) onClose();
@@ -38,6 +44,8 @@ export function Menu({
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", keydown);
+      viewport.removeEventListener("resize", position);
+      viewport.removeEventListener("scroll", position);
       menu.hidePopover();
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };

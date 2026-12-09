@@ -9,6 +9,8 @@
   --color-sidebar: light-dark(#ededed, #242424);
   --color-header: light-dark(#fff, #222);
   --color-popover: light-dark(#fff, #171717);
+  --color-composer: light-dark(#fff, #242424);
+  --color-composer-border: var(--color-separator);
 
   /* Text */
   --color-label: light-dark(#000, #fff);
@@ -140,6 +142,8 @@
   --empty-state-icon-size: 48px;
   --jump-size: 44px;
   --jump-icon: 24px;
+  --composer-line: 1.4em;
+  --composer-action-size: var(--icon-button-size);
 }
 
 /* The tokens whose value differs in the phone layout, which App marks on

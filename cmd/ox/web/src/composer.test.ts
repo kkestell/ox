@@ -1,0 +1,67 @@
+import { expect, it } from "vitest";
+import {
+  decodeComposers,
+  eligible,
+  emptyComposer,
+  encodeComposers,
+  primary,
+  restore,
+  sendOnReturn,
+} from "./composer.ts";
+import type { ListedSession, SessionState } from "./protocol.ts";
+
+it.each<SessionState>(["parked", "idle", "background", "running", "requires_action"])(
+  "chooses the primary action in %s",
+  (state) => {
+    const session: ListedSession = {
+      session_id: "a",
+      label: "A",
+      harness: "pi",
+      created_at: "",
+      directory: "/a",
+      state,
+    };
+    const working = state === "running" || state === "requires_action";
+    for (const text of ["", " \n\t", "send me"]) {
+      const draft = { text };
+      const blank = !text.trim();
+      expect(primary(session, draft)).toEqual({
+        kind: blank && working ? "interrupt" : "send",
+        enabled: !blank || working,
+      });
+      expect(eligible(session, draft, "interrupt")).toBe(working);
+      expect(primary({ ...session, archived: true }, draft).enabled).toBe(false);
+      expect(primary(session, { ...draft, pending: { kind: "interrupt" } }).enabled).toBe(false);
+    }
+  },
+);
+it("sends only for desktop Return without shift or composition", () => {
+  expect(sendOnReturn("desktop", "Enter", false, false)).toBe(true);
+  expect(sendOnReturn("desktop", "Enter", true, false)).toBe(false);
+  expect(sendOnReturn("desktop", "Enter", false, true)).toBe(false);
+  expect(sendOnReturn("phone", "Enter", false, false)).toBe(false);
+  expect(sendOnReturn("desktop", "Escape", false, false)).toBe(false);
+});
+it("restores the taken text ahead of later editing and saves only unsent text", () => {
+  expect(restore("first", "")).toBe("first");
+  expect(restore("first", "next")).toBe("first\nnext");
+  const saved = encodeComposers(
+    new Map([
+      ["a", { text: "next", pending: { kind: "send", text: "first" }, error: "error" }],
+      ["b", emptyComposer],
+      ["c", { text: " draft ", pending: { kind: "interrupt" } }],
+    ]),
+  );
+  expect(JSON.parse(saved)).toEqual([
+    ["a", "first\nnext"],
+    ["c", " draft "],
+  ]);
+  expect(decodeComposers(saved)).toEqual(
+    new Map([
+      ["a", { text: "first\nnext" }],
+      ["c", { text: " draft " }],
+    ]),
+  );
+  for (const invalid of [null, "not JSON", "{}", '[null,[1,"x"],["a",1],["b",""]]'])
+    expect(decodeComposers(invalid).size).toBe(0);
+});

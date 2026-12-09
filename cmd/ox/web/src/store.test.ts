@@ -45,6 +45,28 @@ const catalog: Catalog = {
 };
 
 describe("store", () => {
+  it("keeps hydrated drafts until the first listing and prunes them on removal", () => {
+    const store = createStore(
+      new Map([
+        ["a", { text: "alpha" }],
+        ["b", { text: "beta" }],
+        ["missing", { text: "old" }],
+      ]),
+    );
+    const before = store.get().composers;
+    store.apply([delta("a", "before listing")]);
+    expect(store.get().composers).toBe(before);
+    store.setListing([{ ...workspace("a"), sessions: [session("a"), session("b")] }]);
+    expect([...store.get().composers.keys()]).toEqual(["a", "b"]);
+    const loaded = store.get().composers;
+    store.apply([{ method: "session/labeled", params: { session_id: "a", label: "changed" } }]);
+    expect(store.get().composers).toBe(loaded);
+    store.apply([{ method: "session/destroyed", params: { session_id: "a" } }]);
+    expect(store.get().composers.has("a")).toBe(false);
+    expect(store.get().composers.get("b")).toBe(before.get("b"));
+    store.setListing([]);
+    expect(store.get().composers.size).toBe(0);
+  });
   it("appends a created workspace, with no sessions, to a loaded listing", () => {
     const store = createStore();
     store.setListing([workspace("a")]);

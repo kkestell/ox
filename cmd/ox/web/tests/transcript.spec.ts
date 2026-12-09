@@ -85,6 +85,7 @@ test.describe("following", () => {
         { name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Field notes", state: "running", ago: 1 }] },
       ],
       histories: { Aa1: [{ type: "text", text: paragraphs("Field note") }] },
+      session_overrides: { Aa1: { accept_prompts: true } },
     },
   });
   test("opens at the last passage and follows only while the reader stays there", async ({ page, oxd }, info) => {
@@ -135,8 +136,10 @@ test.describe("following", () => {
     await expect(line("Followed 50.")).toBeInViewport();
     await scroll(false);
     await expect(start).toBeInViewport();
-    await jump.click();
-    await expect(line("Followed 50.")).toBeInViewport();
+    await page.getByRole("textbox", { name: "Message" }).fill("Local question");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(line("Local question")).toBeInViewport();
+    await expect(jump).toHaveCount(0);
     await notify("text_delta", `\n\n${paragraphs("Final note")}`);
     await expect(line("Final note 50.")).toBeInViewport();
   });
@@ -153,7 +156,7 @@ test.describe("long history", () => {
           ...Array.from({ length: 48 }, (_, i) => [
             i === 28
               ? { type: "prompt", text: "Survey photograph", images: ["survey"] }
-              : { type: "text", text: `## Station ${i + 1}\n\n${paragraphs("Observation", i === 32 ? 43 : 4)}` },
+              : { type: "text", text: `## Station ${i + 1}\n\n${paragraphs("Observation", 4)}` },
             {
               type: "call",
               tool: "Bash",
@@ -180,7 +183,6 @@ test.describe("long history", () => {
     await page.goto("/#Aa1");
     const region = page.getByRole("region", { name: "Transcript" });
     const station = (n: number) => region.getByRole("heading", { name: `Station ${n}`, exact: true });
-    const header = region.getByRole("button", { name: "Bash: Inspect station 33 (done)", exact: true });
     const jump = page.getByRole("button", { name: "Scroll to Bottom" });
     const queue = region.getByText("Review the expedition", { exact: true });
     const update = region.getByText("An update from the field", { exact: true });
@@ -189,23 +191,38 @@ test.describe("long history", () => {
     await expect(jump).not.toBeAttached();
     await expect(station(25)).not.toBeAttached();
     await page.screenshot({ path: info.outputPath("window-open.png") });
-    // PageUp can keep scrolling after the queue leaves the viewport.
-    const pageUp = await region.evaluateHandle((el) => ({
-      ended: new Promise<void>((resolve) => el.addEventListener("scrollend", () => resolve(), { once: true })),
-    }));
-    await region.press("PageUp");
-    await pageUp.evaluate(({ ended }) => ended);
+    // Row admission and viewport assertions can finish before native keyboard scrolling does.
+    const scrollKey = async (key: string) => {
+      const scroll = await region.evaluateHandle((el) => ({
+        ended: new Promise<void>((resolve) => el.addEventListener("scrollend", () => resolve(), { once: true })),
+      }));
+      await region.press(key);
+      await scroll.evaluate(({ ended }) => ended);
+      await scroll.dispose();
+    };
+    await scrollKey("PageUp");
     await expect(jump).toBeInViewport();
     await expect(queue).not.toBeInViewport();
     await notify({ type: "text_delta", text: "\n\nA first update" });
     await expect(region.getByText("A first update", { exact: true })).toBeAttached();
     await expect(queue).not.toBeInViewport();
     await expect(jump).toBeInViewport();
-    // Bring the header into view without crossing the admission threshold.
+    // Choose a station whose header is visible just outside the admission threshold,
+    // rather than making a particular station's text match the viewport height.
     await region.evaluate((el) => {
       const oldest = el.clientHeight - el.scrollHeight;
-      el.scrollTop = oldest + el.clientHeight + 32;
+      el.scrollTop = oldest + el.clientHeight + 1;
     });
+    const bounds = (await region.boundingBox())!;
+    const headers = region.getByRole("button", { name: /^Bash: Inspect station \d+ \(done\)$/ });
+    const visibleName = await headers.evaluateAll((elements, { y, height }) => {
+      const visible = elements.find((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top >= y && box.bottom <= y + height;
+      });
+      return visible?.getAttribute("aria-label");
+    }, bounds);
+    const header = region.getByRole("button", { name: visibleName!, exact: true });
     await expect(header).toBeInViewport();
     await header.click();
     await expect(header).toHaveAttribute("aria-expanded", "true");
@@ -237,13 +254,13 @@ test.describe("long history", () => {
     await holds();
     await page.screenshot({ path: info.outputPath("window-retained.png") });
     await expect(station(9)).not.toBeAttached();
-    await region.press("Home");
-    await expect(station(17)).toBeAttached();
-    await region.press("Home");
-    await expect(station(9)).toBeAttached();
-    await region.press("Home");
-    await expect(station(1)).toBeAttached();
-    await region.press("Home");
+    // A single native Home animation can admit several windows. Only scroll again
+    // when an older station is still missing, or the mounted start is not reached.
+    for (const n of [17, 9, 1]) {
+      if (!(await station(n).count())) await scrollKey("Home");
+      await expect(station(n)).toBeAttached();
+    }
+    if (await region.evaluate((el) => el.scrollTop > el.clientHeight - el.scrollHeight + 1)) await scrollKey("Home");
     await expect(station(1)).toBeInViewport();
     await jump.click();
     await expect(jump).not.toBeAttached();

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Attention } from "./attention.ts";
+import { type ComposerState, type Composers, eligible, emptyComposer, type Operation, restore } from "./composer.ts";
 import type { Link } from "./connection.ts";
 import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
@@ -32,6 +33,8 @@ export type State = {
   // load is the selected session's session/get, absent with none selected.
   readonly load?: SessionLoad;
   readonly dialog?: Dialog;
+  readonly composers: Composers;
+  readonly composerStorageError?: boolean;
 };
 
 type PendingLoad =
@@ -44,8 +47,14 @@ export type SessionLoad =
 
 export type Store = ReturnType<typeof createStore>;
 
-export function createStore() {
-  let state: State = { link: "connecting", section: "workspaces", collapsed: noneCollapsed, openFamilies: new Set() };
+export function createStore(composers: Composers = new Map()) {
+  let state: State = {
+    link: "connecting",
+    section: "workspaces",
+    collapsed: noneCollapsed,
+    openFamilies: new Set(),
+    composers,
+  };
   const listeners = new Set<(previous: State) => void>();
   const set = (next: State) => {
     if (next === state) return;
@@ -53,8 +62,41 @@ export function createStore() {
     state = next;
     for (const listener of listeners) listener(previous);
   };
+  function putComposer(id: string, draft: ComposerState) {
+    const composers = new Map(state.composers);
+    if (!draft.text && !draft.pending && !draft.error) composers.delete(id);
+    else composers.set(id, draft);
+    set({ ...state, composers });
+  }
   return {
     get: () => state,
+    composerStorageFailed() {
+      if (!state.composerStorageError) set({ ...state, composerStorageError: true });
+    },
+    hydrateComposers(composers: Composers) {
+      set({ ...state, composers });
+    },
+    editComposer(id: string, text: string) {
+      const session = listedSession(state, id);
+      const draft = composer(state, id);
+      if (session && !session.archived && text !== draft.text) putComposer(id, { ...draft, text });
+    },
+    beginComposer(id: string, kind: Operation["kind"]): Operation | undefined {
+      const session = listedSession(state, id);
+      const draft = composer(state, id);
+      if (!session || !eligible(session, draft, kind)) return;
+      const pending: Operation = kind === "send" ? { kind, text: draft.text } : { kind };
+      putComposer(id, { text: kind === "send" ? "" : draft.text, pending });
+      return pending;
+    },
+    settleComposer(id: string, request: Operation, error?: string) {
+      const draft = composer(state, id);
+      if (draft.pending !== request) return;
+      putComposer(id, {
+        text: error !== undefined && request.kind === "send" ? restore(request.text, draft.text) : draft.text,
+        error,
+      });
+    },
     subscribe(listener: (previous: State) => void) {
       listeners.add(listener);
       return () => {
@@ -75,13 +117,13 @@ export function createStore() {
         const transcript = project(load.transcript, updates);
         if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
       }
-      set(next);
+      set(next.listing !== state.listing ? pruneComposers(next) : next);
     },
     setLink(link: Link) {
       if (link !== state.link) set({ ...state, link });
     },
     setListing(listing: readonly Workspace[]) {
-      set({ ...state, listing });
+      set(pruneComposers({ ...state, listing }));
     },
     setSection(section: Section) {
       if (state.section !== section) set({ ...state, section });
@@ -130,6 +172,19 @@ export function createStore() {
       if (state.load) set({ ...state, load: undefined });
     },
   };
+}
+
+export function composer(state: State, id: string): ComposerState {
+  return state.composers.get(id) ?? emptyComposer;
+}
+
+function pruneComposers(state: State): State {
+  if (!state.listing) return state;
+  const missing = [...state.composers.keys()].filter((id) => !listedSession(state, id));
+  if (!missing.length) return state;
+  const composers = new Map(state.composers);
+  for (const id of missing) composers.delete(id);
+  return { ...state, composers };
 }
 
 // Before the listing loads, its reply already reflects these notifications.

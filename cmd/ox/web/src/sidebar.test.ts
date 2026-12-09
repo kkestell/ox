@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import {
+  canUnarchive,
   emptyText,
   noneCollapsed,
   type Section,
@@ -223,6 +224,9 @@ it("lists a session's menu", () => {
   expect(menu("root", shelved)).toEqual(["pin", "rename", "unarchive", "delete"]);
   expect(menu("kid", root, archived)).toEqual(["unarchive", "delete"]);
   expect(menu("kid", shelved, archived)).toEqual(["unarchive (disabled)", "delete"]);
+  expect(canUnarchive([workspace("/a", [shelved, archived])], shelved)).toBe(true);
+  expect(canUnarchive([workspace("/a", [root, archived])], archived)).toBe(true);
+  expect(canUnarchive([workspace("/a", [shelved, archived])], archived)).toBe(false);
 });
 
 it("offers Remove Workspace… only for a workspace with no sessions", () => {

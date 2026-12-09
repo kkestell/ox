@@ -16,6 +16,8 @@ export type Catalog = {
 
 export type SessionState = "parked" | "running" | "requires_action" | "idle" | "background";
 
+export const working = (state: SessionState) => state === "running" || state === "requires_action";
+
 // Child makes a session a child of the session parent_id.
 export type Child = { parent_id: string; name: string; title: string };
 
@@ -68,6 +70,8 @@ export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
   "session/get": [{ session_id: string }, SessionSnapshot];
+  "session/send": [{ session_id: string; text: string }, { message_id: string }];
+  "session/interrupt": [{ session_id: string }, Empty];
   "session/pin": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
   "session/rename": [{ session_id: string; title: string }, Empty];
