@@ -1,12 +1,66 @@
 # Web UI build, milestone 2: workflow and tooling issues
 
-In progress. Sources: the milestone orchestrator's transcript and the stage
-sessions' transcripts.
+Final. The user stopped the milestone during the closing recheck; the
+closing-check fixes are staged and uncommitted. Sources: the Claude Code
+transcripts in `~/.claude/projects/` and the Pi session files in `~/.pi/`, for
+sessions started after 14:00 on 2026-12-08.
+
+## Token spend
+
+| Where | Sessions | Input and cache reads | Output | Screenshots read |
+| ----- | -------- | --------------------- | ------ | ---------------- |
+| Claude, two orchestrators (Opus) | 2 | 64.8M | 217K | 4 |
+| Claude, stage sessions (17 Opus, 1 Sonnet) | 18 | 140.9M | 1.42M | 154 |
+| Pi, visual sessions (Sol) | 11 | 13.1M | 41K | 836 |
+| Pi, review and work sessions | 16 | 12.4M | 93K | 66 |
+
+Where it went, largest first:
+
+1. **Two Opus orchestrators re-read their whole context on every call.** The
+   milestone orchestrator made 253 calls as its context grew from 42K to 231K
+   tokens: 44 session starts, 43 archives, 50 shell commands, and 10 full
+   transcript reads (122K characters). The top orchestrator made 233 calls,
+   most of them to relay a `Waiting:` line. Neither did work that needed Opus.
+2. **Every stage that wrote code planned on Opus at xhigh effort, and two
+   tasks planned twice.** Medium work and complex fixes ran on Opus too. Each
+   Opus stage session read 1.2M to 20M tokens.
+3. **Visual checks read every screenshot `make compare` writes.** For each
+   scene, platform, and scheme it writes a side-by-side, an overlay, and three
+   or four magnified tiles: 26 files for one desktop-and-phone scene. A
+   four-scene check read 88 images, and every later call in the session
+   re-read them. The 11 visual sessions read 836 images; work and fix
+   sessions read 154 more of their own captures. One or two images per scene
+   would have shown every finding this milestone made.
+4. **Duplicated stages.** Each task ran a visual session after the work
+   session had already captured and compared the same scenes. Each visual
+   finding cost a fix, a review, and a second visual session; two of the four
+   such rounds fixed the capture script, not the client.
+
+## Proposed cuts
+
+1. **One orchestrator.** The top orchestrator runs `/ox-milestone` and
+   `/ox-task` itself, with no milestone orchestrator between it and the stage
+   sessions. It acts on each report's first 400 characters and on
+   `git status`, opens only the file holding a fact it needs, and never calls
+   `read_session`. It archives a finished session in the same turn it starts
+   the next.
+2. **One image per scene and platform.** `make compare` writes only the
+   side-by-side, in light scheme; dark only when a task changes colors. No
+   overlay and no tiles by default; a session that needs a closer look crops
+   the one region it is judging.
+3. **No separate visual session per task.** The work session's capture is the
+   task's visual check; the milestone keeps one closing check.
+4. **Planning and Medium work off Opus.** Planning on Pi Astra at high effort,
+   Medium work on Pi Sol. Claude keeps only simple fixes on Sonnet.
+5. **Smaller fix loop.** A fix of a few lines gets no review session; its
+   recheck covers only the scenes it touches.
 
 ## Fixed during the milestone
 
 | # | Issue | Cost | Fix |
 | - | ----- | ---- | --- |
+| 2 | A plan's answered question cost a whole new planning session. | Two Opus xhigh planning sessions (tasks 1 and 4). | `/ox-task` plans each task once; the answer goes into the work session's message (`6a8d3f9`). |
+| — | `read_session` returned pages of up to 40,000 characters. | 122K characters across 10 reads by the milestone orchestrator alone. | Pages of 8,000 characters, in ox#541 against `main`. |
 
 ## Open
 
@@ -18,14 +72,6 @@ sessions' transcripts.
    up the chain, except the closing visual check's findings, which the milestone
    orchestrator asks the user directly, as the user asked. Proposed: to bring to
    the user.
-
-2. **A plan's answered question costs a whole new planning session.** Task 1's
-   plan left one question (the text of empty Workspaces and Archived sections).
-   `/ox-task` step 5 starts a new planning session for the answer, which here
-   adds two strings and two assertions to a finished plan. Cost: one Opus xhigh
-   planning session. Proposed: when the plan already lays out the chosen
-   option, the answer goes into the plan's work assignment instead of a new
-   planning session.
 
 3. **The scene capture produced false findings twice.** In task 2 the capture
    left the pointer on a row it had clicked, so the row showed its hover fill.
