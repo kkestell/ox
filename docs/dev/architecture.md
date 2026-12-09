@@ -750,12 +750,15 @@ and its naturally sized content on both scroll and resize. Its offset baseline
 is the last visible measurement or the offset the browser accepted through the
 view's single scroll-write path. Clamping that baseline to the current scroll
 range accounts for movement a resize or content shrink forces. Any remaining
-difference is a reader move, whichever callback observes it first: the view
-follows within 8 CSS pixels of the end and otherwise shows the return button. A
-resize alone preserves following. A disclosure commit settles without moving its
-header. The phone session level uses `layout.ts`'s visual viewport insets
-together with its safe area to leave the transcript above the keyboard. Files
-hides the view without replacing its last visible measurement.
+difference is a reader move, whichever callback observes it first. The end is
+offset zero; offsets above it are negative. The view follows within 8 CSS pixels
+of the end and otherwise shows the return button. A resize alone preserves
+following. To hold a passage while away, or a header when opening a disclosure,
+the view measures the distance from the leading visible row to the content's
+end. A change below that row changes this distance; a prepend does not. The
+phone session level uses `layout.ts`'s visual viewport insets together with its
+safe area to leave the transcript above the keyboard. Files hides the view
+without replacing its last visible measurement.
 
 A tail-only batch extends the tail without copying the row array or re-rendering
 the sidebar or existing rows. For replies, `markdown.ts` parses only the open
@@ -854,9 +857,19 @@ sits between `--visible-inset-top` and `--visible-inset-bottom`, which follow
 ### Long lists
 
 The sidebar and the file tree render every row, since 1,000 simple memoized rows
-mount and paint within two frames. The transcript, whose rows are Markdown and
-highlighted code, lays out a window of its newest rows that grows upward as the
-reader nears its top, correcting the scroll offset so rows in view stay put.
+mount and paint within two frames. The mounted transcript owns its range: it
+starts with the newest 32 finished rows, the live tail, and every queued input.
+Within one viewport height of the start it adds 16 older rows at a time. Rows
+stay mounted across appends, returns to the end, and same-session refreshes. In
+production Chromium on an M4 at 4× CPU slowdown, projecting the same 2,000 mixed
+rows but mounting only 32 cut median time to first transcript paint from 749 ms
+to 153 ms.
+
+The scroller is a reversed flex column with one content block in normal reading
+order. Its scroll origin is the bottom: mounting or resizing rows above the
+reader leaves both the visible rows and the origin in place, including during
+native momentum scrolling. Prepends need neither browser scroll anchoring nor a
+client scroll write.
 
 ### Styling
 

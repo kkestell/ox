@@ -93,3 +93,7 @@ cheap to fix.
   its `from_label`.
 - A tap on the iPhone's status bar never scrolls the transcript: Safari sends it
   only to the page's own scroller, never to the transcript's.
+- A reversed flex-column scroller gives the transcript a bottom scroll origin;
+  its one content block keeps normal reading order. Adding older rows leaves the
+  visible passage still through a momentum swipe without `overflow-anchor` or a
+  client scroll write. This adds no iOS version requirement.

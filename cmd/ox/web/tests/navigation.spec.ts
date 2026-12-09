@@ -98,7 +98,7 @@ test.describe("phone", () => {
     const tail = (text: string) => oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text });
     await tail(Array.from({ length: 80 }, (_, i) => `Passage ${i + 1}.`).join("\n\n"));
     await expect(page.getByText("Passage 80.", { exact: true })).toBeInViewport();
-    await transcript.evaluate((el) => el.scrollTo(0, 0));
+    await transcript.press("Home");
     await expect(heading(page, "Alpha notes")).toBeInViewport();
     const jump = button(page, "Scroll to Bottom");
     await expect(jump).toBeInViewport();

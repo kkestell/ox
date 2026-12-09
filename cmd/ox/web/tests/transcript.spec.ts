@@ -142,6 +142,118 @@ test.describe("following", () => {
   });
 });
 
+test.describe("long history", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        { name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Expedition log", state: "running", ago: 1 }] },
+      ],
+      histories: {
+        Aa1: [
+          ...Array.from({ length: 48 }, (_, i) => [
+            i === 28
+              ? { type: "prompt", text: "Survey photograph", images: ["survey"] }
+              : { type: "text", text: `## Station ${i + 1}\n\n${paragraphs("Observation", i === 32 ? 43 : 4)}` },
+            {
+              type: "call",
+              tool: "Bash",
+              input: { command: `inspect station-${i + 1}`, description: `Inspect station ${i + 1}` },
+              result: "Survey complete",
+            },
+          ]).flat(),
+          { type: "text", text: "Live field report" },
+        ],
+      },
+      images: { survey: { size: "640x480", fill: "gradient:#af52de-#5856d6" } },
+      session_overrides: { Aa1: { queued: [{ message_id: "next", text: "Review the expedition" }] } },
+    },
+  });
+  test("opens at the end and keeps an expanded station under the reader as older rows arrive", async ({
+    page,
+    oxd,
+  }, info) => {
+    const image = Promise.withResolvers<void>();
+    await page.route("**/images/Aa1/survey", async (route) => {
+      await image.promise;
+      await route.continue();
+    });
+    await page.goto("/#Aa1");
+    const region = page.getByRole("region", { name: "Transcript" });
+    const station = (n: number) => region.getByRole("heading", { name: `Station ${n}`, exact: true });
+    const header = region.getByRole("button", { name: "Bash: Inspect station 33 (done)", exact: true });
+    const jump = page.getByRole("button", { name: "Scroll to Bottom" });
+    const queue = region.getByText("Review the expedition", { exact: true });
+    const update = region.getByText("An update from the field", { exact: true });
+    const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
+    await expect(queue).toBeInViewport();
+    await expect(jump).not.toBeAttached();
+    await expect(station(25)).not.toBeAttached();
+    await page.screenshot({ path: info.outputPath("window-open.png") });
+    // PageUp can keep scrolling after the queue leaves the viewport.
+    const pageUp = await region.evaluateHandle((el) => ({
+      ended: new Promise<void>((resolve) => el.addEventListener("scrollend", () => resolve(), { once: true })),
+    }));
+    await region.press("PageUp");
+    await pageUp.evaluate(({ ended }) => ended);
+    await expect(jump).toBeInViewport();
+    await expect(queue).not.toBeInViewport();
+    await notify({ type: "text_delta", text: "\n\nA first update" });
+    await expect(region.getByText("A first update", { exact: true })).toBeAttached();
+    await expect(queue).not.toBeInViewport();
+    await expect(jump).toBeInViewport();
+    // Bring the header into view without crossing the admission threshold.
+    await region.evaluate((el) => {
+      const oldest = el.clientHeight - el.scrollHeight;
+      el.scrollTop = oldest + el.clientHeight + 32;
+    });
+    await expect(header).toBeInViewport();
+    await header.click();
+    await expect(header).toHaveAttribute("aria-expanded", "true");
+    await expect(station(25)).not.toBeAttached();
+    const point = await region.evaluate(
+      (el, header) => {
+        const oldest = el.clientHeight - el.scrollHeight;
+        el.scrollTop = oldest + el.clientHeight - 1;
+        const box = header.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      },
+      (await header.elementHandle())!,
+    );
+    const holds = () =>
+      expect.poll(() => header.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point)).toBe(true);
+    await expect(station(25)).toBeAttached();
+    await holds();
+    image.resolve();
+    const photo = region.getByRole("img", { name: "Attached image 1" });
+    await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    await holds();
+    await notify({ type: "text_delta", text: "\n\nAn update from the field" });
+    await expect(update).toBeAttached();
+    await expect(queue).not.toBeInViewport();
+    await notify({ type: "prompt_cancelled", message_id: "next" });
+    await expect(queue).not.toBeAttached();
+    await expect(header).toHaveAttribute("aria-expanded", "true");
+    await expect(jump).toBeInViewport();
+    await holds();
+    await page.screenshot({ path: info.outputPath("window-retained.png") });
+    await expect(station(9)).not.toBeAttached();
+    await region.press("Home");
+    await expect(station(17)).toBeAttached();
+    await region.press("Home");
+    await expect(station(9)).toBeAttached();
+    await region.press("Home");
+    await expect(station(1)).toBeAttached();
+    await region.press("Home");
+    await expect(station(1)).toBeInViewport();
+    await jump.click();
+    await expect(jump).not.toBeAttached();
+    await expect(update).toBeInViewport();
+    await notify({ type: "text_delta", text: `\n\n${paragraphs("Returning", 60)}` });
+    await expect(region.getByText("Returning 60.", { exact: true })).toBeInViewport();
+    await expect(jump).not.toBeAttached();
+  });
+});
+
 test("reasoning opens independently, survives finishing, and holds its place", async ({ page, oxd }, info) => {
   const phone = info.project.name === "phone";
   const original = page.viewportSize()!;

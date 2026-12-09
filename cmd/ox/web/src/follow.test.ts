@@ -3,14 +3,14 @@ import { type Cause, type Sample, transcriptFollow } from "./follow.ts";
 
 function view() {
   const follow = transcriptFollow();
-  let box: Sample = { width: 320, height: 200, content: 1000, top: 0 };
+  let box: Sample = { width: 320, height: 200, minTop: -800, top: 0 };
   const write = (top: number) => {
     box.top = top;
     follow.recordWrite(top);
   };
-  const step = (change: Partial<Sample> = {}, cause: Cause = "measure") => {
+  const step = (change: Partial<Sample> = {}, growthBelow = 0, cause: Cause = "measure") => {
     box = { ...box, ...change };
-    const action = follow.measure(box, cause);
+    const action = follow.measure(box, cause, growthBelow);
     if (action.write !== undefined) write(action.write);
     return action;
   };
@@ -18,75 +18,76 @@ function view() {
 }
 const still = { write: undefined, show: false };
 const away = { write: undefined, show: true };
-const pin = (write: number) => ({ write, show: false });
+const stay = (write: number) => ({ write, show: true });
+const pin = { write: 0, show: false };
 
 describe("transcript following", () => {
-  it("pins growth but not fitting content, client write echoes or a move before the echo", () => {
+  it("opens and streams at zero, including when short content first overflows", () => {
+    const { step } = view();
+    expect(step({ minTop: 0 })).toEqual(still);
+    expect(step({ minTop: -800 }, 800)).toEqual(still);
+    expect(step({ minTop: -810 }, 10)).toEqual(still);
+  });
+
+  it("does not write for prepends before, during or after reader motion", () => {
+    const { step } = view();
+    expect(step()).toEqual(still);
+    expect(step({ minTop: -900 })).toEqual(still);
+    expect(step({ minTop: -1000, top: -700 })).toEqual(away);
+    expect(step({ minTop: -1100 })).toEqual(away);
+    expect(step({ top: -710 })).toEqual(away);
+    expect(step({ minTop: -1220 }, 20)).toEqual(stay(-730));
+    expect(step({ top: -750 })).toEqual(away);
+    // A scroll and a streamed update may be observed in the same sample.
+    expect(step({ minTop: -1260, top: 0 }, 40)).toEqual(still);
+    expect(step({ minTop: -1300, top: -40 }, 40)).toEqual(away);
+  });
+
+  it.each([8, 9])("honors the reader's %ipx gap and accepts the next move before a write echo", (gap) => {
     const { step, write } = view();
-    expect(step({ content: 130 })).toEqual(still);
-    expect(step({ content: 1000 })).toEqual(pin(800));
+    step();
+    expect(step({ top: -gap })).toEqual(gap === 8 ? still : away);
+    expect(step({ minTop: -830 }, 30)).toEqual(gap === 8 ? pin : stay(-39));
+    write(-21); // Use the offset the browser accepted, not the requested one.
+    expect(step()).toEqual(gap === 8 ? still : away);
+    expect(step({ top: -30 })).toEqual(away);
+    expect(step({}, 0, "jump")).toEqual(pin);
     expect(step()).toEqual(still);
-    expect(step({ content: 1002 })).toEqual(pin(802));
-    write(600);
-    expect(step()).toEqual(still);
-    expect(step({ content: 1003 })).toEqual(pin(803));
-    expect(step({ top: 600 })).toEqual(away);
+    expect(step({ top: -40 })).toEqual(away);
+    expect(step({ top: 0 })).toEqual(still);
   });
 
-  it.each([8, 9])("yields to movement through growth and follows from a gap of 8, not 9: %i", (gap) => {
-    const { step } = view();
-    expect(step()).toEqual(pin(800));
-    expect(step({ top: 799, content: 1001 })).toEqual(still);
-    expect(step({ top: 790, content: 1002 })).toEqual(away);
-    expect(step({ top: 789, content: 1003 })).toEqual(away);
-    expect(step({ top: 803 - gap })).toEqual(gap === 8 ? still : away);
-    expect(step({ content: 1010 })).toEqual(gap === 8 ? pin(810) : away);
-    expect(step({ top: 820 })).toEqual(still);
-    expect(step({ top: 810 })).toEqual(still);
-    expect(step({ content: 1100 })).toEqual(pin(900));
-  });
-
-  it("one upward move shows the button and holds through growth until a jump", () => {
-    const { step } = view();
-    expect(step()).toEqual(pin(800));
-    expect(step({ top: 790 })).toEqual(away);
-    expect(step()).toEqual(away);
-    expect(step({ content: 1020 })).toEqual(away);
-    expect(step({}, "jump")).toEqual(pin(820));
-    expect(step({ content: 1030 })).toEqual(pin(830));
-    expect(step({ top: -10 })).toEqual(away);
-    expect(step({ top: 0 })).toEqual(away);
-  });
-
-  it.each([{ height: 810 }, { width: 500, content: 390 }])(
-    "a resize to the end preserves following or away: %o",
-    (resize) => {
-      const { step } = view();
-      expect(step()).toEqual(pin(800));
-      expect(step({ ...resize, top: 190 })).toEqual(still);
-      expect(step()).toEqual(still);
-      expect(step({ width: 320, height: 200, content: 1000 })).toEqual(pin(800));
-      expect(step({ top: 200 })).toEqual(away);
-      expect(step({ ...resize, top: 190 })).toEqual(away);
-      expect(step()).toEqual(away);
-      expect(step({}, "jump")).toEqual(still);
-      expect(step({ height: 150 })).toEqual(pin((resize.content ?? 1000) - 150));
-    },
-  );
-
-  it("a content change into range resumes; a disclosure commit never pins", () => {
+  it("keeps a disclosure in place, even with a prepend; shrink into the band resumes following", () => {
     const { step } = view();
     step();
-    expect(step({ content: 1004 }, "disclosure")).toEqual(still);
-    expect(step()).toEqual(still);
-    expect(step({ content: 1005 })).toEqual(pin(805));
-    expect(step({ content: 1200 }, "disclosure")).toEqual(away);
-    expect(step({ content: 1210 })).toEqual(away);
-    expect(step({ content: 1005 }, "disclosure")).toEqual(still);
-    expect(step({ top: 12 })).toEqual(away);
-    expect(step({ content: 201, top: 1 })).toEqual(still);
-    expect(step()).toEqual(still);
-    expect(step({ content: 200, top: 0 })).toEqual(still);
-    expect(step({ content: 201 })).toEqual(pin(1));
+    expect(step({ minTop: -1200 }, 200, "disclosure")).toEqual(stay(-200));
+    expect(step()).toEqual(away);
+    expect(step({ minTop: -1210 }, 10)).toEqual(stay(-210));
+    expect(step({ minTop: -1010 }, -200, "disclosure")).toEqual(stay(-10));
+    expect(step({ minTop: -1008 }, -2)).toEqual(pin);
+    expect(step({ minTop: -1012 }, 4, "disclosure")).toEqual({ write: -4, show: false });
+    expect(step({ minTop: -1112 })).toEqual(still);
+    expect(step({ minTop: -1122 }, 10)).toEqual(pin);
+  });
+
+  it("accounts for forced clamping once when the end shrinks", () => {
+    const { step } = view();
+    step();
+    expect(step({ top: -750 })).toEqual(away);
+    expect(step({ minTop: -650, top: -650 }, -150)).toEqual(stay(-600));
+    expect(step({ minTop: 0, top: 0 }, -650)).toEqual(still);
+  });
+
+  it("preserves the passage and the away flag through resize and reveal, even at the bottom", () => {
+    const { step } = view();
+    step();
+    expect(step({ top: -100 })).toEqual(away);
+    expect(step({ width: 500, minTop: -850 }, 50)).toEqual(stay(-150));
+    expect(step({ height: 400, minTop: -650 })).toEqual(stay(0));
+    expect(step()).toEqual(away);
+    expect(step({ minTop: -750 })).toEqual(away);
+    expect(step({ minTop: -850 }, 100, "reveal")).toEqual(stay(-100));
+    expect(step({}, 0, "jump")).toEqual(pin);
+    expect(step({ height: 200, minTop: -1050 })).toEqual(still);
   });
 });

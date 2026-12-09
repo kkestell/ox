@@ -18,6 +18,8 @@
 }
 
 .transcript {
+  display: flex;
+  flex-direction: column-reverse;
   flex: 1;
   min-width: 0;
   overflow: auto;
@@ -27,6 +29,8 @@
 }
 
 .content {
+  flex: none;
+  min-height: 100%;
   padding: var(--space-6);
   overflow-wrap: anywhere;
 }

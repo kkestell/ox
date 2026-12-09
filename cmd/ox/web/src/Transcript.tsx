@@ -79,6 +79,7 @@ const Row = memo(function Row({
 });
 const Finished = memo(function Finished({
   rows,
+  first,
   open,
   onToggle,
   catalog,
@@ -86,27 +87,30 @@ const Finished = memo(function Finished({
   session,
 }: {
   rows: readonly TranscriptRow[];
+  first: number;
   session: string;
   listing: State["listing"];
   catalog?: Catalog["ox_tools"];
   open: ReadonlySet<RowKey>;
   onToggle: Toggle;
 }) {
-  return rows.map((row) => (
-    <Row
-      key={row.key}
-      row={row}
-      session={session}
-      open={open.has(row.key)}
-      onToggle={onToggle}
-      catalog={row.kind === "tool" ? catalog : undefined}
-      recipient={
-        row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send"
-          ? listedSession({ listing }, row.input.message.to)?.label
-          : undefined
-      }
-    />
-  ));
+  return rows
+    .slice(first)
+    .map((row) => (
+      <Row
+        key={row.key}
+        row={row}
+        session={session}
+        open={open.has(row.key)}
+        onToggle={onToggle}
+        catalog={row.kind === "tool" ? catalog : undefined}
+        recipient={
+          row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send"
+            ? listedSession({ listing }, row.input.message.to)?.label
+            : undefined
+        }
+      />
+    ));
 });
 const PreviewBlock = memo(function PreviewBlock({ block }: { block: Block }) {
   // biome-ignore lint/security/noDangerouslySetInnerHtml: blocks are rendered by the same Markdown parser as rows.
@@ -134,15 +138,23 @@ function TranscriptView({ id, transcript }: { id: string; transcript: Projection
       }),
     [],
   );
-  const follow = useTranscriptFollow(open);
   const { rows, tail, queued } = transcript;
+  const follow = useTranscriptFollow(open, rows.length);
   const pending = Array.from(queued.values()).flat();
   return (
     <div className={styles.frame}>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling. */}
       <section ref={follow.viewport} className={styles.transcript} aria-label="Transcript" tabIndex={0}>
         <div ref={follow.content} className={styles.content}>
-          <Finished rows={rows} open={open} onToggle={toggle} catalog={catalog} listing={listing} session={id} />
+          <Finished
+            rows={rows}
+            first={follow.first}
+            open={open}
+            onToggle={toggle}
+            catalog={catalog}
+            listing={listing}
+            session={id}
+          />
           {tail?.kind === "reasoning" && (
             <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />
           )}

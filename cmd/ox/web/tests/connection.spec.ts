@@ -1,19 +1,8 @@
 import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./oxd.ts";
 
-test.use({
-  scene: {
-    histories: {
-      Aa1: [
-        { type: "text", text: "# Session notes" },
-        { type: "reasoning", text: "A thought\n\nReasoning survives refresh." },
-        { type: "text", text: Array.from({ length: 80 }, (_, i) => `Recorded passage ${i + 1}.`).join("\n\n") },
-        { type: "done" },
-      ],
-    },
-    workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
-  },
-});
+const workspaces = [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }];
+test.use({ scene: { workspaces } });
 
 const rpcMethod = (request: Request): string | undefined =>
   request.method() === "POST" && new URL(request.url()).pathname === "/rpc" ? request.postDataJSON().method : undefined;
@@ -60,76 +49,97 @@ test("a first connection that fails reads Can’t Connect to oxd until a reload 
   await expect(heading(page, "Can’t Connect to oxd")).toHaveCount(0);
 });
 
-test("a dropped stream shows Reconnecting and reconnects with the page left in place", async ({ page, oxd }) => {
-  await page.goto("/#Aa1");
-  await expect(heading(page, "Alpha")).toBeVisible();
-  const notes = heading(page, "Session notes");
-  await expect(notes).toBeVisible();
-  const reasoning = button(page, "Reasoning");
-  const body = page.getByText("Reasoning survives refresh.", { exact: true });
-  const transcript = page.getByRole("region", { name: "Transcript" });
-  const tail = page.getByText("Recorded passage 80.", { exact: true });
-  const jump = button(page, "Scroll to Bottom");
-  await expect(tail).toBeInViewport();
-  await transcript.evaluate((el) => el.scrollTo(0, 0));
-  await expect(jump).toBeInViewport();
-  await reasoning.click();
-  await expect(reasoning).toHaveAttribute("aria-expanded", "true");
-  await expect(body).toBeVisible();
-  await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: "Only before refresh" });
-  const transient = page.getByText("Only before refresh", { exact: true });
-  await expect(transient).toBeVisible();
-  const resize = page.getByRole("separator", { name: "Resize Inspector" });
-  let width = "";
-  if (!isPhone()) {
-    await page.getByRole("radio", { name: "Active" }).check();
-    await button(page, "atlas").click();
-    await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
-    await button(page, "Files").click();
-    await expect(resize).toHaveAttribute("aria-valuenow", /\d/);
-    const start = await resize.getAttribute("aria-valuenow");
-    await resize.focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect(resize).not.toHaveAttribute("aria-valuenow", start!);
-    width = (await resize.getAttribute("aria-valuenow"))!;
-  }
-
-  await oxd.stop();
-  await expect(reconnecting(page)).toBeVisible();
-  await expect(heading(page, "Alpha")).toBeVisible();
-
-  const gate = Promise.withResolvers<void>();
-  await page.route("**/rpc?*", async (route) => {
-    if (rpcMethod(route.request()) === "session/get") await gate.promise;
-    await route.continue();
+test.describe(() => {
+  test.use({
+    scene: {
+      workspaces,
+      histories: {
+        Aa1: [
+          { type: "text", text: "# Session notes" },
+          { type: "reasoning", text: "A thought\n\nReasoning survives refresh." },
+          ...Array.from({ length: 46 }, (_, i) => ({
+            type: "prompt",
+            text: `## Entry ${i + 1}\n\nRecorded passage ${i + 1}.`,
+          })),
+          { type: "done" },
+        ],
+      },
+    },
   });
-  const requested = page.waitForRequest((request) => rpcMethod(request) === "session/get");
-  await oxd.start();
-  await requested;
-  await expect(notes).toBeInViewport();
-  await expect(jump).toBeInViewport();
-  await expect(tail).not.toBeInViewport();
-  await expect(transient).toBeVisible();
-  await expect(reasoning).toHaveAttribute("aria-expanded", "true");
-  await expect(body).toBeVisible();
-  gate.resolve();
-  await expect(transient).toHaveCount(0);
-  await expect(notes).toBeInViewport();
-  await expect(jump).toBeInViewport();
-  await expect(tail).not.toBeInViewport();
-  await expect(reasoning).toHaveAttribute("aria-expanded", "true");
-  await expect(body).toBeVisible();
-  await expect(reconnecting(page)).toHaveCount(0);
-  await expect(heading(page, "Alpha")).toBeVisible();
-  if (isPhone()) {
-    await expect(button(page, "Back")).toBeVisible();
-    await expect(button(page, "Files")).toBeVisible();
-  } else {
-    await expect(page.getByRole("radio", { name: "Active" })).toBeChecked();
-    await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
-    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
-    await expect(resize).toHaveAttribute("aria-valuenow", width);
-  }
+  test("a dropped stream shows Reconnecting and reconnects with the page left in place", async ({ page, oxd }) => {
+    await page.goto("/#Aa1");
+    await expect(heading(page, "Alpha")).toBeVisible();
+    const notes = heading(page, "Session notes");
+    const reasoning = button(page, "Reasoning");
+    const body = page.getByText("Reasoning survives refresh.", { exact: true });
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const tail = page.getByText("Recorded passage 46.", { exact: true });
+    const jump = button(page, "Scroll to Bottom");
+    await expect(tail).toBeInViewport();
+    await expect(notes).not.toBeAttached();
+    await transcript.press("Home");
+    await expect(notes).toBeAttached();
+    await transcript.press("Home");
+    await expect(notes).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await reasoning.click();
+    await expect(reasoning).toHaveAttribute("aria-expanded", "true");
+    await expect(body).toBeVisible();
+    await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: "Only before refresh" });
+    const transient = page.getByText("Only before refresh", { exact: true });
+    await expect(transient).toBeVisible();
+    const resize = page.getByRole("separator", { name: "Resize Inspector" });
+    let width = "";
+    if (!isPhone()) {
+      await page.getByRole("radio", { name: "Active" }).check();
+      await button(page, "atlas").click();
+      await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
+      await button(page, "Files").click();
+      await expect(resize).toHaveAttribute("aria-valuenow", /\d/);
+      const start = await resize.getAttribute("aria-valuenow");
+      await resize.focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect(resize).not.toHaveAttribute("aria-valuenow", start!);
+      width = (await resize.getAttribute("aria-valuenow"))!;
+    }
+
+    await oxd.stop();
+    await expect(reconnecting(page)).toBeVisible();
+    await expect(heading(page, "Alpha")).toBeVisible();
+
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/rpc?*", async (route) => {
+      if (rpcMethod(route.request()) === "session/get") await gate.promise;
+      await route.continue();
+    });
+    const requested = page.waitForRequest((request) => rpcMethod(request) === "session/get");
+    await oxd.start();
+    await requested;
+    await expect(notes).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await expect(tail).not.toBeInViewport();
+    await expect(transient).toBeVisible();
+    await expect(reasoning).toHaveAttribute("aria-expanded", "true");
+    await expect(body).toBeVisible();
+    gate.resolve();
+    await expect(transient).toHaveCount(0);
+    await expect(notes).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await expect(tail).not.toBeInViewport();
+    await expect(reasoning).toHaveAttribute("aria-expanded", "true");
+    await expect(body).toBeVisible();
+    await expect(reconnecting(page)).toHaveCount(0);
+    await expect(heading(page, "Alpha")).toBeVisible();
+    if (isPhone()) {
+      await expect(button(page, "Back")).toBeVisible();
+      await expect(button(page, "Files")).toBeVisible();
+    } else {
+      await expect(page.getByRole("radio", { name: "Active" })).toBeChecked();
+      await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
+      await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
+      await expect(resize).toHaveAttribute("aria-valuenow", width);
+    }
+  });
 });
 
 test("a link down for 30 seconds stops retrying and offers a reload", async ({ page, oxd }) => {
