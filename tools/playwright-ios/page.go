@@ -23,6 +23,11 @@ func (b *bridge) pageCommand(target, m string, p obj, done reply) {
 		return
 	}
 	switch m {
+	case "Page.insertText":
+		if text, ok := p["text"].(string); ok && text != "" {
+			done(nil, b.dev.typeText(text))
+			return
+		}
 	case "Page.getResourceTree":
 		native(m, p, func(r obj, err error) {
 			if err == nil {
@@ -171,7 +176,7 @@ func (b *bridge) mouse(p obj, done reply) {
 			return
 		}
 	case "down":
-		if t.down == nil && p["button"] == "left" && p["clickCount"] == 1.0 && p["modifiers"] == 0.0 {
+		if t.down == nil && (p["button"] == "left" || p["button"] == "right") && p["clickCount"] == 1.0 && p["modifiers"] == 0.0 {
 			t.down = p
 			done(nil, nil)
 			return
@@ -179,7 +184,7 @@ func (b *bridge) mouse(p obj, done reply) {
 	case "up":
 		d := t.down
 		t.down = nil
-		if d == nil || p["button"] != "left" || p["clickCount"] != 1.0 || p["modifiers"] != 0.0 || d["x"] != p["x"] || d["y"] != p["y"] {
+		if d == nil || p["button"] != d["button"] || p["clickCount"] != 1.0 || p["modifiers"] != 0.0 || d["x"] != p["x"] || d["y"] != p["y"] {
 			break
 		}
 		x, y := p["x"].(float64), p["y"].(float64)
@@ -190,13 +195,44 @@ func (b *bridge) mouse(p obj, done reply) {
 				if g[0] != c.Width || g[1] != c.Height || g[2] != 1.0 || g[3] != 0.0 || g[4] != 0.0 || x < 0 || y < 0 || x >= c.Width || y >= c.Height {
 					err = fmt.Errorf("page geometry %v or point (%g,%g) outside calibration %+v", g, x, y, c)
 				} else {
-					b.trace("tap css=(%g,%g) screen=(%g,%g)", x, y, x+c.X, y+c.Y)
-					err = b.dev.tap(x+c.X, y+c.Y)
+					b.trace("%s click css=(%g,%g) screen=(%g,%g)", p["button"], x, y, x+c.X, y+c.Y)
+					err = b.dev.contact(x+c.X, y+c.Y, p["button"] == "right")
 				}
 			}
 			done(nil, err)
 		})
 		return
 	}
-	done(nil, errors.New("only independent, unmodified, stationary left clicks supported"))
+	done(nil, errors.New("only independent, unmodified, stationary left or right clicks supported"))
+}
+
+// Playwright uses Delete to clear a selected text field during fill("").
+var hidKeys = map[string]int{
+	"Enter": 40, "Escape": 41, "Tab": 43, "Space": 44,
+	"ArrowUp": 82, "ArrowDown": 81, "ArrowLeft": 80, "ArrowRight": 79,
+	"Home": 74, "End": 77, "Delete": 76,
+}
+
+func (b *bridge) keyboard(p obj, done reply) {
+	t := b.tab
+	code, _ := p["code"].(string)
+	hid, ok := hidKeys[code]
+	if ok && p["modifiers"] == 0.0 && p["isKeypad"] == false {
+		switch p["type"] {
+		case "keyDown":
+			if t.keyDown == "" && p["autoRepeat"] == false {
+				t.keyDown = code
+				done(nil, nil)
+				return
+			}
+		case "keyUp":
+			if t.keyDown == code {
+				t.keyDown = ""
+				done(nil, b.dev.key(hid))
+				return
+			}
+		}
+	}
+	t.keyDown = ""
+	done(nil, errors.New("only independent, unmodified supported key presses"))
 }

@@ -31,6 +31,7 @@ type tab struct {
 	closeSeed                 func()
 	nav                       reply
 	down                      obj
+	keyDown                   string
 }
 
 func (b *bridge) trace(format string, args ...any) {
@@ -190,6 +191,9 @@ func (b *bridge) command(m string, p obj, done reply) {
 		return
 	case "Input.dispatchMouseEvent":
 		b.mouse(p, done)
+		return
+	case "Input.dispatchKeyEvent":
+		b.keyboard(p, done)
 		return
 	default:
 		err = errors.New("unsupported browser command (use viewport: null; no device emulation)")

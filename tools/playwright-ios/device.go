@@ -28,11 +28,36 @@ type device struct {
 	nextTap   time.Time
 }
 
-func (d *device) tap(x, y float64) error {
+func (d *device) contact(x, y float64, long bool) error {
 	// iOS 27.2's UITapGestureRecognizer.maximumIntervalBetweenSuccessiveTaps.
 	time.Sleep(time.Until(d.nextTap))
-	_, err := run(d.axe, "tap", "--udid", d.udid, "-x", strconv.FormatFloat(x, 'f', -1, 64), "-y", strconv.FormatFloat(y, 'f', -1, 64), "--tap-style", "physical")
+	point := []string{"--udid", d.udid, "-x", strconv.FormatFloat(x, 'f', -1, 64), "-y", strconv.FormatFloat(y, 'f', -1, 64)}
+	args := append([]string{"tap"}, point...)
+	args = append(args, "--tap-style", "physical")
+	if long {
+		args = append([]string{"touch"}, point...)
+		args = append(args, "--down", "--up", "--delay", "0.8")
+	}
+	_, err := run(d.axe, args...)
 	d.nextTap = time.Now().Add(350 * time.Millisecond)
+	return err
+}
+
+func (d *device) key(hid int) error {
+	_, err := run(d.axe, "key", strconv.Itoa(hid), "--udid", d.udid)
+	if err == nil {
+		// AXe returns before Safari has necessarily processed the key-up.
+		time.Sleep(300 * time.Millisecond)
+	}
+	return err
+}
+
+func (d *device) typeText(text string) error {
+	_, err := run(d.axe, "type", "--udid", d.udid, "--layout", "us", "--", text)
+	if err == nil {
+		// Safari drains the hardware keyboard queue after AXe returns.
+		time.Sleep(500*time.Millisecond + time.Duration(len(text))*10*time.Millisecond)
+	}
 	return err
 }
 func (d *device) closeTab() error {
