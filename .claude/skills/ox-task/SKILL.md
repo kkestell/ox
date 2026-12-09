@@ -1,6 +1,6 @@
 ---
 name: ox-task
-description: Carry one task of the web client rewrite through `/ox-plan`, `/ox-work`, and `/ox-review`, each run by its own Ox child session in the shared checkout; check the facts, and commit the task as one commit. Use as a milestone orchestrator running `/ox-milestone`. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+description: Carry one task of the web client rewrite through `/ox-plan`, `/ox-work`, and `/ox-review`, each run by its own Ox child session in the shared checkout; check the facts, and commit the task as one commit. Use as a task orchestrator started by `/ox-build`, or for the closing check `/ox-milestone` runs. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
 argument-hint: "[task description naming its milestone file, rules, and scenes]"
 ---
 
@@ -9,6 +9,8 @@ Use this skill only when the user invokes it or explicitly asks for it, or when 
 ## Objective
 
 Delegate each stage to its own child session and retain responsibility for the result. Judge nothing yourself that a stage judges: check the facts the stages report, and commit the completed task.
+
+Ask the user nothing directly. Whenever your turn ends while a stage session runs, end it with one line, `Waiting: <stage> for <task>`. When a decision or a blocker needs the user, end your turn with a line beginning `Decision:` that gives the question, its options, and your recommendation within its first 400 characters; the session that started you asks the user and sends you the answer. Raise only what the milestone files, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle.
 
 ## Child sessions
 
@@ -28,7 +30,7 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
 
-No stage session asks the user. Pi sessions cannot load skills or ask the user. Point a Pi session at the skill's file instead, and give it an exact, bounded assignment: the files and behavior in scope, what it may edit and run, no other sessions, when to stop, and what to report. It leaves any decision for the user unmade and lists it in its response as `Needs decision`, with the question, its options, and its recommendation. Bring each one to the user as `/ox-milestone` says, and carry the answer out with Fix. Check a Pi session's claims against the staged diff before relying on them.
+No stage session asks the user. Pi sessions cannot load skills or ask the user. Point a Pi session at the skill's file instead, and give it an exact, bounded assignment: the files and behavior in scope, what it may edit and run, no other sessions, when to stop, and what to report. It leaves any decision for the user unmade and lists it in its response as `Needs decision`, with the question, its options, and its recommendation. Bring each one to the user in a `Decision:` line, and carry the answer out with Fix. Check a Pi session's claims against the staged diff before relying on them.
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
@@ -40,7 +42,7 @@ Tell each Claude session, in its first message, to ask the user nothing and to l
 
 1. Read `<task> $ARGUMENTS </task>`. If it is empty, reply that it names no task and stop. Read the milestone file it names.
 2. Run `git status --short`. If anything is staged or changed, tell the user it would land in the commit and stop.
-3. If the task asks only for a visual check, go to Visual check. With no findings, give the final response without committing. With findings, bring them to the user as `/ox-milestone` says; the ones the user approves are the only work: go to Fix, and in Check the facts, require only the fix's review, not a plan or work log.
+3. If the task asks only for a visual check, go to Visual check. With no findings, give the final response without committing. With findings, bring them to the user in a `Decision:` line; the ones the user approves are the only work: go to Fix, and in Check the facts, require only the fix's review, not a plan or work log.
 
    If the task changes only documentation, start one writing session with the message below, and skip Plan, Implement, Review, and Visual check. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, drop the findings table, Visual, and the documents line.
 
@@ -52,7 +54,7 @@ Tell each Claude session, in its first message, to ask the user nothing and to l
 
    > Read `.claude/skills/ox-plan/SKILL.md` and follow it to plan <task>. <The bounded assignment.> When the plan is staged, reply with that skill's final response.
 
-5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. When it leaves a product question nothing settles, bring it to the user as `/ox-milestone` says, add the answer under "Decisions made during the build" in the milestone file it belongs to, and stage that file. The task is planned once: the work session's message carries the answer, and where the answer differs from the plan's recommended option, the change it makes. If the planning session reports that the code makes a rule of a milestone file unworkable, bring that to the user the same way. Take the plan path from its response.
+5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. When it leaves a product question nothing settles, bring it to the user in a `Decision:` line, add the answer under "Decisions made during the build" in the milestone file it belongs to, and stage that file. The task is planned once: the work session's message carries the answer, and where the answer differs from the plan's recommended option, the change it makes. If the planning session reports that the code makes a rule of a milestone file unworkable, bring that to the user the same way. Take the plan path from its response.
 
 ## Implement
 
@@ -72,7 +74,7 @@ Tell each Claude session, in its first message, to ask the user nothing and to l
 
    > Read `.claude/skills/ox-review/SKILL.md` and follow it to review <review scope>. Edit only to fix findings in that scope and to write and stage the review. Start no other sessions. Leave each finding that needs the user's decision unfixed, and list it in your response as `Needs decision` with the question, its options, and your recommendation. When the review is staged, reply with that skill's final response.
 
-   Bring each `Needs decision` finding to the user as `/ox-milestone` says, and carry the answers out with Fix.
+   Bring each `Needs decision` finding to the user in a `Decision:` line, and carry the answers out with Fix.
 
 ## Visual check
 
