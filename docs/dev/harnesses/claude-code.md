@@ -1,3 +1,12 @@
+---
+owns: >-
+  Claude Code's CLI as observed: its flags, its stream-json protocol, and its
+  behavior, each with the version it was observed in.
+leaves:
+  ../architecture.md: How Ox drives Claude Code.
+  ../protocol.md: What Ox serves its clients.
+---
+
 # Driving Claude Code with `claude -p` and stream-json
 
 Observed with Claude Code 2.1.312 through 2.1.336 (October–December 2026).

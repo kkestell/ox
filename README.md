@@ -51,8 +51,10 @@ make screenshots        # capture the web client in every scene, light and dark 
 
 ## Developer documentation
 
-- [docs/dev/architecture.md](docs/dev/architecture.md) — package layout,
-  concurrency, and the client's structure
+- [docs/dev/architecture.md](docs/dev/architecture.md) — processes,
+  boundaries, and state owners
+- [docs/dev/web-client.md](docs/dev/web-client.md) — the web client's structure
+  and conventions
 - [docs/dev/protocol.md](docs/dev/protocol.md) — `oxd` JSON-RPC protocol and MCP
   tools
 - [docs/dev/shell-rules.md](docs/dev/shell-rules.md) — the static rules Auto

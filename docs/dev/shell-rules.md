@@ -1,3 +1,11 @@
+---
+owns: >-
+  The rules Auto checks a shell command against, and the verdict and reason
+  each gives.
+leaves:
+  protocol.md: How each permission mode routes a tool call.
+---
+
 # Shell rules
 
 In Auto, Ox checks each shell command against these rules before it runs. The

@@ -1,3 +1,13 @@
+---
+owns: >-
+  Scenes, the stand-in `oxd`, capturing the web client's screenshots, checking
+  the phone layout in the iOS Simulator, and the web client's performance
+  checks.
+leaves:
+  web-client.md: The web client's structure and conventions.
+  ../../README.md: The list of development commands.
+---
+
 # Scenes and screenshots
 
 Scenes in `docs/screenshots/*.json` declare synthetic workspaces, sessions,

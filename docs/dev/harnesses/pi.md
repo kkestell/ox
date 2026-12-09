@@ -1,3 +1,12 @@
+---
+owns: >-
+  Pi's RPC mode as observed: its launch flags, records, commands, and behavior,
+  each with the version it was observed in.
+leaves:
+  ../architecture.md: How Ox drives Pi.
+  ../protocol.md: What Ox serves its clients.
+---
+
 # Pi
 
 Observed with Pi 1.5.2. Pi's own reference is its RPC documentation, installed

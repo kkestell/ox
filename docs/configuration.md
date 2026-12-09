@@ -1,3 +1,15 @@
+---
+owns: >-
+  `config.json`: each field, its default, and the checks `oxd` and `ox` run on
+  it at startup.
+leaves:
+  storage.md: Where the configuration file, the skills directory, and Ox's
+    other files live.
+  dev/protocol.md: How sessions use the configured choices and run skills.
+  ../README.md: Installing the checkout's skills, and the other development
+    commands.
+---
+
 # Configuration
 
 `oxd` reads the [configuration file](storage.md#ox-files), or the file `-config

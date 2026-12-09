@@ -1,3 +1,13 @@
+---
+owns: >-
+  The interface `oxd` serves, as a client sees it: connections, messages,
+  methods, updates, MCP tools, and errors.
+leaves:
+  architecture.md: How `oxd` is built to serve it.
+  ../configuration.md: The configuration's fields.
+  harnesses/: Each harness's own wire format.
+---
+
 # Ox daemon protocol
 
 This reference describes the interface served by `oxd`. See

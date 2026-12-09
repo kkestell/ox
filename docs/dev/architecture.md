@@ -1,3 +1,17 @@
+---
+owns: >-
+  The processes Ox runs and how they connect, the components of `oxd` and the
+  boundaries between them, who owns each piece of state, and the rules that
+  hold across components.
+leaves:
+  protocol.md: The messages, methods, updates, and errors `oxd` serves.
+  web-client.md: The web client's modules, state, routes, layouts, and
+    conventions.
+  harnesses/: How Claude Code and Pi behave.
+  shell-rules.md: Auto's shell rules.
+  ../storage.md: Where Ox's files and keys live.
+---
+
 # Ox architecture
 
 Ox is four programs (see [Development](../../README.md#development) for build

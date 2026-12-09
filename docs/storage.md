@@ -1,3 +1,13 @@
+---
+owns: >-
+  The files and Keychain items Ox keeps, where they live, and what archiving or
+  deleting a session leaves behind.
+leaves:
+  configuration.md: What `config.json` holds.
+  dev/protocol.md: The session operations that remove files, and when `oxd`
+    refuses to remove a worktree.
+---
+
 # Files and storage
 
 `oxd` stores workspaces, session transcripts, attached images, worktree records,
