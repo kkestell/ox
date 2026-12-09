@@ -2,9 +2,16 @@
 covers: >-
   Claude Code's CLI as observed: its flags, its stream-json protocol, and its
   behavior, each with the version it was observed in.
-covered_elsewhere:
-  ../architecture.md: How Ox drives Claude Code.
-  ../protocol.md: What Ox serves its clients.
+does_not_belong:
+  - >-
+    How Ox uses Claude Code, and Ox's own settings or behavior, which
+    docs/dev/architecture.md covers.
+  - >-
+    Statistics from Ox's own sessions.
+  - >-
+    Advice to the program driving Claude Code that was not observed.
+  - >-
+    Behavior stated without the version it was observed in.
 ---
 
 # Driving Claude Code with `claude -p` and stream-json

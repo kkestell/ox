@@ -2,10 +2,17 @@
 covers: >-
   The files and Keychain items Ox keeps, where they live, and what archiving or
   deleting a session leaves behind.
-covered_elsewhere:
-  configuration.md: What `config.json` holds.
-  dev/protocol.md: The session operations that remove files, and when `oxd`
-    refuses to remove a worktree.
+does_not_belong:
+  - >-
+    What the web client shows or asks when a session is archived or deleted,
+    which docs/dev/web-client.md covers.
+  - >-
+    When oxd refuses an operation, and why, which docs/dev/protocol.md covers.
+  - >-
+    What config.json holds, which docs/configuration.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
 ---
 
 # Files and storage

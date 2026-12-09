@@ -3,10 +3,24 @@ covers: >-
   The web client's structure and conventions: its modules and who owns which
   state, its routes and layouts, and the decisions its components follow, each
   with its reason.
-covered_elsewhere:
-  architecture.md: How the web client reaches `oxd` through the relay.
-  protocol.md: The methods and notifications the client uses.
-  documentation.md: Scenes, screenshots, and the client's performance checks.
+does_not_belong:
+  - >-
+    How a component carries out a decision: CSS mechanics, pixel thresholds,
+    row counts, timings, and the code that implements it.
+  - >-
+    Rules AGENTS.md already gives the web client, such as design tokens,
+    linting, and what the iPhone requires.
+  - >-
+    Measurements and benchmark figures.
+  - >-
+    How oxd and the relay work, which docs/dev/architecture.md covers, and the
+    methods the client calls, which docs/dev/protocol.md covers.
+  - >-
+    How to test, capture, or profile the client, which
+    docs/dev/documentation.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
 ---
 
 # Web client
@@ -157,16 +171,12 @@ keyboard.
 
 ### Menus and dialogs
 
-- **Menus are popovers; dialogs are native.** A menu is a manual popover at the
-  point of the right-click or long press. A dialog is a modal `<dialog>`, held
-  in the store so a failed action can show its message after the component that
-  started it has gone.
+- **The store holds the open dialog**, so a failed action can show its message
+  after the component that started it has gone. Menus and dialogs are the
+  browser's own popovers and modal `<dialog>`s.
 
 ### Styling
 
-- **Tokens hold every design value.** `src/tokens.css` defines each value as a
-  custom property, each color a `light-dark()` pair following the system scheme,
-  and `src/base.css` holds the rules every page shares. Each component styles
-  itself in a CSS module beside it and reads values only through `var(--…)`. The
-  Biome plugins in `cmd/ox/web/lint/` refuse raw colors, lengths, and literal
-  inline styles elsewhere.
+- **Each component styles itself.** A component's CSS module sits beside it and
+  reads only the design tokens `AGENTS.md` requires; `src/base.css` holds the
+  element rules every page shares.

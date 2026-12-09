@@ -3,13 +3,28 @@ covers: >-
   The processes Ox runs and how they connect, the components of `oxd` and the
   boundaries between them, who owns each piece of state, and the rules that
   hold across components.
-covered_elsewhere:
-  protocol.md: The messages, methods, updates, and errors `oxd` serves.
-  web-client.md: The web client's modules, state, routes, layouts, and
-    conventions.
-  harnesses/: How Claude Code and Pi behave.
-  shell-rules.md: Auto's shell rules.
-  ../storage.md: Where Ox's files and keys live.
+does_not_belong:
+  - >-
+    How one component works inside: its functions, fields, lock steps, phase
+    tables, and state machines. A sentence that rewriting that component
+    behind the same interfaces would make false belongs in the code.
+  - >-
+    Constants, limits, timeouts, and thresholds the code holds.
+  - >-
+    Measurements and benchmark figures.
+  - >-
+    Lists of packages, files, or modules that only name the code.
+  - >-
+    The web client's modules, routes, layouts, and UI behavior, which
+    docs/dev/web-client.md covers.
+  - >-
+    Methods, fields, error strings, and other details of the protocol, which
+    docs/dev/protocol.md covers.
+  - >-
+    How Claude Code and Pi behave, which docs/dev/harnesses/ covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
 ---
 
 # Ox architecture

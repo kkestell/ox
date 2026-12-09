@@ -2,9 +2,14 @@
 covers: >-
   Pi's RPC mode as observed: its launch flags, records, commands, and behavior,
   each with the version it was observed in.
-covered_elsewhere:
-  ../architecture.md: How Ox drives Pi.
-  ../protocol.md: What Ox serves its clients.
+does_not_belong:
+  - >-
+    How Ox uses Pi, including what Ox's extension does, which
+    docs/dev/architecture.md covers.
+  - >-
+    Ox's own settings or behavior.
+  - >-
+    Behavior stated without the version it was observed in.
 ---
 
 # Pi

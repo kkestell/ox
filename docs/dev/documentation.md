@@ -3,9 +3,19 @@ covers: >-
   Scenes, the stand-in `oxd`, capturing the web client's screenshots, checking
   the phone layout in the iOS Simulator, and the web client's performance
   checks.
-covered_elsewhere:
-  web-client.md: The web client's structure and conventions.
-  ../../README.md: The list of development commands.
+does_not_belong:
+  - >-
+    Measured results, calibration runs, and figures from any one machine or
+    run.
+  - >-
+    Performance budget values, which cmd/ox/web/bench/report.ts holds.
+  - >-
+    The web client's design, which docs/dev/web-client.md covers.
+  - >-
+    The list of make targets, which README.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
 ---
 
 # Scenes and screenshots

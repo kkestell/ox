@@ -2,12 +2,21 @@
 covers: >-
   `config.json`: each field, its default, and the checks `oxd` and `ox` run on
   it at startup.
-covered_elsewhere:
-  storage.md: Where the configuration file, the skills directory, and Ox's
-    other files live.
-  dev/protocol.md: How sessions use the configured choices and run skills.
-  ../README.md: Installing the checkout's skills, and the other development
-    commands.
+does_not_belong:
+  - >-
+    What sessions do with a setting beyond the field's meaning, which
+    docs/dev/protocol.md covers.
+  - >-
+    Where files live, which docs/storage.md covers.
+  - >-
+    Installing Ox or its skills, and other development commands, which
+    README.md covers.
+  - >-
+    How oxd implements a check: the functions, files, and order it runs them
+    in.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
 ---
 
 # Configuration

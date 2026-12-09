@@ -2,10 +2,20 @@
 covers: >-
   The interface `oxd` serves, as a client sees it: connections, messages,
   methods, updates, MCP tools, and errors.
-covered_elsewhere:
-  architecture.md: How `oxd` is built to serve it.
-  ../configuration.md: The configuration's fields.
-  harnesses/: Each harness's own wire format.
+does_not_belong:
+  - >-
+    How oxd or a harness works inside: goroutines, locks, signals and kill
+    timeouts, how each harness acknowledges a change, and other behavior a
+    client cannot observe.
+  - >-
+    How the web client presents anything.
+  - >-
+    Harness command lines and wire formats, which docs/dev/harnesses/ covers.
+  - >-
+    How oxd is built, which docs/dev/architecture.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
 ---
 
 # Ox daemon protocol
@@ -668,15 +678,13 @@ When no turn is running, Claude's interrupt ends with the cancellations and
 
 Requires `session_id`. Removes the session and every session beneath it,
 including archived descendants, deepest first. Each removal is announced with
-`session/destroyed` before the response. A running process receives SIGTERM so
-Claude can clean up its tool processes, and is killed if it has not exited after
-ten seconds. The destroy waits until every process any family member started,
-including one an earlier park or archive stopped, has exited. Pending approvals
-are withdrawn, and an active prompt receives an `exited` update before the
-destroy response. Claude's transcript and Ur's and Pi's conversation files stay
-on disk. While a destroy waits, family members answer other requests, and refuse
-a prompt, a message, a child, and an overlapping destroy with `-32000` `session
-is being deleted`.
+`session/destroyed` before the response. The destroy waits until every process
+any family member started, including one an earlier park or archive stopped, has
+exited. Pending approvals are withdrawn, and an active prompt receives an
+`exited` update before the destroy response. Claude's transcript and Ur's and
+Pi's conversation files stay on disk. While a destroy waits, family members
+answer other requests, and refuse a prompt, a message, a child, and an
+overlapping destroy with `-32000` `session is being deleted`.
 
 Deleting a child leaves its top-level session's worktree alone. When the target
 owns a worktree, it is checked before anything stops. A worktree holding work

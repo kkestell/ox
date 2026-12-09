@@ -120,9 +120,10 @@ Code describes the implementation, and Git records history. Comments explain
 only non-obvious reasons. Each fact lives in one document, and others link to
 it. `README.md` owns what Ox is and the development commands, and `AGENTS.md`
 the instructions for every agent. Each document in `docs/` opens with
-frontmatter: `covers` states what the document is about, and
-`covered_elsewhere` lists the nearby topics it does not cover, each under the
-document that does. Read a document's frontmatter before adding to it.
+frontmatter: `covers` states what the document is about, and `does_not_belong`
+lists what stays out of it, naming where each kind of content goes when it has a
+home. Read a document's frontmatter before adding to it, and add nothing it
+lists.
 
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`
