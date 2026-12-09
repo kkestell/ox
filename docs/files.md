@@ -1,7 +1,7 @@
 # Inspect files and changes
 
 Browse a session's working directory, see which files changed in Git, and read
-syntax-highlighted source files without leaving Ox.
+syntax-highlighted source files or view images without leaving Ox.
 
 ## Open the Files inspector
 
@@ -27,10 +27,9 @@ Files tree summarizes the session's changes:
 
 - **Branch name:** shown beside a branch icon (omitted if `HEAD` is detached).
 - **Line counts:** total lines **+added** (green) and **−removed** (red).
-  - For a worktree session, changes are measured against the merge base of the
-    worktree's `HEAD` and the workspace's `HEAD`, covering committed branch
-    work, uncommitted edits, and untracked files.
-  - For a local session, changes cover uncommitted edits and untracked files.
+  - Changes cover uncommitted edits and untracked files in the session's
+    directory, whether it is a worktree or a local checkout. Committed branch
+    work is not included.
 - **File and folder colors:**
   - **Green** — added (or a folder whose changed descendants are all added).
   - **Orange** — modified (or a folder containing mixed change types).
@@ -46,8 +45,8 @@ Version-control metadata and OS clutter (`.git`, `.svn`, `.hg`, `.DS_Store`,
    - On Mac, the read-only source view replaces the transcript while the Files
      inspector stays open so you can step through other files.
    - On iPhone, the source view pushes onto the navigation stack.
-2. Press **⌘[** or click the **Back** button in the toolbar to return to the
-   transcript.
+2. Click **Back** in the toolbar or use the browser's Back button to return to
+   the previous view.
 
 <picture>
   <source
@@ -60,24 +59,28 @@ Version-control metadata and OS clutter (`.git`, `.svn`, `.hg`, `.DS_Store`,
   >
 </picture>
 
-Source previews are read-only, selectable, and syntax-highlighted for 17
-languages (Bash, C, C++, CSS, Go, HTML, Java, JavaScript/JSX, JSON, Python,
-Ruby, Rust, Swift, TOML, TSX, TypeScript, and YAML). On Mac, lines stay
+Source previews are read-only, selectable, and syntax-highlighted for common
+languages (including Bash, C, C++, CSS, Go, HTML, Java, JavaScript/JSX, JSON,
+Python, Ruby, Rust, Swift, TOML, TSX, TypeScript, XML and YAML). Lines stay
 unwrapped with horizontal scrolling.
 
-Files larger than **1 MiB**, binary files, non-UTF-8 files, non-regular files,
-and symlinks pointing outside the session's working directory cannot be opened
-in the preview.
+Images in PNG, JPEG, GIF and WebP formats also open in the viewer. Files larger
+than **1 MiB**, unsupported binary or non-UTF-8 files, non-regular files, and
+symlinks pointing outside the session's working directory display **Can’t Open
+File** with an explanation.
 
 ## Inspect agent activity in the transcript
 
 Inside the transcript itself:
 
-- Click a **Reasoning** row (brain icon) to expand or collapse the model's
+- Click the chevron on a long reasoning row to expand or collapse the model's
   thinking summary.
-- Click a shell tool row (`Bash` / `shell`) to expand the full command and
-  output.
-- Click an incoming session message row (envelope icon) to read a child
+- Click a **Bash** tool row to expand the full command and output when present.
+  Tool names are normalized across harnesses.
+- Open a **From:** or **To:** row to read a session message, including a child
   session's report.
-- When you scroll up or expand a row, auto-follow pauses and a floating
-  down-arrow button appears to jump back to the bottom.
+- Click a prompt or tool result image to open it in the file viewer.
+- The transcript opens at the bottom and follows new content. Opening a row
+  holds the view still. Scroll up to stop following; use the floating down-arrow
+  button or scroll to the bottom to resume. Sending your own prompt or answering
+  a card returns you to the bottom.

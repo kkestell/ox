@@ -2,8 +2,7 @@
 
 Ox enforces one consistent permission system across Claude Code, Ur, and Pi. You
 can set the default mode in [`config.json`](configuration.md) and switch any
-session's mode at any time from the composer's settings menu or the Mac
-**Session** menu.
+session's mode at any time from the composer's settings menu.
 
 ## Permission modes
 
@@ -19,8 +18,7 @@ waiting stays open until you answer it.
 ## Answer a permission card
 
 When a tool call needs approval, the session's sidebar row displays an orange
-exclamation mark and the request appears on a card inside the composer glass
-box.
+exclamation mark and the request appears on a card at the top of the composer.
 
 <picture>
   <source
@@ -33,14 +31,12 @@ box.
   >
 </picture>
 
-- **Allow (**⌘↩**):** approves the tool call as requested. Pressing **Return**
-  alone in the prompt editor does not approve, so an arriving card cannot steal
-  a keystroke while you are typing.
-- **Deny (**⌘D**):** blocks the tool call and tells the agent you denied it.
+- **Allow:** approves the tool call as requested. Pressing Return in the message
+  editor does not approve a tool call.
+- **Deny:** blocks the tool call and tells the agent you denied it.
 - **Tell the agent what to do instead:** type guidance in the reply field and
-  press **Return** (or click **Deny** / press **⌘D**). Typing disables **Allow**
-  and sends your note as the denial reason so the agent can adjust its approach
-  without ending the turn.
+  press **Return** there or click **Deny**. Your note is sent as the denial
+  reason so the agent can adjust its approach without ending the turn.
 
 While an approval card is waiting, the prompt box beneath it remains editable.
 Sending a prompt queues it behind the approval.
@@ -66,7 +62,7 @@ composer card area.
    a custom answer in the **Other** row.
 2. Choose **Next** to advance through multi-question forms, **Back** to revise a
    previous answer, or **Submit** on the last question.
-3. Choose **Decline** (**⌘D**) to let the agent proceed without answers.
+3. Choose **Decline** to let the agent proceed without answers.
 
 ## How Auto mode checks shell commands
 

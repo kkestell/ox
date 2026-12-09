@@ -18,7 +18,7 @@ A workspace groups sessions for that project under its name in the sidebar.
 
 ## 2. Start a new session
 
-1. Press **⌘N** or click the **New Session** button in the toolbar.
+1. Click the **New Session** button in the toolbar.
 2. Confirm the workspace row above the message box shows your project.
 3. If the folder is a Git repository, choose **Work Locally** for this read-only
    walkthrough so the session reads the checkout directly.
@@ -34,10 +34,10 @@ Send this prompt:
 > its tests, based on the files you find. Do not edit files, install anything,
 > or run the tests.
 
-Press **Return** to send. Ox creates the session in the sidebar and streams the
-agent's tool calls and response into the transcript. If the agent asks for
-permission, read the card above the message box and choose **Allow** (**⌘↩**) or
-**Deny** (**⌘D**).
+Click **Send** (or press Return on desktop). Ox creates the session in the
+sidebar and streams the agent's tool calls and response into the transcript. If
+the agent asks for permission, read the card above the message box and choose
+**Allow** or **Deny**.
 
 <picture>
   <source
@@ -71,8 +71,8 @@ generator called `harbor`.
 </picture>
 
 3. Click a file the agent mentioned to inspect it in the read-only,
-   syntax-highlighted preview. Press **⌘[** (or click the **Back** button) to
-   return to the transcript.
+   syntax-highlighted preview. Click **Back** in the toolbar to return to the
+   transcript.
 
 <picture>
   <source

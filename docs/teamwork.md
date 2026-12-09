@@ -31,8 +31,9 @@ can open and message directly.
 
 - Click or tap a session's chevron in the sidebar to expand or collapse its
   family without selecting it.
-- Families start collapsed by default, but any child waiting for your approval
-  or answer stays visible beneath its parent until resolved.
+- Families start collapsed by default, but children waiting for your approval or
+  answer stay visible in an open workspace group. See the
+  [sidebar visibility rules](interface.md#sidebar-sections-and-indicators).
 - When a child finishes a turn, Ox delivers a report automatically to its parent
   (waking a parked parent once it is idle). Incoming child messages appear as
   expandable envelope rows in the parent's transcript.
@@ -114,23 +115,25 @@ does not send reports back to the caller.
 
 ## Bundled skills
 
-Ox includes five orchestration skills in `skills/` for Claude Code sessions.
-After
-[linking them into `~/.config/ox/skills/`](installation.md#install-bundled-skills-optional),
-type `/` in the composer to invoke them:
+Ox includes orchestration skills in `skills/` for Claude Code and Pi sessions.
+After [installing them](installation.md#install-bundled-skills-optional), type
+`/` in the composer to invoke them:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/skills-dark.png">
   <img
-    alt="The /skill completion menu showing /ox:review, /ox:pipeline, /ox:research, /ox:sweep, and /ox:handoff"
+    alt="The command completion menu showing installed Ox skills"
     src="images/skills-light.png"
   >
 </picture>
 
-| Skill          | Arguments                          | What it does                                                                                                                       |
-| -------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `/ox:review`   | `[diff, branch, commit, or files]` | Reviews a change (default: uncommitted changes) with a child on another model/harness and runs up to two repair-and-verify rounds. |
-| `/ox:pipeline` | `<the change>`                     | Runs plan, implement, and review across three fresh child sessions, then integrates into one unpushed commit.                      |
-| `/ox:research` | `<question>`                       | Splits a question into 2–5 non-overlapping sub-questions for read-only child sessions and synthesizes verified findings.           |
-| `/ox:sweep`    | `<scope and question>`             | Fans out 2–6 read-only surveyors, deduplicates confirmed findings, asks you which to fix, and assigns disjoint fixers.             |
-| `/ox:handoff`  | `[focus]`                          | Writes current session state to `handoff.md` and continues in a fresh session.                                                     |
+| Skill           | What it does                                                                          |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `/ox-milestone` | Carries a web client milestone through tasks and user sign-off.                       |
+| `/ox-task`      | Runs plan, implementation and review in separate child sessions and commits the task. |
+| `/ox-plan`      | Explores a change and writes an implementation plan.                                  |
+| `/ox-work`      | Implements a written plan and stages the changes and work log.                        |
+| `/ox-review`    | Reviews code, fixes confirmed findings, and stages the fixes and review.              |
+
+The command menu shows the descriptions and argument hints of the skills you
+have installed.

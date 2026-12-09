@@ -18,8 +18,8 @@ A workspace is a project folder listed as a group in the sidebar.
 
 ## Start a session
 
-1. Press **⌘N**, click **New Session** in the toolbar, or right-click a
-   workspace heading and choose **New Session…**.
+1. Click **New Session** in the toolbar, or right-click a workspace heading and
+   choose **New Session…**.
 2. Above the message box, verify the **Workspace** row.
 3. In a Git workspace with at least one commit, choose where the session works:
    - **New Worktree** (default) creates an isolated Git worktree on a new branch
@@ -28,7 +28,9 @@ A workspace is a project folder listed as a group in the sidebar.
      working files and uncommitted edits.
 4. Click the model selector in the composer to pick the harness, model, effort
    level, and permission mode.
-5. Type a prompt (or attach an image) and press **Return** (or **⇧⌘D**).
+5. Type a prompt (or attach an image) and click **Send** (the up arrow). On
+   desktop, **Return** sends and **Shift+Return** inserts a newline. On iPhone,
+   Return inserts a newline.
 
 <picture>
   <source
@@ -42,9 +44,10 @@ A workspace is a project folder listed as a group in the sidebar.
 </picture>
 
 Unsent drafts that contain text or attached images appear at the top of their
-workspace in the sidebar and persist across app restarts. Navigating away from a
-blank draft drops it automatically. Right-click a draft row and choose **Discard
-Draft** to remove a saved draft.
+workspace in the sidebar and persist in your browser across reloads and
+restarts. Navigating away from a blank draft drops it automatically. Right-click
+or long-press a draft row and choose **Discard Draft** to remove a saved draft.
+Each existing session also keeps its own unsent message in the browser.
 
 ## Steer, queue, or stop work
 
@@ -52,18 +55,18 @@ Draft** to remove a saved draft.
   is running or waiting on an approval. Ox queues the message (shown dimmed at
   the bottom of the transcript) and delivers it to the harness at its next step.
   Only one message can be queued at a time.
-- **Stop a turn:** press **Escape** (when the skill menu is closed), press
-  **⌘.**, click the blue **Stop** button when the draft is empty, or long-press
-  the send/stop button and choose **Stop**. Stopping ends the current turn and
-  keeps all output produced so far.
+- **Stop a turn:** press **Escape** (when the command menu is closed), click the
+  **Stop** button when the draft is empty, or right-click or long-press the
+  send/stop button and choose **Stop**. Stopping ends the current turn and keeps
+  all output produced so far.
 
 Stopping is not an undo. Inspect files before asking the agent to continue or
 revert edits.
 
 ## Change model, effort, or permission mode
 
-Click the settings menu at the bottom of the composer (or open the **Session**
-menu on Mac) to change a session's model, effort level, or permission mode:
+Click the settings menu at the bottom of the composer to change a session's
+model, effort level, or permission mode:
 
 - A session keeps its harness once created; the menu lists the models configured
   for that harness in [`config.json`](configuration.md).
@@ -80,27 +83,28 @@ up to **10 MiB** total per prompt:
 - Click **+** in the composer to choose image files (or Photo Library on
   iPhone).
 - Paste images directly into the composer with **⌘V**.
-- Drag and drop image files onto the transcript, draft view, or composer.
 
-Click any image in a transcript to open it full-size in Quick Look.
+Click an image in a transcript to open it in the file viewer. Use **Back** to
+return to the transcript.
 
 ## Use skills
 
-Claude Code sessions load skills from `~/.config/ox/skills/` (or
+All harnesses offer the built-in `/clear` and `/compact` commands. Claude Code
+and Pi sessions also load skills from `~/.config/ox/skills/` (or
 `$XDG_CONFIG_HOME/ox/skills/`). Each skill lives in its own folder with a
 `SKILL.md` file.
 
-1. Type `/` in an empty composer on a Claude Code session.
-2. The skill menu rises above the composer, listing every installed skill as
-   `/ox:<name>` with its argument hint and description.
+1. Type `/` in an empty composer.
+2. The command menu opens above the composer, listing available commands and
+   skills with their argument hints and descriptions.
 3. Keep typing to filter by prefix, use **Up** / **Down** to move the highlight,
-   and press **Return** or **Tab** (or click) to insert `/ox:<name> `. Press
-   **Escape** to dismiss the menu.
+   and press **Return** or **Tab** (or click) to insert the selected command.
+   Press **Escape** to dismiss the menu.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/skills-dark.png">
   <img
-    alt="The liquid glass skill completion menu open above the composer, listing /ox:review, /ox:pipeline, /ox:research, /ox:sweep, and /ox:handoff"
+    alt="The command completion menu open above the composer, listing available commands and skills"
     src="images/skills-light.png"
   >
 </picture>
@@ -113,7 +117,7 @@ editing a skill takes effect without restarting `oxd`.
 Use the segmented picker in the sidebar toolbar to switch views:
 
 - **Active** (bolt icon): shows workspaces with drafts, pinned sessions, or
-  families containing a non-archived, non-parked session.
+  families containing an unarchived session that is not parked or is unread.
 - **Workspaces** (folder icon, default): shows every workspace alphabetically
   with its drafts, pinned sessions, and unpinned sessions.
 - **Archived** (archive icon): shows archived sessions grouped by workspace.
@@ -131,8 +135,8 @@ Right-click a session on the desktop or long-press it on iPhone to:
 - **Unarchive:** restores an archived session to active use. On an archived
   session, you can also click the **Unarchive** button over its composer.
 - **Delete…:** permanently deletes a session's transcript and history from Ox's
-  database. A session with children cannot be deleted until its children are
-  deleted.
+  database, including all its descendants. The confirmation warns that this is
+  irreversible. Worktree cleanup checks still apply.
 
 Select a session by clicking or tapping its row. Its ID appears in the browser
 URL, so you can return directly to that session. On iPhone, use Back to return

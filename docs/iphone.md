@@ -99,11 +99,11 @@ replies, and sessions waiting for your approval.
 </p>
 
 - **Answer approvals and questions:** permission cards and `AskUserQuestion`
-  forms appear in the composer just like on Mac, with **Deny** and **Allow**
-  placed on the leading edge away from the **Stop** button.
-- **Attach photos and files:** tap **+** in the composer to attach from your
-  Photo Library or Files, or paste/drop images. Non-native formats such as HEIC
-  are converted to PNG or JPEG automatically.
+  forms appear in the composer just like on the desktop.
+- **Send messages:** Return inserts a newline. Tap the up-arrow **Send** button
+  when ready.
+- **Attach images:** tap **+** in the composer to choose images from your
+  device, or paste an image. Ox accepts PNG, JPEG, GIF and WebP.
 - **Inspect files:** tap the folder button in a session's top bar to browse its
   file tree, Git status colors, and syntax-highlighted previews.
 - **Add a workspace:** tap **Add Workspace** at the bottom of the sidebar, enter
@@ -111,7 +111,8 @@ replies, and sessions waiting for your approval.
 - **Manage sessions:** long-press a session to open its menu, or tap its chevron
   to toggle the family. Tap a workspace heading to collapse it. Tap a session to
   open it, and use Back to return to the sidebar.
-- **Drafts:** unsent drafts are saved on your iPhone per paired Mac.
+- **Drafts:** unsent messages and new-session drafts are saved in your browser
+  on the iPhone.
 
 When Ox moves to the background on iPhone, it suspends its connection and
 reconnects automatically when you return.

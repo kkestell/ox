@@ -9,13 +9,13 @@ Closing the Ox browser page does not stop your agents. Work continues inside
 harness processes. The `ox` relay serves the browser client and connects it to
 `oxd`. Closing the browser or stopping the relay leaves the daemon running.
 
-| Action                                       | Effect on running agents                                                                |
-| -------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Close the browser page or stop `ox`          | Agents keep running inside `oxd`.                                                       |
-| Background or close Ox on iPhone             | Connection suspends; agents keep running on your Mac.                                   |
-| **Stop** (**⌘.** or **Escape**) in a session | Interrupts that session's active turn without stopping sibling or child sessions.       |
-| Menu bar **Ox → Quit** (once)                | Gracefully stops `oxd`, closes sessions, and waits for harness child processes to exit. |
-| Menu bar **Ox → Quit** (twice)               | Force-kills remaining harness child processes and exits `oxd` immediately.              |
+| Action                                                                | Effect on running agents                                                                |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Close the browser page or stop `ox`                                   | Agents keep running inside `oxd`.                                                       |
+| Background or close Ox on iPhone                                      | Connection suspends; agents keep running on your Mac.                                   |
+| **Stop** (or **Escape** when the command menu is closed) in a session | Interrupts that session's active turn without stopping sibling or child sessions.       |
+| Menu bar **Ox → Quit** (once)                                         | Gracefully stops `oxd`, closes sessions, and waits for harness child processes to exit. |
+| Menu bar **Ox → Quit** (twice)                                        | Force-kills remaining harness child processes and exits `oxd` immediately.              |
 
 When you reopen the page, it connects through `ox` to the already-running `oxd`.
 If the daemon or relay is stopped, start it again as described in
@@ -49,8 +49,8 @@ restart.
   transcript stays readable under **Archived**, and its managed worktree folder
   is removed while keeping its Git branch. **Unarchive** brings it back and
   recreates the worktree from that branch when next prompted.
-- **Deleted:** permanently removes the session's transcript and attached images
-  from `ox.db` (refused while child sessions exist, or while a worktree holds
-  uncommitted or unpushed work).
+- **Deleted:** permanently removes the session's and its descendants'
+  transcripts and attached images from `ox.db`. Ox stops running agents and
+  refuses to delete worktrees holding work that would be lost.
 
 See [Files and storage](storage.md#session-cleanup) for exact cleanup rules.

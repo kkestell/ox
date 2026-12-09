@@ -47,12 +47,11 @@ in their environment.
 
 ## Install bundled skills (optional)
 
-Ox ships five orchestration skills (`handoff`, `pipeline`, `research`, `review`,
-and `sweep`) for Claude Code sessions. Link them into your skills directory:
+Ox ships orchestration skills in `skills/` for Claude Code and Pi sessions.
+Install them into your skills directory from the repository root:
 
 ```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills"
-ln -s "$PWD"/skills/* "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills/"
+make install-skills
 ```
 
 See [Skills](usage.md#use-skills) and

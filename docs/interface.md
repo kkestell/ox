@@ -7,30 +7,25 @@ indicators, and notifications here. For step-by-step tasks, see
 
 ## Keyboard shortcuts
 
-### Mac menu and navigation
-
-| Action                    | Shortcut | Notes                                                                                  |
-| ------------------------- | -------- | -------------------------------------------------------------------------------------- |
-| New Session…              | **⌘N**   | Opens a new-session draft                                                              |
-| Settings                  | **⌘,**   | Opens Settings (iPhone & OpenRouter tabs)                                              |
-| Send                      | **⇧⌘D**  | Sends prompt or creates session from draft                                             |
-| Stop                      | **⌘.**   | Interrupts the active turn or waiting approval                                         |
-| Allow                     | **⌘↩**   | Approves the front permission card (disabled when reply text is typed)                 |
-| Deny                      | **⌘D**   | Denies the front permission card (with typed reply if any) or declines a question form |
-| Back (close file preview) | **⌘[**   | Returns from a source preview to the transcript                                        |
-
 ### Composer and approval cards
 
-| Context                                   | Key               | Behavior                                                                       |
-| ----------------------------------------- | ----------------- | ------------------------------------------------------------------------------ |
-| Composer (Mac)                            | **Return**        | Sends the prompt, or accepts the highlighted skill when the skill menu is open |
-| Composer (Mac)                            | **Shift+Return**  | Inserts a newline                                                              |
-| Composer (Mac)                            | **Up** / **Down** | Moves selection in the open skill menu                                         |
-| Composer (Mac)                            | **Tab**           | Accepts the highlighted skill                                                  |
-| Composer (Mac & iPhone hardware keyboard) | **Escape**        | Closes the skill menu; when closed and working, stops the session              |
-| Composer (Mac)                            | **⌘V**            | Pastes images or image file URLs as attachments; plain text pastes as text     |
-| Permission card reply field               | **Return**        | Denies the tool call and sends the typed guidance to the agent                 |
-| `AskUserQuestion` **Other** field         | **Return**        | Advances to **Next** or **Submit**                                             |
+| Context                           | Key               | Behavior                                                                           |
+| --------------------------------- | ----------------- | ---------------------------------------------------------------------------------- |
+| Composer (desktop layout)         | **Return**        | Sends the prompt, or accepts the highlighted command when the command menu is open |
+| Composer (desktop layout)         | **Shift+Return**  | Inserts a newline                                                                  |
+| Composer (phone layout)           | **Return**        | Inserts a newline when the command menu is closed                                  |
+| Composer                          | **Up** / **Down** | Moves selection in the open command menu                                           |
+| Composer                          | **Tab**           | Accepts the highlighted command                                                    |
+| Session                           | **Escape**        | Closes the command menu; when closed and working, stops the session                |
+| Composer (Mac)                    | **⌘V**            | Pastes images as attachments; plain text pastes as text                            |
+| Permission card reply field       | **Return**        | Denies the tool call and sends the typed guidance to the agent                     |
+| `AskUserQuestion` **Other** field | **Return**        | Advances to **Next** or **Submit**                                                 |
+
+### Settings (draft)
+
+| Action   | Shortcut | Notes                                     |
+| -------- | -------- | ----------------------------------------- |
+| Settings | **⌘,**   | Opens Settings (iPhone & OpenRouter tabs) |
 
 ## Navigation
 
@@ -47,15 +42,16 @@ previous screen.
 Switch sections with the segmented toolbar control at the top of the sidebar:
 
 - **Active** (bolt): workspaces with drafts, pinned sessions, or families in
-  which at least one session is neither parked nor archived. With none, the
-  sidebar reads **No Active Sessions**.
+  which at least one unarchived session is not parked or is unread. With none,
+  the sidebar reads **No Active Sessions**.
 - **Workspaces** (folder, default): all workspaces alphabetically, listing
   drafts, then pinned top-level sessions, then unpinned top-level sessions
   (newest first in each group). Children are ordered oldest first.
 - **Archived** (archive box): archived top-level families grouped by workspace.
 
 Click a workspace heading to collapse its group. Active and Workspaces share
-that collapse state; Archived has its own.
+that collapse state; Archived has its own. In Active, running or unread sessions
+and their ancestors remain visible even in collapsed workspace groups.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/sidebar-dark.png">
@@ -83,7 +79,9 @@ Each session row displays one trailing status mark in priority order:
 - **Child sessions** appear indented under their parent with a chevron toggle
   (`Show Child Sessions` / `Hide Child Sessions`) beside any session that has
   children. Families start closed, but waiting descendants and the path to them
-  remain visible. The chevron toggles the family without selecting the session.
+  remain visible when the workspace is open. Active also surfaces running or
+  unread descendants and their ancestors. The chevron toggles the family without
+  selecting the session.
 - Waiting and unread titles shimmer unless reduced motion is enabled. Archived
   rows show only an unread mark or age. Ages update once per minute.
 
@@ -107,44 +105,43 @@ Right-click or long-press a row or workspace heading to open its menu.
   Workspace…** (disabled unless the workspace has zero sessions, including
   archived).
 - **Top-level session:** **Pin** / **Unpin**, **Rename…** (1 line, 1–48
-  characters), **Archive** / **Unarchive**, **Delete…** (disabled while the
-  session has child sessions).
+  characters), **Archive** / **Unarchive**, **Delete…**.
 - **Child session:** **Archive** / **Unarchive** (disabled while parent is
-  archived), **Delete…** (disabled while it has children of its own). Archive is
-  disabled while a session or descendant is running or waiting.
+  archived), **Delete…**. Archive is disabled while a session or descendant is
+  running or waiting. Delete removes the session and all its descendants after
+  confirmation, including those that are busy or archived.
 - **Draft row:** **Discard Draft**.
 
 ## Composer and attachment limits
 
-| Item             | Limit / behavior                                                                                                                       |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Prompt text      | At most **1 MiB** (`1,048,576` bytes)                                                                                                  |
-| Attached images  | PNG, JPEG, GIF, WebP; at most **10 MiB** total per prompt; image-only prompts supported                                                |
-| Image conversion | Mac clipboard TIFF bitmaps convert to PNG; iPhone non-native formats (such as HEIC) convert to PNG or JPEG                             |
-| Queued messages  | At most **1** client prompt queued while a turn or approval is active                                                                  |
-| Unsent drafts    | Persisted across restarts once non-blank text or images exist; blank drafts are dropped when navigating away                           |
-| Skill completion | Triggered by `/` + single token with no whitespace on harnesses with skills enabled (Claude Code); shows up to 6 rows before scrolling |
+| Item               | Limit / behavior                                                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prompt text        | At most **1 MiB** (`1,048,576` bytes)                                                                                                                           |
+| Attached images    | PNG, JPEG, GIF, WebP; at most **10 MiB** total per prompt; image-only prompts supported                                                                         |
+| Queued messages    | At most **1** client prompt queued while a turn or approval is active                                                                                           |
+| Unsent drafts      | Saved in the browser across reloads and restarts; blank new-session drafts are dropped when navigating away                                                     |
+| Command completion | Triggered by `/` + single token with no whitespace; includes built-in commands for all harnesses and skills when supported; shows up to 6 rows before scrolling |
 
 ## Status line: usage and context ring
 
 Beneath the composer, Ox shows two compact indicators when reported by the
 harness:
 
-- **Subscription usage (Claude Code only):** shows active usage windows (such as
-  `5h 28% 2h 22m · 7d 34% 3d 8h`), refreshed every minute and colored by pace
-  against the elapsed share of the window (blue/cyan when under pace, secondary
-  on pace, orange/red when over pace).
-- **Context window ring (Claude Code and Pi):** a small ring that fills
-  clockwise from the bottom showing the percentage of the model's context window
-  currently in use. Hover over the ring on Mac to read the exact percentage and
-  token window.
+- **Subscription usage:** shows active usage windows (such as `5h 28% 2h 22m ·
+  7d 34% 3d 8h`), refreshed every minute and colored by pace against the elapsed
+  share of the window (blue/cyan when under pace, secondary on pace, orange/red
+  when over pace). A window reads `reset` after its reset time.
+- **Context window ring:** a small ring that fills clockwise from the bottom
+  showing the percentage of the model's context window currently in use. Hover
+  over the ring on Mac to read the exact percentage and token window.
 
 ## Files inspector limits
 
-- **Mac inspector width:** `200`–`400` pt (default `260` pt).
-- **Preview limits:** files must be regular UTF-8 text files inside the
-  session's directory, at most **1 MiB**, with no NUL bytes in the first 8,000
-  bytes.
+- **Desktop inspector width:** `200`–`400` CSS pixels (default `260`), subject
+  to the available space.
+- **Preview limits:** regular files inside the session's directory, at most **1
+  MiB**. Ox accepts PNG, JPEG, GIF and WebP, or UTF-8 text with no NUL bytes in
+  the first 8,000 bytes.
 - **Omitted entries:** `.git`, `.svn`, `.hg`, `.DS_Store`, and `Thumbs.db`.
 
 ## Notifications
