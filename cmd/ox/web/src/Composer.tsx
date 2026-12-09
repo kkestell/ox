@@ -12,7 +12,7 @@ import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession } from "./protocol.ts";
 import { SettingsControl } from "./SettingsControl.tsx";
-import { StatusLine } from "./StatusLine.tsx";
+import { ContextRing, StatusLine } from "./StatusLine.tsx";
 import type { Selection, SettingsView } from "./settings.ts";
 import type { UsageStatus } from "./usage.ts";
 import { type CommandSource, useCommandMenu } from "./useCommandMenu.ts";
@@ -59,6 +59,9 @@ export function Composer({
     target.kind === "session" ? primary(target.session, draft) : { kind: "send", enabled: target.canCreate };
   const canStop = !!session && eligible(session, draft, "interrupt");
   const error = byteCount(draft.images) > maxImageBytes ? tooLarge : draft.error;
+  // The phone has no room for subscription windows beside the settings.
+  const usage = session?.archived || layout === "phone" ? [] : (usageStatus?.usage ?? []);
+  const context = session?.archived ? undefined : usageStatus?.context;
   const editor = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<Point>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
@@ -100,39 +103,38 @@ export function Composer({
           {approval}
           <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
           <CommandMenu menu={commands} />
-          <div className={styles.editor}>
-            <div className={styles.mirror} aria-hidden>
-              {draft.text}{" "}
-            </div>
-            <textarea
-              ref={editor}
-              aria-label="Message"
-              aria-controls={commands.open ? commands.id : undefined}
-              aria-activedescendant={
-                commands.open && commands.selected ? commands.optionID(commands.selected.name) : undefined
-              }
-              rows={1}
-              value={draft.text}
-              disabled={session?.archived}
-              readOnly={locked}
-              onPaste={(event) => {
-                const files = pastedImages(event.clipboardData);
-                if (!files.length) return;
-                event.preventDefault();
-                if (!locked) onFiles(files);
-              }}
-              onChange={(event) => onEdit(event.target.value)}
-              onKeyDown={(event) => {
-                if (commands.onKeyDown(event)) return;
-                if (!sendOnReturn(layout, event.key, event.shiftKey, event.nativeEvent.isComposing)) return;
-                event.preventDefault();
-                onSend();
-              }}
-            />
-          </div>
-          <div className={styles.actions}>
+          <div className={styles.input}>
             <AttachButton disabled={locked} onFiles={onFiles} />
-            {settings && onChoose && <SettingsControl view={settings} active={active} onChoose={onChoose} />}
+            <div className={styles.editor}>
+              <div className={styles.mirror} aria-hidden>
+                {draft.text}{" "}
+              </div>
+              <textarea
+                ref={editor}
+                aria-label="Message"
+                aria-controls={commands.open ? commands.id : undefined}
+                aria-activedescendant={
+                  commands.open && commands.selected ? commands.optionID(commands.selected.name) : undefined
+                }
+                rows={1}
+                value={draft.text}
+                disabled={session?.archived}
+                readOnly={locked}
+                onPaste={(event) => {
+                  const files = pastedImages(event.clipboardData);
+                  if (!files.length) return;
+                  event.preventDefault();
+                  if (!locked) onFiles(files);
+                }}
+                onChange={(event) => onEdit(event.target.value)}
+                onKeyDown={(event) => {
+                  if (commands.onKeyDown(event)) return;
+                  if (!sendOnReturn(layout, event.key, event.shiftKey, event.nativeEvent.isComposing)) return;
+                  event.preventDefault();
+                  onSend();
+                }}
+              />
+            </div>
             <div {...trigger}>
               <IconButton
                 icon={action.kind === "send" ? ArrowUp : Square}
@@ -155,8 +157,12 @@ export function Composer({
           </div>
         )}
       </div>
-      {!session?.archived && usageStatus && (usageStatus.usage.length > 0 || usageStatus.context) && (
-        <StatusLine status={usageStatus} />
+      {((settings && onChoose) || context || usage.length > 0) && (
+        <div className={styles.status}>
+          {settings && onChoose && <SettingsControl view={settings} active={active} onChoose={onChoose} />}
+          {context && <ContextRing context={context} />}
+          {usage.length > 0 && <StatusLine usage={usage} />}
+        </div>
       )}
       {menuEnabled && menu && (
         <Menu

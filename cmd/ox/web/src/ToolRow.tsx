@@ -1,6 +1,7 @@
-import { Loader, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { Disclosure } from "./Disclosure.tsx";
+import { Spinner } from "./Spinner.ts";
 import styles from "./Transcript.module.css";
 import { TranscriptImages } from "./TranscriptImages.tsx";
 import type { presentTool } from "./toolInput.ts";
@@ -31,7 +32,7 @@ export function ToolRow({
   const { label, icon, summary } = presentation;
   const { call } = row;
   const status = call.kind === "active" ? (waiting ? "waiting" : "running") : call.kind;
-  const Icon = status === "running" ? Loader : status === "failed" ? TriangleAlert : icon;
+  const Icon = status === "running" ? Spinner : status === "failed" ? TriangleAlert : icon;
   const command = row.input.command;
   const output = call.kind === "done" || call.kind === "failed" ? call.output : undefined;
   const title = summary ? `${label}: ${summary}` : label;

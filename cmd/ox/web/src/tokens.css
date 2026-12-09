@@ -157,8 +157,6 @@
   --icon-button-size: 32px;
   --icon-size: 18px;
   --empty-state-icon-size: 48px;
-  --jump-size: 44px;
-  --jump-icon: 24px;
   --composer-line: 1.4em;
   --composer-action-disc: 24px;
   --icon-sm: 14px;
@@ -166,6 +164,16 @@
   --icon-stroke-heavy: 4;
   --command-row-height: 44px;
   --context-ring-size: 14px;
+
+  /* The transcript's edges line up with the composer's outermost icons: the
+     plus in its add button on the left, which Lucide draws 5 of 24 units
+     inside its box, and its send disc on the right. */
+  --transcript-inset-start: calc(
+    var(--space-6) + 1px + var(--space-4) + (var(--icon-button-size) - var(--icon-size)) / 2 + var(--icon-size) * 5 / 24
+  );
+  --transcript-inset-end: calc(
+    var(--space-6) + 1px + var(--space-4) + (var(--icon-button-size) - var(--composer-action-disc)) / 2
+  );
 }
 
 /* The tokens whose value differs in the phone layout, which App marks on

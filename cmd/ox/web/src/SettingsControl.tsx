@@ -1,8 +1,9 @@
-import { Asterisk, LoaderCircle, Pi, Terminal } from "lucide-react";
+import { Asterisk, Pi, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Menu, type MenuGroup, type MenuItem } from "./Menu.tsx";
 import type { Point } from "./menu.ts";
 import styles from "./SettingsControl.module.css";
+import { Spinner } from "./Spinner.ts";
 import type { Selection, SettingsView } from "./settings.ts";
 
 export function SettingsControl({
@@ -42,7 +43,7 @@ export function SettingsControl({
         <Mark aria-hidden data-harness={view.harness} />
         <span className={styles.model}>{model?.label}</span>
         {effort?.label && <span>{effort.label}</span>}
-        {view.pending && <LoaderCircle role="img" aria-label="Settings pending" className={styles.spinner} />}
+        {view.pending && <Spinner role="img" aria-label="Settings pending" className="spin" />}
       </button>
       {page && canOpen && (
         <Menu

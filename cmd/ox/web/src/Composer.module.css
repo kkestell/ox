@@ -3,7 +3,8 @@
   flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
-  padding: var(--space-4) var(--space-6);
+  /* The transcript scrolls right up to the composer's top edge. */
+  padding: 0 var(--space-6) var(--space-4);
   gap: var(--space-4);
 }
 
@@ -31,10 +32,14 @@
 }
 
 .editor {
+  /* A single line is as tall as the buttons beside it. */
+  --editor-padding: calc((var(--icon-button-size) - var(--composer-line)) / 2);
   display: grid;
+  flex: 1;
   grid-template-columns: minmax(0, 1fr);
-  min-height: var(--composer-line);
-  max-height: calc(8 * var(--composer-line) + 2 * var(--space-2));
+  min-width: 0;
+  font-size: var(--text-body);
+  max-height: calc(8 * var(--composer-line) + 2 * var(--editor-padding));
   overflow: hidden;
 }
 
@@ -44,10 +49,9 @@
   min-height: 0;
   width: 100%;
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--editor-padding) 0;
   border: 0;
   font: inherit;
-  font-size: var(--text-body);
   line-height: var(--composer-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -66,22 +70,20 @@
   overflow-y: auto;
 }
 
-.actions {
+/* The editor fills the row's height, so it shrinks and scrolls when the
+   composer has too little room; the buttons keep to the bottom. */
+.input {
   display: flex;
-  flex: none;
-  justify-content: flex-start;
-  align-items: center;
+  min-height: 0;
   gap: var(--space-3);
-  padding-top: var(--space-2);
 }
 
-.actions > :last-child {
-  flex: none;
-  margin-inline-start: auto;
+.input > :not(.editor) {
+  align-self: flex-end;
 }
 
-.actions .action,
-.actions .action:enabled:is(:hover, :active) {
+.input .action,
+.input .action:enabled:is(:hover, :active) {
   --icon-size: var(--icon-sm);
   border-radius: var(--radius-full);
   padding: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2);
@@ -89,7 +91,7 @@
   color: var(--color-on-accent);
 }
 
-.actions .action:disabled {
+.input .action:disabled {
   opacity: var(--opacity-muted);
   pointer-events: none;
 }
@@ -100,6 +102,19 @@
 
 .stop svg {
   fill: currentColor;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  /* It sits closer to the frame than the composer's gap. Its edges line up
+     with the transcript's, less the settings trigger's padding and the space
+     Lucide leaves inside the harness mark, 5 of 24 units as in the plus. */
+  margin-block-start: calc(var(--space-2) - var(--space-4));
+  padding-inline: calc(var(--transcript-inset-start) - var(--space-6) - var(--space-4) - var(--text-body) * 5 / 24)
+    calc(var(--transcript-inset-end) - var(--space-6));
 }
 
 .overlay {
