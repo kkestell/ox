@@ -2,7 +2,7 @@ package server
 
 import "slices"
 
-// held is a session whose goroutine waits in hold until it is released.
+// held is a session whose goroutine waits in hold until the family resumes.
 type held struct {
 	// free is whether the session was free when held.
 	free    bool
@@ -13,10 +13,10 @@ type held struct {
 	retired <-chan []<-chan struct{}
 }
 
-// hold holds the session's goroutine until it is released through the result.
-// The session runs the release operation, if any, before it goes on. hold
-// reports false once the session has ended.
-func (sess *session) hold() (held, bool) {
+// hold holds the session's goroutine until resume closes. The session runs
+// the supplied operation, if any, and reports its retired processes while
+// still held. hold reports false once the session has ended.
+func (sess *session) hold(resume <-chan struct{}) (held, bool) {
 	free := make(chan bool)
 	release := make(chan func(*session))
 	retired := make(chan []<-chan struct{}, 1)
@@ -26,6 +26,7 @@ func (sess *session) hold() (held, bool) {
 			op(sess)
 		}
 		retired <- sess.retiredProcesses()
+		<-resume
 	}) {
 		return held{}, false
 	}
@@ -36,6 +37,7 @@ func (sess *session) hold() (held, bool) {
 type familyHold struct {
 	members []*session // the session, then every session beneath it, breadth-first
 	holds   []held     // one per descendant, in members' order
+	resume  chan struct{}
 }
 
 // holdFamily holds every session beneath sess. It runs on sess's goroutine.
@@ -48,13 +50,13 @@ type familyHold struct {
 // two in one family cannot wait on each other.
 func (sess *session) holdFamily() familyHold {
 	s := sess.server
-	family := familyHold{members: []*session{sess}}
+	family := familyHold{members: []*session{sess}, resume: make(chan struct{})}
 	for i := 0; i < len(family.members); i++ {
 		s.mu.Lock()
 		children := s.children(family.members[i])
 		s.mu.Unlock()
 		for _, c := range children {
-			if h, ok := c.hold(); ok {
+			if h, ok := c.hold(family.resume); ok {
 				family.members, family.holds = append(family.members, c), append(family.holds, h)
 			}
 		}
@@ -68,9 +70,10 @@ func (f familyHold) free() bool {
 	return f.members[0].free() && !slices.ContainsFunc(f.holds, func(h held) bool { return !h.free })
 }
 
-// release runs op on each member's goroutine, deepest first, and returns
-// the Reaped channels of all their processes. A nil op just lets them go.
-func (f familyHold) release(op func(*session)) []<-chan struct{} {
+// apply runs op on each member's goroutine, deepest first, and returns
+// the Reaped channels of all their processes, keeping the family held.
+// A nil op leaves its state unchanged. The caller then releases the family.
+func (f familyHold) apply(op func(*session)) []<-chan struct{} {
 	var retired []<-chan struct{}
 	for _, h := range slices.Backward(f.holds) {
 		h.release <- op
@@ -82,3 +85,5 @@ func (f familyHold) release(op func(*session)) []<-chan struct{} {
 	}
 	return append(retired, root.retiredProcesses()...)
 }
+
+func (f familyHold) release() { close(f.resume) }

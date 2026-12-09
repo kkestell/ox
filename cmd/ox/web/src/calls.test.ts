@@ -5,16 +5,19 @@ import {
   configureSession,
   connected,
   createSession,
+  demandFiles,
+  filesChanged,
   interruptSession,
   listingChanged,
   markRead,
   routeChanged,
   sendPrompt,
+  toggleFolder,
 } from "./calls.ts";
-import { Disconnected, type Rpc } from "./connection.ts";
+import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { replace, select, subscribeRoute } from "./navigation.ts";
 import { attachFiles } from "./promptStorage.ts";
-import type { Catalog, Methods, Workspace } from "./protocol.ts";
+import type { Catalog, Changes, FolderEntry, Methods, Workspace } from "./protocol.ts";
 import { composer, frontApproval, store } from "./store.ts";
 
 const listing = (...ids: string[]): Workspace[] => [
@@ -52,15 +55,50 @@ const catalog: Catalog = {
   ox_tools: { server: "ox", names: [] },
 };
 
-// Every call except a read mark answers immediately. The test controls when
-// each mark settles, independently of the session currently selected.
+// Tests choose when each outstanding operation settles.
 function recordingRpc() {
+  const folders: {
+    session_id: string;
+    path: string;
+    resolve(entries: FolderEntry[]): Promise<void>;
+    reject(error: Error): Promise<void>;
+  }[] = [];
+  const changes: { session_id: string; resolve(data: Changes): Promise<void>; reject(error: Error): Promise<void> }[] =
+    [];
   const marks: Methods["session/mark_read"][0][] = [];
   const replies: { resolve: () => void; reject: () => void }[] = [];
   const operations: { method: string; params: unknown; resolve: () => void; reject: (error: Error) => void }[] = [];
   const probes: { workspace_id: string; resolve: (repository: boolean) => void }[] = [];
   const rpc: Rpc = <M extends keyof Methods>(method: M, params: Methods[M][0]) => {
     switch (method) {
+      case "session/list_folder":
+        return new Promise<Methods[M][1]>((resolve, reject) =>
+          folders.push({
+            ...(params as Methods["session/list_folder"][0]),
+            async resolve(entries) {
+              resolve({ entries } as Methods[M][1]);
+              await Promise.resolve();
+            },
+            async reject(error) {
+              reject(error);
+              await Promise.resolve();
+            },
+          }),
+        );
+      case "session/list_changes":
+        return new Promise<Methods[M][1]>((resolve, reject) =>
+          changes.push({
+            ...(params as Methods["session/list_changes"][0]),
+            async resolve(data) {
+              resolve(data);
+              await Promise.resolve();
+            },
+            async reject(error) {
+              reject(error);
+              await Promise.resolve();
+            },
+          }),
+        );
       case "workspace/list":
         return Promise.resolve({ workspaces: listing("a", "b") } as Methods[M][1]);
       case "harness/list":
@@ -109,7 +147,7 @@ function recordingRpc() {
         throw new Error(`unexpected call: ${method}`);
     }
   };
-  return { rpc, marks, replies, operations, probes };
+  return { rpc, marks, replies, operations, probes, folders, changes };
 }
 
 let recording: ReturnType<typeof recordingRpc>;
@@ -128,6 +166,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const stop of unsubscribe) stop();
   select(undefined);
+  demandFiles();
   store.unload();
   store.hydrateComposers(new Map());
   for (const reply of recording.replies) reply.resolve();
@@ -140,6 +179,83 @@ async function load(id: string) {
   await Promise.resolve();
   expect(store.get().load).toMatchObject({ id, status: "loaded" });
 }
+
+const folder = (name: string) => ({ name, folder: true });
+const file = (name: string) => ({ name, folder: false });
+const invalidate = (session_id = "a") =>
+  filesChanged([{ method: "session/update", params: { session_id, type: "exited" } }]);
+
+it("reads only requested paths, coalesces invalidations independently and forgets collapsed reads", async () => {
+  const { folders, changes } = recording;
+  demandFiles("a");
+  demandFiles("a");
+  invalidate("b");
+  filesChanged([{ method: "session/update", params: { session_id: "a", type: "text_delta", text: "hi" } }]);
+  expect(folders.map(({ session_id, path }) => [session_id, path])).toEqual([["a", ""]]);
+  expect(changes.map((c) => c.session_id)).toEqual(["a"]);
+  await folders[0].resolve([folder("src")]);
+  toggleFolder("src");
+  await folders[1].resolve([folder("nested")]);
+  toggleFolder("src/nested");
+  invalidate();
+  invalidate();
+  invalidate();
+  expect(folders.map((f) => f.path)).toEqual(["", "src", "src/nested", "", "src"]);
+  expect(changes).toHaveLength(1);
+  toggleFolder("src");
+  await folders[2].resolve([file("obsolete")]);
+  await folders[4].reject(new Error("obsolete"));
+  await folders[3].resolve([folder("src")]);
+  expect(folders.map((f) => f.path)).toEqual(["", "src", "src/nested", "", "src", ""]);
+  expect([...store.get().files!.folders.keys()]).toEqual([""]);
+  await changes[0].resolve({ branch: "old", files: [] });
+  expect(changes).toHaveLength(2);
+  await changes[1].resolve({ files: [{ path: "gone", status: "deleted", added: 0, removed: 2 }] });
+  await folders[5].resolve([file("current")]);
+  expect(store.get().files!.folders.get("")).toEqual({ status: "ready", data: [file("current")] });
+  expect(store.get().files!.git).toMatchObject({ status: "ready", data: { branch: undefined, removed: 2 } });
+  demandFiles();
+  invalidate();
+  expect(changes).toHaveLength(2);
+});
+
+it("rejects both late outcomes after a session round trip", async () => {
+  const { folders, changes } = recording;
+  for (const id of ["a", "b", "a"]) demandFiles(id);
+  await folders[2].resolve([file("latest")]);
+  await changes[2].reject(new RpcError("not a git repository", -32000));
+  const current = store.get().files;
+  await folders[0].reject(new Error("old failure"));
+  await changes[0].resolve({ branch: "old", files: [] });
+  await folders[1].resolve([file("b")]);
+  await changes[1].reject(new Error("obsolete failure"));
+  expect(store.get().files).toBe(current);
+  expect(current?.git).toEqual({ status: "ready", data: null });
+});
+
+it("replaces even a still-connected stream, keeps rows during refresh and drops removed folders", async () => {
+  demandFiles("a", "src/selected");
+  const { folders, changes } = recording;
+  expect(folders.map((f) => f.path)).toEqual([""]);
+  await folders[0].resolve([folder("src"), folder("closed")]);
+  await folders[1].resolve([file("selected")]);
+  await changes[0].resolve({ branch: "old", files: [] });
+  filesChanged([{ method: "session/archived", params: { session_id: "a" } }]);
+  const next = recordingRpc();
+  connected(next.rpc);
+  expect(next.folders.map((f) => f.path)).toEqual(["", "src"]);
+  expect(store.get().files!.folders.get("src")).toEqual({ status: "loading", data: [file("selected")] });
+  expect(store.get().files!.git).toMatchObject({ status: "loading", data: { branch: "old" } });
+  await folders[2].reject(new Error("old stream"));
+  await changes[1].resolve({ branch: "obsolete", files: [] });
+  expect(store.get().files!.git).toMatchObject({ status: "loading", data: { branch: "old" } });
+  await next.folders[0].resolve([file("other")]);
+  await next.folders[1].resolve([file("removed")]);
+  await next.changes[0].reject(new Error("git failed"));
+  expect(store.get().files!.git).toEqual({ status: "failed", error: "git failed" });
+  expect([...store.get().files!.folders.keys()]).toEqual([""]);
+  expect(store.get().files!.folders.get("")).toEqual({ status: "ready", data: [file("other")] });
+});
 
 it("clears the route and transcript when another client deletes the selected session", async () => {
   await load("a");

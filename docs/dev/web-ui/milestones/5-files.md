@@ -22,6 +22,9 @@ The file tree and the file viewer.
 
 ## Decisions made during the build
 
+- The tree colors uncommitted changes in the session’s directory, not commits on
+  its branch since it diverged from the workspace. The added and removed line
+  totals describe the same changes.
 - The closing visual check also judges, in `files`, `parity-files`,
   `file-preview`, `parity-file-preview`, and `parity-file-error`, the inspector
   column and the phone's Files and file levels that

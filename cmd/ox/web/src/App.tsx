@@ -119,7 +119,10 @@ export function App() {
         key={id}
         id={id}
         layout={layout}
-        visible={layout === "desktop" || (route.kind === "session" && route.view.kind === "detail")}
+        visible={
+          route.kind === "session" &&
+          (route.view.kind === "detail" || (layout === "desktop" && route.view.kind === "files"))
+        }
         dialogOpen={!!dialog}
       />
     ));
@@ -131,7 +134,8 @@ export function App() {
         sections={sections}
         sessions={sessions}
         title={title}
-        files={id !== undefined}
+        route={route}
+        failure={failure}
         launch={launchButton}
         notice={notice}
         footer={footer}

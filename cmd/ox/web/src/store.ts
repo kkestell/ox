@@ -13,6 +13,7 @@ import {
 } from "./composer.ts";
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
+import type { Files } from "./files.ts";
 import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
 import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
@@ -44,6 +45,7 @@ export type State = {
   readonly catalog?: Catalog;
   // load is the selected session's session/get, absent with none selected.
   readonly load?: SessionLoad;
+  readonly files?: Files;
   readonly dialog?: Dialog;
   readonly drafts: Drafts;
   readonly probe?: Probe;
@@ -118,6 +120,9 @@ export function createStore(composers: Composers = new Map()) {
   return {
     get: () => state,
     editPrompt,
+    setFiles(files?: Files) {
+      if (state.files !== files) set({ ...state, files });
+    },
     startDraft(workspace_id: string, blank?: string) {
       if (!state.catalog || !state.listing?.some((w) => w.workspace_id === workspace_id)) return;
       reveal(workspace_id);

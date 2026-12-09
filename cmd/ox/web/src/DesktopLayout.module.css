@@ -86,11 +86,18 @@
   min-width: var(--detail-min-width);
 }
 
+.session:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
 .inspector {
+  display: flex;
+  flex-direction: column;
   flex: none;
   width: var(--inspector-width);
   min-width: var(--inspector-min-width);
   max-width: var(--inspector-max-width);
-  overflow-y: auto;
   background: var(--color-sidebar);
 }

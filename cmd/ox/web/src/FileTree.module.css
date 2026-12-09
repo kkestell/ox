@@ -1,0 +1,44 @@
+.tree {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-5);
+}
+.summary {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  height: var(--row-height);
+  padding-inline: var(--space-4);
+  font-size: var(--text-subheading);
+  color: var(--color-label-secondary);
+}
+.summary svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.branch {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.added { color: var(--color-success); }
+.modified { color: var(--color-warning); }
+.deleted { color: var(--color-destructive); }
+.summary .added, .summary .deleted {
+  flex: none;
+  font-weight: var(--weight-semibold);
+}
+:global([data-layout="phone"]) .tree {
+  --row-height: calc(var(--icon-button-size) + var(--space-3));
+  --row-indent: var(--space-7);
+  padding-inline: var(--space-7);
+}
+.message {
+  margin: var(--space-4);
+  overflow-wrap: anywhere;
+  color: var(--color-label-secondary);
+}

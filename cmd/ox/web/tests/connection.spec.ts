@@ -1,8 +1,9 @@
 import type { Page, Request } from "@playwright/test";
+import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 
 const workspaces = [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }];
-test.use({ scene: { workspaces } });
+test.use({ scene: { workspaces, directories: { Aa1: fileDirectory } } });
 
 const rpcMethod = (request: Request): string | undefined =>
   request.method() === "POST" && new URL(request.url()).pathname === "/rpc" ? request.postDataJSON().method : undefined;
@@ -53,6 +54,7 @@ test.describe(() => {
   test.use({
     scene: {
       workspaces,
+      directories: { Aa1: fileDirectory },
       histories: {
         Aa1: [
           { type: "text", text: "# Session notes" },
@@ -97,6 +99,9 @@ test.describe(() => {
       await button(page, "atlas").click();
       await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
       await button(page, "Files").click();
+      await button(page, "src").click();
+      await expect(button(page, "rate #1.ts")).toBeVisible();
+      await expect(page.getByText("+7", { exact: true })).toBeVisible();
       await expect(resize).toHaveAttribute("aria-valuenow", /\d/);
       const start = await resize.getAttribute("aria-valuenow");
       await resize.focus();
@@ -109,9 +114,14 @@ test.describe(() => {
     await expect(reconnecting(page)).toBeVisible();
     await expect(heading(page, "Alpha")).toBeVisible();
 
+    if (!isPhone()) {
+      await expect(button(page, "rate #1.ts")).toBeVisible();
+      await expect(page.getByText("+7", { exact: true })).toBeVisible();
+    }
     const gate = Promise.withResolvers<void>();
     await page.route("**/rpc?*", async (route) => {
-      if (rpcMethod(route.request()) === "session/get") await gate.promise;
+      if (["session/get", "session/list_folder", "session/list_changes"].includes(rpcMethod(route.request()) ?? ""))
+        await gate.promise;
       await route.continue();
     });
     const requested = page.waitForRequest((request) => rpcMethod(request) === "session/get");
@@ -141,8 +151,31 @@ test.describe(() => {
       await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
       await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
       await expect(resize).toHaveAttribute("aria-valuenow", width);
+      await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
+      await expect(button(page, "rate #1.ts")).toBeVisible();
+      await expect(page.getByText("+7", { exact: true })).toBeVisible();
     }
   });
+});
+
+test("a phone file stays selected on reconnect above the expanded tree", async ({ page, oxd }) => {
+  test.skip(!isPhone(), "covers the phone stack");
+  await page.goto("/#Aa1/files");
+  await button(page, "src").click();
+  await button(page, "rate #1.ts").click();
+  await oxd.stop();
+  await expect(reconnecting(page)).toBeVisible();
+  await expect(heading(page, "rate #1.ts")).toBeVisible();
+  const child = page.waitForRequest(
+    (request) => rpcMethod(request) === "session/list_folder" && request.postDataJSON().params.path === "src",
+  );
+  await oxd.start();
+  await child;
+  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(heading(page, "rate #1.ts")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
+  await expect(button(page, "rate #1.ts")).toBeVisible();
 });
 
 test("a link down for 30 seconds stops retrying and offers a reload", async ({ page, oxd }) => {

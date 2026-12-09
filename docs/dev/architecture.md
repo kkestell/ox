@@ -250,15 +250,14 @@ lifecycle. Its owners:
    configuration in progress as busy, then waits.
 3. If every member is free and, without `discard_changes`, a top-level session's
    worktree holds no work its removal would lose, `markArchived` stores and sets
-   the archived flags under `Server.mu`. The hold's `release` has each member
-   stop its agent and hand back a copy of its `retired`. Otherwise it releases
-   them unchanged.
+   the archived flags under `Server.mu`. The hold's `apply` has each member stop
+   its agent and hand back a copy of its `retired`. Otherwise it releases them
+   unchanged.
 4. For a top-level worktree session, `removeArchivedWorktree` waits on every
    `Reaped` channel in the family's `retired`, then removes the worktree with
-   the same checks, which `discard_changes` skips. The goroutine stays busy
-   until the removal ends, and every unarchive in the family goes through it,
-   since a descendant's is refused while its parent is archived, so no member
-   starts in the folder while it is removed.
+   the same checks, which `discard_changes` skips. The family stays held until
+   removal ends, so no member starts in the folder while it is removed and file
+   reads following an archive announcement see the result of removal.
 5. Archive replies once every member has stopped and any removal has ended.
 6. Two concurrent archives in the same family cannot deadlock because holds
    travel strictly from ancestor to descendant.
@@ -322,9 +321,9 @@ cannot run ahead of the first operation, and refuse while the deletion goroutine
 may remove the directory (see the
 [file methods](protocol.md#sessionlist_folder)). `session/list_folder` and
 `session/read_file` read the directory there; `session/list_changes` reads the
-session's directory and workspace there and runs git on a goroutine of its own,
-which replies, since the reply reports files and no session state. `Close` sets
-the shutdown flag under `Server.mu` and waits for sessions.
+session's directory there and runs git on a goroutine of its own, which replies,
+since the reply reports files and no session state. `Close` sets the shutdown
+flag under `Server.mu` and waits for sessions.
 
 **Worktree branch:** Before an archive removes a top-level session's folder, it
 reads the branch the worktree is on and, when that differs from the one stored,
@@ -657,6 +656,7 @@ from `oxd`, and each call is a `POST /rpc` whose reply arrives on that stream.
 | `notices.ts`                                                                                                                                              | Which notices a batch posts while the page is hidden, when each is withdrawn, and showing them as the browser's notifications.                                                                                                                                                                                                                                                                                                     |
 | `layout.ts`                                                                                                                                               | Which layout the viewport's width calls for, and the insets of the area the visual viewport shows.                                                                                                                                                                                                                                                                                                                                 |
 | `App.tsx`                                                                                                                                                 | Choosing the layout and what the detail shows: the session, "No Session Selected", "Can’t Load Session", or "Can’t Connect to oxd".                                                                                                                                                                                                                                                                                                |
+| `files.ts`, `FileTree.tsx`                                                                                                                                | Folder ordering, Git projection and expanded folder readings; the tree shared by both layouts.                                                                                                                                                                                                                                                                                                                                     |
 | `DesktopLayout.tsx`, `columns.ts`, `useColumnWidth.ts`                                                                                                    | The desktop's sidebar, detail, and inspector, and the columns' widths and resizing.                                                                                                                                                                                                                                                                                                                                                |
 | `PhoneLayout.tsx`                                                                                                                                         | The phone's stack of levels.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sidebar.ts`                                                                                                                                              | The workspace groups and session rows each section lists, their order and depth, which groups are collapsed, which families are open, each workspace's menu, and each session's menu, mark, title emphasis, and age.                                                                                                                                                                                                               |
@@ -729,6 +729,16 @@ not the transcript itself. The detail is keyed by session ID and contains the
 memoized transcript and the composer as column siblings. Replacing the growing
 projection renders the transcript without rendering the shell or composer;
 editing the composer does not render the transcript.
+
+The store holds one file tree, independently of the transcript snapshot, while
+Files is open for a session. `calls.ts` reads its Git changes, root and expanded
+folders on opening, connection, and a batch containing that session's tool
+result, turn result, exit, archive or unarchive. A refresh keeps the previous
+reading until the new one settles. Each resource coalesces invalidations during
+its read into one trailing read. Losing a folder, closing Files, changing
+session or replacing the connection invalidates obsolete replies. Only entries
+from a listed folder can be expanded; Git colors those entries but never adds
+rows of its own.
 
 The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
@@ -858,7 +868,9 @@ entry's previous entry is its parent. Back pops a pushed entry, and otherwise,
 for a level reached by a link or a typed URL, replaces the entry with the
 parent. Desktop and outside selection replace the entry. A URL change takes the
 page straight to the level it names, and a URL naming another session names none
-of its files, so an open file closes.
+of its files, so an open file closes. Desktop file selection replaces the
+current entry, including when selecting another file. Its Back button returns to
+chat. A linked file reveals its ancestors as their directory listings arrive.
 
 ### Unread and notifications
 
@@ -894,7 +906,10 @@ are `DesktopLayout`'s state, starting from the tokens each time it mounts, and a
 resize keeps the detail at its minimum width. The phone's level is the route's
 depth, with no state of its own: the sidebar, the session, its files, and a
 file. It renders every level up to that one and shows only the deepest, so a
-lower level keeps its scroll and state under the ones above it.
+lower level keeps its scroll and state under the ones above it, including the
+file tree beneath a selected file. On desktop the Files toggle controls the
+inspector independently of the selected file. A Files or file link opens the
+inspector. The chat remains mounted but inactive while a file covers it.
 
 ### Sidebar
 

@@ -20,6 +20,10 @@ export function Row({
   depth = 0,
   emphasis,
   disclosure,
+  expanded,
+  icon,
+  description,
+  titleClassName,
   mark,
   onClick,
   onMenu,
@@ -29,6 +33,10 @@ export function Row({
   depth?: number;
   // emphasis bolds the title, or bolds it and sweeps a shimmer across it.
   emphasis?: "bold" | "shimmer";
+  icon?: ReactNode;
+  description?: string;
+  titleClassName?: string;
+  expanded?: boolean;
   disclosure?: { open: boolean; label: string; onToggle: () => void };
   // mark sits at the row's trailing edge and describes the select button.
   mark?: ReactNode;
@@ -37,7 +45,7 @@ export function Row({
 }) {
   const trigger = useMenuTrigger(onMenu);
   const markId = useId();
-  const Chevron = disclosure?.open ? ChevronDown : ChevronRight;
+  const Chevron = (expanded ?? disclosure?.open) ? ChevronDown : ChevronRight;
   return (
     <div
       {...trigger}
@@ -47,11 +55,18 @@ export function Row({
       <button
         className={styles.select}
         type="button"
+        aria-description={description}
+        aria-expanded={expanded}
         aria-current={selected ? "page" : undefined}
         aria-describedby={mark ? markId : undefined}
         onClick={onClick}
       >
-        <span className={classNames(styles.title, emphasis && styles.bold)}>
+        {icon && (
+          <span aria-hidden className={styles.icon}>
+            {icon}
+          </span>
+        )}
+        <span className={classNames(styles.title, titleClassName, emphasis && styles.bold)}>
           <span
             className={emphasis === "shimmer" ? styles.shimmer : undefined}
             onAnimationStart={emphasis === "shimmer" ? alignShimmer : undefined}
@@ -59,6 +74,7 @@ export function Row({
             {title}
           </span>
         </span>
+        {expanded !== undefined && <Chevron aria-hidden className={styles.inlineChevron} />}
       </button>
       {disclosure && (
         <button

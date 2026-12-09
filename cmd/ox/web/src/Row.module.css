@@ -7,7 +7,7 @@
   align-items: center;
   gap: var(--space-3);
   height: var(--row-height);
-  padding-inline: calc(var(--space-4) + var(--depth) * var(--space-6)) var(--space-4);
+  padding-inline: calc(var(--space-4) + var(--depth) * var(--row-indent, var(--space-6))) var(--space-4);
   border-radius: var(--radius-sm);
 }
 
@@ -22,6 +22,9 @@
 /* The select button's ::after covers the whole row, so a click anywhere on it
    but the chevron selects the row, and its focus ring outlines the row. */
 .select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
   padding: 0;
   border: 0;
@@ -112,7 +115,21 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
-.disclosure svg {
+.icon {
+  display: flex;
+  flex: none;
+  margin-inline-end: var(--space-2);
+  color: var(--color-label-secondary);
+}
+
+.icon svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.inlineChevron { flex: none; }
+.disclosure svg,
+.inlineChevron {
   width: var(--text-subheading);
   height: var(--text-subheading);
 }

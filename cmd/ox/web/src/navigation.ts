@@ -35,8 +35,12 @@ const changed = () => {
 };
 
 export function replace(route: Route) {
-  if (routeHash(currentRoute()) === routeHash(route)) return;
-  history.replaceState(route.kind === "none" ? null : history.state, "", url(route));
+  const previous = currentRoute();
+  if (routeHash(previous) === routeHash(route)) return;
+  // A desktop replacement can change levels in a stack pushed on the phone.
+  // Pop on Back only when the previous history entry is still the parent.
+  const sameParent = route.kind !== "none" && routeHash(parent(previous)) === routeHash(parent(route));
+  history.replaceState(sameParent ? history.state : null, "", url(route));
   changed();
 }
 export const select = (id: string | undefined) => replace(id === undefined ? none : sessionRoute(id));

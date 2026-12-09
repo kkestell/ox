@@ -84,12 +84,18 @@ export type Update =
   | { type: "context"; context?: ContextUsage }
   | { type: "parked" };
 
+export type FolderEntry = { name: string; folder: boolean };
+export type ChangedFile = { path: string; status: "added" | "modified" | "deleted"; added: number; removed: number };
+export type Changes = { branch?: string; files: ChangedFile[] };
+
 // Methods maps each method to its params and result.
 export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
   "skill/list": [Empty, { skills: Skill[] }];
   "session/configure": [SettingsPatch & { session_id: string }, Empty];
+  "session/list_folder": [{ session_id: string; path: string }, { entries: FolderEntry[] }];
+  "session/list_changes": [{ session_id: string }, Changes];
   "session/get": [{ session_id: string }, SessionSnapshot];
   "session/send": [{ session_id: string; text: string; images?: string[] }, { message_id: string }];
   "workspace/get": [{ workspace_id: string }, { repository: boolean }];

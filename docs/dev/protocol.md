@@ -477,12 +477,10 @@ read, including one reached through a symlink that leads outside the directory.
 
 ### `session/list_changes`
 
-Requires `session_id`. Returns the files in the session's `directory` that
-differ from where its branch left the workspace's branch, the merge base of the
-directory's `HEAD` and the workspace's `HEAD`: for a worktree session, its
-commits since then and its uncommitted and untracked files; for a session in the
-workspace itself, its uncommitted and untracked files. Untracked files Git
-ignores are left out. When the workspace has no commit yet, every file is added.
+Requires `session_id`. Returns the files in the session's `directory` that have
+uncommitted changes against that directory's own `HEAD`, including staged and
+unstaged edits and untracked files Git does not ignore. When the session's
+repository has no commit yet, the baseline is the empty tree.
 
 The result holds the directory's `branch`, omitted when `HEAD` is detached, and
 its changed `files` in no order. Each file has its `path`, slash-separated and
@@ -494,10 +492,9 @@ untracked symlink counts 1 added line. Listing writes nothing in the repository.
 
 An unknown session returns `-32001` `session not found`; a missing `session_id`
 returns `-32602` `session_id is required`. Each of these returns `-32000`: a
-directory outside a Git repository (`not a git repository`), one with no commit
-in common with the workspace's branch (`no commit in common with the workspace's
-branch`), more than 10,000 changed files (`more than 10000 changed files`), and
-any other Git failure, with its reason. The startup and deletion rules of
+directory outside a Git repository (`not a git repository`), more than 10,000
+changed files (`more than 10000 changed files`), and any other Git failure, with
+its reason. The startup and deletion rules of
 [`session/list_folder`](#sessionlist_folder) also apply.
 
 ```json

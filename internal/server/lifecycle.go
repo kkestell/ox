@@ -416,22 +416,23 @@ func (sess *session) destroy(reply func(error)) {
 		return
 	}
 	family := sess.holdFamily()
+	defer family.release()
 	sess.server.mu.Lock()
 	overlap := slices.ContainsFunc(family.members[1:], (*session).deleting)
 	sess.server.mu.Unlock()
 	if overlap {
-		family.release(nil)
+		family.apply(nil)
 		reply(errDeleting)
 		return
 	}
 	if sess.worktree != "" {
 		if err := unsavedRefusal(sess.worktree); err != nil {
-			family.release(nil)
+			family.apply(nil)
 			reply(err)
 			return
 		}
 	}
-	retired := family.release((*session).beginDelete)
+	retired := family.apply((*session).beginDelete)
 	go func() {
 		for _, reaped := range retired {
 			<-reaped

@@ -25,10 +25,10 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// listedChanges lists dir's changes from workspace's branch by path.
-func listedChanges(t *testing.T, workspace, dir string) (string, map[string]changedFile) {
+// listedChanges lists dir's uncommitted changes by path.
+func listedChanges(t *testing.T, dir string) (string, map[string]changedFile) {
 	t.Helper()
-	result, err := listChanges(workspace, dir, maxChangedFiles)
+	result, err := listChanges(dir, maxChangedFiles)
 	if err != nil {
 		t.Fatalf("listing %s: %v", dir, err)
 	}
@@ -48,9 +48,8 @@ func byPath(files ...changedFile) map[string]changedFile {
 	return m
 }
 
-// A worktree's changes are its commits since it left the workspace's branch
-// and its uncommitted and untracked files, counted in lines, and listing them
-// leaves the index as it was.
+// A worktree's changes exclude its committed work, and listing them leaves
+// the index as it was.
 func TestListChangesInWorktree(t *testing.T) {
 	repo := gitRepo(t)
 	writeFiles(t, repo, map[string]string{"gone.txt": "one\ntwo\n", "still.txt": "still\n", "kind.txt": "a\nb\n"})
@@ -98,7 +97,7 @@ func TestListChangesInWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	branch, got := listedChanges(t, repo, wt)
+	branch, got := listedChanges(t, wt)
 	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(after, before) {
 		t.Errorf("listing changes rewrote the index: %v", err)
 	}
@@ -106,9 +105,7 @@ func TestListChangesInWorktree(t *testing.T) {
 		t.Errorf("branch %q, want ox/wt", branch)
 	}
 	want := byPath(
-		changedFile{"sub/file.txt", "modified", 3, 1},
-		changedFile{"bin.dat", "added", 0, 0},
-		changedFile{"gone.txt", "deleted", 0, 2},
+		changedFile{"sub/file.txt", "modified", 2, 1},
 		changedFile{"kind.txt", "modified", 1, 2},
 		changedFile{"new.txt", "added", 2, 0},
 		changedFile{"empty.txt", "added", 0, 0},
@@ -122,32 +119,26 @@ func TestListChangesInWorktree(t *testing.T) {
 
 	// Listed from a subdirectory, paths are relative to it and nothing
 	// outside it is listed.
-	if _, got := listedChanges(t, repo, filepath.Join(wt, "sub")); !maps.Equal(got, byPath(changedFile{"file.txt", "modified", 3, 1})) {
+	if _, got := listedChanges(t, filepath.Join(wt, "sub")); !maps.Equal(got, byPath(changedFile{"file.txt", "modified", 2, 1})) {
 		t.Errorf("sub listed %v", got)
 	}
 
 	// A detached HEAD has no branch.
 	runGit(t, "-C", wt, "checkout", "-q", "--detach")
-	if branch, _ := listedChanges(t, repo, wt); branch != "" {
+	if branch, _ := listedChanges(t, wt); branch != "" {
 		t.Errorf("detached HEAD listed branch %q", branch)
 	}
 
-	// A branch with no history in common with the workspace's has no base.
+	// Even an unrelated branch measures against its own commit.
 	runGit(t, "-C", wt, "checkout", "-q", "--orphan", "other")
 	runGit(t, "-C", wt, "commit", "-q", "-m", "orphan")
-	if _, err := listChanges(repo, wt, maxChangedFiles); !errors.Is(err, errNoCommonBase) {
-		t.Errorf("an orphan branch returned %v", err)
-	}
-	// A directory that is another repository lacks the workspace's commits.
-	other := gitRepo(t)
-	if _, err := listChanges(repo, other, maxChangedFiles); !errors.Is(err, errNoCommonBase) {
-		t.Errorf("another repository returned %v", err)
+	writeFiles(t, wt, map[string]string{"still.txt": "unrelated edit\n"})
+	if branch, got := listedChanges(t, wt); branch != "other" || got["still.txt"] != (changedFile{"still.txt", "modified", 1, 1}) {
+		t.Errorf("orphan branch listed %q %v", branch, got)
 	}
 }
 
-// A session in the workspace itself forks from its own HEAD, so its changes
-// are its uncommitted and untracked files. A file removed from the index but
-// kept on disk is listed once, modified.
+// A file removed from the index but kept on disk is listed once, modified.
 func TestListChangesInWorkspace(t *testing.T) {
 	repo := gitRepo(t)
 	writeFiles(t, repo, map[string]string{"kept.txt": "a\nb\nc\n"})
@@ -156,7 +147,7 @@ func TestListChangesInWorkspace(t *testing.T) {
 	runGit(t, "-C", repo, "rm", "-q", "--cached", "kept.txt")
 	writeFiles(t, repo, map[string]string{"kept.txt": "a\nb\nc\nd\n", "sub/file.txt": "edited\n", "staged.txt": "x\n"})
 	runGit(t, "-C", repo, "add", "staged.txt")
-	branch, got := listedChanges(t, repo, repo)
+	branch, got := listedChanges(t, repo)
 	want := byPath(
 		changedFile{"kept.txt", "modified", 4, 3},
 		changedFile{"sub/file.txt", "modified", 1, 1},
@@ -175,14 +166,14 @@ func TestListChangesWithoutHistory(t *testing.T) {
 	runGit(t, "-C", fresh, "init", "-q", "-b", "main")
 	writeFiles(t, fresh, map[string]string{"staged.txt": "staged\n", "untracked.txt": "new\n"})
 	runGit(t, "-C", fresh, "add", "staged.txt")
-	branch, got := listedChanges(t, fresh, fresh)
+	branch, got := listedChanges(t, fresh)
 	want := byPath(changedFile{"staged.txt", "added", 1, 0}, changedFile{"untracked.txt", "added", 1, 0})
 	if branch != "main" || !maps.Equal(got, want) {
 		t.Errorf("a repository with no commits listed %q %v, want main %v", branch, got, want)
 	}
 
 	plain := t.TempDir()
-	if _, err := listChanges(plain, plain, maxChangedFiles); !errors.Is(err, errNotRepository) {
+	if _, err := listChanges(plain, maxChangedFiles); !errors.Is(err, errNotRepository) {
 		t.Errorf("a directory outside a repository returned %v", err)
 	}
 }
@@ -192,21 +183,21 @@ func TestListChangesWithoutHistory(t *testing.T) {
 func TestListChangesCeiling(t *testing.T) {
 	repo := gitRepo(t)
 	writeFiles(t, repo, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	if _, err := listChanges(repo, repo, 2); err != nil {
+	if _, err := listChanges(repo, 2); err != nil {
 		t.Errorf("two changes at a ceiling of 2 returned %v", err)
 	}
 	writeFiles(t, repo, map[string]string{"c.txt": "c\n"})
-	if _, err := listChanges(repo, repo, 2); err == nil || err.Error() != "more than 2 changed files" {
+	if _, err := listChanges(repo, 2); err == nil || err.Error() != "more than 2 changed files" {
 		t.Errorf("three untracked files at a ceiling of 2 returned %v", err)
 	}
 	os.Remove(filepath.Join(repo, "c.txt"))
 	// A file removed from the index but kept on disk is one change.
 	runGit(t, "-C", repo, "rm", "-q", "--cached", "sub/file.txt")
-	if _, err := listChanges(repo, repo, 3); err != nil {
+	if _, err := listChanges(repo, 3); err != nil {
 		t.Errorf("two untracked files and one removed from the index at a ceiling of 3 returned %v", err)
 	}
 	writeFiles(t, repo, map[string]string{"sub/file.txt": "edited\n"})
-	if _, err := listChanges(repo, repo, 2); err == nil || err.Error() != "more than 2 changed files" {
+	if _, err := listChanges(repo, 2); err == nil || err.Error() != "more than 2 changed files" {
 		t.Errorf("two untracked files and an edit at a ceiling of 2 returned %v", err)
 	}
 }

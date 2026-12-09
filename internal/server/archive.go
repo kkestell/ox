@@ -18,12 +18,13 @@ import (
 // is checked and its flags are set, so no member starts in between.
 func (sess *session) archive(discardChanges bool) error {
 	family := sess.holdFamily()
+	defer family.release()
 	err := sess.markArchived(family, discardChanges)
 	if err != nil {
-		family.release(nil)
+		family.apply(nil)
 		return err
 	}
-	retired := family.release((*session).stop)
+	retired := family.apply((*session).stop)
 	if sess.worktree == "" {
 		return nil
 	}

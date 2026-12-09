@@ -1,8 +1,10 @@
 import type { Page, Request } from "@playwright/test";
+import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 
 test.use({
   scene: {
+    directories: { Aa1: fileDirectory, Bb2: { files: { "": [] } } },
     histories: {
       Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }],
       Bb2: [{ type: "text", text: "# Beta notes" }, { type: "done" }],
@@ -12,7 +14,7 @@ test.use({
         name: "atlas",
         ago: 60,
         sessions: [
-          { id: "Aa1", label: "Alpha", state: "idle", ago: 10 },
+          { id: "Aa1", label: "Alpha", state: "idle", ago: 10, worktree: true },
           { id: "Bb2", label: "Beta", state: "idle", ago: 5 },
         ],
       },
@@ -70,8 +72,81 @@ test("a session oxd refuses reads Can’t Load Session with oxd's message", asyn
   await expect(page.getByText("session not found")).toBeVisible();
 });
 
+test("shows busy, empty folders and local errors without blocking other files", async ({ page }) => {
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/rpc?*", async (route) => {
+    const call = rpcCall(route.request());
+    if (call?.method === "session/list_folder" && !call.params.path) await gate.promise;
+    if (call?.method === "session/list_changes") return route.fulfill({ status: 500, body: "git index is unreadable" });
+    return route.continue();
+  });
+  await page.goto("/#Aa1/files");
+  const tree = page.getByRole("region", { name: "File tree" });
+  await expect(tree).toHaveAttribute("aria-busy", "true");
+  await expect(tree.getByText("git index is unreadable")).toBeVisible();
+  gate.resolve();
+  await expect(tree).toHaveAttribute("aria-busy", "false");
+  const names = ["empty", "missing", "src", "README.md"];
+  await button(page, "empty").click();
+  await expect(button(page, "empty")).toHaveAttribute("aria-expanded", "true");
+  await expect(tree.getByRole("button")).toHaveText(names);
+  await button(page, "missing").click();
+  await expect(tree.getByText(/missing: no such file or directory/)).toBeVisible();
+  await button(page, "src").click();
+  await expect(button(page, "rate #1.ts")).toBeVisible();
+});
+
+test("an empty non-repository omits Git without hiding the listing", async ({ page }) => {
+  await page.goto("/#Bb2/files");
+  const tree = page.getByRole("region", { name: "File tree" });
+  await expect(tree).toHaveText("No Files");
+});
+
+test.describe("unlistable root and detached HEAD", () => {
+  test.use({
+    scene: {
+      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
+      directories: { Aa1: { changes: { files: [{ path: "gone", status: "deleted", added: 0, removed: 2 }] } } },
+    },
+  });
+  test("shows the listing refusal and totals without inventing a branch or row", async ({ page }) => {
+    await page.goto("/#Aa1/files");
+    const tree = page.getByRole("region", { name: "File tree" });
+    await expect(tree.getByText(/no such file or directory/)).toBeVisible();
+    await expect(tree.getByText("−2")).toBeVisible();
+    await expect(tree.getByRole("button")).toHaveCount(0);
+  });
+});
+
 test.describe("desktop", () => {
   test.beforeEach(() => test.skip(isPhone(), "covers the desktop layout"));
+
+  test("replaces one selected file with another and Back restores the chat", async ({ page }) => {
+    await page.goto("/#Bb2");
+    await expect(heading(page, "Beta")).toBeVisible();
+    await page.goto("/#Aa1");
+    await button(page, "Files").click();
+    await expect(page.getByText("ox/alpha")).toBeVisible();
+    await expect(page.getByText("+7", { exact: true })).toBeVisible();
+    await expect(page.getByText("−3", { exact: true })).toBeVisible();
+    await button(page, "src").click();
+    const first = button(page, "rate #1.ts");
+    await expect(first).toHaveAccessibleDescription("modified");
+    await first.click();
+    await expect(heading(page, "rate #1.ts")).toBeVisible();
+    await expect(first).toHaveAttribute("aria-current", "page");
+    await button(page, "second.ts").click();
+    await expect(page).toHaveURL(/#Aa1\/files\/src\/second\.ts$/);
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+    await button(page, "Files").click();
+    await expect(heading(page, "second.ts")).toBeVisible();
+    await button(page, "Files").click();
+    await button(page, "Back").click();
+    await expect(heading(page, "Alpha notes")).toBeVisible();
+    await expect(button(page, "src")).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, "Beta")).toBeVisible();
+  });
 
   test("enables Files only with a session selected, closed at first", async ({ page }) => {
     await page.goto("/");
@@ -130,6 +205,17 @@ test.describe("phone", () => {
     await expect(heading(page, "Files")).toBeVisible();
     await expect(page).toHaveURL(/#Aa1\/files$/);
 
+    await button(page, "src").click();
+    await button(page, "rate #1.ts").click();
+    await expect(page).toHaveURL(/#Aa1\/files\/src\/rate%20%231\.ts$/);
+    await expect(heading(page, "rate #1.ts")).toBeVisible();
+    await button(page, "Back").click();
+    await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
+    await expect(button(page, "rate #1.ts")).toBeVisible();
+    await page.goForward();
+    await expect(heading(page, "rate #1.ts")).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, "Files")).toBeVisible();
     await tail("\n\nArrived while away.");
     await page.goBack();
     await expect(editor).toHaveValue("Unsent notes");

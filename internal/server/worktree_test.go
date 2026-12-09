@@ -924,8 +924,22 @@ func TestWorktreeArchive(t *testing.T) {
 	}
 
 	t.Log("an archive that discards the changes removes the folder")
-	if response := archive(parent.SessionID, true); response.Error != nil {
+	watcher := connect(t, s)
+	// Establish the observer before the archive announcement.
+	watcher.call("workspace/list", map[string]any{})
+	archiveID := c.send("session/archive", map[string]any{"session_id": parent.SessionID, "discard_changes": true})
+	watcher.next(func(m message) bool { return m.Method == "session/archived" && m.sessionID() == kid })
+	// A client refreshing the child's files on the archive announcement must
+	// read the directory after its parent's worktree removal, not before it.
+	folderID := watcher.send("session/list_folder", map[string]string{"session_id": kid})
+	changesID := watcher.send("session/list_changes", map[string]string{"session_id": kid})
+	if response := c.response(archiveID); response.Error != nil {
 		t.Fatalf("archiving with discard_changes returned %+v", response.Error)
+	}
+	for _, id := range []string{folderID, changesID} {
+		if response := watcher.response(id); response.Error == nil || response.Error.Code != operationFailed {
+			t.Fatalf("reading the archived child's files returned %+v", response)
+		}
 	}
 	removed()
 

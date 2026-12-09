@@ -2,8 +2,18 @@ import { attention } from "./attention.ts";
 import { wirePrompt } from "./composer.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { temporaryDraft } from "./drafts.ts";
+import {
+  type Files,
+  fileOrder,
+  type Git,
+  gitChanges,
+  invalidatesFiles,
+  joinPath,
+  type Reading,
+  setFolder,
+} from "./files.ts";
 import { currentRoute, select } from "./navigation.ts";
-import type { ApprovalResponse, ListedSession, Workspace } from "./protocol.ts";
+import type { ApprovalResponse, FolderEntry, ListedSession, Notification, Workspace } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import type { Selection } from "./settings.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
@@ -41,6 +51,112 @@ export function connected(next: Rpc) {
   call("harness/list", {}).then(store.setCatalog, quiet);
   loadSelected();
   probeSelected(true);
+  refreshFiles(true);
+}
+
+// Each loading value identifies its own request. Dropping its folder, switching
+// sessions or replacing the stream makes both old success and old failure inert.
+const trailing = new WeakSet<object>();
+function readResource<T>(
+  force: boolean,
+  get: (files: Files) => Reading<T> | undefined,
+  put: (files: Files, reading: Reading<T>) => Files,
+  fetch: (id: string) => Promise<T>,
+) {
+  const files = store.get().files;
+  if (!files) return;
+  const old = get(files);
+  if (!force && old?.status === "loading") {
+    trailing.add(old);
+    return;
+  }
+  const request: Reading<T> = { status: "loading", data: old && "data" in old ? old.data : undefined };
+  store.setFiles(put(files, request));
+  if (store.get().link !== "connected") return;
+  function settle(reading: Reading<T>) {
+    const current = store.get().files;
+    if (!current || get(current) !== request) return;
+    store.setFiles(put(current, reading));
+    if (trailing.has(request)) readResource(true, get, put, fetch);
+    revealAncestor();
+  }
+  fetch(files.id).then(
+    (data) => settle({ status: "ready", data }),
+    (e: Error) => {
+      if (!(e instanceof Disconnected)) settle({ status: "failed", error: e.message });
+    },
+  );
+}
+
+function readFolder(path: string, force: boolean) {
+  readResource<FolderEntry[]>(
+    force,
+    (files) => files.folders.get(path),
+    (files, reading) => setFolder(files, path, reading),
+    async (session_id) => fileOrder((await call("session/list_folder", { session_id, path })).entries),
+  );
+}
+
+function refreshFiles(force = false) {
+  const files = store.get().files;
+  if (!files) return;
+  for (const path of files.folders.keys()) readFolder(path, force);
+  readResource<Git>(
+    force,
+    (files) => files.git,
+    (files, git) => ({ ...files, git }),
+    async (session_id) => {
+      try {
+        return gitChanges(await call("session/list_changes", { session_id }));
+      } catch (e) {
+        if (e instanceof RpcError && e.message === "not a git repository") return null;
+        throw e;
+      }
+    },
+  );
+}
+
+export function filesChanged(batch: readonly Notification[]) {
+  const files = store.get().files;
+  if (files && invalidatesFiles(batch, files.id)) refreshFiles();
+}
+
+// A linked path is an instruction to reveal its ancestors once, not to keep
+// them forced open. Follow only folders the parent listing actually contains.
+let reveal: string | undefined;
+function revealAncestor() {
+  const files = store.get().files;
+  if (!files || !reveal) return;
+  let path = "";
+  for (const name of reveal.split("/").slice(0, -1)) {
+    const parent = files.folders.get(path);
+    if (parent?.status === "loading" && !parent.data) return;
+    if (!parent || parent.status === "failed" || !parent.data?.some((e) => e.folder && e.name === name)) break;
+    path = joinPath(path, name);
+    if (!files.folders.has(path)) return readFolder(path, true);
+  }
+  reveal = undefined;
+}
+
+export function demandFiles(id?: string, linkedPath?: string) {
+  reveal = linkedPath;
+  if (store.get().files?.id !== id) {
+    store.setFiles(
+      id === undefined
+        ? undefined
+        : { id, git: { status: "loading" }, folders: new Map([["", { status: "loading" }]]) },
+    );
+    refreshFiles(true);
+  }
+  revealAncestor();
+}
+
+export function toggleFolder(path: string) {
+  const files = store.get().files;
+  if (!files) return;
+  reveal = undefined;
+  if (files.folders.has(path)) store.setFiles(setFolder(files, path));
+  else readFolder(path, true);
 }
 
 function probeSelected(force = false) {

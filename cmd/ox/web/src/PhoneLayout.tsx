@@ -1,6 +1,9 @@
 import { ChevronLeft, Folder } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect } from "react";
 import { IconButton } from "./Button.tsx";
+import { demandFiles } from "./calls.ts";
+import { FileTree } from "./FileTree.tsx";
+import { open } from "./navigation.ts";
 import styles from "./PhoneLayout.module.css";
 import { depth, fileName, type Route } from "./route.ts";
 
@@ -38,6 +41,9 @@ export function PhoneLayout({
   onFiles: () => void;
 }) {
   const top = depth(route);
+  const wanted = !failure && route.kind === "session" && top >= 2 ? route.id : undefined;
+  const path = route.kind === "session" && route.view.kind === "file" ? route.view.path : undefined;
+  useLayoutEffect(() => demandFiles(wanted, path), [wanted, path]);
   return (
     <>
       <main hidden={top !== 0} className={styles.level}>
@@ -71,7 +77,14 @@ export function PhoneLayout({
             <h1 className={styles.title}>Files</h1>
           </header>
           {notice}
-          {failure}
+          {failure ??
+            (wanted && (
+              <FileTree
+                id={wanted}
+                selected={path}
+                onFile={(path) => open({ kind: "session", id: wanted, view: { kind: "file", path } })}
+              />
+            ))}
         </main>
       )}
       {route.kind === "session" && route.view.kind === "file" && (

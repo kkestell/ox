@@ -18,10 +18,7 @@ import (
 // maxChangedFiles is the most changed files session/list_changes lists.
 const maxChangedFiles = 10000
 
-var (
-	errNotRepository = errors.New("not a git repository")
-	errNoCommonBase  = errors.New("no commit in common with the workspace's branch")
-)
+var errNotRepository = errors.New("not a git repository")
 
 // changes is session/list_changes's result: the directory's branch, empty
 // when HEAD is detached, and its changed files in no order.
@@ -40,7 +37,7 @@ type changedFile struct {
 }
 
 // listSessionChanges lists the changes in a session's directory. It reads the
-// directory and workspace on the session's goroutine and runs git on a
+// directory on the session's goroutine and runs git on a
 // goroutine of its own, which replies, so a slow git delays none of the
 // session's requests. The reply reports the files, not session state.
 func (s *Server) listSessionChanges(reply replyFunc, id, params json.RawMessage) {
@@ -49,9 +46,9 @@ func (s *Server) listSessionChanges(reply replyFunc, id, params json.RawMessage)
 			reply(failure(id, errDeleting))
 			return
 		}
-		workspace, dir := sess.workspace, sess.directory
+		dir := sess.directory
 		go func() {
-			result, err := listChanges(workspace, dir, maxChangedFiles)
+			result, err := listChanges(dir, maxChangedFiles)
 			if err != nil {
 				reply(failure(id, err))
 				return
@@ -61,12 +58,11 @@ func (s *Server) listSessionChanges(reply replyFunc, id, params json.RawMessage)
 	})
 }
 
-// listChanges lists the files in dir that differ from where its branch left
-// workspace's branch: commits since then, uncommitted edits, and untracked
-// files Git does not ignore, with paths relative to dir. More than ceiling
+// listChanges lists net edits against dir's HEAD and non-ignored untracked
+// files, with paths relative to dir. More than ceiling
 // files fail before any untracked file is read. Listing writes nothing in the
 // repository.
-func listChanges(workspace, dir string, ceiling int) (changes, error) {
+func listChanges(dir string, ceiling int) (changes, error) {
 	branch, err := listGit(dir, "branch", "--show-current")
 	if failed, ok := errors.AsType[*gitError](err); ok && strings.HasPrefix(failed.stderr, "fatal: not a git repository") {
 		return changes{}, errNotRepository
@@ -74,7 +70,11 @@ func listChanges(workspace, dir string, ceiling int) (changes, error) {
 	if err != nil {
 		return changes{}, err
 	}
-	base, err := forkPoint(workspace, dir)
+	base, err := listGit(dir, "rev-parse", "--verify", "-q", "HEAD")
+	if failed, ok := errors.AsType[*gitError](err); ok && failed.code == 1 && failed.stderr == "" {
+		// An unborn HEAD has no committed files.
+		base, err = listGit(dir, "hash-object", "-t", "tree", os.DevNull)
+	}
 	if err != nil {
 		return changes{}, err
 	}
@@ -95,7 +95,7 @@ func listChanges(workspace, dir string, ceiling int) (changes, error) {
 	// changed but whose content did not, optional locks or not; with
 	// diff.autoRefreshIndex off it compares such files and writes nothing.
 	out, err = listGit(dir, "-c", "diff.autoRefreshIndex=false", "diff", "--raw", "--numstat", "-z", "--no-renames",
-		"--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none", "--relative", base, "--")
+		"--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none", "--relative", strings.TrimSpace(base), "--")
 	if err != nil {
 		return changes{}, err
 	}
@@ -148,41 +148,6 @@ func listChanges(workspace, dir string, ceiling int) (changes, error) {
 // listGit runs git in dir for a listing, without git's optional locks.
 func listGit(dir string, args ...string) (string, error) {
 	return gitCommand("list changes", exec.Command("git", append([]string{"--no-optional-locks", "-C", dir}, args...)...))
-}
-
-// forkPoint returns where dir's branch left workspace's branch: the merge
-// base of their HEADs. A workspace whose HEAD is unborn has no commits, so
-// every file in it is new, and the base is the empty tree. A directory in
-// another repository, which lacks the workspace's HEAD, has no common base.
-func forkPoint(workspace, dir string) (string, error) {
-	head, err := listGit(workspace, "rev-parse", "--verify", "-q", "HEAD")
-	if quietFailure(err) {
-		tree, err := listGit(dir, "hash-object", "-t", "tree", os.DevNull)
-		return strings.TrimSpace(tree), err
-	}
-	if err != nil {
-		return "", err
-	}
-	head = strings.TrimSpace(head)
-	_, err = listGit(dir, "rev-parse", "--verify", "-q", head+"^{commit}")
-	if quietFailure(err) {
-		return "", errNoCommonBase
-	}
-	if err != nil {
-		return "", err
-	}
-	base, err := listGit(dir, "merge-base", "HEAD", head)
-	if quietFailure(err) {
-		return "", errNoCommonBase
-	}
-	return strings.TrimSpace(base), err
-}
-
-// quietFailure reports whether err is a git command's exit 1 with nothing on
-// stderr, which rev-parse -q and merge-base use to answer no.
-func quietFailure(err error) bool {
-	failed, ok := errors.AsType[*gitError](err)
-	return ok && failed.code == 1 && failed.stderr == ""
 }
 
 // parseRawNumstat reads the output of git diff --raw --numstat -z

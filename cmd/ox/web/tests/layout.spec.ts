@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 
 test.use({ scene: { workspaces: [] } });
@@ -105,6 +106,7 @@ test.describe("desktop", () => {
   test.describe("with a session selected", () => {
     test.use({
       scene: {
+        directories: { Aa1: fileDirectory, Bb2: { files: { "": [["beta.txt", false]] } } },
         workspaces: [
           {
             name: "atlas",
@@ -146,6 +148,8 @@ test.describe("desktop", () => {
       await expect(handle).toHaveAttribute("aria-valuenow", String(min + 10));
       await page.keyboard.press("ArrowRight");
       await expect(handle).toHaveAttribute("aria-valuenow", String(min));
+      await inspector(page).getByRole("button", { name: "src" }).click();
+      await expect(inspector(page).getByRole("button", { name: "rate #1.ts" })).toBeVisible();
     });
 
     test("closes the inspector with Files and restores its width", async ({ page }) => {
@@ -165,6 +169,7 @@ test.describe("desktop", () => {
       await files(page).click();
       await expect(inspector(page)).toBeVisible();
       await expect(handle).toHaveAttribute("aria-valuenow", width);
+      await expect(inspector(page).getByRole("button", { name: "README.md" })).toBeVisible();
     });
 
     test("keeps the inspector open when another session is selected", async ({ page }) => {
@@ -172,10 +177,41 @@ test.describe("desktop", () => {
       await files(page).click();
       await expect(inspector(page)).toBeVisible();
 
-      await page.goto("/#Bb2");
+      await inspector(page).getByRole("button", { name: "README.md" }).click();
+      await expect(page.getByRole("heading", { name: "README.md" })).toBeVisible();
+      await sessions(page).getByRole("button", { name: "Beta", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Beta" })).toBeVisible();
       await expect(inspector(page)).toBeVisible();
       await expect(files(page)).toHaveAttribute("aria-pressed", "true");
+      await expect(inspector(page).getByRole("button", { name: "beta.txt" })).toBeVisible();
+      await expect(inspector(page).getByRole("button", { name: "README.md" })).toHaveCount(0);
+    });
+
+    test("a desktop-selected file above a phone-pushed session returns to Files on phone", async ({ page }) => {
+      await page.setViewportSize({ width: 700, height: 900 });
+      await page.goto("/");
+      await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Alpha", exact: true })).toBeVisible();
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await files(page).click();
+      await inspector(page).getByRole("button", { name: "README.md" }).click();
+      await page.setViewportSize({ width: 700, height: 900 });
+      await expect(page.getByRole("heading", { name: "README.md" })).toBeVisible();
+      await page.getByRole("button", { name: "Back" }).click();
+      await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
+    });
+
+    test("keeps the linked file across the breakpoint and reveals its listed ancestors", async ({ page }) => {
+      await page.goto("/#Aa1/files/src/second.ts");
+      const file = page.getByRole("heading", { name: "second.ts" });
+      await expect(file).toBeVisible();
+      await expect(inspector(page).getByRole("button", { name: "second.ts" })).toHaveAttribute("aria-current", "page");
+      await page.setViewportSize({ width: 700, height: 900 });
+      await expect(file).toBeVisible();
+      await expect(inspector(page)).toHaveCount(0);
+      await page.getByRole("button", { name: "Back" }).click();
+      await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "second.ts" })).toBeVisible();
     });
   });
 });
