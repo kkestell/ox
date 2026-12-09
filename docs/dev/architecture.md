@@ -190,13 +190,13 @@ lifecycle. Its owners:
 - **Startup:** `oxd` loads stored workspaces and sessions, all parked.
 - **Phase:** `session.life`, in `server/lifecycle.go`, holds where a session is
   between creation and its end: `phaseParked`, `phaseRunning` with the agent and
-  its park timer, `phaseDeleting` with the delete's reply, or `phaseEnded`. A
-  session is built parked, and every later read or change of `life` is a method
-  in that file. `enterLocked` is the one writer of the phase, under `Server.mu`,
-  and at the end of a delete re-checks report delivery for the session and the
-  session it reports to. The session's owner, its builder until its goroutine
-  starts, reads the phase without the lock; any other goroutine holds
-  `Server.mu` and reads only which phase it is.
+  its park timer, `phaseDeleting`, or `phaseEnded`. A session is built parked,
+  and every later read or change of `life` is a method in that file.
+  `enterLocked` is the one writer of the phase, under `Server.mu`, and at the
+  end of a delete re-checks report delivery for the session and the session it
+  reports to. The session's owner, its builder until its goroutine starts, reads
+  the phase without the lock; any other goroutine holds `Server.mu` and reads
+  only which phase it is.
 - **Pending settings:** The session goroutine owns the user's pending model and
   effort choice and the input held behind it. A parked session has neither.
 - **Resume tokens:** The session goroutine holds the harness's conversation
@@ -250,9 +250,8 @@ lifecycle. Its owners:
    configuration in progress as busy, then waits.
 3. If every member is free and, without `discard_changes`, a top-level session's
    worktree holds no work its removal would lose, `markArchived` stores and sets
-   the archived flags under `Server.mu`. The hold's `release` then stops the
-   target's agent and releases the descendants to stop theirs, and each released
-   descendant hands back a copy of its `retired`. Otherwise `release` releases
+   the archived flags under `Server.mu`. The hold's `release` has each member
+   stop its agent and hand back a copy of its `retired`. Otherwise it releases
    them unchanged.
 4. For a top-level worktree session, `removeArchivedWorktree` waits on every
    `Reaped` channel in the family's `retired`, then removes the worktree with
@@ -354,15 +353,15 @@ present.
 
 ```mermaid
 flowchart LR
-  destroy["destroy on session goroutine"]
+  destroy["Hold family on target's goroutine"]
   check["Check worktree for unsaved work"]
-  refused["Reply refusal (session unchanged)"]
-  stop["Enter phaseDeleting, stop agent"]
-  wait["Delete goroutine waits on retired Reaped channels"]
+  refused["Release family unchanged, reply refusal"]
+  stop["Each member enters phaseDeleting and stops its agent"]
+  wait["Wait off the session goroutines for all family processes to exit"]
   gitrm["Remove git worktree"]
   done["Post outcome back to session goroutine"]
-  ok["Delete row, unpublish, enter phaseEnded"]
-  fail["Enter phaseParked, deliver held reports, reply error"]
+  ok["Deepest first: each owner deletes its row, unpublishes, enters phaseEnded"]
+  fail["Park every member, release held reports, reply error"]
 
   destroy --> check --> stop --> wait --> gitrm --> done
   check -- "unsaved work" --> refused

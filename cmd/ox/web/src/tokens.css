@@ -145,6 +145,7 @@
 /* The tokens whose value differs in the phone layout, which App marks on
    <html> with data-layout. */
 :root[data-layout="phone"] {
+  --focus-ring-width: 0;
   --color-background: light-dark(#fff, #000);
   --color-label-secondary: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));
   --color-label-tertiary: light-dark(rgb(60 60 67 / 30%), rgb(235 235 245 / 30%));

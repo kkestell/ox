@@ -6,7 +6,7 @@ import "slices"
 type held struct {
 	// free is whether the session was free when held.
 	free    bool
-	release chan<- bool
+	release chan<- func(*session)
 	// retired receives, once the session has handled its release, including
 	// any stop, the Reaped channels of its agents whose processes may still be
 	// running.
@@ -14,16 +14,16 @@ type held struct {
 }
 
 // hold holds the session's goroutine until it is released through the result.
-// Released with true, the session stops its agent before it goes on. hold
+// The session runs the release operation, if any, before it goes on. hold
 // reports false once the session has ended.
 func (sess *session) hold() (held, bool) {
 	free := make(chan bool)
-	release := make(chan bool, 1)
+	release := make(chan func(*session))
 	retired := make(chan []<-chan struct{}, 1)
 	if !sess.post(func() {
 		free <- sess.free()
-		if <-release {
-			sess.stop()
+		if op := <-release; op != nil {
+			op(sess)
 		}
 		retired <- sess.retiredProcesses()
 	}) {
@@ -68,20 +68,17 @@ func (f familyHold) free() bool {
 	return f.members[0].free() && !slices.ContainsFunc(f.holds, func(h held) bool { return !h.free })
 }
 
-// release releases every descendant. With stop, the session and each
-// descendant stop their agents first. It returns the Reaped channels of the
-// family's processes that may still be running.
-func (f familyHold) release(stop bool) []<-chan struct{} {
-	sess := f.members[0]
-	if stop {
-		sess.stop()
-	}
-	for _, h := range f.holds {
-		h.release <- stop
-	}
-	retired := sess.retiredProcesses()
-	for _, h := range f.holds {
+// release runs op on each member's goroutine, deepest first, and returns
+// the Reaped channels of all their processes. A nil op just lets them go.
+func (f familyHold) release(op func(*session)) []<-chan struct{} {
+	var retired []<-chan struct{}
+	for _, h := range slices.Backward(f.holds) {
+		h.release <- op
 		retired = append(retired, <-h.retired...)
 	}
-	return retired
+	root := f.members[0]
+	if op != nil {
+		op(root)
+	}
+	return append(retired, root.retiredProcesses()...)
 }

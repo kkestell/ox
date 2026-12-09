@@ -731,6 +731,58 @@ func TestWorktreeDelete(t *testing.T) {
 	}
 }
 
+// A grandchild may still write to the shared worktree as its process exits.
+// The second worktree check must precede even the first descendant's removal.
+func TestFamilyDeleteWaitsForGrandchild(t *testing.T) {
+	gate := make(chan struct{})
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		if filepath.Base(o.Workspace) == "sub" {
+			return gatedReap{a, gate}, err
+		}
+		return a, err
+	}
+	s, err := open(openStore(t), lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	root := worktreeSession(t, c, addWorkspace(t, c, gitRepo(t)))
+	child := attach(t, s, root.SessionID).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	reportsTaken(t, c, root.SessionID, map[string]int{child: 1})
+	leaf := attach(t, s, child).child(map[string]string{"name": "leaf", "title": "Leaf", "dir": "sub", "message": "wait 60000"}).SessionID
+	params := map[string]string{"session_id": root.SessionID}
+	request := c.send("session/destroy", params)
+	c.update(root.SessionID, "parked")
+	late := filepath.Join(root.Worktree, "sub", "late.txt")
+	if err := os.WriteFile(late, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if response := c.request("session/destroy", map[string]string{"session_id": leaf}); response.Error == nil || response.Error.Message != "session is being deleted" {
+		t.Fatalf("overlapping delete returned %+v", response)
+	}
+	close(gate)
+	unsaved(t, c.response(request), "worktree has uncommitted changes")
+	for _, id := range []string{root.SessionID, child, leaf} {
+		if state := listed(t, c, id).State; state != agent.StateParked {
+			t.Fatalf("after refusal %s is %s, not parked", id, state)
+		}
+	}
+	if err := os.Remove(late); err != nil {
+		t.Fatal(err)
+	}
+	c.call("session/destroy", params)
+	for _, id := range []string{leaf, child, root.SessionID} {
+		if got := c.next(func(m message) bool { return m.Method == "session/destroyed" }).sessionID(); got != id {
+			t.Fatalf("destroyed %s, want %s", got, id)
+		}
+	}
+	if _, err := os.Stat(root.Worktree); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("deleting the family left its worktree: %v", err)
+	}
+}
+
 // A session whose worktree folder was removed by hand starts in the worktree
 // made again from the branch git's registration records, or, with the branch
 // gone too, on a new branch from the workspace's HEAD.

@@ -358,9 +358,10 @@ test.describe("session menus", () => {
     await expect(button(page, "Solo")).toBeFocused();
     await show(page, "Root");
     await expect(menu(page, "Root").getByRole("menuitem")).toHaveText(topItems);
-    for (const name of ["Archive", "Delete…"]) await expect(item(page, name)).toBeDisabled();
+    await expect(item(page, "Archive")).toBeDisabled();
+    await expect(item(page, "Delete…")).toBeEnabled();
     await expect(item(page, "Rename…")).toBeEnabled();
-    for (const name of ["Rename…", "Pin"]) {
+    for (const name of ["Rename…", "Delete…", "Pin"]) {
       await page.keyboard.press("ArrowDown");
       await expect(item(page, name)).toBeFocused();
     }
@@ -368,7 +369,8 @@ test.describe("session menus", () => {
     await family(page, "Root").click();
     await show(page, "Port services");
     await expect(menu(page, "Port services").getByRole("menuitem")).toHaveText(["Archive", "Delete…"]);
-    for (const name of ["Archive", "Delete…"]) await expect(item(page, name)).toBeDisabled();
+    await expect(item(page, "Archive")).toBeDisabled();
+    await expect(item(page, "Delete…")).toBeEnabled();
     await page.keyboard.press("Escape");
     await show(page, "Cache builds");
     await expect(menu(page, "Cache builds").getByRole("menuitem")).toHaveText(["Unarchive", "Delete…"]);
@@ -411,19 +413,23 @@ test.describe("session menus", () => {
     await expect(button(page, "Solo")).toBeVisible();
   });
 
-  test("Delete… confirms before deleting", async ({ page }) => {
+  test("Delete… confirms before deleting the family", async ({ page }) => {
     await page.goto("/");
-    const row = button(page, "Solo");
+    await family(page, "Root").click();
+    await family(page, "Port services").click();
+    const row = button(page, "Root");
     const desktop = test.info().project.name === "desktop";
     if (desktop) {
-      await row.click();
-      await expect(page).toHaveURL(/#Ba6Sol00aaa$/);
+      await button(page, "Bazel rules").click();
+      await expect(page).toHaveURL(/#Au3Baz00aaa$/);
     }
-    const dialog = page.getByRole("alertdialog", { name: "Delete “Solo”?" });
+    const dialog = page.getByRole("alertdialog", { name: "Delete “Root”?" });
     const confirm = async () => {
-      await show(page, "Solo");
+      await show(page, "Root");
       await item(page, "Delete…").click();
-      await expect(dialog).toHaveAccessibleDescription("You can’t undo this action.");
+      await expect(dialog).toHaveAccessibleDescription(
+        "Any sessions beneath this one will also be deleted. You can’t undo this action.",
+      );
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
     };
     const destroys = recorded(page, "session/destroy");
@@ -439,7 +445,9 @@ test.describe("session menus", () => {
     await button(page, "Delete").click();
     await expect(row).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
-    expect(destroys).toEqual([{ session_id: "Ba6Sol00aaa" }]);
+    expect(destroys).toEqual([{ session_id: "Au1Roo00aaa" }]);
+    await expect(button(page, "Port services")).toHaveCount(0);
+    await expect(button(page, "Gateway")).toBeVisible();
     await expect(page).not.toHaveURL(/#/);
     if (desktop) await expect(page.getByText("No Session Selected", { exact: true })).toBeVisible();
   });

@@ -160,7 +160,7 @@ function SessionDialog({ dialog }: { dialog: Dialog }): ReactElement {
       return (
         <Confirmation
           title={`Delete “${dialog.label}”?`}
-          message="You can’t undo this action."
+          message="Any sessions beneath this one will also be deleted. You can’t undo this action."
           action="Delete"
           destructive
           onConfirm={() => deleteSession(dialog.session_id)}

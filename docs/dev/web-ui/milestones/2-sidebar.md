@@ -56,8 +56,8 @@ from the bottom.
 - Top-level session: Pin or Unpin, Rename…, Archive or Unarchive, Delete….
 - Child session: Archive or Unarchive, Delete…. Unarchive is disabled while the
   parent is archived.
-- Delete… is offered only for a session with no children. It confirms with
-  "Delete "X"?", "You can't undo this action.", Delete, and Cancel.
+- Delete… confirms with "Delete "X"?", "Any sessions beneath this one will also
+  be deleted. You can't undo this action.", Delete, and Cancel.
 - Archiving a session whose worktree holds work confirms with "Archive "X"
   anyway?" and "The <reason>. Archiving deletes the worktree and this work. You
   can't undo this action."
@@ -78,8 +78,8 @@ from the bottom.
 
 - An empty Workspaces section reads "No Workspaces", and an empty Archived
   section reads "No Archived Sessions".
-- For a session with children, the menu shows Delete… disabled rather than
-  leaving it out.
+- Delete… is enabled for every session, including parents of busy or archived
+  sessions.
 - Archive is disabled while the session or any session beneath it is working or
   waiting. A refusal from `oxd` for a busy state the sidebar can't see still
   shows the failure alert.

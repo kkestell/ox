@@ -56,7 +56,7 @@ func (sess *session) report(update agent.Update) {
 }
 
 // reportsToLocked is the session sess reports to, or nil when it reports to
-// none. A session with children cannot be deleted, so a child's parent is a
+// none. Children are deleted first, so a child's parent is a
 // member. The caller holds Server.mu.
 func (s *Server) reportsToLocked(sess *session) *session {
 	if id := sess.reportsTo(); id != "" {

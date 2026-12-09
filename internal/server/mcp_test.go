@@ -217,7 +217,7 @@ func TestReadSession(t *testing.T) {
 // Claude in a session starts children, down to the configured depth, which
 // take its settings and directory unless the call overrides them, hear from it
 // first, list beneath it, show their own directory's files, and outlive a
-// restart; a parent cannot be deleted while it has them.
+// restart.
 func TestCreateSession(t *testing.T) {
 	models := []config.Model{
 		{ID: "m", Efforts: []config.Option{{ID: "low"}, {ID: "high"}}},
@@ -466,13 +466,9 @@ func TestCreateSession(t *testing.T) {
 		t.Fatalf("the restored child in sub started in %q", got)
 	}
 
-	t.Log("a parent with children cannot be deleted")
-	if response := c.request("session/destroy", map[string]string{"session_id": a}); response.Error == nil ||
-		response.Error.Code != -32000 || response.Error.Message != "session has child sessions" {
-		t.Fatalf("destroying a parent returned %+v", response)
-	}
-	for _, listed := range slices.Backward(after) {
-		c.call("session/destroy", map[string]string{"session_id": listed.SessionID})
+	c.call("session/destroy", map[string]string{"session_id": a})
+	if remaining := allListed(t, c); len(remaining) != 0 {
+		t.Fatalf("deleting the parent left %+v", remaining)
 	}
 
 	t.Log("a worktree session's children share its worktree, and no other session's are started there")

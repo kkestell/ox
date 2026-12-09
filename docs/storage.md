@@ -51,11 +51,11 @@ leaving the harness's own files on disk.
 
 ## Session cleanup
 
-| Action        | Conversation history in `ox.db`                                                  | Managed Git worktree and branch                                                                                  |
-| ------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Archive**   | Kept read-only under **Archived**; family leaves **Active** and **Workspaces**.  | Worktree directory is removed after Git safety checks; the Git branch (`ox/<id>` or renamed branch) is **kept**. |
-| **Unarchive** | Returns to active use (starts parked until prompted).                            | On the next prompt, the worktree is recreated from its saved branch and `.worktreeinclude` files are re-copied.  |
-| **Delete**    | Permanently deleted from `ox.db` (refused while the session has child sessions). | Worktree directory is removed after Git safety checks; the Git branch is kept.                                   |
+| Action        | Conversation history in `ox.db`                                                 | Managed Git worktree and branch                                                                                  |
+| ------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Archive**   | Kept read-only under **Archived**; family leaves **Active** and **Workspaces**. | Worktree directory is removed after Git safety checks; the Git branch (`ox/<id>` or renamed branch) is **kept**. |
+| **Unarchive** | Returns to active use (starts parked until prompted).                           | On the next prompt, the worktree is recreated from its saved branch and `.worktreeinclude` files are re-copied.  |
+| **Delete**    | The session and its descendants are permanently deleted from `ox.db`.           | Worktree directory is removed after Git safety checks; the Git branch is kept.                                   |
 
 Before removing a managed worktree, `oxd` refuses if removal would lose work:
 

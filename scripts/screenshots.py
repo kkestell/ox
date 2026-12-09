@@ -329,9 +329,10 @@ class Fixture:
         return (self.sessions[kid["id"]] for kid in spec.get("children", []) if kid["id"] in self.live)
 
     def family(self, spec):
-        yield spec
-        for kid in self.children(spec):
-            yield from self.family(kid)
+        members = [spec]
+        for member in members:
+            yield member
+            members.extend(self.children(member))
 
     def flag(self, spec, flag, enabled, notification):
         sid = spec["id"]
@@ -433,10 +434,11 @@ class Fixture:
                 return {}
             case "session/destroy":
                 spec = self.session(params)
-                if any(self.children(spec)):
-                    raise StandInError(-32000, "session has child sessions")
-                del self.live[spec["id"]]
-                self.notify("session/destroyed", dict(session_id=spec["id"]))
+                if reason := self.live[spec["id"]]["worktree_work"]:
+                    raise StandInError(-32004, reason)
+                for member in reversed(list(self.family(spec))):
+                    del self.live[member["id"]]
+                    self.notify("session/destroyed", dict(session_id=member["id"]))
                 return {}
             case "session/image":
                 spec = self.session(params)
