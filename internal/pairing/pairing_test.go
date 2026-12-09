@@ -185,7 +185,7 @@ func TestProofIsBoundToItsConnection(t *testing.T) {
 	}
 }
 
-// oxd's key exchange is the post-quantum hybrid alone, and its first line an
+// oxd's key exchange is the post-quantum hybrid alone, and its first line a
 // remote/authenticate request alone.
 func TestOtherStreamsAreRefused(t *testing.T) {
 	file := open(t, filepath.Join(t.TempDir(), "pairing.json"))

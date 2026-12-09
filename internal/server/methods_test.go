@@ -206,8 +206,8 @@ func TestUnprovenConnectionsAreBounded(t *testing.T) {
 	}
 }
 
-// remote/unpair replaces the pairing: it closes every client's connection,
-// refuses the old secret, and serves the code that pairs again.
+// remote/unpair replaces the pairing: it closes every remote client's
+// connection, refuses the old secret, and serves the code that pairs again.
 func TestUnpairDisconnectsClients(t *testing.T) {
 	s, address := pairedServer(t, openStore(t))
 	local := connect(t, s)

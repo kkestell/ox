@@ -197,8 +197,8 @@ func (s *Server) getPairing(reply replyFunc, id json.RawMessage) {
 	reply(jsonrpc.Success(id, code))
 }
 
-// unpairClients replaces the pairing and closes every client's connection,
-// then serves the new code.
+// unpairClients replaces the pairing and closes every remote client's
+// connection, then serves the new code.
 func (s *Server) unpairClients(reply replyFunc, id json.RawMessage) {
 	if s.pairing == nil {
 		reply(failure(id, errors.New("remote_port is not configured")))

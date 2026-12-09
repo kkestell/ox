@@ -69,8 +69,8 @@ type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks sessions
 // after the time cfg sets. skill/list serves the skills in
-// skills, remote clients pair with paired, which is nil when cfg sets no remote
-// port, and the openrouter/ methods read and change key.
+// skills, paired holds the pairing for remote clients and is nil when cfg sets
+// no remote port, and the openrouter/ methods read and change key.
 func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, paired *pairing.File, key openrouter.Key) (*Server, error) {
 	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, skills, key)
 	if err != nil {
@@ -184,8 +184,8 @@ func (s *Server) serveRemoteConn(netConn *tls.Conn, decided func()) {
 
 // read handles each request c sends on its own goroutine, so a slow session
 // holds up only the requests waiting for it, until c, which is in conns,
-// closes. canAttach is whether c's first line may be mcp/attach. A client's
-// connection has no remote/pairing or remote/unpair.
+// closes. canAttach is whether c's first line may be mcp/attach. A remote
+// client's connection has no remote/pairing or remote/unpair.
 func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 	defer func() {
 		s.connsMu.Lock()

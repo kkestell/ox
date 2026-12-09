@@ -122,7 +122,7 @@ type Proof struct {
 	Proof []byte `json:"proof"`
 }
 
-// Read completes c's TLS handshake and reads its first line, which must be an
+// Read completes c's TLS handshake and reads its first line, which must be a
 // remote/authenticate request that fits reader's buffer, all within five
 // seconds. It returns the request's ID and the proof it carries, or false for
 // any other stream.
