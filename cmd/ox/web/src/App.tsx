@@ -73,7 +73,7 @@ export function App() {
         }
       : undefined;
   const launchButton = (
-    <IconButton variant="header" icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
+    <IconButton icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
   );
   const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
   useLayoutEffect(() => {

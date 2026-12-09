@@ -75,9 +75,9 @@ function PermissionCard({
     >
       <fieldset disabled={disabled} className={styles.fields}>
         <h2>{details ? `Allow ${details.label}?` : "Unsupported approval request"}</h2>
-        {details && (
+        {details?.summary && <p>{details.summary}</p>}
+        {(details?.command || details?.arguments) && (
           <div className={styles.detail}>
-            {details.summary && <span>{details.summary}</span>}
             {details.command && <pre>{details.command}</pre>}
             {details.arguments && <pre>{details.arguments}</pre>}
           </div>
@@ -94,7 +94,7 @@ function PermissionCard({
           />
           <Button type="submit">Deny</Button>
           {card.kind === "permission" && (
-            <Button variant="prominent" onClick={() => onAnswer(allow(card))}>
+            <Button variant="prominent" className={styles.advance} onClick={() => onAnswer(allow(card))}>
               Allow
             </Button>
           )}
@@ -184,15 +184,19 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
           )}
         </div>
         <div className={styles.questionActions}>
-          <span className={styles.count}>
-            {draft.page + 1} of {card.questions.length}
-          </span>
           <Button onClick={() => onAnswer(decline)}>Decline</Button>
-          <Button disabled={!step.back} onClick={() => setDraft(previousQuestion)}>
-            Back
-          </Button>
+          <span className={styles.count}>{step.paged && `${draft.page + 1} of ${card.questions.length}`}</span>
+          {step.paged && (
+            <Button disabled={!step.back} onClick={() => setDraft(previousQuestion)}>
+              Back
+            </Button>
+          )}
           <Button type="submit" variant="prominent" className={styles.advance} disabled={!step.enabled}>
-            {step.last ? "Submit" : "Next"}
+            {/* Both labels take space, so the button keeps its width as its label changes. */}
+            <span className={styles.labels}>
+              <span className={step.last ? undefined : styles.unseen}>Submit</span>
+              <span className={step.last ? styles.unseen : undefined}>Next</span>
+            </span>
           </Button>
         </div>
       </fieldset>

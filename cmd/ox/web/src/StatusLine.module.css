@@ -27,13 +27,13 @@
   width: var(--context-ring-size);
   height: var(--context-ring-size);
   border-radius: var(--radius-full);
-  background: conic-gradient(from 180deg, var(--color-label-secondary) calc(var(--fraction) * 100%), var(--color-fill) calc(var(--fraction) * 100%));
+  background: conic-gradient(from 180deg, var(--color-label) calc(var(--fraction) * 100%), var(--color-label-tertiary) calc(var(--fraction) * 100%));
 }
 
 .ring::after {
   content: "";
   position: absolute;
-  inset: var(--space-1);
+  inset: var(--space-2);
   border-radius: var(--radius-full);
   background: var(--color-background);
 }

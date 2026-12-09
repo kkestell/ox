@@ -1,16 +1,27 @@
+/* The card pops out from behind the composer: inset from its sides, with its
+   rounded top corners, and its bottom tucked under the composer's corners. */
 .card {
   --color-fill: var(--color-composer-control);
+  display: flex;
+  flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
-  border-bottom: 1px solid var(--color-separator);
-  padding: var(--space-2) var(--space-2) var(--space-4);
+  margin: 0 var(--space-4) calc(-1 * var(--radius-lg));
+  border: 1px solid var(--color-composer-border);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  padding: var(--space-5) var(--space-5) calc(var(--space-5) + var(--radius-lg));
+  background: var(--color-approval);
   overflow-wrap: anywhere;
 }
 
+/* The fields shrink to the card, so a long command scrolls in its own box. */
 .fields {
   display: flex;
   flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
   min-inline-size: 0;
   margin: 0;
   border: 0;
@@ -42,6 +53,19 @@
   gap: var(--space-2);
 }
 
+/* Only a long command or the options scroll; the question and buttons stay. */
+.detail,
+.options {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fields > :not(.detail, .options),
+.options > * {
+  flex: none;
+}
+
 .card pre {
   margin: 0;
   font-family: var(--font-mono);
@@ -51,8 +75,10 @@
   overflow-wrap: anywhere;
 }
 
+/* The actions sit as far below the fields as the card's padding below them. */
 .permissionActions,
 .questionActions {
+  margin-block-start: calc(var(--space-5) - var(--space-4));
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -84,6 +110,7 @@
 
 .header {
   display: block;
+  margin-bottom: var(--space-2);
   font-size: var(--text-subheading);
   color: var(--color-label-secondary);
   text-transform: uppercase;
@@ -128,9 +155,17 @@
   color: var(--color-label-secondary);
 }
 
+/* A description sits a little below its option's label. */
+.option span .description {
+  margin-top: var(--space-2);
+}
+
+/* Decline sits at the start, the navigation at the end, and the count
+   centered between them. */
 .count {
   flex: 1;
   color: var(--color-label-secondary);
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -139,16 +174,32 @@
   opacity: var(--opacity-muted);
 }
 
-:global([data-layout="desktop"]) .card .advance:disabled {
+.labels {
+  display: inline-grid;
+}
+
+.labels > * {
+  grid-area: 1 / 1;
+}
+
+.unseen {
+  visibility: hidden;
+}
+
+.card .advance:disabled {
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
 :global([data-layout="phone"]) .card button {
-  border: 1px solid var(--color-composer-border);
+  border: 1px solid transparent;
+  min-height: var(--row-height);
+}
+
+:global([data-layout="phone"]) .card button:not(.advance) {
+  border-color: var(--color-composer-border);
   background: var(--color-composer-control);
   color: var(--color-label);
-  min-height: var(--row-height);
 }
 
 :global([data-layout="phone"]) .permissionActions .text {
@@ -158,11 +209,9 @@
   min-height: var(--row-height);
 }
 
+/* An option is at least a row tall, a single line centered in it. */
 :global([data-layout="phone"]) .option {
+  box-sizing: border-box;
   min-height: var(--row-height);
-}
-
-:global([data-layout="phone"]) .questionActions .count {
-  order: 1;
-  text-align: end;
+  align-content: center;
 }

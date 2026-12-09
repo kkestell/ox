@@ -93,7 +93,7 @@ it("keeps single and multiple choices across steps and submits only complete ans
   const [q1, q2] = card.questions;
   expect(q1.multiSelect).toBe(false);
   let draft = questionDraft(card);
-  expect(questionStep(draft, card)).toEqual({ last: false, back: false, enabled: false });
+  expect(questionStep(draft, card)).toEqual({ last: false, paged: true, back: false, enabled: false });
   expect(nextQuestion(draft, card)).toBe(draft);
   draft = pick(draft, q1, "SQLite", true);
   draft = nextQuestion(draft, card);
@@ -118,7 +118,7 @@ it("keeps single and multiple choices across steps and submits only complete ans
   draft = pick(draft, q2, "Cache", true);
   draft = pick(draft, q2, "Queue", false);
   draft = chooseOther(draft, q2, true, "  Metrics  ");
-  expect(questionStep(draft, card)).toEqual({ last: true, back: true, enabled: true });
+  expect(questionStep(draft, card)).toEqual({ last: true, paged: true, back: true, enabled: true });
   expect(questionResponse(draft, card)).toEqual({
     behavior: "allow",
     updatedInput: { ...input, answers: { [first.question]: "custom", [second.question]: "Cache, Search, Metrics" } },

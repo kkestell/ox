@@ -1,6 +1,6 @@
-import { ChevronLeft, Folder, PanelLeft } from "lucide-react";
+import { Folder, PanelLeft } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { IconButton } from "./Button.tsx";
+import { BackButton, IconButton } from "./Button.tsx";
 import { demandFiles } from "./calls.ts";
 import styles from "./DesktopLayout.module.css";
 import { FileHeading } from "./FileHeading.tsx";
@@ -67,7 +67,7 @@ export function DesktopLayout({
         style={{ width: sidebar.width }}
       >
         <header className={styles.sidebarHeader}>
-          <IconButton variant="header" icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
+          <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
           {sections}
           {launch}
         </header>
@@ -80,15 +80,10 @@ export function DesktopLayout({
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}
       <div className={styles.detail}>
         <header className={styles.detailHeader}>
-          {!sidebarShown && (
-            <IconButton variant="header" icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />
-          )}
-          {heading && (
-            <IconButton variant="header" icon={ChevronLeft} label="Back" onClick={() => select(session?.id)} />
-          )}
+          {!sidebarShown && <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />}
+          {heading && <BackButton onClick={() => select(session?.id)} />}
           {heading ? <FileHeading {...heading} /> : <h1 className={styles.title}>{title}</h1>}
           <IconButton
-            variant="header"
             icon={Folder}
             label="Files"
             disabled={!session}

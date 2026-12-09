@@ -64,6 +64,12 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await page.keyboard.insertText("end");
   await expect(send).toBeInViewport();
   await page.screenshot({ path: info.outputPath("capped.png") });
+  const viewport = page.viewportSize();
+  if (viewport) {
+    await page.setViewportSize({ width: viewport.width, height: 200 });
+    await expect(send).toBeInViewport();
+    await page.setViewportSize(viewport);
+  }
   await editor.fill("second");
   await editor.press("ControlOrMeta+a");
   await editor.press("ControlOrMeta+c");

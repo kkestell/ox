@@ -99,8 +99,8 @@ export function Composer({
         </div>
       )}
       <div className={styles.frame} ref={frame}>
+        {approval}
         <div className={styles.surface} aria-disabled={locked}>
-          {approval}
           <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
           <CommandMenu menu={commands} />
           <div className={styles.input}>

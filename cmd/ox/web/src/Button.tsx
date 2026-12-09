@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import { ChevronLeft, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import styles from "./Button.module.css";
 import { classNames } from "./classNames.ts";
@@ -21,18 +21,22 @@ export function IconButton({
   label,
   type = "button",
   className,
-  variant,
   ...props
-}: Omit<ButtonProps, "children"> & { icon: LucideIcon; label: string; variant?: "header" }) {
+}: Omit<ButtonProps, "children"> & { icon: LucideIcon; label: string }) {
   return (
     <button
       type={type}
       aria-label={label}
       title={label}
-      className={classNames(styles.iconButton, variant && styles[variant], className)}
+      className={classNames(styles.iconButton, className)}
       {...props}
     >
       <Icon aria-hidden />
     </button>
   );
+}
+
+// BackButton leads a header. Its chevron's ink lines up with the header's edge.
+export function BackButton({ onClick }: { onClick: () => void }) {
+  return <IconButton icon={ChevronLeft} label="Back" className={styles.back} onClick={onClick} />;
 }
