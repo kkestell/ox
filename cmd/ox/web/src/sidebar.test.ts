@@ -214,6 +214,24 @@ it("lists only archived top-level sessions in Archived", () => {
   expect(emptyText("archived")).toBe("No Archived Sessions");
 });
 
+it("keeps the viewed session in Active once it is read", () => {
+  const listing = [
+    workspace("/a", [
+      session("read"),
+      session("p"),
+      session("kid", { child: child("p") }),
+      session("gone", { archived: true }),
+    ]),
+  ];
+  const active = (selected: string, collapsed = noneCollapsed) =>
+    sidebarGroups(listing, "active", collapsed, none, new Map(), selected).flatMap((g) => g.rows.map(row));
+  expect(active("read")).toEqual(["read"]);
+  expect(active("read", toggleCollapsed(noneCollapsed, "active", "/a"))).toEqual(["read"]);
+  expect(active("kid")).toEqual(["p+", ".kid"]);
+  expect(active("gone")).toEqual([]);
+  expect(active("other")).toEqual([]);
+});
+
 it("shares collapsed workspaces between Workspaces and Active but not Archived", () => {
   const listing = [
     workspace("/a", [

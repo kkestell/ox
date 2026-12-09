@@ -53,6 +53,7 @@ export function sidebarGroups(
   collapsed: Collapsed,
   openFamilies: ReadonlySet<string>,
   drafts: Drafts = new Map(),
+  selected?: string,
 ): SidebarGroup[] {
   const ordered = sortedWorkspaces(listing);
   const byWorkspace = Map.groupBy(
@@ -62,10 +63,13 @@ export function sidebarGroups(
   return ordered.flatMap(({ workspace_id, path, sessions }) => {
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
     const kids = (s: ListedSession) => children.get(s.session_id) ?? [];
+    // The viewed session stays listed in Active after it is read or parked,
+    // until the user leaves it.
+    const viewed = (s: ListedSession) => s.session_id === selected;
     const active = (s: ListedSession): boolean =>
-      !s.archived && (s.state !== "parked" || s.unread !== undefined || kids(s).some(active));
+      !s.archived && (s.state !== "parked" || s.unread !== undefined || viewed(s) || kids(s).some(active));
     const priority = (s: ListedSession): boolean =>
-      !s.archived && (s.state === "running" || s.unread !== undefined || kids(s).some(priority));
+      !s.archived && (s.state === "running" || s.unread !== undefined || viewed(s) || kids(s).some(priority));
     const listed = (s: ListedSession) => (section === "active" ? kids(s).filter(active) : kids(s));
     const waiting = (s: ListedSession): boolean =>
       !s.archived && (s.state === "requires_action" || kids(s).some(waiting));

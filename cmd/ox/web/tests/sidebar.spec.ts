@@ -82,6 +82,24 @@ test.describe("workspace groups", () => {
     await expect(rows).toHaveText(["Archived one"]);
   });
 
+  test("Active keeps the viewed session after it is read, until another is selected", async ({ page, oxd }) => {
+    await page.goto("/");
+    await section(page, "Active").check();
+    await oxd.notify("session/unread", { session_id: old.id, unread: 4 });
+    await button(page, "Old idle").click();
+    await expect(page.getByRole("heading", { name: "Old idle", exact: true })).toBeVisible();
+    await oxd.notify("session/read", { session_id: old.id });
+    if (test.info().project.name !== "desktop") await button(page, "Back").click();
+    const rows = titles(page, "zinc");
+    if (test.info().project.name === "desktop") {
+      await expect(button(page, "Old idle")).not.toHaveAccessibleDescription("Unread");
+      await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Busy child", "Running", "Old idle"]);
+      await button(page, "Running").click();
+      await expect(page).toHaveURL(/#Zz3Run00aaa$/);
+    }
+    await expect(rows).toHaveText(["Pinned parked", "Parked parent", "Busy child", "Running"]);
+  });
+
   test("collapses anywhere on the heading, separately for archived sessions", async ({ page, oxd }) => {
     await page.goto("/");
     const group = button(page, "zinc");

@@ -248,8 +248,8 @@ export const Sidebar = memo(function Sidebar({
   const shown = menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRemoveWorkspace);
   if (menu && !shown) setMenu(undefined);
   const groups = useMemo(
-    () => sidebarGroups(listing, section, collapsed, openFamilies, drafts),
-    [listing, section, collapsed, openFamilies, drafts],
+    () => sidebarGroups(listing, section, collapsed, openFamilies, drafts, selected),
+    [listing, section, collapsed, openFamilies, drafts, selected],
   );
   if (!groups.length) return <p className={styles.empty}>{emptyText(section)}</p>;
   return (
