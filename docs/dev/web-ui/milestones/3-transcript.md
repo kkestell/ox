@@ -89,3 +89,7 @@ cheap to fix.
 
 - A code block in a reply still streaming is highlighted as it grows; only the
   open block is highlighted again on each update.
+- "From:" shows the sender's name, which `oxd` records with each message and
+  session report as `from_name` when it is sent, from the sender's `name` as a
+  child session. A message from a top-level session, which has no name, shows
+  its `from_label`.

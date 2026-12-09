@@ -211,7 +211,7 @@ function changeSession(state: State, id: string, change: (s: ListedSession) => L
 
 // listedSession is the listed session id, absent while the listing does not
 // hold it.
-export function listedSession(state: State, id: string): ListedSession | undefined {
+export function listedSession(state: Pick<State, "listing">, id: string): ListedSession | undefined {
   for (const workspace of state.listing ?? []) {
     const session = workspace.sessions.find((s) => s.session_id === id);
     if (session) return session;

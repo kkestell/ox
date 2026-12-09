@@ -16,6 +16,15 @@
   margin-block-start: var(--space-2);
 }
 
+.messageIcon,
+.messageBody {
+  color: var(--color-label-secondary);
+}
+
+.messageBody {
+  margin-block-start: var(--space-2);
+}
+
 .toolSummary {
   color: var(--color-label-secondary);
   font-family: var(--font-mono);
@@ -91,7 +100,7 @@
   content: attr(data-summary);
 }
 
-.transcript :is(.prompt, .reply, .reasoningBody, blockquote, li) > * + * {
+.transcript :is(.prompt, .reply, .reasoningBody, .messageBody, blockquote, li) > * + * {
   margin-block-start: var(--space-4);
 }
 

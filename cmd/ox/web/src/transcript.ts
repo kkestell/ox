@@ -1,5 +1,5 @@
 import { type Preview, previewMarkdown } from "./markdown.ts";
-import type { Update } from "./protocol.ts";
+import type { Report, Update } from "./protocol.ts";
 import { isShell, type ToolInput, toolInput } from "./toolInput.ts";
 
 export type TextRow = {
@@ -17,7 +17,8 @@ export type ToolRow = {
   readonly input: ToolInput;
   readonly call: CallState;
 };
-export type TranscriptRow = TextRow | ToolRow;
+export type ReceivedRow = Readonly<Report> & { readonly key: number; readonly kind: "received" };
+export type TranscriptRow = TextRow | ToolRow | ReceivedRow;
 type Tail = { readonly key: number; readonly message_id?: string; readonly text: string } & (
   | { readonly kind: "reply"; readonly preview: Preview }
   | { readonly kind: "reasoning" }
@@ -36,6 +37,7 @@ function equalTool(a: ToolRow, b: ToolRow): boolean {
     a.input.name !== b.input.name ||
     a.input.command !== b.input.command ||
     JSON.stringify(a.input.candidates) !== JSON.stringify(b.input.candidates) ||
+    JSON.stringify(a.input.message) !== JSON.stringify(b.input.message) ||
     first.kind !== second.kind
   )
     return false;
@@ -65,6 +67,19 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
     const key = rows().length;
     const old = reuse?.[key];
     mutableRows().push(old?.kind === kind && old.text === text ? old : { key, kind, text });
+  }
+  function received({ from, from_label, from_name, text }: Report) {
+    const key = rows().length;
+    const old = reuse?.[key];
+    mutableRows().push(
+      old?.kind === "received" &&
+        old.from === from &&
+        old.from_label === from_label &&
+        old.from_name === from_name &&
+        old.text === text
+        ? old
+        : { key, kind: "received", from, from_label, from_name, text },
+    );
   }
   function close() {
     if (kind && text.trim()) append(kind, text);
@@ -98,8 +113,10 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
       }
       case "prompt":
         close();
-        if (update.from === undefined && update.reports === undefined && update.text?.trim())
-          append("prompt", update.text);
+        if (update.from !== undefined) received(update);
+        else if (update.reports !== undefined) {
+          for (const report of update.reports) received(report);
+        } else if (update.text?.trim()) append("prompt", update.text);
         break;
       case "usage":
       case "context":

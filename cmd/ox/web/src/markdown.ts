@@ -22,6 +22,10 @@ export function renderRow(row: TextRow): Html {
   return rendered;
 }
 
+export function renderReply(text: string): Html {
+  return { __html: reply.render(text) };
+}
+
 export type Block = { readonly start: number; readonly html: Html };
 export type Preview = {
   readonly stable: readonly Block[];

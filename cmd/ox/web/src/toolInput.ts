@@ -20,10 +20,15 @@ import {
 } from "lucide-react";
 import type { Catalog } from "./protocol.ts";
 
+type Message =
+  | { readonly kind: "send"; readonly to: string; readonly text: string }
+  | { readonly kind: "create"; readonly title: string; readonly text: string };
+
 export type ToolInput = {
   readonly name: string;
   readonly candidates: Readonly<Record<string, string>>;
   readonly command?: string;
+  readonly message?: Message;
 };
 
 const aliases: Readonly<Record<string, string>> = {
@@ -76,6 +81,24 @@ function firstLine(value: string): string {
   return line;
 }
 
+function qualification(name: string) {
+  const qualified = /^mcp__(.+?)__(.+)$/.exec(name);
+  return { server: qualified?.[1], leaf: qualified?.[2] ?? name };
+}
+
+function nonblank(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim();
+}
+
+function messageInput(name: string, input: Record<string, unknown>): Message | undefined {
+  const { leaf } = qualification(name);
+  if (leaf === "send_message" && nonblank(input.to) && nonblank(input.text))
+    return { kind: "send", to: input.to, text: input.text };
+  if (leaf === "create_session" && nonblank(input.title) && nonblank(input.message))
+    return { kind: "create", title: input.title.trim(), text: input.message };
+  return undefined;
+}
+
 export function toolInput(name: string, input: Record<string, unknown>): ToolInput {
   const candidates = Object.fromEntries(
     Object.keys(input)
@@ -87,20 +110,19 @@ export function toolInput(name: string, input: Record<string, unknown>): ToolInp
       }),
   );
   const command = isShell(name) && typeof input.command === "string" ? input.command : undefined;
-  return { name, candidates, command };
+  return { name, candidates, command, message: messageInput(name, input) };
 }
 
 export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
   const { name, candidates } = input;
-  const qualified = /^mcp__(.+?)__(.+)$/.exec(name);
-  const leaf = qualified?.[2] ?? name;
-  const ox = catalog?.names.includes(leaf) && (!qualified || qualified[1] === catalog.server);
+  const { server, leaf } = qualification(name);
+  const ox = catalog?.names.includes(leaf) && (!server || server === catalog.server);
   const label = ox
     ? leaf
         .split("_")
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
         .join("")
-    : !qualified && Object.hasOwn(aliases, name)
+    : !server && Object.hasOwn(aliases, name)
       ? aliases[name]
       : leaf;
   const specific = isShell(name)
@@ -116,5 +138,6 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
     label,
     icon: Object.hasOwn(icons, label) ? icons[label] : Wrench,
     summary: summary ? candidates[summary] : undefined,
+    message: ox ? input.message : undefined,
   };
 }

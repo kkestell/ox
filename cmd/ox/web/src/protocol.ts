@@ -42,11 +42,14 @@ type Empty = Record<string, never>;
 type Approval = { request_id: string; request: unknown };
 export type SessionSnapshot = { history: Update[]; approvals: Approval[] };
 
+export type Sender = { from: string; from_label: string; from_name?: string };
+export type Report = Sender & { text: string };
+
 export type Update =
-  | ({ type: "prompt"; text?: string } & (
-      | { from?: never; reports?: never }
-      | { from: string; reports?: never }
-      | { from?: never; reports: unknown[] }
+  | ({ type: "prompt" } & (
+      | { text?: string; from?: never; reports?: never }
+      | (Report & { reports?: never })
+      | { text?: string; from?: never; reports: Report[] }
     ))
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
   | { type: "state"; state: Exclude<SessionState, "parked"> }

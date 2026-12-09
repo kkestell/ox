@@ -2098,7 +2098,7 @@ func (ms *messaging) notified(text string) {
 		if len(notice.Reports) != 1 || !strings.Contains(notice.Reports[0].Text, "Ox dropped your message") {
 			continue
 		}
-		if notice.From != "" || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "B" || !strings.Contains(notice.Reports[0].Text, text) || !strings.Contains(notice.Reports[0].Text, "Do not restart the session or resume its task unless the user explicitly asks you to.") {
+		if notice.From != "" || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "B" || notice.Reports[0].FromName != "b" || !strings.Contains(notice.Reports[0].Text, text) || !strings.Contains(notice.Reports[0].Text, "Do not restart the session or resume its task unless the user explicitly asks you to.") {
 			t.Fatalf("A was not told that Stop dropped %q: %+v", text, notice)
 		}
 		break

@@ -22,9 +22,15 @@ it("projects compact history and fragmented batches into the same rows and conti
     delta("e"),
     delta("f", "two"),
     { type: "result" },
-    { type: "prompt", text: "foreign", from: "parent" },
+    { type: "prompt", text: "foreign\nfull", from: "parent", from_label: "Parent" },
     delta(" \n"),
-    { type: "prompt", reports: [], text: "report" },
+    {
+      type: "prompt",
+      reports: [
+        { from: "child-a", from_label: "Child A", from_name: "a", text: "one\ncontinued" },
+        { from: "child-b", from_label: "Child B", from_name: "b", text: "two" },
+      ],
+    },
     delta("g"),
     { type: "prompt" },
     delta("autonomous"),
@@ -32,9 +38,9 @@ it("projects compact history and fragmented batches into the same rows and conti
     reasoning("Tail thought"),
   ];
   const replyTail = project(emptyTranscript, input.slice(0, -2));
-  expect(replyTail.tail).toMatchObject({ key: 13, kind: "reply", text: "autonomous" });
+  expect(replyTail.tail).toMatchObject({ key: 16, kind: "reply", text: "autonomous" });
   const finishedReply = project(replyTail, [delta(" reply"), { type: "result" }]);
-  expect(finishedReply.rows.slice(13)).toEqual([{ key: 13, kind: "reply", text: "autonomous reply" }]);
+  expect(finishedReply.rows.slice(16)).toEqual([{ key: 16, kind: "reply", text: "autonomous reply" }]);
   expect(finishedReply.tail).toBeUndefined();
   const history = project(emptyTranscript, input);
   const live = [
@@ -64,17 +70,45 @@ it("projects compact history and fragmented batches into the same rows and conti
     [9, "reply", "d"],
     [10, "reply", "e"],
     [11, "reply", "f"],
-    [12, "reply", "g"],
-    [13, "reply", "autonomous"],
+    [12, "received", "foreign\nfull"],
+    [13, "received", "one\ncontinued"],
+    [14, "received", "two"],
+    [15, "reply", "g"],
+    [16, "reply", "autonomous"],
   ]);
   expect(history.rows[8]).toMatchObject({ call: { kind: "done" } });
-  expect(history.tail).toMatchObject({ key: 14, kind: "reasoning", text: "Tail thought" });
+  expect(history.tail).toMatchObject({ key: 17, kind: "reasoning", text: "Tail thought" });
+  expect(history.rows.slice(12, 15)).toEqual([
+    { key: 12, kind: "received", from: "parent", from_label: "Parent", text: "foreign\nfull" },
+    { key: 13, kind: "received", from: "child-a", from_label: "Child A", from_name: "a", text: "one\ncontinued" },
+    { key: 14, kind: "received", from: "child-b", from_label: "Child B", from_name: "b", text: "two" },
+  ]);
+  expect(project(emptyTranscript, input, history.rows).rows.every((row, i) => row === history.rows[i])).toBe(true);
+  const changed = input.map(
+    (update): Update =>
+      update.type !== "prompt"
+        ? update
+        : update.reports
+          ? {
+              ...update,
+              reports: update.reports.map((report) =>
+                report.from === "child-a" ? { ...report, from_name: "new" } : { ...report, text: "two changed" },
+              ),
+            }
+          : update.from
+            ? { ...update, from: "another-parent" }
+            : update,
+  );
+  const refreshed = project(emptyTranscript, changed, history.rows);
+  expect(refreshed.rows[12]).not.toBe(history.rows[12]);
+  expect(refreshed.rows[13]).not.toBe(history.rows[13]);
+  expect(refreshed.rows[14]).not.toBe(history.rows[14]);
   const growing = project(history, [reasoning(" continues")]);
   expect(growing.rows).toBe(history.rows);
   const completed = project(growing, [delta(" reply"), { type: "result" }]);
-  expect(completed.rows.slice(14)).toEqual([
-    { key: 14, kind: "reasoning", text: "Tail thought continues" },
-    { key: 15, kind: "reply", text: " reply" },
+  expect(completed.rows.slice(17)).toEqual([
+    { key: 17, kind: "reasoning", text: "Tail thought continues" },
+    { key: 18, kind: "reply", text: " reply" },
   ]);
   expect(completed.tail).toBeUndefined();
 });
@@ -139,4 +173,16 @@ it.each(["result", "exited", "parked"] as const)("settles unfinished calls only 
   expect(project(stopped, [result("c", true), { type: "approval_answered", request_id: "r3" }])).toBe(stopped);
   const replay = [...history, delta(" continues", "new"), result("b", true), result("a", false), { type: boundary }];
   expect(project(emptyTranscript, replay, stopped.rows).rows.every((row, i) => row === stopped.rows[i])).toBe(true);
+});
+
+it("refreshes a send when only the continuation changes", () => {
+  const updates = (text: string): Update[] => [
+    { type: "tool_use", tool_use_id: "send", tool_name: "send_message", input: { to: "someone", text } },
+    { type: "tool_result", tool_use_id: "send", result: { text: "accepted", is_error: false } },
+  ];
+  const first = project(emptyTranscript, updates("same\nold"));
+  expect(project(emptyTranscript, updates("same\nold"), first.rows).rows[0]).toBe(first.rows[0]);
+  const next = project(emptyTranscript, updates("same\nnew"), first.rows);
+  expect(next.rows[0]).not.toBe(first.rows[0]);
+  expect(next.rows[0]).toMatchObject({ input: { message: { text: "same\nnew" } } });
 });

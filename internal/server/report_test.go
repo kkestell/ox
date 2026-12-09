@@ -63,7 +63,7 @@ func TestReportStartsParkedParent(t *testing.T) {
 	// after a space, which the report trims.
 	cutText := strings.TrimRightFunc(string([]rune(full)[:400]), unicode.IsSpace) + fmt.Sprintf("…\n(first 400 of %d characters; read the rest with read_session on %s.)", n, one)
 	got := reportsTaken(t, c, p, map[string]int{one: 1})
-	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{{From: one, FromLabel: "One", Text: cutText}}) {
+	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{{From: one, FromLabel: "One", FromName: "one", Text: cutText}}) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}
 	if !slices.ContainsFunc(got, func(u agent.Update) bool {
@@ -106,7 +106,7 @@ func TestRunningChildHoldsBackNoSibling(t *testing.T) {
 	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
 	got := reportsTaken(t, c, p, map[string]int{two: 1})
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{
-		{From: two, FromLabel: "Two", Text: "You said: short"},
+		{From: two, FromLabel: "Two", FromName: "two", Text: "You said: short"},
 	}) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}
@@ -114,7 +114,7 @@ func TestRunningChildHoldsBackNoSibling(t *testing.T) {
 	got = reportsTaken(t, c, p, map[string]int{one: 1})
 	const stopped = "Notice from Ox: The user stopped this session's turn. This is a deliberate interruption, not a failure. Do not restart the session or resume its task unless the user explicitly asks you to."
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{
-		{From: one, FromLabel: "One", Text: stopped},
+		{From: one, FromLabel: "One", FromName: "one", Text: stopped},
 	}) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}
@@ -152,7 +152,7 @@ func TestChildWaitingOnApprovalHoldsBackNothing(t *testing.T) {
 	c.forget(two)
 	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
 	got := reportsTaken(t, c, p, map[string]int{one: 1, two: 1})
-	if reports := slices.Concat(reportPrompts(got)...); !slices.Contains(reports, agent.Report{From: one, FromLabel: "One", Text: "You said: approve Bash {}"}) {
+	if reports := slices.Concat(reportPrompts(got)...); !slices.Contains(reports, agent.Report{From: one, FromLabel: "One", FromName: "one", Text: "You said: approve Bash {}"}) {
 		t.Fatalf("the parent took no report of the child's turn that ended with its message: %+v", reports)
 	}
 }
@@ -229,8 +229,8 @@ func TestParentWaitingOnApprovalHoldsReports(t *testing.T) {
 		t.Fatalf("the parent took %q", taken)
 	}
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{
-		{From: one, FromLabel: "One", Text: "You said: short"},
-		{From: two, FromLabel: "Two", Text: "You said: short"},
+		{From: one, FromLabel: "One", FromName: "one", Text: "You said: short"},
+		{From: two, FromLabel: "Two", FromName: "two", Text: "You said: short"},
 	}) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}

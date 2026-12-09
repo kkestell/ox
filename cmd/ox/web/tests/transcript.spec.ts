@@ -228,3 +228,102 @@ test.describe("tools", () => {
     await expect(region).toHaveCount(0);
   });
 });
+
+test.describe("messages", () => {
+  const wrapped = "A single source line that wraps naturally on narrow screens. ".repeat(3).trim();
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [
+            { id: "Aa1", label: "Messages", state: "running", ago: 1 },
+            { id: "Bb2", label: "Recipient", state: "idle", ago: 2 },
+          ],
+        },
+      ],
+      histories: {
+        Aa1: [
+          { type: "message", from: "parent-id", from_label: "Parent", text: wrapped },
+          {
+            type: "reports",
+            reports: [
+              {
+                from: "child-id",
+                from_label: "Child title",
+                from_name: "worker",
+                text: "\nReport summary\n\n- First item\n- Second item\n",
+              },
+              { from: "other-id", from_label: "Parent", from_name: "other", text: "Turn failed: Interrupted" },
+            ],
+          },
+          {
+            type: "call",
+            tool: "mcp__ox__create_session",
+            input: { title: "New child", message: "Hello child" },
+            result: "accepted",
+          },
+        ],
+      },
+    },
+  });
+  test("shows recorded senders and changes only successful sends into messages", async ({ page, oxd }, info) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const article = (name: string) => transcript.getByRole("article", { name, exact: true });
+    const parent = article("From: Parent");
+    await expect(parent.getByText(wrapped)).toBeVisible();
+    await expect(parent.getByRole("button")).toHaveCount(0);
+    const report = article("From: worker");
+    const reportToggle = report.getByRole("button", { name: "From: worker" });
+    await expect(report.getByText("Report summary")).toBeVisible();
+    await expect(reportToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(report.getByRole("listitem")).toHaveCount(0);
+    await expect(article("From: other").getByText("Turn failed: Interrupted")).toBeVisible();
+    await expect(article("To: New child").getByText("Hello child")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("messages-closed.png") });
+    await reportToggle.click();
+    await expect(reportToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(report.getByRole("listitem")).toHaveText(["First item", "Second item"]);
+    await expect(report.getByText("Report summary")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("messages-open.png") });
+    await reportToggle.focus();
+    await page.keyboard.press("Space");
+    await expect(reportToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(report.getByRole("listitem")).toHaveCount(0);
+    const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
+    const send = (tool_use_id: string, text: string) =>
+      notify({ type: "tool_use", tool_use_id, tool_name: "send_message", input: { to: "Bb2", text } });
+    const result = (tool_use_id: string, is_error: boolean) =>
+      notify({ type: "tool_result", tool_use_id, result: { text: "accepted", is_error } });
+    await send("send", "Outbound summary\n\n**Full message**");
+    const running = article("SendMessage: Outbound summary");
+    await expect(running.getByRole("img", { name: "running" })).toBeVisible();
+    await expect(article("To: Recipient")).toHaveCount(0);
+    await result("send", false);
+    const sent = article("To: Recipient");
+    await expect(sent.getByText("Outbound summary")).toBeVisible();
+    await expect(running).toHaveCount(0);
+    await expect(sent.getByText("Full message")).toHaveCount(0);
+    await sent.getByRole("button").click();
+    await expect(sent.getByRole("strong")).toHaveText("Full message");
+    await oxd.notify("session/destroyed", { session_id: "Bb2" });
+    const unnamed = article("To: Bb2");
+    await expect(unnamed.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+    await expect(unnamed.getByRole("strong")).toHaveText("Full message");
+    await send("failed", "Failed send\nNot delivered");
+    await result("failed", true);
+    const failed = article("SendMessage: Failed send");
+    await expect(failed.getByRole("img", { name: "failed" })).toBeVisible();
+    await expect(failed.getByRole("button")).toHaveCount(0);
+    await send("stopped", "Stopped send\nNot delivered");
+    const stopped = article("SendMessage: Stopped send");
+    await expect(stopped.getByRole("img", { name: "running" })).toBeVisible();
+    await notify({ type: "result" });
+    await expect(stopped.getByRole("img", { name: "stopped" })).toBeVisible();
+    await expect(stopped.getByRole("button")).toHaveCount(0);
+    await expect(unnamed).toHaveCount(1);
+    await expect(transcript.getByText("Not delivered")).toHaveCount(0);
+  });
+});

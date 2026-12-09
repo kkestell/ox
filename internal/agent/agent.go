@@ -294,6 +294,7 @@ type Update struct {
 	Text      string          `json:"text,omitempty"`
 	From      string          `json:"from,omitempty"` // the sending session of a message's prompt updates
 	FromLabel string          `json:"from_label,omitempty"`
+	FromName  string          `json:"from_name,omitempty"`
 	State     string          `json:"state,omitempty"`
 	Result    *Result         `json:"result,omitempty"`
 	Error     string          `json:"error,omitempty"`
@@ -363,25 +364,27 @@ type Input struct {
 	Text      string   `json:"text"`
 	From      string   `json:"from,omitempty"` // the sending session of a message
 	FromLabel string   `json:"from_label,omitempty"`
+	FromName  string   `json:"from_name,omitempty"`
 	Images    []Image  `json:"images,omitempty"`  // a user prompt's images, which the model receives with Content
 	Reports   []Report `json:"reports,omitempty"` // the session reports of a reports input
 	Content   string   `json:"-"`                 // what the model receives
 }
 
 // Report is a child session's account of one of its turns, which Ox sends to
-// its parent: the reporting session's ID, its label when the report was made,
+// its parent: the reporting session's ID, its label and child name when the report was made,
 // and the report's text. A report is also Ox's notice that the reporting
 // session dropped a message before taking it.
 type Report struct {
 	From      string `json:"from"`
 	FromLabel string `json:"from_label"`
+	FromName  string `json:"from_name,omitempty"`
 	Text      string `json:"text"`
 }
 
 // Update builds a lifecycle update of kind for the input. Its Time is left for
 // the publisher.
 func (i Input) Update(kind string) Update {
-	return Update{Type: kind, MessageID: i.MessageID, Text: i.Text, From: i.From, FromLabel: i.FromLabel, Images: i.Images, Reports: i.Reports}
+	return Update{Type: kind, MessageID: i.MessageID, Text: i.Text, From: i.From, FromLabel: i.FromLabel, FromName: i.FromName, Images: i.Images, Reports: i.Reports}
 }
 
 // Image is an image attached to a prompt or returned by a tool, stored under

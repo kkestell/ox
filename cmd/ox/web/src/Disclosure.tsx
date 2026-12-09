@@ -9,17 +9,19 @@ export function Disclosure({
   summary,
   toggle,
   contentRef,
+  preview,
 }: {
   icon: ReactNode;
   summary: ReactNode;
   toggle?: Toggle;
   contentRef?: Ref<HTMLDivElement>;
+  preview?: ReactNode;
 }) {
   const panel = useId();
   const selectedBeforePress = useRef<string | undefined>(undefined);
   const Chevron = toggle?.open ? ChevronDown : ChevronRight;
   return (
-    <div className={styles.row}>
+    <div className={preview ? `${styles.row} ${styles.withPreview}` : styles.row}>
       {toggle ? (
         <button
           type="button"
@@ -60,6 +62,7 @@ export function Disclosure({
       )}
       <div ref={contentRef} className={styles.content}>
         {!toggle?.summaryButton && <div className={toggle ? styles.summary : styles.static}>{summary}</div>}
+        {!toggle?.open && preview}
         {toggle && (
           <div id={panel} hidden={!toggle.open}>
             {toggle.open && toggle.body}

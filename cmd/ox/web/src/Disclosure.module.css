@@ -6,6 +6,10 @@
   align-items: start;
 }
 
+.withPreview {
+  row-gap: 0;
+}
+
 .icon,
 .toggle {
   display: flex;
@@ -61,7 +65,7 @@
   grid-column: 2;
 }
 
-.header + .content:has(> [hidden]) {
+.header + .content:has(> [hidden]:only-child) {
   display: none;
 }
 

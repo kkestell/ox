@@ -72,19 +72,31 @@ it.each([
   ["UnarchiveSession", Archive],
   ["unknownTool", Wrench],
 ] as const)("preserves %s and selects its icon", (name, icon) =>
-  expect(present(name)).toEqual({ label: name, icon, summary: undefined }),
+  expect(present(name)).toEqual({ label: name, icon, summary: undefined, message: undefined }),
 );
 
 it("resolves Ox identity only from the catalog, including when it arrives later", () => {
+  const text = `${"message".repeat(40)}\nsecond line`;
   for (const name of ["send_message", "mcp__other_ox__send_message"]) {
-    const input = toolInput(name, { command: "command", text: "message" });
-    expect(presentTool(input)).toMatchObject({ label: "send_message", summary: "command", icon: Wrench });
-    expect(presentTool(input, catalog)).toMatchObject({ label: "SendMessage", summary: "message", icon: Send });
+    const input = toolInput(name, { command: "command", to: "recipient", text });
+    expect(presentTool(input)).toMatchObject({
+      label: "send_message",
+      summary: "command",
+      icon: Wrench,
+      message: undefined,
+    });
+    expect(presentTool(input, catalog)).toMatchObject({
+      label: "SendMessage",
+      summary: text.slice(0, 120),
+      icon: Send,
+      message: { kind: "send", to: "recipient", text },
+    });
   }
-  expect(present("mcp__foreign__send_message", { command: "command", text: "message" })).toMatchObject({
+  expect(present("mcp__foreign__send_message", { command: "command", to: "recipient", text })).toMatchObject({
     label: "send_message",
     summary: "command",
     icon: Wrench,
+    message: undefined,
   });
   expect(present("mcp__foreign__read").label).toBe("read");
   expect(present("new_tool").label).toBe("NewTool");
@@ -144,4 +156,22 @@ it("caps a summary at 120 graphemes while keeping literal shell commands", () =>
   expect(presentTool(input).summary).toBe(prefix);
   expect(input.command).toBe(command);
   expect(toolInput("Edit", { body: command }).candidates.body).toBe(prefix);
+});
+
+it("retains only message-bearing calls with usable input", () => {
+  const message = "  First line\nSecond line\n";
+  expect(present("create_session", { title: "Child title", message }).message).toEqual({
+    kind: "create",
+    title: "Child title",
+    text: message,
+  });
+  for (const [name, input] of [
+    ["create_session", { title: "title", prompt: message }],
+    ["create_session", { message }],
+    ["send_message", { to: "recipient", text: " " }],
+    ["send_message", { text: message }],
+    ["SendMessage", { to: "recipient", text: message }],
+    ["create_top_level_session", { title: "title", message }],
+  ] as const)
+    expect(present(name, input).message).toBeUndefined();
 });

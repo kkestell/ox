@@ -1,9 +1,8 @@
 import { Loader, TriangleAlert } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { Disclosure } from "./Disclosure.tsx";
-import type { Catalog } from "./protocol.ts";
 import styles from "./Transcript.module.css";
-import { presentTool } from "./toolInput.ts";
+import type { presentTool } from "./toolInput.ts";
 import type { ToolRow as Row } from "./transcript.ts";
 
 function scrollOutput(event: KeyboardEvent<HTMLElement>) {
@@ -15,16 +14,16 @@ function scrollOutput(event: KeyboardEvent<HTMLElement>) {
 
 export function ToolRow({
   row,
-  catalog,
+  presentation,
   open,
   onToggle,
 }: {
   row: Row;
-  catalog?: Catalog["ox_tools"];
+  presentation: ReturnType<typeof presentTool>;
   open: boolean;
   onToggle: (key: number) => void;
 }) {
-  const { label, icon, summary } = presentTool(row.input, catalog);
+  const { label, icon, summary } = presentation;
   const { call } = row;
   const status = call.kind === "active" ? (call.approvals.length ? "waiting" : "running") : call.kind;
   const Icon = status === "running" ? Loader : status === "failed" ? TriangleAlert : icon;

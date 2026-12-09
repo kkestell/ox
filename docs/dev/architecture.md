@@ -731,7 +731,12 @@ preserving expansion through finalization and same-session refresh. Selecting a
 different session starts a new set. Reasoning uses the first nonblank source
 line as a summary and measures whether it fits beside the icon, without
 budgeting for a chevron. Only an expanded reasoning row renders its full
-Markdown document.
+Markdown document. Received messages and individual reports become rows from
+their recorded attribution; their heading uses the recorded child name or label.
+A successful Ox send or child creation takes its tool call's ordinal and uses
+its retained message input. Tool identity comes from the catalog, and a send
+recipient's label comes from the current listing, not the projection. Message
+disclosure depends on source lines, not viewport width.
 
 A tail-only batch extends the tail without copying the row array or re-rendering
 the sidebar or existing rows. For replies, `markdown.ts` parses only the open
