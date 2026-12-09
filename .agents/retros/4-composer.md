@@ -12,6 +12,7 @@ Milestone orchestrator: `Lqw1Lp1PzBC`, in its Ox worktree on branch
 | 3 | The phone test in `tests/transcript.spec.ts` for long history failed once on its final Home scroll during task 1's work and passed its rerun. Trace: `/tmp/ox-composer-long-history-home-failure.zip`. | One rerun. | The user allows no flaky tests: Fixed in task 1's review: the test pressed Home again before the previous native scroll ended; it now waits for `scrollend` and no longer assumes a transcript height. |
 | 4 | Stage sessions save traces, logs, and captures in `/tmp`, which the user rejects. | One user turn. | The orchestrator moved the trace to `.state/traces/` and messaged the review session mid-run, unasked. |
 | 5 | The orchestrator split the milestone into 8 component-sized tasks, repeating milestone 3's per-task session overhead. | One user turn. | The user chose 4 tasks: composer; composer controls (status line, settings menu, command menu); approvals (permission card, question form); new session (drafts, image paste, attachments). Fixed: `/ox-milestone` sizes a task to one session and splits a milestone into the fewest such tasks (`46d86697`, installed). |
+| 6 | The user set a one-hour limit for the rest of the milestone and wants nothing dropped. | — | The running task 2 plan widened to every remaining rule (controls, approvals, new session, attachments) as one Hard task; work runs on Astra. |
 
 ## Numbers
 
