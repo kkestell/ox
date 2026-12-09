@@ -5,7 +5,7 @@ Each scene in docs/screenshots/<name>.json declares synthetic workspaces,
 sessions, transcripts, approvals, session directories, images, drafts, and
 skills, and the actions that bring the web client to the state to capture. The
 stand-in oxd answers oxd's JSON-RPC methods from the scene on a Unix socket,
-which the ox relay serves to the web client. scripts/compare.py captures each
+which the ox relay serves to the web client. scripts/capture.py captures each
 scene this way.
 
     scripts/screenshots.py serve hero    # serve a scene until interrupted

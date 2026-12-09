@@ -13,6 +13,7 @@
   --color-composer-border: light-dark(#e7e7e7, #494949);
   --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
   --color-composer-control: light-dark(#e9e9eb, #4b4b4d);
+  --color-approval: light-dark(#ebebeb, #2b2b2b);
   --color-settings-menu: light-dark(rgb(248 248 248 / 90%), rgb(40 40 40 / 88%));
 
   /* Text */
@@ -36,9 +37,6 @@
   --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
 
   /* Components */
-  --color-segmented-track: light-dark(#f5f5f5, #282828);
-  --color-segmented-selected: light-dark(#dedede, #494949);
-  --color-segmented-border: light-dark(#d8d8d8, #414141);
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
   --color-menu-label-disabled: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
 
@@ -190,6 +188,7 @@
   --color-composer-border: light-dark(#f5f5f5, #2d2d2d);
   --color-composer-panel: light-dark(#ededee, #303031);
   --color-composer-control: light-dark(#e9e9eb, #3d3d3f);
+  --color-approval: light-dark(#e3e3e5, #171718);
   --composer-action-disc: 30px;
   --command-row-height: 48px;
   --color-shell: light-dark(#ededee, #131314);
@@ -207,4 +206,8 @@
   --menu-item-height: 37.5px;
   --icon-button-size: 44px;
   --icon-size: 24px;
+  --context-ring-size: 18px;
+  /* The transcript sits halfway into the composer's corners. */
+  --transcript-inset-start: calc(var(--space-6) + var(--radius-lg) / 2);
+  --transcript-inset-end: calc(var(--space-6) + var(--radius-lg) / 2);
 }

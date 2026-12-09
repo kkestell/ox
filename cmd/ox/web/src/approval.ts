@@ -139,6 +139,8 @@ export function questionStep(draft: QuestionDraft, card: Questionnaire) {
   const last = draft.page === card.questions.length - 1;
   return {
     last,
+    // A lone question has nowhere to go back to and no position to show.
+    paged: card.questions.length > 1,
     back: draft.page > 0,
     enabled: last ? !!questionResponse(draft, card) : !!answer(card.questions[draft.page], draft.answers[draft.page]),
   };

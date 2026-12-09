@@ -46,7 +46,7 @@ make format-web         # format the web client with Biome
 make format-docs        # format docs/ with dprint
 make measure            # print size and complexity of every tracked Go file
 make install-hooks      # install the git pre-commit hook
-make compare            # set the web client beside its references, scene by scene (ONLY=, PLATFORM=desktop|phone)
+make screenshots        # capture the web client in every scene, light and dark (ONLY=, PLATFORM=desktop|phone)
 ```
 
 ## Developer documentation
@@ -64,5 +64,5 @@ make compare            # set the web client beside its references, scene by sce
 - [docs/dev/documentation.md](docs/dev/documentation.md) — scenes, the stand-in
   `oxd`, [performance budgets](docs/dev/documentation.md#checking-performance-budgets)
   (artifacts in `.state/web-profile/`), [transcript profiling](docs/dev/documentation.md#profiling-long-transcripts)
-  (artifacts in `.state/transcript-profile/`), and comparing the web client with its references
+  (artifacts in `.state/transcript-profile/`), and capturing the web client's screenshots
 - [AGENTS.md](AGENTS.md) — instructions for agents

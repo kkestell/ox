@@ -1,6 +1,6 @@
-import { ChevronLeft, Folder } from "lucide-react";
+import { Folder } from "lucide-react";
 import { type ReactNode, useLayoutEffect } from "react";
-import { IconButton } from "./Button.tsx";
+import { BackButton, IconButton } from "./Button.tsx";
 import { demandFiles } from "./calls.ts";
 import { classNames } from "./classNames.ts";
 import { FileHeading } from "./FileHeading.tsx";
@@ -71,9 +71,9 @@ export function PhoneLayout({
       {top >= 1 && (
         <main hidden={top !== 1} className={`${styles.level} ${styles.session}`}>
           <header className={styles.pushedHeader}>
-            <IconButton variant="header" icon={ChevronLeft} label="Back" onClick={onBack} />
+            <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
-            {route.kind === "session" && <IconButton variant="header" icon={Folder} label="Files" onClick={onFiles} />}
+            {route.kind === "session" && <IconButton icon={Folder} label="Files" onClick={onFiles} />}
           </header>
           {notice}
           <div className={styles.body}>{children}</div>
@@ -82,7 +82,7 @@ export function PhoneLayout({
       {files && (
         <main hidden={top !== 2} className={styles.level}>
           <header className={classNames(styles.pushedHeader, styles.fileHeader)}>
-            <IconButton variant="header" icon={ChevronLeft} label="Back" onClick={onBack} />
+            <BackButton onClick={onBack} />
             <h1 className={styles.title}>Files</h1>
           </header>
           {notice}
@@ -99,7 +99,7 @@ export function PhoneLayout({
       {heading && (
         <main className={styles.level}>
           <header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
-            <IconButton variant="header" icon={ChevronLeft} label="Back" onClick={onBack} />
+            <BackButton onClick={onBack} />
             <FileHeading {...heading} />
           </header>
           {notice}

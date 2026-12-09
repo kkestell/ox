@@ -1,7 +1,7 @@
 ---
 name: ox-plan
-description: Explore a code or behavior change, given a task from a milestone file in `docs/dev/web-ui/milestones/`, a brief from `.agents/briefs/`, or a small, clear request, and write a plan in `.agents/plans/`. Use for implementation planning, not standalone documentation edits; send ambiguous or large requests back to whoever asked. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
-argument-hint: "[task naming its milestone file, brief path, or a small bug report or improvement]"
+description: Explore a code or behavior change, given a brief from `.agents/briefs/`, or a small, clear request, and write a plan in `.agents/plans/`. Use for implementation planning, not standalone documentation edits; send ambiguous or large requests back to whoever asked. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+argument-hint: "[brief path, or a small bug report or improvement]"
 ---
 
 Use this skill only when the user invokes it or explicitly asks for it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative.
@@ -13,7 +13,7 @@ Write a plan without changing the code.
 ## Establish the work
 
 1. Read `<feature_description> $ARGUMENTS </feature_description>`. If it is empty, reply that it names nothing to plan and stop.
-2. If it names a milestone file in `docs/dev/web-ui/milestones/`, read that file, the milestone files before it, and `docs/dev/web-ui/reference/README.md`. Together they are the brief: plan to deliver only the rules the task names, keep every rule and decision they record, and settle what they leave open yourself, except product questions. Each behavior rule the task delivers gets a test; how it looks is left to the closing visual check. Do not inspect screenshots to plan unless a specific design question requires one; do not prescribe scene parity comparisons during Work. If it names a brief in `.agents/briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
+2. If it names a brief in `.agents/briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
 
 ## Explore the code
 
@@ -74,5 +74,5 @@ When the request needs a brief, reply in the form below and nothing else.
 ```markdown
 One or two sentences on what the request leaves open for the user to decide.
 
-**Next:** split the task, or settle the question in its milestone file.
+**Next:** split the task, or settle the question in a brief in `.agents/briefs/`.
 ```

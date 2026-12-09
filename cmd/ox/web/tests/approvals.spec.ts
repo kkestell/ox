@@ -100,8 +100,15 @@ test.describe("permission", () => {
     await button(page, "Deny").click();
     expect((await rpc).postDataJSON().params).toMatchObject({ request_id: "r4", response: { behavior: "deny" } });
     await expect(form).toHaveCount(0);
-    await request(oxd, "r5", "Bash", { command: "echo long argument\n".repeat(100) });
+    await request(oxd, "r5", "Bash", {
+      command: "echo long argument\n".repeat(100),
+      description: "Print a long argument",
+    });
     await expect(form).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Allow Bash?" })).toBeInViewport();
+    await expect(form.getByText("Print a long argument", { exact: true })).toBeInViewport();
+    await expect(button(page, "Deny")).toBeInViewport();
+    await expect(button(page, "Allow")).toBeInViewport();
     await expect(message(page)).toBeInViewport();
     await expect(button(page, "Send")).toBeInViewport();
     await page.screenshot({ path: info.outputPath("long-command.png") });
@@ -229,6 +236,37 @@ test.describe("question", () => {
       response: { behavior: "deny", message: "User declined to answer" },
     });
     await expect(form).toHaveCount(0);
+  });
+});
+
+const long = "Which approach should the rendering use for very long option text? ".repeat(4).trim();
+const longQuestion = {
+  tool: "AskUserQuestion",
+  input: {
+    questions: [
+      {
+        header: "Long",
+        question: long,
+        options: Array.from({ length: 8 }, (_, i) => ({
+          label: `Option ${i + 1}`,
+          description: "A deliberately long description that wraps across several lines. ".repeat(4),
+        })),
+      },
+    ],
+  },
+};
+
+test.describe("long question", () => {
+  test.use({ scene: scene(longQuestion) });
+  test("keeps the question and its buttons in view while the options scroll", async ({ page }) => {
+    await page.goto("/#a");
+    const form = page.getByRole("form", { name: "Question form" });
+    await expect(form.getByText(long, { exact: true })).toBeInViewport();
+    await expect(button(page, "Decline")).toBeInViewport();
+    await expect(button(page, "Submit")).toBeInViewport();
+    await expect(form.getByText("Option 8", { exact: true })).not.toBeInViewport();
+    await expect(form.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
+    await expect(form.getByText("1 of 1")).toHaveCount(0);
   });
 });
 

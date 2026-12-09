@@ -6,6 +6,11 @@
   min-height: 0;
 }
 
+/* On the phone, a tall composer stops short of the header. */
+:root[data-layout="phone"] .frame {
+  min-height: var(--space-6);
+}
+
 .frame > .jump {
   position: absolute;
   bottom: var(--space-6);

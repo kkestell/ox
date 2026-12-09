@@ -11,10 +11,10 @@ the skills directory to the user. Claude and Pi sessions run installed skills as
 [`skill/list`](dev/protocol.md#skilllist) lists the user-invocable skills. Ur
 does not run installed skills.
 
-The checkout's `skills/` holds Ox's orchestration skills, `/ox-milestone`,
-`/ox-task`, `/ox-plan`, `/ox-work`, and `/ox-review`, and its audits,
-`/ox-audit-defects` and `/ox-audit-docs`. `make install-skills` copies each into
-the skills directory, replacing the installed copy of that skill.
+The checkout's `skills/` holds Ox's orchestration skills, `/ox-task`,
+`/ox-plan`, `/ox-work`, and `/ox-review`, and its audits, `/ox-audit-defects`
+and `/ox-audit-docs`. `make install-skills` copies each into the skills
+directory, replacing the installed copy of that skill.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process

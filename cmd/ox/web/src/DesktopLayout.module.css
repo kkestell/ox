@@ -30,9 +30,15 @@
   padding-inline: var(--space-4);
 }
 
-/* The sidebar toggle sits at the start, and the rest at the end. */
-.sidebarHeader > :first-child {
-  margin-inline-end: auto;
+/* The sidebar toggle sits at the start, the sections in the middle, and the
+   new session button at the end. */
+.sidebarHeader {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.sidebarHeader > :last-child {
+  justify-self: end;
 }
 
 .detailHeader {

@@ -22,23 +22,6 @@
   padding: 0;
 }
 
-/* A header icon occupies one segment of its own bordered track. */
-.iconButton.header,
-.iconButton.header:is(:hover, :active, [aria-pressed="true"]):enabled {
-  box-sizing: content-box;
-  width: var(--icon-button-size);
-  height: calc(var(--icon-button-size) - var(--space-4));
-  padding: var(--space-1);
-  border: 1px solid var(--color-segmented-border);
-  border-radius: var(--radius-full);
-  background: var(--color-segmented-track);
-}
-
-.iconButton.header[aria-pressed="true"]:enabled {
-  background: var(--color-segmented-selected);
-  box-shadow: inset 0 0 0 var(--space-1) var(--color-segmented-track);
-}
-
 .prominent {
   color: var(--color-on-accent);
   background: var(--color-accent);
@@ -50,6 +33,12 @@
 
 .destructive {
   color: var(--color-destructive);
+}
+
+/* Lucide draws the chevron 9 of 24 units inside its box, 7 more than a full
+   icon such as the folder, so a leading back button moves out by that much. */
+.back:first-child {
+  margin-inline-start: calc(var(--icon-size) * -7 / 24);
 }
 
 .iconButton svg {

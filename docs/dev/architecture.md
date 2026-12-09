@@ -972,8 +972,8 @@ the same content. Chromium budgets renderer main-thread CPU time over each
 activation, and CPU time per fragment or scroll step over streaming and
 scrolling. Safari budgets activation through two frames after commit and frame
 cadence during streaming and scrolling, checked against an empty-page control.
-React profiling builds remain separate diagnostics.
-[Milestone 7](web-ui/milestones/7-performance.md#production-baseline) records
+React profiling builds remain separate diagnostics. The
+[production baseline](documentation.md#production-baseline) records
 whole-interaction baselines and budgets.
 
 The mounted transcript owns its range: it starts with the newest 32 finished
