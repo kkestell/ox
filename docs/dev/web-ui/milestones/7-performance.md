@@ -13,3 +13,6 @@ Measuring and tuning the finished client.
   `cmd/ox/web/bench`, which this milestone may revive or replace.
 
 ## Decisions made during the build
+
+- Measurements run on the Mac, with no physical iPhone. Chromium matters most
+  and Safari second; Safari's numbers stand for both macOS and iOS.
