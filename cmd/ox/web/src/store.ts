@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { Attention } from "./attention.ts";
 import type { Link } from "./connection.ts";
 import type { Catalog, ListedSession, Notification, Notifications, Workspace } from "./protocol.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
@@ -186,14 +187,22 @@ function changeSession(state: State, id: string, change: (s: ListedSession) => L
   return state;
 }
 
-// sessionLabel is the listed session id's label, absent while the listing
-// does not hold it.
-export function sessionLabel(state: State, id: string): string | undefined {
+// listedSession is the listed session id, absent while the listing does not
+// hold it.
+export function listedSession(state: State, id: string): ListedSession | undefined {
   for (const workspace of state.listing ?? []) {
     const session = workspace.sessions.find((s) => s.session_id === id);
-    if (session) return session.label;
+    if (session) return session;
   }
   return undefined;
+}
+
+// readThrough is the position to mark the session id read through: its listed
+// unread position, while the page is focused and the session's session/get has
+// answered, so what the page shows holds that turn.
+export function readThrough(state: State, id: string, attention: Attention): number | undefined {
+  if (attention !== "focused" || state.load?.id !== id || state.load.status !== "loaded") return undefined;
+  return listedSession(state, id)?.unread;
 }
 
 export const store = createStore();

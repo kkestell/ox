@@ -20,7 +20,7 @@ import { back, open, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
-import { sessionLabel, store, useOx } from "./store.ts";
+import { listedSession, store, useOx } from "./store.ts";
 
 export function App() {
   const link = useOx((s) => s.link);
@@ -39,7 +39,7 @@ export function App() {
   const id = selectedSession(route);
   // title is the selected session's label, or "Ox" with none selected or one
   // the listing does not hold.
-  const title = useOx((s) => (id === undefined ? undefined : sessionLabel(s, id))) ?? "Ox";
+  const title = useOx((s) => (id === undefined ? undefined : listedSession(s, id)?.label)) ?? "Ox";
   const load = useOx((s) => (s.load?.id === id ? s.load : undefined));
   useLayoutEffect(() => {
     document.documentElement.dataset.layout = layout;

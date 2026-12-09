@@ -50,6 +50,7 @@ export type Methods = {
   "session/archive": [{ session_id: string; discard_changes?: boolean }, Empty];
   "session/unarchive": [{ session_id: string }, Empty];
   "session/destroy": [{ session_id: string }, Empty];
+  "session/mark_read": [{ session_id: string; through: number }, Empty];
   "workspace/create": [{ path: string }, { workspace_id: string }];
   "workspace/remove": [{ workspace_id: string }, Empty];
 };
@@ -70,6 +71,7 @@ export type Notifications = {
   "session/update": { session_id: string } & (
     | { type: "state"; state: Exclude<SessionState, "parked"> }
     | { type: "parked" }
+    | { type: "approval"; request_id: string; request: unknown }
   );
 };
 

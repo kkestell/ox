@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Catalog, ListedSession, Workspace } from "./protocol.ts";
-import { createStore } from "./store.ts";
+import { createStore, readThrough } from "./store.ts";
 
 const workspace = (id: string): Workspace => ({
   workspace_id: id,
@@ -166,5 +166,22 @@ describe("store", () => {
     store.unload();
     store.loaded("a");
     expect(store.get().load).toBeUndefined();
+  });
+
+  it("readThrough is the selected session's unread position once its load answers and the page is focused", () => {
+    const store = createStore();
+    store.setListing([{ ...workspace("a"), sessions: [{ ...session("s"), unread: 7 }, session("t")] }]);
+    store.loading("s");
+    expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
+    store.loaded("s");
+    expect(readThrough(store.get(), "s", "focused")).toBe(7);
+    expect(readThrough(store.get(), "s", "visible")).toBeUndefined();
+    expect(readThrough(store.get(), "s", "hidden")).toBeUndefined();
+    expect(readThrough(store.get(), "t", "focused")).toBeUndefined();
+    store.apply([{ method: "session/read", params: { session_id: "s" } }]);
+    expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
+    store.apply([{ method: "session/unread", params: { session_id: "s", unread: 9 } }]);
+    store.failed("s", "session not found");
+    expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
   });
 });

@@ -89,3 +89,10 @@ from the bottom.
   workspace that has sessions, archived ones included.
 - Once Ox accepts a folder from Add Workspace, the sidebar switches to
   Workspaces, where the new workspace shows.
+- Notifications post only in a desktop browser at `localhost` or `127.0.0.1`,
+  the secure origins the relay serves; every platform marks the selected session
+  read.
+- A notification posts only while the page is hidden, not while it is visible
+  behind another window.
+- The first click or key press in Ox asks the browser once for permission to
+  notify.

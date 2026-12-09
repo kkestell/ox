@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { test as base } from "@playwright/test";
@@ -15,8 +16,14 @@ export type Scene = Record<string, unknown>;
 // Ox is the stand-in oxd serving the test's scene and the relay in front of
 // it at url. stop stops the stand-in, leaving the relay to serve the page and
 // refuse its streams; start starts it again and restarts the relay at the
-// same address in front of it.
-export type Ox = { url: string; stop(): Promise<void>; start(): Promise<void> };
+// same address in front of it. notify sends every connection the
+// notification, as oxd would.
+export type Ox = {
+  url: string;
+  stop(): Promise<void>;
+  start(): Promise<void>;
+  notify(method: string, params: unknown): Promise<void>;
+};
 
 // test is Playwright's test with a stand-in oxd serving the test's scene and
 // baseURL set to the ox relay in front of it.
@@ -29,9 +36,10 @@ export const test = base.extend<{ scene: Scene; oxd: Ox }>({
     let relay: ChildProcess | undefined;
     // address is the relay's, chosen by the system on its first start.
     let address = "127.0.0.1:0";
+    let socket = "";
     const start = async () => {
       stand = spawn(join(root, "scripts/screenshots.py"), ["serve", path], { stdio: ["ignore", "pipe", "inherit"] });
-      const socket = (await line(stand, "oxd: ")).slice("oxd: ".length);
+      socket = (await line(stand, "oxd: ")).slice("oxd: ".length);
       if (relay) await stop(relay);
       relay = spawn(
         process.env.OX_RELAY!,
@@ -48,6 +56,7 @@ export const test = base.extend<{ scene: Scene; oxd: Ox }>({
           if (stand) await stop(stand);
         },
         start,
+        notify: (method, params) => standInNotify(socket, method, params),
       });
     } finally {
       if (relay) await stop(relay);
@@ -64,6 +73,27 @@ async function line(child: ChildProcess, prefix: string): Promise<string> {
     if (text.startsWith(prefix)) return text;
   }
   throw new Error(`${child.spawnfile} exited without printing ${prefix}`);
+}
+
+// standInNotify asks the stand-in at socket to send every connection the
+// notification, resolving on its reply.
+function standInNotify(socket: string, method: string, params: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const connection = createConnection(socket);
+    connection.on("error", reject);
+    connection.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "stand-in/notify", params: { method, params } })}\n`,
+    );
+    // The stand-in's notifications reach this connection too; the reply is
+    // the line with the request's ID.
+    createInterface({ input: connection }).on("line", (text) => {
+      const message = JSON.parse(text);
+      if (message.id !== 1) return;
+      connection.end();
+      if (message.error) reject(new Error(message.error.message));
+      else resolve();
+    });
+  });
 }
 
 async function stop(child: ChildProcess) {

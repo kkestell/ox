@@ -473,6 +473,18 @@ class Fixture:
                     live["unread"] = None
                     self.notify("session/read", dict(session_id=spec["id"]))
                 return {}
+            case "stand-in/notify":
+                # A test plays oxd's side: the notification goes to every
+                # connection, and the unread it sets or clears holds for later
+                # calls and listings.
+                notified, notified_params = params.get("method"), params.get("params") or {}
+                live = self.live.get(notified_params.get("session_id"))
+                if live is not None and notified == "session/unread":
+                    live["unread"] = notified_params.get("unread")
+                elif live is not None and notified == "session/read":
+                    live["unread"] = None
+                self.notify(notified, notified_params)
+                return {}
             case "session/configure":
                 return self.configure(params)
             case "session/send":

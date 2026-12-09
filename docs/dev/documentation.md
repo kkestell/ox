@@ -14,9 +14,11 @@ JSON-RPC methods (`workspace/list`, `workspace/get`, `harness/list`,
 `session/list_changes`, `session/read_file`, `session/mark_read`,
 `session/configure`, `session/send`, `session/pin`, `session/unpin`,
 `session/rename`, `session/archive`, `session/unarchive`, `session/destroy`,
-`workspace/create`, `workspace/remove`). A scene's `images` are drawn by
-ImageMagick. To open a scene in a browser, serve it and run the relay command it
-prints:
+`workspace/create`, `workspace/remove`). It also answers `stand-in/notify`, `{
+method, params }`, which tests use to send every connection a notification as
+`oxd` would; the `unread` a `session/unread` sets, or a `session/read` clears,
+holds for later calls and listings. A scene's `images` are drawn by ImageMagick.
+To open a scene in a browser, serve it and run the relay command it prints:
 
 ```sh
 scripts/screenshots.py serve parity-messages

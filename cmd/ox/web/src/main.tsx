@@ -3,13 +3,28 @@ import "./base.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { connected, routeChanged } from "./calls.ts";
+import { attention, subscribeAttention } from "./attention.ts";
+import { connected, markRead, routeChanged } from "./calls.ts";
 import { connect } from "./connection.ts";
-import { subscribeRoute } from "./navigation.ts";
+import { select, subscribeRoute } from "./navigation.ts";
+import { browserShow, createNotices } from "./notices.ts";
 import { store } from "./store.ts";
 
-connect({ onConnect: connected, onNotifications: store.apply, onLink: store.setLink });
+const notices = createNotices(browserShow(select));
+connect({
+  onConnect: connected,
+  onNotifications(batch) {
+    store.apply(batch);
+    notices.received(batch, store.get(), attention());
+  },
+  onLink: store.setLink,
+});
 subscribeRoute(routeChanged);
+store.subscribe(() => {
+  notices.changed(store.get());
+  markRead();
+});
+subscribeAttention(markRead);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

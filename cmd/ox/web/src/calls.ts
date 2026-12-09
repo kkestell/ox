@@ -1,9 +1,10 @@
+import { attention } from "./attention.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { currentRoute, select } from "./navigation.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
-import { store } from "./store.ts";
+import { readThrough, store } from "./store.ts";
 
 // A call before the first connection fails just like one on a closed connection.
 let call: Rpc = () => Promise.reject(new Disconnected("not connected to oxd"));
@@ -21,7 +22,7 @@ const quiet = (error: unknown) => {
 function loadSelected() {
   const id = selectedSession(currentRoute());
   if (id === undefined) return store.unload();
-  if (store.get().load?.id !== id) store.loading(id);
+  store.loading(id);
   call("session/get", { session_id: id }).then(
     () => store.loaded(id),
     (error) => {
@@ -89,6 +90,25 @@ export function confirmRemoveWorkspace(workspace: Workspace) {
 
 export function removeWorkspace(id: string) {
   call("workspace/remove", { workspace_id: id }).catch(failed("Can’t Remove Workspace"));
+}
+
+// marking is the session/mark_read in flight, so each mark goes out once. A
+// refusal or a lost connection leaves the session unread until the next change
+// marks it again.
+let marking: { session_id: string; through: number } | undefined;
+
+// markRead marks the selected session read through readThrough's position.
+export function markRead() {
+  const session_id = selectedSession(currentRoute());
+  if (session_id === undefined) return;
+  const through = readThrough(store.get(), session_id, attention());
+  if (through === undefined || (marking?.session_id === session_id && marking.through === through)) return;
+  const mark = { session_id, through };
+  marking = mark;
+  const done = () => {
+    if (marking === mark) marking = undefined;
+  };
+  call("session/mark_read", mark).then(done, done);
 }
 
 export function routeChanged() {
