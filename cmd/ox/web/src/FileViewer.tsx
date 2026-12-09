@@ -1,4 +1,4 @@
-import { FileWarning, LoaderCircle } from "lucide-react";
+import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyState } from "./EmptyState.tsx";
 import styles from "./FileViewer.module.css";
@@ -8,7 +8,7 @@ import { useOx } from "./store.ts";
 import { highlightCode } from "./syntax.ts";
 
 function FileError({ reason }: { reason: string }) {
-  return <EmptyState icon={FileWarning} title="Can’t Open File" description={reason} />;
+  return <EmptyState prominent icon={TriangleAlert} title="Can’t Open File" description={reason} />;
 }
 
 function Source({ text, language }: { text: string; language?: string }) {

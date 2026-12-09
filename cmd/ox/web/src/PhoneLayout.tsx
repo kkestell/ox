@@ -2,6 +2,7 @@ import { ChevronLeft, Folder } from "lucide-react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { IconButton } from "./Button.tsx";
 import { demandFiles } from "./calls.ts";
+import { classNames } from "./classNames.ts";
 import { FileHeading } from "./FileHeading.tsx";
 import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
@@ -80,7 +81,7 @@ export function PhoneLayout({
       )}
       {files && (
         <main hidden={top !== 2} className={styles.level}>
-          <header className={styles.pushedHeader}>
+          <header className={classNames(styles.pushedHeader, styles.fileHeader)}>
             <IconButton icon={ChevronLeft} label="Back" onClick={onBack} />
             <h1 className={styles.title}>Files</h1>
           </header>
@@ -97,7 +98,7 @@ export function PhoneLayout({
       )}
       {heading && (
         <main className={styles.level}>
-          <header className={styles.pushedHeader}>
+          <header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
             <IconButton icon={ChevronLeft} label="Back" onClick={onBack} />
             <FileHeading {...heading} />
           </header>

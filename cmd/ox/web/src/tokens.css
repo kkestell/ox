@@ -51,9 +51,13 @@
   --color-pi: light-dark(#22769b, #67b7d9);
   --color-warning: light-dark(#ff9500, #ff9f0a);
   --color-destructive: light-dark(#ff3b30, #ff453a);
-  --color-success: light-dark(#28cd41, #32d74b);
   --color-usage-blue: var(--color-accent);
   --color-usage-cyan: light-dark(#32ade6, #64d2ff);
+
+  /* Git status text */
+  --color-git-added: light-dark(#075b20, #8ce394);
+  --color-git-modified: light-dark(#953600, #ffad63);
+  --color-git-deleted: light-dark(#a2111d, #ff8980);
 
   /* GitHub Primer code scopes */
   --syntax-foreground: var(--color-label);

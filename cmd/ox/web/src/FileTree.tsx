@@ -2,9 +2,21 @@ import { File, Folder, GitBranch } from "lucide-react";
 import { Fragment } from "react";
 import { toggleFolder } from "./calls.ts";
 import styles from "./FileTree.module.css";
-import { joinPath } from "./files.ts";
+import { branchHalves, joinPath } from "./files.ts";
 import { Row } from "./Row.tsx";
 import { useOx } from "./store.ts";
+
+function BranchName({ name }: { name: string }) {
+  const [start, end] = branchHalves(name);
+  return (
+    <span className={styles.branch} title={name}>
+      <span className={styles.branchStart}>{start}</span>
+      <span className={styles.branchEnd}>
+        <span>{end}</span>
+      </span>
+    </span>
+  );
+}
 
 export function FileTree({ id, selected, onFile }: { id: string; selected?: string; onFile: (path: string) => void }) {
   const files = useOx((s) => (s.files?.id === id ? s.files : undefined));
@@ -49,9 +61,7 @@ export function FileTree({ id, selected, onFile }: { id: string; selected?: stri
           {summary.branch && (
             <>
               <GitBranch aria-hidden />
-              <span className={styles.branch} title={summary.branch}>
-                {summary.branch}
-              </span>
+              <BranchName name={summary.branch} />
             </>
           )}
           <span className={styles.added}>+{summary.added}</span>

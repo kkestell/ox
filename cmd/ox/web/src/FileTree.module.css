@@ -19,15 +19,21 @@
   height: var(--icon-sm);
 }
 .branch {
+  display: flex;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
-.added { color: var(--color-success); }
-.modified { color: var(--color-warning); }
-.deleted { color: var(--color-destructive); }
+.branchStart, .branchEnd { overflow: hidden; }
+.branchStart { text-overflow: ellipsis; }
+.branchEnd {
+  display: flex;
+  justify-content: flex-end;
+}
+.branchEnd > span { flex: none; }
+.added { color: var(--color-git-added); }
+.modified { color: var(--color-git-modified); }
+.deleted { color: var(--color-git-deleted); }
 .summary .added, .summary .deleted {
   flex: none;
   font-weight: var(--weight-semibold);

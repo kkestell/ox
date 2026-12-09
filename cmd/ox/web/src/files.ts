@@ -64,6 +64,13 @@ export function fileOrder(entries: FolderEntry[]) {
   );
 }
 
+const graphemes = new Intl.Segmenter();
+export function branchHalves(name: string) {
+  const letters = Array.from(graphemes.segment(name), (part) => part.segment);
+  const middle = Math.ceil(letters.length / 2);
+  return [letters.slice(0, middle).join(""), letters.slice(middle).join("")] as const;
+}
+
 export function gitChanges({ branch, files }: Changes) {
   const statuses = new Map<string, ChangedFile["status"]>();
   let added = 0;

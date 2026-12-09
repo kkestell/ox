@@ -23,3 +23,10 @@
   margin: 0;
   font-size: var(--text-md);
 }
+
+.prominent .title {
+  color: var(--color-label);
+  font-size: var(--text-title);
+}
+
+.prominent .description { font-size: var(--text-body); }

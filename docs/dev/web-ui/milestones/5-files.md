@@ -30,3 +30,10 @@ The file tree and the file viewer.
   column and the phone's Files and file levels that
   [Foundation](1-foundation.md) built. Those scenes reach that state through
   file-tree rows, so no earlier check captures them.
+- Git status names and change totals use their own text colors, darker in light
+  mode and softer in dark mode. The branch keeps its readable secondary text
+  color. A long branch name truncates in the middle so both ends remain visible
+  beside the totals.
+- On the phone, the Files and selected-file headers have no separator. A file
+  error uses an outline warning triangle, a primary-text heading, and a
+  secondary explanation, sized for the layout.

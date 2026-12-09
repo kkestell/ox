@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fileLanguage, fileOrder, gitChanges, previewHeading, previewTarget } from "./files.ts";
+import { branchHalves, fileLanguage, fileOrder, gitChanges, previewHeading, previewTarget } from "./files.ts";
 import { parseRoute } from "./route.ts";
 import { highlightCode } from "./syntax.ts";
 
@@ -43,6 +43,11 @@ it("maps supported extensions to registered languages and leaves others literal"
   }
   for (const file of ["README", "file.txt", "file.__proto__", "dir.ts/file", "notes.md"])
     expect(fileLanguage(file)).toBeUndefined();
+});
+
+it("splits branch names into complete characters so either end can be clipped at the middle", () => {
+  expect(branchHalves("ox/alpha")).toEqual(["ox/a", "lpha"]);
+  expect(branchHalves("a👩‍💻e\u0301")).toEqual(["a👩‍💻", "e\u0301"]);
 });
 
 it("orders only listed entries and projects exact and descendant changes over the whole directory", () => {

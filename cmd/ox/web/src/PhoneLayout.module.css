@@ -33,6 +33,8 @@
   background: var(--color-header);
 }
 
+.fileHeader { border-bottom: 0; }
+
 .title {
   flex: 1;
   min-width: 0;
