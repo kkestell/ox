@@ -63,7 +63,6 @@ func TestProgressReminders(t *testing.T) {
 		const delta = (type, delta) => handlers.message_update({ assistantMessageEvent: { type, delta } })
 		handlers.agent_start()
 		check(true)
-		check(true, "openai-codex")
 		delta("text_delta", "starting")
 		now = 14999
 		check(false)

@@ -119,7 +119,7 @@ function progress(pi) {
     if (event.type === "text_delta" && event.delta.trim()) lastText = performance.now()
   })
   pi.on("before_provider_request", ({ payload }, ctx) => {
-    if (ctx.model?.provider !== "openai" && ctx.model?.provider !== "openai-codex") return
+    if (ctx.model?.provider !== "openai") return
     if (!Array.isArray(payload?.input) || !payload.reasoning) return
     const { summary, ...reasoning } = payload.reasoning
     const due = lastText === undefined || performance.now() - lastText >= 15000
