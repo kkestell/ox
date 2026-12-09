@@ -29,14 +29,17 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   overflow-anchor: none;
   overscroll-behavior-y: none;
 }
 
 .content {
   flex: none;
+  width: 100%;
+  max-width: var(--detail-column-width);
   min-height: 100%;
+  margin-inline: auto;
   padding-block: var(--space-6);
   padding-inline: var(--transcript-inset-start) var(--transcript-inset-end);
   overflow-wrap: anywhere;

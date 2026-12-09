@@ -81,7 +81,7 @@ before it scrolls.
   session switches, reloads, and browser restarts.
 - A new-session draft appears in the sidebar and survives reload once it holds
   nonblank text or an image. An empty editor does neither.
-- The desktop transcript and live-session composer use the full detail width;
-  they do not share the new-session draft's centered column. The closing visual
-  fixes cover the remaining compatible findings, retaining GitHub syntax colors,
-  accessible touch targets, and the milestone's command and settings behavior.
+- The transcript and live-session composer share the new-session draft's
+  centered column, which has a maximum width. The closing visual fixes cover the
+  remaining compatible findings, retaining GitHub syntax colors, accessible
+  touch targets, and the milestone's command and settings behavior.
