@@ -41,7 +41,7 @@ Write a plan without changing the code.
 
 ## Check your assumptions
 
-15. Ask the user nothing. Plan each entry's recommended option, and list every entry in the final response as `Needs decision`, numbered, most consequential first, in the same form as in the plan. The orchestrator carries any other answer into the work.
+15. Ask the user about every entry with the AskUserQuestion tool, most consequential first, with its options and your recommendation. Plan the option the user chooses, and record it in the plan.
 
 ## Stage
 

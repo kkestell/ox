@@ -14,7 +14,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 
 - Run one task at a time with `/ox-task`, which starts and archives the stage sessions. Start no other sessions.
 - Whenever your turn ends while a stage session runs, end it with one line, `Waiting: <stage> for <task>`. When a task was committed since your last turn ended, put `/ox-task`'s final response before that line.
-- Ask the user nothing directly. When a decision, a blocker, or a flaky test needs the user, end your turn with a line beginning `Decision:` that gives the question, its options, and your recommendation; the top orchestrator asks the user and sends you the answer. Raise only what the milestone file, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle.
+- When a decision, a blocker, or a flaky test needs the user, ask the user yourself with the AskUserQuestion tool, giving the options and your recommendation. Raise only what the milestone file, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle. Stage sessions ask the user their own questions; their answers stay with them.
 - Never call `read_session`.
 - After every three tasks committed in your run, hand off before starting the next: write `.agents/handoffs/<milestone file name>` with the task list (committed tasks with their commits; remaining tasks with their rules, scenes, and difficulty), open decisions, and anything a fresh orchestrator needs that the milestone file, the skills, and the commits do not hold. Commit it with `git commit --only` and reply with one line, `Handoff: <path>`.
 - A task is small: one reviewable change, such as one rule group, one component, or one tool. Order tasks so each builds on committed work.
@@ -29,12 +29,12 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 ## Run the tasks
 
 4. For each task, run `/ox-task` with a description that names the milestone file, the rules the task delivers, the scenes that show them, anything in the `web-modules` tag worth reading for it, and its difficulty, which picks the model that does its work. Easy is a change that follows a pattern the client already has, Medium is new behavior with one clear design, and Hard is new state, concurrency, or a design the plan had to choose among options for. Rate a task by comparing it with these committed tasks: Easy like `18cc168d` (queued input, errors, and prompt images); Medium like `7c373cc6` (code highlighting) and `cece1fb6` (messages between sessions); Hard like `a3df7c8e` (transcript foundation) and `434d521d` (telling reader scrolls from client writes). An Easy piece of work joins a neighbouring task unless that task is Hard.
-5. When `/ox-task` reports part of a task split off, add that part to the list. When it brings a blocker, bring it to the user.
+5. When `/ox-task` reports part of a task split off, add that part to the list.
 6. Update the list as tasks teach you about the rest.
 
 ## Close the milestone
 
-7. When every rule of the milestone file, or every fix, is committed, run `/ox-task` once more with a description asking only for the milestone's closing visual check. Bring its findings to the user in a `Decision:` line, each with a recommendation, and fix only what the user approves. The check judges only the scenes that show what this milestone and earlier ones build. A milestone with no such scenes skips this step.
+7. When every rule of the milestone file, or every fix, is committed, run `/ox-task` once more with a description asking only for the milestone's closing visual check. Ask the user with the AskUserQuestion tool which of its findings to fix, each with a recommendation, and fix only what the user approves. The check judges only the scenes that show what this milestone and earlier ones build. A milestone with no such scenes skips this step.
 8. Give the final response.
 
 ## Final response
