@@ -49,7 +49,7 @@ export function PhoneLayout({
         <footer className={styles.footer}>{footer}</footer>
       </main>
       {top >= 1 && (
-        <main hidden={top !== 1} className={styles.level}>
+        <main hidden={top !== 1} className={`${styles.level} ${styles.session}`}>
           <header className={styles.pushedHeader}>
             <IconButton icon={ChevronLeft} label="Back" onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>

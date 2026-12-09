@@ -58,7 +58,9 @@ test("a URL naming another session loads and shows it", async ({ page }) => {
   await page.goto("/#Bb2");
   await beta;
   await expect(heading(page, "Beta")).toBeVisible();
-  await expect(heading(page, "Beta notes")).toBeVisible();
+  await page.getByRole("region", { name: "Transcript" }).press("PageDown");
+  await expect(heading(page, "Beta notes")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "Scroll to Bottom")).toHaveCount(0);
   await expect(heading(page, "Alpha notes")).toHaveCount(0);
 });
 
@@ -87,23 +89,39 @@ test.describe("desktop", () => {
 test.describe("phone", () => {
   test.beforeEach(() => test.skip(!isPhone(), "covers the phone layout"));
 
-  test("pushes Files as a history entry that Back pops", async ({ page }) => {
+  test("pushes Files as a history entry that Back pops", async ({ page, oxd }) => {
     await page.goto("/#Aa1");
     await expect(heading(page, "Alpha")).toBeVisible();
     await expect(button(page, "Back")).toBeVisible();
     await expect(sessions(page)).toBeHidden();
-
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const tail = (text: string) => oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text });
+    await tail(Array.from({ length: 80 }, (_, i) => `Passage ${i + 1}.`).join("\n\n"));
+    await expect(page.getByText("Passage 80.", { exact: true })).toBeInViewport();
+    await transcript.evaluate((el) => el.scrollTo(0, 0));
+    await expect(heading(page, "Alpha notes")).toBeInViewport();
+    const jump = button(page, "Scroll to Bottom");
+    await expect(jump).toBeInViewport();
     await button(page, "Files").click();
     await expect(heading(page, "Files")).toBeVisible();
     await expect(page).toHaveURL(/#Aa1\/files$/);
 
+    await tail("\n\nArrived while away.");
     await page.goBack();
-    await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(heading(page, "Alpha notes")).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await expect(page.getByText("Arrived while away.")).toBeAttached();
+    await expect(page.getByText("Arrived while away.")).not.toBeInViewport();
+    await jump.click();
+    await expect(page.getByText("Arrived while away.")).toBeInViewport();
     await page.goForward();
     await expect(heading(page, "Files")).toBeVisible();
 
+    await tail(`\n\n${Array.from({ length: 40 }, (_, i) => `Hidden passage ${i + 1}.`).join("\n\n")}`);
     await button(page, "Back").click();
     await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(page.getByText("Hidden passage 40.", { exact: true })).toBeInViewport();
+    await expect(jump).toHaveCount(0);
     await page.goForward();
     await expect(heading(page, "Files")).toBeVisible();
 

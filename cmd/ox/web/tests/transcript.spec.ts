@@ -75,6 +75,84 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
     .toMatch(/First block\s+Second block is still arriving\./);
 });
 
+const paragraphs = (label: string, count = 50) =>
+  Array.from({ length: count }, (_, i) => `${label} ${i + 1}.`).join("\n\n");
+
+test.describe("following", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        { name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Field notes", state: "running", ago: 1 }] },
+      ],
+      histories: { Aa1: [{ type: "text", text: paragraphs("Field note") }] },
+    },
+  });
+  test("opens at the last passage and follows only while the reader stays there", async ({ page, oxd }, info) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const jump = page.getByRole("button", { name: "Scroll to Bottom" });
+    const line = (name: string) => transcript.getByText(name, { exact: true });
+    const notify = (type: string, text: string) => oxd.notify("session/update", { session_id: "Aa1", type, text });
+    const scroll = async (down: boolean) => {
+      if (info.project.name === "desktop") {
+        await transcript.hover();
+        await page.mouse.wheel(0, down ? 10000 : -10000);
+      } else {
+        await transcript.focus();
+        await page.keyboard.press(down ? "End" : "Home");
+      }
+    };
+    const start = line("Field note 1.");
+    await expect(line("Field note 50.")).toBeInViewport();
+    await expect(start).not.toBeInViewport();
+    await notify("text_delta", `\n\n${paragraphs("New note")}`);
+    await expect(line("New note 50.")).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("following.png") });
+    await scroll(false);
+    await expect(start).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await notify("prompt", "Remote question");
+    await notify("text_delta", "Remote answer");
+    await expect(line("Remote answer")).toBeAttached();
+    await expect(line("Remote question")).not.toBeInViewport();
+    await expect(line("Remote answer")).not.toBeInViewport();
+    await expect(start).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("away.png") });
+    await scroll(true);
+    await expect(jump).toHaveCount(0);
+    await expect(line("Remote answer")).toBeInViewport();
+    await notify("text_delta", `\n\n${paragraphs("Followed")}`);
+    await expect(line("Followed 50.")).toBeInViewport();
+    // Deliver distinct native scroll events, without accompanying input events.
+    const moveUp = () =>
+      transcript.evaluate(
+        (el) =>
+          new Promise<void>((resolve) => {
+            el.addEventListener("scroll", () => resolve(), { once: true });
+            el.scrollBy(0, -100);
+          }),
+      );
+    await moveUp();
+    await expect(jump).toHaveCount(0);
+    await moveUp();
+    await expect(jump).toBeInViewport();
+    const original = page.viewportSize()!;
+    await page.setViewportSize({ ...original, height: original.height + 300 });
+    await expect(line("Followed 50.")).toBeInViewport();
+    await expect(jump).toBeInViewport();
+    await jump.click();
+    await expect(jump).toHaveCount(0);
+    await page.setViewportSize(original);
+    await expect(line("Followed 50.")).toBeInViewport();
+    await scroll(false);
+    await expect(start).toBeInViewport();
+    await jump.click();
+    await expect(line("Followed 50.")).toBeInViewport();
+    await notify("text_delta", `\n\n${paragraphs("Final note")}`);
+    await expect(line("Final note 50.")).toBeInViewport();
+  });
+});
+
 test("reasoning opens independently, survives finishing, and holds its place", async ({ page, oxd }, info) => {
   const phone = info.project.name === "phone";
   const original = page.viewportSize()!;
@@ -128,14 +206,27 @@ test("reasoning opens independently, survives finishing, and holds its place", a
   await expect(button(wide)).toHaveCount(0);
   await page.setViewportSize(original);
 
-  const paragraphs = (label: string) => Array.from({ length: 50 }, (_, i) => `${label} ${i + 1}.`).join("\n\n");
   await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: paragraphs("Before") });
   await reason("long", `Long thought\n\n${paragraphs("Inside")}`);
+  const long = button("Long thought");
+  const jump = page.getByRole("button", { name: "Scroll to Bottom" });
+  await expect(long).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+  const lastBox = (await long.boundingBox())!;
+  const lastPoint = { x: lastBox.x + lastBox.width / 2, y: lastBox.y + lastBox.height / 2 };
+  await page.mouse.click(lastPoint.x, lastPoint.y);
+  await expect(jump).toBeInViewport();
+  await reason("long", "\n\nStill expanding.");
+  await expect(transcript.getByText("Still expanding.")).toBeAttached();
+  await expect
+    .poll(() => long.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), lastPoint))
+    .toBe(true);
+  await long.click();
+  await expect(jump).toHaveCount(0);
   await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: paragraphs("After") });
-  await expect(transcript.getByText("After 50.")).toBeVisible();
+  await expect(transcript.getByText("After 50.")).toBeInViewport();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const long = button("Long thought");
   await long.scrollIntoViewIfNeeded();
   const box = (await long.boundingBox())!;
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

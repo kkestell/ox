@@ -1,5 +1,6 @@
-import { TriangleAlert } from "lucide-react";
+import { ArrowDown, TriangleAlert } from "lucide-react";
 import { memo, useCallback, useState } from "react";
+import { IconButton } from "./Button.tsx";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
 import type { Catalog } from "./protocol.ts";
@@ -8,7 +9,8 @@ import { listedSession, type State, useOx } from "./store.ts";
 import { ToolRow } from "./ToolRow.tsx";
 import styles from "./Transcript.module.css";
 import { presentTool } from "./toolInput.ts";
-import type { RowKey, TranscriptRow } from "./transcript.ts";
+import type { Transcript as Projection, RowKey, TranscriptRow } from "./transcript.ts";
+import { useTranscriptFollow } from "./useTranscriptFollow.ts";
 
 type Toggle = (key: RowKey) => void;
 const Row = memo(function Row({
@@ -115,6 +117,10 @@ const Blocks = memo(function Blocks({ blocks }: { blocks: readonly Block[] }) {
 });
 export function Transcript({ id }: { id: string }) {
   const transcript = useOx((s) => (s.load?.id === id && "transcript" in s.load ? s.load.transcript : undefined));
+  return transcript ? <TranscriptView id={id} transcript={transcript} /> : null;
+}
+
+function TranscriptView({ id, transcript }: { id: string; transcript: Projection }) {
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
   const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
@@ -128,29 +134,37 @@ export function Transcript({ id }: { id: string }) {
       }),
     [],
   );
-  if (!transcript) return null;
+  const follow = useTranscriptFollow(open);
   const { rows, tail, queued } = transcript;
   const pending = Array.from(queued.values()).flat();
   return (
-    <section className={styles.transcript} aria-label="Transcript">
-      <Finished rows={rows} open={open} onToggle={toggle} catalog={catalog} listing={listing} session={id} />
-      {tail?.kind === "reasoning" && (
-        <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />
-      )}
-      {tail?.kind === "reply" && (
-        <div key={tail.key} className={styles.reply}>
-          <Blocks blocks={tail.preview.stable} />
-          <Blocks blocks={tail.preview.open} />
+    <div className={styles.frame}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling. */}
+      <section ref={follow.viewport} className={styles.transcript} aria-label="Transcript" tabIndex={0}>
+        <div ref={follow.content} className={styles.content}>
+          <Finished rows={rows} open={open} onToggle={toggle} catalog={catalog} listing={listing} session={id} />
+          {tail?.kind === "reasoning" && (
+            <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />
+          )}
+          {tail?.kind === "reply" && (
+            <div key={tail.key} className={styles.reply}>
+              <Blocks blocks={tail.preview.stable} />
+              <Blocks blocks={tail.preview.open} />
+            </div>
+          )}
+          {pending.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
+            <div role="group" aria-label="Queued input" className={styles.queued}>
+              {pending.map((row) => (
+                <Row key={row.key} row={row} session={id} open={open.has(row.key)} onToggle={toggle} />
+              ))}
+            </div>
+          )}
         </div>
+      </section>
+      {follow.show && (
+        <IconButton icon={ArrowDown} label="Scroll to Bottom" className={styles.jump} onClick={follow.jump} />
       )}
-      {pending.length > 0 && (
-        // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
-        <div role="group" aria-label="Queued input" className={styles.queued}>
-          {pending.map((row) => (
-            <Row key={row.key} row={row} session={id} open={open.has(row.key)} onToggle={toggle} />
-          ))}
-        </div>
-      )}
-    </section>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ test.use({
       Aa1: [
         { type: "text", text: "# Session notes" },
         { type: "reasoning", text: "A thought\n\nReasoning survives refresh." },
+        { type: "text", text: Array.from({ length: 80 }, (_, i) => `Recorded passage ${i + 1}.`).join("\n\n") },
         { type: "done" },
       ],
     },
@@ -66,6 +67,12 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
   await expect(notes).toBeVisible();
   const reasoning = button(page, "Reasoning");
   const body = page.getByText("Reasoning survives refresh.", { exact: true });
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  const tail = page.getByText("Recorded passage 80.", { exact: true });
+  const jump = button(page, "Scroll to Bottom");
+  await expect(tail).toBeInViewport();
+  await transcript.evaluate((el) => el.scrollTo(0, 0));
+  await expect(jump).toBeInViewport();
   await reasoning.click();
   await expect(reasoning).toHaveAttribute("aria-expanded", "true");
   await expect(body).toBeVisible();
@@ -99,13 +106,17 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
   const requested = page.waitForRequest((request) => rpcMethod(request) === "session/get");
   await oxd.start();
   await requested;
-  await expect(notes).toBeVisible();
+  await expect(notes).toBeInViewport();
+  await expect(jump).toBeInViewport();
+  await expect(tail).not.toBeInViewport();
   await expect(transient).toBeVisible();
   await expect(reasoning).toHaveAttribute("aria-expanded", "true");
   await expect(body).toBeVisible();
   gate.resolve();
   await expect(transient).toHaveCount(0);
-  await expect(notes).toHaveCount(1);
+  await expect(notes).toBeInViewport();
+  await expect(jump).toBeInViewport();
+  await expect(tail).not.toBeInViewport();
   await expect(reasoning).toHaveAttribute("aria-expanded", "true");
   await expect(body).toBeVisible();
   await expect(reconnecting(page)).toHaveCount(0);

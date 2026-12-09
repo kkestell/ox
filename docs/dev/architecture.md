@@ -745,6 +745,14 @@ identity comes from the catalog, and a send recipient's label comes from the
 current listing, not the projection. Message disclosure depends on source lines,
 not viewport width.
 
+The session-keyed transcript view owns following. It measures the scroll region
+and its naturally sized content, including growth after rendering. Reader moves
+suspend pinning; resize clamping and offsets written to keep the last line in
+view are layout corrections, not reader moves. A disclosure commit settles
+without moving its header. The phone session level uses `layout.ts`'s visual
+viewport insets together with its safe area to leave the transcript above the
+keyboard. Files hides the view without replacing its last visible measurement.
+
 A tail-only batch extends the tail without copying the row array or re-rendering
 the sidebar or existing rows. For replies, `markdown.ts` parses only the open
 suffix, retaining complete top-level blocks for the preview. When the run ends,
