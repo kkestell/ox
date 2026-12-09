@@ -12,8 +12,8 @@ make run       # start the installed oxd and ox after Quit
 ```
 
 Ox then starts at login and serves the web client at the configuration's
-`web_address`, `localhost:8080` in the built-in configuration. Its menu bar item
-has **Show Ox**, which opens the web client in the default browser, and
+`web_address`, `localhost:7988` by default. Its menu bar item has **Show Ox**,
+which opens the web client in the default browser, and
 **Quit**, which stops `ox` and `oxd` until `make run` or the next login.
 `make install` again installs the checkout's code and restarts both; run it when
 no session is working. `oxd` and `ox` log to `~/.local/state/ox/oxd.log` and
