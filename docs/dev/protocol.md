@@ -1102,11 +1102,11 @@ one entry, and entries are separated by a blank line. A time is the update's, in
 - `reasoning_delta`, `tool_result`, `parked`, `usage`, and `context` are not
   shown.
 
-A page holds up to 40,000 characters of entries. It is filled from the newest
+A page holds up to 8,000 characters of entries. It is filled from the newest
 entry back, or from the entry before `cursor`. A page that leaves earlier
 entries behind begins with `Earlier entries: call read_session with cursor
 <n>.`, and `<n>` is the `cursor` that reads them. A cursor is an index into the
-history, which only grows. An entry that alone exceeds the page is cut to 40,000
+history, which only grows. An entry that alone exceeds the page is cut to 8,000
 characters and ends in `…`.
 
 The page ends with a blank line and the state in parentheses: `(idle)`,

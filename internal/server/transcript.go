@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	pageRunes      = 40000 // the runes of rendered entries and their separators in a page
+	pageRunes      = 8000 // the runes of rendered entries and their separators in a page
 	toolInputRunes = 200
 	timeLayout     = "2006-01-02 15:04:05 -0700"
 )
