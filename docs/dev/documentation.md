@@ -1,4 +1,60 @@
-# Scenes and visual comparison
+# Documentation maintenance
+
+User documentation starts in [README.md](../../README.md) and lives in
+`docs/*.md` (indexed in [docs/index.md](../index.md)). Architecture, protocol,
+shell rules, and harness notes live in `docs/dev/`.
+
+## Structure and writing
+
+Use [Diátaxis](https://diataxis.fr/) to choose each page's purpose:
+
+| Type        | Reader's need                                  | Pages                                                                                                         |
+| ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Tutorial    | Learn by completing a safe, concrete exercise. | `getting-started.md`                                                                                          |
+| How-to      | Complete a particular task.                    | `installation.md`, `usage.md`, `permissions.md`, `teamwork.md`, `files.md`, `iphone.md`, `troubleshooting.md` |
+| Reference   | Look up exact behavior, values, or limits.     | `configuration.md`, `harness-support.md`, `interface.md`, `storage.md`                                        |
+| Explanation | Understand concepts and tradeoffs.             | `introduction.md`, `lifecycle.md`                                                                             |
+
+- Give each page one purpose and link to other pages rather than repeating
+  facts.
+- Write declaratively, as if the right way were known from the start.
+- Verify every behavior, keyboard shortcut, path, and error message against the
+  code before documenting it.
+- Format all Markdown under `docs/` with `make format-docs` (`dprint fmt`). The
+  pre-commit hook and CI reject unformatted docs.
+
+## Screenshots
+
+Documentation screenshots live in `docs/images/` as `<scene>-light.png` and
+`<scene>-dark.png` pairs (plus `<scene>-ios-light.png` and `-ios-dark.png` for
+scenes that also target iPhone). Embed them in guides with `<picture>`:
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/<scene>-dark.png">
+  <img alt="Describe what the reader should notice" src="images/<scene>-light.png">
+</picture>
+```
+
+Regenerate user-guide images with the raw web captures from `make compare`, not
+its comparison images or the reference files. For example, the sidebar images
+are regenerated with:
+
+```sh
+make compare ONLY="iphone-sidebar parity-sidebar-marks parity-sidebar-families"
+for scheme in light dark; do
+  cp .state/compare/iphone-sidebar/phone-$scheme.web.png docs/images/iphone-sidebar-$scheme.png
+  cp .state/compare/parity-sidebar-marks/desktop-$scheme.web.png docs/images/sidebar-$scheme.png
+  cp .state/compare/parity-sidebar-families/phone-$scheme.web.png docs/images/sidebar-families-ios-$scheme.png
+done
+```
+
+During the web rebuild, the `docs` branch holds the draft for the finished
+client. Update the guides and regenerate screenshots for each signed-off
+milestone against its pushed web client. Retain the remaining guides and images
+until their milestones are ready; do not overwrite comparison references.
+
+## Scenes and the stand-in `oxd`
 
 Scenes in `docs/screenshots/*.json` declare synthetic workspaces, sessions,
 transcripts, approvals, session directories, images, drafts, and skills, and

@@ -74,7 +74,7 @@ Before removing a managed worktree, `oxd` refuses if removal would lose work:
 2. The worktree has submodule commits that are not pushed to a remote.
 3. The worktree `HEAD` is detached (not on a branch).
 
-On **Archive**, `Ox.app` shows the exact reason in a confirmation dialog and
-lets you confirm **Archive** to discard the worktree anyway. On **Delete**,
-there is no force-discard override—commit or archive first. Local workspace
-folders (sessions started with **Work Locally**) are never removed.
+On **Archive**, Ox shows the exact reason in a confirmation dialog and lets you
+confirm **Archive** to discard the worktree anyway. On **Delete**, there is no
+force-discard override—commit or archive first. Local workspace folders
+(sessions started with **Work Locally**) are never removed.
