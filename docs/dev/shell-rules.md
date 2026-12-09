@@ -1,8 +1,8 @@
 ---
-owns: >-
+covers: >-
   The rules Auto checks a shell command against, and the verdict and reason
   each gives.
-leaves:
+covered_elsewhere:
   protocol.md: How each permission mode routes a tool call.
 ---
 

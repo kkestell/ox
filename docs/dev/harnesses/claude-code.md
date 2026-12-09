@@ -1,8 +1,8 @@
 ---
-owns: >-
+covers: >-
   Claude Code's CLI as observed: its flags, its stream-json protocol, and its
   behavior, each with the version it was observed in.
-leaves:
+covered_elsewhere:
   ../architecture.md: How Ox drives Claude Code.
   ../protocol.md: What Ox serves its clients.
 ---

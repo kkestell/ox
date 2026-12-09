@@ -1,9 +1,9 @@
 ---
-owns: >-
+covers: >-
   The processes Ox runs and how they connect, the components of `oxd` and the
   boundaries between them, who owns each piece of state, and the rules that
   hold across components.
-leaves:
+covered_elsewhere:
   protocol.md: The messages, methods, updates, and errors `oxd` serves.
   web-client.md: The web client's modules, state, routes, layouts, and
     conventions.

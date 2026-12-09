@@ -1,9 +1,9 @@
 ---
-owns: >-
+covers: >-
   Scenes, the stand-in `oxd`, capturing the web client's screenshots, checking
   the phone layout in the iOS Simulator, and the web client's performance
   checks.
-leaves:
+covered_elsewhere:
   web-client.md: The web client's structure and conventions.
   ../../README.md: The list of development commands.
 ---

@@ -1,8 +1,8 @@
 ---
-owns: >-
+covers: >-
   The interface `oxd` serves, as a client sees it: connections, messages,
   methods, updates, MCP tools, and errors.
-leaves:
+covered_elsewhere:
   architecture.md: How `oxd` is built to serve it.
   ../configuration.md: The configuration's fields.
   harnesses/: Each harness's own wire format.

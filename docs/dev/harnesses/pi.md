@@ -1,8 +1,8 @@
 ---
-owns: >-
+covers: >-
   Pi's RPC mode as observed: its launch flags, records, commands, and behavior,
   each with the version it was observed in.
-leaves:
+covered_elsewhere:
   ../architecture.md: How Ox drives Pi.
   ../protocol.md: What Ox serves its clients.
 ---

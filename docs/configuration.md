@@ -1,8 +1,8 @@
 ---
-owns: >-
+covers: >-
   `config.json`: each field, its default, and the checks `oxd` and `ox` run on
   it at startup.
-leaves:
+covered_elsewhere:
   storage.md: Where the configuration file, the skills directory, and Ox's
     other files live.
   dev/protocol.md: How sessions use the configured choices and run skills.
