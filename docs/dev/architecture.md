@@ -784,11 +784,11 @@ does not implement a row window.
 The URL's hash names the route: empty for none, `#<session>`,
 `#<session>/files`, or `#<session>/files/<path>`, each segment URI-encoded.
 `navigation.ts` owns the page's history and is the route's one source; nothing
-else holds the selection. Only the phone's Files and file levels are history
-entries: opening one pushes an entry, so a pushed entry's previous entry is its
-parent. Back pops a pushed entry, and otherwise, for a level reached by a link
-or a typed URL or for the session level, replaces the entry with the parent.
-Selecting a session replaces the entry. A URL change takes the page straight to
+else holds the selection. Opening a session from the phone sidebar, or opening
+Files or a file on the phone, pushes an entry, so a pushed entry's previous
+entry is its parent. Back pops a pushed entry, and otherwise, for a level
+reached by a link or a typed URL, replaces the entry with the parent. Desktop
+and outside selection replace the entry. A URL change takes the page straight to
 the level it names, and a URL naming another session names none of its files, so
 an open file closes.
 

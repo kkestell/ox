@@ -16,7 +16,7 @@ import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { useLayout, useVisibleInsets } from "./layout.ts";
-import { back, open, select, useRoute } from "./navigation.ts";
+import { back, open, openSession, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
@@ -73,7 +73,7 @@ export function App() {
       now={now}
       onToggleCollapsed={store.toggleCollapsed}
       onToggleFamily={store.toggleFamily}
-      onSelect={select}
+      onSelect={layout === "phone" ? openSession : select}
       onAction={sessionAction}
       onRemoveWorkspace={confirmRemoveWorkspace}
     />

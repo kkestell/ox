@@ -50,8 +50,9 @@ The tokens file and the shared button and icon button components that
 - Phone: a stack of sidebar, then session or draft, then Files, then a file. An
   outside selection jumps straight to the detail. Changing the selected session
   closes any open file.
-- The URL names the selected session, and the phone's Files and file levels are
-  history entries, so Back works.
+- The URL names the selected session. Opening a session or draft from the phone
+  sidebar, or opening Files or a file, pushes a history entry, so Back returns
+  to its parent and Forward reopens it.
 - Empty and failure states: "No Session Selected", "Can't Load Session", and
   "Can't Connect to oxd".
 

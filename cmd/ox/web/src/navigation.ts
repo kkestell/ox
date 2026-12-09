@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { none, parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
 
-// navigation owns the page's history, the one source of the route. Only the
-// Files and file levels are history entries: open pushes one, and back pops
-// it.
+// navigation owns the page's history, the one source of the route. Opening
+// a deeper level of the phone stack pushes an entry, and back pops it.
 
 const listeners = new Set<() => void>();
 
@@ -48,9 +47,10 @@ export function open(route: Route) {
   changed();
 }
 
+export const openSession = (id: string) => open(sessionRoute(id));
+
 // back leaves the top level: it pops an entry open pushed, and otherwise, for
-// a level reached by a link or a typed URL or the session level, replaces the
-// entry with the parent.
+// a level reached by a link or a typed URL, replaces the entry with the parent.
 export function back() {
   if (history.state?.pushed) {
     history.back();

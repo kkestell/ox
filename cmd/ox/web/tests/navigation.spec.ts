@@ -89,6 +89,28 @@ test.describe("desktop", () => {
 test.describe("phone", () => {
   test.beforeEach(() => test.skip(!isPhone(), "covers the phone layout"));
 
+  test("pushes a session opened from the sidebar so Back and Forward traverse it", async ({ page }) => {
+    await page.goto("/");
+    await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(page).toHaveURL(/#Aa1$/);
+
+    await page.goBack();
+    await expect(sessions(page)).toBeVisible();
+    await expect(page).toHaveURL((url) => url.hash === "" && url.pathname === "/");
+
+    await page.goForward();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(page).toHaveURL(/#Aa1$/);
+
+    await button(page, "Back").click();
+    await expect(sessions(page)).toBeVisible();
+    await expect(page).toHaveURL((url) => url.hash === "" && url.pathname === "/");
+    await page.goForward();
+    await expect(heading(page, "Alpha")).toBeVisible();
+    await expect(page).toHaveURL(/#Aa1$/);
+  });
+
   test("pushes Files as a history entry that Back pops", async ({ page, oxd }) => {
     await page.goto("/#Aa1");
     await expect(heading(page, "Alpha")).toBeVisible();
