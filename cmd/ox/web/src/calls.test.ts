@@ -172,7 +172,7 @@ it("takes a send once and restores a refusal to its originating draft", async ()
     method: "session/send",
     params: { session_id: "a", text: " first " },
   });
-  expect(configureSession("a", { field: "model", value: "other" })).toBe(false);
+  expect(configureSession("a", { field: "model", harness: "pi", value: "other" })).toBe(false);
   await load("b");
   recording.operations[0].reject(new Disconnected("connection lost"));
   await Promise.resolve();
@@ -202,7 +202,8 @@ it("takes a send once and restores a refusal to its originating draft", async ()
 it("locks configure only until RPC acceptance and preserves the originating editor", async () => {
   await load("a");
   store.editComposer("a", "unsent");
-  const selection = { field: "model", value: "other" } as const;
+  const selection = { field: "model", harness: "pi", value: "other" } as const;
+  expect(configureSession("a", { ...selection, harness: "ur" })).toBe(false);
   expect(configureSession("a", selection)).toBe(true);
   expect(recording.operations[0]).toMatchObject({
     method: "session/configure",
@@ -224,7 +225,7 @@ it("locks configure only until RPC acceptance and preserves the originating edit
   recording.operations[1].resolve();
   await Promise.resolve();
   store.editComposer("a", "keep");
-  expect(configureSession("a", { field: "model", value: "m" })).toBe(true);
+  expect(configureSession("a", { field: "model", harness: "pi", value: "m" })).toBe(true);
   await load("b");
   expect(configureSession("b", selection)).toBe(true);
   recording.operations[2].reject(new Error("refused"));

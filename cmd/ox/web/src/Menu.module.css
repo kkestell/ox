@@ -11,6 +11,14 @@
   color: var(--color-label);
   box-shadow: var(--shadow-md);
   outline: none;
+  overflow-y: auto;
+}
+
+.heading {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
+  color: var(--color-label-secondary);
 }
 
 .menu button {

@@ -14,7 +14,7 @@ import {
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
 import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
-import { type Configuration, canChoose, type Selection, settingMenus } from "./settings.ts";
+import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
 import { emptyUsage, projectUsage, type UsageStatus } from "./usage.ts";
@@ -136,6 +136,12 @@ export function createStore(composers: Composers = new Map()) {
       if (!draft || draft.creating) return;
       if (form.workspace_id !== draft.form.workspace_id) reveal(form.workspace_id);
       putDraft({ ...draft, form });
+    },
+    chooseDraftSetting(id: string, selection: Selection) {
+      const draft = state.drafts.get(id);
+      if (!draft || draft.creating || !state.catalog) return;
+      const settings = chooseDraftSettings(state.catalog, draft.form, selection);
+      if (settings) putDraft({ ...draft, form: { ...draft.form, ...settings } });
     },
     discardDraft(id: string) {
       if (!state.drafts.get(id)?.creating) dropDraft(id);

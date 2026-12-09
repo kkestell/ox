@@ -114,12 +114,47 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   page,
 }, info) => {
   await page.goto("/");
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc") requests.push(r.postDataJSON().method);
+  });
   await button(page, "New Session").click();
+  const settings = button(page, "Session Settings");
+  const openModels = async () => {
+    await settings.click();
+    await page.getByRole("menuitem", { name: /^Model/ }).click();
+    return page.getByRole("menu", { name: "Model" });
+  };
+  const menu = await openModels();
+  await expect(
+    menu.getByRole("group", { name: "Claude Code" }).getByRole("menuitemradio", { name: "Opus 5.5" }),
+  ).toBeChecked();
+  await expect(
+    menu.getByRole("group", { name: "Pi" }).getByRole("menuitemradio", { name: "GPT-6.2 Sol" }),
+  ).not.toBeChecked();
+  const ur = menu.getByRole("group", { name: "Ur" }).getByRole("menuitemradio", { name: "GLM 5.3 Flash" });
+  await expect(ur).not.toBeChecked();
+  await page.screenshot({ path: info.outputPath("grouped-model-menu.png") });
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("menuitemradio", { name: "DeepSeek V4.1 Flash" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(ur).toBeFocused();
+  await ur.click();
+  await expect(settings).toHaveText(/GLM 5.3 FlashHigh/);
+  await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
+  await editor(page).fill("/");
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^\/compact/ })).toBeVisible();
+  await editor(page).fill("");
   await page.getByLabel("Image files").setInputFiles(imageFile("png"));
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   const draftURL = page.url();
   await page.reload();
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await openModels();
+  await expect(ur).toBeChecked();
+  await page.keyboard.press("Escape");
   await page.screenshot({ path: info.outputPath("ready-image-only.png") });
   const gate = Promise.withResolvers<void>();
   const creates: unknown[] = [];
@@ -139,6 +174,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await expect(editor(page)).not.toBeEditable();
   await expect(button(page, "Send")).toBeDisabled();
   await expect(workspace(page)).toBeDisabled();
+  await expect(settings).toBeDisabled();
   await expect(button(page, "Attach Images")).toBeDisabled();
   await expect(button(page, "Remove Image 1")).toBeDisabled();
   await editor(page).press("Enter");
@@ -153,8 +189,8 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   ).toBeVisible();
   const expected = {
     workspace_id: "ws-atlas",
-    harness: "claude",
-    model: "claude-opus-5-5",
+    harness: "ur",
+    model: "z-ai/glm-5.3-flash",
     effort: "high",
     permission_mode: "auto",
     worktree: true,
@@ -162,6 +198,8 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
     images: [png],
   };
   expect(creates).toEqual([expected, expected]);
+  expect(requests).not.toContain("session/configure");
+  expect(requests).not.toContain("skill/list");
   if (phone()) {
     await goSidebar(page);
     await expect(sidebar(page)).toBeVisible();

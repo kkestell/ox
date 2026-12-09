@@ -37,6 +37,9 @@ test.describe("session settings", () => {
     await settings(page).click();
     await page.getByRole("menuitem", { name: /^Model/ }).click();
     await expect(page.getByRole("menuitemradio", { name: "Opus 5.5" })).toBeChecked();
+    const menu = page.getByRole("menu", { name: "Model" });
+    await expect(menu.getByRole("group")).toHaveCount(0);
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
     await page.screenshot({ path: info.outputPath("model-menu.png") });
     const request = sent(page, "session/configure");
     await page.getByRole("menuitemradio", { name: "Sonnet 5.5" }).click();

@@ -71,7 +71,13 @@ describe("store", () => {
   });
   it("keeps new-session forms independent, temporary while blank, and prunes by workspace rather than session ID", () => {
     const store = createStore();
-    store.setCatalog(catalog);
+    store.setCatalog({
+      ...catalog,
+      harnesses: {
+        pi: { skills: true, models: [{ id: "m", name: "M", efforts: [{ id: "high", name: "High" }] }] },
+        claude: { skills: true, models: [{ id: "m", name: "M", efforts: [{ id: "low", name: "Low" }] }] },
+      },
+    });
     store.setListing([{ ...workspace("a"), sessions: [session("same")] }, workspace("b")]);
     const id = store.startDraft("b")!;
     expect(store.startDraft("b", id)).toBe(id);
@@ -81,7 +87,19 @@ describe("store", () => {
     expect(second).not.toBe(id);
     const draft = store.get().drafts.get(id)!;
     store.editForm(id, { ...draft.form, worktree: false });
-    expect(store.get().drafts.get(second)!.form.worktree).toBe(true);
+    const other = store.get().drafts.get(second);
+    store.chooseDraftSetting(id, { field: "model", harness: "pi", value: "m" });
+    expect(store.get().drafts.get(id)).toEqual({
+      ...draft,
+      form: { ...draft.form, harness: "pi", effort: "high", worktree: false },
+    });
+    expect(store.get().drafts.get(second)).toBe(other);
+    store.setLink("connected");
+    store.setProbe({ id, workspace_id: "b", status: "loaded", repository: true });
+    expect(store.beginCreate(id)).toBeDefined();
+    const creating = store.get().drafts.get(id);
+    store.chooseDraftSetting(id, { field: "model", harness: "claude", value: "m" });
+    expect(store.get().drafts.get(id)).toBe(creating);
     store.hydrateComposers(new Map([["same", { text: "session" }]]), new Map([["same", { ...draft, id: "same" }]]));
     store.apply([removed("b")]);
     expect(store.get().drafts.size).toBe(0);

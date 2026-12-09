@@ -12,6 +12,8 @@ export type MenuItem = {
   chevron?: boolean;
 };
 
+export type MenuGroup = { id: string; label: string; items: readonly MenuItem[] };
+
 export function Menu({
   label,
   at,
@@ -20,7 +22,7 @@ export function Menu({
 }: {
   label: string;
   at: Point;
-  items: readonly MenuItem[];
+  items: readonly (MenuItem | MenuGroup)[];
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -30,6 +32,7 @@ export function Menu({
     menu.showPopover();
     const viewport = visualViewport!;
     const position = () => {
+      menu.style.maxHeight = `${viewport.height}px`;
       const { x, y } = menuPosition(at, menu.getBoundingClientRect(), viewport);
       menu.style.left = `${x}px`;
       menu.style.top = `${y}px`;
@@ -58,6 +61,23 @@ export function Menu({
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
   }, [at, onClose]);
+  const renderItem = ({ id, label, onSelect, checked, detail, chevron }: MenuItem) => (
+    <button
+      key={id ?? label}
+      type="button"
+      {...(checked === undefined ? { role: "menuitem" } : { role: "menuitemradio", "aria-checked": checked })}
+      disabled={!onSelect}
+      onClick={() => {
+        onClose();
+        onSelect?.();
+      }}
+    >
+      <span>{label}</span>
+      {detail && <span className={styles.detail}>{detail}</span>}
+      {checked && <Check aria-hidden />}
+      {chevron && <ChevronRight aria-hidden />}
+    </button>
+  );
   return (
     <div
       ref={ref}
@@ -90,23 +110,19 @@ export function Menu({
         enabled[next]?.focus();
       }}
     >
-      {items.map(({ id, label, onSelect, checked, detail, chevron }) => (
-        <button
-          key={id ?? label}
-          type="button"
-          {...(checked === undefined ? { role: "menuitem" } : { role: "menuitemradio", "aria-checked": checked })}
-          disabled={!onSelect}
-          onClick={() => {
-            onClose();
-            onSelect?.();
-          }}
-        >
-          <span>{label}</span>
-          {detail && <span className={styles.detail}>{detail}</span>}
-          {checked && <Check aria-hidden />}
-          {chevron && <ChevronRight aria-hidden />}
-        </button>
-      ))}
+      {items.map((entry) =>
+        "items" in entry ? (
+          // biome-ignore lint/a11y/useSemanticElements: menu item groups are not form fieldsets.
+          <div key={entry.id} role="group" aria-label={entry.label}>
+            <div className={styles.heading} aria-hidden>
+              {entry.label}
+            </div>
+            {entry.items.map(renderItem)}
+          </div>
+        ) : (
+          renderItem(entry)
+        ),
+      )}
     </div>
   );
 }

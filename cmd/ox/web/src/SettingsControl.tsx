@@ -1,9 +1,9 @@
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Menu } from "./Menu.tsx";
+import { Menu, type MenuGroup, type MenuItem } from "./Menu.tsx";
 import type { Point } from "./menu.ts";
 import styles from "./SettingsControl.module.css";
-import { canChoose, type Selection, type SettingsView } from "./settings.ts";
+import type { Selection, SettingsView } from "./settings.ts";
 
 export function SettingsControl({
   view,
@@ -54,15 +54,15 @@ export function SettingsControl({
           onClose={close}
           items={
             field
-              ? field.choices.map((choice) => ({
-                  id: choice.id,
-                  label: choice.name,
-                  checked: choice.id === field.current,
-                  onSelect: () => {
-                    const selection = { field: field.field, value: choice.id };
-                    if (canChoose(view, selection)) onChoose(selection);
-                  },
-                }))
+              ? field.groups.flatMap((group): (MenuItem | MenuGroup)[] => {
+                  const items = group.choices.map(({ selection, name, checked }) => ({
+                    id: selection.value,
+                    label: name,
+                    checked,
+                    onSelect: () => onChoose(selection),
+                  }));
+                  return group.heading ? [{ ...group.heading, items }] : items;
+                })
               : view.fields.map((item) => ({
                   label: item.title,
                   detail: item.label,

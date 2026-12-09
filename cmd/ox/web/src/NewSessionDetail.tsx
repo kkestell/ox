@@ -9,7 +9,7 @@ import { Menu } from "./Menu.tsx";
 import type { Point } from "./menu.ts";
 import styles from "./NewSessionDetail.module.css";
 import { attachmentActions } from "./promptStorage.ts";
-import { efforts, settingMenus } from "./settings.ts";
+import { draftSettingMenus } from "./settings.ts";
 import { sortedWorkspaces, workspaceName } from "./sidebar.ts";
 import { createReady, store, useOx } from "./store.ts";
 
@@ -90,15 +90,8 @@ export function NewSessionDetail({ draft, layout, active }: { draft: Draft; layo
           storageError={!!storageError}
           {...attachmentActions(store, target)}
           commandSource={{ catalog, harness: form.harness, context: form.workspace_id, connected }}
-          settings={settingMenus(catalog, form.harness, form, !draft.creating && !!catalog)}
-          onChoose={({ field, value }) => {
-            const next = { ...form, [field]: value };
-            if (field === "model") {
-              const offered = efforts(catalog, form.harness, value);
-              if (!offered.some((e) => e.id === next.effort)) next.effort = offered[0]?.id ?? "";
-            }
-            store.editForm(id, next);
-          }}
+          settings={draftSettingMenus(catalog, form, !draft.creating && !!catalog)}
+          onChoose={(selection) => store.chooseDraftSetting(id, selection)}
           onEdit={(text) => store.editPrompt(target, () => ({ text }))}
           onSend={() => createSession(id)}
         />
