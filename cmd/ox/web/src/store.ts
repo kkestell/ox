@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type { Attention } from "./attention.ts";
 import type { Link } from "./connection.ts";
-import type { Catalog, ListedSession, Notification, Notifications, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Notification, Notifications, Update, Workspace } from "./protocol.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
+
+import { emptyTranscript, project, type Transcript } from "./transcript.ts";
 
 export type Dialog =
   | { readonly kind: "rename"; readonly session_id: string; readonly label: string }
@@ -32,13 +34,13 @@ export type State = {
   readonly dialog?: Dialog;
 };
 
-// SessionLoad is session/get for the selected session: in flight, answered,
-// or refused by oxd with its message.
-export type SessionLoad = { readonly id: string } & (
-  | { readonly status: "loading" }
-  | { readonly status: "loaded" }
-  | { readonly status: "failed"; readonly message: string }
-);
+type PendingLoad =
+  | { readonly id: string; readonly status: "loading" }
+  | { readonly id: string; readonly status: "refreshing"; readonly transcript: Transcript };
+export type SessionLoad =
+  | PendingLoad
+  | { readonly id: string; readonly status: "loaded"; readonly transcript: Transcript }
+  | { readonly id: string; readonly status: "failed"; readonly message: string };
 
 export type Store = ReturnType<typeof createStore>;
 
@@ -61,7 +63,19 @@ export function createStore() {
     // apply applies a batch of notifications in order, notifying subscribers
     // once if any changed the state.
     apply(notifications: readonly Notification[]) {
-      set(notifications.reduce(reduce, state));
+      let next = notifications.reduce(reduce, state);
+      const load = state.load;
+      if (load?.status === "loaded") {
+        const updates: Update[] = [];
+        for (const { method, params } of notifications) {
+          if (method !== "session/update") continue;
+          const update = params as Notifications["session/update"];
+          if (update.session_id === load.id) updates.push(update);
+        }
+        const transcript = project(load.transcript, updates);
+        if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
+      }
+      set(next);
     },
     setLink(link: Link) {
       if (link !== state.link) set({ ...state, link });
@@ -88,15 +102,25 @@ export function createStore() {
       set({ ...state, dialog: undefined });
     },
     loading(id: string) {
-      set({ ...state, load: { id, status: "loading" } });
+      const old = state.load;
+      const load: PendingLoad =
+        old?.id === id && "transcript" in old
+          ? { id, status: "refreshing", transcript: old.transcript }
+          : { id, status: "loading" };
+      set({ ...state, load });
+      return load;
     },
-    // loaded and failed apply only while id is the selected session, so a
-    // reply for a session no longer selected is dropped.
-    loaded(id: string) {
-      if (state.load?.id === id) set({ ...state, load: { id, status: "loaded" } });
+    loaded(request: PendingLoad, history: readonly Update[]) {
+      if (state.load !== request) return;
+      const transcript = project(
+        emptyTranscript,
+        history,
+        request.status === "refreshing" ? request.transcript.rows : undefined,
+      );
+      set({ ...state, load: { id: request.id, status: "loaded", transcript } });
     },
-    failed(id: string, message: string) {
-      if (state.load?.id === id) set({ ...state, load: { id, status: "failed", message } });
+    failed(request: PendingLoad, message: string) {
+      if (state.load === request) set({ ...state, load: { id: request.id, status: "failed", message } });
     },
     unload() {
       if (state.load) set({ ...state, load: undefined });
@@ -163,7 +187,7 @@ function reduce(state: State, notification: Notification): State {
     case "session/update": {
       const update = notification.params as Notifications["session/update"];
       if (update.type !== "state" && update.type !== "parked") return state;
-      const next = update.type === "parked" ? "parked" : update.state;
+      const next = update.type === "state" ? update.state : "parked";
       return changeSession(state, update.session_id, (s) => (s.state === next ? s : { ...s, state: next }));
     }
     default:

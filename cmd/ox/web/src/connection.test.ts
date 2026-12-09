@@ -1,10 +1,47 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { type Call, takeBatch } from "./connection.ts";
+import { type Call, connect, takeBatch } from "./connection.ts";
 
 const notification = (n: number) => JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { n } });
 const response = (id: number) => JSON.stringify({ jsonrpc: "2.0", id, result: { id } });
 
 const call = (): Call => ({ resolve: vi.fn(), reject: vi.fn() });
+
+it("settles a reply before delivering later notifications on the next frame", async () => {
+  vi.useFakeTimers();
+  class Source extends EventTarget {
+    onmessage?: (event: MessageEvent) => void;
+    constructor() {
+      super();
+      source = this;
+    }
+  }
+  let source!: Source;
+  vi.stubGlobal("EventSource", Source);
+  vi.stubGlobal("fetch", async () => ({ ok: true }));
+  try {
+    const events: unknown[] = [];
+    connect({
+      onConnect: (call) => {
+        void call("workspace/list", {}).then(() => events.push("reply"));
+      },
+      onLink() {},
+      onNotifications: (batch) => events.push(...batch.map((n) => n.params)),
+    });
+    source.dispatchEvent(new MessageEvent("connection", { data: "connection" }));
+    for (const data of [notification(1), response(1), notification(2)])
+      source.onmessage!(new MessageEvent("message", { data }));
+    vi.advanceTimersToNextFrame();
+    await Promise.resolve();
+    vi.advanceTimersByTime(1);
+    expect(events).toEqual([{ n: 1 }, "reply"]);
+    vi.advanceTimersToNextFrame();
+    expect(events).toEqual([{ n: 1 }, "reply", { n: 2 }]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
 
 describe("takeBatch", () => {
   it("ends a batch at a response, leaving the lines after it queued", () => {

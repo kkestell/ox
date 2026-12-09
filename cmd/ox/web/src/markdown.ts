@@ -1,0 +1,56 @@
+import MarkdownIt, { type Env } from "markdown-it";
+import type { TranscriptRow } from "./transcript.ts";
+
+function parser(breaks: boolean) {
+  const md = new MarkdownIt({ html: false, breaks });
+  md.renderer.rules.image = (tokens, i, options, env, renderer) =>
+    md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
+  return md;
+}
+const reply = parser(false);
+const prompt = parser(true);
+
+// This object goes directly to React's HTML sink. Only the parser constructs it.
+type Html = { readonly __html: string };
+const finished = new WeakMap<TranscriptRow, Html>();
+export function renderRow(row: TranscriptRow): Html {
+  const cached = finished.get(row);
+  if (cached) return cached;
+  const rendered = { __html: (row.kind === "prompt" ? prompt : reply).render(row.text) };
+  finished.set(row, rendered);
+  return rendered;
+}
+
+export type Block = { readonly start: number; readonly html: Html };
+export type Preview = { readonly stable: readonly Block[]; readonly open: readonly Block[]; readonly offset: number };
+
+export function previewMarkdown(source: string, previous?: Preview): Preview {
+  const offset = previous?.offset ?? 0;
+  const stable = previous?.stable ?? [];
+  const suffix = source.slice(offset);
+  const env: Env = {};
+  const tokens = reply.parse(suffix, env);
+  const lines = [offset];
+  for (const end of suffix.matchAll(/\r\n|[\n\r]/g)) lines.push(offset + end.index + end[0].length);
+
+  const blocks: Block[] = [];
+  let freeze = 0;
+  for (let i = 0; i < tokens.length; ) {
+    const begin = i++;
+    while (i < tokens.length && !(tokens[i].level === 0 && tokens[i].map)) i++;
+    const line = tokens[begin].map![0];
+    // A table's delimiter line, not just its header, establishes its boundary.
+    // Until the opening syntax is complete, it may join the previous block.
+    const openingLines = tokens[begin].type === "table_open" ? 2 : 1;
+    if (!env.references && line + openingLines < lines.length) freeze = blocks.length;
+    blocks.push({
+      start: lines[line],
+      html: { __html: reply.renderer.render(tokens.slice(begin, i), reply.options, env) },
+    });
+  }
+  return {
+    stable: freeze ? [...stable, ...blocks.slice(0, freeze)] : stable,
+    open: blocks.slice(freeze),
+    offset: freeze ? blocks[freeze].start : offset,
+  };
+}

@@ -9,10 +9,7 @@ export type Scheduler = ReturnType<typeof createScheduler>;
 // run scheduled for a frame when the page hides moves to the timer, since the
 // frame would never come.
 export function createScheduler(run: () => void) {
-  let pending:
-    | { kind: "frame"; id: number }
-    | { kind: "timer" | "task"; id: ReturnType<typeof setTimeout> }
-    | undefined;
+  let pending: { kind: "frame"; id: number } | { kind: "timer"; id: ReturnType<typeof setTimeout> } | undefined;
   const fire = () => {
     pending = undefined;
     run();
@@ -31,15 +28,10 @@ export function createScheduler(run: () => void) {
   };
   return {
     schedule,
-    // soon runs run in a task of its own, in place of any scheduled run.
-    soon() {
-      cancel();
-      pending = { kind: "task", id: setTimeout(fire) };
-    },
     // visibilityChanged moves a run scheduled for a frame or a timer to the
     // page's new visibility.
     visibilityChanged() {
-      if (pending?.kind !== "frame" && pending?.kind !== "timer") return;
+      if (!pending) return;
       cancel();
       schedule();
     },

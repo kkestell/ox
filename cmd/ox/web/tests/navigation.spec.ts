@@ -3,6 +3,10 @@ import { expect, test } from "./oxd.ts";
 
 test.use({
   scene: {
+    histories: {
+      Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }],
+      Bb2: [{ type: "text", text: "# Beta notes" }, { type: "done" }],
+    },
     workspaces: [
       {
         name: "atlas",
@@ -49,10 +53,13 @@ test("a load asks for the listing, the catalog, and only the selected session", 
 test("a URL naming another session loads and shows it", async ({ page }) => {
   await page.goto("/#Aa1");
   await expect(heading(page, "Alpha")).toBeVisible();
+  await expect(heading(page, "Alpha notes")).toBeVisible();
   const beta = sessionGet(page, "Bb2");
   await page.goto("/#Bb2");
   await beta;
   await expect(heading(page, "Beta")).toBeVisible();
+  await expect(heading(page, "Beta notes")).toBeVisible();
+  await expect(heading(page, "Alpha notes")).toHaveCount(0);
 });
 
 test("a session oxd refuses reads Can’t Load Session with oxd's message", async ({ page }) => {

@@ -22,11 +22,11 @@ const quiet = (error: unknown) => {
 function loadSelected() {
   const id = selectedSession(currentRoute());
   if (id === undefined) return store.unload();
-  store.loading(id);
+  const request = store.loading(id);
   call("session/get", { session_id: id }).then(
-    () => store.loaded(id),
+    ({ history }) => store.loaded(request, history),
     (error) => {
-      if (error instanceof RpcError) store.failed(id, error.message);
+      if (error instanceof RpcError) store.failed(request, error.message);
       else quiet(error);
     },
   );

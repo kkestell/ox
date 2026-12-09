@@ -3,6 +3,7 @@ import { expect, test } from "./oxd.ts";
 
 test.use({
   scene: {
+    histories: { Aa1: [{ type: "text", text: "# Session notes" }, { type: "done" }] },
     workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
   },
 });
@@ -55,6 +56,11 @@ test("a first connection that fails reads Can’t Connect to oxd until a reload 
 test("a dropped stream shows Reconnecting and reconnects with the page left in place", async ({ page, oxd }) => {
   await page.goto("/#Aa1");
   await expect(heading(page, "Alpha")).toBeVisible();
+  const notes = heading(page, "Session notes");
+  await expect(notes).toBeVisible();
+  await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: "Only before refresh" });
+  const transient = page.getByText("Only before refresh", { exact: true });
+  await expect(transient).toBeVisible();
   const resize = page.getByRole("separator", { name: "Resize Inspector" });
   let width = "";
   if (!isPhone()) {
@@ -74,9 +80,19 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
   await expect(reconnecting(page)).toBeVisible();
   await expect(heading(page, "Alpha")).toBeVisible();
 
-  const listed = page.waitForRequest((request) => rpcMethod(request) === "workspace/list");
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/rpc?*", async (route) => {
+    if (rpcMethod(route.request()) === "session/get") await gate.promise;
+    await route.continue();
+  });
+  const requested = page.waitForRequest((request) => rpcMethod(request) === "session/get");
   await oxd.start();
-  await listed;
+  await requested;
+  await expect(notes).toBeVisible();
+  await expect(transient).toBeVisible();
+  gate.resolve();
+  await expect(transient).toHaveCount(0);
+  await expect(notes).toHaveCount(1);
   await expect(reconnecting(page)).toHaveCount(0);
   await expect(heading(page, "Alpha")).toBeVisible();
   if (isPhone()) {

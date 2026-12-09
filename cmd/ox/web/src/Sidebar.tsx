@@ -188,7 +188,7 @@ const SessionRow = memo(function SessionRow({
   );
 });
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   listing,
   section,
   collapsed,
@@ -262,4 +262,4 @@ export function Sidebar({
       {menu && shown && <Menu label={shown.label} at={menu.at} onClose={closeMenu} items={shown.items} />}
     </div>
   );
-}
+});

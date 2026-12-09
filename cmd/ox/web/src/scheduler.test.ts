@@ -53,18 +53,6 @@ describe("createScheduler", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("replaces a scheduled run with one in a task of its own on soon", () => {
-    visibility = "hidden";
-    const run = vi.fn();
-    const scheduler = createScheduler(run);
-    scheduler.schedule();
-    scheduler.soon();
-    vi.advanceTimersByTime(0);
-    expect(run).toHaveBeenCalledTimes(1);
-    vi.runAllTimers();
-    expect(run).toHaveBeenCalledTimes(1);
-  });
-
   it("drops a scheduled run on cancel", () => {
     const run = vi.fn();
     const scheduler = createScheduler(run);

@@ -91,7 +91,7 @@ export function connect(handlers: {
     const { notifications, settle } = takeBatch(lines, pending);
     if (notifications.length) handlers.onNotifications(notifications);
     settle?.();
-    if (lines.length) scheduler.soon();
+    if (lines.length) scheduler.schedule();
   });
 
   // end closes the stream or cancels its reopening, fails its calls, drops

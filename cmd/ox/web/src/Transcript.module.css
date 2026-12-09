@@ -1,0 +1,75 @@
+.transcript {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.transcript > * + * {
+  margin-block-start: var(--space-6);
+}
+
+.prompt {
+  width: fit-content;
+  max-width: 90%;
+  margin-inline-start: auto;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-fill);
+}
+
+.transcript :is(p, ul, ol, h1, h2, h3, h4, h5, h6, pre, blockquote, table, hr) {
+  margin: 0;
+}
+
+.transcript :is(.prompt, .reply, blockquote, li) > * + * {
+  margin-block-start: var(--space-4);
+}
+
+.transcript :is(ul, ol) {
+  padding-inline-start: var(--space-7);
+}
+
+.transcript :is(h1, h2) {
+  font-size: var(--text-2xl);
+}
+
+.transcript :is(h3, h4, h5, h6) {
+  font-size: var(--text-xl);
+}
+
+.transcript blockquote {
+  padding-inline-start: var(--space-5);
+  border-inline-start: var(--border-width-thick) solid var(--color-separator);
+  color: var(--color-label-secondary);
+}
+
+.transcript code {
+  font-family: var(--font-mono);
+  background: var(--color-fill-subtle);
+}
+
+.transcript pre {
+  overflow-x: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-fill-subtle);
+}
+
+.transcript pre code {
+  background: none;
+}
+
+.transcript table {
+  border-collapse: collapse;
+}
+
+.transcript :is(th, td) {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-separator);
+}
+
+.transcript a {
+  color: var(--color-accent);
+}

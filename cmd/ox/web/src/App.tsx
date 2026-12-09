@@ -22,6 +22,8 @@ import { selectedSession } from "./route.ts";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
 import { listedSession, store, useOx } from "./store.ts";
 
+import { Transcript } from "./Transcript.tsx";
+
 export function App() {
   const link = useOx((s) => s.link);
   // The Sessions navigation reads busy until the listing arrives, unless the
@@ -83,6 +85,8 @@ export function App() {
       <EmptyState icon={MessagesSquare} title="No Session Selected" />
     ) : load?.status === "failed" ? (
       <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={load.message} />
+    ) : load && "transcript" in load ? (
+      <Transcript key={load.id} transcript={load.transcript} />
     ) : null);
 
   const screen =

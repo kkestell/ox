@@ -673,9 +673,10 @@ The connection queues `oxd`'s lines and applies them once per animation frame
 while the page is visible, and after 50 ms while it is hidden, as one batch that
 notifies the store's subscribers once. Applying each line on its own spends
 twice the main thread on a fast stream, which the iPhone cannot spare. A batch
-ends at a response, and the lines after it wait for a task of their own, so the
-response's callbacks see every update `oxd` sent before it and none after, as
-the snapshot rules of [`workspace/list`](protocol.md#workspacelist) and
+ends at a response, and the lines after it wait for the next frame or
+hidden-page timer, so the response's callbacks see every update `oxd` sent
+before it and none after, as the snapshot rules of
+[`workspace/list`](protocol.md#workspacelist) and
 [`session/get`](protocol.md#sessionget) require.
 
 ### State
@@ -683,21 +684,44 @@ the snapshot rules of [`workspace/list`](protocol.md#workspacelist) and
 One store module owns everything components show except the route, which the URL
 holds, as [Navigation](#navigation) describes. Its state is immutable, replaced
 on each change, with unchanged parts kept by reference. It holds the selected
-session's load, `session/get` in flight, answered, or refused, and drops a reply
-for a session no longer selected. The layout's own state, which layout applies,
-the column widths, and whether the sidebar and inspector show, stays out of the
-store, as [Layout](#layout) describes. Components read the store through
-`useOx(select)`, built on React's `useSyncExternalStore`. A selector returns a
-value held in the state or a primitive, never a new object, so a component
-re-renders only when what it reads changes. The store is a module singleton with
-no state library and no React context, since context re-renders every consumer
-and selectors over `useSyncExternalStore` are all a library would add.
+session's `session/get` request and accepts only that request's reply, even when
+the reader leaves a session and returns to it. The layout's own state, which
+layout applies, the column widths, and whether the sidebar and inspector show,
+stays out of the store, as [Layout](#layout) describes. Components read the
+store through `useOx(select)`, built on React's `useSyncExternalStore`. A
+selector returns a value held in the state or a primitive, never a new object,
+so a component re-renders only when what it reads changes. The store is a module
+singleton with no state library and no React context, since context re-renders
+every consumer and selectors over `useSyncExternalStore` are all a library would
+add.
 
 The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
 workspace, and the listing. Unrelated updates and repeated values keep the state
 itself. Replacing the listing on reconnect or switching layouts preserves the
 sidebar's section, collapsed groups, and open families.
+
+### Transcript
+
+The store holds only the selected session's transcript. `transcript.ts` projects
+`session/get` history and batches of live `session/update` notifications into
+finished rows and at most one growing reply. The append ordinal identifies a
+row, even when a turn has no message ID or has text on both sides of a tool
+call. While a load is pending, the store applies sidebar notifications but not
+transcript deltas: the snapshot includes every update before its reply. A
+same-session refresh keeps the transcript mounted until authoritative history
+replaces it, reusing equal finished rows at the same ordinal.
+
+A text-only batch extends the tail without copying the finished array or
+re-rendering the sidebar or finished rows. `markdown.ts` parses only the open
+suffix, retaining complete top-level blocks for the preview. When the run ends,
+the finished row renders on first use as one document, so later reference
+definitions resolve earlier links. A weak cache keeps that rendering for the
+row's lifetime. At ¼ CPU on an M4 in Chromium, parsing 94,398 characters took 7
+ms versus 0.014 ms for a short paragraph. Updating one of 10,000 rows for each
+of 256 fragments took 1.2 ms versus 0.004 ms for a batch. The row is the unit
+for the [long-list policy](#long-lists), not the Markdown block; the text
+projection does not implement a row window.
 
 ### Navigation
 

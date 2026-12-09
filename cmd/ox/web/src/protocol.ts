@@ -39,11 +39,23 @@ export type Workspace = { workspace_id: string; path: string; created_at: string
 
 type Empty = Record<string, never>;
 
+export type Update =
+  | ({ type: "prompt"; text?: string } & (
+      | { from?: never; reports?: never }
+      | { from: string; reports?: never }
+      | { from?: never; reports: unknown[] }
+    ))
+  | { type: "text_delta"; text: string; message_id?: string }
+  | { type: "state"; state: Exclude<SessionState, "parked"> }
+  | { type: "approval"; request_id: string; request: unknown }
+  | { type: "reasoning_delta" | "tool_use" | "tool_result" | "result" | "exited" | "parked" }
+  | { type: "prompt_queued" | "prompt_cancelled" | "approval_answered" | "approval_cancelled" | "usage" | "context" };
+
 // Methods maps each method to its params and result.
 export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
-  "session/get": [{ session_id: string }, unknown];
+  "session/get": [{ session_id: string }, { history: Update[] }];
   "session/pin": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
   "session/rename": [{ session_id: string; title: string }, Empty];
@@ -68,11 +80,7 @@ export type Notifications = {
   "session/labeled": { session_id: string; label: string };
   "session/unread": { session_id: string; unread: number };
   "session/read": { session_id: string };
-  "session/update": { session_id: string } & (
-    | { type: "state"; state: Exclude<SessionState, "parked"> }
-    | { type: "parked" }
-    | { type: "approval"; request_id: string; request: unknown }
-  );
+  "session/update": { session_id: string } & Update;
 };
 
 // Notification is any notification oxd sends. A method in Notifications

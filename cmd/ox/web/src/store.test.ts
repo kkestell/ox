@@ -23,6 +23,15 @@ const created = (id: string) => {
   const { sessions: _, ...params } = workspace(id);
   return { method: "workspace/created", params };
 };
+const delta = (session_id: string, text: string) => ({
+  method: "session/update",
+  params: { session_id, type: "text_delta", text },
+});
+const shown = (store: ReturnType<typeof createStore>) => {
+  const load = store.get().load;
+  if (!load || !("transcript" in load)) throw Error("no transcript");
+  return load.transcript;
+};
 const removed = (id: string) => ({ method: "workspace/removed", params: { workspace_id: id } });
 
 const catalog: Catalog = {
@@ -56,9 +65,21 @@ describe("store", () => {
   it("notifies a subscriber once for a batch of several changes", () => {
     const store = createStore();
     store.setListing([]);
+    store.loaded(store.loading("s"), [
+      { type: "prompt", text: "Go" },
+      { type: "text_delta", text: "a" },
+    ]);
+    const before = shown(store);
     const listener = vi.fn();
     store.subscribe(listener);
-    store.apply([created("a"), created("b"), removed("a")]);
+    store.apply([created("a"), delta("s", "b"), created("b"), delta("s", "c"), removed("a")]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(shown(store).tail?.text).toBe("abc");
+    expect(shown(store).rows).toBe(before.rows);
+    expect(shown(store).rows[0]).toBe(before.rows[0]);
+    const after = shown(store);
+    store.apply([delta("other", "unrelated")]);
+    expect(shown(store)).toBe(after);
     expect(listener).toHaveBeenCalledTimes(1);
     expect(store.get().listing).toEqual([workspace("b")]);
   });
@@ -151,29 +172,41 @@ describe("store", () => {
 
   it("records the selected session's load and its answer", () => {
     const store = createStore();
-    store.loading("a");
+    const request = store.loading("a");
+    store.apply([delta("a", "one")]);
     expect(store.get().load).toEqual({ id: "a", status: "loading" });
-    store.loaded("a");
-    expect(store.get().load).toEqual({ id: "a", status: "loaded" });
+    const prompt = { type: "prompt", text: "Start" } as const;
+    store.loaded(request, [prompt, { type: "text_delta", text: "one" }]);
+    store.apply([delta("a", " two")]);
+    const before = shown(store);
+    expect(before.tail?.text).toBe("one two");
+    const refresh = store.loading("a");
+    store.apply([delta("a", " ignored")]);
+    expect(shown(store)).toBe(before);
+    store.loaded(refresh, [prompt, { type: "text_delta", text: "replacement" }]);
+    expect(shown(store).tail?.text).toBe("replacement");
+    expect(shown(store).rows[0]).toBe(before.rows[0]);
   });
 
   it("drops a reply for a session no longer selected", () => {
     const store = createStore();
-    store.loading("a");
+    const old = store.loading("a");
     store.loading("b");
-    store.failed("a", "session not found");
-    expect(store.get().load).toEqual({ id: "b", status: "loading" });
+    const current = store.loading("a");
+    store.failed(old, "session not found");
+    store.loaded(old, []);
+    expect(store.get().load).toBe(current);
     store.unload();
-    store.loaded("a");
+    store.loaded(current, []);
     expect(store.get().load).toBeUndefined();
   });
 
   it("readThrough is the selected session's unread position once its load answers and the page is focused", () => {
     const store = createStore();
     store.setListing([{ ...workspace("a"), sessions: [{ ...session("s"), unread: 7 }, session("t")] }]);
-    store.loading("s");
+    const request = store.loading("s");
     expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
-    store.loaded("s");
+    store.loaded(request, []);
     expect(readThrough(store.get(), "s", "focused")).toBe(7);
     expect(readThrough(store.get(), "s", "visible")).toBeUndefined();
     expect(readThrough(store.get(), "s", "hidden")).toBeUndefined();
@@ -181,7 +214,9 @@ describe("store", () => {
     store.apply([{ method: "session/read", params: { session_id: "s" } }]);
     expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
     store.apply([{ method: "session/unread", params: { session_id: "s", unread: 9 } }]);
-    store.failed("s", "session not found");
+    const refresh = store.loading("s");
+    expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
+    store.failed(refresh, "session not found");
     expect(readThrough(store.get(), "s", "focused")).toBeUndefined();
   });
 });
