@@ -251,7 +251,7 @@ func (r *relay) rpc(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "expected one JSON request", http.StatusBadRequest)
 		return
 	}
-	if envelope.Method == "iphone/pairing" || envelope.Method == "iphone/unpair" {
+	if envelope.Method == "remote/pairing" || envelope.Method == "remote/unpair" {
 		peer, err := netip.ParseAddrPort(req.RemoteAddr)
 		if err != nil || !peer.Addr().Unmap().IsLoopback() {
 			http.Error(w, "pairing is available only on the Mac running Ox", http.StatusForbidden)

@@ -22,7 +22,7 @@ no session is working. `oxd` and `ox` log to `~/.local/state/ox/oxd.log` and
 ## Reference
 
 - [Configuration](docs/configuration.md) — `config.json`, model catalogs,
-  defaults, startup checks, and `iphone_port`.
+  defaults, startup checks, and `remote_port`.
 - [Files and storage](docs/storage.md) — XDG paths, Keychain items, and worktree
   cleanup rules.
 

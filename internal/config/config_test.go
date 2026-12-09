@@ -137,7 +137,7 @@ func TestWebAddress(t *testing.T) {
 	}
 }
 
-func TestIPhonePort(t *testing.T) {
+func TestRemotePort(t *testing.T) {
 	for _, test := range []struct {
 		value string
 		port  uint16
@@ -152,12 +152,12 @@ func TestIPhonePort(t *testing.T) {
 		t.Run(test.value, func(t *testing.T) {
 			fields := catalog
 			if test.value != "" {
-				fields += `,"iphone_port":` + test.value
+				fields += `,"remote_port":` + test.value
 			}
 			cfg, err := load(t, fields)
 			if !test.valid {
-				if err == nil || !strings.Contains(err.Error(), "iphone_port") {
-					t.Fatalf("invalid iphone_port: %v", err)
+				if err == nil || !strings.Contains(err.Error(), "remote_port") {
+					t.Fatalf("invalid remote_port: %v", err)
 				}
 				return
 			}
@@ -165,11 +165,11 @@ func TestIPhonePort(t *testing.T) {
 				t.Fatal(err)
 			}
 			if test.port == 0 {
-				if cfg.IPhonePort != nil {
-					t.Fatalf("iphone_port configured by default: %d", *cfg.IPhonePort)
+				if cfg.RemotePort != nil {
+					t.Fatalf("remote_port configured by default: %d", *cfg.RemotePort)
 				}
-			} else if cfg.IPhonePort == nil || *cfg.IPhonePort != test.port {
-				t.Fatalf("iphone_port %s did not select port %d", test.value, test.port)
+			} else if cfg.RemotePort == nil || *cfg.RemotePort != test.port {
+				t.Fatalf("remote_port %s did not select port %d", test.value, test.port)
 			}
 		})
 	}

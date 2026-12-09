@@ -19,7 +19,7 @@ requests return `-32600`.
 Clients must continuously read the socket: responses and notifications share the
 stream. Unix clients receive every notification for every session from
 connection time, and paired clients from the reply to
-[`iphone/authenticate`](#iphoneauthenticate). A connection attached with
+[`remote/authenticate`](#remoteauthenticate). A connection attached with
 [`mcp/attach`](#mcp) stops receiving notifications. Notifications can arrive
 before the response to the request that caused them. Each session handles its
 requests one at a time, independently of other sessions. Requests sent without
@@ -147,7 +147,7 @@ ox://kyles-mac.local:8765?fingerprint=t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdr
 ```
 
 The host is the Mac's local hostname under `.local` and the port is the
-configured `iphone_port`, the remote port. `fingerprint` is the SHA-256 of the
+configured `remote_port`, the remote port. `fingerprint` is the SHA-256 of the
 certificate's DER and `secret` is the secret, each in unpadded URL-safe Base64.
 
 The remote port serves TLS 1.3 with that certificate, the `X25519MLKEM768` key
@@ -158,17 +158,17 @@ sides also prove to each other that they hold the secret, so a forged
 certificate pairs with neither. A proof is the HMAC-SHA256, keyed with the
 secret, of the 32 bytes the TLS session exports
 ([RFC 8446 §7.5](https://www.rfc-editor.org/rfc/rfc8446#section-7.5)) with no
-context under the sender's label: `EXPERIMENTAL-ox-iphone` for the client and
+context under the sender's label: `EXPERIMENTAL-ox-remote` for the client and
 `EXPERIMENTAL-ox-mac` for `oxd`.
 
-### `iphone/authenticate`
+### `remote/authenticate`
 
 The first line a paired client sends, with `proof`, its proof in Base64. `oxd`
 answers with its own `proof`, which the client checks before it sends anything
 else:
 
 ```json
-{"jsonrpc":"2.0","id":0,"method":"iphone/authenticate","params":{"proof":"Q5kOFnecTp/TTV4m6kLcOb5BHFgo0CmP7T1aze3pky4="}}
+{"jsonrpc":"2.0","id":0,"method":"remote/authenticate","params":{"proof":"Q5kOFnecTp/TTV4m6kLcOb5BHFgo0CmP7T1aze3pky4="}}
 ```
 
 ```json
@@ -182,26 +182,26 @@ anything else or longer than 4096 bytes. `oxd` holds 16 connections that have
 not yet proved the secret and closes any beyond them. On a connection already
 open, the method returns `-32601`.
 
-### `iphone/pairing`
+### `remote/pairing`
 
-Returns `code`, the pairing code, omitted when no `iphone_port` is configured.
-`iphone/pairing` and `iphone/unpair` are served on the Unix socket; a paired
+Returns `code`, the pairing code, omitted when no `remote_port` is configured.
+`remote/pairing` and `remote/unpair` are served on the Unix socket; a paired
 client's connection returns `-32601` for both.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"iphone/pairing","params":{}}
+{"jsonrpc":"2.0","id":1,"method":"remote/pairing","params":{}}
 ```
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{"code":"ox://kyles-mac.local:8765?fingerprint=t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdrw&secret=tw3kTqf7DUuzw-t1jpenrWxjz0N4Xy7_dLZO1Ow9xtU"}}
 ```
 
-### `iphone/unpair`
+### `remote/unpair`
 
 Replaces the pairing with a new certificate and secret, closes every paired
-client's connection, and returns the new `code` as `iphone/pairing` does. A
-client connects again once it reads that code. Without an `iphone_port` it
-returns `-32000` `iphone_port is not configured`.
+client's connection, and returns the new `code` as `remote/pairing` does. A
+client connects again once it reads that code. Without a `remote_port` it
+returns `-32000` `remote_port is not configured`.
 
 ## OpenRouter methods
 

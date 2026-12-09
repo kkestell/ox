@@ -52,7 +52,7 @@ required `auto_park_minutes`, 0 or more, is how many minutes a session's harness
 stays unused before `oxd` [parks](dev/protocol.md#workspaces-and-sessions) it; 0
 turns parking off, and the built-in configuration sets 5.
 
-The optional `iphone_port` is the remote port, a TCP port from 1024 through
+The optional `remote_port` is the remote port, a TCP port from 1024 through
 65535 for clients on other devices. `oxd` listens on it on every network
 interface, so a client reaches it over the local network or a VPN such as
 Tailscale, and serves it only to [paired](dev/protocol.md#pairing) clients. The

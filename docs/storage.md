@@ -23,7 +23,7 @@ keep their own native conversation files so parked sessions can resume.
 | Launch agents             | `~/Library/LaunchAgents/org.kestell.oxd.plist` and `org.kestell.ox.plist`                                                       |              |
 
 - **Pairing:** holds the self-signed TLS certificate, private key, and 32-byte
-  secret created when `iphone_port` is first configured.
+  secret created when `remote_port` is first configured.
 - **Logs:** the launch agents `make install` loads append each run's output to
   `oxd.log` and `ox.log`.
 - **Installed binaries and launch agents:** `make install` writes them,

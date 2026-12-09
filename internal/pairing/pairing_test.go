@@ -117,7 +117,7 @@ func serve(t *testing.T, file *pairing.File) (string, <-chan bool) {
 // A client holding the code's fingerprint and secret is admitted and
 // accepts oxd's proof. One with another secret, or another pairing's
 // certificate, is not.
-func TestPairedIPhoneIsAdmitted(t *testing.T) {
+func TestPairedClientIsAdmitted(t *testing.T) {
 	file := open(t, filepath.Join(t.TempDir(), "pairing.json"))
 	address, admitted := serve(t, file)
 	code := parse(t, file.Current().Code("mac.local", 8765))
@@ -155,7 +155,7 @@ func TestPairedIPhoneIsAdmitted(t *testing.T) {
 func TestProofIsBoundToItsConnection(t *testing.T) {
 	file := open(t, filepath.Join(t.TempDir(), "pairing.json"))
 	code := parse(t, file.Current().Code("mac.local", 8765))
-	connect := func() (iphone, mac tls.ConnectionState) {
+	connect := func() (remote, mac tls.ConnectionState) {
 		t.Helper()
 		near, far := net.Pipe()
 		t.Cleanup(func() { near.Close(); far.Close() })
@@ -171,9 +171,9 @@ func TestProofIsBoundToItsConnection(t *testing.T) {
 		}
 		return client.ConnectionState(), server.ConnectionState()
 	}
-	firstIPhone, firstMac := connect()
+	firstClient, firstMac := connect()
 	_, secondMac := connect()
-	proof, want, err := pairing.Proofs(code.Secret, firstIPhone)
+	proof, want, err := pairing.Proofs(code.Secret, firstClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestProofIsBoundToItsConnection(t *testing.T) {
 }
 
 // oxd's key exchange is the post-quantum hybrid alone, and its first line an
-// iphone/authenticate request alone.
+// remote/authenticate request alone.
 func TestOtherStreamsAreRefused(t *testing.T) {
 	file := open(t, filepath.Join(t.TempDir(), "pairing.json"))
 	address, admitted := serve(t, file)
@@ -201,7 +201,7 @@ func TestOtherStreamsAreRefused(t *testing.T) {
 
 	for _, line := range []string{
 		`{"jsonrpc":"2.0","id":1,"method":"workspace/list"}`,
-		`{"jsonrpc":"2.0","method":"iphone/authenticate","params":{"proof":"AAAA"}}`,
+		`{"jsonrpc":"2.0","method":"remote/authenticate","params":{"proof":"AAAA"}}`,
 		`GET / HTTP/1.1`,
 	} {
 		c, err := tls.Dial("tcp", address, &tls.Config{InsecureSkipVerify: true})
@@ -229,7 +229,7 @@ func TestOtherStreamsAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	params, _ := json.Marshal(pairing.Proof{Proof: proof})
-	long := `{"jsonrpc":"2.0","id":0,"method":"iphone/authenticate",` + strings.Repeat(" ", 8192) + `"params":` + string(params) + "}\n"
+	long := `{"jsonrpc":"2.0","id":0,"method":"remote/authenticate",` + strings.Repeat(" ", 8192) + `"params":` + string(params) + "}\n"
 	go c.Write([]byte(long))
 	if <-admitted {
 		t.Error("oxd admitted a connection whose first line was 8 KB")

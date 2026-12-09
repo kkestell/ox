@@ -36,9 +36,9 @@ type Config struct {
 	// before oxd stops it, 0 for never. A pointer, so a missing field is told
 	// from 0.
 	AutoParkMinutes *int `json:"auto_park_minutes"`
-	// IPhonePort is the optional remote port, the TCP port for paired clients
+	// RemotePort is the optional remote port, the TCP port for paired clients
 	// on other devices, on every interface.
-	IPhonePort *uint16 `json:"iphone_port,omitempty"`
+	RemotePort *uint16 `json:"remote_port,omitempty"`
 	// WebAddress is the host:port ox serves the web UI on, empty when the
 	// configuration sets none.
 	WebAddress string `json:"web_address,omitempty"`
@@ -126,8 +126,8 @@ func Load(path string) (*Config, error) {
 	if *config.AutoParkMinutes < 0 {
 		return nil, fmt.Errorf("%s: auto_park_minutes must be 0 or more", path)
 	}
-	if config.IPhonePort != nil && *config.IPhonePort < 1024 {
-		return nil, fmt.Errorf("%s: iphone_port must be at least 1024", path)
+	if config.RemotePort != nil && *config.RemotePort < 1024 {
+		return nil, fmt.Errorf("%s: remote_port must be at least 1024", path)
 	}
 	if config.WebAddress != "" {
 		if _, err := WebHost(config.WebAddress); err != nil {

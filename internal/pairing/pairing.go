@@ -84,8 +84,8 @@ func (p *Pairing) Code(host string, port uint16) string {
 // returns the Mac's proof for it, or false when the client does not hold the
 // secret.
 func (p *Pairing) Answer(state tls.ConnectionState, proof []byte) ([]byte, bool) {
-	iphone, mac, err := Proofs(p.secret, state)
-	if err != nil || !hmac.Equal(proof, iphone) {
+	client, mac, err := Proofs(p.secret, state)
+	if err != nil || !hmac.Equal(proof, client) {
 		return nil, false
 	}
 	return mac, true
@@ -97,7 +97,7 @@ func (p *Pairing) Answer(state tls.ConnectionState, proof []byte) ([]byte, bool)
 // The material differs on every connection and is known only to its two ends,
 // so a proof passes on no other connection, such as one to an impostor
 // serving a forged certificate.
-func Proofs(secret []byte, state tls.ConnectionState) (iphone, mac []byte, err error) {
+func Proofs(secret []byte, state tls.ConnectionState) (client, mac []byte, err error) {
 	prove := func(label string) ([]byte, error) {
 		material, err := state.ExportKeyingMaterial(label, nil, sha256.Size)
 		if err != nil {
@@ -107,23 +107,23 @@ func Proofs(secret []byte, state tls.ConnectionState) (iphone, mac []byte, err e
 		proof.Write(material)
 		return proof.Sum(nil), nil
 	}
-	if iphone, err = prove("EXPERIMENTAL-ox-iphone"); err != nil {
+	if client, err = prove("EXPERIMENTAL-ox-remote"); err != nil {
 		return nil, nil, err
 	}
 	if mac, err = prove("EXPERIMENTAL-ox-mac"); err != nil {
 		return nil, nil, err
 	}
-	return iphone, mac, nil
+	return client, mac, nil
 }
 
-// Proof is the parameters of a client's iphone/authenticate request and the
+// Proof is the parameters of a client's remote/authenticate request and the
 // result of oxd's reply: the sender's proof.
 type Proof struct {
 	Proof []byte `json:"proof"`
 }
 
 // Read completes c's TLS handshake and reads its first line, which must be an
-// iphone/authenticate request that fits reader's buffer, all within five
+// remote/authenticate request that fits reader's buffer, all within five
 // seconds. It returns the request's ID and the proof it carries, or false for
 // any other stream.
 func Read(c *tls.Conn, reader *bufio.Reader) (id json.RawMessage, proof []byte, ok bool) {
@@ -136,7 +136,7 @@ func Read(c *tls.Conn, reader *bufio.Reader) (id json.RawMessage, proof []byte, 
 	}
 	request, invalid := jsonrpc.Parse(line)
 	var params Proof
-	if invalid != nil || len(request.ID) == 0 || request.Method != "iphone/authenticate" || json.Unmarshal(request.Params, &params) != nil {
+	if invalid != nil || len(request.ID) == 0 || request.Method != "remote/authenticate" || json.Unmarshal(request.Params, &params) != nil {
 		return nil, nil, false
 	}
 	return request.ID, params.Proof, c.SetDeadline(time.Time{}) == nil

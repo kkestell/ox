@@ -97,7 +97,7 @@ test.describe("without a key", () => {
     await page.keyboard.press("Escape");
     await expect(settings(page)).toHaveCount(0);
     await expect(page).toHaveURL(url);
-    expect(requests.filter((r) => r.method.startsWith("iphone/"))).toEqual([]);
+    expect(requests.filter((r) => r.method.startsWith("remote/"))).toEqual([]);
     expect(requests.filter((r) => r.method === "openrouter/get")).toEqual(
       Array.from({ length: 4 }, () => ({ method: "openrouter/get", params: {} })),
     );

@@ -394,8 +394,8 @@ class Fixture:
                 return self.catalog
             case "skill/list":
                 return dict(skills=self.scene.get("skills", []))
-            case "iphone/pairing":
-                return self.scene.get("iphone_pairing", {})
+            case "remote/pairing":
+                return self.scene.get("remote_pairing", {})
             case "openrouter/get":
                 return dict(key_set=self.openrouter_key)
             case "openrouter/set":
