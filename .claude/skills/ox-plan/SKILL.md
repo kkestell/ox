@@ -17,7 +17,7 @@ Write a plan without changing the code.
 
 ## Explore the code
 
-3. Search the relevant files and read the code to change, nearby examples, public APIs, and tests. Look beyond the files to change at the rest of the codebase: whether it already does this, whether an existing abstraction has the wrong shape for the change, and whether the change would extend the architecture naturally or sit bolted on. Follow an existing pattern when it is sound.
+3. Search the relevant files and read the code to change, nearby examples, public APIs, and tests. Look beyond the files to change at the rest of the codebase: whether it already does this, whether an existing abstraction has the wrong shape for the change, and whether the change would extend the architecture naturally or sit bolted on. Follow an existing pattern when it is sound. For a problem other software already solves, such as keeping a reader's place in a scrolling list, find what established apps use, check that it holds on every platform the change runs on, and plan on that. An approach `docs/dev/architecture.md` records for code that does not exist yet is not settled: research it like any other.
 
 ## Check the input
 

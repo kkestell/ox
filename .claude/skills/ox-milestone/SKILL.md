@@ -24,11 +24,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 
 1. Read `<milestone> $ARGUMENTS </milestone>`, the milestone file it names, `docs/dev/web-ui/reference/README.md`, and the milestone files before it. If `$ARGUMENTS` carries `-- fix:`, the changes after it are the milestone's work instead of the whole file.
 2. Check that `git status --short` is empty. Otherwise stop and report what is there.
-3. If `.agents/handoffs/<milestone file name>` exists, take its task list and continue from it. Otherwise list the tasks. For Foundation, the sidebar, the transcript, and files, the first task's description asks its planner to research the options for that area's state and rendering and measure where it matters; the task records the approach in `docs/dev/architecture.md` and builds its first piece on it. Until the performance milestone, a task avoids work that is obviously wasted. Examples of what such an approach might settle, not decisions:
-   - An update re-renders only the components that read what changed.
-   - Finished Markdown is parsed and rendered once; streaming re-renders only the growing tail.
-   - Bursts of streaming updates apply at most once per frame.
-   - Long lists render only what is near the viewport.
+3. If `.agents/handoffs/<milestone file name>` exists, take its task list and continue from it. Otherwise list the tasks. Each task settles only the approach its own change needs, when it is built: its planner researches what established apps use for that problem and measures where it matters, the task records the approach in `docs/dev/architecture.md`, and a later task that needs more researches its own part. Until the performance milestone, a task avoids work that is obviously wasted.
 
 ## Run the tasks
 
