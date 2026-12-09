@@ -13,7 +13,7 @@ Write a plan without changing the code.
 ## Establish the work
 
 1. Read `<feature_description> $ARGUMENTS </feature_description>`. If it is empty, reply that it names nothing to plan and stop.
-2. If it names a milestone file in `docs/dev/web-ui/milestones/`, read that file, the milestone files before it, and `docs/dev/web-ui/reference/README.md`. Together they are the brief: plan to deliver only the rules the task names, keep every rule and decision they record, and settle what they leave open yourself, except product questions. Each behavior rule the task delivers gets a test; how it looks is left to the visual check. If it names a brief in `.agents/briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
+2. If it names a milestone file in `docs/dev/web-ui/milestones/`, read that file, the milestone files before it, and `docs/dev/web-ui/reference/README.md`. Together they are the brief: plan to deliver only the rules the task names, keep every rule and decision they record, and settle what they leave open yourself, except product questions. Each behavior rule the task delivers gets a test; how it looks is left to the closing visual check. Do not inspect screenshots to plan unless a specific design question requires one; do not prescribe scene parity comparisons during Work. If it names a brief in `.agents/briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
 
 ## Explore the code
 

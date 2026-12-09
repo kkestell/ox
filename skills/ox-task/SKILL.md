@@ -23,7 +23,7 @@ Start each stage as a new child session with `create_session`, in this checkout,
 | Work, documentation task | `pi` | `openai/gpt-6.2-sol` | `high` |
 | Review | `pi` | `openai/gpt-6.2-sol` | `high` |
 | Visual | `pi` | `openai/gpt-6.2-sol` | `high` |
-| Fix, simple | `claude` | `claude-sonnet-5-5` | `high` |
+| Fix, simple | `pi` | `openai/gpt-6.2-sol` | `high` |
 | Fix, complex | `pi` | `openai/gpt-6.2-astra` | `high` |
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
@@ -32,7 +32,7 @@ Every stage session, on either harness, gets the appropriate message below and f
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
-Call `read_session` only to read a session's final report past the 400-character cut. Act on a session's report and on `git status --short`, and open only the file that holds a fact you need, such as the plan's Check your assumptions or the review's findings table.
+Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the staged artifacts. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration; the waiting line and final task report suffice.
 
 After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; ask the user with the AskUserQuestion tool only when progress requires their decision or an external change.
 

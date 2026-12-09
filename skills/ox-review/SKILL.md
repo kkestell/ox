@@ -38,7 +38,7 @@ This skill and `.agents/reviews/` are for code reviews. Plan critiques and stand
 
 8. Fix every `Trivial` finding. If a fix turns out to need a decision, revert it and mark the finding `Needs decision`.
 9. Ask the user about each `Needs decision` finding with the AskUserQuestion tool, as the user experiences the product: what they would see happen, the options as they would experience them, and a recommendation, without code names or internal mechanisms. Fix it as the user chooses.
-10. Validate the fixes. Fix failures before continuing. Change each finding's label to `Fixed`.
+10. Validate the fixes. Fix failures before continuing. Change each finding's label to `Fixed`. Do not repeat Work's visual verification or inspect its captures; inspect an image only when necessary to confirm or validate a specific finding. Leave scene parity comparisons to the milestone's closing Visual stage.
 
 ## Report
 
