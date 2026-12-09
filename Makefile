@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
+.PHONY: run-dev restart-dev install run build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
 	format-go format-web format-docs measure install-hooks install-skills compare profile-transcript FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
@@ -23,7 +23,7 @@ WEB_DIST := $(WEB)/dist/index.html
 WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
 WEB_FILES := .state/web-files
 
-# run-dev runs oxd built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
+# run-dev runs oxd and ox built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
 DEV := python3 $(CURDIR)/scripts/dev.py
 
@@ -37,6 +37,18 @@ ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 
 restart-dev:
 	@pkill -USR2 $(ANCESTORS) -xf '[^ ]*[Pp]ython[0-9.]* $(CURDIR)/scripts/dev\.py' ||{ echo "make run-dev is not running in $(CURDIR)" >&2; exit 1; }
+
+# install builds Ox without the race detector, installs it in the Ox data
+# directory, and runs oxd and ox as launchd agents, restarting them when they
+# already run.
+install: $(WEB_DIST)
+	go build -buildvcs=false -o .state/install/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	scripts/install.py .state/install
+
+# run starts the installed oxd and ox that are not running, such as after
+# Quit in the menu bar.
+run:
+	scripts/install.py run
 
 # build-go leaves the commit out of the binaries, so a binary changes only with
 # its code, and restart-dev leaves a service whose code is unchanged running.

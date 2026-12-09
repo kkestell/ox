@@ -1,4 +1,4 @@
-// Package pairingtest is the iPhone's side of pairing, for tests of oxd's.
+// Package pairingtest is the client's side of pairing, for tests of oxd's.
 package pairingtest
 
 import (
@@ -46,10 +46,10 @@ func Parse(code string) (Code, error) {
 	return Code{Host: parsed.Host, Fingerprint: fingerprint, Secret: secret}, nil
 }
 
-// ErrNotPaired is Dial's error when oxd refuses the iPhone's proof.
+// ErrNotPaired is Dial's error when oxd refuses the client's proof.
 var ErrNotPaired = errors.New("oxd refused the proof")
 
-// Dial connects to oxd's iPhone port at address as an iPhone that scanned
+// Dial connects to oxd's remote port at address as a client that read
 // code does: it accepts only the certificate with code's fingerprint, sends
 // its proof, and checks oxd's. The connection it returns has read nothing
 // past oxd's reply.

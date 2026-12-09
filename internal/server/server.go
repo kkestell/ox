@@ -31,12 +31,12 @@ type Server struct {
 	worktrees  string // the absolute directory new worktrees are made in
 	skills     string // the user's skills directory
 	openrouter openrouter.Key
-	// pairing is what pairs iPhones with oxd, nil without an iPhone port. It
+	// pairing is what pairs clients with oxd, nil without a remote port. It
 	// is replaced, and a remote connection is checked against it and joins
 	// conns, while connsMu is held, so no connection outlives the pairing
 	// that admitted it.
 	pairing *pairing.File
-	// host is the name iPhones on the local network reach this Mac by.
+	// host is the name clients on the local network reach this Mac by.
 	host func() (string, error)
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
@@ -69,7 +69,7 @@ type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks sessions
 // after the time cfg sets. skill/list serves the skills in
-// skills, iPhones pair with iphone, which is nil when cfg sets no iPhone
+// skills, clients pair with iphone, which is nil when cfg sets no remote
 // port, and the openrouter/ methods read and change key.
 func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, iphone *pairing.File, key openrouter.Key) (*Server, error) {
 	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, skills, key)
@@ -126,18 +126,18 @@ func (s *Server) Serve(listener net.Listener) error {
 	return s.serve(listener, nil)
 }
 
-// ServeRemote accepts app connections through the optional iPhone port, each
-// over TLS from an iPhone that proves it is paired.
+// ServeRemote accepts connections through the optional remote port, each
+// over TLS from a client that proves it is paired.
 func (s *Server) ServeRemote(listener net.Listener) error {
 	return s.serve(listener, s.pairing.TLS())
 }
 
-// maxUnproven is how many connections on the iPhone port can be short of
+// maxUnproven is how many connections on the remote port can be short of
 // proving they are paired at once.
 const maxUnproven = 16
 
-// serve accepts listener's connections, as iPhones' over TLS when iphone is
-// not nil. A connection on the iPhone port beyond maxUnproven is closed at
+// serve accepts listener's connections, as clients' over TLS when iphone is
+// not nil. A connection on the remote port beyond maxUnproven is closed at
 // once, so strangers hold a bounded share of oxd's files.
 func (s *Server) serve(listener net.Listener, iphone *tls.Config) error {
 	unproven := make(chan struct{}, maxUnproven)
@@ -171,7 +171,7 @@ func (s *Server) serveConn(netConn net.Conn) {
 	s.read(c, bufio.NewReader(netConn), true)
 }
 
-// serveIPhone serves an iPhone that proves it is paired, and calls decided
+// serveIPhone serves a client that proves it is paired, and calls decided
 // once it has or has not.
 func (s *Server) serveIPhone(netConn *tls.Conn, decided func()) {
 	reader := bufio.NewReader(netConn)
@@ -184,7 +184,7 @@ func (s *Server) serveIPhone(netConn *tls.Conn, decided func()) {
 
 // read handles each request c sends on its own goroutine, so a slow session
 // holds up only the requests waiting for it, until c, which is in conns,
-// closes. canAttach is whether c's first line may be mcp/attach. An iPhone's
+// closes. canAttach is whether c's first line may be mcp/attach. A client's
 // connection has no iphone/pairing or iphone/unpair.
 func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 	defer func() {
@@ -219,7 +219,7 @@ func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 				continue
 			}
 		}
-		// The pairing is the Mac's to show and replace. An iPhone that could
+		// The pairing is the Mac's to show and replace. A client that could
 		// ask for it as it is unpaired would learn the code that replaces its
 		// own.
 		if c.remote && (request.Method == "iphone/pairing" || request.Method == "iphone/unpair") {
@@ -234,8 +234,8 @@ func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 	}
 }
 
-// admit returns the connection of an iPhone that proves it is paired, with
-// oxd's own proof queued ahead of everything else it will receive. An iPhone
+// admit returns the connection of a client that proves it is paired, with
+// oxd's own proof queued ahead of everything else it will receive. A client
 // with the wrong proof is told so and closed; any other stream, such as
 // HTTP, is closed unanswered. Either returns nil.
 func (s *Server) admit(netConn *tls.Conn, reader *bufio.Reader) *conn {

@@ -13,7 +13,7 @@ import (
 // queue drained by a single writer, so agents never wait on a client.
 type conn struct {
 	net       net.Conn
-	remote    bool // an iPhone's, through the iPhone port
+	remote    bool // a client's, through the remote port
 	out       chan any
 	done      chan struct{}
 	closeOnce sync.Once
@@ -63,7 +63,7 @@ func (c *conn) close() {
 const clientWriteTimeout = 5 * time.Second
 
 // deadlineWriter gives each write clientWriteTimeout to make progress. It
-// sits beneath an iPhone connection's TLS, which a timed-out write would
+// sits beneath a client connection's TLS, which a timed-out write would
 // otherwise break for good.
 type deadlineWriter struct {
 	net.Conn

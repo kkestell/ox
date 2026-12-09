@@ -30,7 +30,7 @@ import (
 )
 
 // A ".." after a symlink names the symlink target's parent, which is where
-// Ox.app and ox-mcp find the socket when they dial the path.
+// ox and ox-mcp find the socket when they dial the path.
 func TestSocketPathResolvesLinksBeforeDotDot(t *testing.T) {
 	// t.TempDir is too long for a socket path on macOS.
 	dir, err := os.MkdirTemp("", "oxd")

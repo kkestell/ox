@@ -4,6 +4,21 @@ Ox runs Claude Code, Ur, and Pi sessions side by side in a web client for the
 desktop and the iPhone. Sessions run locally on your Mac inside `oxd`, keeping
 work alive after you close the page, and either device can drive them.
 
+## Running Ox
+
+```sh
+make install   # build Ox, install it, and run oxd and ox as launch agents
+make run       # start the installed oxd and ox after Quit
+```
+
+Ox then starts at login and serves the web client at the configuration's
+`web_address`, `localhost:8080` in the built-in configuration. Its menu bar item
+has **Show Ox**, which opens the web client in the default browser, and
+**Quit**, which stops `ox` and `oxd` until `make run` or the next login.
+`make install` again installs the checkout's code and restarts both; run it when
+no session is working. `oxd` and `ox` log to `~/.local/state/ox/oxd.log` and
+`ox.log`.
+
 ## Reference
 
 - [Configuration](docs/configuration.md) — `config.json`, model catalogs,
@@ -14,7 +29,7 @@ work alive after you close the page, and either device can drive them.
 ## Development
 
 ```sh
-make run-dev            # run oxd built from this checkout, with state under .state/
+make run-dev            # run oxd and ox built from this checkout, with state under .state/, and open Ox
 make restart-dev        # rebuild and restart what changed in run-dev
 make build-go           # build the web client and the Go binaries into bin/
 make build-web          # build the web client into cmd/ox/web/dist

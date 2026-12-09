@@ -79,7 +79,7 @@ func TestFileKeepsThePairing(t *testing.T) {
 	}
 }
 
-// serve answers iPhones on a loopback port as oxd does: each connection's
+// serve answers clients on a loopback port as oxd does: each connection's
 // outcome arrives on the channel it returns, after the reply, if any, is
 // written.
 func serve(t *testing.T, file *pairing.File) (string, <-chan bool) {
@@ -114,7 +114,7 @@ func serve(t *testing.T, file *pairing.File) (string, <-chan bool) {
 	return listener.Addr().String(), admitted
 }
 
-// An iPhone holding the code's fingerprint and secret is admitted and
+// A client holding the code's fingerprint and secret is admitted and
 // accepts oxd's proof. One with another secret, or another pairing's
 // certificate, is not.
 func TestPairedIPhoneIsAdmitted(t *testing.T) {
@@ -128,7 +128,7 @@ func TestPairedIPhoneIsAdmitted(t *testing.T) {
 	}
 	defer c.Close()
 	if !<-admitted {
-		t.Fatal("oxd refused a paired iPhone")
+		t.Fatal("oxd refused a paired client")
 	}
 	state := c.(*tls.Conn).ConnectionState()
 	if state.Version != tls.VersionTLS13 || state.CurveID != tls.X25519MLKEM768 {
@@ -140,13 +140,13 @@ func TestPairedIPhoneIsAdmitted(t *testing.T) {
 	wrong := code
 	wrong.Secret = stranger.Secret
 	if _, err := pairingtest.Dial(address, wrong); err == nil {
-		t.Error("an iPhone with another secret was admitted")
+		t.Error("a client with another secret was admitted")
 	}
 	if <-admitted {
-		t.Error("oxd admitted an iPhone with another secret")
+		t.Error("oxd admitted a client with another secret")
 	}
 	if _, err := pairingtest.Dial(address, stranger); err == nil || errors.Is(err, pairingtest.ErrNotPaired) {
-		t.Errorf("an iPhone accepted a certificate other than its code's: %v", err)
+		t.Errorf("a client accepted a certificate other than its code's: %v", err)
 	}
 }
 

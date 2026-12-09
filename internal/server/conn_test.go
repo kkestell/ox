@@ -14,7 +14,7 @@ import (
 )
 
 func TestRemoteConnectionWrites(t *testing.T) {
-	// An iPhone's connection is TLS over the socket, as serve makes it.
+	// A client's connection is TLS over the socket, as serve makes it.
 	file, err := pairing.Open(filepath.Join(t.TempDir(), "pairing.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestRemoteConnectionWrites(t *testing.T) {
 		return server, client
 	}
 	plain := func(_ *testing.T, socket, peer net.Conn) (net.Conn, net.Conn) { return socket, peer }
-	for name, wrap := range map[string]func(*testing.T, net.Conn, net.Conn) (net.Conn, net.Conn){"progressing reader": plain, "progressing iPhone": secure} {
+	for name, wrap := range map[string]func(*testing.T, net.Conn, net.Conn) (net.Conn, net.Conn){"progressing reader": plain, "progressing client": secure} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})

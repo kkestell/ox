@@ -38,8 +38,8 @@ func main() {
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
-	pairingPath := flag.String("pairing", "", "override the iPhone pairing in the user state directory")
-	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; Ox.app passes it")
+	pairingPath := flag.String("pairing", "", "override the pairing in the user state directory")
+	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Show Ox and Quit; make install passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
 	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
 	fakeHarness := flag.Bool("fake", false, "add the in-process fake harness as fake; the UI tests pass it")
@@ -124,7 +124,7 @@ func main() {
 		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key)
 	}
 	if *menuBar {
-		err = runInMenuBar(serve)
+		err = runInMenuBar(serve, cfg.WebAddress)
 	} else {
 		err = serve()
 	}
@@ -133,14 +133,14 @@ func main() {
 	}
 }
 
-// iphoneListener is the iPhone port and the pairing iPhones connect to it
+// iphoneListener is the remote port and the pairing clients connect to it
 // with.
 type iphoneListener struct {
 	net.Listener
 	pairing *pairing.File
 }
 
-// listenIPhone binds port on every interface, so an iPhone reaches it over
+// listenIPhone binds port on every interface, so a client reaches it over
 // any network the Mac is on, and opens the pairing at path. Without a port it
 // returns nil.
 func listenIPhone(port *uint16, path string) (*iphoneListener, error) {
@@ -149,7 +149,7 @@ func listenIPhone(port *uint16, path string) (*iphoneListener, error) {
 	}
 	file, err := pairing.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open the iPhone pairing: %w", err)
+		return nil, fmt.Errorf("open the pairing: %w", err)
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(int(*port))))
 	if err != nil {
@@ -309,8 +309,8 @@ func defaultPath(flag *string, path func() (string, error)) {
 }
 
 // absolute returns path made absolute with the working directory. It keeps
-// ".." so the filesystem resolves symlinks before it, as it does when Ox.app
-// and ox-mcp dial the path.
+// ".." so the filesystem resolves symlinks before it, as it does when ox and
+// ox-mcp dial the path.
 func absolute(path string) (string, error) {
 	if filepath.IsAbs(path) {
 		return path, nil

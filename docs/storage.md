@@ -12,20 +12,23 @@ keep their own native conversation files so parked sessions can resume.
 | Skills                    | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                                                                          |              |
 | Database                  | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                                                                          | `-db`        |
 | Ur conversations          | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                                                                              | `-ur`        |
-| iPhone pairing            | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`   |
+| Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`   |
 | Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`    |
 | Session worktrees         | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)                                                                 | `-worktrees` |
 | Claude's generated plugin | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)                                                                       | `-plugin`    |
 | Pi's generated extension  | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)                                                                     | `-pi`        |
 | `oxd` log                 | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)                                                                      |              |
-| Unsent drafts (Mac)       | `$XDG_STATE_HOME/ox/drafts/` (`~/.local/state/ox/drafts/`)                                                                      |              |
-| Unsent drafts (iPhone)    | App Support `drafts/<pairing-id>/` on the iPhone                                                                                |              |
+| `ox` log                  | `$XDG_STATE_HOME/ox/ox.log` (`~/.local/state/ox/ox.log`)                                                                        |              |
+| Installed binaries        | `$XDG_DATA_HOME/ox/bin/` (`~/.local/share/ox/bin/`)                                                                             |              |
+| Launch agents             | `~/Library/LaunchAgents/org.kestell.oxd.plist` and `org.kestell.ox.plist`                                                       |              |
 
-- **iPhone pairing:** holds the self-signed TLS certificate, private key, and
-  32-byte secret created when `iphone_port` is first configured.
-- **`oxd` log:** written by `Ox.app`, appending output across runs it starts.
-- **Drafts:** when `Ox.app` runs with `--socket PATH`, drafts live in `drafts/`
-  beside that socket so separate daemons do not share drafts.
+- **Pairing:** holds the self-signed TLS certificate, private key, and 32-byte
+  secret created when `iphone_port` is first configured.
+- **Logs:** the launch agents `make install` loads append each run's output to
+  `oxd.log` and `ox.log`.
+- **Installed binaries and launch agents:** `make install` writes them,
+  replacing the binaries and restarting both agents on each run. `make run`
+  starts the installed agents that are not running.
 - **Generated plugin and extension:** regenerated on `oxd` startup from your
   installed skills and Ox's built-in Pi extension.
 
@@ -42,10 +45,9 @@ retry.
 
 ## Keychain items
 
-| Platform | Service / Account                                        | Purpose                                                          |
-| -------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| Mac      | macOS login Keychain (`com.kkestell.ox` / `openrouter`)  | OpenRouter API key used by Ur and Auto mode's decision model.    |
-| iPhone   | iOS device-only Keychain (`com.kkestell.ox` / `pairing`) | Paired Mac address, certificate fingerprint, and pairing secret. |
+| Platform | Service / Account                                       | Purpose                                                       |
+| -------- | ------------------------------------------------------- | ------------------------------------------------------------- |
+| Mac      | macOS login Keychain (`com.kkestell.ox` / `openrouter`) | OpenRouter API key used by Ur and Auto mode's decision model. |
 
 ## Native conversations
 
@@ -74,7 +76,7 @@ Before removing a managed worktree, `oxd` refuses if removal would lose work:
 2. The worktree has submodule commits that are not pushed to a remote.
 3. The worktree `HEAD` is detached (not on a branch).
 
-On **Archive**, `Ox.app` shows the exact reason in a confirmation dialog and
-lets you confirm **Archive** to discard the worktree anyway. On **Delete**,
+On **Archive**, the web client shows the exact reason in a confirmation dialog
+and lets you confirm **Archive** to discard the worktree anyway. On **Delete**,
 there is no force-discard override—commit or archive first. Local workspace
 folders (sessions started with **Work Locally**) are never removed.

@@ -36,8 +36,8 @@ type Config struct {
 	// before oxd stops it, 0 for never. A pointer, so a missing field is told
 	// from 0.
 	AutoParkMinutes *int `json:"auto_park_minutes"`
-	// IPhonePort is the optional TCP port for the iPhone client, on every
-	// interface.
+	// IPhonePort is the optional remote port, the TCP port for paired clients
+	// on other devices, on every interface.
 	IPhonePort *uint16 `json:"iphone_port,omitempty"`
 	// WebAddress is the host:port ox serves the web UI on, empty when the
 	// configuration sets none.
