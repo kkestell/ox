@@ -17,6 +17,8 @@ Ox is replacing its deleted SwiftUI app with a React web client, built on the `w
 - Start each milestone orchestrator with `create_session`, harness `claude`, model `claude-opus-5-5`, effort `high`, in this checkout, titled `Milestone: <number> <name>`. Never send a finished orchestrator more work; a new round of work is a new orchestrator.
 - A milestone orchestrator's turn ends each time it waits on a stage session, with a line beginning `Waiting:`. Such a report needs no reply unless it shows a process problem, as Watch the process describes. Act on a report that is a milestone report or names a blocker.
 - Ask the user with the AskUserQuestion tool.
+- The user sees every session. Answer a `Waiting:` line or a task report with at most one line and no tool calls. Write more only to ask a decision or report a problem.
+- Check a report only where a wrong report costs something: the commit you build on, code a decision depends on, or a claim about the environment. Take staged doc edits and relayed decisions from the report.
 - Every session shares the checkout's index. Commit a change of your own, such as a skill edit the user approved, with `git commit --only <files>`, never with a plain `git commit`.
 - Only the user approves a merge, a push to `main`, or a pull request.
 
@@ -42,6 +44,8 @@ When the milestone's last task starts, sweep the whole milestone: read the orche
 3. Start a milestone orchestrator with this message:
 
    > Run `/ox-milestone <milestone file>`. When the milestone is done, reply with `/ox-milestone`'s final response.
+
+   When its report begins with `Handoff:`, archive it and start a fresh orchestrator with the same message.
 
 4. When its milestone report arrives, bring the user the report with a link to the milestone's retro, and ask with the AskUserQuestion tool whether to sign off the milestone, after they have looked through its side-by-sides under `.state/compare/` and checked the client on a real iPhone.
 5. If the user asks for changes, archive the orchestrator and start a new one with this message, then go to step 4:

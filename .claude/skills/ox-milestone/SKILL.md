@@ -16,6 +16,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 - Whenever your turn ends while a stage session runs, end it with one line, `Waiting: <stage> for <task>`. When a task was committed since your last turn ended, put `/ox-task`'s final response before that line.
 - Ask the user nothing directly. When a decision, a blocker, or a flaky test needs the user, end your turn with a line beginning `Decision:` that gives the question, its options, and your recommendation; the top orchestrator asks the user and sends you the answer. Raise only what the milestone file, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle.
 - Never call `read_session`.
+- After every three tasks committed in your run, hand off before starting the next: write `.agents/handoffs/<milestone file name>` with the task list (committed tasks with their commits; remaining tasks with their rules, scenes, and difficulty), open decisions, and anything a fresh orchestrator needs that the milestone file, the skills, and the commits do not hold. Commit it with `git commit --only` and reply with one line, `Handoff: <path>`.
 - A task is small: one reviewable change, such as one rule group, one component, or one tool. Order tasks so each builds on committed work.
 - Every session shares the checkout's index. A change that belongs to no task in flight, such as a decision for later milestones recorded in their files, lands at once as its own commit with `git commit --only <files>`, never with a plain `git commit`.
 
@@ -23,7 +24,7 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 
 1. Read `<milestone> $ARGUMENTS </milestone>`, the milestone file it names, `docs/dev/web-ui/reference/README.md`, and the milestone files before it. If `$ARGUMENTS` carries `-- fix:`, the changes after it are the milestone's work instead of the whole file.
 2. Check that `git status --short` is empty. Otherwise stop and report what is there.
-3. List the tasks. For Foundation, the sidebar, the transcript, and files, the first task's description asks its planner to research the options for that area's state and rendering and measure where it matters; the task records the approach in `docs/dev/architecture.md` and builds its first piece on it. Until the performance milestone, a task avoids work that is obviously wasted. Examples of what such an approach might settle, not decisions:
+3. If `.agents/handoffs/<milestone file name>` exists, take its task list and continue from it. Otherwise list the tasks. For Foundation, the sidebar, the transcript, and files, the first task's description asks its planner to research the options for that area's state and rendering and measure where it matters; the task records the approach in `docs/dev/architecture.md` and builds its first piece on it. Until the performance milestone, a task avoids work that is obviously wasted. Examples of what such an approach might settle, not decisions:
    - An update re-renders only the components that read what changed.
    - Finished Markdown is parsed and rendered once; streaming re-renders only the growing tail.
    - Bursts of streaming updates apply at most once per frame.
