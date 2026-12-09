@@ -36,3 +36,14 @@ The milestone files and this list win over the references.
   occupying its own phone level, not the reference's dialog.
 - `file-preview` on the phone shows the containing folder subtitle and unwrapped
   source lines, as required by Milestone 5.
+- `parity-settings-openrouter`, `parity-settings-openrouter-empty`, and
+  `parity-settings-key-error` show iPhone Pairing, which the client leaves out.
+- The spinner, transcript, composer, status line, and desktop headers follow
+  `133ecd9`: a spinner whose spokes fade behind the leading one; tool names and
+  arguments on one baseline; transcript edges inset to the composer's plus and
+  send disc; disclosure chevrons in the secondary label color; an icon-sized,
+  opaque scroll-to-bottom button; a composer frame holding only Attach, the
+  editor, and Send or Stop, with the settings menu and context ring in the
+  status line; the sidebar toggle before the section tabs, New Session in the
+  sidebar header, and header buttons on the tabs' bordered track; and
+  new-session pickers indented to the status line.
