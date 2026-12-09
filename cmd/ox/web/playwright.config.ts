@@ -1,8 +1,7 @@
-import { resolve } from "node:path";
 import { defineConfig, type Project } from "@playwright/test";
 
 // Opt-in: one physical Safari foreground, not a browser pool.
-const ios: Project[] = process.env.OX_IOS_UDID
+const ios: Project[] = process.env.PLAYWRIGHT_IOS_EXECUTABLE
   ? [
       {
         name: "ios",
@@ -10,10 +9,8 @@ const ios: Project[] = process.env.OX_IOS_UDID
         testMatch: "navigation.spec.ts",
         use: {
           browserName: "webkit",
-          launchOptions: { executablePath: resolve(import.meta.dirname, "ios/browser.py") },
-          viewport: { width: 402, height: 714 },
-          deviceScaleFactor: 3,
-          isMobile: true,
+          launchOptions: { executablePath: process.env.PLAYWRIGHT_IOS_EXECUTABLE },
+          viewport: null,
           hasTouch: true,
           trace: "off",
         },
