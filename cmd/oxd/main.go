@@ -45,6 +45,13 @@ func main() {
 	fakeHarness := flag.Bool("fake", false, "add the in-process fake harness as fake; the UI tests pass it")
 	flag.Parse()
 	key := openRouterKey(*keyFromEnv)
+	// Reading the key now raises any Keychain prompt as Ox starts, not at the
+	// first request that needs the key.
+	go func() {
+		if _, err := key.Get(); err != nil && !errors.Is(err, openrouter.ErrNoKey) {
+			log.Printf("read the openrouter api key: %v", err)
+		}
+	}()
 	defaultPath(socketPath, paths.Socket)
 	defaultPath(dbPath, paths.Database)
 	defaultPath(configPath, paths.Config)

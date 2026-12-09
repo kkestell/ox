@@ -231,8 +231,9 @@ user about any other Ox tool.
 
 `oxd` holds the OpenRouter API key, which Ur and the decision model use, in a
 Keychain item by default, or in memory from `OPENROUTER_API_KEY` with
-`-openrouter-key-env`, as `make run-dev` runs it. It passes the key to each `ur`
-on a pipe, never in an environment.
+`-openrouter-key-env`, as `make run-dev` runs it. It reads the key once at
+startup, so any Keychain prompt appears as Ox starts, and passes the key to each
+`ur` on a pipe, never in an environment.
 
 ### The Claude agent
 
