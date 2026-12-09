@@ -2,6 +2,8 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
   padding: var(--space-6);
   overflow-wrap: anywhere;
 }
@@ -23,7 +25,30 @@
   margin: 0;
 }
 
-.transcript :is(.prompt, .reply, blockquote, li) > * + * {
+.reasoning {
+  position: relative;
+  color: var(--color-label-secondary);
+}
+
+.measurement {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.measurement > span {
+  display: inline-block;
+  width: max-content;
+  white-space: nowrap;
+}
+
+.measurement > span::before {
+  content: attr(data-summary);
+}
+
+.transcript :is(.prompt, .reply, .reasoningBody, blockquote, li) > * + * {
   margin-block-start: var(--space-4);
 }
 

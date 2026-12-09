@@ -3,7 +3,13 @@ import { expect, test } from "./oxd.ts";
 
 test.use({
   scene: {
-    histories: { Aa1: [{ type: "text", text: "# Session notes" }, { type: "done" }] },
+    histories: {
+      Aa1: [
+        { type: "text", text: "# Session notes" },
+        { type: "reasoning", text: "A thought\n\nReasoning survives refresh." },
+        { type: "done" },
+      ],
+    },
     workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
   },
 });
@@ -58,6 +64,11 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
   await expect(heading(page, "Alpha")).toBeVisible();
   const notes = heading(page, "Session notes");
   await expect(notes).toBeVisible();
+  const reasoning = button(page, "Reasoning");
+  const body = page.getByText("Reasoning survives refresh.", { exact: true });
+  await reasoning.click();
+  await expect(reasoning).toHaveAttribute("aria-expanded", "true");
+  await expect(body).toBeVisible();
   await oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text: "Only before refresh" });
   const transient = page.getByText("Only before refresh", { exact: true });
   await expect(transient).toBeVisible();
@@ -90,9 +101,13 @@ test("a dropped stream shows Reconnecting and reconnects with the page left in p
   await requested;
   await expect(notes).toBeVisible();
   await expect(transient).toBeVisible();
+  await expect(reasoning).toHaveAttribute("aria-expanded", "true");
+  await expect(body).toBeVisible();
   gate.resolve();
   await expect(transient).toHaveCount(0);
   await expect(notes).toHaveCount(1);
+  await expect(reasoning).toHaveAttribute("aria-expanded", "true");
+  await expect(body).toBeVisible();
   await expect(reconnecting(page)).toHaveCount(0);
   await expect(heading(page, "Alpha")).toBeVisible();
   if (isPhone()) {

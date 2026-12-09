@@ -45,10 +45,10 @@ export type Update =
       | { from: string; reports?: never }
       | { from?: never; reports: unknown[] }
     ))
-  | { type: "text_delta"; text: string; message_id?: string }
+  | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
   | { type: "state"; state: Exclude<SessionState, "parked"> }
   | { type: "approval"; request_id: string; request: unknown }
-  | { type: "reasoning_delta" | "tool_use" | "tool_result" | "result" | "exited" | "parked" }
+  | { type: "tool_use" | "tool_result" | "result" | "exited" | "parked" }
   | { type: "prompt_queued" | "prompt_cancelled" | "approval_answered" | "approval_cancelled" | "usage" | "context" };
 
 // Methods maps each method to its params and result.
