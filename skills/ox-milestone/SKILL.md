@@ -1,6 +1,6 @@
 ---
 name: ox-milestone
-description: Carry one milestone of the web client rewrite from its file in `docs/dev/web-ui/milestones/`, splitting it into small tasks and running each with `/ox-task`, then report the milestone. Use as a milestone orchestrator started by `/ox-build`. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+description: Carry one milestone of the web client rewrite from its file in `docs/dev/web-ui/milestones/`, splitting it into small tasks and running each with `/ox-task`, then bring the milestone to the user for sign-off. The user starts it in its own session. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
 argument-hint: "[milestone file] [-- fix: changes the user asked for]"
 ---
 
@@ -15,7 +15,9 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 - Run one task at a time with `/ox-task`, which starts and archives the stage sessions. Start no other sessions.
 - Whenever your turn ends while a stage session runs, end it with one line, `Waiting: <stage> for <task>`. When a task was committed since your last turn ended, put `/ox-task`'s final response before that line.
 - When a decision, a blocker, or a flaky test needs the user, ask the user yourself with the AskUserQuestion tool, giving the options and your recommendation. Raise only what the milestone file, `docs/dev/web-ui/reference/README.md`, `AGENTS.md`, and `docs/dev/architecture.md` do not settle. Stage sessions ask the user their own questions; their answers stay with them.
-- Never call `read_session`.
+- Call `read_session` only to read a session's final report past the 400-character cut.
+- Record each workflow or tooling problem as it comes up in `.agents/retros/<milestone file name>`: what happened, what it cost, and the fix or proposal.
+- Work on `main` and commit there.
 - After every three tasks committed in your run, hand off before starting the next: write `.agents/handoffs/<milestone file name>` with the task list (committed tasks with their commits; remaining tasks with their rules, scenes, and difficulty), open decisions, and anything a fresh orchestrator needs that the milestone file, the skills, and the commits do not hold. Commit it with `git commit --only` and reply with one line, `Handoff: <path>`.
 - A task is small: one reviewable change, such as one rule group, one component, or one tool. Order tasks so each builds on committed work.
 - Every session shares the checkout's index. A change that belongs to no task in flight, such as a decision for later milestones recorded in their files, lands at once as its own commit with `git commit --only <files>`, never with a plain `git commit`.
@@ -35,7 +37,8 @@ Deliver everything the milestone file asks for, one small task at a time, and re
 ## Close the milestone
 
 7. When every rule of the milestone file, or every fix, is committed, run `/ox-task` once more with a description asking only for the milestone's closing visual check. Ask the user with the AskUserQuestion tool which of its findings to fix, each with a recommendation, and fix only what the user approves. The check judges only the scenes that show what this milestone and earlier ones build. A milestone with no such scenes skips this step.
-8. Give the final response.
+8. Ask the user with the AskUserQuestion tool whether to sign off the milestone, after they have looked through its side-by-sides under `.state/compare/` and checked the client on a real iPhone. Fix what they ask for with `/ox-task`, then ask again.
+9. When the user signs off, run `git push origin main` and give the final response.
 
 ## Final response
 

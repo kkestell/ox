@@ -32,7 +32,7 @@ Every stage session, on either harness, gets the same message below and follows 
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, `Visual`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
-Never call `read_session`. Act on the first 400 characters of a session's report and on `git status --short`, and open only the file that holds a fact you need, such as the plan's Check your assumptions or the review's findings table.
+Call `read_session` only to read a session's final report past the 400-character cut. Act on a session's report and on `git status --short`, and open only the file that holds a fact you need, such as the plan's Check your assumptions or the review's findings table.
 
 After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; ask the user with the AskUserQuestion tool only when progress requires their decision or an external change.
 
@@ -72,13 +72,13 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 9. Only the milestone's closing check runs a visual session. Start it with this message:
 
-   > Run `make compare ONLY="<scenes>"` and report its exit status and every problem it prints. Read each side-by-side and overlay it writes against its reference, under `docs/dev/web-ui/reference/README.md` and `<milestone file>`. Judge only <what this task delivers, plus anything earlier tasks built that this task broke; or, for the milestone's closing check, everything that milestone and earlier milestones build>. Go through every element of every side-by-side before you reply, and report every finding in this one reply. Report only what a person would notice comparing the two side by side: an element, icon, border, band, background, or state that is missing or wrong, the hierarchy, or proportions far off. <For a task: A shade slightly off from its reference is not a finding. For the closing check: Also report each color that differs from its reference, with both values.> Differences in position, gap, or line break are not findings. Edit nothing. Reply with the exit status, then a table of findings with columns ID, Scene, Platform, Scheme, and Finding, or `No findings.`, then the paths of the side-by-sides you read.
+   > Run `make compare ONLY="<scenes>"`, and record its exit status and every problem it prints. Read each scene's side-by-side once against its reference, and open its overlay only for a difference you suspect, under `docs/dev/web-ui/reference/README.md` and `<milestone file>`. Judge only <what this task delivers, plus anything earlier tasks built that this task broke; or, for the milestone's closing check, everything that milestone and earlier milestones build>. Go through every element of every side-by-side, and record every finding. Record only what a person would notice comparing the two side by side: an element, icon, border, band, background, or state that is missing or wrong, the hierarchy, or proportions far off. <For a task: A shade slightly off from its reference is not a finding. For the closing check: Also record each color that differs from its reference, with both values.> Differences in position, gap, or line break are not findings. Edit nothing. Write the exit status, a table of findings with columns ID, Scene, Platform, Scheme, and Finding, or `No findings.`, and the paths of the side-by-sides you read to `.state/compare/<milestone file name>-findings.md`. Reply with only the exit status, that path, and the number of findings.
 
 ## Check the facts
 
 10. Check what the stages report, without reviewing the code or reading the captures yourself:
     - Run the tests the change can break yourself, as `AGENTS.md` says, rather than relying on a stage's report. They pass. A test that fails and then passes on its one rerun is flaky: save the failing run's trace before the rerun, and fix the test with Fix when its fix leaves product behavior as it is; otherwise ask the user with the AskUserQuestion tool, giving the trace.
-    - In the closing check, the visual session's `make compare` exited zero, and it read a side-by-side for every scene you named, on each platform the scene lists.
+    - In the closing check, the visual session's `make compare` exited zero, and its findings file lists a side-by-side for every scene you named, on each platform the scene lists.
     - `git diff --cached --name-only -- . ':(exclude).agents'` lists code changes, unless a visual-check task found nothing.
     - The plan, a work log in `.agents/work/`, and a review in `.agents/reviews/` exist and are staged.
     - When the task changed the phone layout, the work log records the check in Safari in the iOS Simulator.
