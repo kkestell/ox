@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
-	format-go format-web format-docs measure install-hooks compare FORCE
+	format-go format-web format-docs measure install-hooks install-skills compare FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -118,6 +118,17 @@ format-docs:
 
 install-hooks:
 	git config core.hooksPath .githooks
+
+# install-skills copies each skill in skills into the Ox skills directory,
+# replacing the installed copy.
+OX_SKILLS := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ox/skills
+install-skills:
+	mkdir -p "$(OX_SKILLS)"
+	for skill in skills/*/; do \
+		name=$$(basename "$$skill"); \
+		rm -rf "$(OX_SKILLS)/$$name"; \
+		cp -R "$$skill" "$(OX_SKILLS)/$$name"; \
+	done
 
 $(GOLANGCI_LINT):
 	mkdir -p bin

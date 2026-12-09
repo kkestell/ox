@@ -9,13 +9,8 @@ The user's skills live in the [skills directory](storage.md#ox-files), whatever
 the skills directory to the user. Claude sessions run each as `/ox:<name>`, and
 [`skill/list`](dev/protocol.md#skilllist) lists their names.
 
-The checkout's `skills/` holds Ox's orchestration skills; linking each into the
-skills directory installs them:
-
-```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills"
-ln -s "$PWD"/skills/* "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills/"
-```
+The checkout's `skills/` holds Ox's orchestration skills. `make install-skills`
+copies each into the skills directory, replacing the installed copy.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process
