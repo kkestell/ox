@@ -1,0 +1,172 @@
+import { ArrowDown, TriangleAlert } from "lucide-react";
+import { memo, useCallback, useState } from "react";
+import { IconButton } from "./Button.tsx";
+import { MessageRow } from "./MessageRow.tsx";
+import { type Block, renderRow } from "./markdown.ts";
+import type { Catalog } from "./protocol.ts";
+import { ReasoningRow } from "./ReasoningRow.tsx";
+import { listedSession, type State, useOx } from "./store.ts";
+import { ToolRow } from "./ToolRow.tsx";
+import styles from "./Transcript.module.css";
+import { TranscriptImages } from "./TranscriptImages.tsx";
+import { presentTool } from "./toolInput.ts";
+import type { Transcript as Projection, RowKey, TranscriptRow } from "./transcript.ts";
+import { useTranscriptFollow } from "./useTranscriptFollow.ts";
+
+type Toggle = (key: RowKey) => void;
+const Row = memo(function Row({
+  row,
+  open,
+  onToggle,
+  catalog,
+  recipient,
+  session,
+}: {
+  row: TranscriptRow;
+  session: string;
+  open: boolean;
+  onToggle: Toggle;
+  catalog?: Catalog["ox_tools"];
+  recipient?: string;
+}) {
+  const disclosure = { open, onToggle: () => onToggle(row.key) };
+  if (row.kind === "received")
+    return <MessageRow direction="from" name={row.from_name ?? row.from_label} text={row.text} {...disclosure} />;
+  if (row.kind === "tool") {
+    const presentation = presentTool(row.input, catalog);
+    const message = presentation.message;
+    if (row.call.kind === "done" && message)
+      return (
+        <MessageRow
+          direction="to"
+          name={message.kind === "create" ? message.title : (recipient ?? message.to)}
+          text={message.text}
+          {...disclosure}
+        />
+      );
+    return <ToolRow row={row} session={session} presentation={presentation} open={open} onToggle={onToggle} />;
+  }
+  if (row.kind === "reasoning") return <ReasoningRow row={row} open={open} onToggle={onToggle} />;
+  if (row.kind === "error")
+    return (
+      <div className={styles.error}>
+        <TriangleAlert className={styles.warningIcon} role="img" aria-label="Error" />
+        <span>{row.text}</span>
+      </div>
+    );
+  if (row.kind === "prompt")
+    return (
+      <div className={styles.promptRow}>
+        {row.text.trim() && (
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
+          <div className={styles.prompt} dangerouslySetInnerHTML={renderRow(row)} />
+        )}
+        <TranscriptImages images={row.images} session={session} label="Attached image" />
+      </div>
+    );
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
+  return <div className={styles.reply} dangerouslySetInnerHTML={renderRow(row)} />;
+});
+const Finished = memo(function Finished({
+  rows,
+  first,
+  open,
+  onToggle,
+  catalog,
+  listing,
+  session,
+}: {
+  rows: readonly TranscriptRow[];
+  first: number;
+  session: string;
+  listing: State["listing"];
+  catalog?: Catalog["ox_tools"];
+  open: ReadonlySet<RowKey>;
+  onToggle: Toggle;
+}) {
+  return rows
+    .slice(first)
+    .map((row) => (
+      <Row
+        key={row.key}
+        row={row}
+        session={session}
+        open={open.has(row.key)}
+        onToggle={onToggle}
+        catalog={row.kind === "tool" ? catalog : undefined}
+        recipient={
+          row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send"
+            ? listedSession({ listing }, row.input.message.to)?.label
+            : undefined
+        }
+      />
+    ));
+});
+const PreviewBlock = memo(function PreviewBlock({ block }: { block: Block }) {
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: blocks are rendered by the same Markdown parser as rows.
+  return <div dangerouslySetInnerHTML={block.html} />;
+});
+const Blocks = memo(function Blocks({ blocks }: { blocks: readonly Block[] }) {
+  return blocks.map((block) => <PreviewBlock key={block.start} block={block} />);
+});
+export function Transcript({ id }: { id: string }) {
+  const transcript = useOx((s) => (s.load?.id === id && "transcript" in s.load ? s.load.transcript : undefined));
+  return transcript ? <TranscriptView id={id} transcript={transcript} /> : null;
+}
+
+function TranscriptView({ id, transcript }: { id: string; transcript: Projection }) {
+  const catalog = useOx((s) => s.catalog?.ox_tools);
+  const listing = useOx((s) => s.listing);
+  const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
+  const toggle = useCallback(
+    (key: RowKey) =>
+      setOpen((previous) => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      }),
+    [],
+  );
+  const { rows, tail, queued } = transcript;
+  const follow = useTranscriptFollow(open, rows.length);
+  const pending = Array.from(queued.values()).flat();
+  return (
+    <div className={styles.frame}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling. */}
+      <section ref={follow.viewport} className={styles.transcript} aria-label="Transcript" tabIndex={0}>
+        <div ref={follow.content} className={styles.content}>
+          <Finished
+            rows={rows}
+            first={follow.first}
+            open={open}
+            onToggle={toggle}
+            catalog={catalog}
+            listing={listing}
+            session={id}
+          />
+          {tail?.kind === "reasoning" && (
+            <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />
+          )}
+          {tail?.kind === "reply" && (
+            <div key={tail.key} className={styles.reply}>
+              <Blocks blocks={tail.preview.stable} />
+              <Blocks blocks={tail.preview.open} />
+            </div>
+          )}
+          {pending.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
+            <div role="group" aria-label="Queued input" className={styles.queued}>
+              {pending.map((row) => (
+                <Row key={row.key} row={row} session={id} open={open.has(row.key)} onToggle={toggle} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+      {follow.show && (
+        <IconButton icon={ArrowDown} label="Scroll to Bottom" className={styles.jump} onClick={follow.jump} />
+      )}
+    </div>
+  );
+}

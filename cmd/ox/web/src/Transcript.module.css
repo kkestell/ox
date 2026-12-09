@@ -1,0 +1,410 @@
+.frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.frame > .jump {
+  position: absolute;
+  bottom: var(--space-6);
+  left: 50%;
+  translate: -50% 0;
+  --icon-button-size: var(--jump-size);
+  --icon-size: var(--jump-icon);
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-full);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-sm);
+}
+
+.transcript {
+  --icon-size: var(--text-callout);
+  display: flex;
+  flex-direction: column-reverse;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+  overscroll-behavior-y: none;
+}
+
+.content {
+  flex: none;
+  min-height: 100%;
+  padding: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+:is(.content, .queued) > * + * {
+  margin-block-start: var(--space-6);
+}
+
+.content > .tool + .tool {
+  margin-block-start: var(--space-2);
+}
+
+.messageIcon,
+.messageBody {
+  color: var(--color-label-secondary);
+}
+
+.messageBody {
+  margin-block-start: var(--space-2);
+}
+
+.toolTitle {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.toolTitle > :first-child {
+  flex: none;
+}
+
+.toolSummary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-callout);
+  color: var(--color-label-secondary);
+  font-family: var(--font-mono);
+}
+
+.tool :is(.done, .running) {
+  color: var(--color-label-secondary);
+}
+
+.waiting {
+  color: var(--color-warning);
+}
+
+.failed {
+  color: var(--color-destructive);
+}
+
+.stopped {
+  color: var(--color-label-tertiary);
+}
+
+.warningIcon {
+  fill: currentColor;
+}
+
+.warningIcon path:not(:first-child) {
+  stroke: var(--color-on-accent);
+}
+
+.shellBody {
+  border-radius: var(--radius-sm);
+  background: var(--color-shell);
+}
+
+.shellBody .output {
+  overflow-x: auto;
+  color: var(--color-label-secondary);
+}
+
+.command + .output {
+  border-block-start: 1px solid var(--color-transcript-rule);
+}
+
+.output:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+.queued {
+  opacity: var(--opacity-muted);
+}
+
+.promptRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: fit-content;
+  max-width: 90%;
+  margin-inline-start: auto;
+  gap: var(--space-4);
+}
+
+.attachments {
+  display: flex;
+  align-items: start;
+  max-width: 100%;
+  gap: var(--space-4);
+  overflow-x: auto;
+}
+
+.tool .attachments {
+  margin-block-start: var(--space-2);
+}
+
+.attachments img {
+  flex: none;
+  max-width: min(100%, var(--thumbnail-width));
+  max-height: var(--thumbnail-height);
+  border-radius: var(--radius-sm);
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  color: var(--color-destructive);
+  white-space: pre-wrap;
+}
+
+.error svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.promptRow:has(.attachments) {
+  max-width: 100%;
+}
+
+.prompt,
+.queued .promptRow {
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-fill);
+}
+
+.queued .promptRow {
+  align-items: flex-start;
+}
+
+.queued .prompt {
+  padding: 0;
+  background: none;
+}
+
+.transcript :is(p, ul, ol, h1, h2, h3, h4, h5, h6, pre, blockquote, table, hr) {
+  margin: 0;
+}
+
+.reasoning {
+  position: relative;
+  color: var(--color-label-secondary);
+}
+
+.measurement {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.measurement > span {
+  display: inline-block;
+  width: max-content;
+  white-space: nowrap;
+}
+
+.measurement > span::before {
+  content: attr(data-summary);
+}
+
+.transcript :is(.prompt, .reply, .reasoningBody, .messageBody, blockquote, li) > * + * {
+  margin-block-start: var(--space-4);
+}
+
+.transcript :is(ul, ol) {
+  padding-inline-start: var(--space-7);
+}
+
+.transcript li::marker {
+  color: var(--color-label-secondary);
+}
+
+.transcript ul {
+  list-style-type: disc;
+}
+
+.transcript ul > li::marker {
+  font-size: var(--text-xs);
+}
+
+.transcript :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--text-body);
+  font-weight: var(--weight-heading);
+}
+
+.transcript h1 {
+  font-size: var(--text-title);
+}
+
+.transcript h2 {
+  font-size: var(--text-subtitle);
+}
+
+.reasoningBody :global(.reasoning-break) {
+  display: block;
+  margin-block-start: var(--space-3);
+}
+
+.transcript hr {
+  border: 0;
+  border-block-start: 1px solid var(--color-transcript-rule);
+}
+
+.transcript blockquote {
+  padding-inline-start: var(--space-5);
+  border-inline-start: var(--border-width-thick) solid var(--color-label-tertiary);
+  color: var(--color-label-secondary);
+}
+
+.transcript code {
+  font-family: var(--font-mono);
+}
+
+.transcript pre {
+  overflow-x: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+  background: var(--color-code);
+}
+
+.shellBody pre {
+  background: none;
+  font-size: var(--text-sm);
+  border-radius: 0;
+  font-family: var(--font-mono);
+}
+
+.shellBody .command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output pre {
+  width: max-content;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow: visible;
+}
+
+.transcript pre code {
+  background: none;
+  color: var(--syntax-foreground);
+}
+
+.transcript pre code :global(.hljs-doctag),
+.transcript pre code :global(.hljs-keyword),
+.transcript pre code :global(.hljs-meta .hljs-keyword),
+.transcript pre code :global(.hljs-template-tag),
+.transcript pre code :global(.hljs-template-variable),
+.transcript pre code :global(.hljs-operator),
+.transcript pre code :global(.hljs-variable.language_) {
+  color: var(--syntax-keyword);
+}
+
+.transcript pre code :global(.hljs-title),
+.transcript pre code :global(.hljs-title.function_) {
+  color: var(--syntax-entity);
+}
+
+.transcript pre code :global(.hljs-attr),
+.transcript pre code :global(.hljs-attribute),
+.transcript pre code :global(.hljs-literal),
+.transcript pre code :global(.hljs-meta),
+.transcript pre code :global(.hljs-number),
+.transcript pre code :global(.hljs-property),
+.transcript pre code :global(.hljs-literal .hljs-keyword),
+.transcript pre code :global(.hljs-variable),
+.transcript pre code :global(.hljs-selector-attr),
+.transcript pre code :global(.hljs-selector-class),
+.transcript pre code :global(.hljs-selector-id) {
+  color: var(--syntax-constant);
+}
+
+.transcript pre code :global(.hljs-regexp),
+.transcript pre code :global(.hljs-string),
+.transcript pre code :global(.hljs-meta .hljs-string) {
+  color: var(--syntax-string);
+}
+
+.transcript pre code :global(.hljs-built_in),
+.transcript pre code :global(.hljs-type),
+.transcript pre code :global(.hljs-title.class_),
+.transcript pre code :global(.hljs-symbol) {
+  color: var(--syntax-variable);
+}
+
+.transcript pre code :global(.hljs-comment),
+.transcript pre code :global(.hljs-code),
+.transcript pre code :global(.hljs-formula) {
+  color: var(--syntax-comment);
+}
+
+.transcript pre code :global(.hljs-name),
+.transcript pre code :global(.hljs-quote),
+.transcript pre code :global(.hljs-selector-tag),
+.transcript pre code :global(.hljs-selector-pseudo) {
+  color: var(--syntax-tag);
+}
+
+.transcript pre code :global(.hljs-subst) {
+  color: var(--syntax-foreground);
+}
+
+.transcript pre code :global(.hljs-section) {
+  color: var(--syntax-heading);
+  font-weight: var(--weight-bold);
+}
+
+.transcript pre code :global(.hljs-bullet) {
+  color: var(--syntax-bullet);
+}
+
+.transcript pre code :global(.hljs-emphasis) {
+  color: var(--syntax-foreground);
+  font-style: italic;
+}
+
+.transcript pre code :global(.hljs-strong) {
+  color: var(--syntax-foreground);
+  font-weight: var(--weight-bold);
+}
+
+.transcript pre code :global(.hljs-addition) {
+  color: var(--syntax-addition);
+  background-color: var(--syntax-addition-background);
+}
+
+.transcript pre code :global(.hljs-deletion) {
+  color: var(--syntax-deletion);
+  background-color: var(--syntax-deletion-background);
+}
+
+.transcript :global(.markdown-table) {
+  overflow-x: auto;
+}
+
+.transcript table {
+  width: 100%;
+  overflow-wrap: normal;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.transcript :is(th, td) {
+  text-align: start;
+  padding: var(--space-2) 0;
+}
+
+.transcript :is(th, td) + :is(th, td) {
+  padding-inline-start: var(--space-4);
+}
+
+.transcript thead {
+  border-block-end: 1px solid var(--color-transcript-rule);
+}
+
+.transcript a {
+  color: var(--color-accent);
+}

@@ -1,0 +1,143 @@
+import {
+  Archive,
+  FileText,
+  Folder,
+  Globe,
+  Image,
+  List,
+  ListChecks,
+  type LucideIcon,
+  MessageCircleQuestion,
+  MessageSquarePlus,
+  MessageSquareText,
+  Pencil,
+  Search,
+  Send,
+  Sparkles,
+  SquarePen,
+  Terminal,
+  Wrench,
+} from "lucide-react";
+import type { Catalog } from "./protocol.ts";
+
+type Message =
+  | { readonly kind: "send"; readonly to: string; readonly text: string }
+  | { readonly kind: "create"; readonly title: string; readonly text: string };
+
+export type ToolInput = {
+  readonly name: string;
+  readonly candidates: Readonly<Record<string, string>>;
+  readonly command?: string;
+  readonly message?: Message;
+};
+
+const aliases: Readonly<Record<string, string>> = {
+  shell: "Bash",
+  bash: "Bash",
+  read: "Read",
+  edit: "Edit",
+  write: "Write",
+  grep: "Grep",
+  find: "Glob",
+  ls: "LS",
+  view_image: "View",
+};
+const icons: Readonly<Record<string, LucideIcon>> = {
+  Bash: Terminal,
+  Read: FileText,
+  Edit: Pencil,
+  Write: SquarePen,
+  Grep: Search,
+  Glob: Folder,
+  LS: Folder,
+  View: Image,
+  WebFetch: Globe,
+  WebSearch: Globe,
+  Skill: Sparkles,
+  AskUserQuestion: MessageCircleQuestion,
+  TodoWrite: ListChecks,
+  SendMessage: Send,
+  ReadSession: MessageSquareText,
+  ListSessions: List,
+  ListModels: List,
+  CreateSession: MessageSquarePlus,
+  CreateTopLevelSession: MessageSquarePlus,
+  ArchiveSession: Archive,
+  UnarchiveSession: Archive,
+};
+const fields = ["command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill", "name"];
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+export function isShell(name: string): boolean {
+  return name === "Bash" || name === "shell" || name === "bash";
+}
+
+function firstLine(value: string): string {
+  const line = value.split(/\r\n|[\r\n]/, 1)[0].trim();
+  let count = 0;
+  for (const { index } of segmenter.segment(line)) {
+    if (count++ === 120) return line.slice(0, index);
+  }
+  return line;
+}
+
+function qualification(name: string) {
+  const qualified = /^mcp__(.+?)__(.+)$/.exec(name);
+  return { server: qualified?.[1], leaf: qualified?.[2] ?? name };
+}
+
+function nonblank(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim();
+}
+
+function messageInput(name: string, input: Record<string, unknown>): Message | undefined {
+  const { leaf } = qualification(name);
+  if (leaf === "send_message" && nonblank(input.to) && nonblank(input.text))
+    return { kind: "send", to: input.to, text: input.text };
+  if (leaf === "create_session" && nonblank(input.title) && nonblank(input.message))
+    return { kind: "create", title: input.title.trim(), text: input.message };
+  return undefined;
+}
+
+export function toolInput(name: string, input: Record<string, unknown>): ToolInput {
+  const candidates = Object.fromEntries(
+    Object.keys(input)
+      .sort()
+      .flatMap((key) => {
+        const value = input[key];
+        const summary = typeof value === "string" ? firstLine(value) : "";
+        return summary ? [[key, summary]] : [];
+      }),
+  );
+  const command = isShell(name) && typeof input.command === "string" ? input.command : undefined;
+  return { name, candidates, command, message: messageInput(name, input) };
+}
+
+export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
+  const { name, candidates } = input;
+  const { server, leaf } = qualification(name);
+  const ox = catalog?.names.includes(leaf) && (!server || server === catalog.server);
+  const label = ox
+    ? leaf
+        .split("_")
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join("")
+    : !server && Object.hasOwn(aliases, name)
+      ? aliases[name]
+      : leaf;
+  const specific = isShell(name)
+    ? "description"
+    : ox && leaf === "send_message"
+      ? "text"
+      : ox && leaf === "create_session"
+        ? "title"
+        : undefined;
+  const order = [...(specific ? [specific] : []), ...fields, ...Object.keys(candidates).sort()];
+  const summary = order.find((key) => Object.hasOwn(candidates, key));
+  return {
+    label,
+    icon: Object.hasOwn(icons, label) ? icons[label] : Wrench,
+    summary: summary ? candidates[summary] : undefined,
+    message: ox ? input.message : undefined,
+  };
+}

@@ -7,6 +7,30 @@ import (
 	"testing"
 )
 
+func TestMessageSenderOnWire(t *testing.T) {
+	for _, name := range []string{"worker", ""} {
+		input := Input{From: "sender-id", FromLabel: "Sender title", FromName: name, Text: "hello"}
+		values := []any{input}
+		for _, kind := range []string{UpdatePromptQueued, UpdatePrompt, UpdatePromptCancelled} {
+			values = append(values, input.Update(kind))
+		}
+		for _, value := range values {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			got, present := fields["from_name"]
+			if present != (name != "") || present && got != name {
+				t.Errorf("sender name %q encoded as %s", name, raw)
+			}
+		}
+	}
+}
+
 // Ancestors runs from / down to the cleaned directory.
 func TestAncestors(t *testing.T) {
 	for _, c := range []struct {

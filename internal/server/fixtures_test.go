@@ -22,13 +22,13 @@ import (
 	"github.com/kkestell/ox/internal/store"
 )
 
-// fixtures is the directory of OxKit's fixtures, which TestFixtures writes.
-const fixtures = "../../apple/Tests/OxKitTests/Fixtures"
+// fixtures is the directory of the client fixtures, which TestFixtures writes.
+const fixtures = "testdata/fixtures"
 
-var updateFixtures = flag.Bool("update", false, "rewrite OxKit's fixtures from what oxd serves")
+var updateFixtures = flag.Bool("update", false, "rewrite the client fixtures from what oxd serves")
 
-// TestFixtures drives oxd with the fake harness through what OxKit's tests
-// decode, and fails when what oxd serves differs from OxKit's fixtures. With
+// TestFixtures drives oxd with the fake harness through what a client
+// decodes, and fails when what oxd serves differs from the fixtures. With
 // -update, it rewrites them. The fixtures name each session by its role and
 // number the other IDs, put the workspace at /tmp/oxfixture, give every update
 // one time, and give each creation a time one second after the one before.

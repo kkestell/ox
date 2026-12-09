@@ -1,0 +1,20 @@
+.handle {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 0;
+  border-left: 1px solid var(--color-separator);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.handle::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--space-2));
+}
+
+.handle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}

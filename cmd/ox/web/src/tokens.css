@@ -1,0 +1,169 @@
+/* Every design value in the client. Each color is light-dark(<light>, <dark>);
+   the rest of the client reads these only through var(--…). */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --color-background: light-dark(#fff, #1b1b1b);
+  --color-sidebar: light-dark(#ededed, #242424);
+  --color-header: light-dark(#fff, #222);
+  --color-popover: light-dark(#fff, #171717);
+
+  /* Text */
+  --color-label: light-dark(#000, #fff);
+  --color-label-secondary: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+  --color-label-tertiary: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
+
+  /* Lines and fills */
+  --color-separator: light-dark(#d5d5d5, #3e3e3e);
+  /* In dark, the header's raised band alone separates it from the body. */
+  --color-header-separator: light-dark(rgb(0 0 0 / 10%), transparent);
+  --color-fill: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
+  --color-fill-subtle: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
+
+  --color-transcript-rule: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 10%));
+  --color-shell: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 5%));
+  --color-code: color-mix(in srgb, var(--color-fill-subtle) 50%, transparent);
+  --color-row-selected: light-dark(#d7d7d7, #3a3a3a);
+
+  --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
+
+  /* Components */
+  --color-segmented-track: light-dark(#f5f5f5, #282828);
+  --color-segmented-selected: light-dark(#dedede, #494949);
+  --color-segmented-border: light-dark(#d8d8d8, #414141);
+  --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
+  --color-menu-label-disabled: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+
+  /* Accents */
+  --color-accent: light-dark(#007aff, #0a84ff);
+  --color-on-accent: #fff;
+  --color-warning: light-dark(#ff9500, #ff9f0a);
+  --color-destructive: light-dark(#ff3b30, #ff453a);
+  --color-success: light-dark(#28cd41, #32d74b);
+
+  /* GitHub Primer code scopes */
+  --syntax-foreground: var(--color-label);
+  --syntax-keyword: light-dark(#cf222e, #ff7b72);
+  --syntax-entity: light-dark(#6639ba, #d2a8ff);
+  --syntax-constant: light-dark(#0550ae, #79c0ff);
+  --syntax-string: light-dark(#0a3069, #a5d6ff);
+  --syntax-variable: light-dark(#953800, #ffa657);
+  --syntax-comment: light-dark(#59636e, #9198a1);
+  --syntax-tag: light-dark(#22863a, #7ee787);
+  --syntax-heading: light-dark(#005cc5, #1f6feb);
+  --syntax-bullet: light-dark(#735c0f, #f2cc60);
+  --syntax-addition: light-dark(#22863a, #aff5b4);
+  --syntax-addition-background: light-dark(#f0fff4, #033a16);
+  --syntax-deletion: light-dark(#b31d28, #ffdcd7);
+  --syntax-deletion-background: light-dark(#ffeef0, #67060c);
+
+  /* Spacing */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+  --radius-full: 9999px;
+
+  /* Type */
+  --font-sans: -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 17px;
+  --text-2xl: 22px;
+  --text-title: var(--text-xl);
+  --text-subtitle: var(--text-lg);
+  --weight-heading: var(--weight-bold);
+  --text-body: var(--text-md);
+  --text-subheading: var(--text-sm);
+  --text-callout: var(--text-sm);
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Border; a 1px border is written in place. */
+  --border-width-hairline: 0.5px;
+  --border-width-thick: 3px;
+  --focus-ring-width: 3px;
+
+  /* Shadow */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+  --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
+
+  /* Motion */
+  --duration-short: 150ms;
+  --duration-medium: 250ms;
+  --duration-loop: 1s;
+  --duration-shimmer: 2.6s;
+  --easing: ease-in-out;
+
+  /* Masks; a mask reads only alpha, so it has no dark value. */
+  --mask-fade-end: linear-gradient(to right, #000 calc(100% - var(--space-7)), transparent);
+
+  /* Layout */
+  --phone-max-width: 700px;
+  --header-height: 52px;
+  --sidebar-width: 280px;
+  --sidebar-min-width: 220px;
+  --sidebar-max-width: 400px;
+  --inspector-width: 260px;
+  --inspector-min-width: 200px;
+  --inspector-max-width: 400px;
+  --detail-min-width: 240px;
+
+  --thumbnail-width: 240px;
+  --thumbnail-height: 160px;
+  --opacity-muted: 0.5;
+
+  /* Controls */
+  --dialog-width: 320px;
+  --menu-min-width: 176px;
+  --menu-item-height: var(--row-height);
+  --row-height: 32px;
+  --icon-button-size: 32px;
+  --icon-size: 18px;
+  --empty-state-icon-size: 48px;
+  --jump-size: 44px;
+  --jump-icon: 24px;
+}
+
+/* The tokens whose value differs in the phone layout, which App marks on
+   <html> with data-layout. */
+:root[data-layout="phone"] {
+  --color-background: light-dark(#fff, #000);
+  --color-label-secondary: light-dark(rgb(60 60 67 / 60%), rgb(235 235 245 / 60%));
+  --color-label-tertiary: light-dark(rgb(60 60 67 / 30%), rgb(235 235 245 / 30%));
+  --color-separator: light-dark(#c6c6c8, #323235);
+  --color-transcript-rule: light-dark(rgb(60 60 67 / 29%), rgb(84 84 88 / 60%));
+  --color-code: var(--color-fill-subtle);
+  --color-shell: light-dark(#ededee, #131314);
+  --color-row-selected: var(--color-fill);
+  --text-title: var(--text-2xl);
+  --text-subtitle: 20px;
+  --weight-heading: var(--weight-semibold);
+  /* The phone's header sits on the background, separated by a hairline. */
+  --color-header: var(--color-background);
+  --color-header-separator: var(--color-separator);
+  --text-body: var(--text-xl);
+  --text-subheading: var(--text-lg);
+  --text-callout: var(--text-lg);
+  --row-height: 44px;
+  --menu-item-height: 37.5px;
+  --icon-button-size: 44px;
+  --icon-size: 24px;
+}

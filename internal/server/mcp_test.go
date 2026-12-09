@@ -323,7 +323,7 @@ func TestCreateSession(t *testing.T) {
 	if got, directory := createdChild(c, worker.SessionID); got != workerChild || directory != dir {
 		t.Fatalf("session/created carried %+v in %q", got, directory)
 	}
-	if taken := firstMessage(worker.SessionID); taken.From != a || taken.FromLabel != "parent A" || taken.Text != "hello child" {
+	if taken := firstMessage(worker.SessionID); taken.From != a || taken.FromLabel != "parent A" || taken.FromName != "" || taken.Text != "hello child" {
 		t.Fatalf("the child did not take the message from its parent: %+v", taken)
 	}
 	if echoed := c.update(worker.SessionID, "result").Result.Text; !strings.Contains(echoed, "not the user") || !strings.Contains(echoed, "final reply") {
@@ -417,7 +417,7 @@ func TestCreateSession(t *testing.T) {
 	if got, directory := createdChild(c, leaf.SessionID); got != (store.Child{ParentID: worker.SessionID, Name: "leaf", Title: "Leaf"}) || directory != dir {
 		t.Fatalf("session/created for the grandchild carried %+v in %q", got, directory)
 	}
-	if taken := firstMessage(leaf.SessionID); taken.From != worker.SessionID || taken.FromLabel != "Worker" || taken.Text != "hello grandchild" {
+	if taken := firstMessage(leaf.SessionID); taken.From != worker.SessionID || taken.FromLabel != "Worker" || taken.FromName != "worker" || taken.Text != "hello grandchild" {
 		t.Fatalf("the grandchild did not take the message from its parent: %+v", taken)
 	}
 	if text, refused := attach(t, s, leaf.SessionID).tool("create_session", map[string]string{"name": "x", "title": "T", "message": "hi"}); !refused || text != "child sessions nest at most 2 deep" {

@@ -9,13 +9,8 @@ The user's skills live in the [skills directory](storage.md#ox-files), whatever
 the skills directory to the user. Claude sessions run each as `/ox:<name>`, and
 [`skill/list`](dev/protocol.md#skilllist) lists their names.
 
-The checkout's `skills/` holds Ox's orchestration skills; linking each into the
-skills directory installs them:
-
-```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills"
-ln -s "$PWD"/skills/* "${XDG_CONFIG_HOME:-$HOME/.config}/ox/skills/"
-```
+The checkout's `skills/` holds Ox's orchestration skills. `make install-skills`
+copies each into the skills directory, replacing the installed copy.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process
@@ -61,6 +56,18 @@ Settings. The built-in configuration omits it. When configured, `oxd` refuses to
 start if the port is already in use, or if it cannot read the
 [pairing file](storage.md#ox-files) or make one where none exists. The macOS
 firewall, when on, asks whether `oxd` may accept incoming connections.
+
+`ox`, the [relay](dev/architecture.md#web-relay) that serves the web client,
+reads the same file. `ox` has no sign-in, so it serves only this Mac and your
+tailnet. The optional `web_address` is the `host:port` it serves on this Mac:
+`localhost` or a loopback address such as `127.0.0.1` or `[::1]`, and a port.
+The built-in configuration sets `localhost:8080`; `ox -web-address` overrides
+it, under the same rule. The optional `tailscale_ip`, an address in Tailscale's
+ranges `100.64.0.0/10` and `fd7a:115c:a1e0::/48`, and `tailscale_port` add a
+listener on that address and port; they are set together or not at all. `oxd`
+and `ox` refuse to start when `web_address` is not a loopback `host:port`, when
+only one of `tailscale_ip` and `tailscale_port` is set, or when `tailscale_ip`
+is outside Tailscale's ranges.
 
 `oxd` refuses to start when the file has an unknown field or content after the
 configuration, when `harnesses` names a harness it does not have, when a harness
@@ -112,6 +119,7 @@ start when a default or titling choice names a model it left out.
     "effort": "low"
   },
   "max_child_depth": 2,
-  "auto_park_minutes": 5
+  "auto_park_minutes": 5,
+  "web_address": "localhost:8080"
 }
 ```

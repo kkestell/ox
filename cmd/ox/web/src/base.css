@@ -1,0 +1,25 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  color: var(--color-label);
+  background: var(--color-background);
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Activity indicators keep turning, including under reduced motion. */
+.spin {
+  animation: spin var(--duration-loop) steps(8) infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}

@@ -1,0 +1,194 @@
+import { FolderPlus, MessagesSquare, Plus, TriangleAlert, Unplug } from "lucide-react";
+import { type ReactElement, useLayoutEffect } from "react";
+import { Button, IconButton } from "./Button.tsx";
+import { ConnectionNotice } from "./ConnectionNotice.tsx";
+import {
+  addWorkspace,
+  archiveAnyway,
+  confirmRemoveWorkspace,
+  deleteSession,
+  removeWorkspace,
+  renameSession,
+  sessionAction,
+} from "./calls.ts";
+import { useMinuteClock } from "./clock.ts";
+import { DesktopLayout } from "./DesktopLayout.tsx";
+import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
+import { EmptyState } from "./EmptyState.tsx";
+import { useLayout, useVisibleInsets } from "./layout.ts";
+import { back, open, openSession, select, useRoute } from "./navigation.ts";
+import { PhoneLayout } from "./PhoneLayout.tsx";
+import { selectedSession } from "./route.ts";
+import { SectionControl, Sidebar } from "./Sidebar.tsx";
+import { type Dialog, listedSession, store, useOx } from "./store.ts";
+
+import { Transcript } from "./Transcript.tsx";
+
+export function App() {
+  const link = useOx((s) => s.link);
+  // The Sessions navigation reads busy until the listing arrives, unless the
+  // client has stopped trying to connect.
+  const listing = useOx((s) => s.listing);
+  const loading = listing === undefined && link !== "unreachable";
+  const section = useOx((s) => s.section);
+  const collapsed = useOx((s) => s.collapsed);
+  const openFamilies = useOx((s) => s.openFamilies);
+  const dialog = useOx((s) => s.dialog);
+  const now = useMinuteClock();
+  const layout = useLayout();
+  useVisibleInsets();
+  const route = useRoute();
+  const id = selectedSession(route);
+  // title is the selected session's label, or "Ox" with none selected or one
+  // the listing does not hold.
+  const title = useOx((s) => (id === undefined ? undefined : listedSession(s, id)?.label)) ?? "Ox";
+  const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
+  useLayoutEffect(() => {
+    document.documentElement.dataset.layout = layout;
+  }, [layout]);
+
+  const failure =
+    link === "unreachable" ? (
+      <EmptyState icon={Unplug} title="Can’t Connect to oxd">
+        <Button onClick={() => location.reload()}>Reload</Button>
+      </EmptyState>
+    ) : undefined;
+  const notice = <ConnectionNotice link={link} />;
+  const footer = (
+    <IconButton
+      icon={layout === "desktop" ? Plus : FolderPlus}
+      label="Add Workspace"
+      onClick={() => store.showDialog({ kind: "add" })}
+    />
+  );
+
+  const sections = <SectionControl section={section} onChange={store.setSection} />;
+  const sessions = listing && (
+    <Sidebar
+      listing={listing}
+      section={section}
+      collapsed={collapsed}
+      openFamilies={openFamilies}
+      selected={id}
+      now={now}
+      onToggleCollapsed={store.toggleCollapsed}
+      onToggleFamily={store.toggleFamily}
+      onSelect={layout === "phone" ? openSession : select}
+      onAction={sessionAction}
+      onRemoveWorkspace={confirmRemoveWorkspace}
+    />
+  );
+
+  const body =
+    failure ??
+    (id === undefined ? (
+      <EmptyState icon={MessagesSquare} title="No Session Selected" />
+    ) : failed ? (
+      <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={failed.message} />
+    ) : (
+      <Transcript key={id} id={id} />
+    ));
+
+  const screen =
+    layout === "desktop" ? (
+      <DesktopLayout
+        loading={loading}
+        sections={sections}
+        sessions={sessions}
+        title={title}
+        files={id !== undefined}
+        notice={notice}
+        footer={footer}
+      >
+        {body}
+      </DesktopLayout>
+    ) : (
+      <PhoneLayout
+        loading={loading}
+        sections={sections}
+        sessions={sessions}
+        route={route}
+        title={title}
+        notice={notice}
+        footer={footer}
+        failure={failure}
+        onBack={back}
+        onFiles={() => {
+          if (id !== undefined) open({ kind: "session", id, view: { kind: "files" } });
+        }}
+      >
+        {body}
+      </PhoneLayout>
+    );
+  return (
+    <>
+      {screen}
+      {dialog && <SessionDialog key={dialog.kind} dialog={dialog} />}
+    </>
+  );
+}
+
+function SessionDialog({ dialog }: { dialog: Dialog }): ReactElement {
+  switch (dialog.kind) {
+    case "add":
+      return (
+        <Prompt
+          title="Add Workspace"
+          message="Enter the folder’s path on the Mac running Ox."
+          field="Absolute path on Mac"
+          verbatim
+          action="Add"
+          accepts={(path) => path.startsWith("/")}
+          onSubmit={addWorkspace}
+          onClose={store.closeDialog}
+        />
+      );
+    case "rename":
+      return (
+        <Prompt
+          title="Rename Session"
+          field="Title"
+          value={dialog.label}
+          maxLength={48}
+          action="Rename"
+          accepts={(title) => title.trim() !== ""}
+          onSubmit={(title) => renameSession(dialog.session_id, title)}
+          onClose={store.closeDialog}
+        />
+      );
+    case "delete":
+      return (
+        <Confirmation
+          title={`Delete “${dialog.label}”?`}
+          message="You can’t undo this action."
+          action="Delete"
+          destructive
+          onConfirm={() => deleteSession(dialog.session_id)}
+          onClose={store.closeDialog}
+        />
+      );
+    case "archive":
+      return (
+        <Confirmation
+          title={`Archive “${dialog.label}” anyway?`}
+          message={`The ${dialog.reason}. Archiving deletes the worktree and this work. You can’t undo this action.`}
+          action="Archive"
+          destructive
+          onConfirm={() => archiveAnyway(dialog.session_id)}
+          onClose={store.closeDialog}
+        />
+      );
+    case "remove":
+      return (
+        <Confirmation
+          title={`Remove “${dialog.name}”?`}
+          message="The folder stays on disk."
+          action="Remove"
+          onConfirm={() => removeWorkspace(dialog.workspace_id)}
+          onClose={store.closeDialog}
+        />
+      );
+    case "failed":
+      return <Alert title={dialog.title} message={dialog.message} onClose={store.closeDialog} />;
+  }
+}

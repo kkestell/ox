@@ -1,0 +1,65 @@
+.button,
+.iconButton {
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-label);
+  font: inherit;
+  background: transparent;
+}
+
+.button {
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-body);
+  background: var(--color-fill);
+}
+
+.iconButton {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  padding: 0;
+}
+
+.prominent {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+
+.prominent:disabled {
+  background: var(--color-fill);
+}
+
+.destructive {
+  color: var(--color-destructive);
+}
+
+.iconButton svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+@media (hover: hover) {
+  .button:not(.prominent):hover:enabled,
+  .iconButton:hover:enabled {
+    background: var(--color-fill-subtle);
+  }
+}
+
+.button:not(.prominent):active:enabled,
+.iconButton:active:enabled,
+.button[aria-pressed="true"],
+.iconButton[aria-pressed="true"] {
+  background: var(--color-fill);
+}
+
+.button:disabled,
+.iconButton:disabled {
+  color: var(--color-label-tertiary);
+}
+
+.button:focus-visible,
+.iconButton:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}

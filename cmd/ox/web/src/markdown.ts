@@ -1,0 +1,90 @@
+import MarkdownIt, { type Env } from "markdown-it";
+import { highlightCode } from "./syntax.ts";
+
+function parser(breaks: boolean) {
+  const md = new MarkdownIt({ html: false, breaks, highlight: highlightCode });
+  md.renderer.rules.image = (tokens, i, options, env, renderer) =>
+    md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
+  md.renderer.rules.table_open = () => '<div class="markdown-table"><table>';
+  md.renderer.rules.table_close = () => "</table></div>";
+  // Table alignment is a property of the transcript, not the source delimiter row.
+  md.renderer.rules.th_open = () => "<th>";
+  md.renderer.rules.td_open = () => "<td>";
+  md.core.ruler.after("inline", "reasoning_summary", ({ env, tokens }) => {
+    if (!env.reasoning || tokens[0]?.type !== "paragraph_open") return;
+    const boundary = tokens[1].children?.find((t) => t.type === "softbreak" || t.type === "hardbreak");
+    if (boundary) boundary.type = "summary_break";
+  });
+  md.renderer.rules.summary_break = () => '<span class="reasoning-break">\n</span>';
+  return md;
+}
+const reply = parser(false);
+const prompt = parser(true);
+
+// This object goes directly to React's HTML sink. Only the parser constructs it.
+type Html = { readonly __html: string };
+type MarkdownSource = { readonly kind: "prompt" | "reply" | "reasoning"; readonly text: string };
+const finished = new WeakMap<MarkdownSource, Html>();
+export function renderRow(row: MarkdownSource): Html {
+  const cached = finished.get(row);
+  if (cached) return cached;
+  const rendered = {
+    __html: (row.kind === "prompt" ? prompt : reply).render(row.text, { reasoning: row.kind === "reasoning" }),
+  };
+  finished.set(row, rendered);
+  return rendered;
+}
+
+export function renderReply(text: string): Html {
+  return { __html: reply.render(text) };
+}
+
+export type Block = { readonly start: number; readonly html: Html };
+export type Preview = {
+  readonly stable: readonly Block[];
+  readonly open: readonly Block[];
+  readonly offset: number;
+  readonly fences: ReadonlyMap<string, string>;
+};
+
+export function previewMarkdown(source: string, previous?: Preview): Preview {
+  const offset = previous?.offset ?? 0;
+  const stable = previous?.stable ?? [];
+  const suffix = source.slice(offset);
+  const env: Env = {};
+  const tokens = reply.parse(suffix, env);
+  const lines = [offset];
+  for (const end of suffix.matchAll(/\r\n|[\n\r]/g)) lines.push(offset + end.index + end[0].length);
+
+  const fences = new Map<string, string>();
+  const options = {
+    ...reply.options,
+    highlight(code: string, language: string) {
+      const key = `${language}\n${code}`;
+      const html = fences.get(key) ?? previous?.fences.get(key) ?? highlightCode(code, language);
+      fences.set(key, html);
+      return html;
+    },
+  };
+  const blocks: Block[] = [];
+  let freeze = 0;
+  for (let i = 0; i < tokens.length; ) {
+    const begin = i++;
+    while (i < tokens.length && !(tokens[i].level === 0 && tokens[i].map)) i++;
+    const line = tokens[begin].map![0];
+    // A table's delimiter line, not just its header, establishes its boundary.
+    // Until the opening syntax is complete, it may join the previous block.
+    const openingLines = tokens[begin].type === "table_open" ? 2 : 1;
+    if (!env.references && line + openingLines < lines.length) freeze = blocks.length;
+    blocks.push({
+      start: lines[line],
+      html: { __html: reply.renderer.render(tokens.slice(begin, i), options, env) },
+    });
+  }
+  return {
+    stable: freeze ? [...stable, ...blocks.slice(0, freeze)] : stable,
+    open: blocks.slice(freeze),
+    offset: freeze ? blocks[freeze].start : offset,
+    fences,
+  };
+}

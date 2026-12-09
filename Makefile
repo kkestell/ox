@@ -1,6 +1,5 @@
-.PHONY: run-dev restart-dev build-go build-mac build-mac-release build-ios test-go test-kit test-live update-fixtures \
-	test-mac-ui test-ios-ui lint-go format-go format-docs measure install-mac install-iphone \
-	install-hooks screenshots
+.PHONY: run-dev restart-dev build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
+	format-go format-web format-docs measure install-hooks install-skills compare profile-transcript FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -16,9 +15,15 @@ GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
 
-# run-dev runs oxd and Ox.app built from this checkout, and the iPhone app in a
-# new simulator device when the checkout's configuration sets iphone_port. It
-# runs dev.py by its absolute path, which restart-dev matches to find this
+# The web client lives in cmd/ox/web. build-web builds it into dist, which ox
+# embeds; the build reruns when a file of the client changes, or when one is
+# added, removed, or renamed, which changes WEB_FILES.
+WEB := cmd/ox/web
+WEB_DIST := $(WEB)/dist/index.html
+WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
+WEB_FILES := .state/web-files
+
+# run-dev runs oxd built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
 DEV := python3 $(CURDIR)/scripts/dev.py
 
@@ -35,13 +40,14 @@ restart-dev:
 
 # build-go leaves the commit out of the binaries, so a binary changes only with
 # its code, and restart-dev leaves a service whose code is unchanged running.
-build-go:
-	go build -race -buildvcs=false -o bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+# ox embeds the web client's build.
+build-go: $(WEB_DIST)
+	go build -race -buildvcs=false -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 test-go: lint-go
 	go test -race ./...
 
-lint-go: $(GOLANGCI_LINT)
+lint-go: $(GOLANGCI_LINT) $(WEB_DIST)
 	gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go') | (! grep .)
 	go mod tidy -diff
 	go fix -diff ./...
@@ -51,7 +57,53 @@ lint-go: $(GOLANGCI_LINT)
 format-go:
 	gofmt -w $$(git ls-files --cached --others --exclude-standard '*.go')
 
-# update-fixtures rewrites OxKit's fixtures from what oxd serves, which
+build-web: $(WEB_DIST)
+
+# macOS ships Make 3.81, which compares timestamps only to the second.
+# find -newer also compares subsecond timestamps, for edits right after a build.
+$(WEB_DIST): $(WEB)/node_modules $(WEB_SOURCES) $(WEB_FILES) FORCE
+	@if [ ! -f $@ ] || [ -n "$$(find $(filter-out FORCE,$^) -prune -newer $@ -print)" ]; then \
+		npm --prefix $(WEB) run build; \
+	fi
+
+# WEB_FILES lists the client's files. Its rule always runs and rewrites it only
+# when the list changes.
+$(WEB_FILES): FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' $(WEB_SOURCES) | cmp -s - $@ || printf '%s\n' $(WEB_SOURCES) > $@
+
+FORCE:
+
+$(WEB)/node_modules: $(WEB)/package-lock.json FORCE
+	@if [ ! -d $@ ] || [ -n "$$(find $< -newer $@ -print)" ]; then \
+		npm --prefix $(WEB) ci && touch $@; \
+	fi
+
+# lint-web checks the web client with Biome and type-checks it with TypeScript.
+lint-web: $(WEB)/node_modules
+	npm --prefix $(WEB) run lint
+
+# test-web runs the web client's lint, its Vitest unit tests, and its
+# Playwright tests against a stand-in oxd.
+test-web: lint-web
+	npm --prefix $(WEB) test
+
+# profile-transcript measures streaming in production and React profiling builds.
+profile-transcript: $(WEB)/node_modules
+	cd $(WEB) && npx playwright install --only-shell chromium webkit && npx playwright test -c bench/playwright.config.ts
+
+# format-web rewrites the web client in the style lint-web checks.
+format-web: $(WEB)/node_modules
+	npm --prefix $(WEB) run format
+
+# compare captures the web client headless for every scene in
+# docs/screenshots/, or the ones named in ONLY, and writes images that set it
+# beside its references in docs/dev/web-ui/reference/. Optional:
+# PLATFORM=desktop|phone.
+compare: $(WEB)/node_modules
+	scripts/compare.py $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
+
+# update-fixtures rewrites the client fixtures from what oxd serves, which
 # test-go checks them against.
 update-fixtures:
 	go test -race ./internal/server -run TestFixtures -update
@@ -61,55 +113,7 @@ update-fixtures:
 test-live:
 	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
 
-# build-mac builds apple/build/Ox.app.
-build-mac:
-	apple/build.sh
-
-# test-kit runs the tests of OxKit, the logic the Mac and iPhone apps share.
-test-kit:
-	cd apple && swift test
-
-# test-mac-ui runs the Mac UI tests, or the ones named in ONLY, such as
-# ONLY=TranscriptTests or ONLY=TranscriptTests/testJumpsBackToTheBottom. They
-# drive the screen and pointer while they run.
-test-mac-ui:
-	apple/macOS/test.py $(ONLY)
-
-# test-ios-ui runs the iPhone UI tests, or the ones named in ONLY, such as
-# ONLY=TranscriptTests or ONLY=TranscriptTests/testJumpsBackToTheBottom, on a
-# disposable simulator, each against a disposable oxd.
-test-ios-ui:
-	apple/iOS/test.py $(ONLY)
-
-# build-ios builds the shared app for iPhone Simulator without signing.
-build-ios:
-	xcodebuild -project apple/Ox.xcodeproj -scheme Ox -sdk iphonesimulator \
-		-derivedDataPath apple/build/ios CODE_SIGNING_ALLOWED=NO build
-
-# install-iphone builds Ox in Release and installs it on the paired iPhone, or
-# on the one whose UDID is in IPHONE.
-install-iphone:
-	apple/iOS/install.py $(IPHONE)
-
-# build-mac-release builds apple/build/Ox.app with oxd, ox-mcp, and ur in its
-# helper app, without the race detector.
-build-mac-release:
-	go build -buildvcs=false -o apple/build/bin/ ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
-	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd apple/build/bin/ur
-
-# install-mac checks that the app build-mac-release builds opens while its oxd
-# runs, then replaces /Applications/Ox.app with it. It refuses while the
-# installed Ox.app or its oxd runs, since that oxd would start the new ur and
-# ox-mcp.
-install-mac: build-mac-release
-	@if pgrep -f '^/Applications/Ox.app/Contents/' >/dev/null; then \
-		echo "quit Ox and its menu bar oxd first" >&2; exit 1; \
-	fi
-	apple/bundle_test.py
-	rm -rf /Applications/Ox.app
-	ditto apple/build/Ox.app /Applications/Ox.app
-
-# measure prints size and complexity of every tracked Go and Swift file, as staged.
+# measure prints size and complexity of every tracked Go file, as staged.
 measure:
 	@python3 scripts/metrics.py
 
@@ -119,11 +123,16 @@ format-docs:
 install-hooks:
 	git config core.hooksPath .githooks
 
-# screenshots captures light and dark PNGs into docs/images/ for every scene in
-# docs/screenshots/ (or the scenes named in ONLY), using a stand-in oxd.
-# Optional: PLATFORM=mac|ios, SIMULATOR=<udid>.
-screenshots:
-	scripts/screenshots.py capture $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(SIMULATOR),--simulator $(SIMULATOR)) $(ONLY)
+# install-skills copies each skill in skills into the Ox skills directory,
+# replacing the installed copy.
+OX_SKILLS := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ox/skills
+install-skills:
+	mkdir -p "$(OX_SKILLS)"
+	for skill in skills/*/; do \
+		name=$$(basename "$$skill"); \
+		rm -rf "$(OX_SKILLS)/$$name"; \
+		cp -R "$$skill" "$(OX_SKILLS)/$$name"; \
+	done
 
 $(GOLANGCI_LINT):
 	mkdir -p bin

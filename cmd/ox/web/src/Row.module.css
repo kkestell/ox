@@ -1,0 +1,129 @@
+.row {
+  position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--row-height);
+  padding-inline: calc(var(--space-4) + var(--depth) * var(--space-6)) var(--space-4);
+  border-radius: var(--radius-sm);
+}
+
+.nested {
+  font-size: var(--text-callout);
+}
+
+.selected {
+  background: var(--color-row-selected);
+}
+
+/* The select button's ::after covers the whole row, so a click anywhere on it
+   but the chevron selects the row, and its focus ring outlines the row. */
+.select {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+/* A title is one line, which fades over its end when the row cuts it short:
+   a scroll timeline is active only while the title overflows. The fade sits
+   here rather than on the button so it leaves the button's focus ring whole. */
+.title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cut linear both;
+  animation-timeline: scroll(self inline);
+}
+
+@keyframes cut {
+  from,
+  to {
+    mask-image: var(--mask-fade-end);
+  }
+}
+
+.bold {
+  font-weight: var(--weight-bold);
+}
+
+/* The shimmer sweeps a band of the secondary label color across the title,
+   from before its start to past its end, then pauses. */
+@media (prefers-reduced-motion: no-preference) {
+  .shimmer {
+    display: block;
+    background: linear-gradient(
+        90deg,
+        var(--color-label) 40%,
+        var(--color-label-secondary) 50%,
+        var(--color-label) 60%
+      )
+      90% 0 / 300% 100% no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer var(--duration-shimmer) var(--easing) infinite;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position-x: 90%;
+  }
+
+  54%,
+  to {
+    background-position-x: 10%;
+  }
+}
+
+.select::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+  content: "";
+}
+
+.select:focus-visible {
+  outline: none;
+}
+
+.select:focus-visible::after {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+.disclosure {
+  position: relative;
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.disclosure:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+.disclosure svg {
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+}
+
+.mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  /* Animated marks can stack above the select button's click target. */
+  pointer-events: none;
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-3);
+  color: var(--color-label-secondary);
+}

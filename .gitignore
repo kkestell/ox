@@ -2,7 +2,8 @@
 .DS_Store
 /.env
 /.state/
-/apple/.build/
-/apple/build/
-xcuserdata/
 __pycache__/
+/cmd/ox/web/node_modules/
+/cmd/ox/web/dist/
+/cmd/ox/web/test-results/
+/cmd/ox/web/playwright-report/

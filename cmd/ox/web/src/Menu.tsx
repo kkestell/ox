@@ -1,0 +1,93 @@
+import { useLayoutEffect, useRef } from "react";
+import styles from "./Menu.module.css";
+import { menuPosition, type Point } from "./menu.ts";
+
+export type MenuItem = { label: string; onSelect?: () => void };
+
+export function Menu({
+  label,
+  at,
+  items,
+  onClose,
+}: {
+  label: string;
+  at: Point;
+  items: readonly MenuItem[];
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const menu = ref.current!;
+    const previous = document.activeElement;
+    menu.showPopover();
+    const { x, y } = menuPosition(at, menu.getBoundingClientRect(), { width: innerWidth, height: innerHeight });
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+    (menu.querySelector<HTMLButtonElement>("button:enabled") ?? menu).focus({ preventScroll: true });
+    const outside = (event: PointerEvent) => {
+      if (!menu.contains(event.target as Node)) onClose();
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" || event.key === "Tab") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", keydown);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", keydown);
+      menu.hidePopover();
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, [at, onClose]);
+  return (
+    <div
+      ref={ref}
+      popover="manual"
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      className={styles.menu}
+      onKeyDown={(event) => {
+        const enabled = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+        const index = enabled.indexOf(document.activeElement as HTMLButtonElement);
+        let next: number;
+        switch (event.key) {
+          case "ArrowDown":
+            next = (index + 1) % enabled.length;
+            break;
+          case "ArrowUp":
+            next = (index + enabled.length - 1) % enabled.length;
+            break;
+          case "Home":
+            next = 0;
+            break;
+          case "End":
+            next = enabled.length - 1;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        enabled[next]?.focus();
+      }}
+    >
+      {items.map(({ label, onSelect }) => (
+        <button
+          key={label}
+          type="button"
+          role="menuitem"
+          disabled={!onSelect}
+          onClick={() => {
+            onClose();
+            onSelect?.();
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}

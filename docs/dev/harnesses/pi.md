@@ -80,12 +80,12 @@ set when an abort ended it.
 
 ## OpenAI progress updates
 
-Ox's extension removes `reasoning.summary` from requests to `openai` and
-`openai-codex` without changing reasoning effort. On the first request of a run
-and after 15 seconds without nonblank `text_delta` output, its
-`before_provider_request` handler appends a developer message asking for a brief
-progress update before further tool calls. The reminder is not saved in Pi's
-conversation. This hook is verified with Pi 1.8.0.
+Ox's extension removes `reasoning.summary` from requests to `openai` without
+changing reasoning effort. On the first request of a run and after 15 seconds
+without nonblank `text_delta` output, its `before_provider_request` handler
+appends a developer message asking for a brief progress update before further
+tool calls. The reminder is not saved in Pi's conversation. This hook is
+verified with Pi 1.8.0.
 
 Progress is ordinary assistant text. Reminders are checked only between model
 requests, so they cannot interrupt a long inference or tool call, and the model

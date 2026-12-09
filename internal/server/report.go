@@ -51,7 +51,7 @@ func (sess *session) report(update agent.Update) {
 	if recipient == nil || sess.deleting() {
 		return
 	}
-	sess.reports = append(sess.reports, agent.Report{From: sess.id, FromLabel: sess.labelLocked(), Text: text})
+	sess.reports = append(sess.reports, agent.Report{From: sess.id, FromLabel: sess.labelLocked(), FromName: sess.messageName(), Text: text})
 	s.familyChangedLocked(recipient)
 }
 
@@ -144,6 +144,14 @@ func (sess *session) takeReports() []agent.Report {
 	return reports
 }
 
+// messageName is the immutable name of a child, absent for a top-level session.
+func (sess *session) messageName() string {
+	if sess.child != nil {
+		return sess.child.Name
+	}
+	return ""
+}
+
 // messageInput is a message from sender as recipient's input: the model
 // receives the text wrapped with its sender, its authority, and how to reply.
 // A child hears that its final reply reaches its parent by itself; any other
@@ -157,7 +165,7 @@ func messageInput(sender *session, label string, recipient *session, text string
 			"When your turn ends, Ox sends your final reply to %s: put your conclusion first, since only its first %d characters are sent.", sender.id, reportRunes)
 	}
 	return agent.Input{
-		Text: text, From: sender.id, FromLabel: label,
+		Text: text, From: sender.id, FromLabel: label, FromName: sender.messageName(),
 		Content: fmt.Sprintf("%s in %s:\n\n%s\n\n%s", messageHeading(sender.id, label), sender.directory, text, closing),
 	}
 }
@@ -197,7 +205,7 @@ func droppedInput(stopped *session, label, text string, interrupted bool) agent.
 	notice := fmt.Sprintf("Ox dropped your message because %s before it took the message. "+
 		"%sYour message began:\n\n%s", why, instruction, cut(text, droppedRunes))
 	return agent.Input{
-		Reports: []agent.Report{{From: stopped.id, FromLabel: label, Text: notice}},
+		Reports: []agent.Report{{From: stopped.id, FromLabel: label, FromName: stopped.messageName(), Text: notice}},
 		Content: fmt.Sprintf("Notice from Ox about session %s (\"%s\"):\n\n%s", stopped.id, label, notice),
 	}
 }

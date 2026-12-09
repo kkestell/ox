@@ -1,6 +1,6 @@
 {
   "base": "_base.json",
-  "platforms": ["mac"],
+  "platforms": ["desktop"],
   "select": "Wq7vN2kLx4a",
   "histories": {
     "Wq7vN2kLx4a": [
@@ -80,9 +80,9 @@
       }
     ]
   },
-  "actions": [
-    ["click-label", "Show Child Sessions"],
-    ["sleep", 0.4],
-    ["click-label", "Show Child Sessions"]
+  "desktop_actions": [
+    ["click", "button", "Show Child Sessions", 1],
+    ["click", "button", "Show Child Sessions", 0],
+    ["wait-text", "Update the build matrix"]
   ]
 }

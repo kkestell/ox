@@ -1,0 +1,42 @@
+.menu {
+  position: fixed;
+  inset: auto;
+  min-width: var(--menu-min-width);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-md);
+  background: var(--color-popover);
+  color: var(--color-label);
+  box-shadow: var(--shadow-md);
+  outline: none;
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  height: var(--menu-item-height);
+  padding-inline: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body);
+  text-align: start;
+}
+
+.menu button:disabled {
+  color: var(--color-menu-label-disabled);
+}
+
+.menu button:focus-visible {
+  outline: none;
+  background: var(--color-fill);
+}
+
+@media (hover: hover) {
+  .menu button:enabled:hover {
+    background: var(--color-fill);
+  }
+}

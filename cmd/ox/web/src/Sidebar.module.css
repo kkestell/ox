@@ -1,0 +1,89 @@
+.groups {
+  padding-inline: var(--space-4);
+}
+
+:global(:root[data-layout="phone"]) .groups {
+  padding: var(--space-2) var(--space-6);
+}
+
+.heading {
+  margin: 0;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.heading button,
+.heading span {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-height);
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.heading button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+.heading svg {
+  flex: none;
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.empty {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  margin: 0;
+  color: var(--color-label-secondary);
+}
+
+/* A row's trailing mark. */
+.waiting,
+.running,
+.unread,
+.background {
+  display: flex;
+}
+
+.waiting svg,
+.running svg,
+.unread svg,
+.background svg {
+  width: var(--text-xl);
+  height: var(--text-xl);
+}
+
+.waiting {
+  color: var(--color-warning);
+}
+
+.unread {
+  color: var(--color-accent);
+}
+
+.unread svg {
+  fill: currentColor;
+}
+
+.age {
+  font-size: var(--text-subheading);
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,25 @@
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-5);
+  align-items: center;
+  justify-content: center;
+  color: var(--color-label-secondary);
+}
+
+.icon {
+  width: var(--empty-state-icon-size);
+  height: var(--empty-state-icon-size);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.description {
+  margin: 0;
+  font-size: var(--text-md);
+}
