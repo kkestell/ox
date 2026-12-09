@@ -4,6 +4,6 @@
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
     ["type", "textbox", "Message", "/"],
-    ["wait-text", "/ox-review"]
+    ["wait-text", "/ox-review [review scope]"]
   ]
 }

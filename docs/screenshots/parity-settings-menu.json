@@ -4,10 +4,10 @@
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
     ["click", "button", "Session Settings"],
-    ["wait", "menuitem", "Permission Mode"]
+    ["wait", "menuitem", "Permission Mode Auto"]
   ],
   "phone_actions": [
     ["click", "button", "Session Settings"],
-    ["wait", "menuitem", "Permission Mode"]
+    ["wait", "menuitem", "Permission Mode Auto"]
   ]
 }
