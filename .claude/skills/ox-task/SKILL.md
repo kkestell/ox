@@ -50,7 +50,7 @@ Each Claude session asks the user directly, with the AskUserQuestion tool, for a
 
    > Run `/ox-plan <task>`. When the plan is staged, reply with `/ox-plan`'s final response.
 
-5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. When it leaves a product question nothing settles, ask the user with the AskUserQuestion tool, add the answer under "Decisions made during the build" in the milestone file it belongs to, stage that file, and start a new planning session. If the planning session reports that the code makes a rule of a milestone file unworkable, bring that to the user the same way. Otherwise, take the plan path from its response.
+5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. When it leaves a product question nothing settles, ask the user with the AskUserQuestion tool, add the answer under "Decisions made during the build" in the milestone file it belongs to, and stage that file. The task is planned once: the work session's message carries the answer, and where the answer differs from the plan's recommended option, the change it makes. If the planning session reports that the code makes a rule of a milestone file unworkable, bring that to the user the same way. Take the plan path from its response.
 
 ## Implement
 
