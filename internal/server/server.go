@@ -69,14 +69,14 @@ type MCP struct{ Forwarder, Socket string }
 
 // New loads the server's workspaces and sessions from st, and parks sessions
 // after the time cfg sets. skill/list serves the skills in
-// skills, clients pair with iphone, which is nil when cfg sets no remote
-// port, and the openrouter/ methods read and change key.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, iphone *pairing.File, key openrouter.Key) (*Server, error) {
+// skills, paired holds the pairing for remote clients and is nil when cfg sets
+// no remote port, and the openrouter/ methods read and change key.
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, paired *pairing.File, key openrouter.Key) (*Server, error) {
 	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, skills, key)
 	if err != nil {
 		return nil, err
 	}
-	s.pairing = iphone
+	s.pairing = paired
 	s.host = pairing.Host
 	return s, nil
 }
@@ -136,10 +136,10 @@ func (s *Server) ServeRemote(listener net.Listener) error {
 // proving they are paired at once.
 const maxUnproven = 16
 
-// serve accepts listener's connections, as clients' over TLS when iphone is
+// serve accepts listener's connections, as clients' over TLS when remote is
 // not nil. A connection on the remote port beyond maxUnproven is closed at
 // once, so strangers hold a bounded share of oxd's files.
-func (s *Server) serve(listener net.Listener, iphone *tls.Config) error {
+func (s *Server) serve(listener net.Listener, remote *tls.Config) error {
 	unproven := make(chan struct{}, maxUnproven)
 	for {
 		c, err := listener.Accept()
@@ -149,13 +149,13 @@ func (s *Server) serve(listener net.Listener, iphone *tls.Config) error {
 		if err != nil {
 			return err
 		}
-		if iphone == nil {
+		if remote == nil {
 			go s.serveConn(c)
 			continue
 		}
 		select {
 		case unproven <- struct{}{}:
-			go s.serveIPhone(tls.Server(deadlineWriter{c}, iphone), func() { <-unproven })
+			go s.serveRemoteConn(tls.Server(deadlineWriter{c}, remote), func() { <-unproven })
 		default:
 			c.Close()
 		}
@@ -171,9 +171,9 @@ func (s *Server) serveConn(netConn net.Conn) {
 	s.read(c, bufio.NewReader(netConn), true)
 }
 
-// serveIPhone serves a client that proves it is paired, and calls decided
+// serveRemoteConn serves a client that proves it is paired, and calls decided
 // once it has or has not.
-func (s *Server) serveIPhone(netConn *tls.Conn, decided func()) {
+func (s *Server) serveRemoteConn(netConn *tls.Conn, decided func()) {
 	reader := bufio.NewReader(netConn)
 	c := s.admit(netConn, reader)
 	decided()
@@ -184,8 +184,8 @@ func (s *Server) serveIPhone(netConn *tls.Conn, decided func()) {
 
 // read handles each request c sends on its own goroutine, so a slow session
 // holds up only the requests waiting for it, until c, which is in conns,
-// closes. canAttach is whether c's first line may be mcp/attach. A client's
-// connection has no iphone/pairing or iphone/unpair.
+// closes. canAttach is whether c's first line may be mcp/attach. A remote
+// client's connection has no remote/pairing or remote/unpair.
 func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 	defer func() {
 		s.connsMu.Lock()
@@ -222,7 +222,7 @@ func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 		// The pairing is the Mac's to show and replace. A client that could
 		// ask for it as it is unpaired would learn the code that replaces its
 		// own.
-		if c.remote && (request.Method == "iphone/pairing" || request.Method == "iphone/unpair") {
+		if c.remote && (request.Method == "remote/pairing" || request.Method == "remote/unpair") {
 			reply(jsonrpc.Failure(request.ID, jsonrpc.MethodNotFound, "Method not found"))
 			continue
 		}
@@ -248,7 +248,7 @@ func (s *Server) admit(netConn *tls.Conn, reader *bufio.Reader) *conn {
 	answer, paired := s.pairing.Current().Answer(netConn.ConnectionState(), proof)
 	if !paired {
 		s.connsMu.Unlock()
-		log.Printf("iphone: refused %s: not paired", netConn.RemoteAddr())
+		log.Printf("remote port: refused %s: not paired", netConn.RemoteAddr())
 		json.NewEncoder(netConn).Encode(jsonrpc.Failure(id, operationFailed, "not paired"))
 		netConn.Close()
 		return nil

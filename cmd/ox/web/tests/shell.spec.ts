@@ -41,7 +41,7 @@ test("connects through the relay and loads the listing and catalog", async ({ pa
   await expect(sessions(page)).toHaveAttribute("aria-busy", "false");
   await expect(sessions(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
-  expect(requests.filter((method) => method.startsWith("openrouter/") || method.startsWith("iphone/"))).toEqual([]);
+  expect(requests.filter((method) => method.startsWith("openrouter/") || method.startsWith("remote/"))).toEqual([]);
   const title = page.getByRole("heading", { name: "Ox" });
   const emptyState = page.getByRole("heading", { name: "No Session Selected" });
   if (test.info().project.name === "desktop") {

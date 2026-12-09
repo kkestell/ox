@@ -77,7 +77,7 @@ func Dial(address string, code Code) (net.Conn, error) {
 }
 
 func authenticate(c *tls.Conn, secret []byte) error {
-	iphone, mac, err := pairing.Proofs(secret, c.ConnectionState())
+	client, mac, err := pairing.Proofs(secret, c.ConnectionState())
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func authenticate(c *tls.Conn, secret []byte) error {
 		return err
 	}
 	request, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0", "id": 0, "method": "iphone/authenticate", "params": pairing.Proof{Proof: iphone},
+		"jsonrpc": "2.0", "id": 0, "method": "remote/authenticate", "params": pairing.Proof{Proof: client},
 	})
 	if err != nil {
 		return err

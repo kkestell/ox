@@ -107,10 +107,10 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		reply(jsonrpc.Success(id, s.catalog()))
 	case "skill/list":
 		s.listSkills(reply, id)
-	case "iphone/pairing":
-		s.getIPhonePairing(reply, id)
-	case "iphone/unpair":
-		s.unpairIPhones(reply, id)
+	case "remote/pairing":
+		s.getPairing(reply, id)
+	case "remote/unpair":
+		s.unpairClients(reply, id)
 	case "openrouter/get":
 		s.getOpenRouterKey(reply, id)
 	case "openrouter/set":
@@ -167,26 +167,26 @@ func (s *Server) listSkills(reply replyFunc, id json.RawMessage) {
 	reply(jsonrpc.Success(id, map[string][]skills.Skill{"skills": list}))
 }
 
-// iphonePairing is what `iphone/pairing` and `iphone/unpair` serve: the code
+// remotePairing is what `remote/pairing` and `remote/unpair` serve: the code
 // a client reads to pair, absent without a remote port.
-type iphonePairing struct {
+type remotePairing struct {
 	Code string `json:"code,omitempty"`
 }
 
 // pairingCode is the code for p: this Mac's name on the local network, the
 // remote port, and p's fingerprint and secret.
-func (s *Server) pairingCode(p *pairing.Pairing) (iphonePairing, error) {
+func (s *Server) pairingCode(p *pairing.Pairing) (remotePairing, error) {
 	host, err := s.host()
 	if err != nil {
-		return iphonePairing{}, fmt.Errorf("read this Mac's local name: %w", err)
+		return remotePairing{}, fmt.Errorf("read this Mac's local name: %w", err)
 	}
-	return iphonePairing{Code: p.Code(host, *s.config.IPhonePort)}, nil
+	return remotePairing{Code: p.Code(host, *s.config.RemotePort)}, nil
 }
 
-// getIPhonePairing serves the code of the pairing in force.
-func (s *Server) getIPhonePairing(reply replyFunc, id json.RawMessage) {
+// getPairing serves the code of the pairing in force.
+func (s *Server) getPairing(reply replyFunc, id json.RawMessage) {
 	if s.pairing == nil {
-		reply(jsonrpc.Success(id, iphonePairing{}))
+		reply(jsonrpc.Success(id, remotePairing{}))
 		return
 	}
 	code, err := s.pairingCode(s.pairing.Current())
@@ -197,11 +197,11 @@ func (s *Server) getIPhonePairing(reply replyFunc, id json.RawMessage) {
 	reply(jsonrpc.Success(id, code))
 }
 
-// unpairIPhones replaces the pairing and closes every client's connection,
-// then serves the new code.
-func (s *Server) unpairIPhones(reply replyFunc, id json.RawMessage) {
+// unpairClients replaces the pairing and closes every remote client's
+// connection, then serves the new code.
+func (s *Server) unpairClients(reply replyFunc, id json.RawMessage) {
 	if s.pairing == nil {
-		reply(failure(id, errors.New("iphone_port is not configured")))
+		reply(failure(id, errors.New("remote_port is not configured")))
 		return
 	}
 	s.connsMu.Lock()

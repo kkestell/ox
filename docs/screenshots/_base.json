@@ -140,7 +140,7 @@
       "argument_hint": "[plan path or slug]"
     }
   ],
-  "iphone_pairing": {
+  "remote_pairing": {
     "code": "ox://macbook-pro.local:9443?fingerprint=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA&secret=ISMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEE"
   },
   "openrouter_key": true,

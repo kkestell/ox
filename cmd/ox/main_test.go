@@ -206,7 +206,7 @@ func TestRPCRefusesOversizedBody(t *testing.T) {
 }
 
 func TestRPCRefusesPairingFromRemotePeer(t *testing.T) {
-	for _, method := range []string{"iphone/pairing", "iphone/unpair"} {
+	for _, method := range []string{"remote/pairing", "remote/unpair"} {
 		t.Run(method, func(t *testing.T) {
 			relayEnd, daemonEnd := net.Pipe()
 			defer daemonEnd.Close()

@@ -9,7 +9,7 @@ scenes leave out.
 [`scripts/screenshots.py`](../../scripts/screenshots.py) serves a scene as a
 stand-in `oxd` on a Unix socket in a temporary folder. It answers `oxd`'s
 JSON-RPC methods (`workspace/list`, `workspace/get`, `harness/list`,
-`skill/list`, `iphone/pairing`, `openrouter/get`, `openrouter/set`,
+`skill/list`, `remote/pairing`, `openrouter/get`, `openrouter/set`,
 `openrouter/clear`, `session/create`, `session/get`, `session/image`,
 `session/list_folder`, `session/list_changes`, `session/read_file`,
 `session/mark_read`, `session/configure`, `session/send`, `session/interrupt`,

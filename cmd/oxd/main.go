@@ -115,13 +115,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	iphone, err := listenIPhone(cfg.IPhonePort, *pairingPath)
+	remote, err := listenRemote(cfg.RemotePort, *pairingPath)
 	if err != nil {
 		listener.Close()
 		log.Fatal(err)
 	}
 	serve := func() error {
-		return run(listener, iphone, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key)
+		return run(listener, remote, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve, cfg.WebAddress)
@@ -133,17 +133,17 @@ func main() {
 	}
 }
 
-// iphoneListener is the remote port and the pairing clients connect to it
+// remoteListener is the remote port and the pairing clients connect to it
 // with.
-type iphoneListener struct {
+type remoteListener struct {
 	net.Listener
 	pairing *pairing.File
 }
 
-// listenIPhone binds port on every interface, so a client reaches it over
+// listenRemote binds port on every interface, so a client reaches it over
 // any network the Mac is on, and opens the pairing at path. Without a port it
 // returns nil.
-func listenIPhone(port *uint16, path string) (*iphoneListener, error) {
+func listenRemote(port *uint16, path string) (*remoteListener, error) {
 	if port == nil {
 		return nil, nil
 	}
@@ -155,18 +155,18 @@ func listenIPhone(port *uint16, path string) (*iphoneListener, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &iphoneListener{listener, file}, nil
+	return &remoteListener{listener, file}, nil
 }
 
-// run holds the listeners, iphone's when it is not nil, until every session
+// run holds the listeners, remote's when it is not nil, until every session
 // has stopped and every child process has exited. The database lock protects
 // the history repair that loading the server does.
-func run(listener net.Listener, iphone *iphoneListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, key openrouter.Key) error {
+func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, key openrouter.Key) error {
 	defer listener.Close()
 	var paired *pairing.File
-	if iphone != nil {
-		defer iphone.Close()
-		paired = iphone.pairing
+	if remote != nil {
+		defer remote.Close()
+		paired = remote.pairing
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -183,8 +183,8 @@ func run(listener net.Listener, iphone *iphoneListener, dbPath string, cfg *conf
 	defer signal.Stop(signals)
 	serving := make(chan error, 2)
 	go func() { serving <- s.Serve(listener) }()
-	if iphone != nil {
-		go func() { serving <- s.ServeRemote(iphone) }()
+	if remote != nil {
+		go func() { serving <- s.ServeRemote(remote) }()
 	}
 	select {
 	case err = <-serving:
