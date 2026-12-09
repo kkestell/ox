@@ -16,3 +16,9 @@ removed.
 One section per other document, with one bullet per fix: the passage, the rule
 it broke (owner, declarative, scope, or claim), and what replaced it, or the
 link that did.
+
+## Proposed documents
+
+One section per proposed document: its path, its reader, its `covers` and
+`does_not_belong`, the passages that would move into it, with their documents
+and headings, and why no existing document fits. `None.` when there are none.

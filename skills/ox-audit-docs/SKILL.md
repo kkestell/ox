@@ -1,6 +1,6 @@
 ---
 name: ox-audit-docs
-description: Audit Ox's documentation against the rules in `AGENTS.md` ("Docs"): each document teaching its reader what its frontmatter says it is for, at the reader's level, with each fact in the one document that owns it, declarative text, and claims that match the code. Rewrites a document that fails its reader, fixes the rest in place, and writes a report in `.agents/audits/docs/`. Leaves the changes uncommitted. Never use it unless the user invokes it or explicitly asks for it.
+description: Audit Ox's documentation against the rules in `AGENTS.md` ("Docs"): each document teaching its reader what its frontmatter says it is for, at the reader's level, with each fact in the one document that owns it, declarative text, and claims that match the code. Rewrites a document that fails its reader, fixes the rest in place, proposes new documents for content with no home, and writes a report in `.agents/audits/docs/`. Leaves the changes uncommitted. Never use it unless the user invokes it or explicitly asks for it.
 argument-hint: "[scope: all documents, or named documents]"
 ---
 
@@ -30,18 +30,19 @@ Edit only Markdown documents and the report. Change no code or tests. Do not com
 
 Check every document for each of these, and fix what you find:
 
-5. **One owner per fact.** A fact stated in a document that does not own it is replaced with a link to the owner. A fact stated twice in one document keeps the place a reader looks first. When the owner lacks the fact, move it there; when the two statements disagree, check the code and keep the true one. A fact no document covers does not move to the nearest document: delete it when the code already states it, and otherwise list it in the report as needing an owner.
+5. **One owner per fact.** A fact stated in a document that does not own it is replaced with a link to the owner. A fact stated twice in one document keeps the place a reader looks first. When the owner lacks the fact, move it there; when the two statements disagree, check the code and keep the true one. A fact no document covers does not move to the nearest document: delete it when the code already states it, and otherwise propose a home for it, as step 8 describes.
 6. **Declarative text.** Each passage states what the project is and does, as if the right way were known from the start. Remove history ("now", "no longer", "previously", "was changed to", "an earlier"), correction narrative, warnings against approaches nobody takes, rationale that exists only to justify a detour, and statements of what something is not or lacks. Comments in code are out of scope.
-7. **Within its scope.** A passage outside its document's `covers`, or of a kind its `does_not_belong` lists, moves to the home that list names, or goes. A section nobody asked for, or that repeats the code, goes. Instructions for agents live in `AGENTS.md` and the skills, and a skill restates no rule `AGENTS.md` already gives; it links to it.
-8. **Claims likely to be stale.** Check the claims most likely to be wrong: those about code that changed after the document last did (compare `git log` of each), and those a passage you rewrite depends on. Check every relative link and anchor with a script. Spend no effort confirming claims nothing gives reason to doubt, and do not report claims that were right.
+7. **Within its scope.** A passage outside its document's `covers`, or of a kind its `does_not_belong` lists, moves to the home that list names; with no home, it gets a proposal as step 8 describes when a reader needs it, and goes otherwise. A section nobody asked for, or that repeats the code, goes. Instructions for agents live in `AGENTS.md` and the skills, and a skill restates no rule `AGENTS.md` already gives; it links to it.
+8. **Missing homes.** When a reader needs content that no document's `covers` fits, or that every fitting document's `does_not_belong` excludes, propose a new document rather than forcing the content into the nearest one. Propose a split the same way when one document's `covers` joins jobs for different readers. Leave the passages where they are, and write the proposal in the report: the new document's path, its reader, its `covers` and `does_not_belong`, the passages that would move into it, and why no existing document fits. Propose only for content a reader needs that the code does not already state. Do not create the document; the user decides.
+9. **Claims likely to be stale.** Check the claims most likely to be wrong: those about code that changed after the document last did (compare `git log` of each), and those a passage you rewrite depends on. Check every relative link and anchor with a script. Spend no effort confirming claims nothing gives reason to doubt, and do not report claims that were right.
 
 Delete rather than expand. A change that makes a document longer needs a reason its reader would give.
 
 ## Finish
 
-9. Run `make format-docs`.
-10. Read this skill's `assets/_template.md` and write the report in `.agents/audits/docs/`, named `YYYY-MM-DD-NNN-slug.md` with the next sequence for the day.
-11. Give the final response and stop.
+10. Run `make format-docs`.
+11. Read this skill's `assets/_template.md` and write the report in `.agents/audits/docs/`, named `YYYY-MM-DD-NNN-slug.md` with the next sequence for the day.
+12. Give the final response and stop.
 
 ## Final response
 
@@ -54,6 +55,8 @@ One or two sentences: what was wrong, and how many lines the documents lost.
 | -------------------------- | --------- | ----------------------------------------- |
 | `docs/example.md`          | Rewritten | Code narration, history                   |
 | `docs/other.md`            | 2 fixes   | Restated protocol, duplicated within file |
+
+**Proposed documents:** `docs/dev/new.md`, for whom and what it would cover, and the passages that would move into it. Or `None.`
 
 **Report:** `.agents/audits/docs/YYYY-MM-DD-NNN-slug.md`
 ```
