@@ -239,7 +239,7 @@ on a pipe, never in an environment.
 `oxd` runs one `claude -p` per running Claude session over stream-json, with the
 [launch flags](harnesses/claude-code.md#persistent-session) that register
 `ox-mcp` and preapprove Ox's tools. At startup, `oxd` writes a Claude plugin
-linking the user's [skills directory](../configuration.md), so Claude's model
+linking the user's [skills directory](../storage.md#ox-files), so Claude's model
 can discover the skills; a user's skill invocation reaches Claude already
 expanded, and only `/clear` and `/compact` use Claude's own commands.
 

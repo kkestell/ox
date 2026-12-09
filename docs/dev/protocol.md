@@ -133,7 +133,7 @@ refusal in `exited`.
 
 ### `skill/list`
 
-Returns `skills`, the user's [skills](../configuration.md) sorted by `name`.
+Returns `skills`, the user's [skills](../storage.md#ox-files) sorted by `name`.
 Each has `name`, and `description` and `argument_hint` when its `SKILL.md`
 frontmatter sets `description` and `argument-hint`. The daemon reads the
 directory on every request.
