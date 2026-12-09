@@ -6,11 +6,15 @@ Ur, and Pi, creating its directory, and then read.
 
 The user's skills live in the [skills directory](storage.md#ox-files), whatever
 `-config` chooses: one directory per skill holding its `SKILL.md`. `oxd` leaves
-the skills directory to the user. Claude sessions run each as `/ox:<name>`, and
-[`skill/list`](dev/protocol.md#skilllist) lists their names.
+the skills directory to the user. Claude and Pi sessions run installed skills as
+`/name [arguments]`, using the skill's actual name and the installed copy.
+[`skill/list`](dev/protocol.md#skilllist) lists the user-invocable skills. Ur
+does not run installed skills.
 
-The checkout's `skills/` holds Ox's orchestration skills. `make install-skills`
-copies each into the skills directory, replacing the installed copy.
+The checkout's `skills/` holds Ox's six orchestration skills: `/ox-build`,
+`/ox-milestone`, `/ox-task`, `/ox-plan`, `/ox-work`, and `/ox-review`. `make
+install-skills` copies each into the skills directory, replacing the installed
+copy of that skill.
 
 `harnesses` holds the harnesses by name: `claude` for Claude Code, `ur` for Ur,
 and `pi` for Pi, and, when `oxd` starts with `-fake`, `fake` for the in-process

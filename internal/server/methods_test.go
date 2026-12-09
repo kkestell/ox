@@ -329,8 +329,10 @@ func TestInvalidLines(t *testing.T) {
 func TestSkillListServesSkills(t *testing.T) {
 	skillsDir := t.TempDir()
 	for name, text := range map[string]string{
-		"echo":  "---\ndescription: Echo the arguments.\nargument-hint: [text]\n---\n",
-		"plain": "Plain.\n",
+		"echo":    "---\ndescription: Echo the arguments.\nargument-hint: [text]\n---\n",
+		"plain":   "Plain.\n",
+		"clear":   "Must not be offered.\n",
+		"compact": "Must not be offered either.\n",
 	} {
 		if err := os.MkdirAll(filepath.Join(skillsDir, name), 0o755); err != nil {
 			t.Fatal(err)
@@ -441,16 +443,19 @@ func (failingKey) Clear() error         { return errors.New("keychain: denied") 
 func TestHarnessListServesCatalog(t *testing.T) {
 	park := 5
 	cfg := &config.Config{
-		Harnesses: map[string]config.Harness{"h": {
-			Models:            []config.Model{{ID: "m", Name: "M", Efforts: []config.Option{{ID: "low", Name: "Low"}}}},
-			Command:           "h",
-			ThinkingSummaries: true,
-		}},
+		Harnesses: map[string]config.Harness{
+			"h": {
+				Models:            []config.Model{{ID: "m", Name: "M", Efforts: []config.Option{{ID: "low", Name: "Low"}}}},
+				Command:           "h",
+				ThinkingSummaries: true,
+			},
+			"u": {Models: []config.Model{{ID: "n", Name: "N"}}},
+		},
 		Titling:         config.Titling{Model: "m", Effort: "low"},
 		MaxChildDepth:   2,
 		AutoParkMinutes: &park,
 	}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"h": {Start: fake.Start, Skills: true}}, MCP{})
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"h": {Start: fake.Start, Skills: true}, "u": {Start: fake.Start}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,11 +476,14 @@ func TestHarnessListServesCatalog(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"defaults", "harnesses", "ox_tools", "permission_modes"}) {
-		t.Errorf("harness/list result has %v, want defaults, harnesses, ox_tools, and permission_modes", keys)
+	if !slices.Equal(keys, []string{"commands", "defaults", "harnesses", "ox_tools", "permission_modes"}) {
+		t.Errorf("harness/list result has %v, want commands, defaults, harnesses, ox_tools, and permission_modes", keys)
 	}
-	if harnesses := string(result["harnesses"]); harnesses != `{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}],"skills":true}}` {
+	if harnesses := string(result["harnesses"]); harnesses != `{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}],"skills":true},"u":{"models":[{"id":"n","name":"N","efforts":null}],"skills":false}}` {
 		t.Errorf("harness/list harnesses %s", harnesses)
+	}
+	if commands := string(result["commands"]); commands != `[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]` {
+		t.Errorf("harness/list commands %s", commands)
 	}
 	if modes := string(result["permission_modes"]); modes != `[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}]` {
 		t.Errorf("harness/list permission_modes %s", modes)
@@ -542,60 +550,157 @@ func TestSettingsValidation(t *testing.T) {
 	}
 }
 
-func TestClaudeRefusesSettingCommandsBeforeStarting(t *testing.T) {
-	st := openStore(t)
-	dir := t.TempDir()
-	workspaceID := storeParked(t, st, dir, &store.Session{ID: "s", Harness: "claude"})
-	starts := make(chan struct{}, 1)
-	h := claude.Harness("claude", false, "", noKey)
-	h.Start = func(o agent.Options) (agent.Agent, error) {
-		starts <- struct{}{}
-		return fake.Start(o)
-	}
-	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"claude": h}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-	send := func(text string) message {
-		return c.request("session/send", map[string]string{"session_id": "s", "text": text})
-	}
-	for _, text := range []string{"/model", "/model sonnet", "  \t/effort\nhigh"} {
-		if r := send(text); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams || r.Error.Message != "change the model and effort in the session's settings" {
-			t.Fatalf("%q returned %+v", text, r.Error)
-		}
-	}
-	select {
-	case <-starts:
-		t.Fatal("a prohibited command started a parked session")
-	default:
-	}
-	for _, text := range []string{"/clear", "/compact", "/effortless", "say /model sonnet"} {
-		if r := send(text); r.Error != nil {
-			t.Fatalf("%q was refused: %+v", text, r.Error)
-		}
-		c.idle("s")
-	}
-	if r := send("/effort high"); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
-		t.Fatalf("a running session accepted a prohibited command: %+v", r.Error)
-	}
+// capturingAgent records the private input delivered by the daemon, then runs
+// the ordinary fake turn so the test can inspect the public history too.
+type capturingAgent struct {
+	agent.Agent
+	inputs chan<- agent.Input
+}
 
-	t.Log("a creation whose first prompt is a setting command makes nothing")
-	for len(starts) > 0 {
-		<-starts
+func (a capturingAgent) Send(input agent.Input) error {
+	a.inputs <- input
+	return a.Agent.Send(input)
+}
+
+func TestUserCommandsResolveBeforeDelivery(t *testing.T) {
+	skillsDir := t.TempDir()
+	for name, text := range map[string]string{
+		"renamed": "---\nname: model\n---\nModel skill: $ARGUMENTS.\n",
+		"hidden":  "---\nuser-invocable: false\n---\nHidden.\n",
+		"clear":   "Not the clear command.\n",
+	} {
+		path := filepath.Join(skillsDir, name, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	created := c.request("session/create", map[string]string{"workspace_id": workspaceID, "harness": "claude", "permission_mode": "manual", "text": "/model sonnet"})
-	if created.Error == nil || created.Error.Code != jsonrpc.InvalidParams || created.Error.Message != "change the model and effort in the session's settings" {
-		t.Fatalf("session/create with /model sonnet returned %+v", created.Error)
-	}
-	if listed := allListed(t, c); workspaceCount(t, c) != 1 || len(listed) != 1 || len(c.created()) != 0 {
-		t.Fatalf("a refused creation made a session: %+v", listed)
-	}
-	select {
-	case <-starts:
-		t.Fatal("a refused creation started an agent")
-	default:
+	for _, tc := range []struct {
+		name, dir string
+		skills    bool
+	}{
+		{"installed skills", skillsDir, true},
+		{"no installed directory", filepath.Join(skillsDir, "missing"), true},
+		{"no skill support", skillsDir, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := openStore(t)
+			parkedSession := fakeSession("s")
+			parkedSession.Title = "Parked session"
+			workspaceID := storeParked(t, st, t.TempDir(), parkedSession)
+			starts := make(chan struct{}, 16)
+			inputs := make(chan agent.Input, 16)
+			start := func(o agent.Options) (agent.Agent, error) {
+				starts <- struct{}{}
+				a, err := fake.Start(o)
+				return capturingAgent{a, inputs}, err
+			}
+			cfg := fakeConfig(0)
+			cfg.Titling.Harness = "titler"
+			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), tc.dir, openrouter.NewMemory(""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			c := connect(t, s)
+			send := func(text string, images ...string) message {
+				return c.request("session/send", map[string]any{"session_id": "s", "text": text, "images": images})
+			}
+			create := func(text string, images ...string) message {
+				return c.request("session/create", map[string]any{"workspace_id": workspaceID, "harness": "fake", "model": "m", "permission_mode": "manual", "text": text, "images": images})
+			}
+			unknown := func(r message, name string) {
+				t.Helper()
+				if r.Error == nil || r.Error.Code != jsonrpc.InvalidParams || r.Error.Message != "Unknown skill: "+name {
+					t.Fatalf("/%s returned %+v", name, r.Error)
+				}
+			}
+			for _, name := range []string{"missing", "hidden", "renamed", "effort", "cost", "skill:model", "ox:model"} {
+				unknown(send("  /"+name+"\nargument"), name)
+				unknown(create("/"+name), name)
+			}
+			if !tc.skills || tc.dir != skillsDir {
+				unknown(send("/model"), "model")
+				unknown(create("/model"), "model")
+			}
+			for _, invalid := range []struct {
+				text, want string
+				images     []string
+			}{
+				{text: "/clear extra", want: "/clear does not take arguments"},
+				{text: "/clear", want: "/clear does not take images", images: []string{base64.StdEncoding.EncodeToString(fake.RedPNG)}},
+				{text: "/compact focus", want: "/compact does not take images", images: []string{base64.StdEncoding.EncodeToString(fake.RedPNG)}},
+			} {
+				for _, result := range []message{send(invalid.text, invalid.images...), create(invalid.text, invalid.images...)} {
+					if result.Error == nil || result.Error.Code != jsonrpc.InvalidParams || result.Error.Message != invalid.want {
+						t.Fatalf("%q with %d images returned %+v, want %q", invalid.text, len(invalid.images), result.Error, invalid.want)
+					}
+				}
+			}
+			if listed := allListed(t, c); len(listed) != 1 || len(c.created()) != 0 || len(starts) != 0 || len(inputs) != 0 {
+				t.Fatalf("refused commands made sessions, started agents, or sent inputs: %+v", listed)
+			}
+			var parked struct {
+				agent.Snapshot
+				History []agent.Update `json:"history"`
+			}
+			json.Unmarshal(c.call("session/get", map[string]string{"session_id": "s"}), &parked)
+			if parked.State != agent.StateParked || len(parked.Queued) != 0 || len(parked.History) != 0 {
+				t.Fatalf("refused commands changed the parked session: %+v", parked)
+			}
+
+			check := func(r message, id, text, content string, builtin agent.Builtin) {
+				t.Helper()
+				if r.Error != nil {
+					t.Fatalf("%q refused: %+v", text, r.Error)
+				}
+				var answer struct {
+					MessageID string `json:"message_id"`
+					SessionID string `json:"session_id"`
+				}
+				json.Unmarshal(r.Result, &answer)
+				if id == "" {
+					id = answer.SessionID
+				}
+				select {
+				case in := <-inputs:
+					if in.Text != text || in.Content != content || in.Builtin != builtin || in.MessageID == "" || in.MessageID != answer.MessageID {
+						t.Fatalf("%q delivered %+v, want content %q and command %q", text, in, content, builtin)
+					}
+				case <-expiry(t):
+					t.Fatalf("%q did not reach the harness", text)
+				}
+				if prompt := c.update(id, "prompt"); prompt.Text != text || prompt.MessageID != answer.MessageID {
+					t.Fatalf("%q appeared in history as %+v", text, prompt)
+				}
+				c.idle(id)
+			}
+			if tc.skills && tc.dir == skillsDir {
+				text := "  /model\tfirst line\nsecond line  "
+				path := filepath.Join(skillsDir, "renamed", "SKILL.md")
+				content := "Run the installed Ox skill at `" + path + "` (directory `" + filepath.Dir(path) + "`):\n\nModel skill: first line\nsecond line.\n"
+				check(send(text), "s", text, content, "")
+				check(create(text), "", text, content, "")
+			}
+			for _, prompt := range []struct {
+				text, content string
+				builtin       agent.Builtin
+			}{
+				{"/clear", "", agent.Clear},
+				{"/compact", "", agent.Compact},
+				{" /compact\tkeep this\nand that ", "keep this\nand that", agent.Compact},
+				{"say /model sonnet", "say /model sonnet", ""},
+			} {
+				check(send(prompt.text), "s", prompt.text, prompt.content, prompt.builtin)
+				check(create(prompt.text), "", prompt.text, prompt.content, prompt.builtin)
+			}
+			unknown(send("/effort high"), "effort")
+			if len(inputs) != 0 {
+				t.Fatal("a refused command delivered input to a running agent")
+			}
+		})
 	}
 }
 
@@ -2142,11 +2247,11 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 
 	t.Log("a message starts a parked child")
 	c.forget(b)
-	if text, refused := fromA.tool("send_message", map[string]string{"to": b, "text": "hello B"}); refused || text != "Message queued for "+b+"." {
+	if text, refused := fromA.tool("send_message", map[string]string{"to": b, "text": "/clear"}); refused || text != "Message queued for "+b+"." {
 		t.Fatalf("send_message returned %q, %v", text, refused)
 	}
 	queued := c.update(b, "prompt_queued")
-	if taken := c.update(b, "prompt"); taken.From != a || taken.FromLabel != "first from A" || taken.Text != "hello B" || taken.MessageID == "" || taken.MessageID != queued.MessageID {
+	if taken := c.update(b, "prompt"); taken.From != a || taken.FromLabel != "first from A" || taken.Text != "/clear" || taken.MessageID == "" || taken.MessageID != queued.MessageID {
 		t.Fatalf("the message was not taken with its sender: %+v", taken)
 	}
 	t.Log("a read shows the reply as it streams")
@@ -2155,7 +2260,7 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 		t.Fatalf("read_session of a streaming session returned %q, %v", text, refused)
 	}
 	reply := c.update(b, "result").Result.Text
-	for _, want := range []string{a, `("first from A")`, "hello B"} {
+	for _, want := range []string{a, `("first from A")`, "/clear"} {
 		if !strings.Contains(reply, want) {
 			t.Fatalf("the model received %q, without %q", reply, want)
 		}
@@ -2169,7 +2274,7 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 		History []agent.Update `json:"history"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-	if first := got.History[0]; got.Queued == nil || len(got.Queued) != 0 || first.Type != "prompt" || first.From != a || first.FromLabel != "first from A" || first.Text != "hello B" {
+	if first := got.History[0]; got.Queued == nil || len(got.Queued) != 0 || first.Type != "prompt" || first.From != a || first.FromLabel != "first from A" || first.Text != "/clear" {
 		t.Fatalf("the history does not hold the message as sent: %+v", got.History)
 	}
 

@@ -24,7 +24,7 @@ func (a *Agent) dialog(r record) {
 	case "input", "select", "confirm", "editor":
 		// Pi answers abort only once no dialog is open, and it can open the
 		// next call's dialog before it reads the abort.
-		if _, stopping := a.phase.(*interrupting); stopping {
+		if a.stopping() {
 			a.cancelDialog(r.ID)
 			return
 		}

@@ -273,15 +273,27 @@ func (e *engine) state(state string) {
 	e.emit(wire.Event{Type: wire.EventState, State: state})
 }
 
-// save appends m to the conversation. Saving the first entry makes the
-// conversation resumable.
+// save appends m to the conversation. The first successful save makes a
+// conversation that has not yet been persisted resumable.
 func (e *engine) save(m message) error {
+	persisted := e.conv.persisted
 	if err := e.conv.append(m); err != nil {
 		return err
 	}
-	if len(e.conv.entries) == 1 {
+	if !persisted {
 		e.emit(wire.Event{Type: wire.EventResumable, Token: e.conv.token})
 	}
+	return nil
+}
+
+// clear activates an empty conversation only once it can be resumed.
+func (e *engine) clear() error {
+	c := newConversation(e.conv.dir)
+	if err := c.write(nil); err != nil {
+		return fmt.Errorf("Ur could not clear the conversation: %w", err)
+	}
+	e.conv = c
+	e.emit(wire.Event{Type: wire.EventResumable, Token: c.token})
 	return nil
 }
 

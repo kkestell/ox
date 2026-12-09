@@ -12,6 +12,7 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
+	"github.com/kkestell/ox/internal/skills"
 )
 
 // phase is what Ox is doing with the process. Each phase's fields exist only
@@ -28,16 +29,23 @@ type starting struct{ timedOut bool }
 type ready struct{}
 
 // configuring holds the agent while a model or effort change runs, one
-// command at a time. err is the first failure.
+// command at a time.
 type configuring struct {
 	want agent.Settings
 	done func(error)
-	err  error
 }
 
 // interrupting holds the agent from an interrupt until Pi answers abort.
 type interrupting struct {
 	stops []func(error)
+}
+
+// commanding owns a context operation and any interrupt waiting for it.
+type commanding struct {
+	kind     agent.Builtin
+	stops    []func(error)
+	aborting bool
+	result   *agent.Result
 }
 
 type exited struct{}
@@ -46,6 +54,7 @@ func (*starting) isPhase()     {}
 func (ready) isPhase()         {}
 func (*configuring) isPhase()  {}
 func (*interrupting) isPhase() {}
+func (*commanding) isPhase()   {}
 func (exited) isPhase()        {}
 
 // startupTimeout fires when Pi has had agent.StartupLimit to answer get_state.
@@ -133,11 +142,19 @@ func (a *Agent) begin() {
 // systemPrompt is the instructions appended to Pi's system prompt: Ox's
 // style, then what Pi needs to know about running as Ox session oxSessionID
 // in workspace with the MCP server mcp.
-func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer) string {
-	return agent.Style + "\n\n" +
+func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer, catalog []skills.Entry) string {
+	var prompt strings.Builder
+	prompt.WriteString(agent.Style + "\n\n" +
 		"You are running inside Ox, which runs several agent sessions side by side. " +
 		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		mcp.Instructions
+		mcp.Instructions)
+	if len(catalog) > 0 {
+		prompt.WriteString("\n\nUse these installed Ox skill files for Ox workflows, including delegated requests. Read the selected file before following its instructions:\n")
+		for _, entry := range catalog {
+			fmt.Fprintf(&prompt, "- %s: %s (%s)\n", entry.Name, entry.Description, entry.Path)
+		}
+	}
+	return prompt.String()
 }
 
 func (a *Agent) Events() <-chan agent.Event {
@@ -226,7 +243,7 @@ func (a *Agent) record(r record) {
 	case "tool_execution_end":
 		// An interrupt ends each running call with an error result. A call
 		// an interrupt stopped has no result, and Ox.app shows it stopped.
-		if _, stopping := a.phase.(*interrupting); r.ParentToolCallID == "" && (!r.IsError || !stopping) {
+		if r.ParentToolCallID == "" && (!r.IsError || !a.stopping()) {
 			text, images := r.toolResult()
 			a.publish(agent.Update{Type: agent.UpdateToolResult, ToolUseID: r.ToolCallID, Result: &agent.Result{Text: text, IsError: r.IsError}, Images: images})
 		}
@@ -234,8 +251,10 @@ func (a *Agent) record(r record) {
 		a.compacting = true
 	case "compaction_end":
 		a.compacting = false
-		a.stats()
-		a.writeNext()
+		if _, command := a.phase.(*commanding); !command {
+			a.stats()
+			a.writeNext()
+		}
 	case "extension_ui_request":
 		a.dialog(r)
 	case "extension_error":
@@ -308,12 +327,15 @@ func (a *Agent) Send(input agent.Input) error {
 	if _, ok := a.phase.(exited); ok {
 		return agent.ErrExited
 	}
-	if a.canWrite() && a.sent == a.tracker.Len() {
+	if input.Builtin == "" && a.canWrite() && a.sent == a.tracker.Len() {
 		if err := a.write(input); err != nil {
 			return fmt.Errorf("send prompt to Pi: %w", err)
 		}
 	}
 	a.tracker.Accept(input)
+	if input.Builtin != "" {
+		a.writeNext()
+	}
 	return nil
 }
 
@@ -328,7 +350,116 @@ func (a *Agent) writeNext() {
 	if !a.canWrite() || a.sent >= a.tracker.Len() {
 		return
 	}
-	a.write(a.tracker.Queued()[a.sent])
+	input := a.tracker.Queued()[a.sent]
+	if input.Builtin != "" {
+		if !a.running && a.sent == 0 {
+			a.runBuiltin(input)
+		}
+		return
+	}
+	a.write(input)
+}
+
+func (a *Agent) runBuiltin(input agent.Input) {
+	p := &commanding{kind: input.Builtin}
+	a.phase = p
+	a.turn = input.MessageID
+	a.tracker.Take()
+	switch input.Builtin {
+	case agent.Clear:
+		a.call(map[string]any{"type": "new_session"}, func(r record) {
+			if !r.Success {
+				a.finishBuiltin(p, r.Error, true)
+				return
+			}
+			var data struct {
+				Cancelled *bool `json:"cancelled"`
+			}
+			if err := json.Unmarshal(r.Data, &data); err != nil || data.Cancelled == nil {
+				a.broke("new_session did not report whether it was cancelled")
+				return
+			}
+			if *data.Cancelled {
+				a.finishBuiltin(p, "Pi cancelled the new session", true)
+				return
+			}
+			a.onResumable("")
+			a.resumed, a.unreported = "", ""
+			a.call(map[string]any{"type": "get_state"}, func(r record) { a.cleared(p, r, false) })
+		})
+	case agent.Compact:
+		command := map[string]any{"type": "compact"}
+		if input.Content != "" {
+			command["customInstructions"] = input.Content
+		}
+		a.call(command, func(r record) {
+			text := "Conversation compacted"
+			if !r.Success {
+				text = r.Error
+			}
+			a.refreshBuiltin(p, text, !r.Success)
+		})
+	}
+}
+
+// cleared verifies the fresh session and restores settings that Pi reset to
+// the process's original launch settings during replacement.
+func (a *Agent) cleared(p *commanding, r record, restored bool) {
+	if !r.Success {
+		a.giveUp("Pi refused get_state after /clear: " + r.Error)
+		return
+	}
+	var st state
+	json.Unmarshal(r.Data, &st)
+	if st.SessionFile == "" || st.MessageCount != 0 {
+		a.broke("/clear did not start an empty conversation")
+		return
+	}
+	if err := check(st, a.settings); err != nil {
+		if restored {
+			a.giveUp(err.Error())
+			return
+		}
+		a.selectSettings(st.model(), a.settings, func(r record, err error) {
+			if err != nil {
+				a.giveUp(err.Error())
+				return
+			}
+			a.cleared(p, r, true)
+		})
+		return
+	}
+	a.unreported = st.SessionFile
+	a.refreshBuiltin(p, "Conversation cleared", false)
+}
+
+func (a *Agent) refreshBuiltin(p *commanding, text string, isError bool) {
+	a.call(map[string]any{"type": "get_session_stats"}, func(r record) {
+		a.statsAnswered(r)
+		a.finishBuiltin(p, text, isError)
+	})
+}
+
+func (a *Agent) finishBuiltin(p *commanding, text string, isError bool) {
+	p.result = &agent.Result{Text: text, IsError: isError}
+	if isError && len(p.stops) > 0 {
+		p.result = &agent.Result{Text: "Interrupted", IsError: true, Interrupted: true}
+	}
+	a.completeBuiltin(p)
+}
+
+func (a *Agent) completeBuiltin(p *commanding) {
+	if p.result == nil || p.aborting {
+		return
+	}
+	a.publish(agent.Update{Type: agent.UpdateResult, Result: p.result})
+	a.phase = ready{}
+	a.tracker.Report(agent.StateIdle, "")
+	a.turn = ""
+	for _, stop := range p.stops {
+		stop(nil)
+	}
+	a.writeNext()
 }
 
 type image struct {
@@ -457,6 +588,7 @@ func (a *Agent) settled(aborted bool) {
 	a.approvals.Withdraw()
 	a.tracker.Report(agent.StateIdle, "")
 	a.turn = ""
+	a.writeNext()
 }
 
 // Interrupt drops every input not yet written to Pi. When Pi still runs or
@@ -472,6 +604,20 @@ func (a *Agent) Interrupt(done func(error)) {
 		a.tracker.DropFrom(a.sent)
 		p.stops = append(p.stops, done)
 		return
+	case *commanding:
+		a.tracker.DropFrom(0)
+		p.stops = append(p.stops, done)
+		for _, id := range a.approvals.Withdraw() {
+			a.cancelDialog(id)
+		}
+		if p.kind == agent.Compact && p.result == nil && len(p.stops) == 1 {
+			p.aborting = true
+			a.call(map[string]any{"type": "abort"}, func(record) {
+				p.aborting = false
+				a.completeBuiltin(p)
+			})
+		}
+		return
 	case *starting, ready, *configuring:
 		// Only ready can have inputs written, and a run.
 	}
@@ -483,6 +629,17 @@ func (a *Agent) Interrupt(done func(error)) {
 	a.phase = &interrupting{stops: []func(error){done}}
 	if a.prompt == "" {
 		a.abort()
+	}
+}
+
+func (a *Agent) stopping() bool {
+	switch p := a.phase.(type) {
+	case *interrupting:
+		return true
+	case *commanding:
+		return len(p.stops) > 0
+	default:
+		return false
 	}
 }
 
@@ -538,45 +695,49 @@ func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
 		done(nil)
 		return
 	}
-	provider, model, ok := strings.Cut(want.Model, "/")
-	if !ok {
+	if _, _, ok := strings.Cut(want.Model, "/"); !ok {
 		done(fmt.Errorf("Pi model %q is not provider/model", want.Model))
 		return
 	}
 	p := &configuring{want: want, done: done}
 	a.phase = p
-	readBack := func() { a.call(map[string]any{"type": "get_state"}, func(r record) { a.configured(p, r) }) }
+	a.selectSettings(a.settings.Model, want, func(r record, err error) { a.configured(p, r, err) })
+}
+
+// selectSettings selects the model, then its thinking level, then reads
+// back Pi's actual settings, even if a change was refused.
+func (a *Agent) selectSettings(current string, want agent.Settings, done func(record, error)) {
+	readBack := func(err error) {
+		a.call(map[string]any{"type": "get_state"}, func(r record) { done(r, err) })
+	}
+	step := func(next func()) func(record) {
+		return func(r record) {
+			if !r.Success {
+				readBack(fmt.Errorf("Pi refused %s: %s", r.Command, r.Error))
+				return
+			}
+			next()
+		}
+	}
 	// set_model picks its own thinking level, so the level follows it.
 	thinking := func() {
-		a.call(map[string]any{"type": "set_thinking_level", "level": level(want.Effort)}, a.step(p, readBack))
+		a.call(map[string]any{"type": "set_thinking_level", "level": level(want.Effort)}, step(func() { readBack(nil) }))
 	}
-	if want.Model != a.settings.Model {
-		a.call(map[string]any{"type": "set_model", "provider": provider, "modelId": model}, a.step(p, thinking))
+	if want.Model != current {
+		provider, model, _ := strings.Cut(want.Model, "/")
+		a.call(map[string]any{"type": "set_model", "provider": provider, "modelId": model}, step(thinking))
 	} else {
 		thinking()
 	}
 }
 
-// step runs next once a configuration command succeeds, or reads Pi's state
-// back after the first failure.
-func (a *Agent) step(p *configuring, next func()) func(record) {
-	return func(r record) {
-		if !r.Success {
-			p.err = fmt.Errorf("Pi refused %s: %s", r.Command, r.Error)
-			a.call(map[string]any{"type": "get_state"}, func(r record) { a.configured(p, r) })
-			return
-		}
-		next()
-	}
-}
-
 // configured ends a configuration with the settings Pi reports.
-func (a *Agent) configured(p *configuring, r record) {
+func (a *Agent) configured(p *configuring, r record, err error) {
 	if r.Success {
 		var st state
 		json.Unmarshal(r.Data, &st)
-		if p.err == nil {
-			p.err = check(st, p.want)
+		if err == nil {
+			err = check(st, p.want)
 		}
 		actual := agent.Settings{Model: st.model(), Effort: effort(st.ThinkingLevel, p.want.Effort), PermissionMode: a.settings.PermissionMode}
 		if actual != a.settings {
@@ -587,11 +748,11 @@ func (a *Agent) configured(p *configuring, r record) {
 				a.stats()
 			}
 		}
-	} else if p.err == nil {
-		p.err = fmt.Errorf("Pi refused get_state: %s", r.Error)
+	} else if err == nil {
+		err = fmt.Errorf("Pi refused get_state: %s", r.Error)
 	}
 	a.phase = ready{}
-	p.done(p.err)
+	p.done(err)
 	a.writeNext()
 }
 
@@ -648,6 +809,10 @@ func (a *Agent) end(reason string) {
 	case *configuring:
 		p.done(agent.ErrExited)
 	case *interrupting:
+		for _, stop := range p.stops {
+			stop(nil)
+		}
+	case *commanding:
 		for _, stop := range p.stops {
 			stop(nil)
 		}

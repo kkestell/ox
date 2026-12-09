@@ -16,18 +16,23 @@ import (
 // conversation is the file <dir>/<token>.jsonl, one message per line, whose
 // token is the resume token, and its entries.
 type conversation struct {
-	dir     string
-	token   string
-	entries []message // exactly the file's entries; only append adds to them
+	dir       string
+	token     string
+	persisted bool
+	entries   []message // exactly the file's entries; only append adds to them
+}
+
+func newConversation(dir string) *conversation {
+	return &conversation{dir: dir, token: rand.Text()}
 }
 
 // openConversation reads the conversation token names in dir. An empty token
-// starts a new conversation, whose file is written with its first entry.
+// starts a new conversation, whose file is written on its first save or clear.
 func openConversation(dir, token string) (*conversation, error) {
 	if token == "" {
-		return &conversation{dir: dir, token: rand.Text()}, nil
+		return newConversation(dir), nil
 	}
-	c := &conversation{dir: dir, token: token}
+	c := &conversation{dir: dir, token: token, persisted: true}
 	f, err := os.Open(c.path())
 	if err != nil {
 		return nil, err
@@ -53,6 +58,16 @@ func (c *conversation) path() string {
 
 // append writes m to the file, then adds it to entries.
 func (c *conversation) append(m message) error {
+	data, _ := json.Marshal(m) // strings always marshal
+	if err := c.write(append(data, '\n')); err != nil {
+		return err
+	}
+	c.entries = append(c.entries, m)
+	return nil
+}
+
+// write appends data to the file, creating it even for empty data.
+func (c *conversation) write(data []byte) error {
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return err
 	}
@@ -60,15 +75,14 @@ func (c *conversation) append(m message) error {
 	if err != nil {
 		return err
 	}
-	data, _ := json.Marshal(m) // strings always marshal
-	_, err = f.Write(append(data, '\n'))
+	_, err = f.Write(data)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		return err
 	}
-	c.entries = append(c.entries, m)
+	c.persisted = true
 	return nil
 }
 

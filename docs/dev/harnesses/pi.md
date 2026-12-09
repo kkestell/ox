@@ -78,6 +78,20 @@ its `toolCallId` is its parent's, a slash, and a number. The last assistant
 and an `errorMessage` for an error. `agent_settled` ends the run, with `aborted`
 set when an abort ended it.
 
+## Context commands
+
+Pi 1.8.0 does not treat a plain `/name` as a skill invocation. Its native
+`/skill:name` expands a skill body and appends arguments, without substituting
+`$ARGUMENTS`. `--skill DIR` also skips a bare `SKILL.md`, and a skill in that
+directory can lose a name collision to the user's `~/.agents/skills`.
+
+Pi's `new_session` RPC switches to a new conversation; its response reports
+whether the switch was cancelled. `get_state` reports the new session file and
+the model and thinking level. The `compact` RPC compacts the current
+conversation, taking optional `customInstructions` without starting a new
+session. Ox calls these RPCs at a run boundary rather than sending slash
+commands as `prompt` text.
+
 ## OpenAI progress updates
 
 Ox's extension removes `reasoning.summary` from requests to `openai` without

@@ -1,5 +1,4 @@
-// Package skills reads the user's skills directory and names each skill as
-// Claude Code does when it loads the directory as the ox plugin's skills.
+// Package skills reads Ox's installed skill directory.
 package skills
 
 import (
@@ -12,7 +11,7 @@ import (
 	"unicode"
 )
 
-// Skill is one skill a user can run as /ox:<Name>.
+// Skill is metadata for an installed skill.
 type Skill struct {
 	Name         string `json:"name"`
 	Description  string `json:"description,omitempty"`
@@ -23,15 +22,48 @@ type Skill struct {
 // skill that sets the key on Claude's list.
 var invocableValues = []string{"true", "yes", "on", "1"}
 
-// Read lists the skills in dir, sorted by name. Each skill is a directory
-// holding a SKILL.md. Its name is the frontmatter's name when that is nonblank
-// and has no whitespace, and the directory's name otherwise; a skill whose
-// name still has whitespace, or whose frontmatter sets user-invocable to
-// anything but one of invocableValues, is left out. Where two directories
-// give one name, the first by directory name stays. A missing dir holds no
-// skills.
+// Entry retains the exact file selected by the catalog scan.
+type Entry struct {
+	Skill
+	Path string
+	body string
+}
+
+// Expand builds model input from the selected file, not from the slash name.
+func (s Entry) Expand(arguments string) string {
+	body := s.body
+	if strings.Contains(body, "$ARGUMENTS") {
+		body = strings.ReplaceAll(body, "$ARGUMENTS", arguments)
+	} else if arguments != "" {
+		body += "\n\n" + arguments
+	}
+	return "Run the installed Ox skill at `" + s.Path + "` (directory `" + filepath.Dir(s.Path) + "`):\n\n" + body
+}
+
+// Read lists user-invocable skills, sorted by name.
 func Read(dir string) ([]Skill, error) {
-	skills := []Skill{}
+	entries, err := Scan(dir, false)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]Skill, 0, len(entries))
+	for _, entry := range entries {
+		list = append(list, entry.Skill)
+	}
+	return list, nil
+}
+
+// Scan selects either model-visible or user-invocable skills. The first
+// eligible directory by name wins a collision. A missing dir holds no skills.
+func Scan(dir string, model bool) ([]Entry, error) {
+	skills := []Entry{}
+	if dir == "" {
+		return skills, nil
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return skills, nil
@@ -41,25 +73,30 @@ func Read(dir string) ([]Skill, error) {
 	}
 	named := make(map[string]bool)
 	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name(), "SKILL.md"))
+		path := filepath.Join(dir, entry.Name(), "SKILL.md")
+		data, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
-		fields := frontmatter(string(data))
+		fields, body := frontmatter(string(data))
 		name := fields["name"]
 		if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
 			name = entry.Name()
 		}
-		if invocable, set := fields["user-invocable"]; set && !slices.Contains(invocableValues, strings.ToLower(invocable)) {
+		if model {
+			if slices.Contains(invocableValues, strings.ToLower(fields["disable-model-invocation"])) {
+				continue
+			}
+		} else if invocable, set := fields["user-invocable"]; set && !slices.Contains(invocableValues, strings.ToLower(invocable)) {
 			continue
 		}
 		if strings.ContainsFunc(name, unicode.IsSpace) || named[name] {
 			continue
 		}
 		named[name] = true
-		skills = append(skills, Skill{Name: name, Description: fields["description"], ArgumentHint: fields["argument-hint"]})
+		skills = append(skills, Entry{Name: name, Description: fields["description"], ArgumentHint: fields["argument-hint"], Path: path, body: body})
 	}
-	slices.SortFunc(skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(skills, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return skills, nil
 }
 
@@ -69,14 +106,14 @@ func Read(dir string) ([]Skill, error) {
 // spaces. A block scalar indicator starts the value empty, and a value
 // wrapped in matching quotes is unwrapped. Text without a closing --- line
 // has no frontmatter.
-func frontmatter(text string) map[string]string {
+func frontmatter(text string) (map[string]string, string) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	if strings.TrimRight(lines[0], " \t") != "---" {
-		return nil
+		return nil, text
 	}
 	end := slices.IndexFunc(lines[1:], func(line string) bool { return strings.TrimRight(line, " \t") == "---" })
 	if end < 0 {
-		return nil
+		return nil, text
 	}
 	fields := make(map[string]string)
 	var key string
@@ -105,7 +142,7 @@ func frontmatter(text string) map[string]string {
 		}
 		fields[key] = value
 	}
-	return fields
+	return fields, strings.Join(lines[end+2:], "\n")
 }
 
 // unquote unwraps a value wrapped in matching double or single quotes.

@@ -15,8 +15,8 @@ Sending, settings, approvals, questions, and drafts.
 - Pasting an image attaches it. Pasting text inserts text.
 - The action button is Stop only while the session works and the draft is blank.
   Otherwise it is Send. Right-click or long press on it offers Stop.
-- Escape closes the skill menu or, with it closed and the session working, stops
-  the session.
+- Escape closes the command menu or, with it closed and the session working,
+  stops the session.
 - The user's own send or answer returns the transcript to the bottom.
 - An archived session's composer is dimmed and disabled, with Unarchive over it.
 - A send error shows above the composer.
@@ -32,10 +32,13 @@ Sending, settings, approvals, questions, and drafts.
 - For a draft, the Model picker is grouped by harness.
 - A long model name on the phone doesn't make the composer's controls overlap.
 
-## Skill menu
+## Command menu
 
-`/` and one word with no space opens it, on harnesses with skills. Up and Down
-move, Return and Tab accept, and up to six rows show before it scrolls.
+`/` and one word with no space opens autocomplete for `/name`. Every harness,
+including Ur, offers `/clear` and `/compact` from `harness/list.commands`. When
+the selected harness has `skills: true`, the menu also offers the skills from
+`skill/list`. Up and Down move, Return and Tab accept, and up to six rows show
+before it scrolls.
 
 ## Status line
 

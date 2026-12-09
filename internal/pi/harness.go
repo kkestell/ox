@@ -22,6 +22,7 @@ import (
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/process"
+	"github.com/kkestell/ox/internal/skills"
 )
 
 // Harness starts Pi agents by running command, the pi executable, with the
@@ -30,11 +31,11 @@ import (
 // and at which thinking levels. The harness is optional, so oxd leaves out a
 // model Pi refuses. In Auto, its agents ask decider about the shell commands
 // autocheck.Check judges.
-func Harness(command, extension string, models []string, decider autocheck.Decider) agent.Harness {
+func Harness(command, extension, skillDir string, models []string, decider autocheck.Decider) agent.Harness {
 	discovered := sync.OnceValues(func() (map[string]modelCheck, error) { return discover(command, models) })
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
-			return start(command, extension, decider, options)
+			return start(command, extension, skillDir, decider, options)
 		},
 		CheckEfforts: func(model string, efforts []string) error {
 			checks, err := discovered()
@@ -59,6 +60,7 @@ func Harness(command, extension string, models []string, decider autocheck.Decid
 			return nil
 		},
 		TakesCommand: true,
+		Skills:       true,
 		Optional:     true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 			return ask(ctx, command, model, effort, instructions, text)
@@ -67,14 +69,18 @@ func Harness(command, extension string, models []string, decider autocheck.Decid
 }
 
 // start launches Pi in the session's workspace and asks for its state.
-func start(command, extension string, decider autocheck.Decider, options agent.Options) (agent.Agent, error) {
+func start(command, extension, skillDir string, decider autocheck.Decider, options agent.Options) (agent.Agent, error) {
 	provider, model, ok := strings.Cut(options.Settings.Model, "/")
 	if !ok {
 		return nil, fmt.Errorf("Pi model %q is not provider/model", options.Settings.Model)
 	}
+	catalog, err := skills.Scan(skillDir, true)
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
 		"--mode", "rpc", "--provider", provider, "--model", model, "--thinking", level(options.Settings.Effort),
-		"-e", extension, "--append-system-prompt", systemPrompt(options.SessionID, options.Workspace, options.MCP),
+		"-e", extension, "--append-system-prompt", systemPrompt(options.SessionID, options.Workspace, options.MCP, catalog),
 	}
 	if options.Resume != "" {
 		args = append(args, resumeFlag(options.Resume, options.Workspace), options.Resume)
