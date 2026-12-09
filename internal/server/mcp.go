@@ -112,7 +112,9 @@ const mcpServerName = "ox"
 // sessionInstructions tell every harness's model how to work with the other
 // sessions through the tools. They follow what tells the model which session
 // it is.
-const sessionInstructions = "\"Another session\" or \"the other agent\" means another Ox session. " +
+const sessionInstructions = "Ox creates the worktrees its sessions run in, and its worktree directory is for Ox alone. " +
+	"Never create a worktree yourself.\n\n" +
+	"\"Another session\" or \"the other agent\" means another Ox session. " +
 	"Find them with `list_sessions` and read one with `read_session`, both from the `" + mcpServerName + "` MCP server. " +
 	"Use no other messaging tool. " +
 	"To hand work to another agent, start a child session with `create_session`, " +
