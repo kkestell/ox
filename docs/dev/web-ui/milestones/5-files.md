@@ -21,3 +21,9 @@ The file tree and the file viewer.
   Back returns to the chat.
 
 ## Decisions made during the build
+
+- The closing visual check also judges, in `files`, `parity-files`,
+  `file-preview`, `parity-file-preview`, and `parity-file-error`, the inspector
+  column and the phone's Files and file levels that
+  [Foundation](1-foundation.md) built. Those scenes reach that state through
+  file-tree rows, so no earlier check captures them.
