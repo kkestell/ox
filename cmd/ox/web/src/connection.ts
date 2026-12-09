@@ -1,4 +1,4 @@
-import type { Methods, Notification } from "./protocol.ts";
+import { isKnownNotification, type Methods, type Notification, type WireNotification } from "./protocol.ts";
 import { createScheduler } from "./scheduler.ts";
 
 export class RpcError extends Error {
@@ -18,7 +18,7 @@ export type Rpc = <M extends keyof Methods>(method: M, params: Methods[M][0]) =>
 export type Call = { resolve(result: unknown): void; reject(error: Error): void };
 
 type Message =
-  | Notification
+  | WireNotification
   | { id: number; result: unknown }
   | { id: number; error: { code: number; message: string } };
 
@@ -35,7 +35,7 @@ export function takeBatch(
   while (lines.length) {
     const message: Message = JSON.parse(lines.shift()!);
     if ("method" in message) {
-      notifications.push(message);
+      if (isKnownNotification(message)) notifications.push(message);
       continue;
     }
     const call = pending.get(message.id);

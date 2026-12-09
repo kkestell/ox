@@ -1,5 +1,5 @@
 import { FolderPlus, MessagesSquare, Plus, TriangleAlert, Unplug } from "lucide-react";
-import { useLayoutEffect } from "react";
+import { type ReactElement, useLayoutEffect } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
 import {
@@ -20,7 +20,7 @@ import { back, open, select, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
-import { listedSession, store, useOx } from "./store.ts";
+import { type Dialog, listedSession, store, useOx } from "./store.ts";
 
 import { Transcript } from "./Transcript.tsx";
 
@@ -42,7 +42,7 @@ export function App() {
   // title is the selected session's label, or "Ox" with none selected or one
   // the listing does not hold.
   const title = useOx((s) => (id === undefined ? undefined : listedSession(s, id)?.label)) ?? "Ox";
-  const load = useOx((s) => (s.load?.id === id ? s.load : undefined));
+  const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
   useLayoutEffect(() => {
     document.documentElement.dataset.layout = layout;
   }, [layout]);
@@ -83,11 +83,11 @@ export function App() {
     failure ??
     (id === undefined ? (
       <EmptyState icon={MessagesSquare} title="No Session Selected" />
-    ) : load?.status === "failed" ? (
-      <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={load.message} />
-    ) : load && "transcript" in load ? (
-      <Transcript key={load.id} transcript={load.transcript} />
-    ) : null);
+    ) : failed ? (
+      <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={failed.message} />
+    ) : (
+      <Transcript key={id} id={id} />
+    ));
 
   const screen =
     layout === "desktop" ? (
@@ -123,7 +123,15 @@ export function App() {
   return (
     <>
       {screen}
-      {dialog?.kind === "add" && (
+      {dialog && <SessionDialog key={dialog.kind} dialog={dialog} />}
+    </>
+  );
+}
+
+function SessionDialog({ dialog }: { dialog: Dialog }): ReactElement {
+  switch (dialog.kind) {
+    case "add":
+      return (
         <Prompt
           title="Add Workspace"
           message="Enter the folder’s path on the Mac running Ox."
@@ -134,8 +142,9 @@ export function App() {
           onSubmit={addWorkspace}
           onClose={store.closeDialog}
         />
-      )}
-      {dialog?.kind === "rename" && (
+      );
+    case "rename":
+      return (
         <Prompt
           title="Rename Session"
           field="Title"
@@ -146,8 +155,9 @@ export function App() {
           onSubmit={(title) => renameSession(dialog.session_id, title)}
           onClose={store.closeDialog}
         />
-      )}
-      {dialog?.kind === "delete" && (
+      );
+    case "delete":
+      return (
         <Confirmation
           title={`Delete “${dialog.label}”?`}
           message="You can’t undo this action."
@@ -156,8 +166,9 @@ export function App() {
           onConfirm={() => deleteSession(dialog.session_id)}
           onClose={store.closeDialog}
         />
-      )}
-      {dialog?.kind === "archive" && (
+      );
+    case "archive":
+      return (
         <Confirmation
           title={`Archive “${dialog.label}” anyway?`}
           message={`The ${dialog.reason}. Archiving deletes the worktree and this work. You can’t undo this action.`}
@@ -166,8 +177,9 @@ export function App() {
           onConfirm={() => archiveAnyway(dialog.session_id)}
           onClose={store.closeDialog}
         />
-      )}
-      {dialog?.kind === "remove" && (
+      );
+    case "remove":
+      return (
         <Confirmation
           title={`Remove “${dialog.name}”?`}
           message="The folder stays on disk."
@@ -175,8 +187,8 @@ export function App() {
           onConfirm={() => removeWorkspace(dialog.workspace_id)}
           onClose={store.closeDialog}
         />
-      )}
-      {dialog?.kind === "failed" && <Alert title={dialog.title} message={dialog.message} onClose={store.closeDialog} />}
-    </>
-  );
+      );
+    case "failed":
+      return <Alert title={dialog.title} message={dialog.message} onClose={store.closeDialog} />;
+  }
 }

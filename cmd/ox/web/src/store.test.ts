@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Catalog, ListedSession, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Notification, Workspace } from "./protocol.ts";
 import { createStore, readThrough } from "./store.ts";
 
 const workspace = (id: string): Workspace => ({
@@ -17,13 +17,16 @@ const session = (id: string): ListedSession => ({
   directory: "/src/a",
   state: "idle",
 });
-const sessionCreated = (id: string) => ({ method: "session/created", params: { workspace_id: "a", ...session(id) } });
+const sessionCreated = (id: string): Notification => ({
+  method: "session/created",
+  params: { workspace_id: "a", ...session(id) },
+});
 
-const created = (id: string) => {
+const created = (id: string): Notification => {
   const { sessions: _, ...params } = workspace(id);
   return { method: "workspace/created", params };
 };
-const delta = (session_id: string, text: string) => ({
+const delta = (session_id: string, text: string): Notification => ({
   method: "session/update",
   params: { session_id, type: "text_delta", text },
 });
@@ -32,7 +35,7 @@ const shown = (store: ReturnType<typeof createStore>) => {
   if (!load || !("transcript" in load)) throw Error("no transcript");
   return load.transcript;
 };
-const removed = (id: string) => ({ method: "workspace/removed", params: { workspace_id: id } });
+const removed = (id: string): Notification => ({ method: "workspace/removed", params: { workspace_id: id } });
 
 const catalog: Catalog = {
   harnesses: {},

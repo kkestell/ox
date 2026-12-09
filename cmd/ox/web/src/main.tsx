@@ -4,7 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { attention, subscribeAttention } from "./attention.ts";
-import { connected, markRead, routeChanged } from "./calls.ts";
+import { connected, listingChanged, markRead, routeChanged } from "./calls.ts";
 import { connect } from "./connection.ts";
 import { select, subscribeRoute } from "./navigation.ts";
 import { browserShow, createNotices } from "./notices.ts";
@@ -20,6 +20,7 @@ connect({
   onLink: store.setLink,
 });
 subscribeRoute(routeChanged);
+store.subscribe(listingChanged);
 store.subscribe(() => {
   notices.changed(store.get());
   markRead();

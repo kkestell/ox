@@ -561,7 +561,7 @@ def serve_fixture(state, fixture):
             try:
                 stream.write((json.dumps(message) + "\n").encode())
                 stream.flush()
-            except OSError:
+            except (OSError, ValueError):
                 pass
 
     def notify(method, params):

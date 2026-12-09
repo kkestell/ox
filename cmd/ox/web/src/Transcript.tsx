@@ -1,8 +1,9 @@
 import { memo, useCallback, useState } from "react";
 import { type Block, renderRow } from "./markdown.ts";
 import { ReasoningRow } from "./ReasoningRow.tsx";
+import { useOx } from "./store.ts";
 import styles from "./Transcript.module.css";
-import type { Transcript as Projection, TranscriptRow } from "./transcript.ts";
+import type { TranscriptRow } from "./transcript.ts";
 
 type Toggle = (key: number) => void;
 const Row = memo(function Row({ row, open, onToggle }: { row: TranscriptRow; open: boolean; onToggle: Toggle }) {
@@ -28,7 +29,8 @@ const PreviewBlock = memo(function PreviewBlock({ block }: { block: Block }) {
 const Blocks = memo(function Blocks({ blocks }: { blocks: readonly Block[] }) {
   return blocks.map((block) => <PreviewBlock key={block.start} block={block} />);
 });
-export function Transcript({ transcript: { rows, tail } }: { transcript: Projection }) {
+export function Transcript({ id }: { id: string }) {
+  const transcript = useOx((s) => (s.load?.id === id && "transcript" in s.load ? s.load.transcript : undefined));
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
   const toggle = useCallback(
     (key: number) =>
@@ -40,6 +42,8 @@ export function Transcript({ transcript: { rows, tail } }: { transcript: Project
       }),
     [],
   );
+  if (!transcript) return null;
+  const { rows, tail } = transcript;
   return (
     <section className={styles.transcript} aria-label="Transcript">
       <Finished rows={rows} open={open} onToggle={toggle} />

@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
+import { classNames } from "./classNames.ts";
 import styles from "./Dialog.module.css";
 
 type DialogProps = { title: string; message: string; onClose: () => void };
@@ -34,7 +35,7 @@ function Modal({
       role={kind === "prompt" ? undefined : "alertdialog"}
       aria-labelledby={heading}
       aria-describedby={message === undefined ? undefined : description}
-      className={[styles.modal, kind === "confirmation" && styles.confirmation].filter(Boolean).join(" ")}
+      className={classNames(styles.modal, kind === "confirmation" && styles.confirmation)}
       onClose={(event) => {
         if (event.currentTarget.returnValue === "confirm") onConfirm?.();
         onClose();

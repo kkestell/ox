@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { type Call, connect, takeBatch } from "./connection.ts";
 
-const notification = (n: number) => JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { n } });
+const params = (n: number) => ({ session_id: "s", type: "text_delta", text: String(n) });
+const notification = (n: number) => JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: params(n) });
 const response = (id: number) => JSON.stringify({ jsonrpc: "2.0", id, result: { id } });
 
 const call = (): Call => ({ resolve: vi.fn(), reject: vi.fn() });
@@ -34,9 +35,9 @@ it("settles a reply before delivering later notifications on the next frame", as
     vi.advanceTimersToNextFrame();
     await Promise.resolve();
     vi.advanceTimersByTime(1);
-    expect(events).toEqual([{ n: 1 }, "reply"]);
+    expect(events).toEqual([params(1), "reply"]);
     vi.advanceTimersToNextFrame();
-    expect(events).toEqual([{ n: 1 }, "reply", { n: 2 }]);
+    expect(events).toEqual([params(1), "reply", params(2)]);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -47,9 +48,10 @@ describe("takeBatch", () => {
   it("ends a batch at a response, leaving the lines after it queued", () => {
     const pending = new Map([[1, call()]]);
     const resolve = pending.get(1)!.resolve;
-    const lines = [notification(1), notification(2), response(1), notification(3)];
+    const unknown = JSON.stringify({ jsonrpc: "2.0", method: "toString", params: {} });
+    const lines = [notification(1), unknown, notification(2), response(1), notification(3)];
     const { notifications, settle } = takeBatch(lines, pending);
-    expect(notifications.map((n) => n.params)).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(notifications).toEqual([JSON.parse(notification(1)), JSON.parse(notification(2))]);
     expect(pending.size).toBe(0);
     expect(resolve).not.toHaveBeenCalled();
     settle!();
@@ -68,7 +70,7 @@ describe("takeBatch", () => {
   it("skips a response to no pending call", () => {
     const lines = [notification(1), response(7), notification(2)];
     const { notifications, settle } = takeBatch(lines, new Map());
-    expect(notifications.map((n) => n.params)).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(notifications.map((n) => n.params)).toEqual([params(1), params(2)]);
     expect(settle).toBeUndefined();
     expect(lines).toEqual([]);
   });

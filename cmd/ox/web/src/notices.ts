@@ -1,5 +1,5 @@
 import type { Attention } from "./attention.ts";
-import type { Notifications, Notification as OxNotification } from "./protocol.ts";
+import type { Notification as OxNotification } from "./protocol.ts";
 import { listedSession, type State } from "./store.ts";
 
 // Notice is a notification outside the page: a session's latest unread turn,
@@ -29,10 +29,9 @@ function noticesIn(batch: readonly OxNotification[], state: State): Notice[] {
     notices.set(key(notice), notice);
   };
   for (const { method, params } of batch) {
-    if (method === "session/unread") add("turn", (params as Notifications["session/unread"]).session_id, "Turn ended");
+    if (method === "session/unread") add("turn", params.session_id, "Turn ended");
     else if (method === "session/update") {
-      const update = params as Notifications["session/update"];
-      if (update.type === "approval") add("approval", update.session_id, "Waiting for approval");
+      if (params.type === "approval") add("approval", params.session_id, "Waiting for approval");
     }
   }
   return [...notices.values()];

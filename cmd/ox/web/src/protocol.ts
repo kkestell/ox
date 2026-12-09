@@ -83,6 +83,25 @@ export type Notifications = {
   "session/update": { session_id: string } & Update;
 };
 
-// Notification is any notification oxd sends. A method in Notifications
-// carries that method's params.
-export type Notification = { method: string; params: unknown };
+export type Notification = { [M in keyof Notifications]: { method: M; params: Notifications[M] } }[keyof Notifications];
+
+export type WireNotification = { method: string; params: unknown };
+
+const knownMethods = {
+  "workspace/created": true,
+  "workspace/removed": true,
+  "session/created": true,
+  "session/destroyed": true,
+  "session/archived": true,
+  "session/unarchived": true,
+  "session/pinned": true,
+  "session/unpinned": true,
+  "session/labeled": true,
+  "session/unread": true,
+  "session/read": true,
+  "session/update": true,
+} satisfies Record<keyof Notifications, true>;
+
+export function isKnownNotification(notification: WireNotification): notification is Notification {
+  return Object.hasOwn(knownMethods, notification.method);
+}

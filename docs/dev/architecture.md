@@ -642,7 +642,8 @@ from `oxd`, and each call is a `POST /rpc` whose reply arrives on that stream.
 Across components:
 
 - `calls.ts` is the one caller of `oxd`.
-- `App` is the one component that reads the store, the route, and the layout;
+- `App` alone reads the route and layout and selects the shell's state.
+  `Transcript` reads the selected session's projection directly from the store;
   every other component takes props and renders.
 - Each fact has one owner:
 
@@ -695,11 +696,18 @@ singleton with no state library and no React context, since context re-renders
 every consumer and selectors over `useSyncExternalStore` are all a library would
 add.
 
+`App` subscribes to the shell's state, including a matching failed session load,
+not the transcript itself. The transcript, keyed by session ID, subscribes to
+its matching projection. Replacing the growing projection renders the transcript
+without rendering the shell or layout.
+
 The store keeps the listing in `workspace/list`'s shape. Session notifications
 that change what the sidebar shows replace only the affected session, its
 workspace, and the listing. Unrelated updates and repeated values keep the state
 itself. Replacing the listing on reconnect or switching layouts preserves the
-sidebar's section, collapsed groups, and open families.
+sidebar's section, collapsed groups, and open families. When a listing change
+removes the selected session, the client clears the route and unloads the
+transcript; absence from the first listing does not clear a linked session.
 
 ### Transcript
 

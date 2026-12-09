@@ -4,7 +4,7 @@ import { currentRoute, select } from "./navigation.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
-import { readThrough, store } from "./store.ts";
+import { listedSession, readThrough, type State, store } from "./store.ts";
 
 // A call before the first connection fails just like one on a closed connection.
 let call: Rpc = () => Promise.reject(new Disconnected("not connected to oxd"));
@@ -73,9 +73,7 @@ export function archiveAnyway(id: string) {
 }
 
 export function deleteSession(id: string) {
-  call("session/destroy", { session_id: id }).then(() => {
-    if (selectedSession(currentRoute()) === id) select(undefined);
-  }, sessionFailed("delete"));
+  call("session/destroy", { session_id: id }).catch(sessionFailed("delete"));
 }
 
 // The workspace reaches the listing through workspace/created. Turn to the
@@ -92,23 +90,29 @@ export function removeWorkspace(id: string) {
   call("workspace/remove", { workspace_id: id }).catch(failed("Can’t Remove Workspace"));
 }
 
-// marking is the session/mark_read in flight, so each mark goes out once. A
-// refusal or a lost connection leaves the session unread until the next change
-// marks it again.
-let marking: { session_id: string; through: number } | undefined;
+// marking holds the session/mark_read keys in flight, so each mark goes out
+// once. A refusal or a lost connection leaves the session unread until the
+// next change marks it again.
+const marking = new Set<string>();
 
 // markRead marks the selected session read through readThrough's position.
 export function markRead() {
   const session_id = selectedSession(currentRoute());
   if (session_id === undefined) return;
   const through = readThrough(store.get(), session_id, attention());
-  if (through === undefined || (marking?.session_id === session_id && marking.through === through)) return;
-  const mark = { session_id, through };
-  marking = mark;
-  const done = () => {
-    if (marking === mark) marking = undefined;
-  };
-  call("session/mark_read", mark).then(done, done);
+  if (through === undefined) return;
+  const key = `${session_id}:${through}`;
+  if (marking.has(key)) return;
+  marking.add(key);
+  const done = () => marking.delete(key);
+  call("session/mark_read", { session_id, through }).then(done, done);
+}
+
+export function listingChanged(previous: State) {
+  const current = store.get();
+  if (previous.listing === current.listing) return;
+  const id = selectedSession(currentRoute());
+  if (id !== undefined && listedSession(previous, id) && !listedSession(current, id)) select(undefined);
 }
 
 export function routeChanged() {

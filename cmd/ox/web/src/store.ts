@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Attention } from "./attention.ts";
 import type { Link } from "./connection.ts";
-import type { Catalog, ListedSession, Notification, Notifications, Update, Workspace } from "./protocol.ts";
+import type { Catalog, ListedSession, Notification, Update, Workspace } from "./protocol.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
@@ -46,15 +46,16 @@ export type Store = ReturnType<typeof createStore>;
 
 export function createStore() {
   let state: State = { link: "connecting", section: "workspaces", collapsed: noneCollapsed, openFamilies: new Set() };
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(previous: State) => void>();
   const set = (next: State) => {
     if (next === state) return;
+    const previous = state;
     state = next;
-    for (const listener of listeners) listener();
+    for (const listener of listeners) listener(previous);
   };
   return {
     get: () => state,
-    subscribe(listener: () => void) {
+    subscribe(listener: (previous: State) => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -69,8 +70,7 @@ export function createStore() {
         const updates: Update[] = [];
         for (const { method, params } of notifications) {
           if (method !== "session/update") continue;
-          const update = params as Notifications["session/update"];
-          if (update.session_id === load.id) updates.push(update);
+          if (params.session_id === load.id) updates.push(params);
         }
         const transcript = project(load.transcript, updates);
         if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
@@ -134,35 +134,35 @@ function reduce(state: State, notification: Notification): State {
   if (!listing) return state;
   switch (notification.method) {
     case "workspace/created": {
-      const workspace = notification.params as Notifications["workspace/created"];
+      const workspace = notification.params;
       return { ...state, listing: [...listing, { ...workspace, sessions: [] }] };
     }
     case "workspace/removed": {
-      const { workspace_id } = notification.params as Notifications["workspace/removed"];
+      const { workspace_id } = notification.params;
       if (!listing.some((w) => w.workspace_id === workspace_id)) return state;
       return { ...state, listing: listing.filter((w) => w.workspace_id !== workspace_id) };
     }
     case "session/created": {
-      const { workspace_id, ...session } = notification.params as Notifications["session/created"];
+      const { workspace_id, ...session } = notification.params;
       const i = listing.findIndex((w) => w.workspace_id === workspace_id);
       if (i < 0) return state;
       const workspace = listing[i];
       return { ...state, listing: listing.with(i, { ...workspace, sessions: [...workspace.sessions, session] }) };
     }
     case "session/destroyed": {
-      const { session_id } = notification.params as Notifications["session/destroyed"];
+      const { session_id } = notification.params;
       return changeSession(state, session_id, () => undefined);
     }
     case "session/labeled": {
-      const { session_id, label } = notification.params as Notifications["session/labeled"];
+      const { session_id, label } = notification.params;
       return changeSession(state, session_id, (s) => (s.label === label ? s : { ...s, label }));
     }
     case "session/unread": {
-      const { session_id, unread } = notification.params as Notifications["session/unread"];
+      const { session_id, unread } = notification.params;
       return changeSession(state, session_id, (s) => (s.unread === unread ? s : { ...s, unread }));
     }
     case "session/read": {
-      const { session_id } = notification.params as Notifications["session/read"];
+      const { session_id } = notification.params;
       return changeSession(state, session_id, (s) => {
         if (s.unread === undefined) return s;
         const { unread: _, ...rest } = s;
@@ -174,7 +174,7 @@ function reduce(state: State, notification: Notification): State {
     case "session/pinned":
     case "session/unpinned": {
       const { method } = notification;
-      const { session_id } = notification.params as Notifications[typeof method];
+      const { session_id } = notification.params;
       const key = method === "session/archived" || method === "session/unarchived" ? "archived" : "pinned";
       const enabled = method === "session/archived" || method === "session/pinned";
       return changeSession(state, session_id, (s) => {
@@ -185,13 +185,11 @@ function reduce(state: State, notification: Notification): State {
       });
     }
     case "session/update": {
-      const update = notification.params as Notifications["session/update"];
+      const update = notification.params;
       if (update.type !== "state" && update.type !== "parked") return state;
       const next = update.type === "state" ? update.state : "parked";
       return changeSession(state, update.session_id, (s) => (s.state === next ? s : { ...s, state: next }));
     }
-    default:
-      return state;
   }
 }
 

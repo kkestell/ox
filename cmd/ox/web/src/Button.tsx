@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import styles from "./Button.module.css";
+import { classNames } from "./classNames.ts";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
 
@@ -11,7 +12,7 @@ export function Button({
   variant,
   ...props
 }: ButtonProps & { variant?: "prominent" | "destructive" }) {
-  return <button type={type} className={join(styles.button, variant && styles[variant], className)} {...props} />;
+  return <button type={type} className={classNames(styles.button, variant && styles[variant], className)} {...props} />;
 }
 
 // IconButton is a button showing only an icon, named by label.
@@ -23,10 +24,14 @@ export function IconButton({
   ...props
 }: Omit<ButtonProps, "children"> & { icon: LucideIcon; label: string }) {
   return (
-    <button type={type} aria-label={label} title={label} className={join(styles.iconButton, className)} {...props}>
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={classNames(styles.iconButton, className)}
+      {...props}
+    >
       <Icon aria-hidden />
     </button>
   );
 }
-
-const join = (...names: (string | undefined)[]) => names.filter(Boolean).join(" ");

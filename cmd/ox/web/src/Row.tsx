@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { type AnimationEvent, type CSSProperties, type ReactNode, useId } from "react";
+import { classNames } from "./classNames.ts";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Row.module.css";
 
@@ -40,7 +41,7 @@ export function Row({
   return (
     <div
       {...trigger}
-      className={[styles.row, depth > 0 && styles.nested, selected && styles.selected].filter(Boolean).join(" ")}
+      className={classNames(styles.row, depth > 0 && styles.nested, selected && styles.selected)}
       style={{ "--depth": depth } as CSSProperties}
     >
       <button
@@ -50,7 +51,7 @@ export function Row({
         aria-describedby={mark ? markId : undefined}
         onClick={onClick}
       >
-        <span className={[styles.title, emphasis && styles.bold].filter(Boolean).join(" ")}>
+        <span className={classNames(styles.title, emphasis && styles.bold)}>
           <span
             className={emphasis === "shimmer" ? styles.shimmer : undefined}
             onAnimationStart={emphasis === "shimmer" ? alignShimmer : undefined}
