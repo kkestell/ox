@@ -107,7 +107,7 @@ func TestReadSession(t *testing.T) {
 			}
 		}
 	}
-	longInput := `{"text":"` + strings.Repeat("x", 300) + `"}`
+	longInput := `{"description":"` + strings.Repeat("x", 300) + `"}`
 	seed(short,
 		agent.Update{Type: "prompt", MessageID: "m1", Text: "hi"},
 		agent.Update{Type: "prompt", MessageID: "m3", Text: "see", Images: []agent.Image{{ID: "i1"}, {ID: "i2"}}},
@@ -157,8 +157,8 @@ func TestReadSession(t *testing.T) {
 		"[" + stamp + "] User: [images: 1]",
 		"[" + stamp + "] Message from Other label (other): hello",
 		"Assistant: Hello there",
-		"Tool: Bash " + longInput[:200] + "… (failed)",
-		`Tool: Read {"a":1}`,
+		"Tool: Bash " + strings.Repeat("x", 80) + "… (failed)",
+		"Tool: Read",
 		"(turn finished)",
 		"Error: boom",
 		"Exited: process died",

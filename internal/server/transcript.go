@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,9 +12,9 @@ import (
 )
 
 const (
-	pageRunes      = 8000 // the runes of rendered entries and their separators in a page
-	toolInputRunes = 200
-	timeLayout     = "2006-01-02 15:04:05 -0700"
+	pageRunes   = 8000 // the runes of rendered entries and their separators in a page
+	toolSummary = 80   // the runes of a tool call's summary
+	timeLayout  = "2006-01-02 15:04:05 -0700"
 )
 
 // transcriptPage renders history[:end] newest last, walking back from the end
@@ -96,8 +97,8 @@ func renderEntry(u agent.Update, failed map[string]bool) (string, bool) {
 		return "Assistant: " + u.Text, true
 	case agent.UpdateToolUse:
 		entry := "Tool: " + u.ToolName
-		if len(u.Input) > 0 {
-			entry += " " + cut(string(u.Input), toolInputRunes)
+		if summary := summarize(u.Input); summary != "" {
+			entry += " " + summary
 		}
 		if failed[u.ToolUseID] {
 			entry += " (failed)"
@@ -112,6 +113,24 @@ func renderEntry(u agent.Update, failed map[string]bool) (string, bool) {
 		return "Exited: " + u.Error, true
 	}
 	return "", false
+}
+
+// summaryFields are the tool inputs that say what a call does, best first.
+var summaryFields = []string{"description", "file_path", "path", "command", "pattern", "url", "query"}
+
+// summarize is the first of a tool call's summaryFields that holds text, on
+// one line and cut to toolSummary runes, or "" when it has none.
+func summarize(input json.RawMessage) string {
+	var fields map[string]any
+	if json.Unmarshal(input, &fields) != nil {
+		return ""
+	}
+	for _, name := range summaryFields {
+		if text, ok := fields[name].(string); ok && strings.TrimSpace(text) != "" {
+			return cut(strings.Join(strings.Fields(text), " "), toolSummary)
+		}
+	}
+	return ""
 }
 
 // stateLine describes what the history lacks: the session's state, the tools

@@ -2081,7 +2081,7 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
 		t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
 	}
-	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T {}") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued)") {
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued)") {
 		t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
 	}
 	c.forget(b)
@@ -2239,7 +2239,7 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 		t.Fatalf("after Stop B is listed as %+v", got)
 	}
 
-	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T {} (failed)") || !strings.Contains(text, "Error: Interrupted") {
+	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Error: Interrupted") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
 }
