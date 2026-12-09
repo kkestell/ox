@@ -50,7 +50,7 @@ Tell each Claude session, in its first message, to ask the user nothing and to l
 
 4. Start the planning session with this message:
 
-   > Read `.claude/skills/ox-plan/SKILL.md` and follow it to plan <task>. <The bounded assignment.> When the plan is staged, reply with that skill's final response.
+   > Read `skills/ox-plan/SKILL.md` and follow it to plan <task>. <The bounded assignment.> When the plan is staged, reply with that skill's final response.
 
 5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. When it leaves a product question nothing settles, bring it to the user as `/ox-milestone` says, add the answer under "Decisions made during the build" in the milestone file it belongs to, and stage that file. The task is planned once: the work session's message carries the answer, and where the answer differs from the plan's recommended option, the change it makes. If the planning session reports that the code makes a rule of a milestone file unworkable, bring that to the user the same way. Take the plan path from its response.
 
@@ -62,7 +62,7 @@ Tell each Claude session, in its first message, to ask the user nothing and to l
 
    For a Pi work session, send instead:
 
-   > Read `.claude/skills/ox-work/SKILL.md` and follow it to implement `<plan path>`. <The bounded assignment.> When the work is staged, reply with that skill's final response.
+   > Read `skills/ox-work/SKILL.md` and follow it to implement `<plan path>`. <The bounded assignment.> When the work is staged, reply with that skill's final response.
 
 7. Take the review scope from the Next line of its response.
 
@@ -70,7 +70,7 @@ Tell each Claude session, in its first message, to ask the user nothing and to l
 
 8. Start the review session with this message:
 
-   > Read `.claude/skills/ox-review/SKILL.md` and follow it to review <review scope>. Edit only to fix findings in that scope and to write and stage the review. Start no other sessions. Leave each finding that needs the user's decision unfixed, and list it in your response as `Needs decision` with the question, its options, and your recommendation. When the review is staged, reply with that skill's final response.
+   > Read `skills/ox-review/SKILL.md` and follow it to review <review scope>. Edit only to fix findings in that scope and to write and stage the review. Start no other sessions. Leave each finding that needs the user's decision unfixed, and list it in your response as `Needs decision` with the question, its options, and your recommendation. When the review is staged, reply with that skill's final response.
 
    Bring each `Needs decision` finding to the user as `/ox-milestone` says, and carry the answers out with Fix.
 

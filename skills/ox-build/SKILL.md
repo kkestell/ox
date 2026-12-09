@@ -56,7 +56,7 @@ When the milestone's last task starts, sweep the whole milestone: read the orche
 
 ## Finish
 
-7. After the last milestone, ask the user whether to open the pull request from `web-ui` to `main`, and what happens to `.agents/`, `docs/dev/web-ui/milestones/`, `docs/dev/web-ui/reference/README.md`, and the build's skills in `.claude/skills/` before it opens. Do only what the user approves.
+7. After the last milestone, ask the user whether to open the pull request from `web-ui` to `main`, and what happens to `.agents/`, `docs/dev/web-ui/milestones/`, `docs/dev/web-ui/reference/README.md`, and the build's skills in `skills/ox-*` before it opens. Do only what the user approves.
 
 ## Final response
 
