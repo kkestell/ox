@@ -2690,8 +2690,8 @@ func TestRenaming(t *testing.T) {
 	}
 }
 
-// A session the user drives is unread from the end of a turn until the user
-// marks that turn read; a session that reports to another session never is.
+// A non-quiet turn in a top-level session is unread until the user marks it
+// read. A quiet turn leaves that position alone, including across a restart.
 func TestUnread(t *testing.T) {
 	st := openStore(t)
 	s := fakeServer(t, st, 1)
@@ -2797,20 +2797,56 @@ func TestUnread(t *testing.T) {
 		t.Fatalf("the archived session lists as %v", sess)
 	}
 
-	t.Log("a child is never unread, and a session another session started is unread as a user session is")
+	t.Log("a child is never unread, and its report leaves the parent's unread position alone")
 	p := create(c, "parent")
-	unreadNotice(c, p)
+	parentTurn := unreadNotice(c, p)
+	c.idle(p)
 	fromP := attach(t, s, p)
+	if text, refused := fromP.tool("notify_user", map[string]any{}); !refused || text != "no turn is running" {
+		t.Fatalf("notify_user outside a turn returned %q, refused %t", text, refused)
+	}
 	kid := fromP.child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"}).SessionID
-	started := fromP.topLevel(map[string]any{"title": "Started", "message": "hi", "worktree": false}).SessionID
 	reportsTaken(t, c, p, map[string]int{kid: 1})
 	noNotice(c, kid, "session/unread")
 	if unreadIn(c, kid) != 0 {
 		t.Fatalf("%s lists as unread while it reports to %s", kid, p)
 	}
-	unreadNotice(c, started)
+	noNotice(c, p, "session/unread")
+	if got := unreadIn(c, p); got != parentTurn {
+		t.Fatalf("the report moved the parent's unread position from %d to %d", parentTurn, got)
+	}
+
+	t.Log("a message-started turn ends quietly; a later user prompt notifies")
+	startMessage := func(text string) string {
+		t.Helper()
+		return fromP.topLevel(map[string]any{"title": "Started", "message": text, "worktree": false}).SessionID
+	}
+	started := startMessage("hi")
+	if result := c.update(started, agent.UpdateResult).Result; !result.Quiet {
+		t.Fatalf("message result was not quiet: %+v", result)
+	}
+	c.idle(started)
+	noNotice(c, started, "session/unread")
+	if got := unreadIn(c, started); got != 0 {
+		t.Fatalf("the quiet turn lists unread at %d", got)
+	}
 	sendTurn(c, started, "again")
 	unreadNotice(c, started)
+
+	t.Log("a message-started turn can ask to notify the user")
+	asked := startMessage("approve T {}")
+	approval := c.update(asked, agent.UpdateApproval)
+	if text, refused := attach(t, s, asked).tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+		t.Fatalf("notify_user returned %q, refused %t", text, refused)
+	}
+	c.call("session/approve", map[string]any{"session_id": asked, "request_id": approval.RequestID, "response": map[string]string{"behavior": "allow"}})
+	unreadNotice(c, asked)
+
+	t.Log("interrupting a message-started turn notifies without a request")
+	stopped := startMessage("approve T {}")
+	c.update(stopped, agent.UpdateApproval)
+	c.call("session/interrupt", map[string]string{"session_id": stopped})
+	unreadNotice(c, stopped)
 
 	t.Log("a new server on the same store lists each session as it was")
 	c.call("session/send", map[string]string{"session_id": u, "text": "five"})
@@ -2825,11 +2861,58 @@ func TestUnread(t *testing.T) {
 	if got := unreadIn(c2, u); got != last {
 		t.Fatalf("after a restart %s is unread at %d, want %d", u, got, last)
 	}
+	if got := unreadIn(c2, p); got != parentTurn {
+		t.Fatalf("after a restart the parent's unread position is %d, want %d", got, parentTurn)
+	}
 	if got := unreadIn(c2, started); got != 0 {
 		t.Fatalf("after a restart the read session is unread at %d", got)
 	}
 	if got := unreadIn(c2, x); got == 0 {
 		t.Fatalf("after a restart the session whose turn exited is not unread")
+	}
+}
+
+// Claude can start a turn immediately after a result, before idle. A local
+// command, on the other hand, can return to idle without publishing a result.
+func TestHarnessStartedTurnsAreQuiet(t *testing.T) {
+	for _, boundary := range []string{agent.UpdateResult, agent.StateIdle} {
+		t.Run(boundary, func(t *testing.T) {
+			start := func(o agent.Options) (agent.Agent, error) {
+				publish := o.OnUpdate
+				automatic := func() {
+					publish(agent.Update{Type: agent.UpdateResult, Result: &agent.Result{Text: "automatic"}, Time: time.Now()})
+				}
+				if boundary == agent.StateIdle {
+					idle := o.OnIdle
+					o.OnIdle = func() {
+						idle()
+						// The tracker can still show running, with input queued.
+						automatic()
+					}
+				}
+				o.OnUpdate = func(u agent.Update) {
+					if boundary == agent.StateIdle && u.Type == agent.UpdateResult {
+						return // the local command has no result
+					}
+					publish(u)
+					if u.Type == boundary {
+						automatic()
+					}
+				}
+				return fake.Start(o)
+			}
+			s, err := newServer(openStore(t), fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			c := connect(t, s)
+			id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "user prompt", nil)
+			auto := c.updateWhere(id, func(u agent.Update) bool { return u.Type == agent.UpdateResult && u.Result.Text == "automatic" })
+			if !auto.Result.Quiet {
+				t.Fatalf("the harness's next turn inherited the user prompt across %s", boundary)
+			}
+		})
 	}
 }
 

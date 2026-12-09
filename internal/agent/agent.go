@@ -148,6 +148,9 @@ type Options struct {
 	Settings Settings
 	MCP      MCPServer
 	OnUpdate func(Update)
+	// OnIdle reports the harness returning to idle, even when untaken input
+	// keeps its published state running. Some commands end without a result.
+	OnIdle func()
 	// OnResumable receives the token when a newly observed conversation is
 	// saved and can be resumed, including when the conversation changes, and
 	// an empty token when the harness no longer has the conversation to
@@ -348,6 +351,7 @@ type Result struct {
 	Text        string `json:"text"`
 	IsError     bool   `json:"is_error"`
 	Interrupted bool   `json:"interrupted,omitempty"`
+	Quiet       bool   `json:"quiet,omitempty"` // set by oxd on a turn that ended without notifying the user
 }
 
 type Snapshot struct {

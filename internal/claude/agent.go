@@ -162,7 +162,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		}
 		a.mayHaveSchedules = called
 	}
-	a.tracker = agent.NewTracker(a.publish)
+	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
 	a.approvals = agent.NewApprovals(a.tracker, events, done)
 	return a
 }
