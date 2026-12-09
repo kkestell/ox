@@ -67,8 +67,9 @@ export function DesktopLayout({
         style={{ width: sidebar.width }}
       >
         <header className={styles.sidebarHeader}>
-          {sections}
           <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
+          {sections}
+          {launch}
         </header>
         <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
           {sessions}
@@ -82,7 +83,6 @@ export function DesktopLayout({
           {!sidebarShown && <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />}
           {heading && <IconButton icon={ChevronLeft} label="Back" onClick={() => select(session?.id)} />}
           {heading ? <FileHeading {...heading} /> : <h1 className={styles.title}>{title}</h1>}
-          {launch}
           <IconButton
             icon={Folder}
             label="Files"

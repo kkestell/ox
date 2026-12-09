@@ -11,12 +11,15 @@
   bottom: var(--space-6);
   left: 50%;
   translate: -50% 0;
-  --icon-button-size: var(--jump-size);
-  --icon-size: var(--jump-icon);
   border: 1px solid var(--color-menu-border);
   border-radius: var(--radius-full);
   background: var(--color-popover);
   box-shadow: var(--shadow-sm);
+}
+
+/* The button keeps its opaque background when hovered or pressed. */
+.frame > .jump:is(:hover, :active):enabled {
+  background: var(--color-popover);
 }
 
 .transcript {
@@ -34,7 +37,8 @@
 .content {
   flex: none;
   min-height: 100%;
-  padding: var(--space-6);
+  padding-block: var(--space-6);
+  padding-inline: var(--transcript-inset-start) var(--transcript-inset-end);
   overflow-wrap: anywhere;
 }
 
@@ -57,6 +61,7 @@
 
 .toolTitle {
   display: flex;
+  align-items: baseline;
   gap: var(--space-3);
 }
 

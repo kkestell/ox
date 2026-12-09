@@ -42,12 +42,16 @@ before it scrolls.
 
 ## Status line
 
+- The status line sits below the composer, whose frame holds only Attach, the
+  editor, and Send or Stop. It starts with the settings menu and the context
+  ring and ends with the usage entries.
 - Usage entries such as `5h 28% 2h 22m`, colored by pace against the elapsed
   share of the window: blue well under, cyan under, orange over, red well over.
   "<window> reset" after a reset.
 - A context ring fills clockwise from 6 o'clock. Hovering it shows "N% of W
   tokens used".
-- The status line is hidden for archived sessions.
+- Archived sessions show no usage entries or context ring. The phone shows no
+  usage entries.
 
 ## Approvals
 

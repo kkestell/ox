@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./oxd.ts";
 
+const phone = () => test.info().project.name !== "desktop";
 const settings = (page: Page) => page.getByRole("button", { name: "Session Settings", exact: true });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const sent = (page: Page, method: string) =>
@@ -291,7 +292,10 @@ test.describe("status readings", () => {
       workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1 }] }],
     },
   });
-  test("shows and clears live readings, resetting the countdown on a minute tick", async ({ page, oxd }, info) => {
+  test("shows and clears live readings, resetting the countdown on a minute tick, with no subscription windows on the phone", async ({
+    page,
+    oxd,
+  }, info) => {
     const now = Date.parse("2026-12-09T12:00:00Z");
     await page.clock.install({ time: now });
     await page.goto("/#a");
@@ -306,11 +310,16 @@ test.describe("status readings", () => {
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 2000, window: 8000 } });
     const ring = page.getByRole("img", { name: "25% of 8,000 tokens used" });
     await expect(ring).toBeVisible();
-    await expect(status).toContainText("5h 28%");
-    await expect(status).toContainText("1m");
-    await page.screenshot({ path: info.outputPath("usage.png") });
-    await page.clock.fastForward(60_000);
-    await expect(status).toHaveText("5h reset");
+    if (phone()) {
+      await expect(status).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("usage.png") });
+    } else {
+      await expect(status).toContainText("5h 28%");
+      await expect(status).toContainText("1m");
+      await page.screenshot({ path: info.outputPath("usage.png") });
+      await page.clock.fastForward(60_000);
+      await expect(status).toHaveText("5h reset");
+    }
     await oxd.notify("session/update", { session_id: "a", type: "context" });
     await expect(ring).toHaveCount(0);
   });

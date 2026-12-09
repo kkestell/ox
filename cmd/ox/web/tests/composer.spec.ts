@@ -285,6 +285,7 @@ test("offers Unarchive instead of editing an archived session", async ({ page },
   await expect(button(page, "Unarchive")).toBeEnabled();
   await expect(button(page, "Session Settings")).toBeDisabled();
   await expect(page.getByRole("group", { name: "Session Status" })).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /tokens used$/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("archived.png") });
   const request = sent(page, "session/unarchive");
   await button(page, "Unarchive").click();

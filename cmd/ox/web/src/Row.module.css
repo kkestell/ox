@@ -108,7 +108,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: inherit;
+  color: var(--color-label-secondary);
 }
 
 .disclosure:focus-visible {
@@ -127,7 +127,11 @@
   height: var(--icon-size);
 }
 
-.inlineChevron { flex: none; }
+.inlineChevron {
+  flex: none;
+  color: var(--color-label-secondary);
+}
+
 .disclosure svg,
 .inlineChevron {
   width: var(--text-subheading);

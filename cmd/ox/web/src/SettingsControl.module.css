@@ -1,5 +1,5 @@
 .control {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -47,14 +47,3 @@
   padding: var(--space-4);
 }
 
-.spinner {
-  animation: spin var(--duration-loop) linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner { animation: none; }
-}

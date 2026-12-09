@@ -6,7 +6,6 @@ import {
   createLucideIcon,
   File,
   Folder,
-  Loader,
   type LucideIcon,
   MessageSquare,
   Zap,
@@ -19,6 +18,7 @@ import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import styles from "./Sidebar.module.css";
+import { Spinner } from "./Spinner.ts";
 import {
   type Collapsed,
   emptyText,
@@ -62,7 +62,7 @@ const CircleAlertFilled = createLucideIcon("circle-alert-filled", [
 
 const markIcons: Record<Exclude<SessionMark, "age">, { icon: LucideIcon; label: string; className: string }> = {
   waiting: { icon: CircleAlertFilled, label: "Waiting", className: styles.waiting },
-  running: { icon: Loader, label: "Running", className: styles.running },
+  running: { icon: Spinner, label: "Running", className: styles.running },
   unread: { icon: MessageSquare, label: "Unread", className: styles.unread },
   background: { icon: Clock, label: "Background Work", className: styles.background },
 };
