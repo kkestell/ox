@@ -3,6 +3,7 @@ import { wirePrompt } from "./composer.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { temporaryDraft } from "./drafts.ts";
 import {
+  canBrowseFiles,
   type Files,
   fileOrder,
   type Git,
@@ -49,12 +50,14 @@ function loadSelected() {
 
 export function connected(next: Rpc) {
   call = next;
-  call("workspace/list", {}).then(({ workspaces }) => store.setListing(workspaces), quiet);
+  call("workspace/list", {}).then(({ workspaces }) => {
+    store.setListing(workspaces);
+    refreshFiles(true);
+    syncPreview(true);
+  }, quiet);
   call("harness/list", {}).then(store.setCatalog, quiet);
   loadSelected();
   probeSelected(true);
-  refreshFiles(true);
-  syncPreview(true);
   readSettings();
 }
 
@@ -170,6 +173,7 @@ function refreshFiles(force = false) {
 }
 
 function readPreview(target: PreviewTarget, force: boolean) {
+  if (target.view.kind === "file" && !canBrowseFiles(listedSession(store.get(), target.id))) return store.setPreview();
   const old = store.get().preview;
   const previous = old?.key === target.key ? old.reading : undefined;
   if (!force && previous?.status === "loading") {
@@ -206,7 +210,11 @@ function syncPreview(force = false) {
   if (force || store.get().preview?.key !== target.key) readPreview(target, true);
 }
 
-export function filesChanged(batch: readonly Notification[]) {
+export function notificationsApplied(batch: readonly Notification[]) {
+  const id = selectedSession(currentRoute());
+  // A later unarchive in this batch can hide the archive in the listing.
+  if (id !== undefined && batch.some(({ method, params }) => method === "session/archived" && params.session_id === id))
+    deselectSession();
   const files = store.get().files;
   if (files && invalidatesFiles(batch, files.id)) refreshFiles();
   const target = previewTarget(currentRoute());
@@ -231,6 +239,7 @@ function revealAncestor() {
 }
 
 export function demandFiles(id?: string, linkedPath?: string) {
+  if (id !== undefined && !canBrowseFiles(listedSession(store.get(), id))) id = undefined;
   reveal = linkedPath;
   if (store.get().files?.id !== id) {
     store.setFiles(
@@ -432,10 +441,31 @@ export function listingChanged(previous: State) {
     probeSelected();
   if (previous.listing === current.listing) return;
   const id = selectedSession(currentRoute());
-  if (id !== undefined && listedSession(previous, id) && !listedSession(current, id)) select(undefined);
+  if (id === undefined) return;
+  const before = listedSession(previous, id);
+  const after = listedSession(current, id);
+  if (before && (!after || (!before.archived && after.archived))) deselectSession();
+  else reconcileFileRoute();
+}
+
+function deselectSession() {
+  demandFiles();
+  select(undefined);
+}
+
+// A file route needs a listed, unarchived session. Its detail can show the
+// archived history or the reason the session could not be loaded.
+function reconcileFileRoute(): boolean {
+  const route = currentRoute();
+  if (route.kind !== "session" || (route.view.kind !== "files" && route.view.kind !== "file")) return false;
+  const state = store.get();
+  if (!state.listing || canBrowseFiles(listedSession(state, route.id))) return false;
+  select(route.id);
+  return true;
 }
 
 export function routeChanged() {
+  if (reconcileFileRoute()) return;
   const route = currentRoute();
   for (const draft of store.get().drafts.values()) {
     if ((route.kind !== "draft" || draft.id !== route.id) && temporaryDraft(draft)) store.discardDraft(draft.id);

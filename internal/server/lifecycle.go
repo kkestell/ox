@@ -326,13 +326,7 @@ func (sess *session) start() error {
 	if sess.agent() != nil {
 		return nil
 	}
-	if sess.isArchived() {
-		return errArchived
-	}
-	if sess.deleting() {
-		return errDeleting
-	}
-	directory, err := sess.runDirectory()
+	directory, err := sess.availableDirectory()
 	if err != nil {
 		return err
 	}

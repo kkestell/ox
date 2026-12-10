@@ -148,11 +148,12 @@ func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, fold
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		if sess.deleting() {
-			reply(failure(id, errDeleting))
+		dir, err := sess.availableDirectory()
+		if err != nil {
+			reply(failure(id, err))
 			return
 		}
-		op(sess.directory, input.Path)
+		op(dir, input.Path)
 	})
 }
 

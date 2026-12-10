@@ -42,11 +42,11 @@ type changedFile struct {
 // session's requests. The reply reports the files, not session state.
 func (s *Server) listSessionChanges(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionID(reply, id, params, func(sess *session) {
-		if sess.deleting() {
-			reply(failure(id, errDeleting))
+		dir, err := sess.availableDirectory()
+		if err != nil {
+			reply(failure(id, err))
 			return
 		}
-		dir := sess.directory
 		go func() {
 			result, err := listChanges(dir, maxChangedFiles)
 			if err != nil {

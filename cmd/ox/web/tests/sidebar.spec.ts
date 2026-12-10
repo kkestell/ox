@@ -459,8 +459,15 @@ test.describe("session menus", () => {
     };
     await act("Pin");
     await act("Unpin");
+    const desktop = test.info().project.name === "desktop";
+    if (desktop) {
+      await button(page, "Solo").click();
+      await expect(page).toHaveURL(/#Ba6Sol00aaa$/);
+    }
     await act("Archive");
     await expect(button(page, "Solo")).toHaveCount(0);
+    await expect(page).not.toHaveURL(/#/);
+    if (desktop) await expect(page.getByText("No Session Selected", { exact: true })).toBeVisible();
     await section(page, "Archived").check();
     await act("Unarchive");
     await expect(button(page, "Solo")).toHaveCount(0);

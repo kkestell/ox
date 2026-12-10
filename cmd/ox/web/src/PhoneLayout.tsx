@@ -22,6 +22,7 @@ export function PhoneLayout({
   sections,
   sessions,
   route,
+  filesAvailable,
   heading,
   viewer,
   title,
@@ -37,6 +38,7 @@ export function PhoneLayout({
   sections: ReactNode;
   sessions: ReactNode;
   route: Route;
+  filesAvailable: boolean;
   heading?: PreviewHeading;
   viewer?: ReactNode;
   title: string;
@@ -50,7 +52,7 @@ export function PhoneLayout({
 }) {
   const top = depth(route);
   const files = route.kind === "session" && (route.view.kind === "files" || route.view.kind === "file");
-  const wanted = !failure && files ? route.id : undefined;
+  const wanted = !failure && files && filesAvailable ? route.id : undefined;
   const path = route.kind === "session" && route.view.kind === "file" ? route.view.path : undefined;
   useLayoutEffect(() => demandFiles(wanted, path), [wanted, path]);
   return (
@@ -73,7 +75,9 @@ export function PhoneLayout({
           <header className={styles.pushedHeader}>
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
-            {route.kind === "session" && <IconButton icon={Folder} label="Files" onClick={onFiles} />}
+            {route.kind === "session" && (
+              <IconButton icon={Folder} label="Files" disabled={!filesAvailable} onClick={onFiles} />
+            )}
           </header>
           {notice}
           <div className={styles.body}>{children}</div>

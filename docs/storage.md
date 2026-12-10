@@ -85,5 +85,5 @@ A session in a workspace's own folder, rather than a worktree, leaves that
 folder in place. [`session/destroy`](dev/protocol.md#sessiondestroy) and
 [`session/archive`](dev/protocol.md#sessionarchive) state when `oxd` refuses to
 remove a worktree that holds work, and
-[`session/send`](dev/protocol.md#sessionsend) how a session's worktree is made
-again when it next starts.
+[`session/unarchive`](dev/protocol.md#sessionunarchive) how a session's worktree
+is restored before it becomes available again.

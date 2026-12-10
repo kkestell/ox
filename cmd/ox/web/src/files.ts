@@ -1,5 +1,7 @@
-import type { ChangedFile, Changes, FileContent, FolderEntry, Notification } from "./protocol.ts";
+import type { ChangedFile, Changes, FileContent, FolderEntry, ListedSession, Notification } from "./protocol.ts";
 import { fileName, type PreviewView, type Route, routeHash } from "./route.ts";
+
+export const canBrowseFiles = (session?: ListedSession) => !!session && !session.archived;
 
 export type PreviewTarget = { id: string; view: PreviewView; key: string };
 export function previewTarget(route: Route): PreviewTarget | undefined {
@@ -126,9 +128,8 @@ export function setFolder(files: Files, path: string, reading?: Reading<FolderEn
 export function invalidatesFiles(batch: readonly Notification[], id: string) {
   return batch.some(
     ({ method, params }) =>
-      (method === "session/archived" ||
-        method === "session/unarchived" ||
-        (method === "session/update" && ["tool_result", "result", "exited"].includes(params.type))) &&
+      method === "session/update" &&
+      ["tool_result", "result", "exited"].includes(params.type) &&
       params.session_id === id,
   );
 }

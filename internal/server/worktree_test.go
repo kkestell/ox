@@ -859,6 +859,99 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	}
 }
 
+// A deleting session cannot recreate a missing worktree through unarchive
+// while destroy is still waiting for its processes to exit.
+func TestWorktreeUnarchiveDuringDestroy(t *testing.T) {
+	repo := gitRepo(t)
+	gate := make(chan struct{})
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return gatedReap{a, gate}, err
+	}
+	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	params := map[string]string{"session_id": sess.SessionID}
+	destroy := c.send("session/destroy", params)
+	c.update(sess.SessionID, "parked")
+	if err := os.RemoveAll(sess.Worktree); err != nil {
+		close(gate)
+		t.Fatal(err)
+	}
+	response := c.request("session/unarchive", params)
+	recreated := exists(sess.Worktree)
+	close(gate)
+	if response.Error == nil || response.Error.Message != "session is being deleted" {
+		t.Fatalf("unarchive during deletion returned %+v", response)
+	}
+	if recreated {
+		t.Fatal("unarchive recreated the deleting session's worktree")
+	}
+	if response := c.response(destroy); response.Error != nil {
+		t.Fatalf("destroy returned %+v", response)
+	}
+	if exists(sess.Worktree) || len(registered(t, repo)) != 1 {
+		t.Fatal("destroy left the worktree behind")
+	}
+}
+
+// A child-only unarchive must restore its containing worktree before it
+// publishes success, even when an old unarchive left the parent's root absent.
+func TestWorktreeChildUnarchiveRestoreFails(t *testing.T) {
+	repo := gitRepo(t)
+	s, _ := recordingServer(t, openStore(t), t.TempDir())
+	c := connect(t, s)
+	parent := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	kid := attach(t, s, parent.SessionID).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	c.idle(kid)
+	reportsTaken(t, c, parent.SessionID, map[string]int{kid: 1})
+	params := map[string]string{"session_id": kid}
+	c.call("session/archive", params)
+	if err := os.RemoveAll(parent.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(repo, ".worktreeinclude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if response := c.request("session/unarchive", params); response.Error == nil || !strings.Contains(response.Error.Message, "worktreeinclude") {
+		t.Fatalf("child unarchive returned %+v, not the restoration failure", response)
+	}
+	if !listed(t, c, kid).Archived || exists(parent.Worktree) {
+		t.Fatal("failed child unarchive changed archive state or left a worktree")
+	}
+}
+
+// File access acquires the same worktree as a start, including for sessions
+// already unarchived before unarchive restored the directory itself.
+func TestWorktreeFilesRestoreMissingDirectory(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	c.call("session/archive", map[string]string{"session_id": sess.SessionID})
+	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
+	for _, method := range []string{"session/list_folder", "session/read_file", "session/list_changes"} {
+		if err := os.RemoveAll(sess.Worktree); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, "-C", repo, "worktree", "prune")
+		params := map[string]string{"session_id": sess.SessionID}
+		if method == "session/read_file" {
+			params["path"] = "file.txt"
+		}
+		c.call(method, params)
+		if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != worktreeBranch(sess.Worktree) {
+			t.Fatalf("%s restored branch %s", method, got)
+		}
+		if got := listed(t, c, sess.SessionID); got.Archived || got.State != agent.StateParked {
+			t.Fatalf("%s changed the session state: %+v", method, got)
+		}
+	}
+}
+
 // Archiving a top-level worktree session removes its folder, keeps its
 // branch, and archives its child; a child archived alone leaves the folder. A
 // worktree with unsaved work is refused, unless the archive discards it. A
@@ -929,31 +1022,47 @@ func TestWorktreeArchive(t *testing.T) {
 	watcher.call("workspace/list", map[string]any{})
 	archiveID := c.send("session/archive", map[string]any{"session_id": parent.SessionID, "discard_changes": true})
 	watcher.next(func(m message) bool { return m.Method == "session/archived" && m.sessionID() == kid })
-	// A client refreshing the child's files on the archive announcement must
-	// read the directory after its parent's worktree removal, not before it.
+	// A file request for an archived child must be refused without acquiring
+	// its parent's directory, even while the archive is still removing it.
 	folderID := watcher.send("session/list_folder", map[string]string{"session_id": kid})
 	changesID := watcher.send("session/list_changes", map[string]string{"session_id": kid})
+	fileID := watcher.send("session/read_file", map[string]string{"session_id": kid, "path": "file.txt"})
 	if response := c.response(archiveID); response.Error != nil {
 		t.Fatalf("archiving with discard_changes returned %+v", response.Error)
 	}
-	for _, id := range []string{folderID, changesID} {
-		if response := watcher.response(id); response.Error == nil || response.Error.Code != operationFailed {
+	for _, id := range []string{folderID, changesID, fileID} {
+		if response := watcher.response(id); response.Error == nil || response.Error.Code != operationFailed || response.Error.Message != "session is archived" {
 			t.Fatalf("reading the archived child's files returned %+v", response)
 		}
 	}
 	removed()
 
-	t.Log("a start makes the worktree again on its branch, with .worktreeinclude's files")
-	c.call("session/unarchive", map[string]string{"session_id": parent.SessionID})
-	c.call("session/send", map[string]string{"session_id": parent.SessionID, "text": "back"})
-	if got := startedIn(t, starts, parent.SessionID); got != parent.Directory {
-		t.Fatalf("the session started in %s, not its worktree's %s", got, parent.Directory)
+	t.Log("unarchive restores the worktree before publishing the family, without starting the harness")
+	unarchiveID := c.send("session/unarchive", map[string]string{"session_id": parent.SessionID})
+	watcher.next(func(m message) bool { return m.Method == "session/unarchived" && m.sessionID() == kid })
+	if !exists(parent.Worktree) || !exists(parent.Directory) {
+		t.Fatal("the unarchived family has no directory")
+	}
+	if response := c.response(unarchiveID); response.Error != nil {
+		t.Fatalf("unarchiving returned %+v", response.Error)
 	}
 	if got := runGit(t, "-C", parent.Worktree, "symbolic-ref", "--short", "HEAD"); got != branch {
 		t.Fatalf("the worktree made again is on %s, not %s", got, branch)
 	}
 	if got, err := os.ReadFile(filepath.Join(parent.Worktree, ".env")); err != nil || string(got) != "secret\n" {
 		t.Fatalf("the worktree made again has .env %q, %v", got, err)
+	}
+	for _, id := range []string{parent.SessionID, kid} {
+		if session := listed(t, c, id); session.Archived || session.State != agent.StateParked {
+			t.Fatalf("unarchived session is %+v", session)
+		}
+		c.call("session/list_folder", map[string]string{"session_id": id})
+		c.call("session/list_changes", map[string]string{"session_id": id})
+		c.call("session/read_file", map[string]string{"session_id": id, "path": "file.txt"})
+	}
+	c.call("session/send", map[string]string{"session_id": parent.SessionID, "text": "back"})
+	if got := startedIn(t, starts, parent.SessionID); got != parent.Directory {
+		t.Fatalf("the session started in %s, not its worktree's %s", got, parent.Directory)
 	}
 	c.idle(parent.SessionID)
 
@@ -963,7 +1072,7 @@ func TestWorktreeArchive(t *testing.T) {
 	}
 	removed()
 
-	t.Log("a parent and child started at once make the worktree once")
+	t.Log("a parent and child started at once use the restored worktree")
 	c.call("session/unarchive", map[string]string{"session_id": parent.SessionID})
 	sends := []string{
 		c.send("session/send", map[string]string{"session_id": parent.SessionID, "text": "both"}),
@@ -1004,12 +1113,12 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	s, starts := recordingServer(t, st, worktrees)
 	c = connect(t, s)
 	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
+		t.Fatalf("the worktree made again is on %s, not the renamed branch", got)
+	}
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "back"})
 	if got := startedIn(t, starts, sess.SessionID); got != sess.Directory {
 		t.Fatalf("the session started in %s, not its worktree's %s", got, sess.Directory)
-	}
-	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
-		t.Fatalf("the worktree made again is on %s, not the renamed branch", got)
 	}
 }
 
@@ -1033,7 +1142,7 @@ func TestWorktreeSubmoduleWorkspace(t *testing.T) {
 }
 
 // A worktree made again from its branch whose .worktreeinclude files cannot be
-// copied fails the start, is removed, and keeps its branch.
+// copied fails the unarchive, is removed, and keeps its branch and archive state.
 func TestWorktreeRestoreCopyFails(t *testing.T) {
 	repo := gitRepo(t)
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
@@ -1045,10 +1154,12 @@ func TestWorktreeRestoreCopyFails(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, ".worktreeinclude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
-	if response := c.request("session/send", map[string]string{"session_id": sess.SessionID, "text": "back"}); response.Error == nil ||
+	if response := c.request("session/unarchive", map[string]string{"session_id": sess.SessionID}); response.Error == nil ||
 		!strings.Contains(response.Error.Message, "worktreeinclude") {
-		t.Fatalf("a send to session %s returned %+v, not the copy's failure", sess.SessionID, response.Error)
+		t.Fatalf("unarchiving session %s returned %+v, not the copy's failure", sess.SessionID, response.Error)
+	}
+	if !listed(t, c, sess.SessionID).Archived {
+		t.Fatal("a failed unarchive made the session available")
 	}
 	if exists(sess.Worktree) {
 		t.Fatal("the worktree folder remains")

@@ -19,6 +19,7 @@ export function DesktopLayout({
   sessions,
   title,
   route,
+  filesAvailable,
   heading,
   viewer,
   failure,
@@ -32,6 +33,7 @@ export function DesktopLayout({
   sessions: ReactNode;
   title: string;
   route: Route;
+  filesAvailable: boolean;
   heading?: PreviewHeading;
   viewer?: ReactNode;
   failure?: ReactNode;
@@ -51,7 +53,7 @@ export function DesktopLayout({
   useLayoutEffect(() => {
     if (linked) setFilesShown(true);
   }, [linked]);
-  const inspectorShown = !!session && filesShown;
+  const inspectorShown = !!session && filesAvailable && filesShown;
   const wanted = inspectorShown && !failure ? session.id : undefined;
   useLayoutEffect(() => demandFiles(wanted, path), [wanted, path]);
   const detail = useRef<HTMLElement>(null);
@@ -86,7 +88,7 @@ export function DesktopLayout({
           <IconButton
             icon={Folder}
             label="Files"
-            disabled={!session}
+            disabled={!filesAvailable}
             aria-pressed={inspectorShown}
             onClick={() => setFilesShown((shown) => !shown)}
           />

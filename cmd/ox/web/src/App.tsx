@@ -21,7 +21,7 @@ import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Modal, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileViewer } from "./FileViewer.tsx";
-import { previewHeading, previewTarget } from "./files.ts";
+import { canBrowseFiles, previewHeading, previewTarget } from "./files.ts";
 import { useLayout, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
 import { back, open, openSession, replace, select, useRoute } from "./navigation.ts";
@@ -151,6 +151,7 @@ export function App() {
         sessions={sessions}
         title={title}
         route={route}
+        filesAvailable={canBrowseFiles(session)}
         heading={lightbox ? undefined : heading}
         viewer={lightbox ? undefined : viewer}
         failure={failure}
@@ -166,6 +167,7 @@ export function App() {
         sections={sections}
         sessions={sessions}
         route={route}
+        filesAvailable={canBrowseFiles(session)}
         heading={heading}
         viewer={viewer}
         launch={launchButton}
