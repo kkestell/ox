@@ -129,13 +129,14 @@ remains within reach.
 
 - **One source of retries.** `connection.ts` alone reopens the stream: when it
   fails, the client closes it so the browser does not retry, fails the calls
-  awaiting replies, and reopens it every second for a bounded time before
-  offering a reload. A first connection that fails offers the reload at once.
+  awaiting replies, and reopens it after as long as the link has been down, from
+  one second up to thirty, for as long as the page is open. A first connection
+  that fails offers a reload at once.
 - **A page coming to the front gets a new stream.** iOS can suspend a page and
   leave a stream that looks open but is dead, so returning to a hidden page
   replaces it, and the new connection reloads what shows.
-- **A reconnect keeps the page mounted.** The link only adds or removes a
-  notice, so every level keeps its scroll and state.
+- **A reconnect keeps the page mounted.** The link only shows or hides a
+  floating **Connecting…** capsule, so every level keeps its scroll and state.
 - **Lines apply in batches.** The client applies `oxd`'s lines once per
   animation frame, or on a timer while the page is hidden, notifying subscribers
   once per batch, since applying each line alone doubles the main thread's work

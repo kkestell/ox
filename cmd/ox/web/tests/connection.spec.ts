@@ -11,8 +11,7 @@ const rpcMethod = (request: Request): string | undefined =>
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
-const reconnecting = (page: Page) => page.getByRole("status").filter({ hasText: "Reconnecting to oxd…" });
-const lost = (page: Page) => page.getByRole("alert").filter({ hasText: "Lost connection to oxd" });
+const connecting = (page: Page) => page.getByRole("status").filter({ hasText: "Connecting…" });
 const isPhone = () => test.info().project.name !== "desktop";
 
 test("a first connection that fails reads Can’t Connect to oxd until a reload connects", async ({ page, oxd }) => {
@@ -68,7 +67,7 @@ test.describe(() => {
       },
     },
   });
-  test("a dropped stream shows Reconnecting and reconnects with the page left in place", async ({ page, oxd }) => {
+  test("a dropped stream shows Connecting and reconnects with the page left in place", async ({ page, oxd }) => {
     await page.goto("/#Aa1");
     await expect(heading(page, "Alpha")).toBeVisible();
     const notes = heading(page, "Session notes");
@@ -112,7 +111,7 @@ test.describe(() => {
     }
 
     await oxd.stop();
-    await expect(reconnecting(page)).toBeVisible();
+    await expect(connecting(page)).toBeVisible();
     await expect(heading(page, "Alpha")).toBeVisible();
 
     if (!isPhone()) {
@@ -142,7 +141,7 @@ test.describe(() => {
     await expect(tail).not.toBeInViewport();
     await expect(reasoning).toHaveAttribute("aria-expanded", "true");
     await expect(body).toBeVisible();
-    await expect(reconnecting(page)).toHaveCount(0);
+    await expect(connecting(page)).toHaveCount(0);
     await expect(heading(page, "Alpha")).toBeVisible();
     if (isPhone()) {
       await expect(button(page, "Back")).toBeVisible();
@@ -167,7 +166,7 @@ test("a phone file stays selected on reconnect above the expanded tree", async (
   const preview = page.getByRole("region", { name: "File preview" });
   await expect(preview).toHaveText("const firstRate = 1;");
   await oxd.stop();
-  await expect(reconnecting(page)).toBeVisible();
+  await expect(connecting(page)).toBeVisible();
   await expect(heading(page, "rate #1.ts")).toBeVisible();
   await expect(preview).toHaveText("const firstRate = 1;");
   const read = page.waitForRequest(
@@ -180,7 +179,7 @@ test("a phone file stays selected on reconnect above the expanded tree", async (
   await child;
   await read;
   await expect(preview).toHaveText("const firstRate = 1;");
-  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(connecting(page)).toHaveCount(0);
   await expect(heading(page, "rate #1.ts")).toBeVisible();
   await button(page, "Back").click();
   await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
@@ -198,39 +197,52 @@ test("a desktop preview stays open on reconnect with the inspector closed", asyn
   await preview.press("End");
   await expect(last).toBeInViewport();
   await oxd.stop();
-  await expect(reconnecting(page)).toBeVisible();
+  await expect(connecting(page)).toBeVisible();
   await expect(last).toBeInViewport();
   const read = page.waitForRequest(
     (request) => rpcMethod(request) === "session/read_file" && request.postDataJSON().params.path === "src/second.ts",
   );
   await oxd.start();
   await read;
-  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(connecting(page)).toHaveCount(0);
   await expect(last).toBeInViewport();
   await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "false");
   await button(page, "Files").click();
   await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
 });
 
-test("a link down for 30 seconds stops retrying and offers a reload", async ({ page, oxd }) => {
+test("Connecting shows once the link has been down for two seconds", async ({ page, oxd }) => {
+  await page.clock.install();
+  await page.goto("/#Aa1");
+  await expect(heading(page, "Alpha")).toBeVisible();
+
+  const reopened = page.waitForRequest((request) => new URL(request.url()).pathname === "/events");
+  await oxd.stop();
+  await page.clock.runFor(1000);
+  await reopened;
+  await expect(connecting(page)).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(connecting(page)).toBeVisible();
+  await expect(heading(page, "Alpha")).toBeVisible();
+});
+
+test("a link down for minutes keeps retrying and reconnects on its own", async ({ page, oxd }) => {
   await page.clock.install();
   await page.goto("/#Aa1");
   await expect(heading(page, "Alpha")).toBeVisible();
 
   await oxd.stop();
-  await expect(reconnecting(page)).toBeVisible();
-  await page.clock.fastForward("00:30");
-  await expect(lost(page)).toBeVisible();
-  await expect(button(page, "Reload")).toBeVisible();
-  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(connecting(page)).toBeVisible();
+  await page.clock.fastForward("05:00");
+  await expect(connecting(page)).toBeVisible();
+  await expect(button(page, "Reload")).toHaveCount(0);
 
+  const listed = page.waitForRequest((request) => rpcMethod(request) === "workspace/list");
   await oxd.start();
-  const reloaded = page.waitForEvent("load");
-  await button(page, "Reload").click();
-  await reloaded;
+  await page.clock.fastForward("00:30");
+  await listed;
+  await expect(connecting(page)).toHaveCount(0);
   await expect(heading(page, "Alpha")).toBeVisible();
-  await expect(lost(page)).toHaveCount(0);
-  await expect(reconnecting(page)).toHaveCount(0);
 });
 
 test("returning to a hidden page opens a fresh stream and reloads what shows", async ({ page }) => {
@@ -248,6 +260,5 @@ test("returning to a hidden page opens a fresh stream and reloads what shows", a
   });
   await reopened;
   await expect(heading(page, "Alpha")).toBeVisible();
-  await expect(reconnecting(page)).toHaveCount(0);
-  await expect(lost(page)).toHaveCount(0);
+  await expect(connecting(page)).toHaveCount(0);
 });

@@ -1,6 +1,7 @@
 import { Folder } from "lucide-react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { BackButton, IconButton } from "./Button.tsx";
+import { Connecting } from "./Connecting.tsx";
 import { demandFiles } from "./calls.ts";
 import { classNames } from "./classNames.ts";
 import { FileHeading } from "./FileHeading.tsx";
@@ -14,9 +15,9 @@ import { depth, type Route } from "./route.ts";
 // holding children, its files, and a file, or an image directly above the
 // session. It renders the route's parent chain and shows only the deepest
 // level, so a lower level keeps its scroll and
-// state under the ones above it. notice shows under each level's header, and
-// failure, when present, fills the sidebar, Files, and file levels. The
-// footer stays at the foot of the sidebar.
+// state under the ones above it. failure, when present, fills the sidebar,
+// Files, and file levels, and Connecting floats under the header while the link
+// is down. The footer stays at the foot of the sidebar.
 export function PhoneLayout({
   loading,
   sections,
@@ -26,7 +27,7 @@ export function PhoneLayout({
   heading,
   viewer,
   title,
-  notice,
+  connecting,
   footer,
   launch,
   failure,
@@ -42,7 +43,7 @@ export function PhoneLayout({
   heading?: PreviewHeading;
   viewer?: ReactNode;
   title: string;
-  notice: ReactNode;
+  connecting: boolean;
   footer: ReactNode;
   launch: ReactNode;
   failure?: ReactNode;
@@ -62,7 +63,6 @@ export function PhoneLayout({
           {sections}
           {launch}
         </header>
-        {notice}
         {failure ?? (
           <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
             {sessions}
@@ -79,7 +79,6 @@ export function PhoneLayout({
               <IconButton icon={Folder} label="Files" disabled={!filesAvailable} onClick={onFiles} />
             )}
           </header>
-          {notice}
           <div className={styles.body}>{children}</div>
         </main>
       )}
@@ -89,7 +88,6 @@ export function PhoneLayout({
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>Files</h1>
           </header>
-          {notice}
           {failure ??
             (wanted && (
               <FileTree
@@ -106,10 +104,10 @@ export function PhoneLayout({
             <BackButton onClick={onBack} />
             {files && <FileHeading {...heading} />}
           </header>
-          {notice}
           {failure ?? viewer}
         </main>
       )}
+      {connecting && <Connecting className={styles.connecting} />}
     </>
   );
 }

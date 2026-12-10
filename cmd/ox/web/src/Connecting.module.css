@@ -1,0 +1,31 @@
+/* A capsule floating over the content. The layout places it. */
+.connecting {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  width: fit-content;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-full);
+  background: var(--color-floating);
+  color: var(--color-label);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  animation: arrive var(--duration-medium) var(--easing);
+}
+
+.spinner {
+  flex: none;
+  width: var(--icon-slot);
+  height: var(--icon-slot);
+  color: var(--color-label-secondary);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--space-6));
+  }
+}

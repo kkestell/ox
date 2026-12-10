@@ -1,6 +1,7 @@
 import { Folder, PanelLeft } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { BackButton, IconButton } from "./Button.tsx";
+import { Connecting } from "./Connecting.tsx";
 import { demandFiles } from "./calls.ts";
 import styles from "./DesktopLayout.module.css";
 import { FileHeading } from "./FileHeading.tsx";
@@ -24,7 +25,7 @@ export function DesktopLayout({
   viewer,
   failure,
   launch,
-  notice,
+  connecting,
   footer,
   children,
 }: {
@@ -38,7 +39,7 @@ export function DesktopLayout({
   viewer?: ReactNode;
   failure?: ReactNode;
   launch: ReactNode;
-  notice: ReactNode;
+  connecting: boolean;
   footer: ReactNode;
   children: ReactNode;
 }) {
@@ -76,7 +77,6 @@ export function DesktopLayout({
         <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
           {sessions}
         </nav>
-        {notice}
         <footer className={styles.sidebarFooter}>{footer}</footer>
       </aside>
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}
@@ -93,6 +93,7 @@ export function DesktopLayout({
             onClick={() => setFilesShown((shown) => !shown)}
           />
         </header>
+        {connecting && <Connecting className={styles.connecting} />}
         <div className={styles.row}>
           <main ref={detail} className={styles.body}>
             <div className={styles.session} hidden={!!heading}>

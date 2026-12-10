@@ -1,7 +1,6 @@
 import { FolderPlus, MessagesSquare, Plus, Settings, SquarePen, TriangleAlert, Unplug } from "lucide-react";
 import { type ReactElement, useLayoutEffect } from "react";
 import { Button, IconButton } from "./Button.tsx";
-import { ConnectionNotice } from "./ConnectionNotice.tsx";
 import {
   addWorkspace,
   archiveAnyway,
@@ -16,6 +15,7 @@ import {
   unpairDevices,
 } from "./calls.ts";
 import { useClock } from "./clock.ts";
+import { useConnecting } from "./connecting.ts";
 import type { Link } from "./connection.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Modal, Prompt } from "./Dialog.tsx";
@@ -35,6 +35,7 @@ import { type Dialog, listedSession, store, useOx } from "./store.ts";
 
 export function App() {
   const link = useOx((s) => s.link);
+  const connecting = useConnecting(link);
   // The Sessions navigation reads busy until the listing arrives, unless the
   // client has stopped trying to connect.
   const listing = useOx((s) => s.listing);
@@ -88,7 +89,6 @@ export function App() {
         <Button onClick={() => location.reload()}>Reload</Button>
       </EmptyState>
     ) : undefined;
-  const notice = <ConnectionNotice link={link} />;
   const footer = (
     <>
       <IconButton
@@ -156,7 +156,7 @@ export function App() {
         viewer={lightbox ? undefined : viewer}
         failure={failure}
         launch={launchButton}
-        notice={notice}
+        connecting={connecting}
         footer={footer}
       >
         {body}
@@ -172,7 +172,7 @@ export function App() {
         viewer={viewer}
         launch={launchButton}
         title={title}
-        notice={notice}
+        connecting={connecting}
         footer={footer}
         failure={failure}
         onBack={back}

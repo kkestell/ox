@@ -93,6 +93,7 @@ Indices are zero-based and default to zero:
 | `["type-label", name, text]`    | Clicks and types into a field found by its exact label. |
 | `["scroll", points]`            | Scrolls at the window's middle; positive scrolls up.    |
 | `["attach", image, ...]`        | Attaches the scene's images to the file input.          |
+| `["disconnect"]`                | Fails the event stream from here on and reopens it.     |
 | `["wait", role, name]`          | Waits for an element.                                   |
 | `["wait-text", text]`           | Waits for an exact text match.                          |
 

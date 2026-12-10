@@ -81,15 +81,13 @@ export function takeBatch(
 }
 
 // Link is the page's link to oxd: the first connection in flight, open, down
-// and retrying, given up after being down too long, or never made.
-export type Link = "connecting" | "connected" | "reconnecting" | "lost" | "unreachable";
+// and retrying, or never made.
+export type Link = "connecting" | "connected" | "reconnecting" | "unreachable";
 
-// giveUpAfter is how long a link may stay down before the page stops
-// reopening the stream.
-const giveUpAfter = 30_000;
-
-// reopenAfter is how long the page waits to reopen a dropped stream.
+// A dropped stream reopens after as long as the link has been down, from
+// reopenAfter up to reopenAtMost, so the waits roughly double.
 const reopenAfter = 1000;
+const reopenAtMost = 30_000;
 
 // down is when the link went down, absent until the first connection.
 type Stream =
@@ -101,8 +99,8 @@ type Stream =
 // connect opens the event stream to oxd through the relay and owns its
 // lifecycle. On each connection it calls onConnect with an rpc that sends on
 // that connection and fails with Disconnected once it ends. A dropped stream
-// reopens a second later, until the link has been down for giveUpAfter; a
-// first connection that fails is not retried. Returning to a hidden page
+// keeps reopening, waiting longer the longer the link has been down; a first
+// connection that fails is not retried. Returning to a hidden page
 // replaces its stream. It reports the link through onLink, and applies oxd's
 // lines in batches, once per animation frame while the page is visible,
 // through onNotifications.
@@ -166,8 +164,8 @@ export function connect(handlers: {
       if (!current()) return;
       const down = end();
       if (down === undefined) return handlers.onLink("unreachable");
-      if (Date.now() - down >= giveUpAfter) return handlers.onLink("lost");
-      stream = { kind: "waiting", timer: setTimeout(() => open(down), reopenAfter), down };
+      const wait = Math.min(Math.max(Date.now() - down, reopenAfter), reopenAtMost);
+      stream = { kind: "waiting", timer: setTimeout(() => open(down), wait), down };
       handlers.onLink("reconnecting");
     };
   }
