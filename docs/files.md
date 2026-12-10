@@ -1,7 +1,7 @@
 ---
 covers: >-
   How to open a session's file pane, read its Git branch, line counts, and
-  file colors, and preview source files and images.
+  file colors, and preview files from the tree or a link in the transcript.
 does_not_belong:
   - >-
     How a session's working directory is chosen, worktrees included, which
@@ -71,8 +71,8 @@ The tree, counts, and colors refresh as the agent's tool calls finish.
    - On the desktop, the file replaces the transcript, and the file pane stays
      open so you can choose another.
    - On a phone, the file opens as its own screen.
-2. Choose **Back**, the chevron before the file's name, to return to the
-   transcript.
+2. Choose **Back**, the chevron before the file's name. On the desktop this
+   returns to the transcript; on a phone it returns to the tree.
 
 <picture>
   <source
@@ -93,3 +93,14 @@ extension. A PNG, JPEG, GIF, or WebP file shows as an image.
 Ox shows **Can’t Open File**, with the reason, for a file larger than 1 MiB, a
 binary file, a file that is not UTF-8 text, anything that is not a regular file,
 and a link that leads outside the working directory.
+
+## Open a file from the transcript
+
+Choose a Markdown link to a local file to open its preview directly. **Back**
+returns to the transcript. A link such as `src/main.ts:42` opens the file, not
+the numbered line.
+
+Relative paths start in the working directory of the session that wrote the
+link. The file must be inside the working directory of the session you are
+viewing: a child's link to a file in a separate worktree appears as plain text.
+Local file links also appear as plain text in archived transcripts.

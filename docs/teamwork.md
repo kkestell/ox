@@ -55,13 +55,18 @@ agent started, and each **From:** row is a child's report.
   (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse the
   family. Families start collapsed. A child waiting for your approval or answer
   shows beneath its parent even then, and in **Active**, so does a running or
-  unread child.
+  unread child and the one you are viewing.
 - **Reports:** when a child's turn ends, Ox sends its final reply to the parent,
   up to its first 2,000 characters. Reports wait until the parent's own turn
-  ends, then arrive together as one input, starting a parked parent.
-- **Messages:** the parent can send its children further instructions. A model
-  receives messages and reports marked as coming from another session, never
-  from you, and they cannot grant your approval.
+  ends, then arrive together as one input. If you stopped the parent, reports
+  wait until you [resume it](usage.md#steer-or-stop-a-turn). An interrupted
+  child reports a notice from Ox instead of a final reply: it says you stopped
+  the turn only if you requested the stop; otherwise it says the cause is
+  unknown.
+- **Messages:** the parent can send its children further instructions. A child
+  you stopped refuses those messages until you resume it. A model receives
+  messages and reports marked as coming from another session, never from you,
+  and they cannot grant your approval.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to your prompt also reaches the
   parent as a report.
@@ -125,7 +130,8 @@ branch. When the worktree holds uncommitted changes, unpushed submodule commits,
 or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
 worktree with that work. **Delete…** on such a session fails with **Can’t Delete
 Session**; commit the work, or archive the session first. Unarchiving the
-session makes the worktree again from its branch.
+session restores its working directory before it becomes available; if Ox cannot
+restore it, the family stays archived.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
