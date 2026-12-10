@@ -33,6 +33,13 @@ type forwarder struct {
 	exited       chan struct{}     // closed once the forwarder has exited and its output is read
 }
 
+// outcome is the result of a tool call, including any images.
+type outcome struct {
+	text    string
+	isError bool
+	images  []agent.Image
+}
+
 // answered is the forwarder's answer to the tools/call request id.
 type answered struct {
 	id      int
@@ -170,8 +177,8 @@ func (f *forwarder) asks(name string) bool {
 }
 
 // call writes a tools/call request for the model's call and returns its ID.
-func (f *forwarder) call(name string, arguments json.RawMessage) (int, error) {
-	return f.write("tools/call", map[string]any{"name": name, "arguments": arguments})
+func (f *forwarder) call(id, name string, arguments json.RawMessage) (int, error) {
+	return f.write("tools/call", map[string]any{"name": name, "arguments": arguments, "_meta": map[string]string{"tool_use_id": id}})
 }
 
 // read delivers each answer until the forwarder's output ends, then reaps it,

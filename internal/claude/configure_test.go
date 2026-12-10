@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -38,7 +37,7 @@ func TestConfigureWaitsForAcknowledgements(t *testing.T) {
 	updates := new(recorder)
 	a := newAgent(newWriter(input), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
 		OnUpdate: updates.record, OnConfigured: func(s agent.Settings) { applied = append(applied, s) },
-	}, autocheck.Decider{}, testKill)
+	}, testKill)
 	a.Handle(initialized)
 	*updates = nil
 	decoder := json.NewDecoder(input)
@@ -238,7 +237,7 @@ func TestPartialConfigurationReportsAppliedSettings(t *testing.T) {
 	var applied []agent.Settings
 	a := newAgent(newWriter(input), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
 		OnUpdate: func(agent.Update) {}, OnConfigured: func(s agent.Settings) { applied = append(applied, s) },
-	}, autocheck.Decider{}, testKill)
+	}, testKill)
 	a.Handle(initialized)
 	result := make(chan error, 1)
 	a.Configure(agent.ModelEffort{Model: "sonnet", Effort: "high"}, replyTo(result))
@@ -353,7 +352,7 @@ func TestModelChangeSendsOnlySetModel(t *testing.T) {
 		Settings:     agent.Settings{Model: "haiku", Effort: "low", PermissionMode: agent.Manual},
 		OnUpdate:     func(agent.Update) {},
 		OnConfigured: func(s agent.Settings) { applied = append(applied, s) },
-	}, autocheck.Decider{}, testKill)
+	}, testKill)
 	a.Handle(initialized)
 	input.Reset()
 

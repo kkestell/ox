@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -75,7 +74,7 @@ func testOptions(updates *recorder) agent.Options {
 // exit arrives on events, before Claude has answered initialize.
 func startingAgent(input io.Writer, events chan agent.Event, proc *process.Process) (*Agent, *recorder) {
 	updates := new(recorder)
-	return newAgent(newWriter(input), events, make(chan struct{}), proc, testOptions(updates), autocheck.Decider{}, testKill), updates
+	return newAgent(newWriter(input), events, make(chan struct{}), proc, testOptions(updates), testKill), updates
 }
 
 // agentWriting is a startingAgent that Claude has answered.

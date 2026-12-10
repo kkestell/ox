@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 )
 
 // standIn is a stand-in pi. In RPC mode it lists the models p/m and q/n/x,
@@ -54,7 +53,7 @@ func writeStandIn(t *testing.T) string {
 // The startup check takes a model Pi lists at levels Pi offers, and refuses
 // a model Pi does not list and a level it does not offer.
 func TestCheckEfforts(t *testing.T) {
-	h := Harness(writeStandIn(t), "", "", []string{"p/m", "q/n/x", "p/gone"}, autocheck.Decider{})
+	h := Harness(writeStandIn(t), "", "", []string{"p/m", "q/n/x", "p/gone"})
 	for _, c := range []struct {
 		model   string
 		efforts []string
@@ -77,7 +76,7 @@ func TestCheckEfforts(t *testing.T) {
 
 // Without pi to run, every model is refused with the reason.
 func TestCheckEffortsWithoutPi(t *testing.T) {
-	h := Harness("ox-no-such-pi", "", "", []string{"p/m"}, autocheck.Decider{})
+	h := Harness("ox-no-such-pi", "", "", []string{"p/m"})
 	if err := h.CheckEfforts("p/m", nil); err == nil || !strings.Contains(err.Error(), "executable file not found") {
 		t.Errorf("got %v", err)
 	}
@@ -85,7 +84,7 @@ func TestCheckEffortsWithoutPi(t *testing.T) {
 
 // Pi exiting at start ends the agent with its stderr.
 func TestStartFailsWithStderr(t *testing.T) {
-	h := Harness(writeStandIn(t), "ox.js", "", nil, autocheck.Decider{})
+	h := Harness(writeStandIn(t), "ox.js", "", nil)
 	var updates []agent.Update
 	a, err := h.Start(agent.Options{
 		SessionID: "s", Workspace: t.TempDir(), Settings: agent.Settings{Model: "bad/m", PermissionMode: agent.Manual},
@@ -105,7 +104,7 @@ func TestStartFailsWithStderr(t *testing.T) {
 
 // Ask returns the last assistant message's text, or Pi's error.
 func TestAsk(t *testing.T) {
-	h := Harness(writeStandIn(t), "", "", nil, autocheck.Decider{})
+	h := Harness(writeStandIn(t), "", "", nil)
 	if reply, err := h.Ask(context.Background(), "p/m", "low", "Be brief.", "hello"); err != nil || reply != "ok" {
 		t.Errorf("got %q, %v", reply, err)
 	}
@@ -117,7 +116,7 @@ func TestAsk(t *testing.T) {
 // Pi's extension receives Ox's MCP server in OX_PI_MCP, under its name.
 func TestStartPassesTheMCPServer(t *testing.T) {
 	command := filepath.Join(t.TempDir(), "pi")
-	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s' \"$OX_PI_MCP\" > \"$0.mcp\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --append-system-prompt ]; then printf '%s' \"$2\" > \"$0.prompt\"; break; fi\n  shift\ndone\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\nprintf '%s' \"$OX_PI_MCP\" > \"$0.mcp\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --append-system-prompt ]; then printf '%s' \"$2\" > \"$0.prompt\"; break; fi\n  shift\ndone\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	skillDir := t.TempDir()
@@ -134,7 +133,7 @@ func TestStartPassesTheMCPServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := Harness(command, "ox.js", skillDir, nil, autocheck.Decider{})
+	h := Harness(command, "ox.js", skillDir, nil)
 	server := agent.MCPServer{Name: "ox-test", Command: "/x/ox-mcp", Env: map[string]string{"OX_SESSION_ID": "s"}}
 	a, err := h.Start(agent.Options{
 		SessionID: "s", Workspace: t.TempDir(), Settings: agent.Settings{Model: "p/m", PermissionMode: agent.Manual},
@@ -147,6 +146,10 @@ func TestStartPassesTheMCPServer(t *testing.T) {
 		a.Handle(<-a.Events())
 	}
 	<-a.Reaped()
+	args, err := os.ReadFile(command + ".args")
+	if err != nil || !strings.Contains(string(args), "--exclude-tools\nbash\n") {
+		t.Fatalf("native bash was not excluded: %s, %v", args, err)
+	}
 	data, err := os.ReadFile(command + ".mcp")
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +192,7 @@ func TestResumeFlag(t *testing.T) {
 	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := Harness(command, "ox.js", "", nil, autocheck.Decider{})
+	h := Harness(command, "ox.js", "", nil)
 	workspace := t.TempDir()
 	// Pi records the directory with symlinks resolved.
 	resolved, err := filepath.EvalSymlinks(workspace)

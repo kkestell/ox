@@ -80,6 +80,7 @@ export type State = {
 };
 
 type SessionReadings = {
+  readonly processes: SessionSnapshot["processes"];
   readonly transcript: Transcript;
   readonly follow_ups: FollowUp[];
   readonly configuration: Configuration;
@@ -272,9 +273,13 @@ export function createStore(composers: Composers = new Map()) {
       if (load?.status === "loaded") {
         const updates: Update[] = [];
         let configuration = load.configuration;
+        let processes = load.processes;
         let follow_ups = load.follow_ups;
         for (const { method, params } of notifications) {
-          if (method === "session/update" && params.session_id === load.id) updates.push(params);
+          if (method === "session/update" && params.session_id === load.id) {
+            if (params.type === "processes") processes = params.processes;
+            else updates.push(params);
+          }
           if (method === "session/follow_ups" && params.session_id === load.id) {
             follow_ups = params.follow_ups;
             if (params.error)
@@ -289,12 +294,13 @@ export function createStore(composers: Composers = new Map()) {
         const transcript = project(load.transcript, updates, undefined, sessionFileLinks(listedSession(next, load.id)));
         const usageStatus = projectUsage(load.usageStatus, updates);
         if (
+          processes !== load.processes ||
           transcript !== load.transcript ||
           configuration !== load.configuration ||
           usageStatus !== load.usageStatus ||
           follow_ups !== load.follow_ups
         )
-          next = { ...next, load: { ...load, transcript, configuration, usageStatus, follow_ups } };
+          next = { ...next, load: { ...load, processes, transcript, configuration, usageStatus, follow_ups } };
       }
       set(next.listing !== state.listing ? pruneComposers(next) : next);
     },
@@ -376,7 +382,17 @@ export function createStore(composers: Composers = new Map()) {
     },
     loaded(
       request: PendingLoad,
-      { history, approvals, queued, follow_ups = [], model, effort, permission_mode, pending }: SessionSnapshot,
+      {
+        processes,
+        history,
+        approvals,
+        queued,
+        follow_ups = [],
+        model,
+        effort,
+        permission_mode,
+        pending,
+      }: SessionSnapshot,
     ) {
       if (state.load !== request) return;
       const transcript = project(
@@ -394,6 +410,7 @@ export function createStore(composers: Composers = new Map()) {
         load: {
           id: request.id,
           status: "loaded",
+          processes,
           transcript,
           follow_ups,
           configuration: { model, effort, permission_mode, pending },

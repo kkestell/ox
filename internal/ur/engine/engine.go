@@ -7,29 +7,23 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/ur/wire"
 )
 
-// engine runs one conversation. Its client, decider, workspace, forwarder,
+// engine runs one conversation. Its client, workspace, forwarder,
 // and output are set before the loop starts, and request, judgment, and
 // command goroutines read them; loopState is the loop's own.
 type engine struct {
 	client    client
-	decider   autocheck.Decider
 	workspace string
 	ox        *forwarder    // nil without -mcp
 	out       *json.Encoder // ur's stdout
 	stderr    io.Writer
 	events    chan event    // every goroutine's output, read only by the loop
 	stopped   chan struct{} // closed once the loop has stopped, so a goroutine delivers nothing after it
-	// shells counts the commands whose process groups have not been killed
-	// and reaped. Only the loop goroutine adds to it, before it stops.
-	shells sync.WaitGroup
 
 	loopState
 }
@@ -74,8 +68,6 @@ func (configuration) isEvent()   {}
 func (inputEnded) isEvent()      {}
 func (delta) isEvent()           {}
 func (streamed) isEvent()        {}
-func (ran) isEvent()             {}
-func (judged) isEvent()          {}
 func (answered) isEvent()        {}
 func (forwarderExited) isEvent() {}
 
@@ -171,10 +163,6 @@ func (e *engine) handle(ev event) error {
 		return e.onDelta(ev)
 	case streamed:
 		return e.onStreamed(ev)
-	case ran:
-		return e.onRan(ev)
-	case judged:
-		return e.onJudged(ev)
 	case answered:
 		return e.onAnswered(ev)
 	case inputEnded, forwarderExited:
@@ -245,7 +233,6 @@ func (e *engine) stop() {
 		e.turn.cancel()
 	}
 	close(e.stopped)
-	e.shells.Wait()
 	if e.ox != nil {
 		e.ox.close()
 	}
@@ -297,9 +284,9 @@ func (e *engine) clear() error {
 	return nil
 }
 
-// tools is every request's tools: shell, view_image, then Ox's.
+// tools offers the local image viewer and the tools discovered from Ox.
 func (e *engine) tools() []json.RawMessage {
-	tools := []json.RawMessage{shellTool, viewImageTool}
+	tools := []json.RawMessage{viewImageTool}
 	if e.ox != nil {
 		tools = append(tools, e.ox.definitions...)
 	}

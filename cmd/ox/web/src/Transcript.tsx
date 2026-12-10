@@ -46,6 +46,21 @@ const Row = memo(function Row({
 }) {
   const links: FileLinks | undefined = directory === undefined ? undefined : { session, directory, base };
   const disclosure = { open, onToggle: () => onToggle(row.key) };
+  if (row.kind === "completion") {
+    const c = row.completion;
+    const heading = `Shell process ${c.process_id}`;
+    return (
+      <article aria-label={heading} className={styles.shellBody}>
+        <strong>{heading}</strong>
+        <pre>{c.command}</pre>
+        <span>
+          {c.stopped ? "Stopped · " : ""}
+          {c.signal !== undefined ? `Signal ${c.signal}` : `Exit ${c.exit_code}`}
+        </span>
+        {c.output && <pre>{c.output}</pre>}
+      </article>
+    );
+  }
   if (row.kind === "received")
     return (
       <MessageRow

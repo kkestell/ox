@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/kkestell/ox/internal/autocheck"
 )
 
 // conversation is the file <dir>/<token>.jsonl, one message per line, whose
@@ -163,31 +161,4 @@ func (c *conversation) reply() string {
 		text.WriteString(m.Content.Text)
 	}
 	return text.String()
-}
-
-// recent returns, oldest first, the text of the latest user entries and the
-// latest actions before the call id, as autocheck.Recent selects them.
-func (c *conversation) recent(id string) (messages, actions []string) {
-	userMessages := func(yield func(string, error) bool) {
-		for _, m := range slices.Backward(c.entries) {
-			if m.Role == "user" && !yield(m.Content.Text, nil) {
-				return
-			}
-		}
-	}
-	calls := func(yield func(autocheck.ToolCall, error) bool) {
-		for _, m := range slices.Backward(c.entries) {
-			if m.Role != "assistant" {
-				continue
-			}
-			for _, call := range slices.Backward(m.ToolCalls) {
-				if !yield(autocheck.ToolCall{ID: call.ID, Tool: call.Function.Name, Input: json.RawMessage(call.Function.Arguments)}, nil) {
-					return
-				}
-			}
-		}
-	}
-	// These iterators yield no error.
-	messages, actions, _ = autocheck.Recent(userMessages, calls, id)
-	return messages, actions
 }

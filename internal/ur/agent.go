@@ -44,7 +44,7 @@ type configure struct {
 }
 
 // startAgent launches ur in the session's workspace.
-func startAgent(command, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error), options agent.Options) (agent.Agent, error) {
+func startAgent(command, endpoint, dir string, providers map[string][]string, key func() (string, error), options agent.Options) (agent.Agent, error) {
 	// ur runs in the session's workspace, so a relative dir is made oxd's.
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -52,9 +52,6 @@ func startAgent(command, endpoint, decisions, dir string, providers map[string][
 	}
 	args := append([]string{"-dir=" + dir, "-permission-mode=" + string(options.Settings.PermissionMode)},
 		requestFlags(endpoint, providers, options.Settings.Model, options.Settings.Effort)...)
-	if decisions != "" {
-		args = append(args, "-decisions="+decisions)
-	}
 	if options.Resume != "" {
 		args = append(args, "-resume="+options.Resume)
 	}
@@ -80,8 +77,7 @@ func startAgent(command, endpoint, decisions, dir string, providers map[string][
 	}
 	a.proc, a.stdin = proc, json.NewEncoder(stdin)
 	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
-	// ur judges its own calls, so its approvals hold no judgments.
-	a.approvals = agent.NewApprovals(a.tracker, a.events, a.done)
+	a.approvals = agent.NewApprovals(a.tracker)
 	return a, nil
 }
 

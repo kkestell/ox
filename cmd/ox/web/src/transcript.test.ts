@@ -7,6 +7,21 @@ const delta = (text: string, message_id?: string): Update => ({ type: "text_delt
 const reasoning = (text: string, message_id?: string): Update => ({ type: "reasoning_delta", text, message_id });
 const running = { state: "running", turn_started_at: "2026-12-09T01:02:03Z" } as const;
 
+it("keeps queued, dropped, and taken shell completions distinct from prompts", () => {
+  const shell_completion = { process_id: "p", command: "make", exit_code: 1, output: "<failed>" };
+  const note = { message_id: "notice", shell_completion };
+  const state = project(emptyTranscript, [
+    { type: "prompt_queued", message_id: "user", text: "correction" },
+    { type: "prompt_queued", ...note },
+  ]);
+  expect(state.queued.get("notice")).toMatchObject([{ kind: "completion", completion: shell_completion }]);
+  for (const type of ["prompt_cancelled", "prompt"] as const) {
+    const next = project(state, [{ type, ...note }]);
+    expect([...next.queued.keys()]).toEqual(["user"]);
+    expect(next.rows).toEqual(type === "prompt" ? state.queued.get("notice") : []);
+  }
+});
+
 it("shows turn time only while running without an unfinished call", () => {
   for (const updates of [[], [delta("streaming")], [delta("reply"), success]]) {
     expect(workingSince(project(emptyTranscript, updates), running)).toBe(running.turn_started_at);
@@ -74,7 +89,13 @@ it("projects compact history and fragmented batches into the same rows and conti
     ...input.slice(5),
   ].reduce((current, update) => project(current, [update]), emptyTranscript);
   expect(live).toEqual(history);
-  expect(history.rows.map((row) => [row.key, row.kind, row.kind === "tool" ? row.input.name : row.text])).toEqual([
+  expect(
+    history.rows.map((row) => [
+      row.key,
+      row.kind,
+      row.kind === "tool" ? row.input.name : row.kind === "completion" ? row.completion.output : row.text,
+    ]),
+  ).toEqual([
     ["input:p1:0", "prompt", " A prompt\nwith lines"],
     [1, "reply", "a b"],
     [2, "reasoning", "First thought\ncontinued"],
@@ -121,7 +142,10 @@ it("projects compact history and fragmented batches into the same rows and conti
             }
           : update.from
             ? { ...update, from: "another-parent" }
-            : update.from === undefined && update.reports === undefined && update.message_id === "p1"
+            : update.from === undefined &&
+                update.reports === undefined &&
+                !update.shell_completion &&
+                update.message_id === "p1"
               ? { ...update, images: ["b", "a"] }
               : update,
   );

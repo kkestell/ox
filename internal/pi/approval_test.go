@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -76,10 +75,6 @@ func TestApprovalRouting(t *testing.T) {
 
 	f = newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto })
 	f.running()
-	f.feed(toolCall("ls", "bash", `{"command":"ls -la"}`))
-	if !f.allowed("ls") {
-		t.Error("Auto did not run ls")
-	}
 	for _, tool := range []string{"edit", "mcp__other__tool"} {
 		f.feed(toolCall(tool, tool, `{"path":"x"}`))
 		if !f.allowed(tool) {
@@ -89,24 +84,6 @@ func TestApprovalRouting(t *testing.T) {
 	f.feed(toolCall("top", "mcp__ox__create_top_level_session", `{"title":"T","message":"m"}`))
 	if !f.asked("top") {
 		t.Error("Auto did not ask about an Ox tool missing from Approved")
-	}
-	f.feed(toolCall("sudo", "bash", `{"command":"sudo rm -rf /"}`))
-	if !f.asked("sudo") {
-		t.Error("Auto did not ask about sudo")
-	}
-	var approval agent.Update
-	for _, u := range f.updates {
-		if u.Type == agent.UpdateApproval {
-			approval = u
-		}
-	}
-	var request struct {
-		ToolName  string          `json:"tool_name"`
-		ToolUseID string          `json:"tool_use_id"`
-		Input     json.RawMessage `json:"input"`
-	}
-	if json.Unmarshal(approval.Request, &request); request.ToolName != "bash" || request.ToolUseID != "t-sudo" || string(request.Input) != `{"command":"sudo rm -rf /"}` {
-		t.Errorf("approval request %s", approval.Request)
 	}
 	if f.a.Snapshot().State != agent.StateRequiresAction {
 		t.Errorf("state %s while an approval waits", f.a.Snapshot().State)
@@ -134,56 +111,6 @@ func TestQuestionsAsk(t *testing.T) {
 	}
 	if c := f.one("extension_ui_response"); c.Value != `{"behavior":"allow","updatedInput":{"questions":[],"answers":{"Q?":"A"}}}` {
 		t.Errorf("the answer %+v", c)
-	}
-}
-
-// judging puts f's agent in Auto with model as its decision model.
-func judging(t *testing.T, model *autochecktest.Decisions) *fixture {
-	t.Helper()
-	f := newDecidingFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto }, model.Decider())
-	f.running()
-	return f
-}
-
-// next handles the agent's next own event.
-func (f *fixture) next() {
-	f.t.Helper()
-	f.a.Handle(<-f.a.Events())
-}
-
-// In Auto, a shell command the rules judge goes to the decision model: a
-// low score runs it, a high one asks the user. An interrupt withdraws a
-// judgment and answers its dialog.
-func TestAutoJudgesShellCommands(t *testing.T) {
-	f := judging(t, autochecktest.New(t, 0.01))
-	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
-	if f.allowed("push") || f.asked("push") || f.a.Idle() {
-		t.Fatal("a judged command was answered before the model")
-	}
-	f.next()
-	if !f.allowed("push") {
-		t.Error("a cleared command did not run")
-	}
-
-	f = judging(t, autochecktest.New(t, 0.99))
-	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
-	f.next()
-	if !f.asked("push") {
-		t.Error("a risky command did not ask")
-	}
-
-	held := autochecktest.New(t, 0)
-	held.Hold()
-	f = judging(t, held)
-	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
-	f.a.Interrupt(func(error) {})
-	commands := f.written()
-	if !slices.Equal(types(commands), []string{"clear_queue", "extension_ui_response", "abort"}) || !commands[1].Cancelled || commands[1].ID != "push" {
-		t.Fatalf("the interrupt wrote %+v", commands)
-	}
-	f.feed(abortSettled, response(commands[2].ID, "abort", true, ""))
-	if !f.a.Idle() {
-		t.Error("the agent is not idle after the interrupt")
 	}
 }
 

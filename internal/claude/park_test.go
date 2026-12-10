@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
-	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 )
 
 func TestParkableFollowsActivity(t *testing.T) {
@@ -88,7 +86,7 @@ func TestResumeHoldsSchedulesOnlyAfterCronCreate(t *testing.T) {
 		a := newAgent(newWriter(new(bytes.Buffer)), make(chan agent.Event), make(chan struct{}), nil, agent.Options{
 			Resume: "conversation", Called: func(n string) (bool, error) { return slices.Contains(toolNames, n), nil },
 			OnUpdate: func(agent.Update) {}, OnConfigured: func(agent.Settings) {}, OnError: func(err error) { panic(err) },
-		}, autocheck.Decider{}, testKill)
+		}, testKill)
 		a.Handle(initialized)
 		return a
 	}
@@ -118,22 +116,5 @@ func TestResumeHoldsSchedulesOnlyAfterCronCreate(t *testing.T) {
 	output(t, scheduled, `{"type":"control_request","request_id":"hook","request":{"subtype":"hook_callback","callback_id":"stop","input":{"hook_event_name":"Stop","session_crons":[]}}}`)
 	if !scheduled.Parkable() {
 		t.Fatal("a Stop report with no schedules kept the resumed agent from parking")
-	}
-}
-
-// A command the decision model is judging keeps the agent from parking until
-// it is settled.
-func TestJudgingIsNotParkable(t *testing.T) {
-	model := autochecktest.New(t, 0)
-	model.Hold()
-	a, _, _, _ := judgingAgent(t, agent.Auto, model)
-	output(t, a, `{"type":"control_request","request_id":"judged","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build"}}}`)
-	if a.Parkable() {
-		t.Fatal("a judged command left the agent parkable")
-	}
-	output(t, a, `{"type":"control_cancel_request","request_id":"judged"}`)
-	a.Handle(<-a.events)
-	if !a.Parkable() {
-		t.Fatal("a withdrawn judgment kept the agent from parking")
 	}
 }

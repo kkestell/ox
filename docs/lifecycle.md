@@ -63,6 +63,26 @@ prompt starts the harness again and resumes its conversation. A message from its
 parent or a report from a child can do the same unless the session is paused or
 archived.
 
+## Shell commands
+
+Each shell call starts a fresh Bash in the session's directory. Commands that
+finish within five seconds return their result to the agent. Longer commands,
+and commands started explicitly in the background, return a process ID. This
+means the command started, not that a server is ready.
+
+A shell command belongs to the session, not the harness. It can keep running
+while the harness is parked. When a background command finishes, Ox sends the
+session its exit status and the start and end of its combined output (up to 16
+KiB). The completion can wake a parked harness; if the session is paused it
+waits for you to resume. A turn taking only a completion does not notify you on
+success unless the agent requests it.
+
+[Processes](interface.md#processes) keeps the latest 16 shell calls. A new call
+replaces the oldest finished command; when all 16 are running, another cannot
+start. Archiving or deleting a session stops its commands and its children's
+commands. Quitting Ox stops them all. The inventory does not survive a daemon
+restart; the transcript does.
+
 ## Paused, parked, archived, and deleted
 
 - **Paused:** you stopped active work. Only you can

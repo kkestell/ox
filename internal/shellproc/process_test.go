@@ -1,0 +1,177 @@
+package shellproc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/kkestell/ox/internal/ur/urtest"
+)
+
+func startTest(t *testing.T, dir, cmd string) *Process {
+	t.Helper()
+	p, err := Start(dir, cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Kill(); <-p.Reaped() })
+	return p
+}
+func TestShellIO(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BUILD_PROFILE", "dev")
+	t.Setenv("OX_SIGNING_IDENTITY", "me")
+	t.Setenv("GITHUB_API_KEY", "key")
+	p := startTest(t, dir, `printf '%s:%s:%s:%s\n' "$PWD" "$BUILD_PROFILE" "$OX_SIGNING_IDENTITY" "$GITHUB_API_KEY"; cat; printf '\377' >&2; exit 7`)
+	if n, err := p.Write(t.Context(), "literal $HOME", true); err != nil || n != 13 {
+		t.Fatalf("write: %d, %v", n, err)
+	}
+	if got := p.Wait(); got.ExitStatus() != 7 || p.Output() != dir+":dev:me:key\nliteral $HOME�" {
+		t.Fatalf("%v %q", got, p.Output())
+	}
+	if _, err := p.Write(t.Context(), "late", false); err == nil {
+		t.Fatal("wrote to closed stdin")
+	}
+}
+func TestShellStartRefusal(t *testing.T) {
+	if p, err := Start(filepath.Join(t.TempDir(), "missing"), "pwd"); err == nil || p != nil {
+		t.Fatalf("started in a missing directory: %v", err)
+	}
+}
+
+func TestShellCapture(t *testing.T) {
+	p := startTest(t, t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 16384 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`)
+	if got := p.Wait(); got.ExitStatus() != 0 {
+		t.Fatal(got)
+	}
+	want := strings.Repeat("a", 4096) + strings.Repeat("b", 4096) + "\n[... 8192 bytes omitted ...]\n" + strings.Repeat("b", 4096) + strings.Repeat("c", 4096)
+	if got := p.Output(); got != want {
+		t.Errorf("bad capture (%d bytes)", len(got))
+	}
+}
+func TestShellCleanup(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		dir := t.TempDir()
+		cmd := `sleep 60 & echo $! > child; printf ready`
+		if stop {
+			cmd += "; read v"
+		}
+		p := startTest(t, dir, cmd)
+		if stop {
+			for p.Output() != "ready" {
+				select {
+				case <-t.Context().Done():
+					t.Fatal(t.Context().Err())
+				default:
+					time.Sleep(time.Millisecond)
+				}
+			}
+			p.Stop()
+		}
+		status := p.Wait()
+		if stop && status.Signal() != syscall.SIGTERM || !stop && status.ExitStatus() != 0 {
+			t.Fatal(status)
+		}
+		urtest.Gone(t, filepath.Join(dir, "child"))
+	}
+}
+func TestContendingWrites(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "gate"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := startTest(t, dir, `read release <gate; wc -c`)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	type result struct {
+		delivered int
+		err       error
+	}
+	done := make(chan result, 2)
+	for range 2 {
+		go func() {
+			total := 0
+			for {
+				n, err := p.Write(ctx, strings.Repeat("x", MaxWrite), false)
+				total += n
+				if err != nil {
+					done <- result{total, err}
+					return
+				}
+			}
+		}()
+	}
+	first := <-done
+	if first.err.Error() != "a write is already in progress" {
+		t.Fatal(first)
+	}
+	cancel()
+	second := <-done
+	if !errors.Is(second.err, context.Canceled) {
+		t.Fatal(second)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gate"), []byte("go\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Write(t.Context(), "", true); err != nil {
+		t.Fatal(err)
+	}
+	if status := p.Wait(); status.ExitStatus() != 0 || strings.TrimSpace(p.Output()) != fmt.Sprint(first.delivered+second.delivered) {
+		t.Fatalf("delivered %+v %+v, read %s", first, second, p.Output())
+	}
+}
+
+func TestShellDescendantGrace(t *testing.T) {
+	dir := t.TempDir()
+	p := startTest(t, dir, `bash -c 'trap "echo cleaned > marker; exit" TERM; echo ready; while :; do sleep 1; done' & read x`)
+	for !strings.Contains(p.Output(), "ready") {
+		select {
+		case <-p.Reaped():
+			t.Fatal(p.Output())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	p.Stop()
+	p.Wait()
+	if _, err := os.Stat(filepath.Join(dir, "marker")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDetachedPipe(t *testing.T) {
+	// This descendant deliberately leaves the group, but holds the output descriptor.
+	dir := t.TempDir()
+	p := startTest(t, dir, `python3 -c 'import subprocess; p = subprocess.Popen(["sleep", "60"], start_new_session=True); print(p.pid, file=open("pid", "w"))'`)
+	p.Wait()
+	data, err := os.ReadFile(filepath.Join(dir, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	if _, err := fmt.Sscan(string(data), &pid); err != nil || pid <= 0 {
+		t.Fatal(string(data))
+	}
+	syscall.Kill(pid, syscall.SIGKILL)
+}
+
+func TestFullPipeDeadline(t *testing.T) {
+	p := startTest(t, t.TempDir(), `exec sleep 60`)
+	for {
+		n, err := p.Write(t.Context(), strings.Repeat("a", MaxWrite), false)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if n == MaxWrite {
+				t.Fatalf("wrote all %d bytes on timeout", n)
+			}
+			return
+		}
+		if err != nil || n != MaxWrite {
+			t.Fatalf("wrote %d: %v", n, err)
+		}
+	}
+}

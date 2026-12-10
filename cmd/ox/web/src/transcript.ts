@@ -1,7 +1,7 @@
 import { type ApprovalCard, approvalCard } from "./approval.ts";
 import type { FileLinks } from "./files.ts";
 import { type Preview, previewMarkdown } from "./markdown.ts";
-import type { ListedSession, Report, Update } from "./protocol.ts";
+import type { ListedSession, Report, ShellCompletion, Update } from "./protocol.ts";
 import { isShell, type ToolInput, toolInput } from "./toolInput.ts";
 
 type PlainRow<K extends string> = { readonly key: number; readonly kind: K; readonly text: string };
@@ -24,7 +24,7 @@ export type ToolRow = {
   readonly call: CallState;
 };
 export type ReceivedRow = Readonly<Report> & { readonly key: string; readonly kind: "received" };
-type InputRow = PromptRow | ReceivedRow;
+type InputRow = PromptRow | ReceivedRow | { key: string; kind: "completion"; completion: ShellCompletion };
 export type TranscriptRow = TextRow | ToolRow | InputRow;
 export type RowKey = TranscriptRow["key"];
 type Tail = { readonly key: number; readonly message_id?: string; readonly text: string } & (
@@ -57,6 +57,7 @@ function inputRows(input: Extract<Update, { type: "prompt" | "prompt_queued" | "
     from_name,
     text,
   });
+  if (input.shell_completion) return [{ key: key(0), kind: "completion", completion: input.shell_completion }];
   if (input.from !== undefined) return [received({ ...input, text: input.text ?? "" }, 0)];
   if (input.reports !== undefined) return input.reports.map(received);
   const text = input.text ?? "";
@@ -73,6 +74,8 @@ function equalInput(row: InputRow, old: TranscriptRow | undefined): boolean {
       row.from_label === old.from_label &&
       row.from_name === old.from_name
     );
+  if (row.kind === "completion" && old.kind === "completion")
+    return JSON.stringify(row.completion) === JSON.stringify(old.completion);
   if (row.kind === "prompt" && old.kind === "prompt")
     return (
       row.text === old.text &&

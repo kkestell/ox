@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 	"github.com/kkestell/ox/internal/skills"
 )
@@ -95,8 +94,6 @@ type Agent struct {
 	workspace    string
 	approved     map[string]bool // tools that run without asking
 	oxToolPrefix string          // begins the names of Ox's MCP tools
-	decider      autocheck.Decider
-	recent       func(toolUseID string) (messages, actions []string, err error)
 	onUpdate     func(agent.Update)
 	onResumable  func(string)
 	onConfigured func(agent.Settings)
@@ -108,11 +105,11 @@ var readOnlyTools = []string{"read", "grep", "find", "ls"}
 
 // newAgent returns an agent starting, which writes to stdin and whose
 // process's output arrives on events until done is closed.
-func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, terminate func(), reaped <-chan struct{}, options agent.Options, decider autocheck.Decider) *Agent {
+func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, terminate func(), reaped <-chan struct{}, options agent.Options) *Agent {
 	a := &Agent{
 		stdin: json.NewEncoder(stdin), events: events, done: done, terminate: terminate, reaped: reaped,
 		phase: &starting{}, calls: map[string]func(record){}, settings: options.Settings, resumed: options.Resume,
-		workspace: options.Workspace, approved: map[string]bool{}, oxToolPrefix: options.MCP.ToolPrefix(), decider: decider, recent: options.Recent,
+		workspace: options.Workspace, approved: map[string]bool{}, oxToolPrefix: options.MCP.ToolPrefix(),
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured, onError: options.OnError,
 	}
 	for _, tool := range readOnlyTools {
@@ -122,7 +119,7 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 		a.approved[a.oxToolPrefix+tool] = true
 	}
 	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
-	a.approvals = agent.NewApprovals(a.tracker, events, done)
+	a.approvals = agent.NewApprovals(a.tracker)
 	return a
 }
 
@@ -188,10 +185,6 @@ func (a *Agent) Handle(event agent.Event) {
 		a.record(e)
 	case plainText:
 		a.onError(fmt.Errorf("Pi wrote a line that is not JSON: %s", e))
-	case agent.Judged:
-		if err := a.approvals.Judged(e); err != nil {
-			a.onError(fmt.Errorf("judge a shell command: %w", err))
-		}
 	case startupTimeout:
 		if s, ok := a.phase.(*starting); ok && !s.timedOut {
 			s.timedOut = true

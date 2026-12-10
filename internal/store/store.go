@@ -400,7 +400,7 @@ func (s *Store) UserPrompts(sessionID string) iter.Seq2[string, error] {
 	scan := func(rows *sql.Rows, text *string) error { return rows.Scan(text) }
 	return queryEach(s.db, scan, `SELECT coalesce(json_extract(data, '$.text'), '') FROM events
 		WHERE session_id = ? AND json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
-		AND json_extract(data, '$.reports') IS NULL ORDER BY id`, sessionID)
+		AND json_extract(data, '$.reports') IS NULL AND json_extract(data, '$.shell_completion') IS NULL ORDER BY id`, sessionID)
 }
 
 // LatestEvents yields the data of the session's events of eventType, newest

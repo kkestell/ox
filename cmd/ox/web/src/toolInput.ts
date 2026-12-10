@@ -45,6 +45,8 @@ const aliases: Readonly<Record<string, string>> = {
 };
 const icons: Readonly<Record<string, LucideIcon>> = {
   Bash: Terminal,
+  Shell: Terminal,
+  ShellProcess: Terminal,
   Read: FileText,
   Edit: Pencil,
   Write: SquarePen,
@@ -71,7 +73,7 @@ const fields = ["command", "file_path", "path", "pattern", "url", "query", "prom
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function isShell(name: string): boolean {
-  return name === "Bash" || name === "shell" || name === "bash";
+  return name === "mcp__ox__shell" || name === "Bash" || name === "shell" || name === "bash";
 }
 
 function firstLine(value: string): string {

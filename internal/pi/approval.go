@@ -1,7 +1,6 @@
 package pi
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -55,9 +54,6 @@ func (a *Agent) toolCall(id, request string) {
 		a.broke(fmt.Sprintf("a tool call request %q: %v", request, err))
 		return
 	}
-	var shell struct {
-		Command string `json:"command"`
-	}
 	approval := agent.Approval{RequestID: id, ToolName: call.ToolName, Request: json.RawMessage(request)}
 	route := autocheck.Other
 	switch {
@@ -67,17 +63,11 @@ func (a *Agent) toolCall(id, request string) {
 		route = autocheck.Approved
 	case strings.HasPrefix(call.ToolName, a.oxToolPrefix):
 		route = autocheck.OxTool
-	case call.ToolName == "bash":
-		json.Unmarshal(call.Input, &shell)
-		route = autocheck.Shell(shell.Command)
 	}
-	switch autocheck.Route(a.settings.PermissionMode, route, a.workspace) {
-	case autocheck.Run:
+	if autocheck.Route(a.settings.PermissionMode, route, a.workspace) == autocheck.Run {
 		a.allow(id)
-	case autocheck.Ask:
+	} else {
 		a.approvals.Ask(approval)
-	case autocheck.Judge:
-		a.judge(approval, call.ToolUseID, autocheck.Action{Tool: call.ToolName, Command: shell.Command})
 	}
 }
 
@@ -97,26 +87,6 @@ func (a *Agent) allow(id string) {
 
 func (a *Agent) cancelDialog(id string) {
 	a.answer(id, map[string]any{"cancelled": true})
-}
-
-// judge asks the decision model about a shell command. The situation is the
-// instruction files Pi loads for the session, read on the model's goroutine,
-// and its latest messages and actions before the call toolUseID. A history
-// that cannot be read sends the command to the user.
-func (a *Agent) judge(approval agent.Approval, toolUseID string, action autocheck.Action) {
-	messages, actions, err := a.recent(toolUseID)
-	if err != nil {
-		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
-		a.approvals.Ask(approval)
-		return
-	}
-	decider, workspace := a.decider, a.workspace
-	a.approvals.Judge(approval, func() { a.allow(approval.RequestID) }, func(ctx context.Context) (bool, error) {
-		return decider.Runs(ctx, autocheck.Situation{
-			Instructions: instructions(workspace), Dir: workspace,
-			UserMessages: messages, RecentActions: actions, Action: action,
-		})
-	})
 }
 
 // Approve answers a pending call. Allow runs it with the response's

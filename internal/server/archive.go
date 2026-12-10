@@ -24,11 +24,14 @@ func (sess *session) archive(discardChanges bool) error {
 		family.apply(nil)
 		return err
 	}
-	retired := family.apply((*session).stop)
+	retired := family.apply(func(m *session) { m.closeShells(); m.stop() })
+	for _, reaped := range retired {
+		<-reaped
+	}
 	if sess.worktree == "" {
 		return nil
 	}
-	return sess.removeArchivedWorktree(retired, discardChanges)
+	return sess.removeArchivedWorktree(discardChanges)
 }
 
 // markArchived archives the held family, once every member is free and,
@@ -55,10 +58,7 @@ func (sess *session) markArchived(family familyHold, discardChanges bool) error 
 // removeArchivedWorktree removes the archived session's worktree, once the
 // family's processes behind retired have exited and the worktree's branch is
 // recorded.
-func (sess *session) removeArchivedWorktree(retired []<-chan struct{}, discardChanges bool) error {
-	for _, reaped := range retired {
-		<-reaped
-	}
+func (sess *session) removeArchivedWorktree(discardChanges bool) error {
 	if err := sess.recordWorktreeBranch(); err != nil {
 		return err
 	}

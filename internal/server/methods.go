@@ -133,6 +133,15 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.readSessionFile(reply, id, params)
 	case "session/list_changes":
 		s.listSessionChanges(reply, id, params)
+	case "session/stop_process":
+		var p struct {
+			ProcessID string `json:"process_id"`
+		}
+		if json.Unmarshal(params, &p) != nil || p.ProcessID == "" {
+			reply(invalidParams(id, "process_id is required"))
+			return
+		}
+		s.onSessionID(reply, id, params, func(sess *session) { replyEmpty(reply, id)(sess.stopProcess(p.ProcessID)) })
 	case "session/approve":
 		s.approveSession(reply, id, params)
 	case "session/resume":
@@ -583,7 +592,8 @@ func (s *Server) getSession(reply replyFunc, id, params json.RawMessage) {
 			Pending   *agent.ModelEffort `json:"pending,omitempty"`
 			History   []agent.Update     `json:"history"`
 			FollowUps []followUp         `json:"follow_ups,omitempty"`
-		}{sess.snapshot(), sess.settings, sess.pending(), history, sess.followUps()}))
+			Processes []processRow       `json:"processes"`
+		}{sess.snapshot(), sess.settings, sess.pending(), history, sess.followUps(), sess.processes()}))
 	})
 }
 

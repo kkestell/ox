@@ -119,6 +119,7 @@ func TestHistoryRecent(t *testing.T) {
 		bash("t6", "echo six"),
 		bash("t7", "echo seven"),
 		{Type: "prompt", Text: "third"},
+		{Type: "prompt", Text: "build output, not a user instruction", ShellCompletion: &agent.ShellCompletion{ProcessID: "p", Output: "build output"}},
 		bash("judged", "rm -rf build"),
 		bash("t8", "echo eight"),
 	} {

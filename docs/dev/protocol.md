@@ -582,17 +582,17 @@ session ignores its updates until the response arrives.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"approvals":[{"request_id":"claude-request-id","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch notes.txt"}}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"}]}}
+{"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"processes":[],"approvals":[{"request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"tool_use_id":""}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"}]}}
 ```
 
-| Field                                | Meaning                                                                                                                                                                                                                                                                                 |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`, `effort`, `permission_mode` | The settings the session now uses.                                                                                                                                                                                                                                                      |
-| `pending`                            | The `model` and `effort` the user chose that the harness has not applied yet, present only while a change is [pending](#sessionconfigure).                                                                                                                                              |
-| `state`                              | `parked`, or the execution state: `running`, `requires_action`, `idle`, or `background`. A prompt is `running` from the moment `session/send` accepts it.                                                                                                                               |
-| `approvals`                          | Pending approvals in the order they arrived, each with `request_id` and the harness's `request`, whether or not a prompt is active.                                                                                                                                                     |
-| `queued`                             | Inputs awaiting uptake, not editable follow-ups: prompts and messages, oldest first. Each has `message_id` and `text`, with `images` for a prompt with images, `from`, `from_label`, and optional `from_name` for a message, and `reports` for session reports. An empty queue is `[]`. |
-| `history`                            | The session's recorded updates, oldest first, in the form of `session/update` params without `session_id`.                                                                                                                                                                              |
+| Field                                | Meaning                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`, `effort`, `permission_mode` | The settings the session now uses.                                                                                                                                                                                                                                                                                   |
+| `pending`                            | The `model` and `effort` the user chose that the harness has not applied yet, present only while a change is [pending](#sessionconfigure).                                                                                                                                                                           |
+| `state`                              | `parked`, or the execution state: `running`, `requires_action`, `idle`, or `background`. A prompt is `running` from the moment `session/send` accepts it.                                                                                                                                                            |
+| `approvals`                          | Pending harness and managed shell approvals, each with its own `request_id` and `request`.                                                                                                                                                                                                                           |
+| `queued`                             | Inputs awaiting uptake, not editable follow-ups, oldest first. Each has `message_id` and `text`, with `images` for a prompt with images, `from`, `from_label`, and optional `from_name` for a message, `reports` for session reports, or `shell_completion` for a detached command's result. An empty queue is `[]`. |
+| `history`                            | The session's recorded updates, oldest first, in the form of `session/update` params without `session_id`.                                                                                                                                                                                                           |
 
 The daemon records every session's `prompt`, `text_delta`, `reasoning_delta`,
 `tool_use`, `tool_result`, `result`, `exited`, `parked`, `usage`, and `context`
@@ -602,6 +602,20 @@ last `parked` update records it when it next starts. The history returns
 consecutive `text_delta` fragments of one message as one, and consecutive
 `reasoning_delta` fragments likewise. Applying the history the same way as live
 updates reproduces the conversation. Deleting the session deletes its history.
+
+`processes` in `session/get` is the session's transient shell inventory, oldest
+launch first. Every row has `process_id`, `command`, `started_at`, and `state`:
+`waiting`, `background`, `stopping`, `exited` (with `exit_code`) or `signaled`
+(with `signal`). Terminal rows have `finished_at` and `stopped: true` if a stop
+was requested. Each `session/update` of type `processes` replaces the whole
+inventory. These updates contain no command output and do not enter history.
+
+### `session/stop_process`
+
+Params: `session_id`, `process_id`. Requests termination of that session's shell
+process group, without interrupting the turn. Returns `{}` when accepted or
+already ended, or an error for an unknown handle. The terminal inventory update
+reports how the process actually ended.
 
 ### `session/configure`
 
@@ -923,12 +937,13 @@ dropped the message.
 `running` means the harness is working. `requires_action` means it is waiting
 for user action; read the approval notifications to obtain the requests. `idle`
 means the turn is over. `background` is `idle` while background work Claude
-started, such as a background Bash command or a Monitor, still runs; when it
-ends, the session publishes `idle`, and Claude usually starts a turn of its own.
+started natively still runs. Managed shell processes do not set this state; when
+native work ends, the session publishes `idle`, and Claude usually starts a turn
+of its own.
 
 ```json
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"tool_use","tool_use_id":"toolu_example","tool_name":"Bash","input":{"command":"ls","description":"List files"},"time":"2026-11-18T19:53:51Z"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"tool_result","tool_use_id":"toolu_example","result":{"text":"go.mod\ncmd","is_error":false},"time":"2026-11-18T19:53:52Z"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"tool_use","tool_use_id":"toolu_example","tool_name":"Read","input":{"file_path":"notes.txt"},"time":"2026-11-18T19:53:51Z"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"tool_result","tool_use_id":"toolu_example","result":{"text":"The repository contains a Go daemon.","is_error":false},"time":"2026-11-18T19:53:52Z"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"usage","usage":[{"interval_seconds":18000,"used_percent":1,"resets_at":"2026-11-18T22:00:00-05:00"},{"interval_seconds":604800,"used_percent":39,"resets_at":"2026-11-23T20:00:00-05:00"}],"time":"2026-11-18T19:53:53Z"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"context","context":{"tokens":24180,"window":1000000},"time":"2026-11-18T19:53:53Z"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"result","result":{"text":"The repository contains a Go daemon.","is_error":false},"time":"2026-11-18T19:53:53Z"}}
@@ -958,17 +973,18 @@ request, including any display metadata, tool input, permission suggestions, or
 question fields:
 
 ```json
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"claude-request-id","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo hello"},"tool_use_id":"toolu_example","permission_suggestions":[]},"time":"2026-11-18T19:53:51Z"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"claude-request-id","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"notes.txt","content":"hello"},"tool_use_id":"toolu_example","permission_suggestions":[]},"time":"2026-11-18T19:53:51Z"}}
 ```
 
-Ur's approval asks about one shell command, or one call of an Ox tool that asks,
-with the tool's name and arguments:
+A managed shell approval uses the qualified Ox tool name, original arguments and
+its own request ID in every harness. `tool_use_id` is empty when the MCP request
+did not identify its tool use:
 
 ```json
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"ur-request-id","request":{"tool_name":"shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","type":"approval","request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}
 ```
 
-Pi's approval has the same shape, with Pi's tool name and input:
+Other Ur and Pi approvals carry the harness's tool name and input:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"pi-request-id","request":{"tool_name":"edit","tool_use_id":"toolu_example","input":{"path":"notes.txt","edits":[]}},"time":"2026-11-18T19:53:51Z"}}
@@ -982,8 +998,8 @@ An approval waits until a client answers it, however long that takes; while it
 is pending, the session's process keeps running.
 
 When the harness cancels a request, becomes idle, or exits, Ox withdraws
-unanswered approvals. A `result` alone does not withdraw approvals: background
-subagents can still be waiting for a decision. For idle or exit, the
+unanswered approvals. A `result` withdraws the ending turn's managed shell
+approvals but does not itself withdraw native approvals. For idle or exit, the
 cancellation notifications precede the corresponding `idle` or `exited` update:
 
 ```json
@@ -1028,28 +1044,31 @@ session whose snapshot it needs, then follows the notifications.
 ## MCP
 
 `ox-mcp` connects a harness's MCP client over stdio to the socket on behalf of
-one session. It reads `OX_SOCKET` and `OX_SESSION_ID` from its environment,
-writes only `oxd`'s answers to stdout, and exits with a message on stderr when
-it cannot reach the socket or attach. It exits when stdin or the socket closes.
+one session. It reads `OX_SOCKET`, `OX_SESSION_ID`, and `OX_RUN_ID` from its
+environment, writes only `oxd`'s answers to stdout, and exits with a message on
+stderr when it cannot reach the socket or attach. It exits when stdin or the
+socket closes.
 
 ### `mcp/attach`
 
-Valid only as the first line on the Unix socket. Params: `session_id`. The
-result is `{}`. The connection then receives no notifications, and every line
-after the result is an MCP request for that session. A missing `session_id`
-returns `-32602`, and the connection stays an ordinary client connection. Every
-notification the connection was sent precedes the result. On any later line or
-on the TCP port, `mcp/attach` returns `-32601`.
+Valid only as the first line on the Unix socket. Params: `session_id`, `run_id`
+(the harness invocation, required for shell tools). The result is `{}`. The
+connection then receives no notifications, and every line after the result is an
+MCP request for that session. A missing `session_id` returns `-32602`, and the
+connection stays an ordinary client connection. Every notification the
+connection was sent precedes the result. On any later line or on the TCP port,
+`mcp/attach` returns `-32601`.
 
 ### MCP methods
 
 An attached connection serves `initialize`, `ping`, `tools/list`, and
-`tools/call`; any other method returns `-32601`. A notification is ignored.
-`initialize`, `ping`, and `tools/list` answer for any attached session.
-`tools/call` returns `-32001` when the session does not exist, and `-32000` when
-the daemon is shutting down. `initialize` requires a nonempty string
-`protocolVersion` (`-32602` otherwise), returns it unchanged, and advertises the
-`tools` capability.
+`tools/call`; any other method returns `-32601`. `notifications/cancelled` with
+`requestId` cancels a pending managed shell permission request. Disconnect
+withdraws such requests as well. `initialize`, `ping`, and `tools/list` answer
+for any attached session. `tools/call` returns `-32001` when the session does
+not exist, and `-32000` when the daemon is shutting down. `initialize` requires
+a nonempty string `protocolVersion` (`-32602` otherwise), returns it unchanged,
+and advertises the `tools` capability.
 
 ### Tools
 
@@ -1057,9 +1076,30 @@ In a valid JSON-RPC envelope, `tools/call` returns `-32602` if `params` is
 omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
-reason as the text. These tools require no approval, except
-`create_top_level_session`, which asks the user in `manual` and `auto` and runs
-without asking in `yolo`.
+reason as the text. Except for the shell operations below, only
+`create_top_level_session` asks the user, in `manual` and `auto`.
+
+`shell {command, description?, background?}` starts Bash in the session
+directory. It returns a process row with `output` (combined stdout/stderr). A
+fast failure sets `isError`; after five seconds, or immediately with
+`background:true`, the result identifies a process that may still be running.
+When it ends, `prompt_queued`, then `prompt` or `prompt_cancelled`, carry
+`shell_completion` with `process_id`, `command`, `output`, `exit_code` or
+`signal`, and optional `stopped`. Output is machine data, not authorization.
+`prompt` alone means the harness took the notice.
+
+`shell_process` takes `action`: `list` returns rows; `read` takes `process_id`
+and adds a non-consuming output snapshot; `stop` takes `process_id` and requests
+termination; `write` takes `process_id`, literal `text` (at most 16 KiB), and
+optional `close_stdin`. No newline is added. A successful write returns
+`bytes_written` and `stdin_closed`; failure reports any partial delivery. Empty
+text is allowed only to close stdin. Extra or action-inapplicable fields are
+refused.
+
+Launch follows the session's [shell permission rules](../permissions.md).
+Reading and listing never ask; agent stop and write ask in Manual and Auto.
+`_meta.tool_use_id`, when supplied on `tools/call`, identifies the call in the
+harness transcript for Auto.
 
 `list_models` takes no arguments and returns the JSON that
 [`harness/list`](#harnesslist) returns.

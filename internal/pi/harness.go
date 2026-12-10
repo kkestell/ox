@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/process"
 	"github.com/kkestell/ox/internal/skills"
@@ -29,14 +28,14 @@ import (
 // extension file extension loaded. It asks the user's Pi once, the first
 // time it checks a model, which of models, the configured model IDs, it runs
 // and at which thinking levels. The harness is optional, so oxd leaves out a
-// model Pi refuses. In Auto, its agents ask decider about the shell commands
-// autocheck.Check judges.
-func Harness(command, extension, skillDir string, models []string, decider autocheck.Decider) agent.Harness {
+// model Pi refuses.
+func Harness(command, extension, skillDir string, models []string) agent.Harness {
 	discovered := sync.OnceValues(func() (map[string]modelCheck, error) { return discover(command, models) })
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
-			return start(command, extension, skillDir, decider, options)
+			return start(command, extension, skillDir, options)
 		},
+		Instructions: func(dir string) (string, error) { return instructions(dir), nil },
 		CheckEfforts: func(model string, efforts []string) error {
 			checks, err := discovered()
 			if err != nil {
@@ -69,7 +68,7 @@ func Harness(command, extension, skillDir string, models []string, decider autoc
 }
 
 // start launches Pi in the session's workspace and asks for its state.
-func start(command, extension, skillDir string, decider autocheck.Decider, options agent.Options) (agent.Agent, error) {
+func start(command, extension, skillDir string, options agent.Options) (agent.Agent, error) {
 	provider, model, ok := strings.Cut(options.Settings.Model, "/")
 	if !ok {
 		return nil, fmt.Errorf("Pi model %q is not provider/model", options.Settings.Model)
@@ -79,7 +78,7 @@ func start(command, extension, skillDir string, decider autocheck.Decider, optio
 		return nil, err
 	}
 	args := []string{
-		"--mode", "rpc", "--provider", provider, "--model", model, "--thinking", level(options.Settings.Effort),
+		"--mode", "rpc", "--exclude-tools", "bash", "--provider", provider, "--model", model, "--thinking", level(options.Settings.Effort),
 		"-e", extension, "--append-system-prompt", systemPrompt(options.SessionID, options.Workspace, options.MCP, catalog),
 	}
 	if options.Resume != "" {
@@ -98,7 +97,7 @@ func start(command, extension, skillDir string, decider autocheck.Decider, optio
 	if err != nil {
 		return nil, err
 	}
-	a := newAgent(stdin, events, done, func() { proc.Terminate(agent.KillAfter) }, proc.Reaped(), options, decider)
+	a := newAgent(stdin, events, done, func() { proc.Terminate(agent.KillAfter) }, proc.Reaped(), options)
 	a.begin()
 	return a, nil
 }

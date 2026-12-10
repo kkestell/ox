@@ -113,6 +113,26 @@ session's title is bold. A session becomes read when you view it with Ox's
 window in front. A child session is unread after a turn you prompted; a later
 turn answering only its parent does not clear that mark.
 
+## Processes
+
+Once a session has run a shell command, **Processes** above the transcript shows
+how many of its commands are running. Open it to see each command, its ID, and
+its current state or exit status. **Stop** beside a running command stops only
+that process group, even if the session is paused or parked. Its final status
+replaces **Stop** once it ends. While disconnected you can read the last
+inventory but cannot stop a command.
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/processes-desktop-dark.png"
+  >
+  <img
+    src="images/processes-desktop-light.png"
+    alt="Processes open above the transcript, with Stop beside the running dev server and an exit status beside the finished tests"
+  >
+</picture>
+
 ## Transcript
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
@@ -129,6 +149,8 @@ turn answering only its parent does not clear that mark.
   [open in the file preview](files.md#open-a-file-from-the-transcript).
 - A waiting message shows dimmed. When the agent takes it, it appears as an
   ordinary transcript entry; this does not mean the agent followed it.
+- A **Shell process** row is a completion from Ox, with the command, status, and
+  plain-text output, not a message from you.
 - While the agent works and no tool call is running or waiting for you, a
   spinner shows the time since the turn started, below any waiting messages.
 - When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest

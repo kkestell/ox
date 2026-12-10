@@ -1,0 +1,6 @@
+.panel {flex:none; max-height:35%; overflow:auto; padding:var(--space-2) var(--space-6); border-bottom:1px solid var(--color-pane-separator);}
+.panel ul {list-style:none; padding:0; margin:var(--space-3) 0;}
+.panel li {display:flex; align-items:center; gap:var(--space-5); justify-content:space-between; padding:var(--space-3) 0;}
+.panel li span {min-width:0; overflow-wrap:anywhere;}
+.panel code {font-family:var(--font-mono);white-space:pre-wrap;}
+.panel small {display:block;color:var(--color-label-secondary);}

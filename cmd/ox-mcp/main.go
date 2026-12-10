@@ -18,7 +18,7 @@ func main() {
 
 	attach, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": "attach", "method": "mcp/attach",
-		"params": map[string]string{"session_id": sessionID},
+		"params": map[string]string{"session_id": sessionID, "run_id": os.Getenv("OX_RUN_ID")},
 	})
 	conn, err := net.Dial("unix", socket)
 	if err == nil {

@@ -277,7 +277,7 @@ func claudeReporting(t *testing.T, script string) (*client, *client) {
 	cfg := fakeConfig(1)
 	cfg.Harnesses["claude"] = config.Harness{Models: []config.Model{{ID: "m"}}}
 	s, err := newServer(st, cfg, 0, map[string]agent.Harness{
-		"fake": {Start: fake.Start}, "claude": claude.Harness("claude", false, "", noKey),
+		"fake": {Start: fake.Start}, "claude": claude.Harness("claude", false, ""),
 	}, MCP{})
 	if err != nil {
 		t.Fatal(err)

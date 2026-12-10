@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -38,7 +37,7 @@ func (l *startLog) options() agent.Options {
 // does not.
 func TestModelOutputMakesConversationResumable(t *testing.T) {
 	log := new(startLog)
-	a := newAgent(newWriter(io.Discard), make(chan agent.Event), make(chan struct{}), nil, log.options(), autocheck.Decider{}, testKill)
+	a := newAgent(newWriter(io.Discard), make(chan agent.Event), make(chan struct{}), nil, log.options(), testKill)
 	a.Handle(initialized)
 	output(t, a, `{"type":"system","subtype":"init","session_id":"c1"}`)
 	if len(log.tokens) != 0 {
@@ -64,7 +63,7 @@ func failingStart(t *testing.T) (*Agent, string, *startLog) {
 	}
 	t.Cleanup(func() { cmd.Process.Kill() })
 	log := new(startLog)
-	a := newAgent(newWriter(io.Discard), events, done, proc, log.options(), autocheck.Decider{}, testKill)
+	a := newAgent(newWriter(io.Discard), events, done, proc, log.options(), testKill)
 	id, err := sendTestPrompt(a, "hello")
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +156,7 @@ func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = t.TempDir()
-			a, err := start(options, "claude", false, "", autocheck.Decider{}, limits{startup: time.Minute, kill: testKill})
+			a, err := start(options, "claude", false, "", limits{startup: time.Minute, kill: testKill})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +182,7 @@ func TestStartupLimit(t *testing.T) {
 	log := new(startLog)
 	options := log.options()
 	options.Workspace = t.TempDir()
-	a, err := start(options, "claude", false, "", autocheck.Decider{}, limits{startup: 200 * time.Millisecond, kill: testKill})
+	a, err := start(options, "claude", false, "", limits{startup: 200 * time.Millisecond, kill: testKill})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +342,7 @@ func TestStartupFailureOnStderr(t *testing.T) {
 			log := new(startLog)
 			options := log.options()
 			options.Workspace = workspace
-			a, err := start(options, "claude", false, "", autocheck.Decider{}, limits{startup: time.Minute, kill: testKill})
+			a, err := start(options, "claude", false, "", limits{startup: time.Minute, kill: testKill})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -426,7 +425,7 @@ func TestClaudeStartsWithOxsChoices(t *testing.T) {
 func TestClaudeRunsAsAnOxSession(t *testing.T) {
 	mcp := agent.MCPServer{
 		Name: "ox", Command: "/x/ox-mcp", Env: map[string]string{"OX_SOCKET": "/s", "OX_SESSION_ID": "id"},
-		Instructions: "Reach the other sessions through Ox.", Approved: []string{"list_models"},
+		Instructions: "Reach the other sessions through Ox.", Approved: []string{"list_models", "shell", "shell_process"},
 	}
 	for _, resume := range []bool{false, true} {
 		argv := filepath.Join(t.TempDir(), "argv")
@@ -478,10 +477,10 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		if !slices.Contains(args, "--plugin-dir=/x/plugin") {
 			t.Errorf("resume %v: Ox's plugin is not loaded in %q", resume, args)
 		}
-		if !slices.Contains(args, "--allowedTools=mcp__ox__list_models") {
+		if !slices.Contains(args, "--allowedTools=mcp__ox__list_models,mcp__ox__shell,mcp__ox__shell_process") {
 			t.Errorf("resume %v: list_models is not pre-approved in %q", resume, args)
 		}
-		if !slices.Contains(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode") {
+		if !slices.Contains(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,Bash,Monitor,PowerShell,TaskOutput,TaskStop,BashOutput,KillShell") {
 			t.Errorf("resume %v: built-in messaging, subagents, worktrees, and plan mode are not disallowed in %q", resume, args)
 		}
 		if !slices.Contains(args, "--permission-mode=manual") || slices.Contains(args, "--permission-mode=auto") {
@@ -563,7 +562,7 @@ const modelList = `{"type":"control_response","response":{"subtype":"success","r
 func TestClaudeModelList(t *testing.T) {
 	runs, argv := filepath.Join(t.TempDir(), "runs"), filepath.Join(t.TempDir(), "argv")
 	script(t, "#!/bin/sh\necho run >> "+runs+"\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > "+argv+"\necho '"+modelList+"'\n")
-	h := Harness("claude", false, "", autocheck.Decider{})
+	h := Harness("claude", false, "")
 	five := []string{"low", "medium", "high", "xhigh", "max"}
 	for _, c := range []struct {
 		model   string
@@ -612,7 +611,7 @@ func TestClaudeModelList(t *testing.T) {
 			} else {
 				script(t, c.script)
 			}
-			err := harness("claude", false, "", autocheck.Decider{}, l).CheckEfforts("opus", nil)
+			err := harness("claude", false, "", l).CheckEfforts("opus", nil)
 			if err == nil || !strings.Contains(err.Error(), c.reason) {
 				t.Errorf("discovery failure = %v, want it to name %q", err, c.reason)
 			}
@@ -634,7 +633,7 @@ func TestHarnessRunsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	h := Harness(command, false, "", autocheck.Decider{})
+	h := Harness(command, false, "")
 	if err := h.CheckEfforts("opus", []string{"low"}); err != nil {
 		t.Errorf("model discovery: %v", err)
 	}

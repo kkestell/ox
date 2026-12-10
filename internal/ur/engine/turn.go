@@ -49,15 +49,6 @@ type asking struct {
 	requestID string
 }
 
-// judging waits on the decision model's answer about call's command.
-type judging struct {
-	pending
-	command shellCommand
-}
-
-// executing waits on call's command.
-type executing struct{ pending }
-
 // calling waits on the answer to call, a call of one of Ox's tools written as
 // request id.
 type calling struct {
@@ -65,11 +56,9 @@ type calling struct {
 	id int
 }
 
-func (streaming) isStep()  {}
-func (*asking) isStep()    {}
-func (*judging) isStep()   {}
-func (*executing) isStep() {}
-func (*calling) isStep()   {}
+func (streaming) isStep() {}
+func (*asking) isStep()   {}
+func (*calling) isStep()  {}
 
 // delta is a chunk's reply text and reasoning fragments streamed for a turn.
 type delta struct {
@@ -84,20 +73,6 @@ type streamed struct {
 	turn  *turn
 	calls []toolCall
 	err   error
-}
-
-// ran ends a turn's command, whose process group has been killed and reaped.
-type ran struct {
-	turn    *turn
-	outcome outcome
-}
-
-// judged ends a turn's judgment: whether its command runs, or the error that
-// kept the model from answering.
-type judged struct {
-	turn *turn
-	runs bool
-	err  error
 }
 
 // begin starts a turn with the queued inputs. A built-in runs on its own at
@@ -205,14 +180,6 @@ func (e *engine) onStreamed(ev streamed) error {
 	return e.next(ev.calls)
 }
 
-// onRan answers a command's call when its turn is running.
-func (e *engine) onRan(ev ran) error {
-	if ev.turn != e.turn {
-		return nil
-	}
-	return e.answer(e.turn.step.(*executing).pending, ev.outcome)
-}
-
 // onAnswered answers the call the turn waits on with the forwarder's answer
 // to it. Any other answer is to a call whose turn an interrupt or stop ended.
 func (e *engine) onAnswered(ev answered) error {
@@ -233,9 +200,6 @@ type parsedCall interface {
 	shown() json.RawMessage
 }
 
-// shellCall is a shell call.
-type shellCall struct{ command shellCommand }
-
 // viewImageCall is a view_image call of the image file at path.
 type viewImageCall struct{ path string }
 
@@ -248,11 +212,6 @@ type oxCall struct{ arguments json.RawMessage }
 type invalidCall struct {
 	input json.RawMessage
 	err   error
-}
-
-func (c shellCall) shown() json.RawMessage {
-	input, _ := json.Marshal(c.command) // strings and integers always marshal
-	return input
 }
 
 func (c viewImageCall) shown() json.RawMessage {
@@ -273,11 +232,6 @@ func (e *engine) parse(call toolCall) parsedCall {
 			return oxCall{object}
 		}
 		err = errors.New("arguments: must be one JSON object")
-	case name == "shell":
-		var command shellCommand
-		if command, err = parseShell(arguments); err == nil {
-			return shellCall{command}
-		}
 	case name == "view_image":
 		var path string
 		if path, err = parseViewImage(arguments); err == nil {
@@ -320,23 +274,9 @@ func (e *engine) next(calls []toolCall) error {
 			return nil
 		}
 		return e.forward(p, c.arguments)
-	case shellCall:
-		switch autocheck.Route(mode, autocheck.Shell(c.command.Command), e.workspace) {
-		case autocheck.Run:
-			return e.execute(p, c.command)
-		case autocheck.Judge:
-			return e.judge(p, c.command)
-		case autocheck.Ask:
-			e.askShell(p, c.command)
-		}
+
 	}
 	return nil
-}
-
-// askShell asks the user about command, p's call's arguments, which runs if
-// allowed.
-func (e *engine) askShell(p pending, command shellCommand) {
-	e.ask(p, command, func() error { return e.execute(p, command) })
 }
 
 // ask publishes input, p's call's arguments as the card shows them, as an
@@ -347,49 +287,6 @@ func (e *engine) ask(p pending, input any, allow func() error) {
 	e.state(agent.StateRequiresAction)
 	request, _ := json.Marshal(map[string]any{"tool_name": p.call.Function.Name, "input": input, "tool_use_id": p.call.ID}) // strings and valid JSON always marshal
 	e.publish(agent.Update{Type: agent.UpdateApproval, RequestID: s.requestID, ToolName: p.call.Function.Name, Request: request})
-}
-
-// judge asks the decision model about command, p's call's arguments, on its
-// own goroutine, which delivers judged. The model sees the workspace's
-// AGENTS.md and the conversation's latest user messages and actions before
-// the call. A workspace whose AGENTS.md cannot be read sends the command to
-// the user.
-func (e *engine) judge(p pending, command shellCommand) error {
-	agents, err := readAgents(e.workspace)
-	if err != nil {
-		fmt.Fprintf(e.stderr, "read AGENTS.md for Auto: %v\n", err)
-		e.askShell(p, command)
-		return nil
-	}
-	messages, actions := e.conv.recent(p.call.ID)
-	s := autocheck.Situation{
-		Instructions: agents, Dir: e.workspace, UserMessages: messages, RecentActions: actions,
-		Action: autocheck.Action{Tool: "shell", Command: command.Command},
-	}
-	t := e.turn
-	t.step = &judging{p, command}
-	go func() {
-		runs, err := e.decider.Runs(t.ctx, s)
-		e.deliver(judged{t, runs, err})
-	}()
-	return nil
-}
-
-// onJudged runs the command the model cleared when its turn is running, and
-// otherwise asks the user.
-func (e *engine) onJudged(ev judged) error {
-	if ev.turn != e.turn {
-		return nil
-	}
-	s := e.turn.step.(*judging)
-	if ev.runs {
-		return e.execute(s.pending, s.command)
-	}
-	if ev.err != nil {
-		fmt.Fprintf(e.stderr, "judge a shell command: %v\n", ev.err)
-	}
-	e.askShell(s.pending, s.command)
-	return nil
 }
 
 // jsonObject is a call's arguments, and whether they are one JSON object.
@@ -419,29 +316,11 @@ func decodeArguments(arguments string, v any) error {
 // forward writes p's call, a call of one of Ox's tools with arguments, to the
 // forwarder, and waits on its answer.
 func (e *engine) forward(p pending, arguments json.RawMessage) error {
-	id, err := e.ox.call(p.call.Function.Name, arguments)
+	id, err := e.ox.call(p.call.ID, p.call.Function.Name, arguments)
 	if err != nil {
 		return e.answer(p, outcome{text: "Could not reach ox-mcp: " + err.Error(), isError: true})
 	}
 	e.turn.step = &calling{pending: p, id: id}
-	return nil
-}
-
-// execute runs command, p's call's arguments, on its own goroutine, which
-// delivers its outcome.
-func (e *engine) execute(p pending, command shellCommand) error {
-	sh, err := startShell(e.turn.ctx, e.workspace, command)
-	if err != nil {
-		return e.answer(p, outcome{text: "Could not start bash: " + err.Error(), isError: true})
-	}
-	t := e.turn
-	t.step = &executing{p}
-	e.shells.Add(1)
-	go func() {
-		o := sh.wait()
-		e.shells.Done()
-		e.deliver(ran{t, o})
-	}()
 	return nil
 }
 
@@ -478,10 +357,7 @@ func (e *engine) approve(a approval) error {
 	if a.allow {
 		return s.allow()
 	}
-	denied := "The user denied this command: "
-	if e.ox.offers(s.call.Function.Name) {
-		denied = "The user denied this call: "
-	}
+	denied := "The user denied this call: "
 	return e.answer(s.pending, outcome{text: denied + a.message, isError: true})
 }
 

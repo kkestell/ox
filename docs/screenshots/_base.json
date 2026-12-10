@@ -97,6 +97,8 @@
     "ox_tools": {
       "server": "ox",
       "names": [
+        "shell",
+        "shell_process",
         "list_models",
         "list_sessions",
         "send_message",

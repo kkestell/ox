@@ -16,7 +16,6 @@ import (
 	"syscall"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
@@ -240,15 +239,14 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 // does not offer is never started.
 func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extension, skills string, key openrouter.Key) map[string]agent.Harness {
 	c, p := cfg.Harnesses["claude"], cfg.Harnesses["pi"]
-	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	models := make([]string, len(p.Models))
 	for i, m := range p.Models {
 		models[i] = m.ID
 	}
 	return map[string]agent.Harness{
-		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin, decider),
-		"ur":     ur.Harness(urPath, urEndpoint, "", urDir, cfg.Harnesses["ur"].Providers(), key.Get),
-		"pi":     pi.Harness(p.Command, extension, skills, models, decider),
+		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin),
+		"ur":     ur.Harness(urPath, urEndpoint, urDir, cfg.Harnesses["ur"].Providers(), key.Get),
+		"pi":     pi.Harness(p.Command, extension, skills, models),
 	}
 }
 
