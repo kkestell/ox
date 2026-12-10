@@ -54,6 +54,8 @@ export default function ImageSurface({
         y: clientY - bounds.top,
       });
     });
+    // PhotoSwipe listens on window for drag moves; leave native selection outside the pane alone.
+    viewer.addFilter("preventPointerEvent", (prevent, event) => prevent && event.composedPath().includes(host));
     viewer.on("keydown", (event) => {
       if (!host.contains(document.activeElement) || event.originalEvent.key === "Tab") event.preventDefault();
     });

@@ -335,6 +335,21 @@ test("an unavailable stored image fails in the preview and dismissal restores ch
   await expect(page.getByRole("heading", { name: "Field notes" })).toBeVisible();
 });
 
+test("can drag to select transcript text beside an open image", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Desktop preview split");
+  await page.goto("/#Aa1/image/wide");
+  await expect(page.getByRole("group", { name: "Image viewer" }).getByRole("img")).toBeVisible();
+  const heading = page.getByRole("heading", { name: "First block" });
+  const paragraph = page.getByText("Second block is **still", { exact: true });
+  const start = (await heading.boundingBox())!;
+  const end = (await paragraph.boundingBox())!;
+  await page.mouse.move(start.x + 1, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width - 1, end.y + end.height / 2, { steps: 12 });
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toMatch(/First block\s+Second block/);
+  await page.mouse.up();
+});
+
 test("zooms a desktop image with the wheel and drags its clipped edge into view", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "Mouse gestures");
   await page.goto("/#Aa1/image/wide");
