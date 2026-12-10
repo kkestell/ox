@@ -48,8 +48,8 @@ row **Add Workspace** and **Settings**.
 
 Touch and hold a sidebar row, a workspace's name, or a session's send button to
 open the same menu right-clicking opens. The message box's **Return** starts a
-new line, and the status line leaves out the usage windows. You can scroll the
-page, but a pinch does not zoom it.
+new line, and the status line leaves out the usage windows. In an image preview,
+pinch to zoom and drag with one finger to pan. The page itself does not zoom.
 
 ## Keys
 
