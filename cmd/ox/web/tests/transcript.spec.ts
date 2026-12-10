@@ -114,6 +114,17 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   await expect
     .poll(() => page.evaluate(() => window.getSelection()?.toString()))
     .toMatch(/First block\s+Second block is still arriving\./);
+  const working = transcript.getByRole("progressbar", { name: "Working" });
+  await oxd.notify("session/update", {
+    session_id: "Aa1",
+    type: "state",
+    state: "running",
+    turn_started_at: new Date(Date.now() - 65_000).toISOString(),
+  });
+  await expect(working).toHaveText(/^1m \d+s$/);
+  await page.reload();
+  await expect(working).toHaveText(/^1m \d+s$/);
+  await expect(working).not.toHaveText((await working.textContent())!);
 });
 
 const paragraphs = (label: string, count = 50) =>
@@ -488,6 +499,8 @@ test.describe("tools", () => {
     await expect(read.getByRole("button")).toHaveCount(0);
     const shell = transcript.getByRole("article", { name: "Bash: Inspect command" });
     const toggle = shell.getByRole("button");
+    const working = transcript.getByRole("progressbar", { name: "Working" });
+    await expect(working).not.toBeAttached();
     await expect(shell.getByText("Bash", { exact: true })).toBeVisible();
     await expect(shell.getByRole("img", { name: "waiting" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
@@ -517,8 +530,10 @@ test.describe("tools", () => {
     await page.screenshot({ path: info.outputPath("tools-waiting.png") });
     const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
     await notify({ type: "approval_answered", request_id: "req-Aa1" });
+    await notify({ type: "state", state: "running", turn_started_at: new Date(Date.now() - 65_000).toISOString() });
     await expect(page.getByRole("form", { name: "Permission request" })).toHaveCount(0);
     await expect(shell.getByRole("img", { name: "running" })).toBeVisible();
+    await expect(working).not.toBeAttached();
     await page.screenshot({ path: info.outputPath("tools-running.png") });
     await shell.getByText("Inspect command").click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -526,6 +541,8 @@ test.describe("tools", () => {
     await expect(shell.getByRole("region", { name: "Command output" })).toHaveCount(0);
     await notify({ type: "tool_result", tool_use_id: "toolu_wait", result: { text: output, is_error: true } });
     await expect(shell.getByRole("img", { name: "failed" })).toBeVisible();
+    await expect(working).toBeVisible();
+    await expect(working).toHaveText(/^1m \d+s$/);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(shell).toHaveCount(1);
     const region = shell.getByRole("region", { name: "Command output" });
@@ -534,8 +551,12 @@ test.describe("tools", () => {
     await notify({ type: "tool_use", tool_use_id: "later", tool_name: "Edit", input: { path: "notes.md" } });
     const edit = transcript.getByRole("article", { name: "Edit: notes.md" });
     await expect(edit.getByRole("img", { name: "running" })).toBeVisible();
+    await expect(working).not.toBeAttached();
     await notify({ type: "result", result: { text: "Interrupted", is_error: true, interrupted: true } });
     await expect(edit.getByRole("img", { name: "stopped" })).toBeVisible();
+    await expect(working).toBeVisible();
+    await notify({ type: "state", state: "idle" });
+    await expect(working).not.toBeAttached();
     await expect(transcript.getByRole("img", { name: "Error" })).toBeVisible();
     await expect(transcript.getByText("Interrupted", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("tools-open.png") });

@@ -38,6 +38,7 @@ export type ListedSession = {
   archived?: boolean;
   pinned?: boolean;
   state: SessionState;
+  turn_started_at?: string;
   // unread is the history position of the latest turn the user has not read.
   unread?: number;
 };
@@ -71,9 +72,10 @@ type Input = { message_id: string; text?: string } & (
 );
 
 export type Update =
-  | ({ type: "prompt" | "prompt_queued" | "prompt_cancelled" } & Input)
+  | ({ type: "prompt"; turn_started_at?: string } & Input)
+  | ({ type: "prompt_queued" | "prompt_cancelled" } & Input)
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
-  | { type: "state"; state: Exclude<SessionState, "parked"> }
+  | { type: "state"; state: Exclude<SessionState, "parked">; turn_started_at?: string }
   | ({ type: "approval" } & Approval)
   | { type: "approval_answered" | "approval_cancelled"; request_id: string }
   | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }

@@ -1,16 +1,18 @@
 import { ArrowDown, TriangleAlert } from "lucide-react";
 import { memo, type RefObject, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { IconButton } from "./Button.tsx";
+import { formatElapsed, useClock } from "./clock.ts";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
 import type { Catalog } from "./protocol.ts";
 import { ReasoningRow } from "./ReasoningRow.tsx";
+import { Spinner } from "./Spinner.ts";
 import { listedSession, type State, useOx } from "./store.ts";
 import { ToolRow } from "./ToolRow.tsx";
 import styles from "./Transcript.module.css";
 import { TranscriptImages } from "./TranscriptImages.tsx";
 import { presentTool } from "./toolInput.ts";
-import type { Transcript as Projection, RowKey, TranscriptRow } from "./transcript.ts";
+import { type Transcript as Projection, type RowKey, type TranscriptRow, workingSince } from "./transcript.ts";
 import { useTranscriptFollow } from "./useTranscriptFollow.ts";
 
 type Toggle = (key: RowKey) => void;
@@ -129,6 +131,16 @@ export const Transcript = memo(function Transcript({ id, jump }: { id: string; j
   return transcript ? <TranscriptView id={id} transcript={transcript} jump={jump} /> : null;
 });
 
+function WorkingRow({ since }: { since: string }) {
+  const elapsed = formatElapsed(useClock(1_000) - Date.parse(since));
+  return (
+    <div role="progressbar" aria-label="Working" aria-valuetext={elapsed} className={styles.working}>
+      <Spinner className="spin" aria-hidden />
+      {elapsed}
+    </div>
+  );
+}
+
 function TranscriptView({ id, transcript, jump }: { id: string; transcript: Projection; jump: JumpRef }) {
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
@@ -156,6 +168,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
       jump.current = undefined;
     };
   }, [jump, follow.jump]);
+  const since = workingSince(transcript, listedSession({ listing }, id));
   const pending = Array.from(queued.values()).flat();
   return (
     <div className={styles.frame}>
@@ -181,6 +194,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
               <Blocks blocks={tail.preview.open} />
             </div>
           )}
+          {since && <WorkingRow since={since} />}
           {pending.length > 0 && (
             // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
             <div role="group" aria-label="Queued input" className={styles.queued}>

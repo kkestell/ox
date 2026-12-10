@@ -131,7 +131,7 @@ func (s *Server) storeSession(w *workspace, record *store.Session, firstLine str
 // every client. The caller holds s.mu and still owns sess, whose goroutine
 // has not started.
 func (s *Server) publishLocked(w *workspace, sess *session) {
-	sess.state = sess.snapshot().State
+	sess.showLocked(sess.snapshot().State, time.Now())
 	w.sessions = append(w.sessions, sess)
 	s.sessions[sess.id] = sess
 	s.broadcast("session/created", struct {

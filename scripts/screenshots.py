@@ -228,6 +228,8 @@ class Fixture:
                                   worktree_work=spec.get("worktree_work"), state=spec["state"],
                                   queued=copy.deepcopy(spec.get("queued", [])),
                                   approvals=approvals)
+            if spec["state"] in ("running", "requires_action"):
+                self.live[sid]["turn_started_at"] = stamp(self.now, spec["ago"])
 
     def session(self, params):
         sid = params.get("session_id")
@@ -254,6 +256,8 @@ class Fixture:
                 spec = self.sessions[sid]
                 entry = dict(session_id=sid, label=self.live[sid]["label"], harness=spec["harness"],
                              created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=self.live[sid]["state"])
+                if "turn_started_at" in self.live[sid]:
+                    entry["turn_started_at"] = self.live[sid]["turn_started_at"]
                 if spec["parent"]:
                     entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
                 if self.live[sid]["unread"]:
@@ -550,10 +554,11 @@ class Fixture:
                     live["pending"] = notified_params.get("pending")
                 elif live is not None and notified == "session/update":
                     kind = notified_params.get("type")
-                    if kind == "state":
-                        live["state"] = notified_params["state"]
-                    elif kind == "parked":
-                        live["state"] = "parked"
+                    if kind in ("state", "parked"):
+                        live["state"] = notified_params["state"] if kind == "state" else "parked"
+                        live.pop("turn_started_at", None)
+                        if "turn_started_at" in notified_params:
+                            live["turn_started_at"] = notified_params["turn_started_at"]
                     elif kind == "approval":
                         if not any(a["request_id"] == notified_params["request_id"] for a in live["approvals"]):
                             live["approvals"].append({k: notified_params[k] for k in ("request_id", "request")})
@@ -562,6 +567,8 @@ class Fixture:
                     elif kind == "prompt_queued":
                         live["queued"].append({k: v for k, v in notified_params.items() if k not in ("type", "session_id")})
                     elif kind in ("prompt", "prompt_cancelled"):
+                        if kind == "prompt" and "turn_started_at" in notified_params:
+                            live["turn_started_at"] = notified_params["turn_started_at"]
                         live["queued"] = [q for q in live["queued"] if q["message_id"] != notified_params.get("message_id")]
                 self.notify(notified, notified_params)
                 return {}
@@ -589,11 +596,12 @@ class Fixture:
                     created["worktree"] = spec["worktree"] = directory
                 self.sessions[sid] = spec
                 ws["sessions"].append(sid)
-                self.live[sid] = dict(label=label, state="running", queued=[queued], approvals=[], unread=None,
+                since = datetime.now(timezone.utc).isoformat()
+                self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], approvals=[], unread=None,
                                       pending=None, pinned=False, archived=False, worktree_work=None,
                                       model=model["id"], effort=params.get("effort", ""), permission_mode=params["permission_mode"])
                 after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),
-                                    ("session/update", dict(type="state", session_id=sid, state="running"))])
+                                    ("session/update", dict(type="state", session_id=sid, state="running", turn_started_at=since))])
                 return dict(session_id=sid, message_id=queued["message_id"])
             case "session/send":
                 spec = self.session(params)
@@ -610,7 +618,8 @@ class Fixture:
                 self.notify("session/update", dict(session_id=sid, type="prompt_queued", **queued))
                 if live["state"] not in ("running", "requires_action"):
                     live["state"] = "running"
-                    self.notify("session/update", dict(session_id=sid, type="state", state="running"))
+                    live["turn_started_at"] = datetime.now(timezone.utc).isoformat()
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
                 return dict(message_id=queued["message_id"])
             case "session/approve":
                 spec = self.session(params)
@@ -631,7 +640,7 @@ class Fixture:
                 self.notify("session/update", dict(session_id=sid, type="approval_answered", request_id=request_id))
                 if not live["approvals"] and live["state"] == "requires_action":
                     live["state"] = "running"
-                    self.notify("session/update", dict(session_id=sid, type="state", state="running"))
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
                 return {}
             case "session/interrupt":
                 spec = self.session(params)
@@ -644,6 +653,7 @@ class Fixture:
                     self.notify("session/update", dict(session_id=sid, type="approval_cancelled", request_id=approval["request_id"]))
                 live["approvals"] = []
                 live["state"] = "idle"
+                live.pop("turn_started_at", None)
                 self.notify("session/update", dict(session_id=sid, type="state", state="idle"))
                 return {}
             case _:

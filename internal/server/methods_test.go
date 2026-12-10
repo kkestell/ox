@@ -1884,21 +1884,45 @@ func TestApprovalAnsweredOnce(t *testing.T) {
 // A prompt sent while the harness works is queued, one at a time, until the
 // harness takes it or Stop drops it.
 func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
-	c := connect(t, fakeServer(t, openStore(t), 0))
+	s := fakeServer(t, openStore(t), 0)
+	c := connect(t, s)
 	workspaceID := addWorkspace(t, c, t.TempDir())
 
 	for _, ending := range []string{"stop", "allow"} {
 		t.Run(ending, func(t *testing.T) {
 			c.t = t
+			wire := newTape(t, s)
 			id := createFake(t, c, workspaceID, "approve Bash {}", nil)
 			asked := c.update(id, "approval")
 			c.forget(id)
+			update := func(kind, state string) map[string]any {
+				t.Helper()
+				return wire.await("session/update", id, func(p map[string]any) bool {
+					return p["type"] == kind && (state == "" || p["state"] == state)
+				})
+			}
+			start := func(u map[string]any) time.Time {
+				t.Helper()
+				stamp, _ := u["turn_started_at"].(string)
+				at, err := time.Parse(time.RFC3339Nano, stamp)
+				if err != nil || stamp != u["time"] {
+					t.Fatalf("turn did not start at update time: %v", u)
+				}
+				return at
+			}
+			start(update("state", "running"))
+			first := update("prompt", "")
+			began := start(first)
+			if u := update("state", "requires_action"); u["turn_started_at"] != first["turn_started_at"] || !listed(t, c, id).TurnStartedAt.Equal(began) {
+				t.Fatalf("approval changed the turn start: %v", u)
+			}
 
+			const nextPrompt = "approve Read {}"
 			var sent struct {
 				MessageID string `json:"message_id"`
 			}
-			json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "steer"}), &sent)
-			if queued := c.update(id, "prompt_queued"); queued.MessageID != sent.MessageID || queued.Text != "steer" {
+			json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": nextPrompt}), &sent)
+			if queued := c.update(id, "prompt_queued"); queued.MessageID != sent.MessageID || queued.Text != nextPrompt {
 				t.Fatalf("prompt_queued names another prompt: %+v", queued)
 			}
 			if busy := c.request("session/send", map[string]string{"session_id": id, "text": "again"}); busy.Error == nil || busy.Error.Code != sessionBusy {
@@ -1908,7 +1932,7 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 				Queued []agent.Input `json:"queued"`
 			}
 			json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
-			if len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != sent.MessageID || snapshot.Queued[0].Text != "steer" {
+			if len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != sent.MessageID || snapshot.Queued[0].Text != nextPrompt {
 				t.Fatalf("the snapshot does not hold the queued prompt: %+v", snapshot.Queued)
 			}
 
@@ -1918,7 +1942,7 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 			switch ending {
 			case "stop":
 				c.call("session/interrupt", map[string]string{"session_id": id})
-				if cancelled := c.update(id, "prompt_cancelled"); cancelled.MessageID != sent.MessageID || cancelled.Text != "steer" {
+				if cancelled := c.update(id, "prompt_cancelled"); cancelled.MessageID != sent.MessageID || cancelled.Text != nextPrompt {
 					t.Fatalf("prompt_cancelled names another prompt: %+v", cancelled)
 				}
 				c.idle(id)
@@ -1930,12 +1954,24 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 				}
 			case "allow":
 				c.call("session/approve", map[string]any{"session_id": id, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
-				if taken := c.update(id, "prompt"); taken.MessageID != sent.MessageID || taken.Text != "steer" {
+				if u := update("state", "running"); u["turn_started_at"] != first["turn_started_at"] {
+					t.Fatalf("resuming changed the turn start: %v", u)
+				}
+				if taken := c.update(id, "prompt"); taken.MessageID != sent.MessageID || taken.Text != nextPrompt {
 					t.Fatalf("the queued prompt was not taken: %+v", taken)
 				}
-				if result := c.update(id, "result"); result.MessageID != sent.MessageID || result.Result.Text != "You said: steer" {
+				next := start(update("prompt", ""))
+				asked := c.update(id, "approval")
+				if !next.After(began) || !listed(t, c, id).TurnStartedAt.Equal(next) {
+					t.Fatalf("taking a queued prompt did not publish a new start: %v", next)
+				}
+				c.call("session/approve", map[string]any{"session_id": id, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
+				if result := c.update(id, "result"); result.MessageID != sent.MessageID || result.Result.Text != "You said: "+nextPrompt {
 					t.Fatalf("the taken prompt did not reply: %+v", result)
 				}
+			}
+			if idle := update("state", "idle"); idle["turn_started_at"] != nil || !listed(t, c, id).TurnStartedAt.IsZero() {
+				t.Fatalf("idle session kept a turn start: %v", idle)
 			}
 		})
 	}
