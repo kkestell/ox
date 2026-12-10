@@ -643,14 +643,14 @@ func (a *Agent) stopping() bool {
 	}
 }
 
-// abort cancels every open dialog, since Pi answers abort only once none is
-// open, then writes clear_queue and abort. Pi answers clear_queue at once, so
-// abort finds no queued input.
+// Clear Pi's queue before cancelling dialogs: cancelling an approval can
+// free the run to take a queued steer. Pi clears its queue synchronously and
+// answers abort only once no dialog is open.
 func (a *Agent) abort() {
+	a.call(map[string]any{"type": "clear_queue"}, func(record) {})
 	for _, id := range a.approvals.Withdraw() {
 		a.cancelDialog(id)
 	}
-	a.call(map[string]any{"type": "clear_queue"}, func(record) {})
 	a.call(map[string]any{"type": "abort"}, a.aborted)
 }
 
