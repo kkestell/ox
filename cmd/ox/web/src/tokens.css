@@ -107,6 +107,7 @@
   --weight-regular: 400;
   --weight-semibold: 600;
   --weight-bold: 700;
+  --leading-body: 1.5;
 
   /* Border; a 1px border is written in place. */
   --border-width-hairline: 0.5px;
@@ -154,6 +155,9 @@
   --row-height: 32px;
   --icon-button-size: 32px;
   --icon-size: 18px;
+  /* An icon beside text sits in a slot one line of that text tall and
+     centers in it, so it centers on the text's first line. */
+  --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
   --composer-line: 1.4em;
   --composer-action-disc: 24px;

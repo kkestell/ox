@@ -55,9 +55,11 @@ export function Disclosure({
             toggle.onToggle();
           }}
         >
-          {icon}
+          <span className={styles.icon}>{icon}</span>
           {toggle.summaryButton && <span className={styles.summary}>{summary}</span>}
-          <Chevron className={styles.chevron} aria-hidden="true" />
+          <span className={styles.chevron}>
+            <Chevron aria-hidden="true" />
+          </span>
         </button>
       ) : (
         <span className={styles.icon}>{icon}</span>
