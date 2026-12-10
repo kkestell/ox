@@ -35,6 +35,8 @@
   --color-row-selected: light-dark(#d7d7d7, #3a3a3a);
 
   --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
+  --color-lightbox-overlay: light-dark(rgb(0 0 0 / 65%), rgb(0 0 0 / 80%));
+  --color-lightbox-foreground: #fff;
 
   /* Components */
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
@@ -107,6 +109,7 @@
   --weight-regular: 400;
   --weight-semibold: 600;
   --weight-bold: 700;
+  --leading-body: 1.5;
 
   /* Border; a 1px border is written in place. */
   --border-width-hairline: 0.5px;
@@ -148,12 +151,16 @@
 
   /* Controls */
   --dialog-width: 320px;
+  --lightbox-image-height: calc(90dvh - var(--space-8));
   --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
   --icon-size: 18px;
+  /* An icon beside text sits in a slot one line of that text tall and
+     centers in it, so it centers on the text's first line. */
+  --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
   --composer-line: 1.4em;
   --composer-action-disc: 24px;

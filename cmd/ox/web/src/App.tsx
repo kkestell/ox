@@ -18,7 +18,7 @@ import {
 import { useMinuteClock } from "./clock.ts";
 import type { Link } from "./connection.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
-import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
+import { Alert, Confirmation, Modal, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileViewer } from "./FileViewer.tsx";
 import { canBrowseFiles, previewHeading, previewTarget } from "./files.ts";
@@ -57,6 +57,7 @@ export function App() {
   const target = previewTarget(route);
   const heading = target && previewHeading(target, session?.directory);
   const viewer = target && heading && <FileViewer key={target.key} target={target} title={heading.title} />;
+  const lightbox = layout === "desktop" && target?.view.kind === "image";
   const selectedDraft = route.kind === "draft" ? drafts.get(route.id) : undefined;
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
   const chooseDraft = (id: string) =>
@@ -136,9 +137,9 @@ export function App() {
         layout={layout}
         visible={
           route.kind === "session" &&
-          (route.view.kind === "detail" || (layout === "desktop" && route.view.kind === "files"))
+          (route.view.kind === "detail" || (layout === "desktop" && route.view.kind === "files") || lightbox)
         }
-        dialogOpen={!!dialog}
+        dialogOpen={!!dialog || lightbox}
       />
     ));
 
@@ -151,8 +152,8 @@ export function App() {
         title={title}
         route={route}
         filesAvailable={canBrowseFiles(session)}
-        heading={heading}
-        viewer={viewer}
+        heading={lightbox ? undefined : heading}
+        viewer={lightbox ? undefined : viewer}
         failure={failure}
         launch={launchButton}
         notice={notice}
@@ -185,6 +186,11 @@ export function App() {
   return (
     <>
       {screen}
+      {lightbox && (
+        <Modal kind="lightbox" title="Image" onClose={back}>
+          {failure ?? viewer}
+        </Modal>
+      )}
       {dialog && <OpenDialog key={dialog.kind} dialog={dialog} link={link} />}
     </>
   );

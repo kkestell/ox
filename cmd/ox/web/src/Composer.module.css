@@ -143,8 +143,7 @@
 .error svg {
   flex: none;
   width: var(--icon-sm);
-  height: var(--icon-sm);
-  margin-block-start: var(--space-1);
+  height: var(--icon-slot);
   fill: currentColor;
 }
 

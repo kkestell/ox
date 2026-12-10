@@ -51,9 +51,23 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   await expect
     .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 500))
     .toBe(true);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(editor).toBeHidden();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  if (info.project.name === "desktop") {
+    const lightbox = page.getByRole("dialog", { name: "Image" });
+    await expect(lightbox).toBeVisible();
+    await expect(lightbox.getByRole("heading")).toHaveCount(0);
+    await expect(lightbox.getByRole("img", { name: "Image" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
+    await expect(editor).toBeVisible();
+    await expect(lightbox.getByRole("button")).toHaveCount(0);
+    await expect(lightbox.getByRole("region", { name: "File preview" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(lightbox).not.toBeAttached();
+    await expect(transcript.getByRole("button", { name: "Open attached image 2" })).toBeFocused();
+  } else {
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(editor).toBeHidden();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+  }
   await expect(editor).toHaveValue("Unsent draft");
   if (info.project.name !== "desktop") {
     await page.goForward();
@@ -172,12 +186,40 @@ test.describe("following", () => {
   });
 });
 
-test("an unavailable stored image fails in the viewer and Back restores chat", async ({ page }) => {
+test("an unavailable stored image fails in the preview and dismissal restores chat", async ({ page }, info) => {
   await page.goto("/#Aa1/image/missing");
   await expect(page.getByRole("heading", { name: "Can’t Open File" })).toBeVisible();
   await expect(page.getByText("image not found")).toBeVisible();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  if (info.project.name === "desktop") await page.keyboard.press("Escape");
+  else await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/#Aa1$/);
   await expect(page.getByRole("heading", { name: "Field notes" })).toBeVisible();
+});
+
+test("dismisses the desktop image lightbox with Escape or the backdrop", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "Desktop lightbox");
+  await page.goto("/#Aa1");
+  const thumbnail = page.getByRole("button", { name: "Open attached image 1" });
+  const lightbox = page.getByRole("dialog", { name: "Image" });
+  await thumbnail.click();
+  await expect(lightbox).toBeVisible();
+  await lightbox.getByRole("img").click();
+  await expect(lightbox).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(lightbox).not.toBeAttached();
+  await expect(page).toHaveURL(/#Aa1$/);
+  await expect(thumbnail).toBeFocused();
+  await thumbnail.click();
+  await expect(lightbox).toBeVisible();
+  await page.mouse.click(1, 1);
+  await expect(lightbox).not.toBeAttached();
+  await expect(page).toHaveURL(/#Aa1$/);
+  await expect(thumbnail).toBeFocused();
+  await thumbnail.click();
+  await expect(lightbox.getByRole("img")).toBeVisible();
+  await lightbox.click({ position: { x: 1, y: 1 } });
+  await expect(lightbox).not.toBeAttached();
+  await expect(thumbnail).toBeFocused();
 });
 
 test.describe("long history", () => {
@@ -292,7 +334,8 @@ test.describe("long history", () => {
     await expect(thumbnail).toBeInViewport();
     await thumbnail.click();
     await expect(page.getByRole("region", { name: "File preview" }).getByRole("img", { name: "Image" })).toBeVisible();
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    if (info.project.name === "desktop") await page.keyboard.press("Escape");
+    else await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(thumbnail).toBeInViewport();
     await expect(jump).toBeInViewport();
     await expect(header).toHaveAttribute("aria-expanded", "true");
@@ -435,7 +478,8 @@ test.describe("tools", () => {
     await expect
       .poll(() => preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 480))
       .toBe(true);
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    if (info.project.name === "desktop") await page.keyboard.press("Escape");
+    else await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(photo).toBeVisible();
     const read = transcript.getByRole("article", { name: "Read: notes.md" });
     await expect(read.getByText("Read", { exact: true })).toBeVisible();

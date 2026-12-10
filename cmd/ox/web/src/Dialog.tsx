@@ -15,7 +15,7 @@ export function Modal({
   onConfirm,
   children,
 }: {
-  kind: "alert" | "confirmation" | "prompt" | "settings";
+  kind: "alert" | "confirmation" | "prompt" | "settings" | "lightbox";
   title: string;
   message?: string;
   onClose: () => void;
@@ -32,17 +32,25 @@ export function Modal({
     <dialog
       ref={ref}
       role={kind === "alert" || kind === "confirmation" ? "alertdialog" : undefined}
-      aria-labelledby={heading}
+      aria-labelledby={kind === "lightbox" ? undefined : heading}
+      aria-label={kind === "lightbox" ? title : undefined}
       aria-describedby={message === undefined ? undefined : description}
-      className={classNames(styles.modal, kind === "confirmation" && styles.confirmation)}
+      className={classNames(
+        styles.modal,
+        kind === "confirmation" && styles.confirmation,
+        kind === "lightbox" && styles.lightbox,
+      )}
+      onClick={(event) => {
+        if (kind === "lightbox" && event.target === event.currentTarget) event.currentTarget.close();
+      }}
       onClose={(event) => {
         if (event.currentTarget.returnValue === "confirm") onConfirm?.();
         onClose();
       }}
     >
-      <h2 id={heading}>{title}</h2>
+      {kind !== "lightbox" && <h2 id={heading}>{title}</h2>}
       {message !== undefined && <p id={description}>{message}</p>}
-      {kind === "settings" ? (
+      {kind === "settings" || kind === "lightbox" ? (
         children
       ) : (
         <form className={styles.closingForm} method="dialog">
