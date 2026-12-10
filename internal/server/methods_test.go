@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -2063,6 +2064,44 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 	if waited := time.Since(began); waited < held {
 		t.Fatalf("session/destroy replied after %v, before the parked agent's processes were reaped", waited)
 	}
+}
+
+// Shutdown stops the current agent even when a parked agent is still exiting.
+func TestShutdownStopsAgentBeforeWaitingForReaping(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m"}},
+	}}}
+	gate := make(chan struct{})
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return gatedReap{a, gate}, err
+	}
+	s, err := newServer(openStore(t), cfg, 50*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	reap := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(reap)
+	c := connect(t, s)
+	id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "hi", nil)
+	c.update(id, "parked")
+	sendUserPrompt(t, c, id, "approve Read {}")
+	c.update(id, "approval")
+
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	c.update(id, "parked")
+	select {
+	case <-closed:
+		t.Fatal("shutdown returned before the agents were reaped")
+	default:
+	}
+	reap()
+	<-closed
 }
 
 // An archive or another delete of a family is refused while a member's delete

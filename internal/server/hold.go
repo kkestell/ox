@@ -6,26 +6,25 @@ import "slices"
 type held struct {
 	// free is whether the session was free when held.
 	free    bool
-	release chan<- func(*session)
-	// retired receives, once the session has handled its release, including
-	// any stop, the Reaped channels of its agents whose processes may still be
-	// running.
+	release chan<- func(*session) []<-chan struct{}
+	// retired receives the handles returned by the operation, or nil for no op.
 	retired <-chan []<-chan struct{}
 }
 
 // hold holds the session's goroutine until resume closes. The session runs
-// the supplied operation, if any, and reports its retired processes while
-// still held. hold reports false once the session has ended.
+// the supplied operation, if any, and reports its result while still held.
+// hold reports false once the session has ended.
 func (sess *session) hold(resume <-chan struct{}) (held, bool) {
 	free := make(chan bool)
-	release := make(chan func(*session))
+	release := make(chan func(*session) []<-chan struct{})
 	retired := make(chan []<-chan struct{}, 1)
 	if !sess.post(func() {
 		free <- sess.free()
 		if op := <-release; op != nil {
-			op(sess)
+			retired <- op(sess)
+		} else {
+			retired <- nil
 		}
-		retired <- sess.retiredProcesses()
 		<-resume
 	}) {
 		return held{}, false
@@ -71,19 +70,18 @@ func (f familyHold) free() bool {
 }
 
 // apply runs op on each member's goroutine, deepest first, and returns
-// the Reaped channels of all their processes, keeping the family held.
-// A nil op leaves its state unchanged. The caller then releases the family.
-func (f familyHold) apply(op func(*session)) []<-chan struct{} {
+// the handles it collected, keeping the family held. A nil op collects
+// nothing and leaves the family unchanged. The caller then releases it.
+func (f familyHold) apply(op func(*session) []<-chan struct{}) []<-chan struct{} {
 	var retired []<-chan struct{}
 	for _, h := range slices.Backward(f.holds) {
 		h.release <- op
 		retired = append(retired, <-h.retired...)
 	}
-	root := f.members[0]
 	if op != nil {
-		op(root)
+		retired = append(retired, op(f.members[0])...)
 	}
-	return append(retired, root.retiredProcesses()...)
+	return retired
 }
 
 func (f familyHold) release() { close(f.resume) }

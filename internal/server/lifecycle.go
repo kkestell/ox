@@ -10,7 +10,7 @@ import (
 )
 
 // life is a session's agent, where the session is between creation and its
-// end, and the processes of the agents it has dropped. A session is built
+// end, and the agent and shell processes it has stopped. A session is built
 // parked, and after that only this file reads or writes it.
 type life struct {
 	// phase is written only by the session's owner, its builder until run
@@ -18,8 +18,8 @@ type life struct {
 	// owner reads it without the lock. Any other goroutine holds Server.mu and
 	// reads only which phase it is, never the agent or timer inside.
 	phase phase
-	// retired holds the Reaped channels of dropped agents whose processes may
-	// still be running. Read and written only by the session's owner.
+	// retired holds the Reaped channels of dropped agents and killed shell
+	// commands. Only teardown and retire write it.
 	retired []<-chan struct{}
 }
 
@@ -127,12 +127,6 @@ func (sess *session) free() bool {
 	default:
 		return false
 	}
-}
-
-// retiredProcesses is a copy of the Reaped channels of the session's dropped
-// agents whose processes may still be running.
-func (sess *session) retiredProcesses() []<-chan struct{} {
-	return slices.Clone(sess.life.retired)
 }
 
 func (sess *session) run() {
@@ -358,14 +352,15 @@ func (sess *session) stop() {
 	}
 }
 
-// park parks the session, whose agent has ended. The user's choice goes into
-// the stored settings, which the next process starts with, and the held input
-// is dropped.
+// park drops the ended agent and its held input, and stores the user's
+// choice for the next process. A session being deleted stays deleting.
 func (sess *session) park(r *phaseRunning) {
 	if r.parkTimer != nil {
 		r.parkTimer.Stop()
 	}
-	sess.enter(phaseParked{})
+	if !sess.deleting() {
+		sess.enter(phaseParked{})
+	}
 	sess.settleEnded(r)
 	sess.retire(r.agent)
 }
@@ -419,7 +414,7 @@ func (sess *session) destroy(reply func(error)) {
 			return
 		}
 	}
-	retired := family.apply((*session).beginDelete)
+	retired := family.apply(func(m *session) []<-chan struct{} { return m.teardown(true) })
 	go func() {
 		for _, reaped := range retired {
 			<-reaped
@@ -444,21 +439,20 @@ func (sess *session) destroy(reply func(error)) {
 	}()
 }
 
-// beginDelete enters deleting before stopping, so the stop sends no report
-// and delivers none to this session.
-func (sess *session) beginDelete() {
-	running, _ := sess.life.phase.(*phaseRunning)
-	if running != nil && running.parkTimer != nil {
-		running.parkTimer.Stop()
+// teardown stops the shells and agent and returns the Reaped channels of
+// their processes, including any stopped earlier. A delete enters deleting
+// first so the stop sends no report and delivers none to this session.
+func (sess *session) teardown(deleting bool) []<-chan struct{} {
+	r, _ := sess.life.phase.(*phaseRunning)
+	if deleting {
+		sess.enter(phaseDeleting{})
 	}
-	sess.enter(phaseDeleting{})
-	sess.closeShells()
-	// The process stops first, so it records nothing after the events are gone.
-	if running != nil {
-		running.agent.Stop()
-		sess.settleEnded(running)
-		sess.retire(running.agent)
+	sess.life.retired = append(sess.life.retired, sess.closeShells()...)
+	if r != nil {
+		r.agent.Stop()
+		sess.park(r)
 	}
+	return slices.Clone(sess.life.retired)
 }
 
 // finishDelete ends the delete in progress: it deletes the session and
@@ -489,13 +483,12 @@ func (sess *session) finishDelete(err error) error {
 	return nil
 }
 
-// end stops the agent and ends the session's goroutine.
+// end stops the session's processes, then waits for them before its
+// goroutine exits.
 func (sess *session) end() {
-	sess.closeShells()
-	for _, reaped := range sess.life.retired {
+	for _, reaped := range sess.teardown(false) {
 		<-reaped
 	}
-	sess.stop()
 	sess.enter(phaseEnded{})
 }
 
@@ -504,11 +497,7 @@ func (sess *session) end() {
 // it, so work it started, such as titling, stops, and a post to it reports
 // false.
 func (sess *session) discard() {
-	if r, ok := sess.life.phase.(*phaseRunning); ok {
-		r.agent.Stop()
-		<-r.agent.Reaped()
-	}
-	sess.enter(phaseEnded{})
+	sess.end()
 	sess.cancel()
 	close(sess.done)
 }
