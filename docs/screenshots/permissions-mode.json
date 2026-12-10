@@ -1,0 +1,10 @@
+{
+  "base": "_base.json",
+  "docs": true,
+  "platforms": ["desktop"],
+  "select": "Wq7vN2kLx4a",
+  "desktop_actions": [
+    ["click", "button", "Permission Mode: Auto"],
+    ["wait", "menuitemradio", "Auto"]
+  ]
+}

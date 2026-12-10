@@ -5,6 +5,24 @@
   "directories": {
     "Wq7vN2kLx4a": {
       "files": {
+        "": [
+          ["cmd", true],
+          ["internal", true],
+          ["loadtest", true],
+          ["go.mod", false],
+          ["go.sum", false],
+          ["README.md", false]
+        ],
+        "internal": [
+          ["http", true],
+          ["ratelimit", true],
+          ["tenant", true]
+        ],
+        "internal/ratelimit": [
+          ["bucket.go", false],
+          ["bucket_test.go", false],
+          ["refill.lua", false]
+        ],
         "cmd": [
           ["atlas", true],
           ["legacy", true]

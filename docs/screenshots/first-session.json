@@ -1,6 +1,9 @@
 {
   "base": "_base.json",
-  "platforms": ["desktop"],
+  "docs": true,
+  "platforms": [
+    "desktop"
+  ],
   "select": "Fs1aB2cDe3f",
   "workspaces": [
     {
@@ -28,24 +31,30 @@
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "README.md"},
+        "input": {
+          "file_path": "README.md"
+        },
         "result": "harbor is a small static site generator."
       },
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "main.go"},
-        "result": "package main..."
+        "input": {
+          "file_path": "src/main.ts"
+        },
+        "result": "\u2026"
       },
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "build_test.go"},
-        "result": "package main..."
+        "input": {
+          "file_path": "src/build.test.ts"
+        },
+        "result": "\u2026"
       },
       {
         "type": "text",
-        "text": "## What this project does\n\n**harbor** is a small static site generator. It turns Markdown pages into HTML using Go templates.\n\n| Folder | Purpose |\n| --- | --- |\n| `content/` | Markdown pages and their front matter |\n| `templates/` | Go templates used to render pages |\n| `public/` | Generated output, replaced by each build |\n\n## Main entry point\n\n`main.go` contains `main()`. It dispatches `build` to `Site.Build()` in `build.go`, or `serve` to a local preview server.\n\n## Tests\n\n`build_test.go` contains `TestBuildRendersPages`. It creates a temporary page and template, builds the site, and checks the rendered HTML.\n\n```sh\ngo test ./...\n```\n\nI only read the files. No tests were run and no files were changed."
+        "text": "## What this project does\n\n**harbor** is a small static site generator. It turns Markdown pages into HTML using Handlebars templates.\n\n| Folder | Purpose |\n| --- | --- |\n| `content/` | Markdown pages and their front matter |\n| `templates/` | Handlebars templates used to render pages |\n| `public/` | Generated output, replaced by each build |\n\n## Main entry point\n\n`src/main.ts` reads the command line. It sends `build` to `buildSite()` in `src/build.ts`, or `serve` to a local preview server.\n\n## Tests\n\n`src/build.test.ts` holds `renders every page`. It creates a temporary page and template, builds the site, and checks the rendered HTML.\n\n```sh\nnpm test\n```\n\nI only read the files. No tests were run and no files were changed."
       },
       {
         "type": "context",
@@ -56,5 +65,97 @@
         "type": "done"
       }
     ]
+  },
+  "desktop_actions": [
+    [
+      "click",
+      "button",
+      "Files"
+    ],
+    [
+      "click-text",
+      "src"
+    ],
+    [
+      "wait-text",
+      "build.test.ts"
+    ]
+  ],
+  "directories": {
+    "Fs1aB2cDe3f": {
+      "files": {
+        "": [
+          [
+            "content",
+            true
+          ],
+          [
+            "src",
+            true
+          ],
+          [
+            "templates",
+            true
+          ],
+          [
+            "package-lock.json",
+            false
+          ],
+          [
+            "package.json",
+            false
+          ],
+          [
+            "README.md",
+            false
+          ],
+          [
+            "tsconfig.json",
+            false
+          ]
+        ],
+        "src": [
+          [
+            "build.test.ts",
+            false
+          ],
+          [
+            "build.ts",
+            false
+          ],
+          [
+            "main.ts",
+            false
+          ],
+          [
+            "serve.ts",
+            false
+          ]
+        ],
+        "content": [
+          [
+            "about.md",
+            false
+          ],
+          [
+            "index.md",
+            false
+          ]
+        ],
+        "templates": [
+          [
+            "page.hbs",
+            false
+          ]
+        ]
+      },
+      "file_contents": {
+        "src/main.ts": "import { buildSite } from \"./build.js\";\nimport { serve } from \"./serve.js\";\n\n// main runs the command the user names: build writes the site into public/,\n// and serve previews it locally, rebuilding when a page changes.\nasync function main(args: string[]): Promise<void> {\n  const [command, ...rest] = args;\n  switch (command) {\n    case \"build\":\n      await buildSite({ content: \"content\", templates: \"templates\", out: \"public\" });\n      return;\n    case \"serve\":\n      await serve({ port: Number(rest[0] ?? 4000) });\n      return;\n    default:\n      console.error(\"usage: harbor build | harbor serve [port]\");\n      process.exitCode = 2;\n  }\n}\n\nawait main(process.argv.slice(2));\n"
+      },
+      "changes": {
+        "branch": "main",
+        "files": []
+      }
+    }
   }
 }
