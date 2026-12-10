@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/ur/urtest"
 )
 
@@ -81,6 +83,50 @@ func TestShellCleanup(t *testing.T) {
 		urtest.Gone(t, filepath.Join(dir, "child"))
 	}
 }
+
+// KillAll refuses later processes for the rest of the process, so the test
+// runs in its own, which exits as oxd does: as soon as KillAll returns.
+func TestKillAllKillsShellGroup(t *testing.T) {
+	if dir := os.Getenv("OX_KILLALL_DIR"); dir != "" {
+		p := startTest(t, dir, "sleep 60 & echo $$ > group; printf ready; wait", false)
+		for p.Output() != "ready" {
+			select {
+			case <-p.Reaped():
+				t.Fatalf("shell exited before ready: %q", p.Output())
+			case <-time.After(time.Millisecond):
+			}
+		}
+		children.KillAll()
+		os.Exit(0)
+	}
+
+	dir := t.TempDir()
+	inner := exec.Command(os.Args[0], "-test.run=^TestKillAllKillsShellGroup$")
+	// supervise kills the group too once it runs. One P and no race-detector
+	// sleep at exit keep it from running before the exit, so only a signal
+	// KillAll sent can reach the group.
+	inner.Env = append(os.Environ(), "OX_KILLALL_DIR="+dir, "GOMAXPROCS=1", "GORACE=atexit_sleep_ms=0")
+	if out, err := inner.CombinedOutput(); err != nil {
+		t.Fatalf("inner run: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "group"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group int
+	if _, err := fmt.Sscan(string(data), &group); err != nil || group <= 1 {
+		t.Fatalf("invalid process group: %q", data)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !errors.Is(syscall.Kill(-group, 0), syscall.ESRCH) {
+		if time.Now().After(deadline) {
+			syscall.Kill(-group, syscall.SIGKILL)
+			t.Fatalf("shell group %d survived forced quit", group)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestContendingWrites(t *testing.T) {
 	dir := t.TempDir()
 	if err := syscall.Mkfifo(filepath.Join(dir, "gate"), 0600); err != nil {
