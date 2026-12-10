@@ -152,6 +152,7 @@ inventory but cannot stop a command.
   image screen.
 - Local file links
   [open in the file preview](files.md#open-a-file-from-the-transcript).
+- A link to a heading in the same message scrolls to that heading.
 - A waiting message shows dimmed. When the agent takes it, it appears as an
   ordinary transcript entry; this does not mean the agent followed it.
 - A **Shell process** row is a completion from Ox, with the command, status, and

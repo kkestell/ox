@@ -20,10 +20,11 @@ var set struct {
 // exited is signalled each time a process is removed from the set.
 var exited = sync.NewCond(&set.Mutex)
 
-// Start starts cmd and adds it to the set, with kill, which ends it and
-// whatever it started. It refuses once KillAll has run. The caller calls Done
-// after cmd.Wait. Start serves a process the caller talks to while it runs;
-// Run covers the rest.
+// Start starts cmd and adds it to the set. Its kill must send the signal to
+// end cmd and whatever it started before returning: the daemon can exit as
+// soon as KillAll returns. Start refuses once KillAll has run. The caller
+// calls Done after cmd.Wait. Start serves a process the caller talks to while
+// it runs; Run covers the rest.
 func Start(cmd *exec.Cmd, kill func()) error {
 	set.Lock()
 	defer set.Unlock()

@@ -7,15 +7,16 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 )
 
-// archive archives sess and every session beneath it, once each is free, and
-// stops their agents. A top-level session's worktree is then removed, once
-// every member's processes have exited; without discardChanges, a worktree
-// holding work its removal would lose is refused before anything changes, and
-// work written after that check leaves the family archived and the worktree
-// in place, with the reason as the error. It runs on sess's goroutine, which
-// stays busy until the removal ends, so an unarchive, which runs there too,
-// cannot start a member in the folder meanwhile. The family is held while it
-// is checked and its flags are set, so no member starts in between.
+// archive archives sess and every session beneath it, once each is free,
+// stops their shells and agents, and waits for those processes to exit, with
+// or without a worktree. A top-level session's worktree is then removed.
+// Without discardChanges, a worktree holding work its removal would lose is
+// refused before anything changes, and work written after that check leaves
+// the family archived and the worktree in place, with the reason as the
+// error. It runs on sess's goroutine, which stays busy until the removal
+// ends, so an unarchive, which runs there too, cannot start a member in the
+// folder meanwhile. The family is held while it is checked and its flags are
+// set, so no member starts in between.
 func (sess *session) archive(discardChanges bool) error {
 	family := sess.holdFamily()
 	defer family.release()
@@ -24,7 +25,7 @@ func (sess *session) archive(discardChanges bool) error {
 		family.apply(nil)
 		return err
 	}
-	retired := family.apply(func(m *session) { m.closeShells(); m.stop() })
+	retired := family.apply(func(m *session) []<-chan struct{} { return m.teardown(false) })
 	for _, reaped := range retired {
 		<-reaped
 	}
@@ -55,9 +56,8 @@ func (sess *session) markArchived(family familyHold, discardChanges bool) error 
 	return s.setArchivedLocked(family.members, true)
 }
 
-// removeArchivedWorktree removes the archived session's worktree, once the
-// family's processes behind retired have exited and the worktree's branch is
-// recorded.
+// removeArchivedWorktree records the worktree's branch before removing it.
+// The family's processes have already exited.
 func (sess *session) removeArchivedWorktree(discardChanges bool) error {
 	if err := sess.recordWorktreeBranch(); err != nil {
 		return err

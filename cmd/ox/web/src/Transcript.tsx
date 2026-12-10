@@ -1,14 +1,13 @@
 import { ArrowDown, TriangleAlert } from "lucide-react";
 import { memo, type RefObject, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { IconButton } from "./Button.tsx";
-import { classNames } from "./classNames.ts";
 import { formatElapsed, useClock } from "./clock.ts";
 import { type FileLinks, sessionFileLinks } from "./files.ts";
 import { useLayout } from "./layout.ts";
-import markdown from "./Markdown.module.css";
+import { Markdown } from "./Markdown.tsx";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
-import { openFileLink } from "./navigation.ts";
+import { followLink } from "./navigation.ts";
 import type { Catalog } from "./protocol.ts";
 import { ReasoningRow } from "./ReasoningRow.tsx";
 import { Spinner } from "./Spinner.ts";
@@ -108,18 +107,11 @@ const Row = memo(function Row({
   if (row.kind === "prompt")
     return (
       <div className={styles.promptRow}>
-        {row.text.trim() && (
-          <div
-            className={classNames(styles.prompt, markdown.markdown)}
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-            dangerouslySetInnerHTML={renderRow(row, links)}
-          />
-        )}
+        {row.text.trim() && <Markdown className={styles.prompt} html={renderRow(row, links)} />}
         <TranscriptImages images={row.images} session={session} label="Attached image" />
       </div>
     );
-  // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-  return <div className={markdown.markdown} dangerouslySetInnerHTML={renderRow(row, links)} />;
+  return <Markdown html={renderRow(row, links)} />;
 });
 const Finished = memo(function Finished({
   rows,
@@ -226,7 +218,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
         aria-busy={follow.busy}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling.
         tabIndex={0}
-        onClick={(event) => openFileLink(event.nativeEvent, layout)}
+        onClick={(event) => followLink(event.nativeEvent, layout)}
       >
         <div ref={follow.content} className={styles.content}>
           <Finished
@@ -252,10 +244,10 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             />
           )}
           {tail?.kind === "reply" && (
-            <div key={tail.key} className={markdown.markdown}>
+            <Markdown key={tail.key}>
               <Blocks blocks={tail.preview.stable} />
               <Blocks blocks={tail.preview.open} />
-            </div>
+            </Markdown>
           )}
           {pending.length > 0 && (
             // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.

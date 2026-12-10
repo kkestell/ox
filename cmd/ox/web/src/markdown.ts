@@ -1,3 +1,4 @@
+import GithubSlugger from "github-slugger";
 import MarkdownIt, { type Env } from "markdown-it";
 import { type FileLinks, linkTarget } from "./files.ts";
 import { routeHash } from "./route.ts";
@@ -12,7 +13,7 @@ function parser(breaks: boolean) {
   // Table alignment is a property of the transcript, not the source delimiter row.
   md.renderer.rules.th_open = () => "<th>";
   md.renderer.rules.td_open = () => "<td>";
-  md.core.ruler.after("inline", "file_links", ({ env, tokens }) => {
+  md.core.ruler.after("inline", "links", ({ env, tokens }) => {
     const links = env.links as FileLinks | undefined;
     for (const token of tokens) {
       if (!token.children) continue;
@@ -22,12 +23,25 @@ function parser(breaks: boolean) {
         if (child.type !== "link_open") return true;
         const target = linkTarget(String(child.attrGet("href")), links);
         dropping = target.kind === "unavailable";
+        if (target.kind === "fragment") child.attrSet("data-ox-fragment", target.id);
         if (links && target.kind === "file") {
           child.attrSet("href", routeHash({ kind: "session", id: links.session, view: target }));
           child.attrSet("data-ox-file", "");
         }
         return !dropping;
       });
+    }
+  });
+  md.core.ruler.push("heading_ids", ({ tokens }) => {
+    const slugger = new GithubSlugger();
+    for (const [i, token] of tokens.entries()) {
+      if (token.type !== "heading_open") continue;
+      const text = tokens[i + 1]
+        .children!.filter((child) => child.type === "text" || child.type === "code_inline")
+        .map((child) => child.content)
+        .join("");
+      const id = slugger.slug(text);
+      if (id) token.attrSet("data-ox-heading", id);
     }
   });
   md.core.ruler.after("inline", "reasoning_summary", ({ env, tokens }) => {
@@ -42,7 +56,7 @@ const reply = parser(false);
 const prompt = parser(true);
 
 // This object goes directly to React's HTML sink. Only the parser constructs it.
-type Html = { readonly __html: string };
+export type Html = { readonly __html: string };
 type MarkdownSource = { readonly kind: "prompt" | "reply" | "reasoning"; readonly text: string };
 const finished = new WeakMap<MarkdownSource, { links?: FileLinks; html: Html }>();
 export function renderRow(row: MarkdownSource, links?: FileLinks): Html {
