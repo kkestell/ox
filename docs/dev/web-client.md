@@ -94,8 +94,9 @@ viewport so the composer stays at the keyboard's edge instead of following the
 focused field's native scroll. Centered dialogs follow the visual viewport's
 insets and the safe area, so a prompt stays above the keyboard. On the desktop,
 transcript images open in a modal lightbox so the chat stays in place; on the
-phone they occupy their own level in the stack. On touch screens, the app allows
-panning but not page zoom, so a pinch does not enlarge or clip the interface.
+phone they occupy their own level in the stack. PhotoSwipe handles pinch zoom
+and pan within phone image previews so the page stays at normal scale and Back
+remains within reach.
 
 ## Decisions
 
