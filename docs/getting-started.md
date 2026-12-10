@@ -54,7 +54,7 @@ groups the sessions for one project.
 
 ## 3. Ask about the project
 
-Type this prompt and press **Return**:
+Type this prompt and choose **Send**:
 
 > Explain what this project does. Identify its main entry point and how to run
 > its tests, based on the files you find. Do not edit files, install anything,
@@ -82,9 +82,9 @@ this example is a small static site generator called `harbor`.
 
 ## 4. Check the answer against a file
 
-1. Choose **Files** (the folder at the top right). The Files pane opens beside
-   the transcript. In a Git repository, its first line shows the branch and the
-   lines added and removed.
+1. Choose **Files** (the folder at the top right). The file tree opens beside
+   the transcript on the desktop, or on its own screen on a phone. In a Git
+   repository, its first line shows the branch and the lines added and removed.
 2. Open folders in the tree, then choose a file the agent mentioned. The file
    replaces the transcript in a read-only, syntax-highlighted view.
 
@@ -99,8 +99,8 @@ this example is a small static site generator called `harbor`.
   >
 </picture>
 
-3. Choose **Back** (the chevron before the file's name) to return to the
-   transcript.
+3. Choose **Back** (the chevron before the file's name). On a phone this returns
+   to the tree; choose **Back** again to reach the transcript.
 4. Ask a follow-up in the same session:
 
    > Explain the entry point in more detail. Keep this read-only.

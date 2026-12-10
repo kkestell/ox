@@ -58,7 +58,7 @@ Its icon shows the mode: a hand for **Manual**, a shield with a check for
 </picture>
 
 A change applies at once, from the agent's next tool call, even in the middle of
-a turn. A request already waiting for you stays until you answer it.
+a turn. Changing the mode does not answer a request already waiting for you.
 
 ## Answer a permission request
 
@@ -85,7 +85,8 @@ command; other tools show their input.
   agent as the reason, so it can change course within the turn.
 
 When several calls wait, Ox shows them one at a time. While a request waits, the
-message box stays usable, and **Stop** ends the turn and withdraws the request.
+message box stays usable. To withdraw the request rather than answer it,
+[stop the turn](usage.md#steer-or-stop-a-turn).
 
 ## Answer an agent's question
 

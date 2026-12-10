@@ -1,8 +1,8 @@
 ---
 covers: >-
   What Ox needs on the Mac, installing it with `make install`, saving the
-  OpenRouter key, opening Ox on the Mac and from other devices, stopping and
-  restarting it, and updating to a newer checkout.
+  OpenRouter key, opening Ox on the Mac and from other devices, pairing native
+  clients, stopping and restarting Ox, and updating to a newer checkout.
 does_not_belong:
   - >-
     Each harness's own requirements and differences, which
@@ -111,9 +111,9 @@ The sidebar is empty until you add a workspace.
 
 ## Reach Ox from another device
 
-`ox` serves the web client on this Mac alone. To use Ox from your phone or
-another computer, serve it on your [Tailscale](https://tailscale.com) network
-too:
+By default, `ox` serves the web client on this Mac alone. To use a browser on
+your phone or another computer, serve Ox on your
+[Tailscale](https://tailscale.com) network too:
 
 1. Connect the Mac and the other device to the same tailnet, and find the Mac's
    Tailscale address with `tailscale ip -4`.
@@ -125,9 +125,29 @@ too:
 4. On the other device, open `http://<tailscale_ip>:<tailscale_port>`, such as
    `http://100.101.102.103:7988`. Use the address, not the Mac's Tailscale name.
 
-Every device on your tailnet can use Ox, with no sign-in. On a phone, add the
-page to the Home Screen to open Ox like an app. The phone layout is in the
-[interface reference](interface.md#on-a-phone).
+Every device on your tailnet can use the web client, with no sign-in or pairing.
+On a phone, add the page to the Home Screen to open Ox like an app. The phone
+layout is in the [interface reference](interface.md#on-a-phone).
+
+## Pair a native client
+
+Ox ships a web client. Pairing is for compatible native clients that connect
+directly to `oxd`, not for the browser or Home Screen app. If you use such a
+client on a device that can reach your Mac:
+
+1. Set [`remote_port`](configuration.md#fields) to a free port in `config.json`
+   and [restart Ox](#stop-and-start-ox). Without it, Settings shows **Pairing is
+   off**.
+2. On the Mac, choose **Show Ox** in the menu bar to open the local page. Choose
+   **Settings** at the bottom of the sidebar. **Pairing** shows a QR code and
+   the Mac's `.local` address and port. The code is not available from a browser
+   on another device.
+3. Scan the code with the native client. Keep it private: anyone who scans it
+   can use Ox on this Mac.
+
+To revoke access, choose **Unpair All Devices…**, then **Unpair**. All paired
+clients disconnect and must scan the new code to reconnect. This does not change
+who can reach the web client.
 
 ## Save the OpenRouter key
 

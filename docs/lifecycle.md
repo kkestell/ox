@@ -1,7 +1,7 @@
 ---
 covers: >-
   Explanation of what keeps running when the web client closes: the processes
-  that run sessions, parking, and what the menu bar's Quit stops.
+  that run sessions, pausing and parking, and what the menu bar's Quit stops.
 does_not_belong:
   - >-
     Installing Ox, starting it with make run, and updating it, which
@@ -37,7 +37,7 @@ Two background programs run Ox, each started when you log in:
 | --------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Close the tab or the browser            | Keep running. Approvals and questions wait for an answer from any page.                       |
 | Switch away from Ox on a phone          | Keep running. The page reconnects when you return.                                            |
-| Stop a session's turn                   | Stops that turn alone; other sessions, the session's children included, keep running.         |
+| Stop a session's turn                   | Pauses just that session. Other sessions, including its children, keep running.               |
 | Menu bar **Quit**                       | Stops `ox` and `oxd`. `oxd` stops each session's harness and waits for its processes to exit. |
 | Menu bar **Quit** again, while it waits | Kills the remaining processes and exits at once.                                              |
 
@@ -45,7 +45,7 @@ Two background programs run Ox, each started when you log in:
 
 After **Quit**, Ox stays stopped until you log in again or start it with `make
 run`; see [Install Ox](installation.md). When `oxd` starts, every session is
-parked, and resumes when it next gets a prompt.
+parked. Restarting Ox does not clear a pause or unarchive a session.
 
 ## Parking
 
@@ -57,13 +57,17 @@ running and nothing is waiting for you;
 keeps a Claude Code session from parking. A value of `0` turns parking off.
 
 A parked session keeps its transcript, settings, and working copy. The next
-prompt, a message from its parent, or a report from a child starts the harness
-again and resumes its conversation.
+prompt starts the harness again and resumes its conversation. A message from its
+parent or a report from a child can do the same unless the session is paused or
+archived.
 
-## Parked, archived, and deleted
+## Paused, parked, archived, and deleted
 
-- **Parked:** the harness process has stopped. Everything else is ready, and the
-  session stays under **Workspaces**.
+- **Paused:** you stopped active work. Only you can
+  [resume the session](usage.md#steer-or-stop-a-turn). It may park in the
+  meantime; parking does not clear the pause.
+- **Parked:** the harness process has stopped. The session stays under
+  **Workspaces** unless archived.
 - **Archived:** the session and its children move to **Archived**. Their
   transcripts stay readable, and they take no prompts until unarchived. A
   top-level worktree session's folder is removed and its branch kept.
