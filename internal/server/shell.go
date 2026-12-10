@@ -16,15 +16,15 @@ import (
 )
 
 func shellTool() tool {
-	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. Returns exit status and bounded combined output, or a process ID after five seconds. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do not wait or poll for it.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
+	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and bounded combined output, or a process ID after five seconds. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do not wait or poll for it.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
 }
 func processTool() tool {
-	return tool{name: "shell_process", description: "Manage this session's shell commands. list takes no other fields. read takes a process_id and returns retained output without consuming it. stop requests termination of that process group. write sends literal text (up to 16 KiB, no implicit newline), optionally closing stdin after delivery.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"list", "read", "write", "stop"}}, "process_id": map[string]string{"type": "string"}, "text": map[string]string{"type": "string"}, "close_stdin": map[string]string{"type": "boolean"}}, "required": []string{"action"}}}
+	return tool{name: "shell_process", description: "Manage this session's shell commands. list takes no other fields. read takes a process_id and returns retained output without consuming it. stop requests termination of that process group. write sends literal text (up to 16 KiB, no implicit newline) to a command started with stdin, optionally closing stdin after delivery.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"list", "read", "write", "stop"}}, "process_id": map[string]string{"type": "string"}, "text": map[string]string{"type": "string"}, "close_stdin": map[string]string{"type": "boolean"}}, "required": []string{"action"}}}
 }
 
 type shellArgs struct {
 	action, command, description, id, text string
-	background, eof                        bool
+	background, stdin, eof                 bool
 }
 
 func parseShell(name string, raw json.RawMessage) (a shellArgs, err error) {
@@ -47,6 +47,7 @@ func parseShell(name string, raw json.RawMessage) (a shellArgs, err error) {
 		get("command", &a.command, true)
 		get("description", &a.description, false)
 		get("background", &a.background, false)
+		get("stdin", &a.stdin, false)
 		if strings.TrimSpace(a.command) == "" {
 			return a, errors.New("command is required")
 		}
@@ -75,6 +76,8 @@ func parseShell(name string, raw json.RawMessage) (a shellArgs, err error) {
 	}
 	return a, err
 }
+
+var errNoStdin = errors.New("process was started without stdin; start the command with stdin true to write to it")
 
 const processLimit = 16
 const inlineWait = 5 * time.Second
@@ -213,9 +216,16 @@ func (s *session) callShell(ctx context.Context, runID, name string, raw json.Ra
 		case "stop", "write":
 			route = autocheck.OxTool
 		}
-		if args.id != "" && s.findProcess(args.id) == nil {
-			reply("", errors.New("unknown process_id"))
-			return
+		if args.id != "" {
+			p := s.findProcess(args.id)
+			if p == nil {
+				reply("", errors.New("unknown process_id"))
+				return
+			}
+			if args.action == "write" && !p.process.Stdin() {
+				reply("", errNoStdin)
+				return
+			}
 		}
 		qualified := "mcp__ox__" + name
 		request := json.RawMessage(shellJSON(map[string]any{"tool_name": qualified, "input": raw, "tool_use_id": toolUseID}))
@@ -384,7 +394,7 @@ func (s *session) launchShell(a shellArgs, reply shellReply) {
 			return
 		}
 	}
-	proc, err := shellproc.Start(s.directory, a.command)
+	proc, err := shellproc.Start(s.directory, a.command, a.stdin)
 	if err != nil {
 		reply("", err)
 		return

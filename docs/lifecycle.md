@@ -66,10 +66,12 @@ archived.
 
 ## Shell commands
 
-Each shell call starts a fresh Bash in the session's directory. Commands that
-finish within five seconds return their result to the agent. Longer commands,
-and commands started explicitly in the background, return a process ID. This
-means the command started, not that a server is ready.
+Each shell call starts a fresh Bash in the session's directory. Commands read
+end-of-file instead of waiting for input unless the agent starts them with input
+open so it can send text. Commands that finish within five seconds return their
+result to the agent. Longer commands, and commands started explicitly in the
+background, return a process ID. This means the command started, not that a
+server is ready.
 
 A shell command belongs to the session, not the harness. It can keep running
 while the harness is parked. When a background command finishes, Ox sends the
