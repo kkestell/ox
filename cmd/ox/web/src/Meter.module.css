@@ -21,6 +21,11 @@
   white-space: nowrap;
 }
 
+:global([data-layout="phone"]) .meter .trigger {
+  min-width: var(--icon-button-size);
+  justify-content: end;
+}
+
 .figure[data-warning],
 .chip {
   border-radius: var(--radius-sm);

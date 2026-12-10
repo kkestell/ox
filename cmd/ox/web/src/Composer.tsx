@@ -102,7 +102,7 @@ export function Composer({
     editor.current?.focus({ preventScroll: true });
     onSubmit?.(kind);
   };
-  const [menu, setMenu] = useState<Point | Element>();
+  const [menu, setMenu] = useState<Point | HTMLElement>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const waiting = !!approval;
   const wasWaiting = useRef(waiting);
@@ -297,7 +297,7 @@ export function Composer({
       {menuEnabled && menu && (
         <Menu
           label="Send menu"
-          at={menu}
+          at={menu instanceof HTMLElement ? { element: menu, align: "end" } : menu}
           items={[
             { label: "Queue for after this turn", icon: ListPlus, detail: "↵", onSelect: () => submit("queue") },
             { label: "Steer now", icon: CornerDownRight, detail: "⌘↵", onSelect: () => submit("send") },

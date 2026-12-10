@@ -5,7 +5,7 @@ import type { Layout } from "./layout.ts";
 import styles from "./Menu.module.css";
 import type { Point } from "./menu.ts";
 import { Picker } from "./Picker.tsx";
-import { Popover } from "./Popover.tsx";
+import { type ElementAnchor, Popover } from "./Popover.tsx";
 
 export type MenuItem = {
   id?: string;
@@ -23,7 +23,10 @@ type MenuProps = {
   label: string;
   items: readonly (MenuItem | MenuGroup)[];
   onClose: () => void;
-} & ({ at: Point | Element; layout?: never; className?: string } | { at: Element; layout: Layout; className?: never });
+} & (
+  | { at: Point | ElementAnchor; layout?: never; className?: string }
+  | { at: HTMLElement; layout: Layout; className?: never }
+);
 
 export function Menu({ label, className, at, layout, items, onClose }: MenuProps) {
   const renderItem = ({ id, label, icon: Icon, onSelect, checked, detail, chevron }: MenuItem) => (
@@ -90,7 +93,13 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
   };
   if (layout)
     return (
-      <Picker layout={layout} at={at} label={label} initialFocus="[aria-checked=true]" onClose={onClose}>
+      <Picker
+        layout={layout}
+        at={{ element: at, align: "start" }}
+        label={label}
+        initialFocus="[aria-checked=true]"
+        onClose={onClose}
+      >
         {layout === "desktop" && <h2 className={styles.heading}>{label}</h2>}
         <div role="menu" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}>
           {rows}

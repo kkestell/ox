@@ -19,13 +19,22 @@
   min-height: 0;
 }
 
-.queue,
 .strip {
   padding-inline: calc(var(--transcript-inset-start) - var(--space-6));
 }
 
+/* The box covers the card's last radius; the content stays above that overlap. */
 .followUps {
-  padding-block: var(--space-2);
+  margin: 0 var(--space-4) calc(-1 * var(--radius-lg));
+  padding-block: var(--space-4) calc(var(--space-4) + var(--radius-lg));
+  border: 1px solid var(--color-composer-border);
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--color-shell);
+}
+.followUps:has([aria-expanded="false"]) {
+  align-self: start;
+  padding-block: 0 var(--radius-lg);
 }
 
 .followUps .followHeading,
@@ -43,8 +52,7 @@
 
 .followUps .followHeading {
   align-self: start;
-  min-height: var(--row-height);
-  padding: 0;
+  padding: 0 var(--space-4);
   background: transparent;
   font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);
@@ -52,12 +60,35 @@
   color: var(--color-label-secondary);
 }
 
+.followUps button.followHeading {
+  min-height: var(--row-height);
+}
+
 .followUps ol {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-3);
   list-style: none;
-  margin: 0;
-  padding: 0;
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-4);
   overflow-y: auto;
   max-height: calc(8 * var(--row-height));
+}
+.followUps li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.followRow {
+  grid-area: 1 / 2;
+  min-width: 0;
+}
+/* Keep the remove target wide without insetting its X twice. */
+.followRow > button:last-child {
+  justify-items: end;
+  margin-inline-end: calc(-1 * var(--space-4));
+  padding-inline-end: calc(var(--space-4) - var(--icon-sm) / 4);
 }
 
 .followRow,
@@ -94,6 +125,13 @@
   font-size: var(--text-subheading);
 }
 
+.followUps li > small {
+  grid-area: 1 / 1;
+  font-variant-numeric: tabular-nums;
+}
+.followUps li:has(.followEditor) > small {
+  visibility: hidden;
+}
 .followRow button {
   --icon-size: var(--icon-sm);
 }
@@ -109,6 +147,7 @@
 }
 
 .followEditor {
+  grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
   margin: 0;
   border: 0;
@@ -131,6 +170,10 @@
 .followButtons {
   justify-content: space-between;
 }
+.editBar {
+  padding-inline: var(--space-4);
+  flex: none;
+}
 .followButtons > button:first-child {
   margin-inline-end: auto;
 }
@@ -139,7 +182,7 @@
 .archived {
   position: relative;
   min-width: 0;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-6);
   border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-lg);
   background: var(--color-composer);
@@ -149,8 +192,10 @@
 .box {
   gap: var(--space-2);
 }
-.box[aria-disabled="true"] {
-  opacity: var(--opacity-muted);
+/* The disc paints inside its larger hit target. Give its face the same
+   bottom inset as the content at the top and sides of the box. */
+div.box {
+  padding-block-end: calc(var(--space-6) - (var(--icon-button-size) - var(--composer-action-disc)) / 2);
 }
 
 /* The queue scrolls before it can push the editor off screen. */
@@ -164,6 +209,10 @@
   min-height: 0;
   max-height: calc(var(--visible-height) * 0.4);
   overflow: hidden;
+}
+
+.box[aria-disabled="true"] .editor {
+  opacity: var(--opacity-muted);
 }
 
 .editor > * {
@@ -264,6 +313,10 @@
   margin-inline-start: auto;
 }
 
+:global([data-layout="phone"]) :is(.editBar, .archived) button {
+  min-height: var(--row-height);
+}
+
 .strip {
   position: relative;
   display: flex;
@@ -272,11 +325,9 @@
   min-width: 0;
 }
 
-/* Hidden parts stay measurable for useStripFit. */
 .strip[data-fit="no-effort"] [data-fit-part="effort"],
 .strip[data-fit="no-percent"] [data-fit-part] {
-  position: absolute;
-  visibility: hidden;
+  display: none;
 }
 
 .error {

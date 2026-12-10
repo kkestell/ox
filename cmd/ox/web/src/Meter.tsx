@@ -21,7 +21,7 @@ function Bar({ percent, tick }: { percent: number; tick?: number }) {
 }
 
 export function Meter({ status, harness, layout }: { status: UsageStatus; harness: string; layout: Layout }) {
-  const [at, setAt] = useState<Element>();
+  const [at, setAt] = useState<HTMLElement>();
   const close = useCallback(() => setAt(undefined), []);
   const now = useClock(60_000);
   const { context, windows, risks } = meter(status, now);
@@ -59,7 +59,13 @@ export function Meter({ status, harness, layout }: { status: UsageStatus; harnes
         ))}
       </Button>
       {at && (
-        <Picker layout={layout} label="Context and usage" sheetTitle="Session" at={at} onClose={close}>
+        <Picker
+          layout={layout}
+          label="Context and usage"
+          sheetTitle="Session"
+          at={{ element: at, align: "end" }}
+          onClose={close}
+        >
           <div className={styles.details}>
             {context && (
               <section>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Layout } from "./layout.ts";
 import styles from "./Picker.module.css";
-import { Popover } from "./Popover.tsx";
+import { type ElementAnchor, Popover } from "./Popover.tsx";
 import { Sheet } from "./Sheet.tsx";
 
 export function Picker({
@@ -17,7 +17,7 @@ export function Picker({
   label: string;
   sheetTitle?: string;
   initialFocus?: string;
-  at: Element;
+  at: ElementAnchor;
   onClose: () => void;
   children: ReactNode;
 }) {

@@ -6,6 +6,7 @@
 .menu:not([popover]) { padding: 0; }
 
 .heading {
+  margin: 0;
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);

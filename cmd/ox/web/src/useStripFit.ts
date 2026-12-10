@@ -4,26 +4,24 @@ import { type StripFit, stripFit } from "./stripFit.ts";
 const width = (element: Element) => element.getBoundingClientRect().width;
 const gap = (element: Element) => Number.parseFloat(getComputedStyle(element).columnGap) || 0;
 
-// Parts stay measurable even when hidden, so the strip can restore them as it widens.
 export function useStripFit() {
   const [fit, setFit] = useState<StripFit>("full");
   const ref = useCallback((row: HTMLElement | null) => {
     if (!row) return;
     const update = () => {
+      // Measure the complete strip. A hidden label need not free its whole
+      // width: the meter still reserves a minimum touch target.
+      const current = row.dataset.fit;
+      row.dataset.fit = "full";
       const style = getComputedStyle(row);
       const available =
         row.clientWidth - Number.parseFloat(style.paddingInlineStart) - Number.parseFloat(style.paddingInlineEnd);
       const children = [...row.children];
-      let shown = children.reduce((sum, child) => sum + width(child), 0) + gap(row) * (children.length - 1);
-      for (const text of row.querySelectorAll("[data-fit-truncates]")) shown += text.scrollWidth - text.clientWidth;
-      const part = (name: string) =>
-        [...row.querySelectorAll(`[data-fit-part="${name}"]`)].reduce(
-          (sum, piece) => sum + width(piece) + gap(piece.parentElement!),
-          0,
-        );
-      const effort = part("effort");
-      const fit = row.dataset.fit;
-      const full = shown + (fit === "full" ? 0 : effort) + (fit === "no-percent" ? part("percent") : 0);
+      let full = children.reduce((sum, child) => sum + width(child), 0) + gap(row) * (children.length - 1);
+      for (const text of row.querySelectorAll("[data-fit-truncates]")) full += text.scrollWidth - text.clientWidth;
+      const label = row.querySelector('[data-fit-part="effort"]');
+      const effort = label ? width(label) + gap(label.parentElement!) : 0;
+      row.dataset.fit = current;
       setFit(stripFit(available, full, effort));
     };
     const resizes = new ResizeObserver(update);

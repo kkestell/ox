@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Image, Pencil, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, Image, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { AttachButton, Attachments } from "./Attachments.tsx";
 import { pastedImages } from "./attachment.ts";
@@ -33,7 +33,6 @@ function Row({ row, number, layout, queue }: { row: FollowUp; number: number; la
   };
   return (
     <div className={styles.followRow}>
-      <small>{number}</small>
       {layout === "phone" ? (
         <Button
           className={styles.followSummary}
@@ -123,7 +122,7 @@ export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
   if (expanded && view === "rows" && !edit) setExpanded(false);
   const heading = (
     <>
-      Queued · {rows.length}
+      <Clock aria-hidden /> Queued · {rows.length}
       {layout === "desktop" && view !== "collapsed" && " · each sends as its own turn when this one ends"}
     </>
   );
@@ -148,6 +147,7 @@ export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
             <ol>
               {rows.map((row, index) => (
                 <li key={row.message_id} aria-current={edit?.id === row.message_id ? true : undefined}>
+                  <small>{index + 1}</small>
                   {edit?.id === row.message_id && edit.placement === "row" ? (
                     <Editor edit={edit} />
                   ) : (

@@ -295,7 +295,16 @@ test.describe("question", () => {
     await expect(option("Cache", true)).toBeChecked();
     await form.focus();
     await page.screenshot({ path: info.outputPath("question.png") });
-    if (info.project.name === "phone") await page.setViewportSize({ width: 402, height: 420 });
+    if (info.project.name === "phone") {
+      await option("Other", true).tap();
+      await expect(option("Other", true)).toBeChecked();
+      await expect(other).not.toBeFocused();
+      await option("Other", true).tap();
+      await expect(option("Other", true)).not.toBeChecked();
+      await other.tap();
+      await expect(other).toBeFocused();
+      await page.setViewportSize({ width: 402, height: 420 });
+    }
     await other.fill("Metrics");
     await expect(option("Other", true)).toBeChecked();
     await expect(other).toBeInViewport();

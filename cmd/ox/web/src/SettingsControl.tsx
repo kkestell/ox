@@ -31,7 +31,7 @@ export function SettingsControl({
   layout: Layout;
   onChoose: (selection: Selection) => void;
 }) {
-  const [open, setOpen] = useState<{ at: Element; popover: "model" | "permission_mode" }>();
+  const [open, setOpen] = useState<{ at: HTMLElement; popover: "model" | "permission_mode" }>();
   const close = useCallback(() => setOpen(undefined), []);
   // A change in flight leaves the picker usable, though it takes no choice
   // until the change settles; the settings close when they cannot be changed.
@@ -112,7 +112,7 @@ function ModelPicker({
   onChoose,
 }: {
   view: SettingsView;
-  at: Element;
+  at: HTMLElement;
   layout: Layout;
   onClose: () => void;
   onChoose: (selection: Selection) => void;
@@ -134,7 +134,7 @@ function ModelPicker({
     if (model.enabled && !choice.checked) onChoose(choice.selection);
   };
   return (
-    <Picker layout={layout} label="Model" at={at} initialFocus="input" onClose={onClose}>
+    <Picker layout={layout} label="Model" at={{ element: at, align: "end" }} initialFocus="input" onClose={onClose}>
       <div className={styles.search}>
         <Search aria-hidden />
         <input

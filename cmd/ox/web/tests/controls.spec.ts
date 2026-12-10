@@ -62,6 +62,17 @@ test.describe("session settings", () => {
     );
     await expect(efforts(page)).toHaveAccessibleName("Effort · Opus 5.5");
     await expect(efforts(page).getByRole("radio", { name: "High", exact: true })).toBeChecked();
+    if (!phone()) {
+      await oxd.notify("session/update", {
+        session_id: "a",
+        type: "usage",
+        usage: [
+          { interval_seconds: 18000, used_percent: 94, resets_at: new Date(Date.now() + 1_800_000).toISOString() },
+        ],
+      });
+      await expect(meter(page).getByText("5h 94%")).toBeVisible();
+      await expect(picker(page).getByRole("combobox", { name: "Search models" })).toBeFocused();
+    }
     await page.screenshot({ path: info.outputPath("model-picker.png") });
     const request = sent(page, "session/configure");
     await picker(page).getByRole("option", { name: "Sonnet 5.5, Claude Code" }).click();

@@ -1,5 +1,5 @@
-import { Check, Circle } from "lucide-react";
-import { type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
+import { Check, Circle, CircleHelp, ShieldAlert } from "lucide-react";
+import { type ComponentProps, type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
 import styles from "./ApprovalCard.module.css";
 import {
   allow,
@@ -147,6 +147,7 @@ function PermissionCard({
     >
       <fieldset disabled={disabled} className={styles.fields}>
         <div className={styles.title}>
+          <ShieldAlert aria-hidden />
           <h2>{details?.title ?? "Unsupported approval request"}</h2>
           {count > 1 && <span>1 of {count}</span>}
         </div>
@@ -175,6 +176,15 @@ function PermissionCard({
         {desktop && <small className={styles.permissionHint}>↵ in the reply denies with it · draft kept</small>}
       </fieldset>
     </form>
+  );
+}
+
+function Choice(props: ComponentProps<"input">) {
+  return (
+    <span className={styles.choice}>
+      <input {...props} />
+      {props.type === "checkbox" && <Check aria-hidden />}
+    </span>
   );
 }
 
@@ -242,6 +252,7 @@ function QuestionCard({
     >
       <fieldset className={styles.fields} disabled={disabled} aria-labelledby={id}>
         <div className={styles.steps}>
+          <CircleHelp aria-hidden />
           <h2>{q.header || `Question ${draft.page + 1}`}</h2>
           {card.questions.map((question, index) => {
             if (index === draft.page) return null;
@@ -265,12 +276,13 @@ function QuestionCard({
         </p>
         <div className={styles.options}>
           {q.options.map((option, index) => {
+            const choice = `${id}-choice-${index + 1}`;
             const description = option.description ? `${id}-${index}-description` : undefined;
             const preview = option.preview ? `${id}-${index}-preview` : undefined;
             return (
-              <label className={styles.option} key={option.label}>
-                <input
-                  id={`${id}-choice-${index + 1}`}
+              <label htmlFor={choice} className={styles.option} key={option.label}>
+                <Choice
+                  id={choice}
                   type={type}
                   name="choice"
                   aria-label={option.label}
@@ -292,8 +304,9 @@ function QuestionCard({
             );
           })}
           <div className={styles.other}>
-            <label className={styles.otherChoice}>
-              <input
+            <label htmlFor={`${id}-other`} className={styles.otherChoice}>
+              <Choice
+                id={`${id}-other`}
                 type={type}
                 name="choice"
                 aria-label="Other"

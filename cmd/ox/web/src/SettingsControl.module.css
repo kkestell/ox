@@ -59,6 +59,7 @@ button.mode {
   color: var(--color-label-secondary);
 }
 .search input {
+  align-self: stretch;
   flex: 1;
   min-width: 0;
   border: 0;
