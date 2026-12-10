@@ -71,7 +71,7 @@ export function PhoneLayout({
         <footer className={styles.footer}>{footer}</footer>
       </main>
       {top >= 1 && (
-        <main hidden={top !== 1} className={styles.level}>
+        <main hidden={top !== 1} className={classNames(styles.level, styles.session)}>
           <header className={styles.pushedHeader}>
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
@@ -104,7 +104,7 @@ export function PhoneLayout({
         <main className={styles.level}>
           <header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
             <BackButton onClick={onBack} />
-            <FileHeading {...heading} />
+            {files && <FileHeading {...heading} />}
           </header>
           {notice}
           {failure ?? viewer}

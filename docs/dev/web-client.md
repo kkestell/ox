@@ -87,11 +87,12 @@ so a shared component reads one token in either layout.
 
 The phone's level is the route's depth, with no state of its own. It renders
 every level on the route's parent chain and shows only the deepest, so a level
-keeps its scroll and state under the ones above it. On the phone, the session
-level keeps its full height and Safari scrolls the page to keep the composer
-above the on-screen keyboard, because Safari moves that scroll with the
-keyboard's own animation. Centered dialogs follow the visual viewport's insets
-and the safe area, so a prompt stays above the keyboard. On the desktop,
+keeps its scroll and state under the ones above it. In a Safari tab, the session
+level keeps its full height and Safari scrolls the page with the keyboard's own
+animation. In the standalone Home Screen app, the session fits the visual
+viewport so the composer stays at the keyboard's edge instead of following the
+focused field's native scroll. Centered dialogs follow the visual viewport's
+insets and the safe area, so a prompt stays above the keyboard. On the desktop,
 transcript images open in a modal lightbox so the chat stays in place; on the
 phone they occupy their own level in the stack. On touch screens, the app allows
 panning but not page zoom, so a pinch does not enlarge or clip the interface.

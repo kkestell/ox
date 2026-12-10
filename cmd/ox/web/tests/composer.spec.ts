@@ -224,6 +224,14 @@ for (const [id, name] of [
     await page.goto(`/#${id}`);
     const editor = message(page);
     await expect(button(page, "Stop")).toBeEnabled();
+    const approval = page.getByRole("form", { name: name === "approval" ? "Permission request" : "Question form" });
+    const attachments = page.getByRole("region", { name: "Attachments" });
+    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+    await expect(attachments.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+    await expect(approval).toBeVisible();
+    await attachments.getByRole("button", { name: "Remove Image 1" }).click();
+    await expect(attachments).toHaveCount(0);
+    await expect(approval).toBeVisible();
     await editor.fill("first queued");
     await button(page, "Send").click();
     await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("first queued");
