@@ -203,6 +203,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
         ref={follow.viewport}
         className={styles.transcript}
         aria-label="Transcript"
+        aria-busy={follow.busy}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling.
         tabIndex={0}
         onClick={(event) => openFileLink(event.nativeEvent, layout)}

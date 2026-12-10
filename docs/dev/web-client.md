@@ -153,6 +153,10 @@ remains within reach.
 - **The transcript mounts a window of rows.** It mounts the newest rows, the
   live tail, and every queued input, and adds older rows as the reader nears the
   top. Mounting every row of a long session makes opening it slow.
+- **The transcript is busy until added rows are drawn.** It sets `aria-busy`
+  from the render that mounts older rows until a frame has drawn them, because a
+  keyboard scroll that arrives before that frame can stop at the old top. Tests
+  wait for it to clear before scrolling again.
 - **The scroller is a reversed column.** Its scroll origin is the bottom, so
   rows mounted or resized above the reader leave the visible rows in place,
   including during momentum scrolling, with no scroll anchoring or scroll

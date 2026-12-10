@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Cause, transcriptFollow } from "./follow.ts";
 import { extendRows, firstRow } from "./rowWindow.ts";
 import type { RowKey } from "./transcript.ts";
@@ -22,6 +22,16 @@ export function useTranscriptFollow(open: ReadonlySet<RowKey>, count: number) {
   const [retained, setFirst] = useState(() => firstRow(count));
   const first = firstRow(count, retained);
   if (first !== retained) setFirst(first);
+  const [painted, setPainted] = useState(first);
+  useEffect(() => {
+    if (painted === first) return;
+    // A keyboard scroll that arrives before a frame draws the new rows can stop at the
+    // old top. The first callback runs before that frame; the second, after it.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setPainted(first));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [first, painted]);
   const committed = useRef({ open, first });
   useLayoutEffect(() => {
     const el = viewport.current!;
@@ -82,5 +92,5 @@ export function useTranscriptFollow(open: ReadonlySet<RowKey>, count: number) {
     committed.current = { open, first };
     if (open !== last.open || first !== last.first) apply.current?.(open !== last.open ? "disclosure" : "measure");
   }, [first, open]);
-  return { viewport, content, first, show, jump: () => apply.current?.("jump") };
+  return { viewport, content, first, show, busy: first !== painted, jump: () => apply.current?.("jump") };
 }
