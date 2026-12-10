@@ -3,6 +3,36 @@ import { fileName, type PreviewView, type Route, routeHash } from "./route.ts";
 
 export const canBrowseFiles = (session?: ListedSession) => !!session && !session.archived;
 
+// Relative links start at the author's base; only files below the viewer's directory can open.
+export type FileLinks = { readonly session: string; readonly directory: string; readonly base?: string };
+export function sessionFileLinks(session?: ListedSession): FileLinks | undefined {
+  return session && canBrowseFiles(session)
+    ? { session: session.session_id, directory: session.directory, base: session.directory }
+    : undefined;
+}
+
+type LinkTarget = { kind: "external" } | { kind: "file"; path: string } | { kind: "unavailable" };
+export function linkTarget(href: string, links?: FileLinks): LinkTarget {
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(href)) return { kind: "external" };
+  let path: string;
+  try {
+    path = decodeURIComponent(href.split(/[?#]/, 1)[0]).replace(/:\d+(?::\d+)?$/, "");
+  } catch {
+    return { kind: "unavailable" };
+  }
+  if (!links || !path || (!path.startsWith("/") && !links.base)) return { kind: "unavailable" };
+  const parts: string[] = [];
+  for (const part of (path.startsWith("/") ? path : `${links.base}/${path}`).split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  const absolute = `/${parts.join("/")}`;
+  const prefix = `${links.directory.replace(/\/+$/, "")}/`;
+  return absolute.startsWith(prefix) && absolute.length > prefix.length
+    ? { kind: "file", path: absolute.slice(prefix.length) }
+    : { kind: "unavailable" };
+}
+
 export type PreviewTarget = { id: string; view: PreviewView; key: string };
 export function previewTarget(route: Route): PreviewTarget | undefined {
   if (route.kind === "session" && (route.view.kind === "file" || route.view.kind === "image"))

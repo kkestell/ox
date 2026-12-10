@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { Layout } from "./layout.ts";
 import { none, parent, parseRoute, type Route, routeHash, sessionRoute } from "./route.ts";
 
 // navigation owns the page's history, the one source of the route. Opening
@@ -45,11 +46,21 @@ export function replace(route: Route) {
 }
 export const select = (id: string | undefined) => replace(id === undefined ? none : sessionRoute(id));
 
-// open goes one level deeper, to route, so a pushed entry's previous entry is
-// always its parent.
+// A pushed entry returns to the route it was opened from.
 export function open(route: Route) {
   history.pushState({ pushed: true }, "", url(route));
   changed();
+}
+
+export function openFileLink(event: MouseEvent, layout: Layout) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+    return;
+  const anchor = event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[data-ox-file]");
+  if (!anchor) return;
+  const route = parseRoute(anchor.hash);
+  if (route.kind !== "session" || route.view.kind !== "file") return;
+  event.preventDefault();
+  (layout === "phone" ? open : replace)(route);
 }
 
 export const openSession = (id: string) => open(sessionRoute(id));

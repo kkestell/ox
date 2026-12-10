@@ -3,6 +3,8 @@ import hljs from "highlight.js/lib/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { type Preview, previewMarkdown, renderRow } from "./markdown.ts";
 
+const links = { session: "Aa1", directory: "/work", base: "/work" };
+
 function documentOf(html: string) {
   return new DOMParser().parseFromString(html, "text/html").body;
 }
@@ -13,10 +15,10 @@ afterEach(() => vi.restoreAllMocks());
 
 it("keeps prompt breaks, escapes markup, image alt text and code, and preserves safe links", () => {
   const code = '<img src="photo.png"> &\n';
-  const text = `one\ntwo <u>raw</u> ![*<b>* & \\>](photo.png) [site](https://example.org) [unsafe](javascript:alert)\n\n\`\`\`HTML extra info\n${code}\`\`\`\n\n\`\`\`unknown\n${code}\`\`\`\n\n\`\`\`\n${code}\`\`\``;
+  const text = `one\ntwo <u>raw</u> ![*<b>* & \\>](photo.png) [site](https://example.org) [rate](src/rate%20%231.ts) [**hosts**](/etc/hosts) [unsafe](javascript:alert)\n\n\`\`\`HTML extra info\n${code}\`\`\`\n\n\`\`\`unknown\n${code}\`\`\`\n\n\`\`\`\n${code}\`\`\``;
   const row = { kind: "prompt", text } as const;
-  const html = renderRow(row);
-  expect(renderRow(row)).toBe(html);
+  const html = renderRow(row, links);
+  expect(renderRow(row, { ...links })).toBe(html);
   const prompt = documentOf(html.__html);
   expect(prompt.querySelector("br")).not.toBeNull();
   expect(prompt.querySelector("u, b, img")).toBeNull();
@@ -27,7 +29,13 @@ it("keeps prompt breaks, escapes markup, image alt text and code, and preserves 
   expect(blocks[0].querySelector(".hljs-name")?.textContent).toBe("img");
   expect(blocks[1].childElementCount).toBe(0);
   expect(blocks[2].childElementCount).toBe(0);
-  expect(Array.from(prompt.querySelectorAll("a"), (a) => a.href)).toEqual(["https://example.org/"]);
+  expect(Array.from(prompt.querySelectorAll("a"), (a) => a.getAttribute("href"))).toEqual([
+    "https://example.org",
+    "#Aa1/files/src/rate%20%231.ts",
+  ]);
+  expect(prompt.querySelector("strong")?.textContent).toBe("hosts");
+  expect(documentOf(renderRow(row, { ...links, base: "/other" }).__html).querySelectorAll("a")).toHaveLength(1);
+  expect(documentOf(renderRow(row).__html).querySelectorAll("a")).toHaveLength(1);
   expect(documentOf(renderRow({ ...row, kind: "reply" }).__html).querySelector("br")).toBeNull();
 });
 
@@ -70,30 +78,31 @@ it("freezes only stable top-level blocks and resolves forward references in the 
   const highlight = vi.spyOn(hljs, "highlight");
   const nested = "const x = 1;\n";
   const count = (code: string) => highlight.mock.calls.filter(([source]) => source === code).length;
-  let text = `[later][target]\r\n\r\n\`\`\`python\r\na\r\n\r\nb\r\n\`\`\`\r\n\r\n- loose\r\n\r\n  second paragraph\r\n\r\n  \`\`\`js\r\n  ${nested.trimEnd()}\r\n  \`\`\`\r\n`;
-  const first = previewMarkdown(text);
+  let text = `[rate](src/rate.ts) [later][target]\r\n\r\n\`\`\`python\r\na\r\n\r\nb\r\n\`\`\`\r\n\r\n- loose\r\n\r\n  second paragraph\r\n\r\n  \`\`\`js\r\n  ${nested.trimEnd()}\r\n  \`\`\`\r\n`;
+  const first = previewMarkdown(text, links);
+  expect(visible(first).querySelector("a")?.getAttribute("href")).toBe("#Aa1/files/src/rate.ts");
   expect(visible(first).querySelector("code")?.textContent).toBe("a\n\nb\n");
   expect(count(nested)).toBe(1);
   expect(visible(first).querySelector("li code .hljs-keyword")?.textContent).toBe("const");
   text += "- another\r\n\r\n  ```js\r\n  let y =";
-  const growing = previewMarkdown(text, first);
+  const growing = previewMarkdown(text, links, first);
   expect(count(nested)).toBe(1);
   expect(visible(growing).querySelector("li code .hljs-keyword")?.textContent).toBe("const");
   expect(visible(growing).querySelectorAll("li code")[1].textContent).toBe("let y =");
   text += " 42;\r\n";
-  const extended = previewMarkdown(text, growing);
+  const extended = previewMarkdown(text, links, growing);
   expect(count(nested)).toBe(1);
   expect(visible(extended).querySelectorAll("li code")[1].querySelector(".hljs-number")?.textContent).toBe("42");
   expect(visible(extended).querySelectorAll("li code")[1].textContent).toBe("let y = 42;\n");
   text += "  ```\r\n\r\n[target]: https://example.org\r\n";
-  const next = previewMarkdown(text, extended);
+  const next = previewMarkdown(text, links, extended);
   expect(next.stable[0]).toBe(first.stable[0]);
   expect(next.stable[1]).toBe(first.stable[1]);
   expect(visible(next).querySelectorAll("ul")).toHaveLength(1);
   expect(visible(next).querySelectorAll("li")).toHaveLength(2);
   text += "\r\nSee [later][target].";
-  const last = previewMarkdown(text, next);
-  expect(visible(last).querySelector("a")?.textContent).toBe("later");
+  const last = previewMarkdown(text, links, next);
+  expect(visible(last).querySelector('a[href="https://example.org"]')?.textContent).toBe("later");
   const finished = documentOf(renderRow({ kind: "reply", text }).__html);
   expect(finished.querySelectorAll('a[href="https://example.org"]')).toHaveLength(2);
   expect(finished.querySelectorAll("li p")).toHaveLength(3);
@@ -105,10 +114,10 @@ it("keeps a provisional table boundary open until its delimiter line ends", () =
   const preview = previewMarkdown(source);
   expect(visible(preview).querySelector("table")).not.toBeNull();
   expect(preview.stable).toHaveLength(0);
-  const invalidated = visible(previewMarkdown(`${source}x`, preview));
+  const invalidated = visible(previewMarkdown(`${source}x`, undefined, preview));
   expect(invalidated.querySelector("table")).toBeNull();
   expect(invalidated.querySelector("p")?.textContent).toBe(`${source}x`);
-  const confirmed = previewMarkdown(`${source}\n`, preview);
+  const confirmed = previewMarkdown(`${source}\n`, undefined, preview);
   expect(confirmed.stable).toHaveLength(1);
   expect(visible(confirmed).querySelector("table")).not.toBeNull();
 });
@@ -117,7 +126,7 @@ it("keeps a provisional heading marker open until its line ends", () => {
   const source = "paragraph\n#";
   const preview = previewMarkdown(source);
   expect(preview.stable).toHaveLength(0);
-  expect(visible(previewMarkdown(`${source}not a heading`, preview)).querySelector("p")?.textContent).toBe(
+  expect(visible(previewMarkdown(`${source}not a heading`, undefined, preview)).querySelector("p")?.textContent).toBe(
     "paragraph\n#not a heading",
   );
 });

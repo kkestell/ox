@@ -1,7 +1,41 @@
 import { expect, it } from "vitest";
-import { branchHalves, fileLanguage, fileOrder, gitChanges, previewHeading, previewTarget } from "./files.ts";
+import {
+  branchHalves,
+  fileLanguage,
+  fileOrder,
+  gitChanges,
+  linkTarget,
+  previewHeading,
+  previewTarget,
+} from "./files.ts";
 import { parseRoute } from "./route.ts";
 import { highlightCode } from "./syntax.ts";
+
+it("resolves links from the author into the viewing session's directory", () => {
+  const links = { session: "Aa1", directory: "/work", base: "/work" };
+  for (const href of [
+    "src/a.ts",
+    "./src/../src/a.ts",
+    "/work/src/a.ts",
+    "src/a.ts#L20",
+    "src/a.ts:20",
+    "src/a.ts:20:4?raw",
+  ]) {
+    expect(linkTarget(href, links)).toEqual({ kind: "file", path: "src/a.ts" });
+  }
+  expect(linkTarget("../rate%20%231.ts", { ...links, directory: "/work/", base: "/work/src" })).toEqual({
+    kind: "file",
+    path: "rate #1.ts",
+  });
+  for (const href of ["/etc/hosts", "/worktree/a", "../a", "/work", ".", "%zz", "", "?raw"]) {
+    expect(linkTarget(href, links)).toEqual({ kind: "unavailable" });
+  }
+  expect(linkTarget("a", { ...links, base: undefined })).toEqual({ kind: "unavailable" });
+  expect(linkTarget("/work/a", { ...links, base: undefined })).toEqual({ kind: "file", path: "a" });
+  for (const href of ["https://example.org", "mailto:sam@example.org", "//host", "#x"]) {
+    expect(linkTarget(href)).toEqual({ kind: "external" });
+  }
+});
 
 it("derives headings from the selected item and actual session directory", () => {
   const nested = previewTarget(parseRoute("#a/files/src/main.go"))!;
