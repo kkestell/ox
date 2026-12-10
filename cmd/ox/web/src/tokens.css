@@ -22,8 +22,9 @@
 
   /* Lines and fills */
   --color-separator: light-dark(#d5d5d5, #3e3e3e);
-  /* In dark, the header's raised band alone separates it from the body. */
-  --color-header-separator: light-dark(rgb(0 0 0 / 10%), transparent);
+  --color-pane-separator: light-dark(#e5e5e5, #2c2c2c);
+  --color-header-control: light-dark(#fff, #2c2c2c);
+  --color-header-control-border: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 6%));
   --color-fill: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
   --color-fill-subtle: light-dark(rgb(116 116 128 / 8%), rgb(116 116 128 / 18%));
 
@@ -130,6 +131,11 @@
 
   /* Masks; a mask reads only alpha, so it has no dark value. */
   --mask-fade-end: linear-gradient(to right, #000 calc(100% - var(--space-7)), transparent);
+  --mask-context-ring: radial-gradient(
+    closest-side,
+    transparent calc(100% - var(--context-ring-width)),
+    #000 calc(100% - var(--context-ring-width))
+  );
 
   /* Layout */
   --phone-max-width: 700px;
@@ -150,7 +156,6 @@
 
   /* Controls */
   --dialog-width: 320px;
-  --lightbox-image-height: calc(90dvh - var(--space-8));
   --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --popover-width: 320px;
@@ -159,6 +164,7 @@
   --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
+  --header-control-size: 32px;
   --icon-size: 18px;
   /* An icon beside text sits in a slot one line of that text tall and
      centers in it, so it centers on the text's first line. */
@@ -170,7 +176,7 @@
   --icon-stroke-bold: 3;
   --icon-stroke-heavy: 4;
   --command-row-height: 44px;
-  --context-ring-size: 14px;
+  --context-ring-width: 2px;
 
   /* The transcript's edges line up with the composer's outermost icons: the
      plus in its add button on the left, which Lucide draws 5 of 24 units
@@ -208,15 +214,14 @@
   --weight-heading: var(--weight-semibold);
   /* The phone's header sits on the background, separated by a hairline. */
   --color-header: var(--color-background);
-  --color-header-separator: var(--color-separator);
   --text-body: var(--text-xl);
   --text-subheading: var(--text-lg);
   --text-callout: var(--text-lg);
   --row-height: 44px;
   --menu-item-height: 37.5px;
   --icon-button-size: 44px;
+  --header-control-size: 36px;
   --icon-size: 24px;
-  --context-ring-size: 18px;
   /* The transcript sits halfway into the composer's corners. */
   --transcript-inset-start: calc(var(--space-6) + var(--radius-lg) / 2);
   --transcript-inset-end: calc(var(--space-6) + var(--radius-lg) / 2);

@@ -31,7 +31,7 @@
 .header > :last-child { justify-self: end; }
 
 .pushedHeader {
-  border-bottom: var(--border-width-hairline) solid var(--color-header-separator);
+  border-bottom: var(--border-width-hairline) solid var(--color-pane-separator);
   background: var(--color-header);
 }
 

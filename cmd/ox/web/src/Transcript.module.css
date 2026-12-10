@@ -357,3 +357,7 @@
 .transcript a {
   color: var(--color-accent);
 }
+
+.transcript a:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}

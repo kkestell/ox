@@ -13,6 +13,11 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
+/* Controls draw their own focus ring; nothing shows the browser's. */
+:focus-visible {
+  outline: none;
+}
+
 /* An icon is a block, so the element that holds it alone places it. */
 svg {
   display: block;

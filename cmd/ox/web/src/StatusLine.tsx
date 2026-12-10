@@ -1,21 +1,7 @@
-import type { CSSProperties } from "react";
 import { useClock } from "./clock.ts";
-import type { ContextUsage, UsageWindow } from "./protocol.ts";
+import type { UsageWindow } from "./protocol.ts";
 import styles from "./StatusLine.module.css";
-import { contextFraction, contextSummary, reading, windowName } from "./usage.ts";
-
-// ContextRing fills as the session's context window fills.
-export function ContextRing({ context }: { context: ContextUsage }) {
-  return (
-    <span
-      role="img"
-      aria-label={contextSummary(context)}
-      title={contextSummary(context)}
-      className={styles.ring}
-      style={{ "--fraction": contextFraction(context) } as CSSProperties}
-    />
-  );
-}
+import { reading, windowName } from "./usage.ts";
 
 // StatusLine shows each subscription window's usage and the time until it resets.
 export function StatusLine({ usage }: { usage: readonly UsageWindow[] }) {
