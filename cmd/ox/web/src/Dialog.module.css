@@ -32,7 +32,8 @@
   height: 100%;
   max-width: none;
   max-height: none;
-  padding: var(--space-8);
+  padding: max(var(--space-6), env(safe-area-inset-top)) max(var(--space-6), env(safe-area-inset-right))
+    max(var(--space-6), env(safe-area-inset-bottom)) max(var(--space-6), env(safe-area-inset-left));
   border: none;
   background: transparent;
   box-shadow: none;
@@ -40,13 +41,8 @@
   --color-label-secondary: var(--color-lightbox-foreground);
 }
 
-/* The preview's empty space acts as backdrop; only the image receives clicks. */
-.lightbox > * {
-  pointer-events: none;
-}
-
-.lightbox img {
-  pointer-events: auto;
+.lightboxClose {
+  align-self: flex-end;
 }
 
 .lightbox::backdrop {

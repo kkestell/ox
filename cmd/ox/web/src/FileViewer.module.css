@@ -23,32 +23,17 @@
   font-family: inherit;
 }
 
-.raster {
-  width: 100%;
-  height: 100%;
-  padding: var(--space-6);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-.phoneImage {
+.imageSurface {
   flex: 1;
   position: relative;
   isolation: isolate;
 }
 
-.phoneImage .phoneSlide {
+.imageSurface .imageSlide {
   position: absolute;
-  --pswp-bg: var(--color-background);
+  --pswp-bg: transparent;
 }
 
-.phoneSlide * {
+.imageSlide * {
   touch-action: none;
-}
-
-.raster img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
 }

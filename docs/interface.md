@@ -41,10 +41,10 @@ open its menu.
 ### On a phone
 
 On a phone, Ox shows one level at a time: the session list, a session, its
-files, and a file or image. Choosing a session, **Files**, or a file opens the
-next level, and **Back**, at the top left, returns to the one before. The
-session list's top row holds the sections and **New Session**, and its bottom
-row **Add Workspace** and **Settings**.
+files, and a file. Choosing a session, **Files**, or a file opens the next
+level, and **Back**, at the top left, returns to the one before. The session
+list's top row holds the sections and **New Session**, and its bottom row **Add
+Workspace** and **Settings**.
 
 Touch and hold a sidebar row, a workspace's name, or a session's send button to
 open the same menu right-clicking opens. The message box's **Return** starts a
@@ -113,9 +113,8 @@ turn answering only its parent does not clear that mark.
   triangle a failed one. Choose a shell call to show its command and output.
 - Messages to and from other sessions show the other session's title; choose one
   to read it.
-- Choose an attached or returned image to view it. On the desktop, the image
-  fits in an overlay; press **Escape** or click outside the image to dismiss it.
-  On a phone, **Back** closes the image screen.
+- Choose an attached or returned image to open it in a zoomable lightbox over
+  the chat. **Close Image** or **Escape** dismisses it.
 - Local file links
   [open in the file preview](files.md#open-a-file-from-the-transcript).
 - A message waiting for the agent shows dimmed at the end.

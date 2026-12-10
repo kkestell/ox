@@ -25,7 +25,7 @@ describe("route", () => {
   });
 
   it("gives each level its depth and parent", () => {
-    expect(chain.map(depth)).toEqual([0, 1, 2, 3, 2]);
+    expect(chain.map(depth)).toEqual([0, 1, 2, 3, 1]);
     expect(parent(image)).toEqual(sessionRoute("Aa1"));
     for (const invalid of ["#Aa1/image", "#Aa1/image/", "#Aa1/image/a/b"])
       expect(parseRoute(invalid)).toEqual(sessionRoute("Aa1"));

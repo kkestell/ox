@@ -69,8 +69,9 @@ Back returns to the level it was opened from. A local Markdown link in a
 transcript opens a file directly over the chat when its path, resolved from the
 author's directory, lies inside the viewing session's directory. On Back, a
 level reached by a typed URL or opened in a new tab replaces its entry with the
-parent's. On the desktop, selection replaces the entry. A URL change takes the
-page straight to the level it names.
+parent's. On the desktop, selection replaces the entry. Opening a transcript
+image pushes an entry on either layout. A URL change takes the page straight to
+the level or lightbox it names.
 
 Archiving or deleting the selected session deselects it, including its file
 view. Archived sessions retain their chat and transcript images but cannot open
@@ -92,11 +93,10 @@ level keeps its full height and Safari scrolls the page with the keyboard's own
 animation. In the standalone Home Screen app, the session fits the visual
 viewport so the composer stays at the keyboard's edge instead of following the
 focused field's native scroll. Centered dialogs follow the visual viewport's
-insets and the safe area, so a prompt stays above the keyboard. On the desktop,
-transcript images open in a modal lightbox so the chat stays in place; on the
-phone they occupy their own level in the stack. PhotoSwipe handles pinch zoom
-and pan within phone image previews so the page stays at normal scale and Back
-remains within reach.
+insets and the safe area, so a prompt stays above the keyboard. Transcript
+images open in the same modal lightbox over the chat at either width. All raster
+previews use PhotoSwipe for image-only zoom and pan, leaving the page at normal
+scale and the navigation controls within reach.
 
 ## Decisions
 

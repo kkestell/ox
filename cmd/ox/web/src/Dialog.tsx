@@ -1,5 +1,6 @@
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "./Button.tsx";
+import { X } from "lucide-react";
+import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button, IconButton } from "./Button.tsx";
 import { classNames } from "./classNames.ts";
 import styles from "./Dialog.module.css";
 
@@ -20,9 +21,11 @@ export function Modal({
   message?: string;
   onClose: () => void;
   onConfirm?: () => void;
-  children: ReactNode;
+  children: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const close = useCallback(() => ref.current!.close(), []);
+  const content = typeof children === "function" ? children(close) : children;
   const heading = useId();
   const description = useId();
   useLayoutEffect(() => {
@@ -48,13 +51,17 @@ export function Modal({
         onClose();
       }}
     >
-      {kind !== "lightbox" && <h2 id={heading}>{title}</h2>}
+      {kind === "lightbox" ? (
+        <IconButton icon={X} label="Close Image" className={styles.lightboxClose} onClick={close} />
+      ) : (
+        <h2 id={heading}>{title}</h2>
+      )}
       {message !== undefined && <p id={description}>{message}</p>}
       {kind === "settings" || kind === "lightbox" ? (
-        children
+        content
       ) : (
         <form className={styles.closingForm} method="dialog">
-          {children}
+          {content}
         </form>
       )}
     </dialog>

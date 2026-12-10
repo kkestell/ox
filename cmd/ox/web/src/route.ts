@@ -50,12 +50,12 @@ export function routeHash(route: Route): string {
   }
 }
 
-// depth is the route's level in the stack: the sidebar, the session, its
-// files, and a file, or an image directly above the session.
+// depth is the underlying screen's level in the phone stack. A transcript
+// image opens over the session without advancing the stack.
 export function depth(route: Route): 0 | 1 | 2 | 3 {
   if (route.kind === "none") return 0;
   if (route.kind === "draft") return 1;
-  return ({ detail: 1, files: 2, file: 3, image: 2 } as const)[route.view.kind];
+  return ({ detail: 1, files: 2, file: 3, image: 1 } as const)[route.view.kind];
 }
 
 // parent is the route one level down the stack.

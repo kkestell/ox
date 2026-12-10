@@ -11,9 +11,8 @@ import styles from "./PhoneLayout.module.css";
 import { depth, type Route } from "./route.ts";
 
 // PhoneLayout is the phone's stack: the sidebar, the session titled title and
-// holding children, its files, and a file, or an image directly above the
-// session. It renders the route's parent chain and shows only the deepest
-// level, so a lower level keeps its scroll and
+// holding children, its files, and a file. It renders the route's parent
+// chain and shows only the deepest level, so a lower level keeps its scroll and
 // state under the ones above it. notice shows under each level's header, and
 // failure, when present, fills the sidebar, Files, and file levels. The
 // footer stays at the foot of the sidebar.
@@ -102,9 +101,9 @@ export function PhoneLayout({
       )}
       {heading && (
         <main className={styles.level}>
-          <header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
+          <header className={classNames(styles.pushedHeader, styles.fileHeader)}>
             <BackButton onClick={onBack} />
-            {files && <FileHeading {...heading} />}
+            <FileHeading {...heading} />
           </header>
           {notice}
           {failure ?? viewer}

@@ -1,5 +1,4 @@
-import { useLayout } from "./layout.ts";
-import { open, replace } from "./navigation.ts";
+import { open } from "./navigation.ts";
 import styles from "./Transcript.module.css";
 
 export function TranscriptImages({
@@ -11,7 +10,6 @@ export function TranscriptImages({
   images: readonly string[];
   label: string;
 }) {
-  const layout = useLayout();
   if (!images.length) return null;
   return (
     <div className={styles.attachments}>
@@ -21,7 +19,7 @@ export function TranscriptImages({
           type="button"
           aria-label={`Open ${label.toLowerCase()} ${index + 1}`}
           onClick={() =>
-            (layout === "phone" ? open : replace)({
+            open({
               kind: "session",
               id: session,
               view: { kind: "image", image_id: id },

@@ -3,17 +3,19 @@ import "photoswipe/style.css";
 import { useLayoutEffect, useRef } from "react";
 import styles from "./FileViewer.module.css";
 
-// PhotoSwipe owns the image surface; the phone level owns navigation and focus.
-export default function PhoneImage({
+// PhotoSwipe owns the image surface; its enclosing preview owns navigation and focus.
+export default function ZoomImage({
   source,
   name,
   width,
   height,
+  onBackdrop,
 }: {
   source: string;
   name: string;
   width: number;
   height: number;
+  onBackdrop?: () => void;
 }) {
   const surface = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -21,7 +23,7 @@ export default function PhoneImage({
     const viewer = new PhotoSwipe({
       dataSource: [{ src: source, alt: name, width, height }],
       appendToEl: host,
-      mainClass: styles.phoneSlide,
+      mainClass: styles.imageSlide,
       getViewportSizeFn: () => ({ x: host.clientWidth, y: host.clientHeight }),
       showHideAnimationType: "none",
       trapFocus: false,
@@ -31,9 +33,11 @@ export default function PhoneImage({
       escKey: false,
       pinchToClose: false,
       closeOnVerticalDrag: false,
-      bgClickAction: false,
+      bgClickAction: onBackdrop ?? false,
       imageClickAction: "zoom",
+      secondaryZoomLevel: (levels) => levels.fit * 2,
       tapAction: false,
+      wheelToZoom: true,
     });
     // PhotoSwipe normally measures touches from the page origin, not a nested surface.
     viewer.on("updateScrollOffset", () => {
@@ -53,6 +57,6 @@ export default function PhoneImage({
       observer.disconnect();
       viewer.destroy();
     };
-  }, [source, name, width, height]);
-  return <div className={styles.phoneImage} ref={surface} />;
+  }, [source, name, width, height, onBackdrop]);
+  return <div className={styles.imageSurface} ref={surface} />;
 }
