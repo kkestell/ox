@@ -1,18 +1,9 @@
-/* The card pops out from behind the composer: inset from its sides, with its
-   rounded top corners, and its bottom tucked under the composer's corners. */
 .card {
   --color-fill: var(--color-composer-control);
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
-  min-height: 0;
   overflow: auto;
-  margin: 0 var(--space-4) calc(-1 * var(--radius-lg));
-  border: 1px solid var(--color-composer-border);
-  border-bottom: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: var(--space-5) var(--space-5) calc(var(--space-5) + var(--radius-lg));
-  background: var(--color-approval);
   overflow-wrap: anywhere;
 }
 

@@ -107,8 +107,8 @@ export function Composer({
       )}
       <div className={styles.frame} ref={frame}>
         {!overlay && approval}
+        <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
         <div className={styles.surface} aria-disabled={locked}>
-          <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
           <CommandMenu menu={commands} />
           <div className={styles.input}>
             <AttachButton disabled={locked} onFiles={onFiles} />

@@ -17,7 +17,9 @@ import {
   questionStep,
 } from "./approval.ts";
 import { Button } from "./Button.tsx";
+import composerStyles from "./Composer.module.css";
 import { approveSession } from "./calls.ts";
+import { classNames } from "./classNames.ts";
 import type { ApprovalResponse, Catalog } from "./protocol.ts";
 import { canAnswerApproval, frontApproval, useOx } from "./store.ts";
 
@@ -66,7 +68,7 @@ function PermissionCard({
   };
   return (
     <form
-      className={styles.card}
+      className={classNames(composerStyles.backCard, styles.card)}
       aria-label="Permission request"
       onSubmit={(event) => {
         event.preventDefault();
@@ -121,7 +123,7 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
   const type = q.multiSelect ? "checkbox" : "radio";
   return (
     <form
-      className={styles.card}
+      className={classNames(composerStyles.backCard, styles.card)}
       aria-label="Question form"
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement) returnAction(event, advance);

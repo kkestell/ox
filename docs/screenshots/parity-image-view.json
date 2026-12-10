@@ -7,7 +7,6 @@
   ],
   "phone_actions": [
     ["click", "button", "Open attached image 1"],
-    ["wait", "heading", "Image"],
     ["wait", "img", "Image"]
   ]
 }

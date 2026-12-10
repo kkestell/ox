@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import styles from "./Attachments.module.css";
 import { type Attachment, acceptImages } from "./attachment.ts";
 import { IconButton } from "./Button.tsx";
+import composerStyles from "./Composer.module.css";
+import { classNames } from "./classNames.ts";
 
 export function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles: (files: File[]) => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -45,7 +47,11 @@ export function Attachments({
 }) {
   if (!images?.length) return null;
   return (
-    <div className={styles.strip}>
+    <section
+      className={classNames(composerStyles.backCard, styles.strip)}
+      aria-label="Attachments"
+      aria-disabled={disabled}
+    >
       {images.map((image, i) => (
         <div className={styles.thumb} key={image.key}>
           <Preview image={image} name={`Image ${i + 1} of ${images.length}`} />
@@ -57,6 +63,6 @@ export function Attachments({
           />
         </div>
       ))}
-    </div>
+    </section>
   );
 }
