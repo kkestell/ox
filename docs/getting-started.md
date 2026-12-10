@@ -85,8 +85,8 @@ this example is a small static site generator called `harbor`.
 1. Choose **Files** (the folder at the top right). The file tree opens beside
    the transcript on the desktop, or on its own screen on a phone. In a Git
    repository, its first line shows the branch and the lines added and removed.
-2. Open folders in the tree, then choose a file the agent mentioned. The file
-   replaces the transcript in a read-only, syntax-highlighted view.
+2. Open folders in the tree, then choose a file the agent mentioned. Ox shows it
+   in a read-only, syntax-highlighted view.
 
 <picture>
   <source
