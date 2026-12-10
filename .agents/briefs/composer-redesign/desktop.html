@@ -1,0 +1,543 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 48px 48px;
+    width: 1100px;
+    background: #fafafa;
+    color: #333;
+    font: 14px/1.35 ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #888; margin-bottom: 28px; }
+  .stage { display: flex; gap: 40px; align-items: flex-start; }
+  .main { width: 700px; flex: none; }
+  .side { flex: 1; display: flex; flex-direction: column; gap: 22px; padding-top: 4px; }
+
+  .box { border: 2px solid #555; border-radius: 14px; background: #fff; }
+  .ph { background: #e6e6e6; border-radius: 6px; }
+  .tag { color: #888; font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .grow { flex: 1; }
+
+  .back {
+    margin: 0 22px -18px;
+    padding: 12px 16px 30px;
+    border: 2px solid #555;
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    background: #efefef;
+    position: relative;
+  }
+  .line { height: 12px; margin: 6px 0; }
+
+  .icon {
+    width: 30px; height: 30px; border: 2px solid #555; border-radius: 8px;
+    display: grid; place-items: center; font-weight: 700; flex: none; background: #fff;
+  }
+  .surface { position: relative; padding: 10px 12px; }
+  .editor { padding: 6px 4px; color: #999; min-height: 54px; }
+  .disc {
+    width: 30px; height: 30px; border-radius: 50%; background: #555; color: #fff;
+    display: grid; place-items: center; font: 700 16px/1 sans-serif; flex: none;
+  }
+  .disc svg { display: block; }
+  .disc.none {
+    background: #fff; border: 2px dashed #888; color: #888; font: 700 14px/1 sans-serif;
+  }
+  .muted { color: #999; }
+  .model { font-weight: 700; }
+  svg { stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .popover {
+    position: relative; width: 100%; padding: 6px; display: block;
+    border: 2px solid #555; border-radius: 10px; background: #fff; box-shadow: 3px 3px 0 #ccc;
+  }
+  .popover .sel { background: #e6e6e6; }
+  .mrow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+  .mrow .ph { display: block; height: 10px; }
+  .mrow.head { font-size: 12px; color: #888; }
+  .sq { width: 16px; height: 16px; border: 2px solid #555; border-radius: 5px; flex: none; background: #fff; }
+  .col { display: block; flex: 1; min-width: 0; }
+  .col .ph { margin-top: 4px; }
+  .check { margin-left: auto; font-weight: 700; }
+
+  .note { border-left: 3px solid #bbb; padding-left: 10px; }
+  .note b { display: block; margin-bottom: 2px; }
+  .variants { display: flex; gap: 22px; align-items: flex-start; margin-top: 8px; }
+  .variants figure { margin: 0; text-align: center; font-size: 12px; color: #777; }
+  .variants .disc { margin: 0 auto 4px; }
+
+  .num {
+    display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+    background: #333; color: #fff; font: 700 11px/1 sans-serif; flex: none;
+  }
+  .pin { position: absolute; }
+  .cap { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .slot { position: relative; display: flex; align-items: center; gap: 6px; }
+  .below { left: 50%; margin-left: -10px; top: calc(100% + 17px); }
+  .grid { display: grid; grid-template-columns: 340px 340px; gap: 28px 20px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 28px; }
+
+  /* additions for this design */
+  .i { width: 18px; height: 18px; flex: none; }
+  .i.s { width: 14px; height: 14px; }
+  .above { left: 50%; margin-left: -10px; bottom: calc(100% + 6px); }
+  .under { left: 50%; margin-left: -10px; top: calc(100% + 8px); }
+  .strip { display: flex; align-items: center; gap: 16px; padding: 8px 8px 0; font-size: 13px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px;
+    border: 2px solid #555; border-radius: 999px; background: #fff; font-size: 13px; white-space: nowrap;
+  }
+  .chip.inv { background: #555; color: #fff; }
+  .chip.sm { font-size: 11px; padding: 0 7px 0 5px; gap: 4px; }
+  .ring {
+    display: inline-block; width: 18px; height: 18px; border-radius: 50%; flex: none;
+    background: conic-gradient(#555 0 var(--p), #d4d4d4 var(--p) 100%);
+    -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 4px));
+  }
+  .ring.sm { width: 14px; height: 14px; }
+  .meter { display: inline-flex; align-items: center; gap: 6px; }
+  .disc.off { background: #ddd; color: #999; }
+  .disc.sm { width: 22px; height: 22px; }
+  .disc.stop { background: #fff; border: 2px solid #555; }
+  .disc.stop::after { content: ""; width: 10px; height: 10px; background: #555; border-radius: 2px; }
+  .disc.sm.stop::after { width: 7px; height: 7px; }
+  .split { display: inline-flex; align-items: center; background: #555; color: #fff; border-radius: 16px; padding-right: 7px; flex: none; }
+  .split .disc { background: transparent; }
+  .split.sm { border-radius: 12px; padding-right: 4px; }
+  .btn { border: 2px solid #555; border-radius: 8px; padding: 2px 9px; background: #fff; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+  .btn.fill { background: #555; color: #fff; }
+  .thumb {
+    width: 52px; height: 52px; border: 2px solid #555; border-radius: 8px; position: relative; flex: none;
+    background: repeating-linear-gradient(45deg, #fff 0 6px, #ddd 6px 12px);
+  }
+  .thumb i {
+    position: absolute; top: -8px; right: -8px; width: 18px; height: 18px; border-radius: 50%;
+    background: #555; color: #fff; font: 700 11px/18px sans-serif; text-align: center; font-style: normal;
+  }
+  .thumb.bad { background: #fff; border-style: dashed; display: grid; place-items: center; color: #555; }
+  .qrow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin-top: 5px; border: 2px solid #555; border-radius: 8px; background: #fff; font-size: 12px; }
+  .mini { padding: 8px 10px; }
+  .mini .ed { min-height: 30px; padding: 4px 2px; font-size: 12px; color: #999; }
+  .mstrip { display: flex; align-items: center; gap: 10px; padding: 6px 6px 0; font-size: 11px; }
+  .kbd { display: inline-block; border: 1px solid #999; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 11px; background: #fff; color: #333; white-space: nowrap; }
+  .seg { display: flex; border: 2px solid #555; border-radius: 8px; overflow: hidden; margin: 4px 8px 4px; font-size: 12px; }
+  .seg span { flex: 1; text-align: center; padding: 3px 0; border-left: 1px solid #bbb; }
+  .seg span:first-child { border-left: 0; }
+  .seg .on { background: #555; color: #fff; }
+  .field { display: flex; align-items: center; gap: 6px; border: 2px solid #555; border-radius: 7px; padding: 3px 8px; font-size: 12px; color: #999; background: #fff; }
+  .mono { background: #efefef; border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+  .bar { position: relative; display: block; height: 10px; border: 2px solid #555; border-radius: 6px; background: #e6e6e6; margin: 6px 8px 2px; }
+  .bar .f { position: absolute; left: 0; top: 0; bottom: 0; width: var(--p); background: #555; border-radius: 3px 0 0 3px; }
+  .bar .pace { position: absolute; top: -6px; bottom: -6px; width: 2px; left: var(--p); background: #333; }
+  .card { border: 2px solid #555; border-radius: 14px; background: #fff; padding: 10px 12px; }
+  .opt { display: flex; align-items: center; gap: 8px; padding: 3px 4px; font-size: 12px; }
+  .lock { background: #f2f2f2; }
+  table.keys { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.keys td { padding: 3px 4px; vertical-align: top; border-top: 1px solid #ddd; }
+  table.keys td:first-child { white-space: nowrap; width: 1%; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="i-slash" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 15 15 9"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-shield-alert" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4M12 16h.01"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-steer" viewBox="0 0 24 24"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h2M20 8v11a2 2 0 0 1-2 2h-2M9 15l3-3 3 3M12 12v9"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/></symbol>
+</svg>
+
+  <h1>Ox composer — desktop (low-fi)</h1>
+  <div class="sub">Main drawing: agent working, two messages set aside, a new draft with an image. Greyscale; icons are Lucide.</div>
+
+  <div class="stage">
+    <div class="main">
+      <!-- 1 Set-aside messages tucked behind the box -->
+      <div class="back">
+        <span class="num pin" style="left:-34px;top:10px">1</span>
+        <div class="row tag" style="gap:6px"><svg class="i s"><use href="#i-clock"/></svg>Queued · 2 · each sends as its own turn when this one ends</div>
+        <div class="qrow"><span class="tag">1</span><span class="ph" style="height:10px;width:46%"></span><span class="grow"></span>
+          <span class="btn"><svg class="i s"><use href="#i-steer"/></svg>Steer now</span><svg class="i s"><use href="#i-pencil"/></svg><svg class="i s"><use href="#i-x"/></svg></div>
+        <div class="qrow"><span class="tag">2</span><span class="ph" style="height:10px;width:30%"></span><span class="grow"></span>
+          <span class="btn"><svg class="i s"><use href="#i-steer"/></svg>Steer now</span><svg class="i s"><use href="#i-pencil"/></svg><svg class="i s"><use href="#i-x"/></svg></div>
+      </div>
+
+      <!-- Box -->
+      <div class="box surface">
+        <span class="num pin" style="left:-34px;top:22px">2</span>
+        <span class="num pin" style="left:-34px;top:86px">3</span>
+        <div class="row" style="padding:6px 4px 2px;gap:14px">
+          <div class="thumb"><i>×</i></div>
+          <div class="thumb"><i>×</i></div>
+        </div>
+        <div class="editor row" style="gap:2px;align-items:flex-start">
+          <div class="ph line" style="width:58%;margin:6px 0"></div><span style="color:#333">▍</span>
+        </div>
+        <div class="row">
+          <div class="slot"><div class="icon" style="border-color:transparent"><svg class="i"><use href="#i-plus"/></svg></div><span class="num pin above">4</span></div>
+          <div class="slot"><div class="icon" style="border-color:transparent"><svg class="i"><use href="#i-slash"/></svg></div><span class="num pin above">5</span></div>
+          <span class="grow"></span>
+          <span class="tag">↵ queues · ⌘↵ steers</span>
+          <div class="slot"><div class="disc stop"></div><span class="num pin above">6</span></div>
+          <div class="slot"><span class="split"><span class="disc"><svg class="i" style="stroke:#fff"><use href="#i-queue"/></svg></span><svg class="i s" style="stroke:#fff"><use href="#i-chev"/></svg></span><span class="num pin above">7</span></div>
+        </div>
+      </div>
+
+      <!-- Session strip -->
+      <div class="strip">
+        <div class="slot"><span class="chip"><svg class="i s"><use href="#i-shield"/></svg>Auto<svg class="i s"><use href="#i-chev"/></svg></span><span class="num pin under">8</span></div>
+        <span class="grow"></span>
+        <div class="slot"><span><span class="model">Opus 5.5</span> <span class="muted">High</span></span><svg class="i s"><use href="#i-chev"/></svg><span class="num pin under">9</span></div>
+        <div class="slot"><span class="meter"><span class="ring" style="--p:42%"></span>42%</span><span class="num pin under">10</span></div>
+      </div>
+      <div style="height:52px"></div>
+
+      <div class="grid">
+        <div class="stack">
+
+          <!-- 11 action button states -->
+          <div>
+            <div class="cap"><span class="num">11</span><span class="tag">Action buttons — one per state</span></div>
+            <div class="variants" style="margin-top:0;gap:14px;flex-wrap:wrap">
+              <figure><div class="disc off"><svg class="i"><use href="#i-up"/></svg></div>idle<br>empty</figure>
+              <figure><div class="disc"><svg class="i" style="stroke:#fff"><use href="#i-up"/></svg></div>idle<br>typed</figure>
+              <figure><div class="disc off"><svg class="i"><use href="#i-loader"/></svg></div>starting</figure>
+              <figure><div class="disc stop"></div>working<br>empty</figure>
+              <figure><div class="row" style="gap:4px;justify-content:center;margin-bottom:4px"><div class="disc stop" style="margin:0"></div><span class="split"><span class="disc" style="margin:0"><svg class="i" style="stroke:#fff"><use href="#i-queue"/></svg></span><svg class="i s" style="stroke:#fff"><use href="#i-chev"/></svg></span></div>working<br>typed</figure>
+            </div>
+          </div>
+
+          <!-- 12 send menu -->
+          <div>
+            <div class="cap"><span class="num">12</span><span class="tag">Send menu — ▾ on 7, or right-click</span></div>
+            <div class="popover">
+              <span class="mrow sel"><svg class="i s"><use href="#i-queue"/></svg>Queue for after this turn<span class="check"><span class="kbd">↵</span></span></span>
+              <span class="mrow"><svg class="i s"><use href="#i-steer"/></svg>Steer now<span class="check"><span class="kbd">⌘↵</span></span></span>
+              <span class="mrow"><svg class="i s"><use href="#i-up"/></svg>Stop and send<span class="check"><span class="kbd">⌘⇧↵</span></span></span>
+            </div>
+          </div>
+
+          <!-- 13 slash menu -->
+          <div>
+            <div class="cap"><span class="num">13</span><span class="tag">Commands and skills — / in text or 5</span></div>
+            <div class="popover">
+              <span class="mrow head">Commands</span>
+              <span class="mrow sel"><svg class="i s"><use href="#i-terminal"/></svg><span><b>/re</b>view</span><span class="ph grow"></span></span>
+              <span class="mrow"><svg class="i s"><use href="#i-terminal"/></svg><span><b>/re</b>name</span><span class="ph grow"></span></span>
+              <span class="mrow head">Skills</span>
+              <span class="mrow"><svg class="i s"><use href="#i-sparkles"/></svg><span><b>re</b>lease-notes</span><span class="ph grow"></span></span>
+              <span class="mrow"><svg class="i s"><use href="#i-sparkles"/></svg><span>code-<b>re</b>view</span><span class="ph grow"></span></span>
+              <span class="mrow tag" style="border-top:1px solid #ddd;margin-top:4px;padding-top:6px">↑↓ choose · ↵ or tab insert · esc close</span>
+            </div>
+            <div class="box mini" style="margin-top:8px">
+              <div class="ed row" style="gap:6px;color:#333"><span class="chip sm"><svg class="i s"><use href="#i-terminal"/></svg>/review</span><span class="ph" style="height:8px;width:30%"></span>▍</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm"><svg class="i s" style="stroke:#fff"><use href="#i-up"/></svg></div></div>
+            </div>
+          </div>
+
+          <!-- 14 attachments -->
+          <div>
+            <div class="cap"><span class="num">14</span><span class="tag">Images — preview, remove, rejected</span></div>
+            <div class="box mini">
+              <div class="row" style="gap:14px;padding:6px 2px 4px;align-items:flex-start">
+                <figure style="margin:0;text-align:center" class="tag"><div class="thumb"><i>×</i></div>ok</figure>
+                <figure style="margin:0;text-align:center;width:84px" class="tag"><div class="thumb bad" style="margin:0 auto"><svg class="i"><use href="#i-alert"/></svg><i>×</i></div>14 MB<br>max 5 MB</figure>
+                <figure style="margin:0;text-align:center;width:84px" class="tag"><div class="thumb bad" style="margin:0 auto"><svg class="i"><use href="#i-alert"/></svg><i>×</i></div>.pdf<br>images only</figure>
+              </div>
+              <div class="ed">Write to the agent</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm"><svg class="i s" style="stroke:#fff"><use href="#i-up"/></svg></div></div>
+            </div>
+            <div class="box mini" style="margin-top:10px;border-style:dashed;text-align:center;padding:16px" >
+              <span class="row tag" style="justify-content:center;gap:6px"><svg class="i s"><use href="#i-image"/></svg>Drop images to attach</span>
+            </div>
+          </div>
+
+          <!-- 15 model picker -->
+          <div>
+            <div class="cap"><span class="num">15</span><span class="tag">Model and effort — from 9, ⌘⇧M</span></div>
+            <div class="popover">
+              <div class="field" style="margin:2px 2px 6px"><svg class="i s"><use href="#i-search"/></svg>Search models▍</div>
+              <span class="mrow head">Claude Code</span>
+              <span class="mrow sel">Opus 5.5<span class="check">✓</span></span>
+              <span class="mrow">Sonnet 5.5</span>
+              <span class="mrow">Haiku 5.5</span>
+              <span class="mrow head">Pi</span>
+              <span class="mrow">Sonnet 5.5</span>
+              <span class="mrow">GPT-6.1 Terra</span>
+              <span class="mrow head">Ur</span>
+              <span class="mrow">DeepSeek V4</span>
+              <span class="mrow tag">⋯ list scrolls; search filters all groups</span>
+              <span class="mrow head" style="border-top:1px solid #ddd;margin-top:4px;padding-top:6px">Effort · Opus 5.5</span>
+              <span class="seg"><span>Low</span><span>Medium</span><span class="on">High</span><span>Max</span></span>
+            </div>
+          </div>
+
+          <!-- 16 mode menu -->
+          <div>
+            <div class="cap"><span class="num">16</span><span class="tag">Permission mode — from 8</span></div>
+            <div class="popover">
+              <span class="mrow head">When does the agent ask first?</span>
+              <span class="mrow"><svg class="i s"><use href="#i-shield"/></svg><span class="col">Manual<span class="ph"></span></span></span>
+              <span class="mrow sel"><svg class="i s"><use href="#i-shield"/></svg><span class="col">Auto<span class="ph"></span></span><span class="check">✓</span></span>
+              <span class="mrow"><svg class="i s"><use href="#i-shield-alert"/></svg><span class="col">YOLO<span class="ph" style="width:80%"></span></span></span>
+            </div>
+            <div class="row tag" style="margin-top:10px;gap:10px">
+              chip when on:
+              <span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Manual</span>
+              <span class="chip sm inv"><svg class="i s" style="stroke:#fff"><use href="#i-shield-alert"/></svg>YOLO</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <!-- 17 meter popover -->
+          <div>
+            <div class="cap"><span class="num">17</span><span class="tag">Context and usage — from 10</span></div>
+            <div class="popover">
+              <span class="mrow head">Context window</span>
+              <span class="mrow"><b>42%</b><span class="grow"></span><span class="tag">84.2k / 200k tokens</span></span>
+              <span class="bar" style="--p:42%"><span class="f"></span></span>
+              <span class="mrow head" style="border-top:1px solid #ddd;margin-top:6px;padding-top:6px">Usage · Claude Code</span>
+              <span class="mrow"><b>5-hour</b><span class="grow"></span>62%</span>
+              <span class="bar" style="--p:62%"><span class="f"></span><span class="pace" style="--p:48%"></span></span>
+              <span class="mrow tag">ahead of pace · resets in 2h 14m</span>
+              <span class="mrow"><b>Weekly</b><span class="grow"></span>31%</span>
+              <span class="bar" style="--p:31%"><span class="f"></span><span class="pace" style="--p:55%"></span></span>
+              <span class="mrow tag">behind pace · resets Thu 09:00</span>
+              <span class="mrow tag" style="border-top:1px solid #ddd;margin-top:6px;padding-top:6px">│ = even pace · updated 1 min ago</span>
+            </div>
+          </div>
+
+          <!-- 18 idle -->
+          <div>
+            <div class="cap"><span class="num">18</span><span class="tag">Idle</span></div>
+            <div class="box mini">
+              <div class="ed">Write to the agent · / for commands</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm off"><svg class="i s"><use href="#i-up"/></svg></div></div>
+            </div>
+            <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Auto</span><span class="grow"></span><b>Opus 5.5</b><span class="muted">High</span><span class="ring sm" style="--p:12%"></span>12%</div>
+          </div>
+
+          <!-- 19 typing -->
+          <div>
+            <div class="cap"><span class="num">19</span><span class="tag">Typing — grows to 40% of window, then scrolls</span></div>
+            <div class="box mini">
+              <div class="ph" style="height:8px;width:55%;margin:4px 2px;opacity:.35"></div>
+              <div class="ph" style="height:8px;width:82%;margin:4px 2px"></div>
+              <div class="ph" style="height:8px;width:64%;margin:4px 2px"></div>
+              <div class="ph" style="height:8px;width:74%;margin:4px 2px"></div>
+              <div class="row" style="gap:2px;margin:4px 2px"><div class="ph" style="height:8px;width:40%"></div><span style="font-size:11px">▍</span></div>
+              <div class="row tag" style="margin-top:6px"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm"><svg class="i s" style="stroke:#fff"><use href="#i-up"/></svg></div></div>
+            </div>
+            <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Auto</span><span class="grow"></span><b>Opus 5.5</b><span class="muted">High</span><span class="ring sm" style="--p:12%"></span>12%</div>
+          </div>
+
+          <!-- 20 working, empty -->
+          <div>
+            <div class="cap"><span class="num">20</span><span class="tag">Agent working, no draft</span></div>
+            <div class="box mini">
+              <div class="ed">Queue a follow-up · ⌘↵ steers now</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span>esc stops<div class="disc sm stop"></div></div>
+            </div>
+            <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Auto</span><span class="grow"></span><b>Opus 5.5</b><span class="muted">High</span><span class="ring sm" style="--p:42%"></span>42%</div>
+          </div>
+
+          <!-- 21 set-aside editing -->
+          <div>
+            <div class="cap"><span class="num">21</span><span class="tag">Queued messages — editing one</span></div>
+            <div class="back" style="margin:0 14px -14px;padding:8px 10px 22px">
+              <div class="row tag" style="gap:6px"><svg class="i s"><use href="#i-clock"/></svg>Queued · 2</div>
+              <div class="qrow" style="display:block">
+                <div class="ph" style="height:8px;width:80%;margin:4px 0"></div>
+                <div class="row" style="gap:2px"><div class="ph" style="height:8px;width:44%"></div>▍</div>
+                <div class="row" style="justify-content:flex-end;margin-top:4px;gap:6px"><span class="tag">esc</span><span class="btn">Cancel</span><span class="tag">↵</span><span class="btn fill">Save</span></div>
+              </div>
+              <div class="qrow"><span class="tag">2</span><span class="ph" style="height:8px;width:36%"></span><span class="grow"></span><svg class="i s"><use href="#i-steer"/></svg><svg class="i s"><use href="#i-pencil"/></svg><svg class="i s"><use href="#i-x"/></svg></div>
+            </div>
+            <div class="box mini">
+              <div class="ed">Queue a follow-up · ⌘↵ steers now</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm stop"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <!-- 22 permission -->
+          <div>
+            <div class="cap"><span class="num">22</span><span class="tag">Permission request — replaces the box</span></div>
+            <div class="card">
+              <div class="row" style="gap:8px"><svg class="i"><use href="#i-shield-alert"/></svg><b style="font-size:13px">Run a command?</b><span class="grow"></span><span class="tag">1 of 2</span></div>
+              <div class="mono"><div class="ph" style="height:8px;width:86%;background:#d6d6d6"></div><div class="ph" style="height:8px;width:52%;margin-top:5px;background:#d6d6d6"></div></div>
+              <div class="field">Reply (optional) — tell the agent why or what instead</div>
+              <div class="row" style="justify-content:flex-end;gap:6px;margin-top:8px">
+                <span class="btn">Deny <span class="kbd">2</span></span>
+                <span class="btn fill">Allow <span class="kbd" style="color:#333">1</span></span>
+              </div>
+              <div class="tag" style="margin-top:6px">↵ in the reply denies with it · draft kept</div>
+            </div>
+            <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Manual</span><span class="grow"></span><b>Opus 5.5</b><span class="muted">High</span><span class="ring sm" style="--p:42%"></span>42%</div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <!-- 23 question -->
+          <div>
+            <div class="cap"><span class="num">23</span><span class="tag">Questions — one step per question</span></div>
+            <div class="card">
+              <div class="row" style="gap:8px"><svg class="i"><use href="#i-help"/></svg><b style="font-size:13px">Scope</b><span class="tag">✓ Tests</span><span class="tag">○ Name</span><span class="grow"></span><span class="tag">1 of 3</span></div>
+              <div style="font-size:12px;margin:8px 0 2px">Which files may change? <span class="tag">choose any</span></div>
+              <div class="opt"><span class="sq" style="background:#555"></span><span class="col">src/parser.ts<span class="ph" style="display:block;height:6px;width:70%"></span></span><span class="kbd">1</span></div>
+              <div class="opt"><span class="sq"></span><span class="col">src/lexer.ts<span class="ph" style="display:block;height:6px;width:50%"></span></span><span class="kbd">2</span></div>
+              <div class="opt"><span class="sq"></span><span class="field grow" style="padding:1px 6px">Other…</span><span class="kbd">3</span></div>
+              <div class="row" style="justify-content:flex-end;gap:6px;margin-top:6px"><span class="btn">Back</span><span class="btn fill">Next <span class="kbd" style="color:#333">↵</span></span></div>
+            </div>
+            <div class="tag" style="margin-top:6px">Single choice: radio rows; a digit picks and advances.</div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <!-- 24 context nearly full -->
+          <div>
+            <div class="cap"><span class="num">24</span><span class="tag">Context nearly full; usage near limit</span></div>
+            <div class="box mini">
+              <div class="ed">Write to the agent · / for commands</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm off"><svg class="i s"><use href="#i-up"/></svg></div></div>
+            </div>
+            <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Auto</span><span class="grow"></span><b>Opus 5.5</b><span class="muted">High</span>
+              <span class="chip sm inv"><span class="ring sm" style="--p:92%;background:conic-gradient(#fff 0 92%,#888 92% 100%)"></span>92%</span>
+              <span class="chip sm"><svg class="i s"><use href="#i-gauge"/></svg>5h 94%</span></div>
+            <div class="tag" style="margin-top:6px">≥ 85% context: the meter inverts. A usage window ≥ 90%, or on pace to run out before reset, adds its own chip.</div>
+          </div>
+
+          <!-- 25 narrow -->
+          <div>
+            <div class="cap"><span class="num">25</span><span class="tag">Narrow window (≤ 480px)</span></div>
+            <div style="width:250px">
+              <div class="box mini">
+                <div class="ed">Write to the agent</div>
+                <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span><div class="disc sm off"><svg class="i s"><use href="#i-up"/></svg></div></div>
+              </div>
+              <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Auto</span><span class="grow"></span><b>Opus 5.5</b><span class="ring sm" style="--p:42%"></span></div>
+            </div>
+            <div class="tag" style="margin-top:6px">Effort and the percent drop out of the strip; the mode name never does.</div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <!-- 26 starting -->
+          <div>
+            <div class="cap"><span class="num">26</span><span class="tag">Session starting</span></div>
+            <div class="box mini lock">
+              <div class="ed" style="color:#333"><span class="ph" style="display:inline-block;height:8px;width:50%"></span>▍</div>
+              <div class="row tag"><svg class="i s"><use href="#i-plus"/></svg><svg class="i s"><use href="#i-slash"/></svg><span class="grow"></span>Starting session…<div class="disc sm off"><svg class="i s"><use href="#i-loader"/></svg></div></div>
+            </div>
+            <div class="mstrip"><span class="chip sm"><svg class="i s"><use href="#i-shield"/></svg>Auto</span><span class="grow"></span><b>Opus 5.5</b><span class="muted">High</span></div>
+          </div>
+
+          <!-- 27 archived -->
+          <div>
+            <div class="cap"><span class="num">27</span><span class="tag">Archived — replaces box and strip</span></div>
+            <div class="box mini lock row" style="padding:10px 12px">
+              <svg class="i"><use href="#i-archive"/></svg><span style="font-size:13px">Archived</span><span class="grow"></span>
+              <span class="btn fill"><svg class="i s" style="stroke:#fff"><use href="#i-restore"/></svg>Unarchive</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 28 keyboard -->
+      <div style="margin-top:28px">
+        <div class="cap"><span class="num">28</span><span class="tag">Keyboard (focus in the box)</span></div>
+        <div class="box" style="padding:8px 12px">
+          <table class="keys">
+            <tr><td><span class="kbd">↵</span></td><td>Send when idle. Queue while the agent works. Commits the candidate during input-method composition, never sends.</td></tr>
+            <tr><td><span class="kbd">⇧↵</span></td><td>New line.</td></tr>
+            <tr><td><span class="kbd">⌘↵</span></td><td>Steer now while working (same as ↵ when idle). <span class="kbd">⌘⇧↵</span> stops, then sends.</td></tr>
+            <tr><td><span class="kbd">esc</span></td><td>Closes the open menu, else cancels a queued-message edit, else stops the turn.</td></tr>
+            <tr><td><span class="kbd">↑</span></td><td>In an empty box: edit the last queued message.</td></tr>
+            <tr><td><span class="kbd">/</span></td><td>At the start of the box: commands and skills (13).</td></tr>
+            <tr><td><span class="kbd">⌘⇧M</span></td><td>Model and effort (15). Every strip control is also a Tab stop; menus take ↑↓, type-ahead, ↵.</td></tr>
+            <tr><td><span class="kbd">1–9</span></td><td>While a request (22, 23) is open and its reply field is empty: pick that option.</td></tr>
+            <tr><td><span class="kbd">⌘V</span></td><td>Pastes images as attachments (14).</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="note"><b><span class="num">1</span> Queue</b>
+        Messages set aside while the agent works, tucked behind the box. Each row: Steer now, edit (21), remove. Collapses to “Queued · n ›” past three rows. Gone when empty.</div>
+      <div class="note"><b><span class="num">2</span> Images</b>
+        Thumbnails above the text. Click: full-size preview. × removes. Rejected files stay as error tiles until dismissed (14).</div>
+      <div class="note"><b><span class="num">3</span> Text</b>
+        Per-session draft, text and images, kept across session switches and reloads. Grows to 40% of the window, then scrolls (19).</div>
+      <div class="note"><b><span class="num">4</span> Add image</b>
+        Opens the file picker for images. Paste and drop also attach.</div>
+      <div class="note"><b><span class="num">5</span> Commands</b>
+        Opens the commands and skills list (13), the same list as typing /.</div>
+      <div class="note"><b><span class="num">6</span> Stop</b>
+        Present whenever the agent works. Esc does the same.</div>
+      <div class="note"><b><span class="num">7</span> Send / queue</b>
+        Icon says what ↵ does: ↑ sends, ≡+ queues. ▾ opens the send menu (12). Hidden when working with an empty box.</div>
+      <div class="note"><b><span class="num">8</span> Mode chip</b>
+        Always shows the current permission mode by name. Opens 16. Inverted when the harness marks the mode as skipping approvals.</div>
+      <div class="note"><b><span class="num">9</span> Model · effort</b>
+        Model bold, effort dim, one control. Opens 15. No effort shown if the model offers none.</div>
+      <div class="note"><b><span class="num">10</span> Meter</b>
+        Context ring and percent when the harness reports it; a gauge icon when only usage is reported. Opens 17.</div>
+      <div class="note"><b><span class="num">11</span> Action states</b>
+        One cluster, five states. Waiting on you and archived replace the box, so no button shows.</div>
+      <div class="note"><b><span class="num">12</span> Send menu</b>
+        Queue, Steer now, Stop and send, with shortcuts. Highlighted row is ↵’s action.</div>
+      <div class="note"><b><span class="num">13</span> Commands</b>
+        Harness-reported commands and skills, filtered as you type, match in bold, descriptions dim. The pick becomes a token; arguments follow.</div>
+      <div class="note"><b><span class="num">14</span> Images</b>
+        Error tile names the reason and limit, as the harness reports it. Rejected files never send. Dragging over the box shows the drop target.</div>
+      <div class="note"><b><span class="num">15</span> Model picker</b>
+        Search focused on open. Grouped by harness, current ✓. Effort for the selected model as a segmented control at the foot; ←→ moves it.</div>
+      <div class="note"><b><span class="num">16</span> Mode menu</b>
+        Harness-reported modes, each with its description; ✓ on the current one. Applies to this session.</div>
+      <div class="note"><b><span class="num">17</span> Meter popover</b>
+        Context: percent and tokens. Usage: each window with percent, a pace tick at elapsed time, ahead or behind, and reset time.</div>
+      <div class="note"><b><span class="num" style="width:auto;padding:0 6px;border-radius:10px">18–21</span> Writing states</b>
+        Placeholder states the ↵ action. Working with no draft shows only stop. A queued row edits in place; ↵ saves, esc cancels.</div>
+      <div class="note"><b><span class="num">22</span> Permission</b>
+        Card in the box’s place. Options as the harness reports them, numbered. Reply goes with whichever option is clicked. The draft returns after.</div>
+      <div class="note"><b><span class="num">23</span> Questions</b>
+        One step per question, tabs show which are answered. Checkboxes for multi-select, radios otherwise, “Other…” takes text. Submit on the last step.</div>
+      <div class="note"><b><span class="num">24</span> Warnings</b>
+        Context nearly full inverts the meter; a usage window at risk adds a chip naming it.</div>
+      <div class="note"><b><span class="num">25</span> Narrow</b>
+        Strip drops effort and percent first; both stay in their popovers.</div>
+      <div class="note"><b><span class="num">26</span> Starting</b>
+        Draft can be written; the action shows a spinner with the reason beside it.</div>
+      <div class="note"><b><span class="num">27</span> Archived</b>
+        One bar, one action. Draft is kept and returns on unarchive.</div>
+      <div class="note"><b><span class="num">28</span> Keyboard</b>
+        ↵ always does what the icon in 7 shows.</div>
+    </div>
+  </div>
+</body>
+</html>
