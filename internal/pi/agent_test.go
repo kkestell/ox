@@ -568,6 +568,25 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	}
 }
 
+func TestInterruptRefusesApprovalWhilePromptUnanswered(t *testing.T) {
+	f := newFixture(t, nil)
+	f.running()
+	f.feed(toolCall("x", "bash", `{"command":"make"}`))
+	f.send("b")
+	steer := f.one("prompt")
+	f.a.Interrupt(func(error) {})
+	if err := f.a.Approve("x", agent.Allow{}); err == nil || err.Error() != "turn is stopping" {
+		t.Errorf("Approve: got %v, want turn is stopping", err)
+	}
+	f.these()
+	f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`))
+	clear := f.one("clear_queue")
+	f.feed(response(clear.ID, "clear_queue", true, ""))
+	if c := f.these("extension_ui_response", "abort")[0]; !c.Cancelled || c.ID != "x" {
+		t.Errorf("the dialog was answered %+v", c)
+	}
+}
+
 func TestInterruptControlFailure(t *testing.T) {
 	for _, failure := range []string{"clear_queue", "abort", "write"} {
 		t.Run(failure, func(t *testing.T) {
@@ -676,8 +695,8 @@ func TestInterruptKeepsFinishedToolResults(t *testing.T) {
 	}
 }
 
-// A tool call dialog Pi opens after an interrupt has started is cancelled
-// without asking, so Pi can answer the abort.
+// An interrupt refuses answers to pending approvals and cancels any new
+// tool call dialog without asking, so Pi can answer the abort.
 func TestInterruptCancelsLateToolCalls(t *testing.T) {
 	f := newFixture(t, nil)
 	f.running()
@@ -686,6 +705,15 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 	stopped := false
 	f.a.Interrupt(func(error) { stopped = true })
 	clear := f.one("clear_queue")
+	f.kinds()
+	if err := f.a.Approve("first", agent.Allow{}); err == nil || err.Error() != "turn is stopping" {
+		t.Errorf("Approve: got %v, want turn is stopping", err)
+	}
+	f.these()
+	f.wantKinds()
+	if !f.asked("first") {
+		t.Error("the approval was withdrawn before Pi cleared its queue")
+	}
 	f.feed(response(clear.ID, "clear_queue", true, ""))
 	commands := f.written()
 	if !slices.Equal(types(commands), []string{"extension_ui_response", "abort"}) || !commands[0].Cancelled || commands[0].ID != "first" {
