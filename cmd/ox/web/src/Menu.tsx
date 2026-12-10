@@ -1,11 +1,12 @@
-import { Check, ChevronRight } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import styles from "./Menu.module.css";
-import { menuPosition, type Point } from "./menu.ts";
+import type { Point } from "./menu.ts";
+import { Popover } from "./Popover.tsx";
 
 export type MenuItem = {
   id?: string;
   label: string;
+  icon?: LucideIcon;
   onSelect?: () => void;
   checked?: boolean;
   detail?: string;
@@ -21,47 +22,11 @@ export function Menu({
   onClose,
 }: {
   label: string;
-  at: Point;
+  at: Point | Element;
   items: readonly (MenuItem | MenuGroup)[];
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const menu = ref.current!;
-    const previous = document.activeElement;
-    menu.showPopover();
-    const viewport = visualViewport!;
-    const position = () => {
-      menu.style.maxHeight = `${viewport.height}px`;
-      const { x, y } = menuPosition(at, menu.getBoundingClientRect(), viewport);
-      menu.style.left = `${x}px`;
-      menu.style.top = `${y}px`;
-    };
-    position();
-    viewport.addEventListener("resize", position);
-    viewport.addEventListener("scroll", position);
-    (menu.querySelector<HTMLButtonElement>("button:enabled") ?? menu).focus({ preventScroll: true });
-    const outside = (event: PointerEvent) => {
-      if (!menu.contains(event.target as Node)) onClose();
-    };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || event.key === "Tab") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", keydown);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("keydown", keydown);
-      viewport.removeEventListener("resize", position);
-      viewport.removeEventListener("scroll", position);
-      menu.hidePopover();
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    };
-  }, [at, onClose]);
-  const renderItem = ({ id, label, onSelect, checked, detail, chevron }: MenuItem) => (
+  const renderItem = ({ id, label, icon: Icon, onSelect, checked, detail, chevron }: MenuItem) => (
     <button
       key={id ?? label}
       type="button"
@@ -72,20 +37,21 @@ export function Menu({
         onSelect?.();
       }}
     >
-      <span>{label}</span>
+      {Icon && <Icon aria-hidden />}
+      <span className={styles.label}>{label}</span>
       {detail && <span className={styles.detail}>{detail}</span>}
       {checked && <Check aria-hidden />}
       {chevron && <ChevronRight aria-hidden />}
     </button>
   );
   return (
-    <div
-      ref={ref}
-      popover="manual"
+    <Popover
+      label={label}
       role="menu"
-      aria-label={label}
-      tabIndex={-1}
+      at={at}
+      initialFocus="button:enabled"
       className={styles.menu}
+      onClose={onClose}
       onKeyDown={(event) => {
         const enabled = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
         const index = enabled.indexOf(document.activeElement as HTMLButtonElement);
@@ -103,6 +69,10 @@ export function Menu({
           case "End":
             next = enabled.length - 1;
             break;
+          case "Tab":
+            event.preventDefault();
+            onClose();
+            return;
           default:
             return;
         }
@@ -123,6 +93,6 @@ export function Menu({
           renderItem(entry)
         ),
       )}
-    </div>
+    </Popover>
   );
 }

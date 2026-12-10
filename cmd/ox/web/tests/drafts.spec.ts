@@ -119,27 +119,36 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
     if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc") requests.push(r.postDataJSON().method);
   });
   await button(page, "New Session").click();
-  const settings = button(page, "Session Settings");
+  const settings = page.getByRole("button", { name: /^Model:/ });
   const openModels = async () => {
     await settings.click();
-    await page.getByRole("menuitem", { name: /^Model/ }).click();
-    return page.getByRole("menu", { name: "Model" });
+    return page.getByRole("dialog", { name: "Model" });
   };
-  const menu = await openModels();
-  await expect(
-    menu.getByRole("group", { name: "Claude Code" }).getByRole("menuitemradio", { name: "Opus 5.5" }),
-  ).toBeChecked();
-  await expect(
-    menu.getByRole("group", { name: "Pi" }).getByRole("menuitemradio", { name: "GPT-6.2 Sol" }),
-  ).not.toBeChecked();
-  const ur = menu.getByRole("group", { name: "Ur" }).getByRole("menuitemradio", { name: "GLM 5.3 Flash" });
-  await expect(ur).not.toBeChecked();
-  await page.screenshot({ path: info.outputPath("grouped-model-menu.png") });
-  await page.keyboard.press("End");
-  await expect(menu.getByRole("menuitemradio", { name: "DeepSeek V4.1 Flash" })).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(ur).toBeFocused();
-  await ur.click();
+  const picker = await openModels();
+  const search = picker.getByRole("combobox", { name: "Search models" });
+  if (!phone()) await expect(search).toBeFocused();
+  const option = (name: string) => picker.getByRole("option", { name, exact: true });
+  await expect(option("Opus 5.5, Claude Code")).toHaveAttribute("aria-selected", "true");
+  await expect(option("GPT-6.2 Sol, Pi")).toHaveAttribute("aria-selected", "false");
+  const ur = option("GLM 5.3 Flash, Ur");
+  await expect(ur).toHaveAttribute("aria-selected", "false");
+  await page.screenshot({ path: info.outputPath("model-picker.png") });
+  await search.fill("flash");
+  const flash = picker.getByRole("option");
+  await expect(flash.first()).toHaveText(/Flash/);
+  await expect(search).toHaveAttribute("aria-activedescendant", (await flash.nth(0).getAttribute("id"))!);
+  await search.press("ArrowDown");
+  await expect(search).toHaveAttribute("aria-activedescendant", (await flash.nth(1).getAttribute("id"))!);
+  await search.fill("glm");
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(ur).toHaveAttribute("aria-selected", "true");
+  await expect(picker).toBeVisible();
+  await search.fill("absent");
+  await expect(picker.getByRole("option")).toHaveCount(0);
+  await expect(picker).toContainText("No models match.");
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
   await expect(settings).toHaveText(/GLM 5.3 FlashHigh/);
   await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
   await editor(page).fill("/");
@@ -153,7 +162,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await page.reload();
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   await openModels();
-  await expect(ur).toBeChecked();
+  await expect(ur).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await page.screenshot({ path: info.outputPath("ready-image-only.png") });
   const gate = Promise.withResolvers<void>();

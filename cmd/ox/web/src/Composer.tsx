@@ -159,7 +159,9 @@ export function Composer({
       </div>
       {((settings && onChoose) || context || usage.length > 0) && (
         <div className={styles.status}>
-          {settings && onChoose && <SettingsControl view={settings} active={active} onChoose={onChoose} />}
+          {settings && onChoose && (
+            <SettingsControl view={settings} active={active} layout={layout} onChoose={onChoose} />
+          )}
           {context && <ContextRing context={context} />}
           {usage.length > 0 && <StatusLine usage={usage} />}
         </div>

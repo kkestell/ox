@@ -1,25 +1,26 @@
 import type { Catalog, Defaults, ModelEffort, Option, Settings } from "./protocol.ts";
 
 export type Configuration = Settings & { pending?: ModelEffort };
-export type Selection =
-  | { field: "model"; value: string; harness: string }
-  | { field: "effort" | "permission_mode"; value: string };
-type Choice = { selection: Selection; name: string; checked: boolean };
-type ChoiceGroup = { heading?: { id: string; label: string }; choices: Choice[] };
-export type SettingMenu = {
-  field: keyof Settings;
-  title: string;
-  label: string;
-  groups: ChoiceGroup[];
+export type ModelSelection = { field: "model"; value: string; harness: string };
+export type Selection = ModelSelection | { field: "effort" | "permission_mode"; value: string };
+export type Choice<S extends Selection = Selection> = { selection: S; name: string; checked: boolean };
+export type SettingMenu<S extends Selection = Selection> = { label: string; choices: Choice<S>[]; enabled: boolean };
+export type SettingsView = {
+  harness: string;
+  fields: {
+    model: SettingMenu<ModelSelection>;
+    effort: SettingMenu;
+    permission_mode: SettingMenu;
+  };
   enabled: boolean;
+  pending: boolean;
 };
-export type SettingsView = { harness: string; fields: SettingMenu[]; enabled: boolean; pending: boolean };
 
 export function efforts(catalog: Catalog | undefined, harness: string, model: string): readonly Option[] {
   return catalog?.harnesses[harness]?.models.find((m) => m.id === model)?.efforts ?? [];
 }
 
-function harnessLabel(harness: string): string {
+export function harnessLabel(harness: string): string {
   switch (harness) {
     case "claude":
       return "Claude Code";
@@ -30,6 +31,16 @@ function harnessLabel(harness: string): string {
     default:
       return harness;
   }
+}
+
+// matchingModels keeps the model choices whose name or harness contains the
+// query, ignoring case.
+export function matchingModels(choices: readonly Choice<ModelSelection>[], query: string): Choice<ModelSelection>[] {
+  const needle = query.trim().toLowerCase();
+  return choices.filter(
+    ({ name, selection }) =>
+      name.toLowerCase().includes(needle) || harnessLabel(selection.harness).toLowerCase().includes(needle),
+  );
 }
 
 function sameSelection(a: Selection, b: Selection): boolean {
@@ -44,47 +55,36 @@ function projectSettings(
   catalog: Catalog | undefined,
   chosen: Defaults,
   enabled: boolean,
-  grouped: boolean,
+  allHarnesses: boolean,
   pending: boolean,
 ): SettingsView {
-  const modelGroups = (grouped ? Object.keys(catalog?.harnesses ?? {}).sort() : [chosen.harness])
-    .map((harness) => ({
-      heading: grouped ? { id: harness, label: harnessLabel(harness) } : undefined,
-      choices: (catalog?.harnesses[harness]?.models ?? []).map(
-        (model): Choice => ({
-          selection: { field: "model", value: model.id, harness },
-          name: model.name,
-          checked: harness === chosen.harness && model.id === chosen.model,
-        }),
-      ),
-    }))
-    .filter((group) => !grouped || group.choices.length > 0);
-  const flat = (field: "effort" | "permission_mode", options: readonly Option[]): ChoiceGroup[] => [
-    {
-      choices: options.map((option) => ({
-        selection: { field, value: option.id },
-        name: option.name,
-        checked: option.id === chosen[field],
-      })),
-    },
-  ];
-  const menu = (field: keyof Settings, title: string, groups: ChoiceGroup[], minimum = 1): SettingMenu => {
-    const choices = groups.flatMap((group) => group.choices);
-    return {
-      field,
-      title,
-      groups,
-      label: choices.find((choice) => choice.checked)?.name ?? chosen[field],
-      enabled: enabled && choices.length >= minimum,
-    };
-  };
+  const models = (allHarnesses ? Object.keys(catalog?.harnesses ?? {}).sort() : [chosen.harness]).flatMap((harness) =>
+    (catalog?.harnesses[harness]?.models ?? []).map(
+      (model): Choice<ModelSelection> => ({
+        selection: { field: "model", value: model.id, harness },
+        name: model.name,
+        checked: harness === chosen.harness && model.id === chosen.model,
+      }),
+    ),
+  );
+  const flat = (field: "effort" | "permission_mode", options: readonly Option[]): Choice[] =>
+    options.map((option) => ({
+      selection: { field, value: option.id },
+      name: option.name,
+      checked: option.id === chosen[field],
+    }));
+  const menu = <S extends Selection>(field: keyof Settings, choices: Choice<S>[], minimum = 1): SettingMenu<S> => ({
+    choices,
+    label: choices.find((choice) => choice.checked)?.name ?? chosen[field],
+    enabled: enabled && choices.length >= minimum,
+  });
   return {
     harness: chosen.harness,
-    fields: [
-      menu("model", "Model", modelGroups),
-      menu("effort", "Effort", flat("effort", efforts(catalog, chosen.harness, chosen.model)), 2),
-      menu("permission_mode", "Permission Mode", flat("permission_mode", catalog?.permission_modes ?? [])),
-    ],
+    fields: {
+      model: menu("model", models),
+      effort: menu("effort", flat("effort", efforts(catalog, chosen.harness, chosen.model)), 2),
+      permission_mode: menu("permission_mode", flat("permission_mode", catalog?.permission_modes ?? [])),
+    },
     enabled,
     pending,
   };
@@ -111,13 +111,8 @@ export function draftSettingMenus(catalog: Catalog | undefined, defaults: Defaul
 }
 
 export function canChoose(view: SettingsView, selection: Selection): boolean {
-  const menu = view.fields.find((m) => m.field === selection.field);
-  return (
-    !!menu?.enabled &&
-    menu.groups.some((group) =>
-      group.choices.some((choice) => !choice.checked && sameSelection(choice.selection, selection)),
-    )
-  );
+  const menu: SettingMenu = view.fields[selection.field];
+  return menu.enabled && menu.choices.some((choice) => !choice.checked && sameSelection(choice.selection, selection));
 }
 
 export function chooseDraftSettings(
