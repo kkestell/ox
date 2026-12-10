@@ -99,7 +99,6 @@
       "names": [
         "list_models",
         "list_sessions",
-        "list_children",
         "send_message",
         "report_to_parent",
         "read_session",

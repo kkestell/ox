@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -37,14 +36,14 @@ func TestListSessionsReadsEachSessionFromItsOwner(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
 	const caller, first, last = "caller-session", "first-session", "last-session"
-	storeParked(t, st, dir, &store.Session{ID: caller, Harness: "fake"}, &store.Session{ID: first, Harness: "fake"}, &store.Session{ID: last, Harness: "fake", Child: &store.Child{ParentID: caller, Name: "last", Title: "Last"}})
-	read, blocked, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	storeParked(t, st, dir, &store.Session{ID: caller, Harness: "fake"}, &store.Session{ID: first, Harness: "fake"}, &store.Session{ID: last, Harness: "fake"})
+	read, release := make(chan struct{}), make(chan struct{})
 	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
 		if o.SessionID == first {
 			return snapshotReadAgent{a, func() { close(read) }}, err
 		}
-		return snapshotReadAgent{a, func() { close(blocked); <-release }}, err
+		return snapshotReadAgent{a, func() { <-release }}, err
 	}}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
@@ -68,13 +67,6 @@ func TestListSessionsReadsEachSessionFromItsOwner(t *testing.T) {
 	// The owner must finish its list read before it handles destroy. The
 	// tool can't assemble its response yet, because the other read is gated.
 	c.call("session/destroy", map[string]string{"session_id": first})
-	// The child is stuck answering list_sessions. Inventory uses its
-	// published state instead of waiting on that goroutine again.
-	<-blocked
-	wantChild := map[string]any{"session_id": last, "name": "last", "label": "Last", "state": agent.StateBackground}
-	if got := childrenListed(t, mcp, map[string]any{}); len(got) != 1 || !maps.Equal(got[0], wantChild) {
-		t.Fatalf("list_children while the child was blocked: %v, want only %v", got, wantChild)
-	}
 	unblock()
 	response := mcp.response(listing)
 	var result struct {
@@ -222,16 +214,6 @@ func TestReadSession(t *testing.T) {
 	}
 }
 
-func childrenListed(t *testing.T, mcp *client, arguments map[string]any) []map[string]any {
-	t.Helper()
-	text, refused := mcp.tool("list_children", arguments)
-	var children []map[string]any
-	if refused || json.Unmarshal([]byte(text), &children) != nil || children == nil {
-		t.Fatalf("list_children %v returned %q, refused %v", arguments, text, refused)
-	}
-	return children
-}
-
 // Claude in a session starts children, down to the configured depth, which
 // take its settings and directory unless the call overrides them, hear from it
 // first, list beneath it, show their own directory's files, and outlive a
@@ -368,24 +350,6 @@ func TestCreateSession(t *testing.T) {
 		t.Fatalf("list_sessions listed %s", text)
 	}
 
-	wantWorker := map[string]any{"name": "worker", "session_id": worker.SessionID, "label": "Worker", "state": "idle"}
-	for _, args := range []map[string]any{{}, {"name": "worker"}} {
-		if got := childrenListed(t, fromA, args); len(got) != 1 || !maps.Equal(got[0], wantWorker) {
-			t.Fatalf("list_children %v listed %v, want only %v", args, got, wantWorker)
-		}
-	}
-	if got := childrenListed(t, fromA, map[string]any{"name": "missing"}); len(got) != 0 {
-		t.Fatalf("missing child lookup returned %v", got)
-	}
-	for _, name := range []string{"Bad", ""} {
-		if text, refused := fromA.tool("list_children", map[string]string{"name": name}); !refused || text != "name must be lowercase letters, digits, and hyphens, starting with a letter or digit" {
-			t.Fatalf("list_children with bad name %q returned %q, refused %v", name, text, refused)
-		}
-	}
-	if text, refused := fromA.tool("list_children", map[string]any{"include_archived": "false"}); !refused || text != "invalid arguments" {
-		t.Fatalf("list_children with invalid arguments returned %q, refused %v", text, refused)
-	}
-
 	t.Log("the call overrides the model and directory")
 	other := fromA.child(map[string]string{"name": "other", "title": "Other", "message": "hi", "model": "n"})
 	if other.Model != "n" || other.Effort != "medium" {
@@ -440,7 +404,7 @@ func TestCreateSession(t *testing.T) {
 		{map[string]string{"name": "x", "title": "T", "message": "hi", "harness": "nope"}, `harness "nope" is not configured`},
 		{map[string]string{"name": "x", "title": "T", "message": "hi", "harness": "broken"}, "model is required with another harness"},
 		{map[string]string{"name": "x", "title": "T", "message": "hi", "model": "x"}, `model "x" is not configured`},
-		{map[string]string{"name": "worker", "title": "T", "message": "hi"}, `a child named "worker" already exists: session ` + worker.SessionID + ", idle"},
+		{map[string]string{"name": "worker", "title": "T", "message": "hi"}, `a child named "worker" already exists`},
 	} {
 		if text, refused := fromA.tool("create_session", refusal.arguments); !refused || text != refusal.want {
 			t.Fatalf("create_session %v returned %q, %v, not the refusal %q", refusal.arguments, text, refused, refusal.want)
@@ -471,14 +435,6 @@ func TestCreateSession(t *testing.T) {
 		}
 	}
 	fromA.child(map[string]string{"name": "doomed", "title": "Doomed", "message": "hi"})
-
-	var names []string
-	for _, entry := range childrenListed(t, fromA, map[string]any{}) {
-		names = append(names, fmt.Sprint(entry["name"]))
-	}
-	if !slices.Equal(names, []string{"worker", "other", "low", "abs", "sub", "auto", "doomed"}) {
-		t.Fatalf("children in creation order: %v", names)
-	}
 
 	t.Log("children outlive a restart")
 	before := allListed(t, c)
@@ -636,62 +592,6 @@ func (a sendGateAgent) Send(input agent.Input) error {
 		return err
 	}
 	return a.Agent.Send(input)
-}
-
-func TestInterruptedCreateSessionLeavesChildToFind(t *testing.T) {
-	const parent = "parent-session"
-	st := openStore(t)
-	storeParked(t, st, t.TempDir(), fakeSession(parent))
-	synctest.Test(t, func(t *testing.T) {
-		gated, release := make(chan string), make(chan struct{})
-		start := func(o agent.Options) (agent.Agent, error) {
-			a, err := fake.Start(o)
-			if err != nil || o.SessionID == parent {
-				return a, err
-			}
-			gate := sync.OnceFunc(func() { gated <- o.SessionID; <-release })
-			return sendGateAgent{a, func(agent.Input) error { gate(); return nil }}, nil
-		}
-		s, err := newServer(st, fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(s.Close)
-		c, original, recovery := connect(t, s), connect(t, s), connect(t, s)
-		c.inBubble, original.inBubble, recovery.inBubble = true, true, true
-		for _, mcp := range []*client{original, recovery} {
-			mcp.call("mcp/attach", map[string]string{"session_id": parent})
-		}
-		args := map[string]string{"name": "fix", "title": "Fix", "message": "original message"}
-		original.send("tools/call", map[string]any{"name": "create_session", "arguments": args})
-		id := <-gated
-		original.conn.Close()
-
-		// Finish the launch only once the lookup has run as far as it can.
-		go func() { synctest.Wait(); close(release) }()
-		got := childrenListed(t, recovery, map[string]any{"name": "fix"})
-		if len(got) != 1 || got[0]["session_id"] != id || got[0]["name"] != "fix" {
-			t.Fatalf("lookup during interrupted creation returned %v, want child %s", got, id)
-		}
-		c.idle(id)
-		args["message"] = "revised message"
-		if text, refused := recovery.tool("create_session", args); !refused || text != `a child named "fix" already exists: session `+id+", idle" {
-			t.Fatalf("revised create_session returned %q, refused %v", text, refused)
-		}
-		var session struct{ History []agent.Update }
-		if err := json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &session); err != nil {
-			t.Fatal(err)
-		}
-		var prompts []string
-		for _, u := range session.History {
-			if u.Type == agent.UpdatePrompt || u.Type == agent.UpdatePromptQueued {
-				prompts = append(prompts, u.Text)
-			}
-		}
-		if !slices.Equal(prompts, []string{"original message"}) {
-			t.Fatalf("child received %q after the retry", prompts)
-		}
-	})
 }
 
 // The launch and first message of a session another session starts, a child
@@ -922,7 +822,7 @@ func TestMCPProtocol(t *testing.T) {
 	result = mcp.call("tools/list", map[string]any{})
 	// Each tool's required arguments, in any order.
 	want := map[string][]string{
-		"list_models": nil, "list_sessions": nil, "list_children": nil, "notify_user": nil, "send_message": {"text", "to"}, "read_session": {"to"},
+		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "read_session": {"to"},
 		"report_to_parent": {"text"}, "archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
 		"create_top_level_session": {"message", "title"},
 	}
@@ -1033,18 +933,6 @@ func TestArchiveTools(t *testing.T) {
 	notified("session/archived", g)
 	if got := archivedIn(t, c); got[a] || !got[k] || !got[g] {
 		t.Fatalf("archive_session on the child marked %v", got)
-	}
-	if text, refused := fromA.tool("create_session", map[string]string{"name": "kid", "title": "Kid", "message": "retry"}); !refused || text != `a child named "kid" already exists: session `+k+", parked, archived" {
-		t.Fatalf("create_session with an archived child's name returned %q, refused %v", text, refused)
-	}
-	if got := childrenListed(t, fromA, map[string]any{}); len(got) != 0 {
-		t.Fatalf("list_children listed archived children: %v", got)
-	}
-	wantKid := map[string]any{"session_id": k, "name": "kid", "label": "Kid", "state": "parked", "archived": true}
-	for _, args := range []map[string]any{{"include_archived": true}, {"name": "kid"}} {
-		if got := childrenListed(t, fromA, args); len(got) != 1 || !maps.Equal(got[0], wantKid) {
-			t.Fatalf("list_children %v listed %v, want only %v", args, got, wantKid)
-		}
 	}
 	if text, isError := fromA.tool("unarchive_session", map[string]string{"session_id": k}); isError || text != "Unarchived "+k+"." {
 		t.Fatalf("unarchive_session returned %q, %v", text, isError)

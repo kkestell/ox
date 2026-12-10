@@ -61,7 +61,6 @@ const icons: Readonly<Record<string, LucideIcon>> = {
   ReportToParent: Reply,
   ReadSession: MessageSquareText,
   ListSessions: List,
-  ListChildren: List,
   ListModels: List,
   CreateSession: MessageSquarePlus,
   CreateTopLevelSession: MessageSquarePlus,

@@ -126,7 +126,7 @@ refusal in `exited`.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","list_children","notify_user","send_message","report_to_parent","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","notify_user","send_message","report_to_parent","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
 ```
 
 ## Skill methods
@@ -1043,15 +1043,7 @@ Each entry has `session_id`, `label` (see
 [`session/labeled`](#workspace-and-session-events)), `workspace` (the path), its
 [`directory` and `worktree`](#workspaces-and-sessions), `harness`, `model`,
 `effort`, `permission_mode`, and `state` (`parked`, or the execution state,
-including `background`). For the caller's own children, use `list_children`.
-
-`list_children` returns a JSON array of the caller's direct children, oldest
-first. Each entry has `session_id`, `name`, `label`, and `state`, and includes
-`archived` and `paused` only when true. With no arguments it omits archived
-children; `include_archived: true` includes them. With `name` it returns only
-the child with that name, even if archived, or `[]` if no child matches. An
-invalid name gets the same refusal as `create_session`. A lookup waits for a
-`create_session` that is already starting a child for the caller.
+including `background`).
 
 `notify_user` takes no arguments and returns `The user will be notified when
 this turn ends.` A successful turn ends quietly unless it took a user prompt or
@@ -1109,10 +1101,7 @@ absolute `dir` is kept as given, and a relative one is appended to the caller's
 directory; either must be an existing directory. The message reaches the child
 as `send_message` delivers it, starting the child. Once the child accepts it,
 the result is the child as created, as JSON: `session_id`, `name`, `harness`,
-`model`, `effort`, `permission_mode`, and `directory`. A caller that loses the
-result can look the child up by name with `list_children` before starting
-another. A retry under the same name never sends the child a revised message.
-Refusals:
+`model`, `effort`, `permission_mode`, and `directory`. Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a
@@ -1126,8 +1115,7 @@ Refusals:
 - another harness without `model`: `model is required with another harness`;
 - a model or effort the harness does not offer: the `session/create` error;
 - `name` already one of the caller's children's: `a child named "<name>" already
-  exists: session <id>, <state>`, followed by `, archived` and `, paused` when
-  applicable;
+  exists`;
 - the caller gone: `session not found`;
 - an archived caller: `session is archived`;
 - a caller being deleted: `session is being deleted`;

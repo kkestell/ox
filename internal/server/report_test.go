@@ -146,15 +146,8 @@ func TestStopPausesSession(t *testing.T) {
 	}
 	checkPaused := func() {
 		t.Helper()
-		entry := listed(t, r.c, one)
-		if !entry.Paused {
+		if !listed(t, r.c, one).Paused {
 			t.Fatal("stopped session is not listed as paused")
-		}
-		if got := childrenListed(t, r.fromP, map[string]any{"name": "one"}); len(got) != 1 || got[0]["paused"] != true || got[0]["session_id"] != one {
-			t.Fatalf("lookup of a paused child returned %v", got)
-		}
-		if text, refused := r.fromP.tool("create_session", map[string]string{"name": "one", "title": "One", "message": "retry"}); !refused || text != `a child named "one" already exists: session `+one+", "+entry.State+", paused" {
-			t.Fatalf("create_session with a paused child's name returned %q, refused %v", text, refused)
 		}
 		r.c.forget(one)
 		if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "machine prompt"}); !refused || text != errPaused.Error() {

@@ -49,12 +49,6 @@
       },
       {
         "type": "call",
-        "tool": "mcp__ox__list_children",
-        "input": { "name": "survey" },
-        "result": "[{\"session_id\":\"Sv3kD7mQa2x\",\"name\":\"survey\",\"label\":\"Survey existing middleware\",\"state\":\"idle\"}]"
-      },
-      {
-        "type": "call",
         "tool": "mcp__ox__archive_session",
         "input": {
           "session_id": "Sv3kD7mQa2x"

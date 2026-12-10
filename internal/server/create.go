@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -207,17 +208,8 @@ func (s *Server) discardUnpublished(sess *session) {
 // the directory whose physical form is physical, or "" for parent's own. Only
 // the family of a worktree's owner works in it. The caller holds s.mu.
 func (s *Server) checkChildLocked(parent *session, name, physical string) error {
-	for _, child := range s.children(parent) {
-		if child.child.Name == name {
-			status := child.state
-			if child.archived {
-				status += ", archived"
-			}
-			if child.paused {
-				status += ", paused"
-			}
-			return fmt.Errorf("a child named %q already exists: session %s, %s", name, child.id, status)
-		}
+	if slices.ContainsFunc(s.children(parent), func(other *session) bool { return other.child.Name == name }) {
+		return fmt.Errorf("a child named %q already exists", name)
 	}
 	if err := s.checkStarterLocked(parent); err != nil {
 		return err
