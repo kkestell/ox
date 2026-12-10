@@ -114,7 +114,7 @@ not.
 | The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                          |
 | `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                  |
 | `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                    |
-| `worktreeGit`                | Ox's git commands on worktrees, process-wide, so two `git worktree add`s in one repository never run at once. Never held with `Server.mu`.                                                       |
+| `worktreeGit`                | Ox's worktree Git operations, process-wide, so two `git worktree add`s never overlap. A session acquires a finished worktree without this lock. Never held with `Server.mu`.                     |
 
 Changes to membership and archive state, and `workspace/list`, queue their
 messages under `Server.mu`, so every connection sees them in one order.
