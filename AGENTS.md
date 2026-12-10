@@ -74,7 +74,8 @@ Optimize for learning and code that is cheap to change.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
 - How the web client looks is checked with `make screenshots`, never by a
-  test.
+  test. Check both themes, but show the user screenshots in dark mode unless
+  they ask for light mode.
 - Unit tests, with Vitest, cover the web client's modules and hooks that hold
   state and rules.
 - Playwright tests cover every feature the user reaches: each interaction, and

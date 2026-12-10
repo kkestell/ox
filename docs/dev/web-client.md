@@ -83,7 +83,9 @@ keeps its scroll and state under the ones above it. On the phone, the session
 level keeps its full height and Safari scrolls the page to keep the composer
 above the on-screen keyboard, because Safari moves that scroll with the
 keyboard's own animation. Centered dialogs follow the visual viewport's insets
-and the safe area, so a prompt stays above the keyboard.
+and the safe area, so a prompt stays above the keyboard. On the desktop,
+transcript images open in a modal lightbox so the chat stays in place; on the
+phone they occupy their own level in the stack.
 
 ## Decisions
 
