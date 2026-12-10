@@ -9,7 +9,7 @@ import {
   Square,
   TriangleAlert,
 } from "lucide-react";
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AttachButton, Attachments } from "./Attachments.tsx";
 import { byteCount, maxImageBytes, pastedImages, tooLarge } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
@@ -104,13 +104,27 @@ export function Composer({
   };
   const [menu, setMenu] = useState<Point | Element>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
-  const menuEnabled = active && !editing && queue && canSubmit("queue");
+  const waiting = !!approval;
+  const wasWaiting = useRef(waiting);
+  useLayoutEffect(() => {
+    if (active && wasWaiting.current && !waiting && document.activeElement === document.body)
+      editor.current?.focus({ preventScroll: true });
+    wasWaiting.current = waiting;
+  }, [active, editor, waiting]);
+  const menuEnabled = active && !waiting && !editing && queue && canSubmit("queue");
   const trigger = useMenuTrigger(menuEnabled ? setMenu : undefined);
   useEffect(() => {
     if (!menuEnabled) closeMenu();
   }, [menuEnabled, closeMenu]);
-  const commands = useCommandMenu(active, !locked && !editing, input.text, commandSource, editor, input.onEdit);
-  useComposerKeys(active && !editing, canStop, onStop, commands.open ? commands.dismiss : undefined);
+  const commands = useCommandMenu(
+    active && !waiting,
+    !locked && !editing,
+    input.text,
+    commandSource,
+    editor,
+    input.onEdit,
+  );
+  useComposerKeys(active && (waiting || !editing), canStop, onStop, commands.open ? commands.dismiss : undefined);
   const box = useRef<HTMLDivElement>(null);
   const strip = useStripFit();
   useEffect(() => {
@@ -163,113 +177,114 @@ export function Composer({
         </div>
       )}
       <div className={styles.frame}>
-        <div className={styles.queue}>
-          {followUps && <FollowUps layout={layout} queue={followUps} />}
-          {approval}
-        </div>
-        <div className={styles.box} aria-disabled={locked} ref={box}>
-          <CommandMenu menu={commands} />
-          <Attachments
-            stored={editing && { session: editing.session, ids: editing.storedIds }}
-            images={input.images}
-            disabled={locked}
-            onRemove={input.onRemove}
-          />
-          <div className={styles.editor}>
-            <div className={styles.mirror} aria-hidden>
-              {input.text}{" "}
-            </div>
-            <textarea
-              ref={editor}
-              aria-label="Message"
-              placeholder={editing ? "Edit queued message" : placeholder}
-              aria-controls={commands.open ? commands.id : undefined}
-              aria-activedescendant={
-                commands.open && commands.selected ? commands.optionID(commands.selected.name) : undefined
-              }
-              rows={1}
-              value={input.text}
-              readOnly={locked}
-              onPaste={(e) => {
-                const files = pastedImages(e.clipboardData);
-                if (!files.length) return;
-                e.preventDefault();
-                if (!locked) input.onFiles(files);
-              }}
-              onChange={(e) => input.onEdit(e.target.value)}
-              onKeyDown={(e) => {
-                if (editing || commands.onKeyDown(e)) return;
-                const last = followUps?.rows.at(-1);
-                if (last && editLastOnUp(e.nativeEvent, draft, commands.open) && followUps?.open(last)) {
-                  e.preventDefault();
-                  return;
-                }
-                const kind = keyAction(layout, e.nativeEvent, action);
-                if (!kind) return;
-                e.preventDefault();
-                submit(kind);
-              }}
+        <div className={styles.queue}>{followUps && <FollowUps layout={layout} queue={followUps} />}</div>
+        {waiting ? (
+          approval
+        ) : (
+          <div className={styles.box} aria-disabled={locked} ref={box}>
+            <CommandMenu menu={commands} />
+            <Attachments
+              stored={editing && { session: editing.session, ids: editing.storedIds }}
+              images={input.images}
+              disabled={locked}
+              onRemove={input.onRemove}
             />
-          </div>
-          <div className={styles.controls}>
-            <AttachButton disabled={locked || !!editing?.reading} onFiles={input.onFiles} />
-            <span className={styles.hint}>{hint}</span>
-            <div className={styles.cluster}>
-              {editing ? (
-                <IconButton
-                  icon={Check}
-                  label="Save"
-                  className={styles.action}
-                  disabled={!editing.save}
-                  onMouseDown={keepEditorFocus}
-                  onClick={editing.save}
-                />
-              ) : (
-                <>
-                  {(state === "working-empty" || state === "working-typed") && (
-                    <IconButton
-                      icon={Square}
-                      label="Stop"
-                      className={classNames(styles.action, styles.stop)}
-                      disabled={!canStop}
-                      onMouseDown={keepEditorFocus}
-                      onClick={onStop}
-                    />
-                  )}
-                  {state === "starting" && (
-                    <span role="status" aria-label="Starting session" className={styles.starting}>
-                      <Spinner aria-hidden className="spin" />
-                    </span>
-                  )}
-                  {state !== "working-empty" && state !== "starting" && (
-                    <div className={split ? styles.split : undefined}>
+            <div className={styles.editor}>
+              <div className={styles.mirror} aria-hidden>
+                {input.text}{" "}
+              </div>
+              <textarea
+                ref={editor}
+                aria-label="Message"
+                placeholder={editing ? "Edit queued message" : placeholder}
+                aria-controls={commands.open ? commands.id : undefined}
+                aria-activedescendant={
+                  commands.open && commands.selected ? commands.optionID(commands.selected.name) : undefined
+                }
+                rows={1}
+                value={input.text}
+                readOnly={locked}
+                onPaste={(e) => {
+                  const files = pastedImages(e.clipboardData);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  if (!locked) input.onFiles(files);
+                }}
+                onChange={(e) => input.onEdit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (editing || commands.onKeyDown(e)) return;
+                  const last = followUps?.rows.at(-1);
+                  if (last && editLastOnUp(e.nativeEvent, draft, commands.open) && followUps?.open(last)) {
+                    e.preventDefault();
+                    return;
+                  }
+                  const kind = keyAction(layout, e.nativeEvent, action);
+                  if (!kind) return;
+                  e.preventDefault();
+                  submit(kind);
+                }}
+              />
+            </div>
+            <div className={styles.controls}>
+              <AttachButton disabled={locked || !!editing?.reading} onFiles={input.onFiles} />
+              <span className={styles.hint}>{hint}</span>
+              <div className={styles.cluster}>
+                {editing ? (
+                  <IconButton
+                    icon={Check}
+                    label="Save"
+                    className={styles.action}
+                    disabled={!editing.save}
+                    onMouseDown={keepEditorFocus}
+                    onClick={editing.save}
+                  />
+                ) : (
+                  <>
+                    {(state === "working-empty" || state === "working-typed") && (
                       <IconButton
-                        icon={queue ? ListPlus : ArrowUp}
-                        label={label}
-                        {...(queue && trigger)}
-                        className={styles.action}
-                        disabled={!canSubmit(action)}
+                        icon={Square}
+                        label="Stop"
+                        className={classNames(styles.action, styles.stop)}
+                        disabled={!canStop}
                         onMouseDown={keepEditorFocus}
-                        onClick={() => submit(action)}
+                        onClick={onStop}
                       />
-                      {split && (
+                    )}
+                    {state === "starting" && (
+                      <span role="status" aria-label="Starting session" className={styles.starting}>
+                        <Spinner aria-hidden className="spin" />
+                      </span>
+                    )}
+                    {state !== "working-empty" && state !== "starting" && (
+                      <div className={split ? styles.split : undefined}>
                         <IconButton
-                          icon={ChevronDown}
-                          label="Send menu"
+                          icon={queue ? ListPlus : ArrowUp}
+                          label={label}
+                          {...(queue && trigger)}
                           className={styles.action}
-                          aria-haspopup="menu"
-                          aria-expanded={!!menu}
-                          disabled={!menuEnabled}
-                          onClick={(e) => setMenu(e.currentTarget)}
+                          disabled={!canSubmit(action)}
+                          onMouseDown={keepEditorFocus}
+                          onClick={() => submit(action)}
                         />
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
+                        {split && (
+                          <IconButton
+                            icon={ChevronDown}
+                            label="Send menu"
+                            className={styles.action}
+                            aria-haspopup="menu"
+                            aria-expanded={!!menu}
+                            disabled={!menuEnabled}
+                            onClick={(e) => setMenu(e.currentTarget)}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
       {((settings && onChoose) || hasMeter) && (
         <div className={styles.strip} ref={strip.ref} data-fit={strip.fit}>

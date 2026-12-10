@@ -112,6 +112,7 @@
 
   /* Border; a 1px border is written in place. */
   --border-width-hairline: 0.5px;
+  --border-width-medium: 2px;
   --border-width-thick: 3px;
   --focus-ring-width: 3px;
 
@@ -169,7 +170,24 @@
      centers in it, so it centers on the text's first line. */
   --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
+  --composer-box-border: 1px;
+  --composer-box-padding: var(--space-4);
+  --composer-text-padding: var(--space-3);
   --composer-line: 1.4em;
+  --permission-gap: var(--space-3);
+  --permission-detail-gutter: var(--space-4);
+  --permission-detail-radius: var(--radius-sm);
+  --permission-field-radius: 7px;
+  --permission-field-gutter: var(--space-4);
+  --permission-field-type: var(--text-sm);
+  --permission-action-gap: var(--space-4);
+  --permission-action-height: 26px;
+  --permission-action-radius: 8px;
+  --permission-action-type: var(--text-sm);
+  --permission-icon: var(--icon-size);
+  --keycap-width: 17px;
+  --keycap-height: 18px;
+  --keycap-radius: 4px;
   --composer-stop-disc: radial-gradient(closest-side, transparent calc(100% - 1px), currentColor calc(100% - 1px), currentColor 100%, transparent);
   --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
   --composer-editor-cap: calc(var(--visible-height) * 0.4);
@@ -210,6 +228,17 @@
   --color-composer-control: light-dark(#e9e9eb, #3d3d3f);
   --color-approval: light-dark(#e3e3e5, #171718);
   --composer-action-disc: 30px;
+  --permission-gap: var(--space-4);
+  --permission-detail-gutter: 10px;
+  --permission-detail-radius: 8px;
+  --permission-field-radius: 12px;
+  --permission-field-gutter: var(--space-5);
+  --permission-field-type: 16px;
+  --permission-action-gap: 10px;
+  --permission-action-height: var(--row-height);
+  --permission-action-radius: 12px;
+  --permission-action-type: 14px;
+  --permission-icon: 20px;
   --command-row-height: 48px;
   --color-shell: light-dark(#ededee, #131314);
   --color-row-selected: var(--color-fill);

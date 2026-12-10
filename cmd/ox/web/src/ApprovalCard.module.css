@@ -7,6 +7,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The first row replaces the message's line box, not the textarea's outer edge. */
+.card.permission {
+  --text-inset: calc(var(--composer-box-padding) + var(--composer-text-padding));
+  padding: var(--text-inset) calc(var(--text-inset) - var(--composer-box-border)) var(--space-5) var(--text-inset);
+}
+
 /* The fields shrink to the card, so a long command scrolls in its own box. */
 .fields {
   display: flex;
@@ -20,6 +26,8 @@
   gap: var(--space-4);
 }
 
+.permission .fields { gap: var(--permission-gap); }
+
 .fields h2,
 .fields p {
   margin: 0;
@@ -31,17 +39,55 @@
   font-weight: var(--weight-semibold);
 }
 
-.detail,
 .option {
   background: var(--color-composer-panel);
   border-radius: var(--radius-sm);
   padding: var(--space-4);
 }
 
+.title {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.title h2 { flex: 1; }
+.title span,
+.permissionHint {
+  font-size: var(--text-subheading);
+  color: var(--color-label-secondary);
+}
+.title svg {
+  flex: none;
+  width: var(--permission-icon);
+  height: var(--permission-icon);
+  color: var(--color-label-secondary);
+}
+
+.reply {
+  width: 100%;
+  min-height: var(--row-height);
+  max-height: var(--composer-editor-cap);
+  field-sizing: content;
+  resize: none;
+  padding: var(--space-3) var(--permission-field-gutter);
+  border: var(--border-width-medium) solid var(--color-composer-control);
+  border-radius: var(--permission-field-radius);
+  background: transparent;
+  color: var(--color-label);
+  font: inherit;
+  font-size: var(--permission-field-type);
+  line-height: var(--composer-line);
+}
+.reply:focus { border-color: var(--color-label-secondary); }
+
 .detail {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  padding: var(--permission-gap) var(--permission-detail-gutter);
+  border-radius: var(--permission-detail-radius);
+  background: var(--color-composer-panel);
 }
 
 /* Only a long command or the options scroll; the question and buttons stay. */
@@ -67,13 +113,46 @@
 }
 
 /* The actions sit as far below the fields as the card's padding below them. */
-.permissionActions,
 .questionActions {
   margin-block-start: calc(var(--space-5) - var(--space-4));
   display: flex;
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+}
+
+.permissionActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--permission-gap);
+  margin-top: calc(var(--permission-action-gap) - var(--permission-gap));
+}
+.permissionActions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: var(--permission-action-height);
+  padding: var(--space-1) var(--space-5);
+  border: var(--border-width-medium) solid var(--color-composer-control);
+  border-radius: var(--permission-action-radius);
+  background: transparent;
+  font-size: var(--permission-action-type);
+}
+.permissionActions .advance { border-color: var(--color-accent); background: var(--color-accent); }
+.permissionActions kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--keycap-width);
+  height: var(--keycap-height);
+  border: 1px solid var(--color-label-secondary);
+  border-bottom-width: var(--border-width-medium);
+  border-radius: var(--keycap-radius);
+  font: inherit;
+  font-size: var(--text-xs);
+  color: var(--color-label);
+  background: var(--color-composer);
 }
 
 .text {
@@ -89,7 +168,7 @@
   font-size: var(--text-body);
 }
 
-.card button {
+.questionActions button {
   border-radius: var(--radius-full);
   padding: var(--space-3) var(--space-5);
 }
@@ -182,22 +261,20 @@
   color: var(--color-on-accent);
 }
 
-:global([data-layout="phone"]) .card button {
+:global([data-layout="phone"]) .questionActions button {
   border: 1px solid transparent;
   min-height: var(--row-height);
 }
 
-:global([data-layout="phone"]) .card button:not(.advance) {
+:global([data-layout="phone"]) .questionActions button:not(.advance) {
   border-color: var(--color-composer-border);
   background: var(--color-composer-control);
   color: var(--color-label);
 }
 
-:global([data-layout="phone"]) .permissionActions .text {
-  border-radius: var(--radius-full);
-  background: var(--color-composer-panel);
-  border-color: var(--color-composer-border);
-  min-height: var(--row-height);
+:global([data-layout="phone"]) .permissionActions {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 /* An option is at least a row tall, a single line centered in it. */

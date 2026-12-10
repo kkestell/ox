@@ -670,7 +670,7 @@ test.describe("tools", () => {
     await expect(working).not.toBeAttached();
     await expect(shell.getByText("Bash", { exact: true })).toBeVisible();
     await expect(shell.getByRole("img", { name: "waiting" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Run a command?" })).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     const selectionStart = (await shell.getByText("Inspect command").boundingBox())!;
     const selectionEnd = (await read.getByText("Read", { exact: true }).boundingBox())!;

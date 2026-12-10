@@ -9,7 +9,7 @@ import type { FollowUp, FollowUpPatch } from "./protocol.ts";
 const lost = "Follow-up is no longer queued; edits weren't sent";
 type Edit = QueueChanges & { id: string; restoreFocus: () => void; reading?: boolean; error?: string };
 
-export function useFollowUps(session: string, rows: FollowUp[], layout: Layout, active: boolean) {
+export function useFollowUps(session: string, rows: FollowUp[], layout: Layout, active: boolean, waiting: boolean) {
   const [editing, setEditing] = useState<Edit>();
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
@@ -20,8 +20,11 @@ export function useFollowUps(session: string, rows: FollowUp[], layout: Layout, 
     setEditing(undefined);
     if (pending !== editing.id) setError(lost);
   }
+  const removable = active && !pending;
+  // Phone edits borrow the message box. Removing a row doesn't need it.
+  const editable = removable && !(layout === "phone" && waiting);
   function open(row: FollowUp, trigger?: HTMLButtonElement) {
-    if (!active || editing || pending) return false;
+    if (!editable || editing) return false;
     const focused = document.activeElement;
     const item = trigger?.closest("li");
     // The desktop edit button remounts. A tap need not focus the phone button on WebKit.
@@ -62,7 +65,7 @@ export function useFollowUps(session: string, rows: FollowUp[], layout: Layout, 
     setEditing((current) => (current && current.restoreFocus === editing?.restoreFocus ? fn(current) : current));
   };
   async function attach(files: File[]) {
-    if (!editing || editing.reading || !active || pending) return;
+    if (!editing || editing.reading || !editable) return;
     update((old) => ({ ...old, reading: true, error: undefined }));
     try {
       const images = await readImages(files, byteCount(editing.added));
@@ -71,7 +74,6 @@ export function useFollowUps(session: string, rows: FollowUp[], layout: Layout, 
       update((old) => ({ ...old, error: (e as Error).message, reading: false }));
     }
   }
-  const editable = active && !pending;
   const patch = editing && row && editPatch(row, editing.text, editing.removed, editing.added);
   const edit = editing &&
     row && {
@@ -94,7 +96,7 @@ export function useFollowUps(session: string, rows: FollowUp[], layout: Layout, 
             : { ...old, added: old.added.filter((image) => image.key !== key) },
         ),
     };
-  return { rows, edit, editable, error, open, remove: (row: FollowUp) => void change(row) };
+  return { rows, edit, editable, removable, error, open, remove: (row: FollowUp) => void change(row) };
 }
 
 export type Queue = ReturnType<typeof useFollowUps>;

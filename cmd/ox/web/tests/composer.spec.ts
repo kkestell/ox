@@ -46,8 +46,6 @@ const sessions = [
     children: [{ id: "d", label: "Archived child", state: "parked", ago: 4, archived: true }],
   },
   { id: "e", label: "Refused", state: "idle", ago: 5 },
-  { id: "f", label: "Approval", state: "requires_action", ago: 6, accept_prompts: true },
-  { id: "g", label: "Question", state: "requires_action", ago: 7, accept_prompts: true },
 ];
 test.use({
   colorScheme: "dark",
@@ -60,15 +58,6 @@ test.use({
         { type: "call", tool: "mcp__ox__shell", input: { command: command.command } },
       ],
       c: [{ type: "context", tokens: 100, window: 1000 }],
-    },
-    approvals: {
-      f: { tool: "Read", input: { file_path: "/notes" } },
-      g: {
-        tool: "AskUserQuestion",
-        input: {
-          questions: [{ question: "Which notes?", options: [{ label: "Field notes" }, { label: "Other notes" }] }],
-        },
-      },
     },
   },
 });
@@ -537,49 +526,50 @@ test("restores a refused send ahead of text typed during the request", async ({ 
   await expect(editor).toHaveValue("first\nnext");
 });
 
-for (const [id, name] of [
-  ["f", "approval"],
-  ["g", "question"],
-]) {
-  test(`sends while a ${name} is pending and restores a second queued send`, async ({ page }) => {
-    await page.goto(`/#${id}`);
+for (const [name, request] of [
+  ["permission", { tool_name: "Read", input: { file_path: "/notes" } }],
+  [
+    "question",
+    {
+      tool_name: "AskUserQuestion",
+      input: { questions: [{ question: "Which notes?", options: [{ label: "Field notes" }] }] },
+    },
+  ],
+] as const) {
+  test(`keeps the draft while a ${name} request waits and returns it after`, async ({ page, oxd }) => {
+    await page.goto("/#h");
     const editor = message(page);
-    await expect(button(page, "Stop")).toBeEnabled();
-    const approval = page.getByRole("form", { name: name === "approval" ? "Permission request" : "Question form" });
-    const attachments = page.getByRole("region", { name: "Attachments" });
-    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
-    await expect(attachments.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
-    await expect(approval).toBeVisible();
-    await attachments.getByRole("button", { name: "Remove Image 1" }).click();
-    await expect(attachments).toHaveCount(0);
-    await expect(approval).toBeVisible();
     await editor.fill("after this turn");
-    await button(page, "Queue").click();
-    const later = page.getByRole("region", { name: "Queued for later" });
-    await expect(later.getByText("after this turn", { exact: true })).toBeVisible();
-    await expect(approval).toBeVisible();
-    await editor.fill("first queued");
-    await steerNow(page);
-    await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("first queued");
-    await editor.fill("second queued");
-    await steerNow(page);
-    await expect(page.getByRole("alert")).toHaveText("session is busy");
-    await expect(editor).toHaveValue("second queued");
-    const actions: string[] = [];
-    page.on("request", (r) => {
-      if (
-        r.method() === "POST" &&
-        ["session/approve", "session/interrupt", "session/stop_and_send"].includes(r.postDataJSON().method)
-      )
-        actions.push(r.postDataJSON().method);
-    });
-    await menuAction(page, "Stop and send");
-    await expect(approval).toHaveCount(0);
-    await expect(later).toHaveCount(0);
-    await expect(button(page, "Queue")).toHaveCount(0);
-    await expect(editor).toHaveValue("");
-    await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("second queued");
-    expect(actions).toEqual(["session/stop_and_send"]);
+    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+    const image = page.getByRole("img", { name: "Image 1 of 1" });
+    await expect(image).toBeVisible();
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    await oxd.notify("session/update", { session_id: "h", type: "approval", request_id: "req", request });
+    const card = page.getByRole("form", { name: name === "permission" ? "Permission request" : "Question form" });
+    await expect(card).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await expect(image).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Queued for later" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Permission Mode:/ })).toBeVisible();
+    if (name === "permission") {
+      await expect(card).toBeFocused();
+      const edit = page.getByRole("button", { name: /^Edit queued message 1\b/ });
+      if (phone()) await expect(edit).toBeDisabled();
+      else await expect(edit).toBeEnabled();
+      const remove = button(page, "Remove queued message 1");
+      await expect(remove).toBeEnabled();
+      await remove.click();
+      await expect(page.getByText("later one", { exact: true })).toHaveCount(0);
+      await expect(card).toBeVisible();
+      const stop = sent(page, "session/interrupt");
+      await page.keyboard.press("Escape");
+      await stop;
+    } else await button(page, "Decline").click();
+    await expect(card).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue("after this turn");
+    await expect(image).toBeVisible();
   });
 }
 

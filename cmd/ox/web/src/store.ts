@@ -458,10 +458,17 @@ export function createReady(state: State, draft: Draft) {
 
 const approvalKey = (id: string, request_id: string) => JSON.stringify([id, request_id]);
 
-export function frontApproval(state: State, id: string) {
+function sessionApprovals(state: State, id: string) {
   const load = state.load;
-  if (load?.id === id && "transcript" in load) return load.transcript.approvals.values().next().value;
-  return undefined;
+  return load?.id === id && "transcript" in load ? load.transcript.approvals : undefined;
+}
+
+export function frontApproval(state: State, id: string) {
+  return sessionApprovals(state, id)?.values().next().value;
+}
+
+export function approvalCount(state: State, id: string) {
+  return sessionApprovals(state, id)?.size ?? 0;
 }
 
 export function canAnswerApproval(state: State, id: string, request_id: string): boolean {

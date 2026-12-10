@@ -116,3 +116,50 @@ Spacing pass against D1, D21 and P10. Regenerated and inspected all six dark cap
 - `npm run lint` exited 0. Reduced a selector’s specificity to clear its warnings; `npx biome check src/Composer.module.css` then passed without warnings. No tests or behavior changed.
 - `npx vitest run`: 281 passed (27 files). Full `npx playwright test`: 202 passed, 22 platform skips, no failures or retries. Each required check ran once, serially, without a concurrent build or server.
 - In Safari on `Ox` (EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227), tapped row 1 and inspected the focused edit with the software keyboard visible. The row list scrolls in the remaining space; the status, Cancel, editor and check action stay visible above the keyboard. Saved `.state/composer-task4/safari-spacing.png`. Stopped the scene and relay. The subsequent `make run-dev` build succeeded, but startup exited on the existing `oxd.sock`; no new server was left running.
+
+## Task 5 — Request cards and permissions
+
+A waiting permission or question replaces the box, not the queue or strip. Answering the last request, canceling it remotely, or stopping the turn returns the editor. Text and images stay in the draft store. Only Deny takes a reply; even a space disables Allow. Permission shortcuts are local to the focused card, ignore modified and repeated keydowns, and never act in its textarea. The phone suspends queue editing while the request occupies its editor.
+
+### Checks (`cmd/ox/web`)
+
+- `npm run lint` ran once. Biome passed; TypeScript caught a missing return for an unbound digit. Made the `undefined` result explicit. `npx biome check src/approval.ts` and `npx tsc` then passed; the wrapper was not run twice.
+- `npx vitest run` — 284 passed in 27 files. Full `npx playwright test` — 202 passed, 22 platform skips. Each suite ran once, serially, with no retries, other build, or dev server.
+
+### Visual verification
+
+Compared D22 and phone E with `.state/composer-task5/{desktop,phone}/{permission,permission-reply}.png`. Inspected the same field and buttons in light mode. Measurements below use the dark captures and bounding rectangles from the same scene before and after Allow; screenshot coordinates are from the top left, end exclusive.
+
+- **Desktop (2×):** the card interior spans y=1362–1710; its title row begins at 1378 and its controls end at 1694. All four insets are 16 screenshot pixels (8 CSS px). Title, summary, command, reply and hint share the same left edge (469.5 CSS px); the reply rule paints from x=940 to 2504. Allow ends at the same x and y as the box's Stop target. The reply is 782 × 32.2 CSS px; the normal one-line message field is 782 × 30.2.
+- **Phone (3×):** interior x=51–1155, y=1359–2163; content x=75–1131, y=1383–2139. All four insets are 24 pixels (8 CSS px). Heading, summary, command, reply and both options start at x=75. Reply, Allow and Deny each span 1056 × 132 pixels (352 × 44 CSS px), with 24 pixels between controls. The normal message field is 352 × 35.8 CSS px. Deny and the box's Stop target have the same bottom-right corner, (377, 713) CSS px.
+- **Safari:** `scripts/screenshots.py serve permissions-approval`; `make build-web && go build -o /tmp/ox-c5 ./cmd/ox`; run that relay with the stand-in's printed arguments. `U=EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`; `xcrun simctl bootstatus "$U" -b`; `xcrun simctl ui "$U" appearance dark`; open the relay's `/#Fj2tY5cMk8p` with `xcrun simctl openurl`. `axe tap -x 135 -y 585 --udid "$U" --tap-style physical`; `axe type 'Use local Redis instead.' --udid "$U"`. Inspected `safari-down.png` and `safari-up.png` under `.state/composer-task5/`: with the software keyboard open, the typed reply, dimmed Allow, Deny and strip remained visible. Stopped the scene and relay.
+- After the checks, `make run-dev` built but exited on the existing `.state/oxd.sock`. Left the existing daemon untouched. No server started by this task remains running.
+
+## Task 5 fixes
+
+Replacing the focused box or permission card transfers focus; a surviving control keeps it. Both Playwright projects reproduce the Model search sequence: cancel the front request remotely, type `1`, and `5.1` remains in the focused search with **zero** approvals sent. Canceling the last request also leaves search focused. When a permission replaces the focused message box, the card still takes focus. Remove works on both layouts while a request waits; only phone editing needs the occupied box. The queue hook makes that distinction. Both projects remove a queued row without dismissing the permission.
+
+Shell permissions now ask **Run a command?**, as in D22 and E; other tools and unsupported requests keep their own headings. The command and its supplied description share one scrolling panel. Question controls did not change.
+
+### Measurements
+
+Regenerated and inspected `.state/composer-task5/{desktop,phone}/{permission,permission-reply}.png` with a **420/1000 (42%)** meter. The table compares D22 and phone E to the captures in **CSS px**, using the outer card edge as the origin. Empty and typed states have identical rectangles. Desktop captures are 2×, phone 3×; drawing PNGs are 1×.
+
+| Feature | D22 → desktop | E → phone |
+| --- | --- | --- |
+| Outer card; content width | 340 × 185 → 800 × 205.8; 312 → 771 | 300 × 254 → 370 × 290; 272 → 341 |
+| F3: header left / top inset | 14 / 12 → **15 / 15** | 14 / 14 → **15 / 15** |
+| F4: button bottom to hint line | 6 → **6** (button bottom y=822, hint y=828) | No hint in either |
+| F5: shield / title x; shield size; count end inset | 14 / 40 → **15 / 41**; **18**; **14** | 14 / 42 → **15 / 43**; **20**; **14** |
+| F6: panel padding (inline / block); radius; gaps above and below | **8 / 6; 6; 6 / 6** in both | **10 / 8; 8; 8 / 8** in both |
+| F7: reply border; horizontal padding; radius; height | **2; 8; 7** in both; 42 → **32.8** (one line) | **2; 12; 12; 44** in both |
+| F8: field-to-action / action-to-action gap; button radius; outline | **8 / 6; 8; 2** in both | **10 / 8; 12; 2** in both |
+| F8: button sizes and shortcuts | Deny ~72 × 26 → 79.9 × 26, Allow ~80 × 26 → 81.3 × 26; both badges **17 × 18**, 1 px sides and 2 px bottom | All three controls 272 × 44 → **341 × 44**; no badges |
+
+The 15 px leading/top inset matches the live box's text on both layouts (1 px border + 8 px box padding + 6 px editor padding). Unlike the illustrative rectangles, the card occupies the application's box width. The live panel is taller (60/76 px versus 33/40) because it displays a description and a two-line command. Pixel cross-check in both reply states: on desktop the contrasting panel paints at y=1378–1498 and the reply begins at 1510 (12 image px later); on phone the reply, Allow and Deny paint at y=1677–1809, 1839–1971 and 1995–2127 (30 and 24 image px apart; ends exclusive). The focus outline and dimmed Allow change paint, not dimensions.
+
+### Checks
+
+From `cmd/ox/web`, once each, serially, without retries or another build/dev server: `npm run lint` passed (Biome and TypeScript); `npx vitest run` passed **284** tests in 27 files; full `npx playwright test` passed **204**, with **22 platform skips**. No failures or reruns. Stopped the pre-existing checkout dev relay on port 54564 before these checks; the daemon was left alone.
+
+Inspected the typed card in light mode in both projects. On Simulator `Ox`, `xcrun simctl openurl EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227 '<scene-url>/#a'` showed both requests, the panel, field, buttons and 42% strip together in Safari (`.state/composer-task5/fixes-safari.png`). Stopped the stand-in and measurement relay. After checks, `make run-dev` exited on the existing `.state/oxd.sock`; no new server remains running.

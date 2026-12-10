@@ -83,7 +83,7 @@ export function permissionDetails(card: Permission, catalog?: Catalog["ox_tools"
   if (parsed.command !== undefined) {
     const { command: _, description, ...rest } = card.input;
     return {
-      label,
+      title: "Run a command?",
       summary: typeof description === "string" ? description : undefined,
       command: parsed.command,
       arguments:
@@ -96,7 +96,13 @@ export function permissionDetails(card: Permission, catalog?: Catalog["ox_tools"
           : undefined,
     };
   }
-  return { label, summary, command: undefined, arguments: stringify(card.input, null, 2) };
+  return { title: `Allow ${label}?`, summary, command: undefined, arguments: stringify(card.input, null, 2) };
+}
+
+export function permissionKey(digit: string, reply: string, inField: boolean) {
+  if (inField || reply) return;
+  if (digit === "1") return "allow";
+  return digit === "2" ? "deny" : undefined;
 }
 
 export const allow = (card: Permission): ApprovalResponse => ({ behavior: "allow", updatedInput: card.input });

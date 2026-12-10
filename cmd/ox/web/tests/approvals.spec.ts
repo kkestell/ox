@@ -40,7 +40,38 @@ const workspaces = [
 const scene = (approval: typeof permission | typeof question) => ({ workspaces, approvals: { a: approval } });
 
 test.describe("permission", () => {
-  test.use({ scene: scene(permission) });
+  test.use({
+    colorScheme: "dark",
+    scene: { ...scene(permission), histories: { a: [{ type: "context", tokens: 420, window: 1000 }] } },
+  });
+  test("remote cancellations leave digits in Model search, not in the next permission", async ({ page, oxd }) => {
+    await page.goto("/#a");
+    await expect(page.getByRole("form", { name: "Permission request" })).toBeFocused();
+    const approvals: unknown[] = [];
+    page.on("request", (r) => {
+      if (
+        r.method() === "POST" &&
+        new URL(r.url()).pathname === "/rpc" &&
+        r.postDataJSON().method === "session/approve"
+      )
+        approvals.push(r.postDataJSON().params);
+    });
+    await request(oxd, "r2", "Read", { path: "second" });
+    await expect(page.getByText("1 of 2", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /^Model:/ }).click();
+    const search = page.getByRole("combobox", { name: "Search models" });
+    await search.fill("5.");
+    await update(oxd, { type: "approval_cancelled", request_id: "req-a" });
+    await expect(page.getByText("Allow Read?", { exact: true })).toBeAttached();
+    await page.keyboard.type("1");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("5.1");
+    expect(approvals).toEqual([]);
+    await update(oxd, { type: "approval_cancelled", request_id: "r2" });
+    await expect(page.getByLabel("Message", { exact: true })).toBeAttached();
+    await expect(search).toBeFocused();
+  });
+
   test("allows exact input, denies by button and Return, and never allows malformed questions", async ({
     page,
     oxd,
@@ -54,14 +85,14 @@ test.describe("permission", () => {
       if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === "session/send")
         prompts.push(r.postDataJSON().params);
     });
-    await expect(form.getByRole("heading", { name: "Allow Shell?" })).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Run a command?" })).toBeVisible();
     await expect(form.getByText("Inspect command", { exact: true })).toBeVisible();
     await expect(form.getByText(command, { exact: true })).toBeVisible();
     await expect(row.getByRole("img", { name: "waiting" })).toBeVisible();
-    await message(page).fill("prompt stays");
-    await page.screenshot({ path: info.outputPath("permission.png") });
+    await expect(message(page)).toHaveCount(0);
+    await expect(form).toBeFocused();
     let rpc = sent(page);
-    await button(page, "Allow").click();
+    await page.keyboard.press("1");
     expect((await rpc).postDataJSON().params).toEqual({
       session_id: "a",
       request_id: "req-a",
@@ -69,7 +100,8 @@ test.describe("permission", () => {
     });
     await expect(form).toHaveCount(0);
     await expect(row.getByRole("img", { name: "running" })).toBeVisible();
-    await expect(message(page)).toHaveValue("prompt stays");
+    await expect(message(page)).toBeFocused();
+    await message(page).fill("prompt stays");
     const nonShell = { path: "notes", edits: [{ before: "a", after: "b" }] };
     await request(oxd, "r2", "edit", nonShell);
     await expect(form.getByRole("heading", { name: "Allow Edit?" })).toBeVisible();
@@ -83,6 +115,10 @@ test.describe("permission", () => {
     });
     await expect(form).toHaveCount(0);
     await request(oxd, "r3", "Read", { path: "file" });
+    await expect(message(page)).toHaveCount(0);
+    await reply.press("1");
+    await expect(reply).toHaveValue("1");
+    await expect(button(page, "Allow")).toBeDisabled();
     await reply.fill("use another file");
     rpc = sent(page);
     await reply.press("Enter");
@@ -93,6 +129,7 @@ test.describe("permission", () => {
     });
     await expect(form).toHaveCount(0);
     await expect(message(page)).toHaveValue("prompt stays");
+    await expect(message(page)).toBeFocused();
     await request(oxd, "r4", "AskUserQuestion", { questions: [] });
     await expect(form.getByRole("heading", { name: "Unsupported approval request" })).toBeVisible();
     await expect(button(page, "Allow")).toHaveCount(0);
@@ -105,27 +142,40 @@ test.describe("permission", () => {
       description: "Print a long argument",
     });
     await expect(form).toBeVisible();
-    await expect(form.getByRole("heading", { name: "Allow Shell?" })).toBeInViewport();
+    await expect(form.getByRole("heading", { name: "Run a command?" })).toBeInViewport();
     await expect(form.getByText("Print a long argument", { exact: true })).toBeInViewport();
     await expect(button(page, "Deny")).toBeInViewport();
     await expect(button(page, "Allow")).toBeInViewport();
-    await expect(message(page)).toBeInViewport();
-    await expect(button(page, "Queue")).toBeInViewport();
+    await expect(reply).toBeInViewport();
+    await expect(form).toBeFocused();
     await page.screenshot({ path: info.outputPath("long-command.png") });
-    await button(page, "Deny").click();
+    rpc = sent(page);
+    await page.keyboard.press("2");
+    expect((await rpc).postDataJSON().params).toMatchObject({ request_id: "r5", response: { behavior: "deny" } });
     await expect(form).toHaveCount(0);
     expect(prompts).toEqual([]);
   });
 
-  test("keeps the front response on nonfront cancellation, refresh, and a refused answer", async ({ page, oxd }) => {
+  test("keeps the front response on nonfront cancellation, refresh, and a refused answer", async ({
+    page,
+    oxd,
+  }, info) => {
     await page.goto("/#a");
     const form = page.getByRole("form", { name: "Permission request" });
     const reply = form.getByRole("textbox", { name: "Reply" });
-    await reply.fill("keep this reply");
+    await expect(form).toBeFocused();
     await request(oxd, "r2", "Read", { path: "second" });
+    await expect(form.getByText("1 of 2")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Context and usage" }).getByText("42%")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("permission.png") });
+    await reply.fill("keep this reply");
+    await expect(button(page, "Allow")).toBeDisabled();
+    await page.screenshot({ path: info.outputPath("permission-reply.png") });
     await request(oxd, "r3", "Read", { path: "third" });
+    await expect(form.getByText("1 of 3")).toBeVisible();
     await update(oxd, { type: "approval_cancelled", request_id: "r3" });
-    await expect(form.getByRole("heading", { name: "Allow Shell?" })).toBeVisible();
+    await expect(form.getByText("1 of 2")).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Run a command?" })).toBeVisible();
     await expect(reply).toHaveValue("keep this reply");
     const refreshed = sent(page, "session/get");
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -148,7 +198,7 @@ test.describe("permission", () => {
     await expect(button(page, "Deny")).toBeDisabled();
     await expect(button(page, "Allow")).toBeDisabled();
     await expect(reply).toBeDisabled();
-    await expect(message(page)).toBeEditable();
+    await expect(message(page)).toHaveCount(0);
     gate.resolve();
     const dialog = page.getByRole("alertdialog");
     // The same failure alert used by other RPCs holds the error.
@@ -159,6 +209,7 @@ test.describe("permission", () => {
     await button(page, "Deny").click();
     await expect(form.getByRole("heading", { name: "Allow Read?" })).toBeVisible();
     await expect(reply).toHaveValue("");
+    await expect(form.getByText("1 of 2")).toHaveCount(0);
     expect(requests).toEqual(
       Array.from({ length: 2 }, () => ({
         session_id: "a",

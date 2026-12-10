@@ -51,7 +51,7 @@ function Row({ row, number, layout, queue }: { row: FollowUp; number: number; la
       <IconButton
         label={`Remove queued message ${number}`}
         icon={X}
-        disabled={!queue.editable || editing}
+        disabled={!queue.removable || editing}
         onClick={() => queue.remove(row)}
       />
     </div>

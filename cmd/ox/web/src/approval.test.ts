@@ -8,6 +8,7 @@ import {
   denial,
   nextQuestion,
   permissionDetails,
+  permissionKey,
   pick,
   previousQuestion,
   questionDraft,
@@ -34,7 +35,7 @@ it.each(["Bash", "shell", "bash"])("shows every shell argument and echoes origin
   if (card.kind !== "permission") throw Error("not a permission");
   expect(card.tool_use_id).toBe("t");
   expect(permissionDetails(card)).toEqual({
-    label: "Bash",
+    title: "Run a command?",
     summary: "Inspect",
     command: input.command,
     arguments: '{\n  "size": 12345678901234567890\n}',
@@ -48,13 +49,19 @@ it("shows full non-shell arguments and denies with typed or default text", () =>
   const card = request("edit", input);
   if (card.kind !== "permission") throw Error("not a permission");
   expect(permissionDetails(card)).toMatchObject({
-    label: "Edit",
+    title: "Allow Edit?",
     summary: "notes",
     arguments: JSON.stringify(input, null, 2),
   });
   expect(denial("  ")).toEqual({ behavior: "deny", message: "Denied by user" });
   expect(denial("  use another file  ")).toEqual({ behavior: "deny", message: "use another file" });
   expect(decline).toEqual({ behavior: "deny", message: "User declined to answer" });
+});
+
+it.each(["1", "2", "3"])("only answers %s outside a field with an empty reply", (digit) => {
+  expect(permissionKey(digit, "", false)).toBe(digit === "1" ? "allow" : digit === "2" ? "deny" : undefined);
+  expect(permissionKey(digit, "", true)).toBeUndefined();
+  expect(permissionKey(digit, " ", false)).toBeUndefined();
 });
 
 it.each([

@@ -30,11 +30,10 @@ test.describe("session settings", () => {
           ago: 60,
           sessions: [
             { id: "a", label: "Alpha", state: "parked", ago: 1, ...model, accept_prompts: true },
-            { id: "b", label: "Beta", state: "requires_action", ago: 2, ...model, accept_prompts: true },
+            { id: "b", label: "Beta", state: "running", ago: 2, ...model, accept_prompts: true },
           ],
         },
       ],
-      approvals: { b: { tool: "Read", input: { file_path: "/notes" } } },
     },
   });
 
