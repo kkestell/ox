@@ -1183,12 +1183,13 @@ func TestCreateTopLevelSession(t *testing.T) {
 		c.call("session/send", map[string]string{"session_id": id, "text": text})
 		c.idle(id)
 	}
-	// Reports to the busy creator wait, and arrive together once it is idle.
+	// Reports to the busy creator wait, including while Stop has it paused.
 	c.call("session/send", map[string]string{"session_id": creator, "text": "wait 60000"})
 	c.update(creator, agent.UpdatePrompt)
 	idleAfter(first.SessionID, "short")
 	idleAfter(kid, "short")
 	c.call("session/interrupt", map[string]string{"session_id": creator})
+	c.call("session/resume", map[string]string{"session_id": creator})
 	reportsTaken(t, c, creator, map[string]int{kid: 1})
 }
 

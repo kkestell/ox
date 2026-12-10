@@ -178,7 +178,7 @@ func TestAutoJudgesShellCommands(t *testing.T) {
 	f.feed(toolCall("push", "bash", `{"command":"git push"}`))
 	f.a.Interrupt(func(error) {})
 	commands := f.written()
-	if !slices.Equal(types(commands), []string{"extension_ui_response", "clear_queue", "abort"}) || !commands[0].Cancelled || commands[0].ID != "push" {
+	if !slices.Equal(types(commands), []string{"clear_queue", "extension_ui_response", "abort"}) || !commands[1].Cancelled || commands[1].ID != "push" {
 		t.Fatalf("the interrupt wrote %+v", commands)
 	}
 	f.feed(abortSettled, response(commands[2].ID, "abort", true, ""))

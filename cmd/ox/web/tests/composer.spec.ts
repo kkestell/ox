@@ -99,7 +99,17 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   const stop = button(page, "Stop");
   const send = button(page, "Send");
   const menu = page.getByRole("menu", { name: "Message Actions" });
-  const restart = () => oxd.notify("session/update", { session_id: "b", type: "state", state: "running" });
+  const prompts: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.postDataJSON().method === "session/send") prompts.push(r.postDataJSON().params);
+  });
+  const restart = async () => {
+    const resume = sent(page, "session/resume");
+    await button(page, "Resume").click();
+    expect((await resume).postDataJSON().params).toEqual({ session_id: "b" });
+    await expect(editor).toBeEditable();
+    await oxd.notify("session/update", { session_id: "b", type: "state", state: "running" });
+  };
   await expect(stop).toBeEnabled();
   await expect(stop).toHaveAccessibleDescription("25% of 1,000 tokens used");
   await editor.fill("draft");
@@ -113,8 +123,8 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   const first = sent(page, "session/interrupt");
   await menu.getByRole("menuitem", { name: "Stop" }).click();
   expect((await first).postDataJSON().params).toEqual({ session_id: "b" });
-  await expect(editor).toHaveValue("draft");
   await restart();
+  await expect(editor).toHaveValue("draft");
   const touch = { pointerType: "touch", isPrimary: true, clientX: 150, clientY: 160 };
   await send.dispatchEvent("pointerdown", touch);
   await expect(menu).toBeVisible();
@@ -131,7 +141,6 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   const third = sent(page, "session/interrupt");
   await stop.click();
   await third;
-  await expect(send).toBeDisabled();
   await restart();
   await expect(stop).toBeEnabled();
   await editor.fill("/");
@@ -143,6 +152,7 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   const fourth = sent(page, "session/interrupt");
   await editor.press("Escape");
   await fourth;
+  await button(page, "Resume").click();
   await expect(editor).toHaveValue("/");
   await editor.fill("/c");
   await expect(commands).toBeVisible();
@@ -154,7 +164,7 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
       interrupts.push(r.postDataJSON().params);
   });
   await editor.press("Escape");
-  await restart();
+  await oxd.notify("session/update", { session_id: "b", type: "state", state: "running" });
   if (phone()) {
     await button(page, "Files").click();
     await expect(message(page)).toBeHidden();
@@ -170,6 +180,7 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   await editor.fill("");
   await expect(stop).toBeEnabled();
   expect(interrupts).toEqual([]);
+  expect(prompts).toEqual([]);
 });
 
 test("restores a refused send ahead of text typed during the request", async ({ page }) => {

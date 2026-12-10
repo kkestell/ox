@@ -1691,16 +1691,11 @@ func TestMessageToUnresumableConversationLeavesOneNotice(t *testing.T) {
 		got.History[1].Type != "parked" {
 		t.Fatalf("a failed resume for a message left extra notices or pending messages: %+v", got)
 	}
-	// The failed start's report may reach the parent first.
-	for {
-		notice := c.update("sender-session", "prompt_queued")
-		if len(notice.Reports) != 1 || notice.Reports[0].From != unresumable {
-			t.Fatalf("the sender took %+v", notice)
-		}
-		if strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
-			break
-		}
-	}
+	c.updateWhere("sender-session", func(u agent.Update) bool {
+		return u.Type == agent.UpdatePromptQueued && slices.ContainsFunc(u.Reports, func(r agent.Report) bool {
+			return r.From == unresumable && strings.Contains(r.Text, "agent exited or failed to start")
+		})
+	})
 	var recipientStarts []string
 	for _, line := range starts(t, args) {
 		if strings.Contains(line, unresumable) {
@@ -2241,18 +2236,13 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 func (ms *messaging) notified(text string) {
 	t, c, a, b := ms.t, ms.c, ms.a, ms.b
 	t.Helper()
-	for {
-		notice := c.update(a, "prompt_queued")
-		if len(notice.Reports) != 1 || !strings.Contains(notice.Reports[0].Text, "Ox dropped your message") {
-			continue
-		}
-		if notice.From != "" || notice.Reports[0].From != b || notice.Reports[0].FromLabel != "B" || notice.Reports[0].FromName != "b" || !strings.Contains(notice.Reports[0].Text, text) || !strings.Contains(notice.Reports[0].Text, "Do not restart the session or resume its task unless the user explicitly asks you to.") {
-			t.Fatalf("A was not told that Stop dropped %q: %+v", text, notice)
-		}
-		break
-	}
-	for !strings.Contains(c.update(a, "result").Result.Text, "Notice from Ox about session "+b+` ("B")`) {
-	}
+	want := agent.Report{From: b, FromLabel: "B", FromName: "b", Text: "Ox dropped your message because the user stopped this session before it took the message. Your message began:\n\n" + text}
+	c.updateWhere(a, func(u agent.Update) bool {
+		return u.Type == agent.UpdatePromptQueued && u.From == "" && slices.Contains(u.Reports, want)
+	})
+	c.updateWhere(a, func(u agent.Update) bool {
+		return u.Type == agent.UpdateResult && strings.Contains(u.Result.Text, reportWrapper) && strings.Contains(u.Result.Text, want.Text)
+	})
 }
 
 // configureB changes B's model to n and returns once B's agent is
@@ -2387,7 +2377,7 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 		t.Fatalf("after Stop B is listed as %+v", got)
 	}
 
-	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Error: Interrupted") {
+	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
 }
@@ -2591,27 +2581,21 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 	if got.Queued == nil || len(got.Queued) != 0 {
 		t.Fatalf("messages outlived the exit: %+v", got.Queued)
 	}
-	// Each notice reaches the sender on its own, so they arrive in any order,
-	// and the exit's report may come between them.
-	told := map[string]bool{}
+	// The sender's own stand-in exits without taking input. Both notices
+	// must therefore be ready for its first delivery.
+	var told []string
 	for len(told) < len(queued) {
-		notice := c.update(sender, "prompt_queued")
-		if notice.From != "" || len(notice.Reports) != 1 || notice.Reports[0].From != recipient {
-			t.Fatalf("the sender got something other than a drop notice or a report: %+v", notice)
-		}
-		if !strings.Contains(notice.Reports[0].Text, "exited, failed to start, or was stopped") {
-			continue
-		}
-		for _, want := range queued {
-			if strings.HasSuffix(notice.Reports[0].Text, "began:\n\n"+want.Text) {
-				told[want.Text] = true
+		for _, report := range c.update(sender, "prompt_queued").Reports {
+			if report.From != recipient {
+				t.Fatalf("unexpected sender: %+v", report)
+			}
+			if text, ok := strings.CutPrefix(report.Text, "Ox dropped your message because this session's agent exited or failed to start before it took the message. Your message began:\n\n"); ok {
+				told = append(told, text)
 			}
 		}
 	}
-	for _, want := range queued {
-		if !told[want.Text] {
-			t.Fatalf("the sender was not told that the exit dropped %q", want.Text)
-		}
+	if !slices.Equal(told, []string{"first", "second"}) {
+		t.Fatalf("drop notices: %q", told)
 	}
 	var recipientStarts []string
 	for _, line := range starts(t, args) {

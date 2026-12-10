@@ -16,8 +16,12 @@ export type ComposerState = Editor & { readonly pending?: Operation };
 export const emptyComposer: ComposerState = { text: "" };
 export type Composers = ReadonlyMap<string, ComposerState>;
 
+export function unlockAction(session: ListedSession) {
+  return session.archived ? "unarchive" : session.paused ? "resume" : undefined;
+}
+
 export function eligible(session: ListedSession, draft: ComposerState, kind: PromptOperation["kind"]): boolean {
-  return !session.archived && !draft.pending && (kind === "send" ? ready(draft) : working(session.state));
+  return !unlockAction(session) && !draft.pending && (kind === "send" ? ready(draft) : working(session.state));
 }
 
 export function primary(session: ListedSession, draft: ComposerState) {

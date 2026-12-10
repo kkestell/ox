@@ -743,8 +743,12 @@ func liveInterrupt(l *live) {
 		l.t.Errorf("the prompt's reply was attributed to %q, not %q", u.MessageID, sent.MessageID)
 	}
 	l.stop(a)
-	if u := l.c.update(a, "result"); !u.Result.IsError || u.Result.Text != "Interrupted" || u.MessageID != sent.MessageID {
+	if u := l.c.update(a, "result"); !u.Result.IsError || !u.Result.Interrupted || !u.Result.StopRequested || u.MessageID != sent.MessageID {
 		l.t.Errorf("an interrupted turn ended with %+v", u)
+	}
+
+	if !listed(l.t, l.c, a).Paused {
+		l.t.Error("the stopped session was not paused")
 	}
 
 	// An interrupt right after a send stops the prompt.
@@ -1452,16 +1456,16 @@ func TestLiveUr(t *testing.T) {
 			t.Errorf("Ox's %s asked for approval", tool)
 		}
 	}
-	listed := false
+	calledList := false
 	for _, u := range c.updates(id) {
 		switch {
 		case u.Type == "tool_use" && u.ToolName == "list_sessions":
-			listed = true
-		case u.Type == "tool_result" && listed && u.Result.IsError:
+			calledList = true
+		case u.Type == "tool_result" && calledList && u.Result.IsError:
 			t.Errorf("list_sessions failed: %s", u.Result.Text)
 		}
 	}
-	if !listed {
+	if !calledList {
 		t.Error("Ur did not call list_sessions")
 	}
 
@@ -1527,7 +1531,10 @@ func TestLiveUr(t *testing.T) {
 	}
 	interrupted := time.Now()
 	c.call("session/interrupt", map[string]string{"session_id": id})
-	if result := c.update(id, "result").Result; !result.IsError || result.Text != "Interrupted" {
+	if !listed(t, c, id).Paused {
+		t.Error("the stopped session was not paused")
+	}
+	if result := c.update(id, "result").Result; !result.IsError || !result.Interrupted || !result.StopRequested {
 		t.Errorf("the interrupted turn's result %+v", result)
 	}
 	c.idle(id)
@@ -1710,16 +1717,16 @@ func TestLivePi(t *testing.T) {
 
 	// Ox's tools run without asking, even in Manual.
 	asked, updates = turn("Call the mcp__ox__list_models tool now, then reply with just ok.", respond(`{"behavior":"deny","message":"no"}`))
-	listed := false
+	calledList := false
 	for _, u := range updates {
 		if u.Type == "tool_use" && u.ToolName == "mcp__ox__list_models" {
-			listed = true
+			calledList = true
 		}
-		if u.Type == "tool_result" && listed && (u.Result.IsError || !strings.Contains(u.Result.Text, model)) {
+		if u.Type == "tool_result" && calledList && (u.Result.IsError || !strings.Contains(u.Result.Text, model)) {
 			t.Errorf("list_models returned %+v", u.Result)
 		}
 	}
-	if !listed {
+	if !calledList {
 		t.Fatalf("Haiku did not call mcp__ox__list_models; run again: %+v", updates)
 	}
 	if len(asked) > 0 {
@@ -1743,7 +1750,10 @@ func TestLivePi(t *testing.T) {
 	if u := c.update(id, "prompt_cancelled"); u.MessageID != queued.MessageID {
 		t.Errorf("the interrupt dropped %+v", u)
 	}
-	if result := c.update(id, "result").Result; !result.IsError || result.Text != "Interrupted" {
+	if !listed(t, c, id).Paused {
+		t.Error("the stopped session was not paused")
+	}
+	if result := c.update(id, "result").Result; !result.IsError || !result.Interrupted || !result.StopRequested {
 		t.Errorf("the interrupted turn's result %+v", result)
 	}
 	c.idle(id)

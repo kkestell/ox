@@ -105,6 +105,9 @@ func renderEntry(u agent.Update, failed map[string]bool) (string, bool) {
 		}
 		return entry, true
 	case agent.UpdateResult:
+		if u.Result != nil && u.Result.Interrupted {
+			return interruptionNotice(u.Result), true
+		}
 		if u.Result != nil && u.Result.IsError {
 			return "Error: " + u.Result.Text, true
 		}

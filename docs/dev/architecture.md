@@ -103,7 +103,7 @@ not.
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session goroutine            | The session's settings and pending model and effort change, its resume token, its history and read position, and its running agent and park timer.                      |
 | The agent                    | Every input the harness has not taken, until it is taken or dropped, and every approval waiting on the user or the decision model. The harness decides when each moves. |
-| `Server.mu`                  | Which workspaces and sessions exist, their archived and pinned flags, each session's published state and phase, untaken reports, and the shutdown flag.                 |
+| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.         |
 | `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                           |
 | `worktreeGit`                | Ox's git commands on worktrees, process-wide, so two `git worktree add`s in one repository never run at once. Never held with `Server.mu`.                              |
 
@@ -156,6 +156,13 @@ skill invocation is expanded from the installed skill, keeping the prompt's text
 for history. Messages and reports between sessions are not classified. The
 session hands every input to its agent as it arrives, starting a parked session
 first.
+
+**Pause.** The session's goroutine owns its stored pause. The harness reports
+how a turn ended; the owner records whether Ox targeted that turn with Stop,
+until the result or the interrupt's acknowledgement. Every input from another
+session or an Ox event goes through message acceptance or report delivery.
+Neither wakes a paused session. Direct messages are refused; automatic notices
+wait for a user prompt or Resume.
 
 **Unread.** A session's read position moves only forward. One method decides
 whether a session is unread, and every change to its read position or latest

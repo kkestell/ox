@@ -190,10 +190,14 @@ describe("store", () => {
       { method: "session/unread", params: { ...params, unread: 7 } },
     ]);
     expect(current()).toEqual({ ...session("s"), archived: true, pinned: true, unread: 7 });
-    store.apply([{ method: "session/unarchived", params }]);
-    expect(current()).toEqual({ ...session("s"), pinned: true, unread: 7 });
+    store.apply([
+      { method: "session/unarchived", params },
+      { method: "session/paused", params },
+    ]);
+    expect(current()).toEqual({ ...session("s"), pinned: true, paused: true, unread: 7 });
     store.apply([
       { method: "session/unpinned", params },
+      { method: "session/resumed", params },
       { method: "session/labeled", params: { ...params, label: "Renamed" } },
       { method: "session/update", params: { ...params, type: "parked" } },
       { method: "session/read", params },

@@ -246,13 +246,14 @@ func TestDeleteSessionDeletesItsRows(t *testing.T) {
 		st.SetWorktreeBranch("parent", "ox/x"),
 		st.SetArchived([]string{"parent"}, true),
 		st.SetPinned("parent", true),
+		st.SetPaused("parent", true),
 		st.AddImages("parent", []Image{{ID: "i", MimeType: "image/png", Data: []byte("png")}}),
 	} {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	tables := []string{"sessions", "events", "reads", "children", "archived", "pinned", "titles", "worktrees", "worktree_branches", "images"}
+	tables := []string{"sessions", "events", "reads", "children", "archived", "pinned", "paused", "titles", "worktrees", "worktree_branches", "images"}
 	rows := func(table string) int {
 		t.Helper()
 		var n int
@@ -287,6 +288,9 @@ func TestPinned(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := st.SetPaused("other", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetPinned("pinned", true); err != nil {
 		t.Fatal(err)
 	}
@@ -303,6 +307,9 @@ func TestPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned, other := workspaces[0].Sessions[0], workspaces[0].Sessions[1]
+	if pinned.Paused || !other.Paused {
+		t.Errorf("paused after reopening: pinned %v, other %v", pinned.Paused, other.Paused)
+	}
 	if !pinned.Pinned || other.Pinned {
 		t.Errorf("pinned: pinned %v, other %v", pinned.Pinned, other.Pinned)
 	}

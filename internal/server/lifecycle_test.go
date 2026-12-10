@@ -494,6 +494,10 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 			if response := l.request("session/interrupt", map[string]string{"session_id": sess.id}); response.Error != nil {
 				t.Fatalf("session/interrupt: %+v", response.Error)
 			}
+			// Release the user's pause so this family can drain its reports.
+			if response := l.request("session/resume", map[string]string{"session_id": sess.id}); response.Error != nil {
+				t.Fatalf("session/resume: %+v", response.Error)
+			}
 		}
 	}
 	l.check(l.settle(), l.git())

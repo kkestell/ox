@@ -35,7 +35,12 @@ export function Composer({
   approval,
 }: {
   target:
-    | { kind: "session"; session: ListedSession; onStop: () => void; onUnarchive?: () => void }
+    | {
+        kind: "session";
+        session: ListedSession;
+        onStop: () => void;
+        overlay?: { label: "Unarchive" | "Resume"; onClick?: () => void };
+      }
     | { kind: "draft"; creating: boolean; canCreate: boolean };
   onFiles: (files: File[]) => void;
   onRemove: (key: string) => void;
@@ -53,15 +58,15 @@ export function Composer({
 }) {
   const session = target.kind === "session" ? target.session : undefined;
   const onStop = target.kind === "session" ? target.onStop : () => {};
-  const onUnarchive = target.kind === "session" ? target.onUnarchive : undefined;
-  const locked = !!session?.archived || (target.kind === "draft" && target.creating);
+  const overlay = target.kind === "session" ? target.overlay : undefined;
+  const locked = !!overlay || (target.kind === "draft" && target.creating);
   const action =
     target.kind === "session" ? primary(target.session, draft) : { kind: "send", enabled: target.canCreate };
   const canStop = !!session && eligible(session, draft, "interrupt");
   const error = byteCount(draft.images) > maxImageBytes ? tooLarge : draft.error;
   // The phone has no room for subscription windows beside the settings.
-  const usage = session?.archived || layout === "phone" ? [] : (usageStatus?.usage ?? []);
-  const context = session?.archived ? undefined : usageStatus?.context;
+  const usage = overlay || layout === "phone" ? [] : (usageStatus?.usage ?? []);
+  const context = overlay ? undefined : usageStatus?.context;
   const contextID = useId();
   const actionLabel = action.kind === "send" ? "Send" : "Stop";
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -101,7 +106,7 @@ export function Composer({
         </div>
       )}
       <div className={styles.frame} ref={frame}>
-        {approval}
+        {!overlay && approval}
         <div className={styles.surface} aria-disabled={locked}>
           <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
           <CommandMenu menu={commands} />
@@ -120,7 +125,7 @@ export function Composer({
                 }
                 rows={1}
                 value={draft.text}
-                disabled={session?.archived}
+                disabled={!!overlay}
                 readOnly={locked}
                 onPaste={(event) => {
                   const files = pastedImages(event.clipboardData);
@@ -164,10 +169,10 @@ export function Composer({
             </div>
           </div>
         </div>
-        {session?.archived && (
+        {overlay && (
           <div className={styles.overlay}>
-            <Button variant="prominent" disabled={!onUnarchive} onClick={onUnarchive}>
-              Unarchive
+            <Button variant="prominent" disabled={!overlay.onClick} onClick={overlay.onClick}>
+              {overlay.label}
             </Button>
           </div>
         )}

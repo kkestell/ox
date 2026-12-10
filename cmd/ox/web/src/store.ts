@@ -494,11 +494,21 @@ function reduce(state: State, notification: Notification): State {
     case "session/archived":
     case "session/unarchived":
     case "session/pinned":
-    case "session/unpinned": {
+    case "session/unpinned":
+    case "session/paused":
+    case "session/resumed": {
       const { method } = notification;
       const { session_id } = notification.params;
-      const key = method === "session/archived" || method === "session/unarchived" ? "archived" : "pinned";
-      const enabled = method === "session/archived" || method === "session/pinned";
+      const [key, enabled] = (
+        {
+          "session/archived": ["archived", true],
+          "session/unarchived": ["archived", false],
+          "session/pinned": ["pinned", true],
+          "session/unpinned": ["pinned", false],
+          "session/paused": ["paused", true],
+          "session/resumed": ["paused", false],
+        } as const
+      )[method];
       const next = changeSession(state, session_id, (s) => {
         if (!!s[key] === enabled) return s;
         if (enabled) return { ...s, [key]: true };

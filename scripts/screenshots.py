@@ -226,7 +226,7 @@ class Fixture:
                 subtype="can_use_tool", tool_name=approval["tool"], input=approval.get("input", {}),
                 tool_use_id="toolu_wait"))] if approval else []
             self.live[sid] = dict(settings, label=spec["label"], unread=spec.get("unread"), pending=spec.get("pending"),
-                                  pinned=bool(spec.get("pinned")), archived=bool(spec.get("archived")),
+                                  pinned=bool(spec.get("pinned")), paused=bool(spec.get("paused")), archived=bool(spec.get("archived")),
                                   worktree_work=spec.get("worktree_work"), state=spec["state"],
                                   queued=copy.deepcopy(spec.get("queued", [])),
                                   approvals=approvals)
@@ -264,7 +264,7 @@ class Fixture:
                     entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
                 if self.live[sid]["unread"]:
                     entry["unread"] = self.live[sid]["unread"]
-                for flag in ("pinned", "archived"):
+                for flag in ("pinned", "archived", "paused"):
                     if self.live[sid][flag]:
                         entry[flag] = True
                 if spec.get("worktree"):
@@ -551,6 +551,8 @@ class Fixture:
                     live["unread"] = notified_params.get("unread")
                 elif live is not None and notified == "session/read":
                     live["unread"] = None
+                elif live is not None and notified in ("session/paused", "session/resumed"):
+                    live["paused"] = notified == "session/paused"
                 elif live is not None and notified == "session/configured":
                     live.update({k: notified_params[k] for k in ("model", "effort", "permission_mode")})
                     live["pending"] = notified_params.get("pending")
@@ -600,7 +602,7 @@ class Fixture:
                 ws["sessions"].append(sid)
                 since = datetime.now(timezone.utc).isoformat()
                 self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], approvals=[], unread=None,
-                                      pending=None, pinned=False, archived=False, worktree_work=None,
+                                      pending=None, pinned=False, paused=False, archived=False, worktree_work=None,
                                       model=model["id"], effort=params.get("effort", ""), permission_mode=params["permission_mode"])
                 after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),
                                     ("session/update", dict(type="state", session_id=sid, state="running", turn_started_at=since))])
@@ -622,6 +624,7 @@ class Fixture:
                     live["state"] = "running"
                     live["turn_started_at"] = datetime.now(timezone.utc).isoformat()
                     self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
+                self.flag(spec, "paused", False, "session/resumed")
                 return dict(message_id=queued["message_id"])
             case "session/approve":
                 spec = self.session(params)
@@ -644,10 +647,16 @@ class Fixture:
                     live["state"] = "running"
                     self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
                 return {}
+            case "session/resume":
+                self.flag(self.session(params), "paused", False, "session/resumed")
+                return {}
             case "session/interrupt":
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
+                if live["state"] not in ("running", "requires_action"):
+                    return {}
+                self.flag(spec, "paused", True, "session/paused")
                 for queued in live["queued"]:
                     self.notify("session/update", dict(session_id=sid, type="prompt_cancelled", **queued))
                 live["queued"] = []

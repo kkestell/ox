@@ -117,8 +117,8 @@ export function sidebarGroups(
   });
 }
 
-export type SessionAction = "pin" | "unpin" | "rename" | "archive" | "unarchive" | "delete";
-export type SessionMenuItem = { action: SessionAction; disabled?: boolean };
+export type SessionAction = "pin" | "unpin" | "rename" | "archive" | "unarchive" | "delete" | "resume";
+export type SessionMenuItem = { action: Exclude<SessionAction, "resume">; disabled?: boolean };
 
 export function canUnarchive(listing: readonly Workspace[], session: ListedSession): boolean {
   return !listing.some(({ sessions }) => sessions.some((s) => s.session_id === session.child?.parent_id && s.archived));
