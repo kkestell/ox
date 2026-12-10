@@ -26,7 +26,7 @@ func TestHistoryMergesTextAndKeepsConversation(t *testing.T) {
 		{MessageID: "p", Type: "state", State: "requires_action"},
 		{MessageID: "p", Type: "text_delta", Text: "lo", Time: replyStarted.Add(time.Second)},
 	} {
-		h.record(u)
+		h.record(u, false)
 	}
 	// A fresh history reads only what reached the store, as after oxd is
 	// killed mid-reply.
@@ -39,14 +39,14 @@ func TestHistoryMergesTextAndKeepsConversation(t *testing.T) {
 	}
 
 	resets := time.Date(2026, 11, 18, 17, 0, 0, 0, time.UTC)
-	h.record(agent.Update{MessageID: "p", Type: "usage", Usage: []agent.UsageWindow{{IntervalSeconds: 18000, UsedPercent: 12.5, ResetsAt: resets}, {IntervalSeconds: 604800, UsedPercent: 40, ResetsAt: resets.Add(72 * time.Hour)}}})
-	h.record(agent.Update{MessageID: "p", Type: "context", Context: &agent.ContextUsage{Tokens: 60000, Window: 200000}})
-	h.record(agent.Update{MessageID: "p", Type: "result", Result: &agent.Result{Text: "hello"}})
-	h.record(agent.Update{MessageID: "p", Type: "state", State: "idle"})
-	h.record(agent.Update{Type: "text_delta", Text: "tick"})
-	h.record(agent.Update{MessageID: "q", Type: "text_delta", Text: "tock"})
-	h.record(agent.Update{MessageID: "q", Type: "reasoning_delta", Text: "hm"})
-	h.record(agent.Update{Type: "parked"})
+	h.record(agent.Update{MessageID: "p", Type: "usage", Usage: []agent.UsageWindow{{IntervalSeconds: 18000, UsedPercent: 12.5, ResetsAt: resets}, {IntervalSeconds: 604800, UsedPercent: 40, ResetsAt: resets.Add(72 * time.Hour)}}}, false)
+	h.record(agent.Update{MessageID: "p", Type: "context", Context: &agent.ContextUsage{Tokens: 60000, Window: 200000}}, false)
+	h.record(agent.Update{MessageID: "p", Type: "result", Result: &agent.Result{Text: "hello"}}, true)
+	h.record(agent.Update{MessageID: "p", Type: "state", State: "idle"}, false)
+	h.record(agent.Update{Type: "text_delta", Text: "tick"}, false)
+	h.record(agent.Update{MessageID: "q", Type: "text_delta", Text: "tock"}, false)
+	h.record(agent.Update{MessageID: "q", Type: "reasoning_delta", Text: "hm"}, false)
+	h.record(agent.Update{Type: "parked"}, false)
 	// A fresh history reads only what reached the store, as after a restart.
 	if entries, err = (&history{store: st, sessionID: "s"}).entries(); err != nil {
 		t.Fatal(err)
@@ -74,8 +74,8 @@ func TestUnrecordedEndIsRecordedAtLoad(t *testing.T) {
 	dir := t.TempDir()
 	storeParked(t, st, dir, &store.Session{ID: "s"})
 	h := &history{store: st, sessionID: "s"}
-	h.record(agent.Update{MessageID: "p", Type: "prompt", Text: "hi"})
-	h.record(agent.Update{MessageID: "p", Type: "tool_use", ToolUseID: "t", ToolName: "Bash"})
+	h.record(agent.Update{MessageID: "p", Type: "prompt", Text: "hi"}, false)
+	h.record(agent.Update{MessageID: "p", Type: "tool_use", ToolUseID: "t", ToolName: "Bash"}, false)
 	for range 2 {
 		s, err := newServer(st, &config.Config{}, 0, nil, MCP{})
 		if err != nil {
@@ -122,7 +122,7 @@ func TestHistoryRecent(t *testing.T) {
 		bash("judged", "rm -rf build"),
 		bash("t8", "echo eight"),
 	} {
-		h.record(u)
+		h.record(u, false)
 	}
 	messages, actions, err := h.recent("judged")
 	if err != nil {

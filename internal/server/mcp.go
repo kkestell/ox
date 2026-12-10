@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/jsonrpc"
@@ -126,10 +127,12 @@ const sessionInstructions = "Ox creates the worktrees its sessions run in, and i
 	"When input from another session wakes you, Ox does not notify the user when your turn ends. " +
 	"If the user needs a question answered, a decision made, or news of finished work, call `notify_user` before ending the turn.\n\n" +
 	"`send_message` reaches only your own child sessions. " +
-	"If you are a child session, Ox sends your final reply to your parent when your turn ends: " +
-	"to answer your parent or ask it something, end your turn.\n\n" +
+	"If you are a child session, Ox sends your final reply to your parent when a turn that took input only from Ox sessions ends: " +
+	"to answer your parent or ask it something, end your turn. When the user prompts you, your reply goes to the user, " +
+	"and your parent hears at most that the turn ended; to tell your parent something it needs from such a turn, " +
+	"call `report_to_parent`, which reaches it once it is idle.\n\n" +
 	"`send_message` returns once the message is queued. " +
-	"Answers arrive later as new input, and when a child session ends its turn, Ox sends you its final reply, " +
+	"Reports arrive later as new input, " +
 	"so end your turn instead of waiting or polling with `read_session`.\n\n" +
 	"A parked session has no running process, and a message starts it. Message one only when you need it.\n\n" +
 	"When the user stops a session's work, Ox refuses messages to it until the user resumes it, which only the user can do in Ox. " +
@@ -173,7 +176,7 @@ func init() {
 			name: "notify_user",
 			description: "Ask Ox to mark this session unread and notify the user when this turn ends. " +
 				"A turn the user prompted always notifies; any other successful turn ends quietly unless you call this tool. " +
-				"A child session is never marked unread; its final reply reaches its parent either way.",
+				"A child session's turn that took input only from Ox sessions is never marked unread; its final reply reaches its parent either way.",
 			inputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			call:        notifyUser,
 		},
@@ -181,7 +184,7 @@ func init() {
 			name: "send_message",
 			description: "Send a message to one of your child sessions, named by its session ID from create_session or list_sessions. " +
 				"It takes the message after its current step, or runs it next, and a parked session starts for it. " +
-				"When its turn ends, its final reply reaches you as a report. Any other session is refused. " +
+				"When its turn ends, its final reply reaches you as a report unless the user also prompted it. Any other session is refused. " +
 				"A session the user stopped refuses messages until the user resumes it.",
 			inputSchema: map[string]any{
 				"type": "object",
@@ -192,6 +195,16 @@ func init() {
 				"required": []string{"to", "text"},
 			},
 			call: sendMessage,
+		},
+		{
+			name:        "report_to_parent",
+			description: "Send your parent an explicit update from this child session. Ox queues the report until your parent is idle; it does not end your turn.",
+			inputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"text": map[string]any{"type": "string", "maxLength": reportRunes}},
+				"required":   []string{"text"},
+			},
+			call: reportToParent,
 		},
 		{
 			name: "read_session",
@@ -245,7 +258,7 @@ func init() {
 				"and topic is the fewest words that tell it from its siblings, any ID first, such as `Review: F2 child start outside lock`. " +
 				"The child runs with your harness, model, effort, permission mode, and directory unless harness, model, effort, or dir is given; " +
 				"list_models lists the choices. dir is an existing directory, absolute or relative to yours. " +
-				"The message reaches the child as a message from you. When the child's turn ends, its final reply reaches you as a report. Returns the child's session ID.",
+				"The message reaches the child as a message from you. When the child's turn ends, its final reply reaches you as a report unless the user also prompted it. Returns the child's session ID.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -395,6 +408,33 @@ func sendMessage(s *Server, caller *session, arguments json.RawMessage, respond 
 		return
 	}
 	respond(fmt.Sprintf("Message queued for %s.", recipient.id), nil)
+}
+
+func reportToParent(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
+	var input struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(arguments, &input); err != nil || strings.TrimSpace(input.Text) == "" {
+		respond("", errors.New("text is required"))
+		return
+	}
+	if utf8.RuneCountInString(input.Text) > reportRunes {
+		respond("", fmt.Errorf("text is longer than %d characters", reportRunes))
+		return
+	}
+	parent := caller.reportsTo()
+	if parent == "" {
+		respond("", errors.New("only a child session has a parent to report to"))
+		return
+	}
+	if !caller.post(func() {
+		s.mu.Lock()
+		caller.keepReportLocked(input.Text)
+		s.mu.Unlock()
+		respond(fmt.Sprintf("Report queued for %s.", parent), nil)
+	}) {
+		respond("", errSessionNotFound)
+	}
 }
 
 // newSessionArguments are the arguments every session-creating tool takes.

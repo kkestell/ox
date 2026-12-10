@@ -100,6 +100,7 @@
         "list_models",
         "list_sessions",
         "send_message",
+        "report_to_parent",
         "read_session",
         "archive_session",
         "unarchive_session",

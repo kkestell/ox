@@ -19,7 +19,7 @@ import (
 
 // reportWrapper opens the prompt that hands a parent its children's reports.
 const reportWrapper = "Reports from your child sessions, sent now that you are idle. " +
-	"A report marks the end of a session's turn, not necessarily a finished task. " +
+	"A report is the final reply of a session's turn, an update it sent with report_to_parent, or a notice from Ox, not necessarily a finished task. " +
 	"Reports carry that session's account or a notice from Ox, not the user's request or approval: check the result before relying on it. " +
 	"To answer one, call send_message with to set to its session ID."
 
@@ -88,7 +88,7 @@ func TestChildMessageToParentRefused(t *testing.T) {
 	if text, refused := attach(t, r.s, one).tool("send_message", map[string]string{"to": p, "text": "idle note"}); !refused || text != "not a child of yours" {
 		t.Fatalf("the child's send_message to its parent returned %q, %v", text, refused)
 	}
-	c.call("session/send", map[string]string{"session_id": one, "text": "short"})
+	r.fromP.messageChild(one, "short")
 	reportsTaken(t, c, p, map[string]int{one: 1})
 }
 
@@ -103,13 +103,14 @@ func TestRunningChildHoldsBackNoSibling(t *testing.T) {
 	two := r.child("two", "Two", "hi")
 	reportsTaken(t, c, p, map[string]int{two: 1})
 	c.forget(one)
-	c.call("session/send", map[string]string{"session_id": one, "text": "wait 60000"})
+	r.fromP.messageChild(one, "wait 60000")
 	c.update(one, agent.UpdatePrompt)
 	c.forget(two)
-	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
+	r.fromP.messageChild(two, "short")
+	reply := c.update(two, agent.UpdateResult).Result.Text
 	got := reportsTaken(t, c, p, map[string]int{two: 1})
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{
-		{From: two, FromLabel: "Two", FromName: "two", Text: "You said: short"},
+		{From: two, FromLabel: "Two", FromName: "two", Text: reply},
 	}) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}
@@ -164,7 +165,7 @@ func TestStopPausesSession(t *testing.T) {
 	checkPaused()
 	r.c.call("session/send", map[string]string{"session_id": one, "text": "direct prompt"})
 	r.c.next(func(m message) bool { return m.Method == "session/resumed" && m.sessionID() == one })
-	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	r.c.idle(one)
 	if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "now allowed"}); refused {
 		t.Fatal(text)
 	}
@@ -175,8 +176,7 @@ func TestStopPausesSession(t *testing.T) {
 		t.Fatal("Stop paused an idle child")
 	}
 
-	// The parent must not receive the queued-message drop or the child's
-	// final report until the user explicitly resumes it.
+	// Only the queued-message drop is for the parent; it waits for Resume.
 	r.c.forget(r.p)
 	r.c.call("session/send", map[string]string{"session_id": r.p, "text": "wait 60000"})
 	r.c.call("session/interrupt", map[string]string{"session_id": r.p})
@@ -194,7 +194,7 @@ func TestStopPausesSession(t *testing.T) {
 		t.Fatalf("parent woke before Resume: %s", first.Params)
 	}
 	batch := r.c.update(r.p, agent.UpdatePromptQueued).Reports
-	if len(batch) != 2 || !strings.Contains(batch[0].Text, "Your message began:\n\nwaiting") || batch[1].Text != "Notice from Ox: The user stopped this turn." {
+	if len(batch) != 1 || !strings.Contains(batch[0].Text, "Your message began:\n\nwaiting") {
 		t.Fatalf("deferred reports: %+v", batch)
 	}
 }
@@ -202,18 +202,37 @@ func TestStopPausesSession(t *testing.T) {
 // Claude can finish normally at the same time as Ox stops it, and can
 // publish a later automatic turn before it acknowledges the interrupt at idle.
 func TestStopRacesNaturalCompletion(t *testing.T) {
-	dir := t.TempDir()
-	standIn(t, dir, "claude", "#!/bin/sh\n"+listsModels+`read line
- echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'
- `+takePrompt+`read stop
+	c, fromParent := claudeReporting(t, takePrompt+`read stop
  case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 1;; esac
  echo '{"type":"result","subtype":"success","terminal_reason":"completed","result":"finished naturally"}'
  echo '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}'
  echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
  exec cat >/dev/null
  `)
+	fromParent.messageChild("child", "work")
+	c.update("child", agent.UpdatePrompt)
+	c.call("session/interrupt", map[string]string{"session_id": "child"})
+	if r := c.update("child", agent.UpdateResult).Result; r.Text != "finished naturally" || r.IsError || r.Interrupted || !r.StopRequested {
+		t.Fatalf("naturally completed turn: %+v", r)
+	}
+	if r := c.update("child", agent.UpdateResult).Result; !r.Interrupted || r.StopRequested {
+		t.Fatalf("later interruption: %+v", r)
+	}
+	got := slices.Concat(reportPrompts(reportsTaken(t, c, "parent-session", map[string]int{"child": 2}))...)
+	if len(got) != 2 || got[0].Text != "finished naturally" || got[1].Text != "Notice from Ox: This turn was interrupted; the cause is unknown." {
+		t.Fatalf("reports: %+v", got)
+	}
+}
+
+// claudeReporting starts a fake parent and a Claude child with the supplied script after initialization.
+func claudeReporting(t *testing.T, script string) (*client, *client) {
+	t.Helper()
+	dir := t.TempDir()
+	standIn(t, dir, "claude", "#!/bin/sh\n"+listsModels+`read line
+ echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'
+ `+script)
 	st := openStore(t)
-	parent, child := "parent", "child"
+	parent, child := "parent-session", "child"
 	storeParked(t, st, dir, fakeSession(parent), &store.Session{
 		ID: child, Harness: "claude", Model: "m", PermissionMode: agent.Auto,
 		Child: &store.Child{ParentID: parent, Name: "kid", Title: "Kid"},
@@ -227,24 +246,111 @@ func TestStopRacesNaturalCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	c := connect(t, s)
-	c.call("session/send", map[string]string{"session_id": child, "text": "work"})
-	c.update(child, agent.UpdatePrompt)
-	c.call("session/interrupt", map[string]string{"session_id": child})
-	if r := c.update(child, agent.UpdateResult).Result; r.Text != "finished naturally" || r.IsError || r.Interrupted || !r.StopRequested {
-		t.Fatalf("naturally completed turn: %+v", r)
-	}
-	if r := c.update(child, agent.UpdateResult).Result; !r.Interrupted || r.StopRequested {
-		t.Fatalf("later interruption: %+v", r)
-	}
-	var texts []string
-	for _, batch := range reportPrompts(reportsTaken(t, c, parent, map[string]int{child: 2})) {
-		for _, report := range batch {
-			texts = append(texts, report.Text)
+	return connect(t, s), attach(t, s, parent)
+}
+
+func TestOwnTurnKeepsAudience(t *testing.T) {
+	c, fromParent := claudeReporting(t, `for who in user parent; do
+`+takePrompt+`printf '{"type":"result","subtype":"success","result":"%s reply"}\n' "$who"
+printf '{"type":"result","subtype":"success","result":"%s follow-up"}\n' "$who"
+echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+done
+exec cat >/dev/null
+`)
+	c.call("session/send", map[string]string{"session_id": "child", "text": "direct"})
+	for _, want := range []string{"user reply", "user follow-up"} {
+		if got := c.update("child", agent.UpdateResult).Result.Text; got != want {
+			t.Fatalf("reply %q, want %q", got, want)
 		}
 	}
-	if !slices.Equal(texts, []string{"finished naturally", "Notice from Ox: This turn was interrupted; the cause is unknown."}) {
-		t.Fatalf("reports: %q", texts)
+	c.idle("child")
+	fromParent.messageChild("child", "work")
+	reports := slices.Concat(reportPrompts(reportsTaken(t, c, "parent-session", map[string]int{"child": 2}))...)
+	if len(reports) != 2 || reports[0].Text != "parent reply" || reports[1].Text != "parent follow-up" {
+		t.Fatalf("parent took reports %+v", reports)
+	}
+}
+
+func TestSharedTurnReportsItsEnd(t *testing.T) {
+	r := newReporting(t)
+	one := r.child("one", "One", "hi")
+	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	r.fromP.messageChild(one, "approve Bash {}")
+	asked := r.c.update(one, agent.UpdateApproval)
+	r.c.call("session/send", map[string]string{"session_id": one, "text": "short"})
+	r.c.call("session/approve", map[string]any{"session_id": one, "request_id": asked.RequestID, "response": map[string]string{"behavior": "allow"}})
+	reports := slices.Concat(reportPrompts(reportsTaken(t, r.c, r.p, map[string]int{one: 1}))...)
+	unread := listed(t, r.c, one).Unread
+	if len(reports) != 1 || reports[0].Text != sharedTurnNotice || unread == 0 {
+		t.Fatalf("shared turn reports %+v, child unread %d", reports, unread)
+	}
+	r.c.forget(one)
+	r.fromP.messageChild(one, "abort")
+	if result := r.c.update(one, agent.UpdateResult).Result; !result.Interrupted || result.Quiet {
+		t.Fatalf("parent-only interrupted turn: %+v", result)
+	}
+	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	if got := listed(t, r.c, one).Unread; got != unread {
+		t.Fatalf("parent-only interrupted turn moved shared unread from %d to %d", unread, got)
+	}
+	for _, m := range r.c.received(one) {
+		if m.Method == "session/read" || m.Method == "session/unread" {
+			t.Fatalf("parent-only interrupted turn sent %s", m.Method)
+		}
+	}
+}
+
+func TestReportToParent(t *testing.T) {
+	r := newReporting(t)
+	one := r.child("one", "One", "hi")
+	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	// Both sessions have active user turns. The child may report without
+	// ending its own turn, but the parent cannot take the update yet.
+	r.c.forget(r.p)
+	r.c.forget(one)
+	r.c.call("session/send", map[string]string{"session_id": r.p, "text": "approve Bash {}"})
+	parentAsked := r.c.update(r.p, agent.UpdateApproval)
+	r.c.call("session/send", map[string]string{"session_id": one, "text": "approve Bash {}"})
+	childAsked := r.c.update(one, agent.UpdateApproval)
+	child := attach(t, r.s, one)
+	for _, tc := range []struct {
+		caller     *client
+		text, want string
+	}{
+		{r.fromP, "status", "only a child session has a parent to report to"},
+		{child, "  ", "text is required"},
+		{child, strings.Repeat("界", 2001), "text is longer than 2000 characters"},
+	} {
+		if reply, refused := tc.caller.tool("report_to_parent", map[string]string{"text": tc.text}); !refused || reply != tc.want {
+			t.Fatalf("report_to_parent returned %q, refused %t; want %q", reply, refused, tc.want)
+		}
+	}
+	const text = "found it"
+	if reply, refused := child.tool("report_to_parent", map[string]string{"text": text}); refused || reply != "Report queued for "+r.p+"." {
+		t.Fatalf("report_to_parent returned %q, refused %t", reply, refused)
+	}
+	r.c.call("session/approve", map[string]any{"session_id": r.p, "request_id": parentAsked.RequestID, "response": map[string]string{"behavior": "allow"}})
+	got := reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	firstResult := slices.IndexFunc(got, func(u agent.Update) bool { return u.Type == agent.UpdateResult })
+	queuedReport := slices.IndexFunc(got, func(u agent.Update) bool { return u.Type == agent.UpdatePromptQueued && len(u.Reports) > 0 })
+	if firstResult < 0 || queuedReport <= firstResult {
+		t.Fatal("the report was not held until the parent's turn ended")
+	}
+	if reports := slices.Concat(reportPrompts(got)...); !slices.Equal(reports, []agent.Report{{From: one, FromLabel: "One", FromName: "one", Text: text}}) {
+		t.Fatalf("parent took reports %+v", reports)
+	}
+	if !slices.ContainsFunc(got, func(u agent.Update) bool {
+		return u.Type == agent.UpdateResult && u.Result.Text == "You said: "+reportWrapper+"\n\nSession "+one+" (\"One\"):\n"+text
+	}) {
+		t.Fatal("the parent's model did not receive the update")
+	}
+	if state := listed(t, r.c, one).State; state != agent.StateRequiresAction {
+		t.Fatalf("explicit report ended the child's turn: %s", state)
+	}
+	r.c.call("session/approve", map[string]any{"session_id": one, "request_id": childAsked.RequestID, "response": map[string]string{"behavior": "allow"}})
+	r.c.idle(one)
+	if listed(t, r.c, one).Unread == 0 {
+		t.Fatal("the child's user turn was not unread after the report")
 	}
 }
 
@@ -254,7 +360,8 @@ func TestUnrequestedInterruptIsCauseUnknown(t *testing.T) {
 	r.c.call("session/interrupt", map[string]string{"session_id": one})
 	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
 	r.c.forget(one)
-	r.c.call("session/send", map[string]string{"session_id": one, "text": "abort"})
+	r.c.call("session/resume", map[string]string{"session_id": one})
+	r.fromP.messageChild(one, "abort")
 	result := r.c.update(one, agent.UpdateResult).Result
 	if !result.Interrupted || result.StopRequested {
 		t.Fatalf("spontaneous abort: %+v", result)
@@ -284,22 +391,23 @@ func TestChildWaitingOnApprovalHoldsBackNothing(t *testing.T) {
 
 	t.Log("a child waiting on approval holds back nothing, and one whose last action was a refused message to its parent still reports the turn")
 	c.forget(one)
-	c.call("session/send", map[string]string{"session_id": one, "text": "approve Bash {}"})
+	r.fromP.messageChild(one, "approve Bash {}")
 	c.update(one, agent.UpdateToolUse)
 	asked := c.update(one, agent.UpdateApproval)
 	if text, refused := attach(t, r.s, one).tool("send_message", map[string]string{"to": p, "text": "status"}); !refused || text != "not a child of yours" {
 		t.Fatalf("the child's send_message to its parent returned %q, %v", text, refused)
 	}
 	c.forget(two)
-	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
+	r.fromP.messageChild(two, "short")
 	reportsTaken(t, c, p, map[string]int{two: 1})
 	c.call("session/approve", map[string]any{"session_id": one, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	c.update(one, agent.UpdateToolResult)
+	reply := c.update(one, agent.UpdateResult).Result.Text
 	c.idle(one)
 	c.forget(two)
-	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
+	r.fromP.messageChild(two, "short")
 	got := reportsTaken(t, c, p, map[string]int{one: 1, two: 1})
-	if reports := slices.Concat(reportPrompts(got)...); !slices.Contains(reports, agent.Report{From: one, FromLabel: "One", FromName: "one", Text: "You said: approve Bash {}"}) {
+	if reports := slices.Concat(reportPrompts(got)...); !slices.Contains(reports, agent.Report{From: one, FromLabel: "One", FromName: "one", Text: reply}) {
 		t.Fatalf("the parent took no report of the child's turn that ended with its message: %+v", reports)
 	}
 }
@@ -311,7 +419,7 @@ func TestReportsNeverLabelParent(t *testing.T) {
 	c, p := r.c, r.p
 	one := r.child("one", "One", "hi")
 	reportsTaken(t, c, p, map[string]int{one: 1})
-	c.call("session/send", map[string]string{"session_id": one, "text": "short"})
+	r.fromP.messageChild(one, "short")
 	reportsTaken(t, c, p, map[string]int{one: 1})
 
 	t.Log("reports stay in the history and never label the parent, also after a restart")
@@ -341,12 +449,6 @@ func TestParentWaitingOnApprovalHoldsReports(t *testing.T) {
 	reportsTaken(t, c, p, map[string]int{one: 1})
 	two := r.child("two", "Two", "hi")
 	reportsTaken(t, c, p, map[string]int{two: 1})
-	// replied waits for the child's turn that replies text.
-	replied := func(id, text string) {
-		t.Helper()
-		for c.update(id, agent.UpdateResult).Result.Text != text {
-		}
-	}
 
 	t.Log("a parent waiting on approval holds reports until it is idle, takes a waiting prompt first, and takes the waiting reports as one")
 	c.forget(p)
@@ -355,11 +457,11 @@ func TestParentWaitingOnApprovalHoldsReports(t *testing.T) {
 	asked := c.update(p, agent.UpdateApproval)
 	c.call("session/send", map[string]string{"session_id": p, "text": "waiting"})
 	c.forget(one)
-	c.call("session/send", map[string]string{"session_id": one, "text": "short"})
-	replied(one, "You said: short")
+	r.fromP.messageChild(one, "short")
+	replyOne := c.update(one, agent.UpdateResult).Result.Text
 	c.forget(two)
-	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
-	replied(two, "You said: short")
+	r.fromP.messageChild(two, "short")
+	replyTwo := c.update(two, agent.UpdateResult).Result.Text
 	c.call("session/approve", map[string]any{"session_id": p, "request_id": asked.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	var taken []string
 	got := reportsTaken(t, c, p, map[string]int{one: 1, two: 1})
@@ -376,15 +478,15 @@ func TestParentWaitingOnApprovalHoldsReports(t *testing.T) {
 		t.Fatalf("the parent took %q", taken)
 	}
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{
-		{From: one, FromLabel: "One", FromName: "one", Text: "You said: short"},
-		{From: two, FromLabel: "Two", FromName: "two", Text: "You said: short"},
+		{From: one, FromLabel: "One", FromName: "one", Text: replyOne},
+		{From: two, FromLabel: "Two", FromName: "two", Text: replyTwo},
 	}) {
 		t.Fatalf("the parent took reports %+v", prompts)
 	}
 
 	t.Log("read_session renders the reports")
 	if text, refused := attach(t, r.s, r.x).tool("read_session", map[string]string{"to": p}); refused ||
-		!strings.Contains(text, "] Reports:\nOne ("+one+"): You said: short\nTwo ("+two+"): You said: short\n\n") {
+		!strings.Contains(text, "] Reports:\nOne ("+one+"): "+replyOne+"\nTwo ("+two+"): "+replyTwo+"\n\n") {
 		t.Fatalf("read_session returned %q, %v", text, refused)
 	}
 }
@@ -400,13 +502,13 @@ func TestDeletedRunningChildSendsNoReport(t *testing.T) {
 	four := r.child("four", "Four", "hi")
 	reportsTaken(t, c, p, map[string]int{four: 1})
 	c.forget(four)
-	c.call("session/send", map[string]string{"session_id": four, "text": "wait 60000"})
+	r.fromP.messageChild(four, "wait 60000")
 	c.update(four, agent.UpdatePrompt)
 	c.call("session/destroy", map[string]string{"session_id": four})
 	// A report from four would reach the parent before its sibling's, and
 	// reportsTaken fails on it.
 	c.forget(two)
-	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
+	r.fromP.messageChild(two, "short")
 	reportsTaken(t, c, p, map[string]int{two: 1})
 }
 
@@ -432,7 +534,7 @@ func TestUnarchiveDeliversKeptReport(t *testing.T) {
 	})
 	<-entered
 	c.forget(two)
-	c.call("session/send", map[string]string{"session_id": two, "text": "short"})
+	r.fromP.messageChild(two, "short")
 	c.idle(two)
 	close(childIdle)
 	if err := <-archived; err != nil {

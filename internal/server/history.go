@@ -20,10 +20,10 @@ type history struct {
 
 // record stores the update when the history keeps its type, and returns its
 // history position, or 0 when it is not kept or storing it failed.
-func (h *history) record(update agent.Update) int64 {
+func (h *history) record(update agent.Update, marksUnread bool) int64 {
 	switch update.Type {
 	case agent.UpdatePrompt, agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdateParked, agent.UpdateUsage, agent.UpdateContext:
-		return h.append(update)
+		return h.append(update, marksUnread)
 	}
 	return 0
 }
@@ -35,7 +35,7 @@ func (h *history) recordEnd() {
 	var update agent.Update
 	if err == nil && last != nil {
 		if err = json.Unmarshal(last, &update); err == nil && update.Type != agent.UpdateParked {
-			h.append(agent.Update{Type: agent.UpdateParked, Time: time.Now()})
+			h.append(agent.Update{Type: agent.UpdateParked, Time: time.Now()}, false)
 		}
 	}
 	if err != nil {
@@ -43,13 +43,13 @@ func (h *history) recordEnd() {
 	}
 }
 
-func (h *history) append(update agent.Update) int64 {
+func (h *history) append(update agent.Update, marksUnread bool) int64 {
 	at := update.Time
 	update.Time = time.Time{}
 	data, err := json.Marshal(update)
 	var position int64
 	if err == nil {
-		position, err = h.store.AddEvent(h.sessionID, store.Event{CreatedAt: at, Data: data})
+		position, err = h.store.AddEvent(h.sessionID, store.Event{CreatedAt: at, Data: data, MarksUnread: marksUnread})
 	}
 	if err != nil {
 		log.Printf("record session %s history: %v", h.sessionID, err)

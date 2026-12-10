@@ -2929,7 +2929,7 @@ func TestUnread(t *testing.T) {
 		t.Fatalf("the archived session lists as %v", sess)
 	}
 
-	t.Log("a child is never unread, and its report leaves the parent's unread position alone")
+	t.Log("a child's turn for its parent is read as it ends; a user prompt to it is unread and reports nothing")
 	p := create(c, "parent")
 	parentTurn := unreadNotice(c, p)
 	c.idle(p)
@@ -2946,6 +2946,34 @@ func TestUnread(t *testing.T) {
 	noNotice(c, p, "session/unread")
 	if got := unreadIn(c, p); got != parentTurn {
 		t.Fatalf("the report moved the parent's unread position from %d to %d", parentTurn, got)
+	}
+
+	sendTurn(c, kid, "direct question")
+	unread := unreadNotice(c, kid)
+	if unread <= 0 || unreadIn(c, kid) != unread {
+		t.Fatalf("the user's child turn lists unread at %d, want %d", unreadIn(c, kid), unread)
+	}
+	t.Log("a parent-only turn cannot clear an earlier unread user reply")
+	c.forget(kid)
+	fromP.messageChild(kid, "approve T {}")
+	childApproval := c.update(kid, agent.UpdateApproval)
+	if text, refused := attach(t, s, kid).tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+		t.Fatalf("notify_user returned %q, refused %t", text, refused)
+	}
+	c.call("session/approve", map[string]any{"session_id": kid, "request_id": childApproval.RequestID, "response": map[string]string{"behavior": "allow"}})
+	if result := c.update(kid, agent.UpdateResult).Result; result.Quiet {
+		t.Fatalf("parent result with notify_user was quiet: %+v", result)
+	}
+	reportsTaken(t, c, p, map[string]int{kid: 1})
+	if got := unreadIn(c, kid); got != unread {
+		t.Fatalf("parent-only non-quiet turn moved child unread from %d to %d", unread, got)
+	}
+	noNotice(c, kid, "session/read")
+	noNotice(c, kid, "session/unread")
+	fromP.messageChild(kid, "parent question")
+	reports := slices.Concat(reportPrompts(reportsTaken(t, c, p, map[string]int{kid: 1}))...)
+	if len(reports) != 1 || !strings.Contains(reports[0].Text, "\n\nparent question\n\n") {
+		t.Fatalf("parent received the wrong reply: %+v", reports)
 	}
 
 	t.Log("a message-started turn ends quietly; a later user prompt notifies")
@@ -2988,13 +3016,30 @@ func TestUnread(t *testing.T) {
 	// A turn that oxd's shutdown ends is recorded as an exit.
 	x := create(c, "wait 60000")
 	c.update(x, agent.UpdatePrompt)
+	c.forget(kid)
+	fromP.messageChild(kid, "wait 60000")
+	c.update(kid, agent.UpdatePrompt)
 	s.Close()
+	c.update(kid, agent.UpdateExited)
+	if got := unreadIn(c, kid); got != unread {
+		t.Fatalf("parent-only exit moved child unread from %d to %d", unread, got)
+	}
+	noNotice(c, kid, "session/read")
+	noNotice(c, kid, "session/unread")
 	c2 := connect(t, fakeServer(t, st, 1))
 	if got := unreadIn(c2, u); got != last {
 		t.Fatalf("after a restart %s is unread at %d, want %d", u, got, last)
 	}
 	if got := unreadIn(c2, p); got != parentTurn {
 		t.Fatalf("after a restart the parent's unread position is %d, want %d", got, parentTurn)
+	}
+	if got := unreadIn(c2, kid); got != unread {
+		t.Fatalf("after a restart the child is unread at %d, want %d", got, unread)
+	}
+	markRead(c2, kid, unread)
+	readNotice(c2, kid)
+	if unreadIn(c2, kid) != 0 {
+		t.Fatal("marked child is still unread")
 	}
 	if got := unreadIn(c2, started); got != 0 {
 		t.Fatalf("after a restart the read session is unread at %d", got)
