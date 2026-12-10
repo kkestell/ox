@@ -190,16 +190,16 @@ func TestSessionsReadBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add := func(data string) int64 {
+	add := func(data string, marksUnread bool) int64 {
 		t.Helper()
-		position, err := st.AddEvent("full", Event{CreatedAt: created, Data: []byte(data)})
+		position, err := st.AddEvent("full", Event{CreatedAt: created, Data: []byte(data), MarksUnread: marksUnread})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return position
 	}
-	finished := add(`{"type":"result"}`)
-	read := add(`{"type":"parked"}`)
+	finished := add(`{"type":"result"}`, true)
+	read := add(`{"type":"parked"}`, false)
 	for _, err := range []error{
 		st.SetWorktreeBranch("full", "ox/x"),
 		st.SetArchived([]string{"full"}, true),
@@ -322,7 +322,7 @@ func TestPinned(t *testing.T) {
 }
 
 // Events have positions that grow, a session's read position only moves
-// forward, and its finished position comes from its results and exits. A
+// forward, and its finished position comes from events that mark it unread. A
 // database from before read positions starts each session read through its
 // latest event.
 func TestReads(t *testing.T) {
@@ -333,9 +333,9 @@ func TestReads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add := func(id, data string) int64 {
+	add := func(id, data string, marksUnread bool) int64 {
 		t.Helper()
-		position, err := st.AddEvent(id, Event{CreatedAt: time.Now(), Data: []byte(data)})
+		position, err := st.AddEvent(id, Event{CreatedAt: time.Now(), Data: []byte(data), MarksUnread: marksUnread})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -354,13 +354,14 @@ func TestReads(t *testing.T) {
 		return byID
 	}
 
-	t.Log("positions grow, and only non-quiet results and exits advance Finished")
-	prompt := add("a", `{"type":"prompt"}`)
-	result := add("a", `{"type":"result"}`)
-	add("a", `{"type":"result","result":{"quiet":true}}`)
-	add("b", `{"type":"text_delta"}`)
-	exited := add("b", `{"type":"exited"}`)
-	trailing := add("a", `{"type":"parked"}`)
+	t.Log("positions grow, and only events that mark unread advance Finished")
+	prompt := add("a", `{"type":"prompt"}`, false)
+	result := add("a", `{"type":"result"}`, true)
+	parentResult := add("a", `{"type":"result"}`, false)
+	add("a", `{"type":"result","result":{"quiet":true}}`, false)
+	add("b", `{"type":"text_delta"}`, false)
+	exited := add("b", `{"type":"exited"}`, true)
+	trailing := add("a", `{"type":"parked"}`, false)
 	if prompt >= result || result >= exited || exited >= trailing {
 		t.Fatalf("positions %d, %d, %d, %d do not grow", prompt, result, exited, trailing)
 	}
@@ -378,24 +379,49 @@ func TestReads(t *testing.T) {
 		}
 	}
 
+	reopen := func(legacySchema string) {
+		t.Helper()
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if legacySchema != "" {
+			raw, err := sql.Open("sqlite", "file:"+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = raw.Exec(legacySchema)
+			raw.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		next, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = next
+		t.Cleanup(func() { next.Close() })
+	}
+
+	t.Log("reopening retains both read positions and the recorded unread decisions")
+	reopen("")
+	if got := sessions(st); got["a"].Read != trailing || got["b"].Read != 0 || got["a"].Finished != result || got["b"].Finished != exited {
+		t.Fatalf("reopened positions: a read %d finished %d, b read %d finished %d; want %d, %d, 0, %d", got["a"].Read, got["a"].Finished, got["b"].Read, got["b"].Finished, trailing, result, exited)
+	}
+
+	t.Log("a database with read positions but without unread decisions keeps its previous positions")
+	reopen(`ALTER TABLE events DROP COLUMN marks_unread`)
+	if got := sessions(st); got["a"].Read != trailing || got["b"].Read != 0 || got["a"].Finished != parentResult || got["b"].Finished != exited {
+		t.Fatalf("migrated positions: a read %d finished %d, b read %d finished %d; want %d, %d, 0, %d", got["a"].Read, got["a"].Finished, got["b"].Read, got["b"].Finished, trailing, parentResult, exited)
+	}
+
 	t.Log("a database without read positions starts each session read through its latest event")
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`DROP TABLE reads`); err != nil {
-		t.Fatal(err)
-	}
-	raw.Close()
-	if st, err = Open(path); err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	reopen(`DROP TABLE reads; ALTER TABLE events DROP COLUMN marks_unread`)
 	if got := sessions(st); got["a"].Read != trailing || got["b"].Read != exited {
 		t.Fatalf("seeded read positions are a %d, b %d; want %d, %d", got["a"].Read, got["b"].Read, trailing, exited)
+	}
+	if got := sessions(st); got["a"].Finished != parentResult || got["b"].Finished != exited {
+		t.Fatalf("migrated finished positions are a %d, b %d; want %d, %d", got["a"].Finished, got["b"].Finished, parentResult, exited)
 	}
 }
 

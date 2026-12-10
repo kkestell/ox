@@ -48,7 +48,8 @@ row **Add Workspace** and **Settings**.
 
 Touch and hold a sidebar row, a workspace's name, or a session's send button to
 open the same menu right-clicking opens. The message box's **Return** starts a
-new line, and the status line leaves out the usage windows.
+new line, and the status line leaves out the usage windows. You can scroll the
+page, but a pinch does not zoom it.
 
 ## Keys
 
@@ -101,7 +102,8 @@ or its age.
 
 The title of a waiting or unread session is bold with a moving shimmer; a pinned
 session's title is bold. A session becomes read when you view it with Ox's
-window in front. A child session reports to its parent, so it is never unread.
+window in front. A child session is unread after a turn you prompted; a later
+turn answering only its parent does not clear that mark.
 
 ## Transcript
 
@@ -112,10 +114,14 @@ window in front. A child session reports to its parent, so it is never unread.
   triangle a failed one. Choose a shell call to show its command and output.
 - Messages to and from other sessions show the other session's title; choose one
   to read it.
-- Choose an attached or returned image to open it full size.
+- Choose an attached or returned image to view it. On the desktop, the image
+  fits in an overlay; press **Escape** or click outside the image to dismiss it.
+  On a phone, **Back** closes the image screen.
+- Local file links
+  [open in the file preview](files.md#open-a-file-from-the-transcript).
 - A message waiting for the agent shows dimmed at the end.
-- While the agent works and no tool call is running or waiting for you, the
-  transcript ends with a spinner and the time since the turn started.
+- While the agent works and no tool call is running or waiting for you, a
+  spinner shows the time since the turn started, above any waiting message.
 - When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest
   output, and the transcript follows new output again.
 
@@ -134,15 +140,15 @@ Below the message box, from left to right:
   points or more behind, cyan when 10 or more behind, orange when 10 or more
   ahead, and red when 25 or more ahead.
 
-Usage windows appear once the harness reports them, and are hidden for an
-archived session.
+Usage windows appear once the harness reports them. They are hidden while the
+session is paused or archived.
 
 ## Context ring
 
 A ring around the send and stop button fills as the session's context window
 fills. Hover over the button to read the percentage used and the window's size
 in tokens. The ring appears once the harness reports context usage, and is
-hidden for an archived session.
+hidden while the session is paused or archived.
 
 ## Connection notices
 

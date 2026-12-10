@@ -369,6 +369,13 @@ func (c *client) tool(name string, arguments any) (string, bool) {
 	return result.Content[0].Text, result.IsError
 }
 
+func (c *client) messageChild(to, text string) {
+	c.t.Helper()
+	if reply, refused := c.tool("send_message", map[string]string{"to": to, "text": text}); refused {
+		c.t.Fatal(reply)
+	}
+}
+
 // childResult is create_session's result.
 type childResult struct {
 	SessionID string `json:"session_id"`

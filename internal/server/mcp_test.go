@@ -326,7 +326,7 @@ func TestCreateSession(t *testing.T) {
 	if taken := firstMessage(worker.SessionID); taken.From != a || taken.FromLabel != "parent A" || taken.FromName != "" || taken.Text != "hello child" {
 		t.Fatalf("the child did not take the message from its parent: %+v", taken)
 	}
-	if echoed := c.update(worker.SessionID, "result").Result.Text; !strings.Contains(echoed, "not the user") || !strings.Contains(echoed, "final reply") {
+	if echoed := c.update(worker.SessionID, "result").Result.Text; !strings.Contains(echoed, "not the user") || !strings.Contains(echoed, "final reply to "+a+" unless the user also prompted you") {
 		t.Fatalf("the child's first message did not say its reply reaches its parent: %q", echoed)
 	}
 	if got := startedIn(worker.SessionID); got != dir {
@@ -380,7 +380,7 @@ func TestCreateSession(t *testing.T) {
 	if names := dirNames(t, sub.Directory); !slices.Equal(names, []string{"only-in-sub.txt"}) {
 		t.Fatalf("the child in sub's folder holds %v", names)
 	}
-	reportsTaken(t, c, a, map[string]int{worker.SessionID: 2, other.SessionID: 1, low.SessionID: 1, abs.SessionID: 1, sub.SessionID: 1})
+	reportsTaken(t, c, a, map[string]int{worker.SessionID: 1, other.SessionID: 1, low.SessionID: 1, abs.SessionID: 1, sub.SessionID: 1})
 	// A child on any harness takes its parent's permission mode.
 	c.call("session/configure", map[string]string{"session_id": a, "permission_mode": "auto"})
 	if auto := fromA.child(map[string]string{"name": "auto", "title": "Auto", "message": "hi", "harness": "other", "model": "m"}); auto.Harness != "other" || auto.PermissionMode != agent.Auto {
@@ -823,7 +823,7 @@ func TestMCPProtocol(t *testing.T) {
 	// Each tool's required arguments, in any order.
 	want := map[string][]string{
 		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "read_session": {"to"},
-		"archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
+		"report_to_parent": {"text"}, "archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
 		"create_top_level_session": {"message", "title"},
 	}
 	got := map[string][]string{}
@@ -883,7 +883,7 @@ func TestArchiveTools(t *testing.T) {
 	}
 
 	t.Log("archive_session refuses a family with a busy grandchild")
-	c.call("session/send", map[string]string{"session_id": g, "text": "approve Bash {}"})
+	attach(t, s, k).messageChild(g, "approve Bash {}")
 	asked := c.update(g, "approval")
 	if text, isError := fromA.tool("archive_session", map[string]string{"session_id": k}); !isError ||
 		text != "the session or one beneath it is busy; archive it after its turn ends" {
@@ -1172,22 +1172,19 @@ func TestCreateTopLevelSession(t *testing.T) {
 
 	t.Log("after a restart the started session keeps its title")
 	s.Close()
-	_, c = serve()
+	s, c = serve()
 	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Worktree != first.Worktree {
 		t.Fatalf("after a restart the started session is listed %v", entry)
 	}
 
 	t.Log("a started session's turn reports to no one: the creator's child's report arrives alone")
-	idleAfter := func(id, text string) {
-		t.Helper()
-		c.call("session/send", map[string]string{"session_id": id, "text": text})
-		c.idle(id)
-	}
 	// Reports to the busy creator wait, including while Stop has it paused.
 	c.call("session/send", map[string]string{"session_id": creator, "text": "wait 60000"})
 	c.update(creator, agent.UpdatePrompt)
-	idleAfter(first.SessionID, "short")
-	idleAfter(kid, "short")
+	c.call("session/send", map[string]string{"session_id": first.SessionID, "text": "short"})
+	c.idle(first.SessionID)
+	attach(t, s, creator).messageChild(kid, "short")
+	c.idle(kid)
 	c.call("session/interrupt", map[string]string{"session_id": creator})
 	c.call("session/resume", map[string]string{"session_id": creator})
 	reportsTaken(t, c, creator, map[string]int{kid: 1})

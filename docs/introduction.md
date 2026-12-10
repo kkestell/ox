@@ -55,8 +55,10 @@ the sidebar.
 </picture>
 
 A child is a full session with its own transcript and sidebar row. You can open
-its transcript, answer its approvals, and send it prompts of your own. When a
-child's turn ends, its final reply goes to its parent as a report.
+its transcript, answer its approvals, and send it prompts of your own. A child's
+reply to work its parent gave it goes to the parent as a
+[report](teamwork.md#delegate-to-child-sessions); a reply to your own prompt
+stays in the child.
 
 ## Context
 

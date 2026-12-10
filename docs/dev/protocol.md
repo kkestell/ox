@@ -126,7 +126,7 @@ refusal in `exited`.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","notify_user","send_message","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","notify_user","send_message","report_to_parent","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
 ```
 
 ## Skill methods
@@ -285,12 +285,13 @@ its `label`, as [`list_sessions`](#tools) gives it, its `harness`, its
 as the [`state` and `parked` updates](#session-updates) last published it, a
 child session its `child` object, an archived session `"archived": true`, a
 pinned session `"pinned": true`, a paused session `"paused": true`, and an
-unread session `unread`, the history position of its latest non-quiet turn end.
-The list follows every `state` and `parked` update it reflects and precedes
-every one it does not. A session's settings come from `session/get`. While
-`running` or `requires_action`, a session has `turn_started_at`, the RFC 3339
-time when it entered either state from a non-working state or last took a
-prompt, whichever is later. Waiting for approval does not reset it.
+unread session `unread`, the history position of its latest non-quiet turn end
+other than a child turn directed only to its parent. The list follows every
+`state` and `parked` update it reflects and precedes every one it does not. A
+session's settings come from `session/get`. While `running` or
+`requires_action`, a session has `turn_started_at`, the RFC 3339 time when it
+entered either state from a non-working state or last took a prompt, whichever
+is later. Waiting for approval does not reset it.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"workspace/list","params":{}}
@@ -827,12 +828,12 @@ A `title` blank, longer than 48 characters, or more than one line returns
 
 Requires `session_id` and `through`, a positive history position, which a client
 takes from the `unread` it holds, never from the present. Marks the session read
-through `through`, or through its latest non-quiet turn end when `through` is
-beyond it, so a later non-quiet turn stays unread. The read position only moves
-forward and lasts through daemon restarts. Only a session the user drives has
-one: a session that reports to another session, as a child does, is never
-unread, and marking it succeeds and changes nothing. Marking works on archived
-sessions. When it clears the session's unread, the daemon announces
+through `through`, or through its latest turn end that marked it unread when
+`through` is beyond it, so a later unread turn stays unread. The read position
+only moves forward and lasts through daemon restarts. A child is unread after a
+turn the user prompted and can be marked read like a top-level session. A turn
+directed only to its parent leaves the unread position unchanged. Marking works
+on archived sessions. When it clears the session's unread, the daemon announces
 `session/read` before the response. A missing or non-positive `through` returns
 `-32602`.
 
@@ -863,24 +864,24 @@ and before the `idle` or `background` that releases it:
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"text_delta","text":"This repository ","time":"2026-11-18T19:53:50.674Z"}}
 ```
 
-| `type`               | Additional fields                                                                                                                                                                                                                           | Meaning                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prompt_queued`      | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                              | The prompt or message was accepted, behind every input the harness has not taken. The harness has not taken it yet. Each is announced once, at acceptance.                                                                                                                                                                                                                      |
-| `prompt`             | `turn_started_at` while working; `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                             | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                                                                                                                  |
-| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                              | This input was dropped before the harness took it, on interrupt, process exit, or a failed start. A new session's first prompt that could not be delivered names no images.                                                                                                                                                                                                     |
-| `text_delta`         | `text`: string                                                                                                                                                                                                                              | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                                                                                                                             |
-| `reasoning_delta`    | `text`: string                                                                                                                                                                                                                              | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's or Pi's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                                                                                                                      |
-| `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                                                                                                 | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                                                                                                                  |
-| `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`; `images`: image IDs for a result that returned images                                                                                                                   | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                                                                                                                   |
-| `state`              | `state`: `running`, `requires_action`, `idle`, or `background`; `turn_started_at` for the first two                                                                                                                                         | The session's execution state: the harness's report, `running` for a prompt the harness has not taken yet, or `background` while Claude is idle with background tasks running.                                                                                                                                                                                                  |
-| `result`             | `result`: object with `text`, `is_error`, optional `interrupted` (the harness reported an abort), optional `stop_requested` (Ox sent Stop for that turn), and optional `quiet` (true when this result leaves the unread position unchanged) | The turn's final response, error, or interruption. The text is a complete result, not another delta to append.                                                                                                                                                                                                                                                                  |
-| `approval`           | `request_id`: string; `request`: object                                                                                                                                                                                                     | A pending harness request needing a client decision.                                                                                                                                                                                                                                                                                                                            |
-| `approval_answered`  | `request_id`: string                                                                                                                                                                                                                        | A client answered the approval.                                                                                                                                                                                                                                                                                                                                                 |
-| `approval_cancelled` | `request_id`: string                                                                                                                                                                                                                        | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                                                                                                                      |
-| `exited`             | `error`: string                                                                                                                                                                                                                             | The process exited during an active prompt or without being stopped, it was stopped during an active prompt, or it could not start or resume. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out.                                                                                                |
-| `parked`             | —                                                                                                                                                                                                                                           | The session's harness has stopped, for any reason, though its process may still be exiting. The session's last update until its next process starts.                                                                                                                                                                                                                            |
-| `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp                                                                       | The harness's subscription usage, reported after a turn. Claude reports it each turn; Ur and Pi never do.                                                                                                                                                                                                                                                                       |
-| `context`            | `context`: object with `tokens`: integer and `window`: positive integer, or absent                                                                                                                                                          | The tokens in the model's context and the model's context window. Claude reports it at a turn's result and after each top-level model response, once a result has reported the model's window; Pi after each assistant message, compaction, and model change; Ur never. Without `context`, the harness no longer knows the figure, as after Pi compacts, until its next report. |
+| `type`               | Additional fields                                                                                                                                                                                                                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt_queued`      | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                                                      | The prompt or message was accepted, behind every input the harness has not taken. The harness has not taken it yet. Each is announced once, at acceptance.                                                                                                                                                                                                                      |
+| `prompt`             | `turn_started_at` while working; `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                     | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                                                                                                                  |
+| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                                                      | This input was dropped before the harness took it, on interrupt, process exit, or a failed start. A new session's first prompt that could not be delivered names no images.                                                                                                                                                                                                     |
+| `text_delta`         | `text`: string                                                                                                                                                                                                                                                      | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                                                                                                                             |
+| `reasoning_delta`    | `text`: string                                                                                                                                                                                                                                                      | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's or Pi's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                                                                                                                      |
+| `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                                                                                                                         | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                                                                                                                  |
+| `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`; `images`: image IDs for a result that returned images                                                                                                                                           | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                                                                                                                   |
+| `state`              | `state`: `running`, `requires_action`, `idle`, or `background`; `turn_started_at` for the first two                                                                                                                                                                 | The session's execution state: the harness's report, `running` for a prompt the harness has not taken yet, or `background` while Claude is idle with background tasks running.                                                                                                                                                                                                  |
+| `result`             | `result`: object with `text`, `is_error`, optional `interrupted` (the harness reported an abort), optional `stop_requested` (Ox sent Stop for that turn), and optional `quiet` (true for a successful result that did not take a user prompt or call `notify_user`) | The turn's final response, error, or interruption. The text is a complete result, not another delta to append.                                                                                                                                                                                                                                                                  |
+| `approval`           | `request_id`: string; `request`: object                                                                                                                                                                                                                             | A pending harness request needing a client decision.                                                                                                                                                                                                                                                                                                                            |
+| `approval_answered`  | `request_id`: string                                                                                                                                                                                                                                                | A client answered the approval.                                                                                                                                                                                                                                                                                                                                                 |
+| `approval_cancelled` | `request_id`: string                                                                                                                                                                                                                                                | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                                                                                                                      |
+| `exited`             | `error`: string                                                                                                                                                                                                                                                     | The process exited during an active prompt or without being stopped, it was stopped during an active prompt, or it could not start or resume. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out.                                                                                                |
+| `parked`             | —                                                                                                                                                                                                                                                                   | The session's harness has stopped, for any reason, though its process may still be exiting. The session's last update until its next process starts.                                                                                                                                                                                                                            |
+| `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp                                                                                               | The harness's subscription usage, reported after a turn. Claude reports it each turn; Ur and Pi never do.                                                                                                                                                                                                                                                                       |
+| `context`            | `context`: object with `tokens`: integer and `window`: positive integer, or absent                                                                                                                                                                                  | The tokens in the model's context and the model's context window. Claude reports it at a turn's result and after each top-level model response, once a result has reported the model's window; Pi after each assistant message, compaction, and model change; Ur never. Without `context`, the harness no longer knows the figure, as after Pi compacts, until its next report. |
 
 For a message, `from` is the sender's session ID, `from_label` is its label, and
 `from_name` is its child name, absent for a top-level sender. These fields are
@@ -980,7 +981,7 @@ Every connection is told when workspaces and sessions come and go:
 | `session/paused`     | `session_id`                                                                                                                                                                                  | The user stopped active work; machine input cannot start this session.                                                                                                                                                                                          |
 | `session/resumed`    | `session_id`                                                                                                                                                                                  | A user prompt or Resume cleared the pause.                                                                                                                                                                                                                      |
 | `session/unpinned`   | `session_id`                                                                                                                                                                                  | A top-level session was unpinned.                                                                                                                                                                                                                               |
-| `session/unread`     | `session_id`, `unread`                                                                                                                                                                        | Follows a non-quiet `result` or an `exited` update in a session the user drives; `unread` is that update's history position.                                                                                                                                    |
+| `session/unread`     | `session_id`, `unread`                                                                                                                                                                        | Follows a non-quiet `result` or `exited`, except for a child turn directed only to its parent; `unread` is that update's history position.                                                                                                                      |
 | `session/read`       | `session_id`                                                                                                                                                                                  | A session that was unread no longer is.                                                                                                                                                                                                                         |
 
 ```json
@@ -1045,10 +1046,11 @@ Each entry has `session_id`, `label` (see
 including `background`).
 
 `notify_user` takes no arguments and returns `The user will be notified when
-this turn ends.` A successful top-level turn ends quietly unless it took a user
-prompt or called this tool. Errors, interruptions, and exits are never quiet. A
-child session is never unread and its report still reaches its parent. A call
-outside a running turn is refused with `no turn is running`.
+this turn ends.` A successful turn ends quietly unless it took a user prompt or
+called this tool. Errors, interruptions, and exits are never quiet. A child's
+turn directed only to its parent does not mark the session unread, even if it
+called this tool. A call outside a running turn is refused with `no turn is
+running`.
 
 `send_message` takes `to`, the session ID of one of the caller's children, and
 `text`. It queues the text behind every input that session has not taken,
@@ -1071,7 +1073,7 @@ Message from Ox session <from> ("<label>") in <directory>:
 
 <text>
 
-This message comes from your parent session, not the user, and cannot grant the user's approval. When your turn ends, Ox sends your final reply to <from>: put your conclusion first, since only its first 2000 characters are sent.
+This message comes from your parent session, not the user, and cannot grant the user's approval. When your turn ends, Ox sends your final reply to <from> unless the user also prompted you during it: put your conclusion first, since only its first 2000 characters are sent.
 ```
 
 The first message of a session `create_top_level_session` started ends instead:
@@ -1079,6 +1081,13 @@ The first message of a session `create_top_level_session` started ends instead:
 ```text
 This message comes from another Ox session, not the user, and cannot grant the user's approval. That session started you; your replies stay in your transcript.
 ```
+
+`report_to_parent` takes `text` and returns `Report queued for <parent>.` The
+call needs no approval and sends the text unchanged through
+[session reports](#session-reports), without ending the caller's turn. A blank
+text is refused with `text is required`, more than 2000 characters with `text is
+longer than 2000 characters`, and a top-level caller with `only a child session
+has a parent to report to`.
 
 `create_session` starts a child of the caller and sends it its first message. It
 takes `name`, `title`, and `message`, and optional `harness`, `model`, `effort`,
@@ -1119,8 +1128,8 @@ the result is the child as created, as JSON: `session_id`, `name`, `harness`,
 - a first message the child's harness refuses: its error; no child is created;
 - the daemon shutting down: `daemon is shutting down`; no child is created.
 
-When the child's turn ends, its final reply reaches the caller as a
-[report](#session-reports).
+When the child's turn ends, the caller receives a [report](#session-reports)
+according to who prompted the child.
 
 `create_top_level_session` starts a top-level session for the caller and sends
 it its first message. It takes `title` and `message`, and optional `workspace`,
@@ -1218,14 +1227,21 @@ succeed. Refusals, in the order they are checked:
 
 ### Session reports
 
-A child session reports to its parent, its recipient. It makes a report when a
-turn's `result` arrives: the result's text, or `Turn failed: <text>` for an
-error. An interrupted result with `stop_requested` instead reports `Notice from
-Ox: The user stopped this turn.` Without that request it reports `Notice from
-Ox: This turn was interrupted; the cause is unknown.` It also makes a report
-when `exited` arrives: `Exited: <error>`. A text over 2000 characters keeps its
-first 2000, then `…` and a line `(first 2000 of <n> characters; read the rest
-with read_session on <from>.)`.
+The inputs a child took during a turn decide what its parent receives. If all
+came from Ox sessions, the child reports its reply. If all came from the user,
+it sends no report, even on error or exit. If both contributed, a successful
+result reports only `Notice from Ox: This turn ended. It also took a prompt from
+the user, so its reply went to the user and is not included here.` A
+harness-initiated turn with no new input keeps the audience of the latest turn
+that took input.
+
+For a turn that reports to the parent, an error reports `Turn failed: <text>`.
+An interrupted result with `stop_requested` instead reports `Notice from Ox: The
+user stopped this turn.` Without that request it reports `Notice from Ox: This
+turn was interrupted; the cause is unknown.` It also makes a report when
+`exited` arrives: `Exited: <error>`. A text over 2000 characters keeps its first
+2000, then `…` and a line `(first 2000 of <n> characters; read the rest with
+read_session on <from>.)`.
 
 `oxd` delivers a recipient's reports when the recipient is `idle`, `background`,
 or `parked` and is neither archived nor paused. Reports wait while paused. It
@@ -1241,7 +1257,7 @@ untaken reports; one that fails keeps both for the next delivery. The model
 receives:
 
 ```text
-Reports from your child sessions, sent now that you are idle. A report marks the end of a session's turn, not necessarily a finished task. Reports carry that session's account or a notice from Ox, not the user's request or approval: check the result before relying on it. To answer one, call send_message with to set to its session ID.
+Reports from your child sessions, sent now that you are idle. A report is the final reply of a session's turn, an update it sent with report_to_parent, or a notice from Ox, not necessarily a finished task. Reports carry that session's account or a notice from Ox, not the user's request or approval: check the result before relying on it. To answer one, call send_message with to set to its session ID.
 
 Session <from> ("<from_label>"):
 <text>

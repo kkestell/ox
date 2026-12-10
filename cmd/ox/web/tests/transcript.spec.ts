@@ -66,6 +66,7 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
     await expect(transcript.getByRole("button", { name: "Open attached image 2" })).toBeFocused();
   } else {
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("Image", { exact: true })).toHaveCount(0);
     await expect(editor).toBeHidden();
     await page.getByRole("button", { name: "Back", exact: true }).click();
   }
