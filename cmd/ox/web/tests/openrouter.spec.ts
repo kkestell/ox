@@ -35,9 +35,9 @@ test.describe("without a key", () => {
       await openSettings(page);
       await expect(settings(page)).toBeVisible();
       await expect(settings(page).getByRole("heading", { name: "OpenRouter" })).toBeVisible();
-      await expect(settings(page).getByRole("heading", { name: /pair/i })).toHaveCount(0);
-      await expect(settings(page).getByRole("button", { name: /pair/i })).toHaveCount(0);
-      await expect(settings(page).getByRole("status")).toHaveText("Loading…");
+      await expect(settings(page).getByRole("region", { name: "OpenRouter" }).getByRole("status")).toHaveText(
+        "Loading…",
+      );
       await expect(saveButton(page)).toHaveCount(0);
     } finally {
       readGate.resolve();
@@ -97,7 +97,6 @@ test.describe("without a key", () => {
     await page.keyboard.press("Escape");
     await expect(settings(page)).toHaveCount(0);
     await expect(page).toHaveURL(url);
-    expect(requests.filter((r) => r.method.startsWith("remote/"))).toEqual([]);
     expect(requests.filter((r) => r.method === "openrouter/get")).toEqual(
       Array.from({ length: 4 }, () => ({ method: "openrouter/get", params: {} })),
     );

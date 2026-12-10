@@ -13,6 +13,7 @@ import {
   renameSession,
   saveOpenRouter,
   sessionAction,
+  unpairDevices,
 } from "./calls.ts";
 import { useMinuteClock } from "./clock.ts";
 import type { Link } from "./connection.ts";
@@ -193,6 +194,8 @@ function OpenDialog({ dialog, link }: { dialog: Dialog; link: Link }): ReactElem
       return (
         <SettingsDialog
           reading={dialog.openrouter}
+          pairing={dialog.pairing}
+          onUnpair={unpairDevices}
           link={link}
           onSave={saveOpenRouter}
           onRemove={removeOpenRouter}

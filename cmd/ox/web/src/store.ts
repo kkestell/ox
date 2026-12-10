@@ -28,7 +28,14 @@ export type Dialog =
   | { readonly kind: "add"; readonly draftId?: string }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
   | { readonly kind: "failed"; readonly title: string; readonly message: string }
-  | { readonly kind: "settings"; readonly openrouter: OpenRouterReading };
+  | { readonly kind: "settings"; readonly openrouter: OpenRouterReading; readonly pairing: PairingReading };
+
+type PairingLoad = { readonly status: "loading" };
+export type PairingReading =
+  | PairingLoad
+  | { readonly status: "off" }
+  | { readonly status: "ready"; readonly code: string; readonly address: string }
+  | { readonly status: "failed"; readonly error: string };
 
 type OpenRouterLoad = { readonly status: "loading" };
 type OpenRouterMutation = { readonly status: "saving" } | { readonly status: "removing" };
@@ -301,32 +308,44 @@ export function createStore(composers: Composers = new Map()) {
     closeDialog() {
       set({ ...state, dialog: undefined });
     },
-    beginOpenRouterRead(open = false) {
+    beginSettingsRead(open = false) {
       if (!open && state.dialog?.kind !== "settings") return;
-      const request: OpenRouterLoad = { status: "loading" };
-      set({ ...state, dialog: { kind: "settings", openrouter: request } });
+      const openrouter: OpenRouterLoad = { status: "loading" };
+      const pairing: PairingLoad = { status: "loading" };
+      set({ ...state, dialog: { kind: "settings", openrouter, pairing } });
+      return { openrouter, pairing };
+    },
+    beginUnpair() {
+      if (state.dialog?.kind !== "settings" || state.dialog.pairing.status !== "ready" || state.link !== "connected")
+        return;
+      const request: PairingLoad = { status: "loading" };
+      set({ ...state, dialog: { ...state.dialog, pairing: request } });
       return request;
+    },
+    settlePairing(request: PairingLoad, pairing: PairingReading) {
+      if (state.dialog?.kind !== "settings" || state.dialog.pairing !== request) return;
+      set({ ...state, dialog: { ...state.dialog, pairing } });
     },
     settleOpenRouterRead(request: OpenRouterLoad, reading: OpenRouterReading) {
       if (state.dialog?.kind !== "settings" || state.dialog.openrouter !== request) return;
-      set({ ...state, dialog: { kind: "settings", openrouter: reading } });
+      set({ ...state, dialog: { ...state.dialog, openrouter: reading } });
     },
     beginOpenRouterSave(key: string) {
       if (state.dialog?.kind !== "settings" || !canSaveOpenRouter(state.dialog.openrouter, state.link, key)) return;
       const request: OpenRouterMutation = { status: "saving" };
-      set({ ...state, dialog: { kind: "settings", openrouter: request } });
+      set({ ...state, dialog: { ...state.dialog, openrouter: request } });
       return request;
     },
     beginOpenRouterRemove() {
       if (state.dialog?.kind !== "settings" || !canRemoveOpenRouter(state.dialog.openrouter, state.link)) return;
       const request: OpenRouterMutation = { status: "removing" };
-      set({ ...state, dialog: { kind: "settings", openrouter: request } });
+      set({ ...state, dialog: { ...state.dialog, openrouter: request } });
       return request;
     },
     settleOpenRouterMutation(request: OpenRouterMutation, error?: string) {
       if (state.dialog?.kind !== "settings" || state.dialog.openrouter !== request) return;
       const key_set = error === undefined ? request.status === "saving" : request.status === "removing";
-      set({ ...state, dialog: { kind: "settings", openrouter: { status: "ready", key_set, error } } });
+      set({ ...state, dialog: { ...state.dialog, openrouter: { status: "ready", key_set, error } } });
     },
     loading(id: string) {
       const old = state.load;

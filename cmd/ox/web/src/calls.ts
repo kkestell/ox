@@ -55,20 +55,38 @@ export function connected(next: Rpc) {
   probeSelected(true);
   refreshFiles(true);
   syncPreview(true);
-  readOpenRouter();
+  readSettings();
 }
 
-function readOpenRouter(open = false) {
-  const request = store.beginOpenRouterRead(open);
+function readSettings(open = false) {
+  const request = store.beginSettingsRead(open);
   if (!request) return;
   call("openrouter/get", {}).then(
-    ({ key_set }) => store.settleOpenRouterRead(request, { status: "ready", key_set }),
-    (error: Error) => store.settleOpenRouterRead(request, { status: "failed", error: error.message }),
+    ({ key_set }) => store.settleOpenRouterRead(request.openrouter, { status: "ready", key_set }),
+    (error: Error) => store.settleOpenRouterRead(request.openrouter, { status: "failed", error: error.message }),
   );
+  loadPairing(request.pairing, "remote/pairing");
+}
+
+async function loadPairing(request: { status: "loading" }, method: "remote/pairing" | "remote/unpair") {
+  try {
+    const { code } = await call(method, {});
+    if (code === undefined) return store.settlePairing(request, { status: "off" });
+    const url = URL.parse(code);
+    if (url?.protocol !== "ox:" || !url.hostname || !url.port) throw new Error("Invalid pairing code");
+    store.settlePairing(request, { status: "ready", code, address: url.host });
+  } catch (error) {
+    store.settlePairing(request, { status: "failed", error: (error as Error).message });
+  }
 }
 
 export function openSettings() {
-  readOpenRouter(true);
+  readSettings(true);
+}
+
+export function unpairDevices() {
+  const request = store.beginUnpair();
+  if (request) loadPairing(request, "remote/unpair");
 }
 
 export function saveOpenRouter(key: string) {

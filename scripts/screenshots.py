@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import secrets
 import signal
 import socketserver
 import subprocess
@@ -396,6 +397,13 @@ class Fixture:
                 return dict(skills=self.scene.get("skills", []))
             case "remote/pairing":
                 return self.scene.get("remote_pairing", {})
+            case "remote/unpair":
+                pairing = self.scene.get("remote_pairing", {})
+                if "code" not in pairing:
+                    raise StandInError(-32000, "remote_port is not configured")
+                address = pairing["code"].split("?", 1)[0]
+                pairing["code"] = f"{address}?fingerprint={secrets.token_urlsafe(32)}&secret={secrets.token_urlsafe(32)}"
+                return pairing
             case "openrouter/get":
                 return dict(key_set=self.openrouter_key)
             case "openrouter/set":

@@ -48,6 +48,23 @@
   overflow-wrap: anywhere;
 }
 
+.qr {
+  display: block;
+  width: var(--pairing-code-size);
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto var(--space-5);
+}
+
+.address {
+  overflow-wrap: anywhere;
+}
+
+.address span {
+  user-select: all;
+  -webkit-user-select: all;
+}
+
 .actions {
   display: flex;
   justify-content: flex-end;
