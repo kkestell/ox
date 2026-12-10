@@ -5,8 +5,9 @@ import styles from "./Popover.module.css";
 
 // Popover floats its content at a point, or at an element's top-left corner
 // wherever the element moves, kept inside the visual viewport. It closes on
-// Escape or a press outside it, and returns focus to whatever held it before.
-// It first focuses the element initialFocus selects, or itself.
+// Escape or a press outside it, returning focus to whatever held it before, and
+// when focus moves outside it, leaving focus there. It first focuses the
+// element initialFocus selects, or itself.
 export function Popover({
   label,
   role,
@@ -49,6 +50,8 @@ export function Popover({
     position();
     const resize = new ResizeObserver(position);
     resize.observe(popover);
+    // The anchor moves when the content beside it changes size.
+    if (at instanceof Element && at.parentElement) resize.observe(at.parentElement);
     viewport.addEventListener("resize", position);
     viewport.addEventListener("scroll", position);
     const first = focus.current ? popover.querySelector<HTMLElement>(focus.current) : null;
@@ -57,20 +60,28 @@ export function Popover({
       if (!popover.contains(event.target as Node)) onClose();
     };
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
+      onClose();
+    };
+    let restore = true;
+    const focusout = (event: FocusEvent) => {
+      if (!(event.relatedTarget instanceof Node) || popover.contains(event.relatedTarget)) return;
+      restore = false;
       onClose();
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", keydown);
+    popover.addEventListener("focusout", focusout);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", keydown);
+      popover.removeEventListener("focusout", focusout);
       viewport.removeEventListener("resize", position);
       viewport.removeEventListener("scroll", position);
       resize.disconnect();
       popover.hidePopover();
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+      if (restore && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
   }, [at, onClose]);
   return (

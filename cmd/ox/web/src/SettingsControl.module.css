@@ -34,6 +34,14 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
+.permission {
+  --icon-size: var(--text-body);
+}
+
+.control .permission:enabled {
+  color: var(--color-label-secondary);
+}
+
 .model {
   font-weight: var(--weight-semibold);
   color: var(--color-label);

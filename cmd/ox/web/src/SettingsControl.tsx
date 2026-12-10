@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Hand, type LucideIcon, Search, Shield, ShieldCheck, Zap } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useCallback, useEffect, useId, useState } from "react";
+import { IconButton } from "./Button.tsx";
 import { HarnessIcon } from "./HarnessIcon.tsx";
 import type { Layout } from "./layout.ts";
 import { Menu } from "./Menu.tsx";
@@ -34,16 +35,14 @@ export function SettingsControl({
 }) {
   const [open, setOpen] = useState<{ at: Element; popover: "model" | "permission_mode" }>();
   const close = useCallback(() => setOpen(undefined), []);
-  // A change in flight leaves the picker open; it closes when the settings
-  // cannot be changed at all.
-  const canOpen = active && (view.enabled || view.pending);
+  // A change in flight leaves the picker usable, though it takes no choice
+  // until the change settles; the settings close when they cannot be changed.
+  const available = view.enabled || view.pending;
+  const canOpen = active && available;
   useEffect(() => {
     if (!canOpen) close();
   }, [canOpen, close]);
   const { model, effort, permission_mode } = view.fields;
-  const PermissionIcon = permissionIcon(
-    permission_mode.choices.find((c) => c.checked)?.selection.value ?? permission_mode.label,
-  );
   const opener = (popover: "model" | "permission_mode") => (event: MouseEvent<HTMLButtonElement>) => {
     setOpen({ at: event.currentTarget, popover });
   };
@@ -56,7 +55,7 @@ export function SettingsControl({
         aria-haspopup="dialog"
         aria-expanded={open?.popover === "model"}
         className={styles.trigger}
-        disabled={!view.enabled}
+        disabled={!available}
         onClick={opener("model")}
       >
         <HarnessIcon harness={view.harness} />
@@ -68,18 +67,15 @@ export function SettingsControl({
           <ChevronDown aria-hidden />
         )}
       </button>
-      <button
-        type="button"
-        aria-label={`Permission Mode: ${permission_mode.label}`}
-        title={`Permission Mode: ${permission_mode.label}`}
+      <IconButton
+        icon={permissionIcon(permission_mode.choices.find((c) => c.checked)?.selection.value ?? permission_mode.label)}
+        label={`Permission Mode: ${permission_mode.label}`}
         aria-haspopup="menu"
         aria-expanded={open?.popover === "permission_mode"}
-        className={styles.trigger}
+        className={styles.permission}
         disabled={!permission_mode.enabled}
         onClick={opener("permission_mode")}
-      >
-        <PermissionIcon aria-hidden />
-      </button>
+      />
       {open && canOpen && open.popover === "model" && (
         <ModelPicker view={view} at={open.at} searchFirst={layout === "desktop"} onClose={close} onChoose={onChoose} />
       )}
@@ -144,7 +140,7 @@ function ModelPicker({
           role="combobox"
           aria-label="Search models"
           aria-controls={`${id}-models`}
-          aria-expanded
+          aria-expanded={matches.length > 0}
           aria-autocomplete="list"
           aria-activedescendant={current ? optionID(current) : undefined}
           placeholder="Search models"
@@ -157,6 +153,7 @@ function ModelPicker({
             setActive(0);
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               if (matches.length) {
@@ -170,50 +167,67 @@ function ModelPicker({
           }}
         />
       </div>
-      {matches.length > 0 ? (
-        <div role="listbox" id={`${id}-models`} aria-label="Models" className={styles.models}>
-          {matches.map((choice, index) => (
-            <div
-              key={optionID(choice)}
-              id={optionID(choice)}
-              ref={choice === current ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
-              role="option"
-              tabIndex={-1}
-              aria-selected={choice.checked}
-              aria-label={`${choice.name}, ${harnessLabel(choice.selection.harness)}`}
-              aria-disabled={!view.fields.model.enabled}
-              data-active={choice === current}
-              className={styles.option}
-              onMouseDown={(event) => event.preventDefault()}
-              onMouseMove={() => setActive(index)}
-              onClick={() => choose(choice)}
-            >
-              <HarnessIcon harness={choice.selection.harness} />
-              <span className={styles.name}>{choice.name}</span>
-              {choice.checked && <Check aria-hidden />}
-            </div>
-          ))}
+      <div role="listbox" id={`${id}-models`} aria-label="Models" className={styles.models}>
+        {matches.map((choice, index) => (
+          <div
+            key={optionID(choice)}
+            id={optionID(choice)}
+            ref={choice === current ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
+            role="option"
+            tabIndex={-1}
+            aria-selected={choice.checked}
+            aria-label={`${choice.name}, ${harnessLabel(choice.selection.harness)}`}
+            aria-disabled={!view.fields.model.enabled}
+            data-active={choice === current}
+            className={styles.option}
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => setActive(index)}
+            onClick={() => choose(choice)}
+          >
+            <HarnessIcon harness={choice.selection.harness} />
+            <span className={styles.name}>{choice.name}</span>
+            {choice.checked && <Check aria-hidden />}
+          </div>
+        ))}
+      </div>
+      {matches.length === 0 && (
+        <div role="status" className={styles.empty}>
+          No models match.
         </div>
-      ) : (
-        <div className={styles.empty}>No models match.</div>
       )}
       {view.fields.effort.choices.length > 1 && <Effort menu={view.fields.effort} onChoose={onChoose} />}
     </Popover>
   );
 }
 
-// Effort is a slider over the model's efforts. Dragging moves only the thumb;
-// the choice is made when the slider's value is committed.
+// Effort is a slider over the model's efforts. Moving the thumb chooses
+// nothing until the gesture ends: the pointer lifts, anywhere, or the key is
+// released.
+// The moved position holds until the chosen effort changes.
 function Effort({ menu, onChoose }: { menu: SettingMenu; onChoose: (selection: Selection) => void }) {
   const id = useId();
-  const [dragged, setDragged] = useState<number>();
+  const [moved, setMoved] = useState<{ index: number; from: string }>();
   const last = menu.choices.length - 1;
-  const position =
-    dragged ??
-    Math.max(
-      0,
-      menu.choices.findIndex((c) => c.checked),
-    );
+  const checked = menu.choices.findIndex((c) => c.checked);
+  const dragged = moved?.from === menu.label ? moved.index : undefined;
+  const position = dragged ?? Math.max(0, checked);
+  const end = () => {
+    if (dragged === undefined || !menu.enabled) return;
+    const choice = menu.choices[dragged]!;
+    if (choice.checked) setMoved(undefined);
+    else onChoose(choice.selection);
+  };
+  // A pointer may lift outside the slider.
+  useEffect(() => {
+    if (dragged === undefined) return;
+    const cancel = () => setMoved(undefined);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancel);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", cancel);
+    };
+  });
   return (
     <div className={styles.effort}>
       <label htmlFor={id} className={styles.heading}>
@@ -226,20 +240,14 @@ function Effort({ menu, onChoose }: { menu: SettingMenu; onChoose: (selection: S
         max={last}
         step={1}
         value={position}
-        aria-valuetext={menu.choices[position]?.name ?? menu.label}
+        aria-valuetext={dragged === undefined && checked < 0 ? menu.label : menu.choices[position]!.name}
+        aria-disabled={!menu.enabled}
         style={{ "--progress": position / last } as CSSProperties}
         className={styles.slider}
-        onChange={(event) => setDragged(event.target.valueAsNumber)}
-        ref={(element) => {
-          if (!element) return;
-          const commit = () => {
-            setDragged(undefined);
-            const choice = menu.choices[element.valueAsNumber];
-            if (choice && !choice.checked) onChoose(choice.selection);
-          };
-          element.addEventListener("change", commit);
-          return () => element.removeEventListener("change", commit);
+        onChange={(event) => {
+          if (menu.enabled) setMoved({ index: event.target.valueAsNumber, from: menu.label });
         }}
+        onKeyUp={end}
       />
       <div className={styles.ticks} aria-hidden>
         {menu.choices.map((choice, index) => (

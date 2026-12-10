@@ -37,7 +37,7 @@ test.describe("session settings", () => {
     },
   });
 
-  test("selects one catalog setting at a time on a parked session", async ({ page }, info) => {
+  test("selects one catalog setting at a time on a parked session", async ({ page, oxd }, info) => {
     await page.goto("/#a");
     await expect(settings(page)).toHaveText(/Opus 5.5/);
     await settings(page).click();
@@ -54,12 +54,55 @@ test.describe("session settings", () => {
     expect((await request).postDataJSON().params).toEqual({ session_id: "a", model: "claude-sonnet-5-5" });
     await expect(settings(page)).toHaveText(/Sonnet 5.5/);
     await expect(picker(page)).toBeVisible();
+    const configures: unknown[] = [];
+    page.on("request", (r) => {
+      if (
+        r.method() === "POST" &&
+        new URL(r.url()).pathname === "/rpc" &&
+        r.postDataJSON().method === "session/configure"
+      )
+        configures.push(r.postDataJSON().params);
+    });
+    // Effort steps sit where the thumb's centre lands: a half thumb inside each
+    // end of the track.
+    const box = (await effortSlider(page).boundingBox())!;
+    const thumb = 16;
+    const step = (index: number) => ({
+      x: box.x + thumb / 2 + ((box.width - thumb) * index) / 4,
+      y: box.y + box.height / 2,
+    });
+    await page.mouse.move(step(2).x, step(2).y);
+    await page.mouse.down();
+    await page.mouse.move(step(0).x, step(0).y, { steps: 5 });
+    await page.mouse.move(step(1).x, step(1).y, { steps: 5 });
+    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Medium");
+    expect(configures).toEqual([]);
     const effort = sent(page, "session/configure");
-    await effortSlider(page).focus();
-    await page.keyboard.press("Home");
-    expect((await effort).postDataJSON().params).toEqual({ session_id: "a", effort: "low" });
-    await expect(settings(page)).toHaveText(/Low/);
+    await page.mouse.up();
+    expect((await effort).postDataJSON().params).toEqual({ session_id: "a", effort: "medium" });
+    await expect(settings(page)).toHaveText(/Medium/);
+    await page.mouse.move(step(1).x, step(1).y);
+    await page.mouse.down();
+    await page.mouse.move(step(4).x, step(4).y, { steps: 5 });
+    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Max");
+    await page.mouse.move(step(1).x, step(1).y, { steps: 5 });
+    await page.mouse.up();
+    await oxd.notify("session/configured", { session_id: "a", ...model, model: "claude-sonnet-5-5", effort: "low" });
     await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Low");
+    expect(configures).toEqual([{ session_id: "a", effort: "medium" }]);
+    await page.mouse.move(step(0).x, step(0).y);
+    await page.mouse.down();
+    await page.mouse.move(step(2).x, step(2).y, { steps: 5 });
+    const outside = sent(page, "session/configure");
+    await page.mouse.move(step(2).x, box.y - 4 * thumb, { steps: 5 });
+    await page.mouse.up();
+    expect((await outside).postDataJSON().params).toEqual({ session_id: "a", effort: "high" });
+    await expect(settings(page)).toHaveText(/High/);
+    const key = sent(page, "session/configure");
+    await effortSlider(page).focus();
+    await page.keyboard.press("End");
+    expect((await key).postDataJSON().params).toEqual({ session_id: "a", effort: "max" });
+    await expect(settings(page)).toHaveText(/Max/);
     await page.keyboard.press("Escape");
     await expect(picker(page)).toHaveCount(0);
     if (!phone()) await expect(settings(page)).toBeFocused();
