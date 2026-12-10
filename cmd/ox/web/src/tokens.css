@@ -9,6 +9,7 @@
   --color-sidebar: light-dark(#ededed, #242424);
   --color-header: light-dark(#fff, #222);
   --color-popover: light-dark(#fff, #171717);
+  --color-floating: light-dark(#fff, #3a3a3c);
   --color-composer: light-dark(#fff, #353535);
   --color-composer-border: light-dark(#e7e7e7, #494949);
   --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);

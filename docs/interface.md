@@ -151,11 +151,8 @@ hidden while the session is archived.
 
 ## Connection notices
 
-At the foot of the sidebar on the desktop, and under each level's header on a
-phone:
-
-- **Reconnecting to oxd…** while Ox reconnects on its own.
-- **Lost connection to oxd**, with **Reload**, once it stops trying.
+When the page has been cut off from `oxd` for two seconds, **Connecting…**
+floats under the header until Ox reconnects on its own.
 
 **Can’t Connect to oxd**, with **Reload**, fills the window when Ox cannot reach
 `oxd` at all. [Troubleshooting](troubleshooting.md) covers the causes.

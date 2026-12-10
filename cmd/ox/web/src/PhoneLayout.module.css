@@ -77,3 +77,11 @@
   flex: 1;
   min-height: 0;
 }
+
+/* Connecting floats over whichever level shows, under its header. */
+.connecting {
+  position: fixed;
+  z-index: 1;
+  top: calc(env(safe-area-inset-top) + var(--header-height) + var(--space-5));
+  inset-inline: 0;
+}

@@ -209,10 +209,8 @@ test.describe("with no workspaces", () => {
     expect(creates).toEqual([{ path }, { path }]);
 
     await oxd.stop();
-    const sidebar =
-      test.info().project.name === "desktop" ? page.getByRole("complementary", { name: "Sidebar" }) : page;
-    await expect(sidebar.getByRole("status")).toHaveText("Reconnecting to oxd…");
-    await sidebar.getByRole("button", { name: "Add Workspace", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Connecting…" })).toBeVisible();
+    await addWorkspace.click();
     await field.fill("/Users/sam/Developer/cove");
     await add.click();
     const failed = page.getByRole("alertdialog", { name: "Can’t Add Workspace" });

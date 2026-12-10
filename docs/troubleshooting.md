@@ -85,16 +85,15 @@ Once `oxd` runs, choose **Reload**.
 | `open the pairing: …` or a `listen tcp` error                       | Another program uses `remote_port`: choose another port in `config.json`. Or `oxd` cannot read the pairing file the message names: check its permissions. |
 | Any other line about the configuration                              | Fix `config.json` against [Configuration](configuration.md#startup-checks).                                                                               |
 
-## Ox shows “Reconnecting to oxd…” or “Lost connection to oxd”
+## Ox shows “Connecting…”
 
-**Symptom:** the sidebar shows **Reconnecting to oxd…**, or after half a minute
-**Lost connection to oxd** with a **Reload** button.
+**Symptom:** **Connecting…** floats under the header and does not clear.
 
 **Cause:** the page lost its link to `ox` or `oxd`, as a restart by `make
-install` or **Quit** does. The page retries on its own for 30 seconds.
+install` or **Quit** does. The page keeps retrying, up to every 30 seconds.
 
-**Fix:** wait for the notice to clear. After **Lost connection to oxd**, make
-sure Ox runs, starting it with `make run` if needed, then choose **Reload**.
+**Fix:** make sure Ox runs, starting it with `make run` if needed. The page
+reconnects within 30 seconds.
 
 ## Claude Code stops Ox from starting
 

@@ -57,3 +57,37 @@ it("closes a replaced stream that fires again and keeps the current one", () => 
     vi.useRealTimers();
   }
 });
+
+it("keeps reopening a dropped stream, waiting as long as the link has been down, up to 30 seconds", () => {
+  vi.useFakeTimers();
+  const opened: number[] = [];
+  const sources: Source[] = [];
+  class Source extends EventTarget {
+    onmessage?: (event: MessageEvent) => void;
+    onerror?: () => void;
+    close = vi.fn();
+    constructor() {
+      super();
+      opened.push(Date.now());
+      sources.push(this);
+    }
+  }
+  vi.stubGlobal("EventSource", Source);
+  try {
+    const links: string[] = [];
+    connect({ onConnect() {}, onLink: (link) => links.push(link), onNotifications() {} });
+    const start = Date.now();
+    sources[0].dispatchEvent(new MessageEvent("connection", { data: "first" }));
+    while (Date.now() - start < 120_000) {
+      sources.at(-1)!.onerror!();
+      vi.advanceTimersToNextTimer();
+    }
+    expect(opened.map((at) => at - start).slice(1)).toEqual([
+      1000, 2000, 4000, 8000, 16000, 32000, 62000, 92000, 122000,
+    ]);
+    expect(new Set(links)).toEqual(new Set(["connected", "reconnecting"]));
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

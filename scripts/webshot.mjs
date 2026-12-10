@@ -74,6 +74,11 @@ async function act(page, [kind, ...args]) {
     }
     case "attach":
       return page.locator("input[type=file]").first().setInputFiles(args.map((name) => job.files[name]));
+    case "disconnect":
+      // Every request for the event stream fails from here on, and the page
+      // reopens its stream as it does on returning to the front.
+      await page.route("**/events", (route) => route.abort());
+      return page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     case "wait":
       return target(page, args[0], args[1]).waitFor();
     case "wait-text":

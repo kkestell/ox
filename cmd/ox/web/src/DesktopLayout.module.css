@@ -109,3 +109,15 @@
   max-width: var(--inspector-max-width);
   background: var(--color-sidebar);
 }
+
+/* Connecting floats over the top of the detail pane, under its header. */
+.detail {
+  position: relative;
+}
+
+.connecting {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--header-height) + var(--space-5));
+  inset-inline: 0;
+}
