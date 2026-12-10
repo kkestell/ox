@@ -34,6 +34,7 @@ type phaseParked struct{}
 
 // phaseRunning holds a session that has an agent.
 type phaseRunning struct {
+	stop      *stopWindow
 	agent     agent.Agent
 	parkTimer *time.Timer // armed while the agent is parkable
 	// choice is the latest model and effort the user chose, kept until the
@@ -47,6 +48,10 @@ type phaseRunning struct {
 	// settings.
 	held []agent.Input
 }
+
+// A Stop targets at most one result, even if the harness publishes another
+// turn before acknowledging the interrupt. Concurrent Stops may share it.
+type stopWindow struct{ requests int }
 
 // waiting reports that a model and effort choice or configuration waits.
 func (r *phaseRunning) waiting() bool {
@@ -314,6 +319,7 @@ func (sess *session) armPark() {
 }
 
 var (
+	errPaused   = errors.New("the user stopped this session; only the user can resume it, by sending it a prompt or resuming it in Ox")
 	errArchived = errors.New("session is archived")
 	errDeleting = errors.New("session is being deleted")
 )

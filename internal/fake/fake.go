@@ -185,7 +185,8 @@ func (a *Agent) Idle() bool {
 // an input "stream <milliseconds>" streams a reply of streamLines lines, one
 // line per step, that far apart, as Claude streams a long reply, and an input
 // "play <milliseconds> <path>" publishes the updates in the JSON Lines file at
-// path, one per step, that far apart, before the reply.
+// path, one per step, that far apart, before the reply. An input "abort"
+// ends the turn as interrupted without a Stop request.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -207,6 +208,10 @@ func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 func (a *Agent) begin() {
 	input := a.tracker.Take()
 	a.turn = input.MessageID
+	if input.Text == "abort" {
+		a.finish(agent.Result{Text: "Interrupted", IsError: true, Interrupted: true})
+		return
+	}
 	a.reply = "You said: " + input.Content
 	if len(input.Images) > 0 {
 		a.reply += fmt.Sprintf(" [images: %d]", len(input.Images))

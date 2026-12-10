@@ -133,6 +133,11 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listSessionChanges(reply, id, params)
 	case "session/approve":
 		s.approveSession(reply, id, params)
+	case "session/resume":
+		s.onSessionID(reply, id, params, func(sess *session) {
+			sess.setPaused(false)
+			replyEmpty(reply, id)(nil)
+		})
 	case "session/interrupt":
 		s.interruptSession(reply, id, params)
 	case "session/configure":
@@ -422,6 +427,7 @@ type sessionInfo struct {
 	Child     *store.Child `json:"child,omitempty"`
 	Archived  bool         `json:"archived,omitempty"`
 	Pinned    bool         `json:"pinned,omitempty"`
+	Paused    bool         `json:"paused,omitempty"`
 	State     string       `json:"state"`
 	// Unread is the history position of the latest turn the user has not
 	// read, absent when none is.
@@ -430,7 +436,7 @@ type sessionInfo struct {
 
 // infoLocked returns the session's wire form. The caller holds s.mu.
 func (sess *session) infoLocked() sessionInfo {
-	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.state, sess.unreadLocked()}
+	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.unreadLocked()}
 }
 
 func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {

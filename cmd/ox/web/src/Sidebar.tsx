@@ -25,6 +25,7 @@ import {
   type Section,
   type SessionAction,
   type SessionMark,
+  type SessionMenuItem,
   type SidebarRow,
   sessionMark,
   sessionMenu,
@@ -79,7 +80,7 @@ function Mark({ session, now }: { session: ListedSession; now: number }) {
   );
 }
 
-const actionLabels: Record<SessionAction, string> = {
+const actionLabels: Record<SessionMenuItem["action"], string> = {
   pin: "Pin",
   unpin: "Unpin",
   rename: "Rename…",

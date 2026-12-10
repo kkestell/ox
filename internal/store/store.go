@@ -41,6 +41,7 @@ type Session struct {
 	Archived bool
 	// Pinned is set for a top-level session the user pinned.
 	Pinned bool
+	Paused bool
 	// Title is a top-level session's title: the one the session that started
 	// it gave it, or else its generated title, empty until it has one.
 	Title string
@@ -180,11 +181,12 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 // creation order, in the columns scanSession reads.
 const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
 		c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
-		p.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
+		p.session_id IS NOT NULL, pause.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
 		coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id
 			AND json_extract(e.data, '$.type') IN ('result', 'exited') AND json_extract(e.data, '$.result.quiet') IS NOT TRUE), 0)
 	FROM sessions s LEFT JOIN children c ON c.session_id = s.id
 		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
+		LEFT JOIN paused pause ON pause.session_id = s.id
 		LEFT JOIN worktree_branches wb ON wb.session_id = s.id LEFT JOIN reads rd ON rd.session_id = s.id
 	ORDER BY s.created_at, s.rowid`
 
@@ -196,7 +198,7 @@ func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 	var parentID, name, title sql.NullString
 	if err := rows.Scan(&workspaceID, &r.ID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
 		&parentID, &name, &title, &r.Archived, &r.Title, &r.Worktree,
-		&r.Pinned, &r.WorktreeBranch, &r.Read, &r.Finished); err != nil {
+		&r.Pinned, &r.Paused, &r.WorktreeBranch, &r.Read, &r.Finished); err != nil {
 		return "", nil, err
 	}
 	if parentID.Valid {
@@ -305,6 +307,12 @@ func flagQuery(table string, set bool) string {
 // SetArchived archives or unarchives the sessions together.
 func (s *Store) SetArchived(ids []string, archived bool) error {
 	return execEach(s.db, flagQuery("archived", archived), ids, func(id string) []any { return []any{id} })
+}
+
+// SetPaused stores whether the user has paused the session.
+func (s *Store) SetPaused(id string, paused bool) error {
+	_, err := s.db.Exec(flagQuery("paused", paused), id)
+	return err
 }
 
 // SetPinned pins or unpins the session.

@@ -37,6 +37,7 @@ export type ListedSession = {
   child?: Child;
   archived?: boolean;
   pinned?: boolean;
+  paused?: boolean;
   state: SessionState;
   // unread is the history position of the latest turn the user has not read.
   unread?: number;
@@ -78,7 +79,7 @@ export type Update =
   | { type: "approval_answered" | "approval_cancelled"; request_id: string }
   | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }
   | { type: "tool_result"; tool_use_id: string; images?: string[]; result: { text: string; is_error: boolean } }
-  | { type: "result"; result: { text: string; is_error: boolean; interrupted?: boolean } }
+  | { type: "result"; result: { text: string; is_error: boolean; interrupted?: boolean; stop_requested?: boolean } }
   | { type: "exited"; error?: string }
   | { type: "usage"; usage: readonly UsageWindow[] }
   | { type: "context"; context?: ContextUsage }
@@ -115,6 +116,7 @@ export type Methods = {
   "session/approve": [{ session_id: string; request_id: string; response: ApprovalResponse }, Empty];
   "session/interrupt": [{ session_id: string }, Empty];
   "session/pin": [{ session_id: string }, Empty];
+  "session/resume": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
   "session/rename": [{ session_id: string; title: string }, Empty];
   "session/archive": [{ session_id: string; discard_changes?: boolean }, Empty];
@@ -135,6 +137,8 @@ export type Notifications = {
   "session/unarchived": { session_id: string };
   "session/pinned": { session_id: string };
   "session/unpinned": { session_id: string };
+  "session/paused": { session_id: string };
+  "session/resumed": { session_id: string };
   "session/labeled": { session_id: string; label: string };
   "session/unread": { session_id: string; unread: number };
   "session/read": { session_id: string };
@@ -155,6 +159,8 @@ const knownMethods = {
   "session/unarchived": true,
   "session/pinned": true,
   "session/unpinned": true,
+  "session/paused": true,
+  "session/resumed": true,
   "session/labeled": true,
   "session/unread": true,
   "session/read": true,

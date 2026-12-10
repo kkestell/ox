@@ -43,6 +43,7 @@ type session struct {
 	// pinned is set for a top-level session the user pinned, and never for a
 	// child. Guarded by Server.mu.
 	pinned bool
+	paused bool // written by run, read under Server.mu by other goroutines
 	// worktreeBranch is the branch a top-level session's worktree was on when
 	// an archive last removed its folder, or "". Written by archive on the
 	// session's goroutine and read by any family member's start, under
@@ -71,10 +72,11 @@ type session struct {
 	reports []agent.Report
 
 	// Owned by run.
-	settings    agent.Settings
-	resumeToken string
-	history     history
-	notify      bool // the running turn took a user prompt or called notify_user
+	settings       agent.Settings
+	resumeToken    string
+	history        history
+	creatorNotices []agent.Input // dropped first messages of top-level sessions, held during a pause
+	notify         bool          // the running turn took a user prompt or called notify_user
 
 	// The session's agent and where the session is between creation and its
 	// end, read and written through the methods in lifecycle.go.
@@ -87,7 +89,7 @@ type session struct {
 func (s *Server) newSession(record *store.Session, workspace, firstLine string) *session {
 	sess := &session{
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, createdAt: record.CreatedAt,
-		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
+		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, paused: record.Paused, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
 		state:       agent.StateParked,
 		finished:    record.Finished,
 		read:        record.Read,
@@ -109,6 +111,7 @@ func (sess *session) sendPrompt(input agent.Input) (string, error) {
 	if err := sess.deliver(input); err != nil {
 		return "", err
 	}
+	sess.setPaused(false)
 	return input.MessageID, nil
 }
 
@@ -182,12 +185,28 @@ func (sess *session) interrupt(done func(error)) {
 		done(nil)
 		return
 	}
+	if sess.state != agent.StateRunning && sess.state != agent.StateRequiresAction {
+		done(nil)
+		return
+	}
+	sess.setPaused(true)
 	if len(r.held) > 0 {
 		last := r.held[len(r.held)-1].MessageID
 		sess.dropHeld(r, true)
 		sess.showState(r, last)
 	}
-	r.agent.Interrupt(done)
+	if r.stop == nil {
+		r.stop = &stopWindow{}
+	}
+	window := r.stop
+	window.requests++
+	r.agent.Interrupt(func(err error) {
+		window.requests--
+		if window.requests == 0 && r.stop == window {
+			r.stop = nil
+		}
+		done(err)
+	})
 }
 
 // configure applies patch to the user's latest choice of settings. A model
@@ -247,9 +266,41 @@ func (sess *session) deleteImages(images []agent.Image) {
 	}
 }
 
+func (sess *session) setPaused(paused bool) {
+	if sess.paused == paused {
+		return
+	}
+	s := sess.server
+	s.mu.Lock()
+	if err := s.store.SetPaused(sess.id, paused); err != nil {
+		log.Printf("session %s: store paused: %v", sess.id, err)
+	}
+	sess.paused = paused
+	method := "session/paused"
+	if !paused {
+		method = "session/resumed"
+	}
+	s.broadcast(method, struct {
+		SessionID string `json:"session_id"`
+	}{sess.id})
+	if !paused {
+		s.familyChangedLocked(sess)
+	}
+	s.mu.Unlock()
+	if !paused {
+		for _, notice := range sess.creatorNotices {
+			sess.acceptCreatorNotice(notice)
+		}
+		sess.creatorNotices = nil
+	}
+}
+
 // acceptMessage sends a message, which queues it behind every input the
 // agent has not taken.
 func (sess *session) acceptMessage(message agent.Input) error {
+	if sess.paused {
+		return errPaused
+	}
 	if err := sess.start(); err != nil {
 		return err
 	}
@@ -316,11 +367,13 @@ func (sess *session) update(update agent.Update) {
 			sess.notify = true
 		}
 	case agent.UpdateResult:
-		if !sess.notify && !update.Result.IsError && !update.Result.Interrupted {
-			result := *update.Result
-			result.Quiet = true
-			update.Result = &result
+		result := *update.Result
+		result.Quiet = !sess.notify && !result.IsError && !result.Interrupted
+		if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil {
+			result.StopRequested = true
+			r.stop = nil
 		}
+		update.Result = &result
 		sess.notify = false
 	case agent.UpdateExited, agent.UpdateParked:
 		sess.notify = false
@@ -441,26 +494,35 @@ func (sess *session) markRead(through int64) {
 }
 
 // tellDropped sends the sender of a dropped message a notice that it was
-// dropped, by an interrupt or by the agent ending. The sender takes it on its
-// own goroutine, posted from a new one so this session never waits on the
-// sender. A sender that has been deleted gets nothing, and nobody does while
-// oxd shuts down.
+// dropped, by an interrupt or by the agent ending. A parent receives the
+// notice with the child's reports; a top-level creator takes it directly.
 func (sess *session) tellDropped(update agent.Update) {
 	s := sess.server
 	s.mu.Lock()
 	sender := s.sessions[update.From]
-	label := sess.labelLocked()
-	closed := s.closed
-	s.mu.Unlock()
-	if sender == nil || closed {
+	if sender == nil || s.closed {
+		s.mu.Unlock()
 		return
 	}
-	notice := droppedInput(sess, label, update.Text, update.Interrupted)
-	go sender.post(func() {
-		if err := sender.acceptMessage(notice); err != nil {
-			log.Printf("session %s: tell %s of a dropped message: %v", sess.id, sender.id, err)
-		}
-	})
+	text := droppedText(update.Text, update.Interrupted)
+	if update.From == sess.reportsTo() {
+		sess.keepReportLocked(text)
+		s.mu.Unlock()
+		return
+	}
+	notice := droppedInput(sess, sess.labelLocked(), text)
+	s.mu.Unlock()
+	go sender.post(func() { sender.acceptCreatorNotice(notice) })
+}
+
+func (sess *session) acceptCreatorNotice(notice agent.Input) {
+	if sess.paused {
+		sess.creatorNotices = append(sess.creatorNotices, notice)
+		return
+	}
+	if err := sess.acceptMessage(notice); err != nil {
+		log.Printf("session %s: receive drop notice from %s: %v", sess.id, notice.Reports[0].From, err)
+	}
 }
 
 // save stores the session's settings and resume token.

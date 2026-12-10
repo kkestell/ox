@@ -30,9 +30,10 @@ func (sess *session) report(update agent.Update) {
 	switch update.Type {
 	case agent.UpdateResult:
 		text = update.Result.Text
-		if update.Result.Interrupted {
-			text = "Notice from Ox: The user stopped this session's turn. This is a deliberate interruption, not a failure. Do not restart the session or resume its task unless the user explicitly asks you to."
-		} else if update.Result.IsError {
+		switch {
+		case update.Result.Interrupted:
+			text = interruptionNotice(update.Result)
+		case update.Result.IsError:
 			text = "Turn failed: " + text
 		}
 	case agent.UpdateExited:
@@ -47,6 +48,18 @@ func (sess *session) report(update agent.Update) {
 	s := sess.server
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	sess.keepReportLocked(text)
+}
+
+func interruptionNotice(r *agent.Result) string {
+	if r.StopRequested {
+		return "Notice from Ox: The user stopped this turn."
+	}
+	return "Notice from Ox: This turn was interrupted; the cause is unknown."
+}
+
+func (sess *session) keepReportLocked(text string) {
+	s := sess.server
 	recipient := s.reportsToLocked(sess)
 	if recipient == nil || sess.deleting() {
 		return
@@ -80,12 +93,12 @@ func (s *Server) reportersLocked(sess *session) []*session {
 
 // readyLocked returns sess's reporters, oldest first, and whether sess should
 // take the reports sent to it now: oxd is not shutting down, sess is not
-// archived or being deleted and is idle, in the background, or parked, and
+// paused, archived or being deleted and is idle, in the background, or parked, and
 // some reporter holds a report. It reads only sess's own facts and its
 // reporters' reports, all guarded by Server.mu, and every change to one of
 // them calls familyChangedLocked. The caller holds Server.mu.
 func (s *Server) readyLocked(sess *session) (reporters []*session, ready bool) {
-	if s.closed || sess.archived || sess.deleting() {
+	if s.closed || sess.paused || sess.archived || sess.deleting() {
 		return nil, false
 	}
 	switch sess.state {
@@ -191,19 +204,16 @@ func reportsInput(reports []agent.Report) agent.Input {
 // droppedRunes is how much of a dropped message its drop notice quotes.
 const droppedRunes = 200
 
-// droppedInput is the notice to a message's sender that stopped, labelled
-// label, dropped the message, whose text is text: by the user's Stop when
-// interrupted, else by its agent ending. It is one report from stopped, so the
-// sender sees it as a report and sends nothing back if it is dropped in turn.
-func droppedInput(stopped *session, label, text string, interrupted bool) agent.Input {
-	why := "this session's agent exited, failed to start, or was stopped"
-	instruction := ""
+func droppedText(text string, interrupted bool) string {
+	why := "this session's agent exited or failed to start"
 	if interrupted {
-		why = "the user stopped this session's turn"
-		instruction = "Do not restart the session or resume its task unless the user explicitly asks you to. "
+		why = "the user stopped this session"
 	}
-	notice := fmt.Sprintf("Ox dropped your message because %s before it took the message. "+
-		"%sYour message began:\n\n%s", why, instruction, cut(text, droppedRunes))
+	return fmt.Sprintf("Ox dropped your message because %s before it took the message. Your message began:\n\n%s", why, cut(text, droppedRunes))
+}
+
+// A top-level session has no parent to receive the notice with its reports.
+func droppedInput(stopped *session, label, notice string) agent.Input {
 	return agent.Input{
 		Reports: []agent.Report{{From: stopped.id, FromLabel: label, FromName: stopped.messageName(), Text: notice}},
 		Content: fmt.Sprintf("Notice from Ox about session %s (\"%s\"):\n\n%s", stopped.id, label, notice),

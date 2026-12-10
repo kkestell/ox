@@ -11,6 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/claude"
+	"github.com/kkestell/ox/internal/config"
+	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/store"
 )
 
@@ -112,7 +115,7 @@ func TestRunningChildHoldsBackNoSibling(t *testing.T) {
 	}
 	c.call("session/interrupt", map[string]string{"session_id": one})
 	got = reportsTaken(t, c, p, map[string]int{one: 1})
-	const stopped = "Notice from Ox: The user stopped this session's turn. This is a deliberate interruption, not a failure. Do not restart the session or resume its task unless the user explicitly asks you to."
+	const stopped = "Notice from Ox: The user stopped this turn."
 	if prompts := reportPrompts(got); len(prompts) != 1 || !slices.Equal(prompts[0], []agent.Report{
 		{From: one, FromLabel: "One", FromName: "one", Text: stopped},
 	}) {
@@ -121,7 +124,151 @@ func TestRunningChildHoldsBackNoSibling(t *testing.T) {
 	if !slices.ContainsFunc(got, func(u agent.Update) bool {
 		return u.Type == agent.UpdateResult && u.Result.Text == "You said: "+reportWrapper+"\n\nSession "+one+" (\"One\"):\n"+stopped
 	}) {
-		t.Fatalf("the parent's model did not receive the stop instruction: %+v", got)
+		t.Fatalf("the parent's model did not receive the stop notice: %+v", got)
+	}
+}
+
+func TestStopPausesSession(t *testing.T) {
+	r := newReporting(t)
+	one := r.child("one", "One", "wait 60000")
+	params := map[string]string{"session_id": one}
+	r.c.call("session/interrupt", params)
+	r.c.next(func(m message) bool { return m.Method == "session/paused" && m.sessionID() == one })
+	var stored struct{ History []agent.Update }
+	if err := json.Unmarshal(r.c.call("session/get", params), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(stored.History, func(u agent.Update) bool {
+		return u.Type == agent.UpdateResult && u.Result.Interrupted && u.Result.StopRequested
+	}) {
+		t.Fatalf("missing attributed Stop in history: %+v", stored.History)
+	}
+	checkPaused := func() {
+		t.Helper()
+		if !listed(t, r.c, one).Paused {
+			t.Fatal("stopped session is not listed as paused")
+		}
+		r.c.forget(one)
+		if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "machine prompt"}); !refused || text != errPaused.Error() {
+			t.Fatalf("paused message: %q, refused %v", text, refused)
+		}
+		r.c.call("session/get", params)
+		if slices.ContainsFunc(r.c.updates(one), func(u agent.Update) bool { return u.Type == agent.UpdatePromptQueued }) {
+			t.Fatal("queued a refused message")
+		}
+	}
+	checkPaused()
+	r.s.Close()
+	r.s = fakeServer(t, r.st, 1)
+	r.c, r.fromP = connect(t, r.s), attach(t, r.s, r.p)
+	checkPaused()
+	r.c.call("session/send", map[string]string{"session_id": one, "text": "direct prompt"})
+	r.c.next(func(m message) bool { return m.Method == "session/resumed" && m.sessionID() == one })
+	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "now allowed"}); refused {
+		t.Fatal(text)
+	}
+	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	r.c.forget(one)
+	r.c.call("session/interrupt", params)
+	if slices.ContainsFunc(r.c.received(one), func(m message) bool { return m.Method == "session/paused" }) || listed(t, r.c, one).Paused {
+		t.Fatal("Stop paused an idle child")
+	}
+
+	// The parent must not receive the queued-message drop or the child's
+	// final report until the user explicitly resumes it.
+	r.c.forget(r.p)
+	r.c.call("session/send", map[string]string{"session_id": r.p, "text": "wait 60000"})
+	r.c.call("session/interrupt", map[string]string{"session_id": r.p})
+	r.c.forget(r.p)
+	r.c.call("session/send", map[string]string{"session_id": one, "text": "wait 60000"})
+	if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "waiting"}); refused {
+		t.Fatal(text)
+	}
+	r.c.call("session/interrupt", params)
+	r.c.call("session/resume", map[string]string{"session_id": r.p})
+	first := r.c.next(func(m message) bool {
+		return m.sessionID() == r.p && (m.Method == "session/resumed" || m.Method == "session/update")
+	})
+	if first.Method != "session/resumed" {
+		t.Fatalf("parent woke before Resume: %s", first.Params)
+	}
+	batch := r.c.update(r.p, agent.UpdatePromptQueued).Reports
+	if len(batch) != 2 || !strings.Contains(batch[0].Text, "Your message began:\n\nwaiting") || batch[1].Text != "Notice from Ox: The user stopped this turn." {
+		t.Fatalf("deferred reports: %+v", batch)
+	}
+}
+
+// Claude can finish normally at the same time as Ox stops it, and can
+// publish a later automatic turn before it acknowledges the interrupt at idle.
+func TestStopRacesNaturalCompletion(t *testing.T) {
+	dir := t.TempDir()
+	standIn(t, dir, "claude", "#!/bin/sh\n"+listsModels+`read line
+ echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'
+ `+takePrompt+`read stop
+ case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 1;; esac
+ echo '{"type":"result","subtype":"success","terminal_reason":"completed","result":"finished naturally"}'
+ echo '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}'
+ echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+ exec cat >/dev/null
+ `)
+	st := openStore(t)
+	parent, child := "parent", "child"
+	storeParked(t, st, dir, fakeSession(parent), &store.Session{
+		ID: child, Harness: "claude", Model: "m", PermissionMode: agent.Auto,
+		Child: &store.Child{ParentID: parent, Name: "kid", Title: "Kid"},
+	})
+	cfg := fakeConfig(1)
+	cfg.Harnesses["claude"] = config.Harness{Models: []config.Model{{ID: "m"}}}
+	s, err := newServer(st, cfg, 0, map[string]agent.Harness{
+		"fake": {Start: fake.Start}, "claude": claude.Harness("claude", false, "", noKey),
+	}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	c.call("session/send", map[string]string{"session_id": child, "text": "work"})
+	c.update(child, agent.UpdatePrompt)
+	c.call("session/interrupt", map[string]string{"session_id": child})
+	if r := c.update(child, agent.UpdateResult).Result; r.Text != "finished naturally" || r.IsError || r.Interrupted || !r.StopRequested {
+		t.Fatalf("naturally completed turn: %+v", r)
+	}
+	if r := c.update(child, agent.UpdateResult).Result; !r.Interrupted || r.StopRequested {
+		t.Fatalf("later interruption: %+v", r)
+	}
+	var texts []string
+	for _, batch := range reportPrompts(reportsTaken(t, c, parent, map[string]int{child: 2})) {
+		for _, report := range batch {
+			texts = append(texts, report.Text)
+		}
+	}
+	if !slices.Equal(texts, []string{"finished naturally", "Notice from Ox: This turn was interrupted; the cause is unknown."}) {
+		t.Fatalf("reports: %q", texts)
+	}
+}
+
+func TestUnrequestedInterruptIsCauseUnknown(t *testing.T) {
+	r := newReporting(t)
+	one := r.child("one", "One", "wait 60000")
+	r.c.call("session/interrupt", map[string]string{"session_id": one})
+	reportsTaken(t, r.c, r.p, map[string]int{one: 1})
+	r.c.forget(one)
+	r.c.call("session/send", map[string]string{"session_id": one, "text": "abort"})
+	result := r.c.update(one, agent.UpdateResult).Result
+	if !result.Interrupted || result.StopRequested {
+		t.Fatalf("spontaneous abort: %+v", result)
+	}
+	got := reportPrompts(reportsTaken(t, r.c, r.p, map[string]int{one: 1}))
+	const unknown = "Notice from Ox: This turn was interrupted; the cause is unknown."
+	if got[0][0].Text != unknown {
+		t.Fatalf("spontaneous abort report: %+v", got)
+	}
+	if text, refused := r.fromP.tool("read_session", map[string]string{"to": one}); refused || !strings.Contains(text, unknown) {
+		t.Fatalf("spontaneous abort transcript: %q, refused %v", text, refused)
+	}
+	if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "continue"}); refused {
+		t.Fatal(text)
 	}
 }
 

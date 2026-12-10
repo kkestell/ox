@@ -347,10 +347,11 @@ func ContextUpdate(usage *ContextUsage) Update {
 }
 
 type Result struct {
-	Text        string `json:"text"`
-	IsError     bool   `json:"is_error"`
-	Interrupted bool   `json:"interrupted,omitempty"`
-	Quiet       bool   `json:"quiet,omitempty"` // set by oxd on a turn that ended without notifying the user
+	Text          string `json:"text"`
+	IsError       bool   `json:"is_error"`
+	Interrupted   bool   `json:"interrupted,omitempty"`    // the harness reported an aborted turn, whatever the cause
+	StopRequested bool   `json:"stop_requested,omitempty"` // set by oxd while the user's Stop of this turn is pending
+	Quiet         bool   `json:"quiet,omitempty"`          // set by oxd on a turn that ended without notifying the user
 }
 
 type Snapshot struct {

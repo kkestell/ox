@@ -1,0 +1,6 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Sv3kD7mQa2x",
+  "session_overrides": { "Sv3kD7mQa2x": { "paused": true } }
+}
