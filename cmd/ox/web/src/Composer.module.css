@@ -155,9 +155,17 @@
   min-width: 0;
   /* It sits closer to the frame than the composer's gap. Its edges line up
      with the transcript's, less the settings trigger's padding. */
+  position: relative;
   margin-block-start: calc(var(--space-2) - var(--space-4));
   padding-inline: calc(var(--transcript-inset-start) - var(--space-6) - var(--space-4))
     calc(var(--transcript-inset-end) - var(--space-6));
+}
+
+/* A part the row gives up stays measurable for useStatusFit. */
+.status[data-fit="no-reset"] [data-fit-part="reset"],
+.status[data-fit="no-effort"] [data-fit-part] {
+  position: absolute;
+  visibility: hidden;
 }
 
 .overlay {

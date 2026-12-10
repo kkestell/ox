@@ -213,9 +213,11 @@ test.describe("file links", () => {
     const preview = page.getByRole("region", { name: "File preview" });
     await link("notes").click();
     await expect(preview.getByText("Linked notes")).toBeVisible();
-    if (info.project.name === "desktop")
+    if (info.project.name === "desktop") {
       await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(link("rate")).toBeVisible();
+      await page.getByRole("button", { name: "Close File", exact: true }).click();
+    } else await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(page).toHaveURL(/#Aa1$/);
     await link("rate").click();
     await expect(preview).toContainText("const firstRate = 1;");

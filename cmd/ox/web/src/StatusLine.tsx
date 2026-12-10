@@ -18,8 +18,10 @@ export function StatusLine({ usage }: { usage: readonly UsageWindow[] }) {
               "reset"
             ) : (
               <>
-                <span className={value.pace && styles[value.pace]}>{value.percent}%</span>{" "}
-                <span className={styles.remaining}>{value.left}</span>
+                <span className={value.pace && styles[value.pace]}>{value.percent}%</span>
+                <span className={styles.remaining} data-fit-part="reset">
+                  {value.left}
+                </span>
               </>
             )}
           </span>

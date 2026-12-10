@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Layout } from "./layout.ts";
-import { none, parent, parseRoute, type Route, routeHash, sessionRoute } from "./route.ts";
+import { none, parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
 
 // navigation owns the page's history, the one source of the route. Opening
 // a deeper level of the phone stack pushes an entry, and back pops it.
@@ -35,9 +35,17 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
+// openFiles holds the file each session not shown had open when it was left.
+const openFiles = new Map<string, string>();
+
 export function replace(route: Route) {
   const previous = currentRoute();
   if (routeHash(previous) === routeHash(route)) return;
+  if (previous.kind === "session" && previous.id !== selectedSession(route)) {
+    if (previous.view.kind === "file") openFiles.set(previous.id, previous.view.path);
+    else openFiles.delete(previous.id);
+  }
+  if (route.kind === "session") openFiles.delete(route.id);
   // A desktop replacement can change levels in a stack pushed on the phone.
   // Pop on Back only when the previous history entry is still the parent.
   const sameParent = route.kind !== "none" && routeHash(parent(previous)) === routeHash(parent(route));
@@ -45,6 +53,12 @@ export function replace(route: Route) {
   changed();
 }
 export const select = (id: string | undefined) => replace(id === undefined ? none : sessionRoute(id));
+
+// selectSession chooses a session on the desktop, reopening the file it showed.
+export function selectSession(id: string) {
+  const path = openFiles.get(id);
+  replace(path === undefined ? sessionRoute(id) : { kind: "session", id, view: { kind: "file", path } });
+}
 
 // A pushed entry returns to the route it was opened from.
 export function open(route: Route) {

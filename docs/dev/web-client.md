@@ -40,9 +40,9 @@ props and render.
 | `connection.ts`       | The event stream and its link state, the calls awaiting replies, and the lines from `oxd` not yet applied.                                                                                                                                                                  |
 | `calls.ts`            | Every call to `oxd`. Nothing else sends one.                                                                                                                                                                                                                                |
 | The store, `store.ts` | Everything components show except the route: the link, the listing, the catalog, the selected session's load and transcript, unsent prompts and their requests, the file tree and preview, the open dialog, and the sidebar's section, collapsed groups, and open families. |
-| `navigation.ts`       | The route, held in the URL's hash, and the page's history.                                                                                                                                                                                                                  |
+| `navigation.ts`       | The route, held in the URL's hash, the page's history, and the file each session not shown had open when the desktop left it.                                                                                                                                               |
 | `notices.ts`          | The browser notifications shown and not yet withdrawn.                                                                                                                                                                                                                      |
-| `DesktopLayout`       | The column widths and whether the sidebar and inspector show, as React state reset on each mount.                                                                                                                                                                           |
+| `DesktopLayout`       | The sidebar's width and whether it shows, and each session's file pane and inspector widths and whether its inspector shows, as React state reset on each mount.                                                                                                            |
 | The transcript view   | Its mounted range of rows, whether it follows the end, and which rows are open.                                                                                                                                                                                             |
 
 The rules behind the interface live in plain modules beside the components that
@@ -66,11 +66,12 @@ The URL's hash names the route, each segment URI-encoded:
 Every route has a parent: a file's is the session's files, and Files' and an
 image's is the chat. On the phone, opening a level pushes a history entry, so
 Back returns to the level it was opened from. A local Markdown link in a
-transcript opens a file directly over the chat when its path, resolved from the
+transcript opens a file directly from the chat when its path, resolved from the
 author's directory, lies inside the viewing session's directory. On Back, a
 level reached by a typed URL or opened in a new tab replaces its entry with the
-parent's. On the desktop, selection replaces the entry. A URL change takes the
-page straight to the level it names.
+parent's. On the desktop, selection replaces the entry, and selecting a session
+reopens the file it had open when it was left. A URL change takes the page
+straight to the level it names.
 
 Archiving or deleting the selected session deselects it, including its file
 view. Archived sessions retain their chat and transcript images but cannot open
@@ -79,12 +80,12 @@ session opens its chat instead.
 
 ## Layouts
 
-The client has a desktop layout, with a sidebar, the detail, and an inspector
-for files, and a phone layout, a stack of levels. The viewport's width picks
-one, at a breakpoint `src/layout.ts` holds, so the first render picks its layout
-without waiting for the stylesheet to apply. The page is marked with
-`data-layout`, under which the tokens whose phone values differ are overridden,
-so a shared component reads one token in either layout.
+The client has a desktop layout, with a sidebar, the detail, a pane for an open
+file, and an inspector for files, and a phone layout, a stack of levels. The
+viewport's width picks one, at a breakpoint `src/layout.ts` holds, so the first
+render picks its layout without waiting for the stylesheet to apply. The page is
+marked with `data-layout`, under which the tokens whose phone values differ are
+overridden, so a shared component reads one token in either layout.
 
 The phone's level is the route's depth, with no state of its own. It renders
 every level on the route's parent chain and shows only the deepest, so a level

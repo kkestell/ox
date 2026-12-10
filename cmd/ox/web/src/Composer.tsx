@@ -17,6 +17,7 @@ import type { Selection, SettingsView } from "./settings.ts";
 import { contextFraction, contextSummary, type UsageStatus } from "./usage.ts";
 import { type CommandSource, useCommandMenu } from "./useCommandMenu.ts";
 import { useComposerKeys } from "./useComposerKeys.ts";
+import { useStatusFit } from "./useStatusFit.ts";
 
 export function Composer({
   target,
@@ -80,6 +81,7 @@ export function Composer({
   const commands = useCommandMenu(active, !locked, draft.text, commandSource, editor, onEdit);
   useComposerKeys(active, canStop, onStop, commands.open ? commands.dismiss : undefined);
   const frame = useRef<HTMLDivElement>(null);
+  const status = useStatusFit();
   useEffect(() => {
     if (!commands.eligible) return;
     const outside = (event: PointerEvent) => {
@@ -178,7 +180,7 @@ export function Composer({
         )}
       </div>
       {((settings && onChoose) || usage.length > 0) && (
-        <div className={styles.status}>
+        <div className={styles.status} ref={status.ref} data-fit={status.fit}>
           {settings && onChoose && (
             <SettingsControl view={settings} active={active} layout={layout} onChoose={onChoose} />
           )}

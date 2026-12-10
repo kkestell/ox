@@ -38,6 +38,8 @@
   --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
   --color-lightbox-overlay: light-dark(rgb(0 0 0 / 65%), rgb(0 0 0 / 80%));
   --color-lightbox-foreground: #fff;
+  /* The current color at full opacity, resolved where it is used. */
+  --color-current-opaque: rgb(from currentColor r g b / 1);
 
   /* Components */
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
@@ -147,6 +149,8 @@
   --inspector-min-width: 200px;
   --inspector-max-width: 400px;
   --detail-min-width: 240px;
+  --preview-width: 50%;
+  --preview-min-width: 240px;
 
   --detail-column-width: 832px;
   --attachment-size: 56px;

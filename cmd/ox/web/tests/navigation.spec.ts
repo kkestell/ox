@@ -182,7 +182,7 @@ test.describe("archived file links", () => {
 test.describe("desktop", () => {
   test.beforeEach(() => test.skip(isPhone(), "covers the desktop layout"));
 
-  test("replaces one selected file with another and Back restores the chat", async ({ page }) => {
+  test("opens files beside the chat and Close File closes the split", async ({ page }) => {
     await page.goto("/#Bb2");
     await expect(heading(page, "Beta")).toBeVisible();
     await page.goto("/#Aa1");
@@ -204,14 +204,18 @@ test.describe("desktop", () => {
     await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
     await expect(preview).toContainText("const secondRate = 2;");
     await expect(preview).not.toContainText("firstRate");
-    await expect(page.getByRole("textbox", { name: "Message" })).toHaveCount(0);
+    await expect(heading(page, "Alpha notes")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await button(page, "Files").click();
     await expect(heading(page, "second.ts")).toBeVisible();
     await expect(preview).toContainText("const secondRate = 2;");
     await button(page, "Files").click();
     await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
     await expect(preview).toContainText("const secondRate = 2;");
-    await button(page, "Back").click();
+    await button(page, "Close File").click();
+    await expect(page).toHaveURL(/#Aa1$/);
+    await expect(preview).toHaveCount(0);
+    await expect(heading(page, "second.ts")).toHaveCount(0);
     await expect(heading(page, "Alpha notes")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await expect(button(page, "src")).toBeVisible();

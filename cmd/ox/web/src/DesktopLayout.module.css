@@ -21,7 +21,7 @@
 }
 
 .sidebarHeader,
-.detailHeader {
+.header {
   display: flex;
   flex: none;
   gap: var(--space-4);
@@ -41,9 +41,27 @@
   justify-self: end;
 }
 
-.detailHeader {
+.header {
   border-bottom: 1px solid var(--color-pane-separator);
   background: var(--color-header);
+}
+
+/* The last pane's header leaves room for the Files toggle at its end. */
+.detail > :last-child > .header {
+  padding-inline-end: calc(var(--space-4) * 2 + var(--icon-button-size));
+}
+
+/* The file's name lines up with the session title's. */
+.preview > .header > :first-child {
+  padding-inline-start: var(--space-5);
+}
+
+/* The Files toggle sits in the chat's header, the first in focus order, and
+   is placed at the window's top right, over whichever header is last. */
+.filesToggle {
+  position: absolute;
+  inset-block-start: calc((var(--header-height) - var(--icon-button-size)) / 2);
+  inset-inline-end: var(--space-4);
 }
 
 .title {
@@ -76,28 +94,31 @@
 }
 
 .detail {
+  position: relative;
   display: flex;
   flex: 1;
-  flex-direction: column;
   min-width: 0;
 }
 
-.row {
+.chat {
   display: flex;
   flex: 1;
-  min-height: 0;
+  flex-direction: column;
+  min-width: var(--detail-min-width);
 }
 
 .body {
   display: flex;
   flex: 1;
-  min-width: var(--detail-min-width);
+  min-height: 0;
 }
 
-.session:not([hidden]) {
+.preview {
   display: flex;
-  flex: 1;
-  min-width: 0;
+  flex: none;
+  flex-direction: column;
+  width: var(--preview-width);
+  min-width: var(--preview-min-width);
 }
 
 .inspector {
@@ -110,11 +131,7 @@
   background: var(--color-sidebar);
 }
 
-/* Connecting floats over the top of the detail pane, under its header. */
-.detail {
-  position: relative;
-}
-
+/* Connecting floats over the top of the detail, under its headers. */
 .connecting {
   position: absolute;
   z-index: 1;

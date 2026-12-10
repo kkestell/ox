@@ -59,8 +59,10 @@ export function SettingsControl({
         onClick={opener("model")}
       >
         <HarnessIcon harness={view.harness} />
-        <span className={styles.model}>{model.label}</span>
-        {effort.label && <span>{effort.label}</span>}
+        <span className={styles.model} data-fit-truncates>
+          {model.label}
+        </span>
+        {effort.label && <span data-fit-part="effort">{effort.label}</span>}
         {view.pending ? (
           <Spinner role="img" aria-label="Settings pending" className="spin" />
         ) : (
