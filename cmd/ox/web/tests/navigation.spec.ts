@@ -118,6 +118,59 @@ test.describe("unlistable root and detached HEAD", () => {
   });
 });
 
+test("archiving the open session closes its file viewer and inspector", async ({ page, oxd }, info) => {
+  await page.goto("/#Aa1/files/docs/README.md");
+  await expect(page.getByRole("region", { name: "File preview" })).toHaveText("Linked notes");
+  await oxd.notify("session/archived", { session_id: "Bb2" });
+  await expect(page).toHaveURL(/#Aa1\/files\/docs\/README.md$/);
+  await oxd.notify("session/archived", { session_id: "Aa1" });
+  await expect(page).toHaveURL((url) => url.hash === "");
+  await expect(sessions(page)).toBeVisible();
+  await expect(page.getByRole("region", { name: "File preview" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "File tree" })).toHaveCount(0);
+  if (!isPhone()) await expect(heading(page, "No Session Selected")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("archive-deselected.png") });
+
+  await page.getByRole("radio", { name: "Archived" }).check();
+  await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
+  await expect(heading(page, "Alpha notes")).toBeVisible();
+  await expect(button(page, "Files")).toBeDisabled();
+  await page.goto("/#Aa1/files/docs/README.md");
+  await expect(page).toHaveURL(/#Aa1$/);
+  await expect(heading(page, "Alpha notes")).toBeVisible();
+  await expect(page.getByRole("region", { name: "File tree" })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("archive-history.png") });
+});
+
+test.describe("archived file links", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [{ id: "Aa1", label: "Alpha", state: "parked", ago: 10, archived: true, worktree: true }],
+        },
+      ],
+      histories: { Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }] },
+    },
+  });
+  test("a cold file link to an archived session opens history without requesting files", async ({ page }) => {
+    const methods: string[] = [];
+    page.on("request", (request) => {
+      const call = rpcCall(request);
+      if (call) methods.push(call.method);
+    });
+    await page.goto("/#Aa1/files/docs/README.md");
+    await expect(page).toHaveURL(/#Aa1$/);
+    await expect(heading(page, "Alpha notes")).toBeVisible();
+    await expect(button(page, "Files")).toBeDisabled();
+    expect(
+      methods.filter((method) => ["session/list_folder", "session/list_changes", "session/read_file"].includes(method)),
+    ).toEqual([]);
+  });
+});
+
 test.describe("desktop", () => {
   test.beforeEach(() => test.skip(isPhone(), "covers the desktop layout"));
 

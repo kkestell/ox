@@ -3,6 +3,7 @@ import { wirePrompt } from "./composer.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { temporaryDraft } from "./drafts.ts";
 import {
+  canBrowseFiles,
   type Files,
   fileOrder,
   type Git,
@@ -49,12 +50,14 @@ function loadSelected() {
 
 export function connected(next: Rpc) {
   call = next;
-  call("workspace/list", {}).then(({ workspaces }) => store.setListing(workspaces), quiet);
+  call("workspace/list", {}).then(({ workspaces }) => {
+    store.setListing(workspaces);
+    refreshFiles(true);
+    syncPreview(true);
+  }, quiet);
   call("harness/list", {}).then(store.setCatalog, quiet);
   loadSelected();
   probeSelected(true);
-  refreshFiles(true);
-  syncPreview(true);
   readSettings();
 }
 
@@ -170,6 +173,7 @@ function refreshFiles(force = false) {
 }
 
 function readPreview(target: PreviewTarget, force: boolean) {
+  if (target.view.kind === "file" && !canBrowseFiles(listedSession(store.get(), target.id))) return store.setPreview();
   const old = store.get().preview;
   const previous = old?.key === target.key ? old.reading : undefined;
   if (!force && previous?.status === "loading") {
@@ -231,6 +235,7 @@ function revealAncestor() {
 }
 
 export function demandFiles(id?: string, linkedPath?: string) {
+  if (id !== undefined && !canBrowseFiles(listedSession(store.get(), id))) id = undefined;
   reveal = linkedPath;
   if (store.get().files?.id !== id) {
     store.setFiles(
@@ -432,10 +437,29 @@ export function listingChanged(previous: State) {
     probeSelected();
   if (previous.listing === current.listing) return;
   const id = selectedSession(currentRoute());
-  if (id !== undefined && listedSession(previous, id) && !listedSession(current, id)) select(undefined);
+  if (id === undefined) return;
+  const before = listedSession(previous, id);
+  const after = listedSession(current, id);
+  if (before && (!after || (!before.archived && after.archived))) {
+    demandFiles();
+    select(undefined);
+  } else {
+    closeArchivedFiles();
+  }
+}
+
+// Archived chats (including transcript images) remain readable, but their
+// file routes cannot be opened because archiving can remove their worktree.
+function closeArchivedFiles(): boolean {
+  const route = currentRoute();
+  if (route.kind !== "session" || (route.view.kind !== "files" && route.view.kind !== "file")) return false;
+  if (!listedSession(store.get(), route.id)?.archived) return false;
+  select(route.id);
+  return true;
 }
 
 export function routeChanged() {
+  if (closeArchivedFiles()) return;
   const route = currentRoute();
   for (const draft of store.get().drafts.values()) {
     if ((route.kind !== "draft" || draft.id !== route.id) && temporaryDraft(draft)) store.discardDraft(draft.id);

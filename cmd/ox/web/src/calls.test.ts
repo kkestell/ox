@@ -61,7 +61,7 @@ const catalog: Catalog = {
 };
 
 // Tests choose when each outstanding operation settles.
-function recordingRpc() {
+function recordingRpc(workspaces = listing("a", "b")) {
   const folders: {
     session_id: string;
     path: string;
@@ -147,7 +147,7 @@ function recordingRpc() {
           openrouter.push({ method, params, resolve: (data) => resolve((data ?? {}) as Methods[M][1]), reject });
         });
       case "workspace/list":
-        return Promise.resolve({ workspaces: listing("a", "b") } as Methods[M][1]);
+        return Promise.resolve({ workspaces } as Methods[M][1]);
       case "harness/list":
         return Promise.resolve(catalog as Methods[M][1]);
       case "session/get":
@@ -414,6 +414,7 @@ it("retains preview on reconnect and coalesces file invalidations independently 
   expect(previews).toHaveLength(3);
   const next = recordingRpc();
   connected(next.rpc);
+  await Promise.resolve();
   expect(next.previews).toHaveLength(1);
   expect(store.get().preview?.reading).toEqual({ status: "loading", data: { text: "updated" } });
   await previews[2].reject(new Error("old connection"));
@@ -435,6 +436,7 @@ it("waits for a connection when opening a preview offline", async () => {
   store.setLink("connected");
   const next = recordingRpc();
   connected(next.rpc);
+  await Promise.resolve();
   expect(next.previews[0]).toMatchObject({ method: "session/image", params: { session_id: "a", image_id: "one" } });
   await next.previews[0].reject(new Disconnected("closed"));
   expect(store.get().preview?.reading).toMatchObject({ status: "loading" });
@@ -495,9 +497,10 @@ it("replaces even a still-connected stream, keeps rows during refresh and drops 
   await folders[0].resolve([folder("src"), folder("closed")]);
   await folders[1].resolve([file("selected")]);
   await changes[0].resolve({ branch: "old", files: [] });
-  filesChanged([{ method: "session/archived", params: { session_id: "a" } }]);
+  invalidate();
   const next = recordingRpc();
   connected(next.rpc);
+  await Promise.resolve();
   expect(next.folders.map((f) => f.path)).toEqual(["", "src"]);
   expect(store.get().files!.folders.get("src")).toEqual({ status: "loading", data: [file("selected")] });
   expect(store.get().files!.git).toMatchObject({ status: "loading", data: { branch: "old" } });
@@ -517,11 +520,56 @@ it("clears the route and transcript when another client deletes the selected ses
   store.apply([{ method: "session/destroyed", params: { session_id: "b" } }]);
   expect(location.hash).toBe("#a");
   expect(store.get().load).toMatchObject({ id: "a", status: "loaded" });
-  store.apply([{ method: "session/archived", params: { session_id: "a" } }]);
-  expect(location.hash).toBe("#a");
   store.apply([{ method: "session/destroyed", params: { session_id: "a" } }]);
   expect(location.hash).toBe("");
   expect(store.get().load).toBeUndefined();
+});
+
+it("deselects an archived session and drops its pending file reads without refreshing them", async () => {
+  await load("a");
+  go("#a/files/one");
+  demandFiles("a");
+  const { folders, changes, previews } = recording;
+  const archive = (session_id: string) => {
+    const batch = [{ method: "session/archived", params: { session_id } }] as const;
+    store.apply(batch);
+    filesChanged(batch);
+  };
+  archive("b");
+  expect(location.hash).toBe("#a/files/one");
+  archive("a");
+  expect(location.hash).toBe("");
+  expect(store.get().load).toBeUndefined();
+  await folders[0].reject(new Error("worktree removed"));
+  await changes[0].reject(new Error("worktree removed"));
+  await previews[0].reject(new Error("worktree removed"));
+  expect(store.get().files).toBeUndefined();
+  expect(store.get().preview).toBeUndefined();
+  go("#a/files/one");
+  expect(location.hash).toBe("#a");
+  demandFiles("a");
+  expect(folders).toHaveLength(1);
+  expect(changes).toHaveLength(1);
+  expect(previews).toHaveLength(1);
+  go("#a/image/one");
+  expect(previews[1]).toMatchObject({ method: "session/image" });
+});
+
+it("deselects on reconnect when the replacement listing reports an archive", async () => {
+  await load("a");
+  go("#a/files/one");
+  demandFiles("a");
+  const workspaces = listing("a", "b");
+  workspaces[0].sessions[0].archived = true;
+  const next = recordingRpc(workspaces);
+  connected(next.rpc);
+  await Promise.resolve();
+  expect(location.hash).toBe("");
+  expect(store.get().files).toBeUndefined();
+  expect(store.get().preview).toBeUndefined();
+  expect(next.folders).toHaveLength(0);
+  expect(next.changes).toHaveLength(0);
+  expect(next.previews).toHaveLength(0);
 });
 
 it("clears the selected session when reconnect's replacement listing loses it", async () => {

@@ -69,6 +69,11 @@ Back returns to its parent; a level reached by a link or a typed URL replaces
 its entry with the parent's on Back. On the desktop, selection replaces the
 entry. A URL change takes the page straight to the level it names.
 
+Archiving or deleting the selected session deselects it, including its file
+view. Archived sessions retain their chat and transcript images but cannot open
+Files, since archiving can remove their directory. A file link to an archived
+session opens its chat instead.
+
 ## Layouts
 
 The client has a desktop layout, with a sidebar, the detail, and an inspector
