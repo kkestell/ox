@@ -1,19 +1,12 @@
 import { Mail, Send } from "lucide-react";
-import { classNames } from "./classNames.ts";
 import { Disclosure } from "./Disclosure.tsx";
 import type { FileLinks } from "./files.ts";
-import markdown from "./Markdown.module.css";
+import { Markdown } from "./Markdown.tsx";
 import { renderReply } from "./markdown.ts";
 import styles from "./Transcript.module.css";
 
 function Body({ text, links }: { text: string; links?: FileLinks }) {
-  return (
-    <div
-      className={classNames(styles.messageBody, markdown.markdown)}
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: renderReply emits only validated Markdown HTML.
-      dangerouslySetInnerHTML={renderReply(text, links)}
-    />
-  );
+  return <Markdown className={styles.messageBody} html={renderReply(text, links)} />;
 }
 
 export function MessageRow({

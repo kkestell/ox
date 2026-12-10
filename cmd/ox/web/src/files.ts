@@ -11,11 +11,16 @@ export function sessionFileLinks(session?: ListedSession): FileLinks | undefined
     : undefined;
 }
 
-type LinkTarget = { kind: "external" } | { kind: "file"; path: string } | { kind: "unavailable" };
+type LinkTarget =
+  | { kind: "external" }
+  | { kind: "fragment"; id: string }
+  | { kind: "file"; path: string }
+  | { kind: "unavailable" };
 export function linkTarget(href: string, links?: FileLinks): LinkTarget {
-  if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(href)) return { kind: "external" };
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return { kind: "external" };
   let path: string;
   try {
+    if (href.startsWith("#")) return { kind: "fragment", id: decodeURIComponent(href.slice(1)) };
     path = decodeURIComponent(href.split(/[?#]/, 1)[0]).replace(/:\d+(?::\d+)?$/, "");
   } catch {
     return { kind: "unavailable" };

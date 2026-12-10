@@ -30,6 +30,10 @@
   font-weight: var(--weight-heading);
 }
 
+.markdown [data-ox-heading] {
+  scroll-margin-block-start: var(--space-5);
+}
+
 .markdown h1 {
   font-size: var(--text-title);
 }

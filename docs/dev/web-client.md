@@ -68,11 +68,14 @@ image's is the chat. On the phone, opening a level pushes a history entry, so
 Back returns to the level it was opened from. A local Markdown link in a
 transcript opens a file directly from the chat when its path, resolved from the
 author's directory, lies inside the viewing session's directory. A link in a
-rendered Markdown file resolves from the file's folder. On Back, a level reached
-by a typed URL or opened in a new tab replaces its entry with the parent's. On
-the desktop, selection replaces the entry, and selecting a session reopens the
-file or transcript image it had open when it was left. A URL change takes the
-page straight to the level it names.
+rendered Markdown file resolves from the file's folder. A link to a heading in
+its own document scrolls there without changing the route. Because the hash is
+the route, heading IDs belong to their document and are not element IDs.
+
+On Back, a level reached by a typed URL or opened in a new tab replaces its
+entry with the parent's. On the desktop, selection replaces the entry, and
+selecting a session reopens the file or transcript image it had open when it was
+left. A URL change takes the page straight to the level it names.
 
 Archiving or deleting the selected session deselects it, including its file
 view. Archived sessions retain their chat and transcript images but cannot open
