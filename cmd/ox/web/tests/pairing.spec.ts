@@ -13,7 +13,7 @@ const address = "studio.local:8765";
 const code = `ox://${address}?fingerprint=fixture&secret=original`;
 const open = async (page: Page) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   return page.getByRole("region", { name: "Pairing" });
 };
 

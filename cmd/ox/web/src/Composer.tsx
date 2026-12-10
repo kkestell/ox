@@ -1,5 +1,5 @@
 import { ArrowUp, Square, TriangleAlert } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { AttachButton, Attachments } from "./Attachments.tsx";
 import { byteCount, maxImageBytes, pastedImages, tooLarge } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
@@ -12,9 +12,9 @@ import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession } from "./protocol.ts";
 import { SettingsControl } from "./SettingsControl.tsx";
-import { ContextRing, StatusLine } from "./StatusLine.tsx";
+import { StatusLine } from "./StatusLine.tsx";
 import type { Selection, SettingsView } from "./settings.ts";
-import type { UsageStatus } from "./usage.ts";
+import { contextFraction, contextSummary, type UsageStatus } from "./usage.ts";
 import { type CommandSource, useCommandMenu } from "./useCommandMenu.ts";
 import { useComposerKeys } from "./useComposerKeys.ts";
 
@@ -62,6 +62,8 @@ export function Composer({
   // The phone has no room for subscription windows beside the settings.
   const usage = session?.archived || layout === "phone" ? [] : (usageStatus?.usage ?? []);
   const context = session?.archived ? undefined : usageStatus?.context;
+  const contextID = useId();
+  const actionLabel = action.kind === "send" ? "Send" : "Stop";
   const editor = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<Point>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
@@ -135,10 +137,23 @@ export function Composer({
                 }}
               />
             </div>
-            <div {...trigger}>
+            <div
+              {...trigger}
+              className={context && styles.ring}
+              // A disabled action takes no pointer events, so its wrapper shows the summary.
+              title={context && contextSummary(context)}
+              style={context && ({ "--fraction": contextFraction(context) } as CSSProperties)}
+            >
+              {context && (
+                <span id={contextID} hidden>
+                  {contextSummary(context)}
+                </span>
+              )}
               <IconButton
                 icon={action.kind === "send" ? ArrowUp : Square}
-                label={action.kind === "send" ? "Send" : "Stop"}
+                label={actionLabel}
+                title={context ? `${actionLabel}\n${contextSummary(context)}` : actionLabel}
+                aria-describedby={context && contextID}
                 className={classNames(styles.action, action.kind === "interrupt" && styles.stop)}
                 disabled={!action.enabled}
                 onMouseDown={(event) => {
@@ -157,12 +172,11 @@ export function Composer({
           </div>
         )}
       </div>
-      {((settings && onChoose) || context || usage.length > 0) && (
+      {((settings && onChoose) || usage.length > 0) && (
         <div className={styles.status}>
           {settings && onChoose && (
             <SettingsControl view={settings} active={active} layout={layout} onChoose={onChoose} />
           )}
-          {context && <ContextRing context={context} />}
           {usage.length > 0 && <StatusLine usage={usage} />}
         </div>
       )}

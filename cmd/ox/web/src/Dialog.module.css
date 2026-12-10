@@ -24,15 +24,15 @@
   margin: var(--space-4) 0 var(--space-6);
 }
 
+/* The lightbox covers the viewport, so the image fits the space it leaves. */
 .lightbox[open] {
   display: flex;
   flex-direction: column;
-  width: fit-content;
-  min-width: var(--dialog-width);
-  min-height: min(var(--dialog-width), 90%);
-  max-width: 90%;
-  max-height: 90%;
-  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: var(--space-8);
   border: none;
   background: transparent;
   box-shadow: none;
@@ -46,7 +46,6 @@
 }
 
 .lightbox img {
-  max-height: var(--lightbox-image-height);
   pointer-events: auto;
 }
 

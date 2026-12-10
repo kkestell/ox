@@ -374,8 +374,8 @@ test.describe("status readings", () => {
       usage: [{ interval_seconds: 18000, used_percent: 28.4, resets_at: new Date(now + 30_000).toISOString() }],
     });
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 2000, window: 8000 } });
-    const ring = page.getByRole("img", { name: "25% of 8,000 tokens used" });
-    await expect(ring).toBeVisible();
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toHaveAccessibleDescription("25% of 8,000 tokens used");
     if (phone()) {
       await expect(status).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("usage.png") });
@@ -387,6 +387,6 @@ test.describe("status readings", () => {
       await expect(status).toHaveText("5h reset");
     }
     await oxd.notify("session/update", { session_id: "a", type: "context" });
-    await expect(ring).toHaveCount(0);
+    await expect(send).not.toHaveAccessibleDescription(/tokens used$/);
   });
 });

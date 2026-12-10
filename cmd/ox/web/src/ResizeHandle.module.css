@@ -3,7 +3,7 @@
   z-index: 1;
   flex: none;
   width: 0;
-  border-left: 1px solid var(--color-separator);
+  border-left: 1px solid var(--color-pane-separator);
   cursor: col-resize;
   touch-action: none;
 }
