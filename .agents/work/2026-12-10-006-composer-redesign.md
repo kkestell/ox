@@ -163,3 +163,54 @@ The 15 px leading/top inset matches the live box's text on both layouts (1 px bo
 From `cmd/ox/web`, once each, serially, without retries or another build/dev server: `npm run lint` passed (Biome and TypeScript); `npx vitest run` passed **284** tests in 27 files; full `npx playwright test` passed **204**, with **22 platform skips**. No failures or reruns. Stopped the pre-existing checkout dev relay on port 54564 before these checks; the daemon was left alone.
 
 Inspected the typed card in light mode in both projects. On Simulator `Ox`, `xcrun simctl openurl EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227 '<scene-url>/#a'` showed both requests, the panel, field, buttons and 42% strip together in Safari (`.state/composer-task5/fixes-safari.png`). Stopped the stand-in and measurement relay. After checks, `make run-dev` exited on the existing `.state/oxd.sock`; no new server remains running.
+
+## Task 6 — Question card
+
+Questions use the permission card's shell, field and action styles, and focus rule. Each step identifies answered and unanswered siblings. Digits toggle multiple choices or advance a single choice, but never submit the last step. The next available digit focuses Other; typing there selects it and accepts digits as text. Back keeps the answers; Decline stays separate from navigation.
+
+### Visual verification
+
+Compared D23 and frame G with `.state/composer-task6/{desktop,phone}/{question,question-single}.png`. Both show the 42% meter and a selected choice. Also inspected the multi-select card in light mode. Measurements are CSS px (desktop capture 2×; phone 3×), from the same three-question scene:
+
+| Feature | Desktop | Phone |
+| --- | --- | --- |
+| Multi-select card; single-choice card | 800 × 240.8; 800 × 251.8 | 370 × 318; 370 × 323 |
+| Header left / top inset, wire → app | 14 / 12 → **15 / 15** | 14 / 14 → **15 / 15** |
+| Shared x of step header, option rows and Other field | **475.5**, width 771 | **31**, width 341 |
+| Checkbox/radio x and size; label and Other text x | **483.5**, 14 × 14; **505.5** | **43**, 20 × 20; **75** |
+| Plain row / Other field / button height | 32 / 32.8 / 26 | **44 / 44 / 44** |
+
+The right inset is 14 and the bottom inset 13 on both, matching task 5. The markers center on the **first** line even with descriptions and code below: on the multi-select scene, the first line and checkbox centers are y=692.2 on desktop and y=497.5 on phone (within 0.02 px). Other's selector has its own 44 × 44 phone target. Compared with G's 36 px text field inside a 44 px row, the live field itself is 44 px high. The field-to-button gap is 8 on desktop, 10 on phone. Desktop digit badges are 17 × 18; phone rows have no badges, as in G.
+
+**Safari:** Serve the question test's `scene.json` with `scripts/screenshots.py serve <scene>`, run `make build-web && go build -o /tmp/ox-c6 ./cmd/ox`, and use that relay with the printed socket/config arguments. On `Ox` (`U=EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`), run `xcrun simctl bootstatus "$U" -b`, `xcrun simctl ui "$U" appearance dark`, then `xcrun simctl openurl "$U" 'http://127.0.0.1:<port>/#a'`. Selected SQLite and tapped Next. With the keyboard down, all three checkboxes, Other, navigation and the strip fit. Tapped Cache and Search, then Other at `(134,631)` with `axe tap --tap-style physical`; `axe type 'Metrics'` checked Other without clearing the other choices. With the keyboard up, the list scrolled while the header, text field, buttons and strip stayed above it. Tapping Next at `(286,354)` advanced to Name and dismissed the keyboard. Inspected `.state/composer-task6/safari-{down,up}.png`. Stopped the relay and stand-in before running the checks.
+
+### Checks
+
+From `cmd/ox/web`, serially, once each with no other checkout build or dev server: `npm run lint` passed (Biome and TypeScript); `npx vitest run` passed **284 tests in 27 files**; full `npx playwright test` passed **204**, with **22 platform skips**, no failures and no retries. Logs are under `.state/composer-task6/`. Afterward, `make run-dev` built successfully but exited because another `oxd` already serves this checkout’s `.state/oxd.sock`. Left that daemon alone; no server started for task 6 remains running.
+
+## Task 6 fixes
+
+Digits that stay on the current question focus the chosen checkbox or radio. Return now advances or submits that choice, never a previously focused Decline or Back. Return still activates a deliberately focused button. Its repeated keydowns are consumed before either the question action or native button activation. The navigation case revisits an answered final page with a held Return, then starts a digit on Decline and checks the complete allow payload. Clearing Other deselects it; unchecking it or choosing another radio clears its text. The draft test checks that adding and removing Other preserves all selected named extras in the response. The permission branch is unchanged.
+
+### Measurements
+
+Measured the rendered rectangles in desktop Chromium (2×) and phone WebKit (3×). Dimensions below are CSS px; x is measured from the card’s outer left edge. Regenerated and inspected `question.png` and `question-single.png` in both `.state/composer-task6/{desktop,phone}/` folders, and checked both layouts in light mode.
+
+| Feature | D23 → desktop | Frame G → phone |
+| --- | --- | --- |
+| Header to prompt / prompt to options / Other row to buttons | **8 / 2 / 6** in both | **10 / 4 / 8** in both |
+| Title / prompt / choice / secondary type; prompt line height | **13 / 12 / 12 / 12; 16.19** in both | **14 / 14 / 14 / 11; 18.89** in both |
+| Marker x, size; gap to label; label x | 18, 16; 8; 42 → **19, 16; 8; 43** | 14, 22; 10; 46 → **15, 22; 10; 47** |
+| Other field x, width × height; right inset; text x | 42, 255.38 × 22.19; 42.62; 50 → **43, 714 × 22; 43; 51** | 46, 240 × 36; 14; 60 → **47, 309 × 36; 14; 61** |
+| Gap before Other / row height / outlined field to buttons | 0 / 28.19 / 9 → **0 / 28 / 9** | 0 / 44 / 11.5 → **0 / 44 / 12** |
+| Back / Next size; gap | 50.91 × 24.19 / 72.53 × 25.84; 6 → **49.75 × 26 / 84.80 × 26; 6** | 98.67 × 44 / 165.33 × 44; 8 → **92.30 × 44 / 156.58 × 44; 8** |
+
+The 1 px leading difference is the shared shell inset: 15 px rather than 14. The label and Other outline share a column on both steps. The first described desktop row, its 16 px radio and its 17 × 18 keycap all center at y=87.47 relative to the card; the badge ends 18 px from the right edge. On phone, every row starts with a divider, including Other. Its two touch areas are each 44 px high. The 2 px border and 7 / 12 px field radii match both drawings. Next reserves Submit’s width; the additional quiet Decline keeps its own target. Multi / single card sizes are **800 × 228.19 / 229.13** on desktop and **370 × 308.89 / 277.47** on phone.
+
+On the `Ox` Simulator, opened the suite’s relay in Safari, picked SQLite, tapped Next, and typed `Metrics` in Extras’ Other field. The selected Other, text and all three buttons stayed above the keyboard (`.state/composer-task6/fixes-safari-up.png`). Stopped the scene and relay before the test rerun.
+
+### Checks
+
+- `npm run lint` passed Biome and TypeScript. Removed two descending-specificity warnings; `npx biome check src/ApprovalCard.module.css` then passed without warnings.
+- `npx vitest run`: **284 passed** in 27 files.
+- Full `npx playwright test`: **203 passed, 22 platform skips, one failure**. The phone navigation test’s new page-wide Back locator matched the navigation header and the question form. Scoped the locator to the form. First-run trace: `.state/composer-task6/fixes-question-phone.zip`. The single `npx playwright test --last-failed` rerun passed the corrected phone case (1/1). Stopped there; no second full run. No automatic retries or concurrent build/dev server.

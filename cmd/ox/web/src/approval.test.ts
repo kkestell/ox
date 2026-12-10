@@ -10,8 +10,10 @@ import {
   permissionDetails,
   permissionKey,
   pick,
+  pickDigit,
   previousQuestion,
   questionDraft,
+  questionMarks,
   questionResponse,
   questionStep,
 } from "./approval.ts";
@@ -102,32 +104,55 @@ it("keeps single and multiple choices across steps and submits only complete ans
   let draft = questionDraft(card);
   expect(questionStep(draft, card)).toEqual({ last: false, paged: true, back: false, enabled: false });
   expect(nextQuestion(draft, card)).toBe(draft);
-  draft = pick(draft, q1, "SQLite", true);
-  draft = nextQuestion(draft, card);
+  expect(questionMarks(draft, card)).toEqual([false, false]);
+  expect(pickDigit(draft, card, "3")).toBe("other");
+  for (const key of ["0", "4", "10", "Enter"]) expect(pickDigit(draft, card, key)).toBeUndefined();
+  const firstPick = pickDigit(draft, card, "1");
+  if (!firstPick || firstPick === "other") throw Error("expected an option");
+  draft = firstPick;
+  expect(questionMarks(draft, card)).toEqual([true, false]);
   expect(draft.page).toBe(1);
   draft = pick(draft, q2, "Search", true);
   draft = previousQuestion(draft);
   expect(draft.answers[0].labels).toEqual(["SQLite"]);
-  draft = chooseOther(draft, q1, true, "  ");
+  draft = chooseOther(draft, q1, "local");
+  expect(draft.answers[0]).toEqual({ labels: [], other: true, text: "local" });
+  draft = chooseOther(draft, q1, "  ");
+  expect(draft.answers[0].other).toBe(false);
+  expect(questionMarks(draft, card)).toEqual([false, true]);
   expect(questionStep(draft, card).enabled).toBe(false);
   expect(draft.answers[0].labels).toEqual([]);
+  draft = chooseOther(draft, q1, "local");
   draft = pick(draft, q1, "Postgres", true);
-  expect(draft.answers[0].other).toBe(false);
-  draft = chooseOther(draft, q1, true, "  custom  ");
+  expect(draft.answers[0]).toEqual({ labels: ["Postgres"], other: false, text: "" });
+  draft = chooseOther(draft, q1, "  custom  ");
   draft = nextQuestion(draft, card);
   expect(draft.answers[1].labels).toEqual(["Search"]);
-  draft = pick(draft, q2, "Search", false);
-  draft = chooseOther(draft, q2, true, " ");
+  const toggle = pickDigit(draft, card, "2");
+  if (!toggle || toggle === "other") throw Error("expected an option");
+  expect(toggle.page).toBe(1);
+  draft = chooseOther(toggle, q2, " ");
   expect(questionStep(draft, card).enabled).toBe(false);
   expect(questionResponse(draft, card)).toBeUndefined();
   draft = pick(draft, q2, "Queue", true);
   draft = pick(draft, q2, "Search", true);
   draft = pick(draft, q2, "Cache", true);
   draft = pick(draft, q2, "Queue", false);
-  draft = chooseOther(draft, q2, true, "  Metrics  ");
+  draft = chooseOther(draft, q2, "  Metrics  ");
+  expect(questionMarks(draft, card)).toEqual([true, true]);
+  const single = { ...card, questions: [q1] };
+  expect(pickDigit(questionDraft(single), single, "2")).toMatchObject({ page: 0, answers: [{ labels: ["Postgres"] }] });
   expect(questionStep(draft, card)).toEqual({ last: true, paged: true, back: true, enabled: true });
   expect(questionResponse(draft, card)).toEqual({
     behavior: "allow",
     updatedInput: { ...input, answers: { [first.question]: "custom", [second.question]: "Cache, Search, Metrics" } },
   });
+  for (const remove of ["", false] as const) {
+    const removed = chooseOther(draft, q2, remove);
+    expect(removed.answers[1]).toEqual({ labels: ["Search", "Cache"], other: false, text: "" });
+    expect(questionResponse(removed, card)).toEqual({
+      behavior: "allow",
+      updatedInput: { ...input, answers: { [first.question]: "custom", [second.question]: "Cache, Search" } },
+    });
+  }
 });

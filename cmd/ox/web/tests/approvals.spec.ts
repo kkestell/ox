@@ -37,7 +37,7 @@ const workspaces = [
     sessions: [{ id: "a", label: "Field notes", state: "requires_action", ago: 1, accept_prompts: true }],
   },
 ];
-const scene = (approval: typeof permission | typeof question) => ({ workspaces, approvals: { a: approval } });
+const scene = (approval: { tool: string; input: unknown }) => ({ workspaces, approvals: { a: approval } });
 
 test.describe("permission", () => {
   test.use({
@@ -223,7 +223,30 @@ test.describe("permission", () => {
 });
 
 test.describe("question", () => {
-  test.use({ scene: scene(question) });
+  const input = {
+    questions: [
+      ...questions,
+      {
+        header: "Name",
+        question: "What should it be called?",
+        options: [{ label: "Field notes" }, { label: "Notebook" }],
+      },
+    ],
+  };
+  test.use({
+    colorScheme: "dark",
+    scene: {
+      ...scene({ tool: question.tool, input }),
+      histories: {
+        a: [
+          { type: "prompt", text: "Set up the database for field notes." },
+          { type: "text", text: "Before I set up storage, I need three choices." },
+          { type: "usage", windows: [{ interval_seconds: 18000, used_percent: 21, resets_in_minutes: 180 }] },
+          { type: "context", tokens: 420, window: 1000 },
+        ],
+      },
+    },
+  });
   test("navigates questions, chooses Other and multiple options, and declines", async ({ page, oxd }, info) => {
     await page.goto("/#a");
     const form = page.getByRole("form", { name: "Question form" });
@@ -235,44 +258,79 @@ test.describe("question", () => {
     await expect(form.getByText("SELECT 1;")).toBeVisible();
     await expect(option("SQLite")).toHaveAccessibleDescription("Embedded SELECT 1;");
     await expect(option("Postgres")).toHaveAccessibleDescription("Server");
-    await expect(form.getByText("1 of 2")).toBeVisible();
+    await expect(form.getByText("1 of 3")).toBeVisible();
     await expect(form.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
     await expect(button(page, "Next")).toBeDisabled();
-    await page.screenshot({ path: info.outputPath("question.png") });
+    await expect(form).toBeFocused();
+    await expect(page.getByRole("button", { name: "Context and usage" })).toHaveText("42%");
     await option("SQLite").focus();
     await expect(option("SQLite")).toBeFocused();
     await option("SQLite").press("Space");
     await expect(option("SQLite")).toBeChecked();
-    await button(page, "Next").click();
-    await expect(form.getByText("2 of 2")).toBeVisible();
+    await form.focus();
+    await page.screenshot({ path: info.outputPath("question-single.png") });
+    await page.keyboard.press("2");
+    await expect(form.getByText("2 of 3")).toBeVisible();
+    await expect(
+      form.getByText("Database", { exact: true }).getByRole("img", { name: "Answered", exact: true }),
+    ).toBeVisible();
+    await expect(
+      form.getByText("Name", { exact: true }).getByRole("img", { name: "Unanswered", exact: true }),
+    ).toBeVisible();
     await form.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(option("SQLite")).toBeChecked();
-    await form.getByText("Other", { exact: true }).click();
+    await expect(option("Postgres")).toBeChecked();
+    await page.keyboard.press("3");
+    await expect(other).toBeFocused();
+    await page.keyboard.type("2 custom database");
+    await expect(other).toHaveValue("2 custom database");
     await expect(option("Other")).toBeChecked();
-    await expect(option("SQLite")).not.toBeChecked();
-    await other.fill("custom database");
-    await page.screenshot({ path: info.outputPath("other.png") });
+    await expect(option("Postgres")).not.toBeChecked();
     await other.press("Enter");
-    await expect(form.getByText("Which extras?", { exact: true })).toBeVisible();
-    await option("Other", true).check();
-    await other.fill("  ");
-    await expect(button(page, "Submit")).toBeDisabled();
-    await option("Queue", true).check();
-    await option("Search", true).check();
-    await option("Cache", true).check();
-    await option("Queue", true).uncheck();
+    await expect(form.getByRole("heading", { name: "Extras" })).toBeVisible();
+    await expect(form.getByText("choose any")).toBeVisible();
+    await expect(form).toBeFocused();
+    await page.keyboard.press("2");
+    await page.keyboard.press("1");
+    await expect(option("Search", true)).toBeChecked();
+    await expect(option("Cache", true)).toBeChecked();
+    await form.focus();
+    await page.screenshot({ path: info.outputPath("question.png") });
+    if (info.project.name === "phone") await page.setViewportSize({ width: 402, height: 420 });
     await other.fill("Metrics");
-    await page.screenshot({ path: info.outputPath("multi.png") });
+    await expect(option("Other", true)).toBeChecked();
+    await expect(other).toBeInViewport();
+    await expect(button(page, "Next")).toBeInViewport();
+    await option("Queue", true).check();
+    await option("Queue", true).uncheck();
+    await button(page, "Next").click();
+    await expect(form.getByText("3 of 3")).toBeVisible();
+    await option("Notebook").check();
+    await form.getByRole("button", { name: "Back", exact: true }).press("Enter");
+    await expect(form.getByText("2 of 3")).toBeVisible();
+    await page.keyboard.down("Enter");
+    await expect(option("Notebook")).toBeChecked();
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(form).toBeFocused();
+    await button(page, "Decline").focus();
+    await page.keyboard.press("1");
+    await expect(option("Field notes")).toBeFocused();
+    await expect(option("Field notes")).toBeChecked();
+    await expect(button(page, "Submit")).toBeEnabled();
     const rpc = sent(page);
-    await other.press("Enter");
+    await page.keyboard.press("Enter");
     expect((await rpc).postDataJSON().params).toEqual({
       session_id: "a",
       request_id: "req-a",
       response: {
         behavior: "allow",
         updatedInput: {
-          ...question.input,
-          answers: { "Which database?": "custom database", "Which extras?": "Cache, Search, Metrics" },
+          ...input,
+          answers: {
+            "Which database?": "2 custom database",
+            "Which extras?": "Cache, Search, Metrics",
+            "What should it be called?": "Field notes",
+          },
         },
       },
     });
@@ -280,7 +338,7 @@ test.describe("question", () => {
     await request(oxd, "r2", question.tool, question.input);
     await expect(form.getByText("1 of 2")).toBeVisible();
     const decline = sent(page);
-    await button(page, "Decline").click();
+    await button(page, "Decline").press("Enter");
     expect((await decline).postDataJSON().params).toEqual({
       session_id: "a",
       request_id: "r2",
@@ -318,6 +376,10 @@ test.describe("long question", () => {
     await expect(form.getByText("Option 8", { exact: true })).not.toBeInViewport();
     await expect(form.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
     await expect(form.getByText("1 of 1")).toHaveCount(0);
+    await form.getByRole("radio", { name: "Option 8", exact: true }).check();
+    await expect(form.getByText(long, { exact: true })).toBeInViewport();
+    await expect(button(page, "Submit")).toBeInViewport();
+    await expect(button(page, "Submit")).toBeEnabled();
   });
 });
 

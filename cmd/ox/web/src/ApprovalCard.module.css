@@ -1,19 +1,15 @@
-.card {
+form.card {
   --color-fill: var(--color-composer-control);
+  --text-inset: calc(var(--composer-box-padding) + var(--composer-text-padding));
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
   overflow: auto;
   overflow-wrap: anywhere;
-}
-
-/* The first row replaces the message's line box, not the textarea's outer edge. */
-.card.permission {
-  --text-inset: calc(var(--composer-box-padding) + var(--composer-text-padding));
+  /* The first row replaces the message's line box, not the textarea's outer edge. */
   padding: var(--text-inset) calc(var(--text-inset) - var(--composer-box-border)) var(--space-5) var(--text-inset);
 }
 
-/* The fields shrink to the card, so a long command scrolls in its own box. */
 .fields {
   display: flex;
   flex-direction: column;
@@ -23,10 +19,8 @@
   margin: 0;
   border: 0;
   padding: 0;
-  gap: var(--space-4);
+  gap: var(--permission-gap);
 }
-
-.permission .fields { gap: var(--permission-gap); }
 
 .fields h2,
 .fields p {
@@ -34,18 +28,10 @@
   font-size: var(--text-body);
 }
 
-.fields h2,
-.question {
-  font-weight: var(--weight-semibold);
-}
+.fields h2 { font-weight: var(--weight-semibold); }
 
-.option {
-  background: var(--color-composer-panel);
-  border-radius: var(--radius-sm);
-  padding: var(--space-4);
-}
-
-.title {
+.title,
+.steps {
   display: flex;
   gap: var(--space-4);
   align-items: center;
@@ -57,20 +43,17 @@
   font-size: var(--text-subheading);
   color: var(--color-label-secondary);
 }
-.title svg {
+.title svg,
+.steps > svg {
   flex: none;
   width: var(--permission-icon);
   height: var(--permission-icon);
   color: var(--color-label-secondary);
 }
 
-.reply {
+.reply,
+.otherText {
   width: 100%;
-  min-height: var(--row-height);
-  max-height: var(--composer-editor-cap);
-  field-sizing: content;
-  resize: none;
-  padding: var(--space-3) var(--permission-field-gutter);
   border: var(--border-width-medium) solid var(--color-composer-control);
   border-radius: var(--permission-field-radius);
   background: transparent;
@@ -79,7 +62,15 @@
   font-size: var(--permission-field-type);
   line-height: var(--composer-line);
 }
-.reply:focus { border-color: var(--color-label-secondary); }
+.reply {
+  min-height: var(--row-height);
+  max-height: var(--composer-editor-cap);
+  field-sizing: content;
+  resize: none;
+  padding: var(--space-3) var(--permission-field-gutter);
+}
+.reply:focus,
+.otherText:focus { border-color: var(--color-label-secondary); }
 
 .detail {
   display: flex;
@@ -98,10 +89,7 @@
   overflow: auto;
 }
 
-.fields > :not(.detail, .options),
-.options > * {
-  flex: none;
-}
+.fields > :not(.detail, .options) { flex: none; }
 
 .card pre {
   margin: 0;
@@ -112,23 +100,14 @@
   overflow-wrap: anywhere;
 }
 
-/* The actions sit as far below the fields as the card's padding below them. */
-.questionActions {
-  margin-block-start: calc(var(--space-5) - var(--space-4));
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.permissionActions {
+.actions {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--permission-gap);
   margin-top: calc(var(--permission-action-gap) - var(--permission-gap));
 }
-.permissionActions button {
+.actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -140,8 +119,8 @@
   background: transparent;
   font-size: var(--permission-action-type);
 }
-.permissionActions .advance { border-color: var(--color-accent); background: var(--color-accent); }
-.permissionActions kbd {
+.actions .advance { border-color: var(--color-accent); background: var(--color-accent); }
+.card kbd {
   display: inline-grid;
   place-items: center;
   min-width: var(--keycap-width);
@@ -155,131 +134,108 @@
   background: var(--color-composer);
 }
 
-.text {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--color-separator);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-4);
-  background: var(--color-fill);
-  color: var(--color-label);
-  font: inherit;
-  font-size: var(--text-body);
+.fields.question { gap: 0; }
+.question h2 { font-size: var(--question-title); }
+.question p {
+  margin-block: var(--question-header-gap) var(--question-prompt-gap);
+  font-size: var(--question-type);
+  line-height: var(--question-leading);
 }
-
-.questionActions button {
-  border-radius: var(--radius-full);
-  padding: var(--space-3) var(--space-5);
-}
-
-.legend {
-  padding: 0;
-  margin-bottom: var(--space-4);
-}
-
-.header {
-  display: block;
-  margin-bottom: var(--space-2);
-  font-size: var(--text-subheading);
+.steps { flex-wrap: wrap; }
+.steps span,
+.chooseAny,
+.description,
+.question pre {
+  font-size: var(--question-secondary);
   color: var(--color-label-secondary);
-  text-transform: uppercase;
 }
-
-.question {
-  display: block;
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
+.mark svg { width: var(--text-xs); height: var(--text-xs); flex: none; }
+.count { margin-inline-start: auto; white-space: nowrap; }
+.chooseAny { margin-inline-start: var(--space-3); }
 
-.options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.option {
+.option,
+.other {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
+  grid-template-columns: var(--question-marker) minmax(0, 1fr) var(--keycap-width);
+  align-items: center;
+  column-gap: var(--question-header-gap);
+  padding-inline: var(--question-gutter);
+  font-size: var(--question-type);
+  line-height: var(--question-leading);
+}
+.option {
+  min-height: var(--row-height);
+  padding-block: var(--space-2);
   cursor: pointer;
 }
-
 .option input,
-.option svg {
-  grid-area: 1 / 2;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
+.otherChoice input {
+  width: var(--question-marker);
+  height: var(--question-marker);
   margin: 0;
+  accent-color: var(--color-accent);
 }
-
-.option input { opacity: 0; }
-.option svg { height: var(--icon-slot); color: var(--color-label-tertiary); pointer-events: none; }
-.option input:checked + svg { color: var(--color-accent); stroke-width: var(--icon-stroke-heavy); }
-.option:has(input:focus-visible) {
+.option:has(input:focus-visible),
+.otherChoice:has(input:focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: calc(-1 * var(--focus-ring-width));
+  border-radius: var(--radius-sm);
 }
-
-.description {
-  display: block;
+.description { display: block; }
+.other { min-height: var(--question-other-row); }
+.otherChoice,
+.otherField {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.otherChoice {
+  margin-inline-end: calc(-1 * var(--question-header-gap));
+  cursor: pointer;
+}
+.otherText {
+  height: var(--question-other-height);
+  padding: 0 var(--question-other-padding);
+}
+.questionActions { margin-top: var(--permission-gap); }
+.questionActions button { padding-inline: var(--question-action-padding); }
+.actions .decline {
+  margin-inline-end: auto;
+  border-color: transparent;
   color: var(--color-label-secondary);
-}
-
-/* A description sits a little below its option's label. */
-.option span .description {
-  margin-top: var(--space-2);
-}
-
-/* Decline sits at the start, the navigation at the end, and the count
-   centered between them. */
-.count {
-  flex: 1;
-  color: var(--color-label-secondary);
-  text-align: center;
-  white-space: nowrap;
 }
 
 .card button:disabled {
   color: var(--color-label);
   opacity: var(--opacity-muted);
 }
-
-.labels {
-  display: inline-grid;
-}
-
-.labels > * {
-  grid-area: 1 / 1;
-}
-
-.unseen {
-  visibility: hidden;
-}
-
+.labels { display: inline-grid; }
+.labels > * { grid-area: 1 / 1; }
+.unseen { visibility: hidden; }
 .card .advance:disabled {
   background: var(--color-accent);
   color: var(--color-on-accent);
-}
-
-:global([data-layout="phone"]) .questionActions button {
-  border: 1px solid transparent;
-  min-height: var(--row-height);
-}
-
-:global([data-layout="phone"]) .questionActions button:not(.advance) {
-  border-color: var(--color-composer-border);
-  background: var(--color-composer-control);
-  color: var(--color-label);
 }
 
 :global([data-layout="phone"]) .permissionActions {
   flex-direction: column;
   align-items: stretch;
 }
-
-/* An option is at least a row tall, a single line centered in it. */
-:global([data-layout="phone"]) .option {
-  box-sizing: border-box;
-  min-height: var(--row-height);
-  align-content: center;
+:global([data-layout="phone"]) :is(.option, .other) {
+  position: relative;
+  grid-template-columns: var(--question-marker) minmax(0, 1fr);
 }
+:global([data-layout="phone"]) :is(.option, .other)::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 1px solid var(--color-composer-control);
+  pointer-events: none;
+}
+:global([data-layout="phone"]) .questionActions .advance { flex: 2; }
+:global([data-layout="phone"]) .questionActions button:not(.advance, .decline) { flex: 1; }

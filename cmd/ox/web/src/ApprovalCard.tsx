@@ -1,5 +1,5 @@
-import { Check, ShieldAlert } from "lucide-react";
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Check, Circle, CircleHelp, ShieldAlert } from "lucide-react";
+import { type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
 import styles from "./ApprovalCard.module.css";
 import {
   allow,
@@ -11,9 +11,11 @@ import {
   permissionDetails,
   permissionKey,
   pick,
+  pickDigit,
   previousQuestion,
   type Questionnaire,
   questionDraft,
+  questionMarks,
   questionResponse,
   questionStep,
 } from "./approval.ts";
@@ -49,7 +51,7 @@ export function SessionApproval({
   };
   const key = JSON.stringify([id, card.request_id]);
   return card.kind === "question" ? (
-    <QuestionCard key={key} card={card} disabled={!ready} onAnswer={onAnswer} />
+    <QuestionCard key={key} card={card} layout={layout} active={active} disabled={!ready} onAnswer={onAnswer} />
   ) : (
     <PermissionCard
       key={key}
@@ -73,6 +75,28 @@ function returnAction(event: KeyboardEvent<HTMLElement>, action: () => void) {
   action();
 }
 
+function useCardFocus(active: boolean) {
+  return useCallback(
+    (form: HTMLFormElement | null) => {
+      // Removing a focused box or card leaves focus on body. A surviving control keeps it.
+      if (active && document.activeElement === document.body) form?.focus({ preventScroll: true });
+    },
+    [active],
+  );
+}
+
+function plainKey(event: KeyboardEvent<HTMLElement>) {
+  return (
+    !event.defaultPrevented &&
+    !event.nativeEvent.isComposing &&
+    !event.repeat &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.shiftKey
+  );
+}
+
 function PermissionCard({
   card,
   catalog,
@@ -91,11 +115,7 @@ function PermissionCard({
   onAnswer: Answer;
 }) {
   const [reply, setReply] = useState("");
-  const form = useRef<HTMLFormElement>(null);
-  useLayoutEffect(() => {
-    // Removing a focused box or card leaves focus on body. A surviving control keeps it.
-    if (active && document.activeElement === document.body) form.current?.focus({ preventScroll: true });
-  }, [active]);
+  const focus = useCardFocus(active);
   const desktop = layout === "desktop";
   const details = card.kind === "permission" ? permissionDetails(card, catalog) : undefined;
   const deny = () => {
@@ -108,23 +128,12 @@ function PermissionCard({
   );
   return (
     <form
-      ref={form}
+      ref={focus}
       tabIndex={-1}
-      className={classNames(composerStyles.box, styles.card, styles.permission)}
+      className={classNames(composerStyles.box, styles.card)}
       aria-label="Permission request"
       onKeyDown={(event) => {
-        if (
-          !active ||
-          disabled ||
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          event.repeat ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.altKey ||
-          event.shiftKey
-        )
-          return;
+        if (!active || disabled || !plainKey(event)) return;
         const key = permissionKey(event.key, reply, event.target instanceof HTMLTextAreaElement);
         if (!key) return;
         event.preventDefault();
@@ -159,7 +168,7 @@ function PermissionCard({
           onChange={(event) => setReply(event.target.value)}
           onKeyDown={(event) => returnAction(event, deny)}
         />
-        <div className={styles.permissionActions}>
+        <div className={classNames(styles.actions, styles.permissionActions)}>
           {!desktop && allowButton}
           <Button type="submit">Deny{desktop && <kbd aria-hidden>2</kbd>}</Button>
           {desktop && allowButton}
@@ -170,7 +179,22 @@ function PermissionCard({
   );
 }
 
-function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disabled: boolean; onAnswer: Answer }) {
+function QuestionCard({
+  card,
+  layout,
+  active,
+  disabled,
+  onAnswer,
+}: {
+  card: Questionnaire;
+  layout: Layout;
+  active: boolean;
+  disabled: boolean;
+  onAnswer: Answer;
+}) {
+  const focus = useCardFocus(active);
+  const other = useRef<HTMLInputElement>(null);
+  const desktop = layout === "desktop";
   const [draft, setDraft] = useState(() => questionDraft(card));
   const id = useId();
   const q = card.questions[draft.page];
@@ -185,29 +209,77 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
     }
   };
   const type = q.multiSelect ? "checkbox" : "radio";
+  const marks = questionMarks(draft, card);
+  const shortcut = (n: number) => desktop && n <= 9 && <kbd aria-hidden>{n}</kbd>;
   return (
     <form
+      key={draft.page}
+      ref={focus}
+      tabIndex={-1}
       className={classNames(composerStyles.box, styles.card)}
       aria-label="Question form"
       onKeyDown={(event) => {
-        if (event.target instanceof HTMLInputElement) returnAction(event, advance);
+        if (!active || disabled) return;
+        if (event.key === "Enter" && event.repeat) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) return returnAction(event, advance);
+        if (event.target === other.current || !plainKey(event)) return;
+        const picked = pickDigit(draft, card, event.key);
+        if (!picked) return;
+        event.preventDefault();
+        if (picked === "other") other.current?.focus();
+        else {
+          if (picked.page === draft.page) document.getElementById(`${id}-choice-${event.key}`)?.focus();
+          setDraft(picked);
+        }
       }}
       onSubmit={(event) => {
         event.preventDefault();
         advance();
       }}
     >
-      <fieldset className={styles.fields} disabled={disabled}>
-        <legend className={styles.legend}>
-          {q.header && <span className={styles.header}>{q.header}</span>}
-          <span className={styles.question}>{q.question}</span>
-        </legend>
+      <fieldset className={classNames(styles.fields, styles.question)} disabled={disabled} aria-labelledby={id}>
+        <div className={styles.steps}>
+          <CircleHelp aria-hidden />
+          <h2>{q.header || `Question ${draft.page + 1}`}</h2>
+          {card.questions.map((question, index) => {
+            if (index === draft.page) return null;
+            const Mark = marks[index] ? Check : Circle;
+            return (
+              <span className={styles.mark} key={question.question}>
+                <Mark role="img" aria-label={marks[index] ? "Answered" : "Unanswered"} />
+                {question.header || `Question ${index + 1}`}
+              </span>
+            );
+          })}
+          {step.paged && (
+            <span className={styles.count}>
+              {draft.page + 1} of {card.questions.length}
+            </span>
+          )}
+        </div>
+        <p id={id}>
+          {q.question}
+          {q.multiSelect && <small className={styles.chooseAny}> choose any</small>}
+        </p>
         <div className={styles.options}>
           {q.options.map((option, index) => {
             const description = option.description ? `${id}-${index}-description` : undefined;
             const preview = option.preview ? `${id}-${index}-preview` : undefined;
             return (
               <label className={styles.option} key={option.label}>
+                <input
+                  id={`${id}-choice-${index + 1}`}
+                  type={type}
+                  name="choice"
+                  aria-label={option.label}
+                  aria-describedby={[description, preview].filter(Boolean).join(" ") || undefined}
+                  checked={a.labels.includes(option.label)}
+                  onChange={(event) => setDraft(pick(draft, q, option.label, event.target.checked))}
+                />
                 <span>
                   {option.label}
                   {description && (
@@ -217,41 +289,37 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
                   )}
                   {preview && <pre id={preview}>{option.preview}</pre>}
                 </span>
-                <input
-                  type={type}
-                  name="choice"
-                  aria-label={option.label}
-                  aria-describedby={[description, preview].filter(Boolean).join(" ") || undefined}
-                  checked={a.labels.includes(option.label)}
-                  onChange={(event) => setDraft((d) => pick(d, q, option.label, event.target.checked))}
-                />
-                <Check aria-hidden />
+                {shortcut(index + 1)}
               </label>
             );
           })}
-          <label className={styles.option}>
-            <span className={styles.description}>Other</span>
-            <input
-              type={type}
-              name="choice"
-              checked={a.other}
-              onChange={(event) => setDraft((d) => chooseOther(d, q, event.target.checked))}
-            />
-            <Check aria-hidden />
-          </label>
-          {a.other && (
-            <input
-              className={styles.text}
-              aria-label="Other answer"
-              placeholder="Other answer"
-              value={a.text}
-              onChange={(event) => setDraft((d) => chooseOther(d, q, true, event.target.value))}
-            />
-          )}
+          <div className={styles.other}>
+            <label className={styles.otherChoice}>
+              <input
+                type={type}
+                name="choice"
+                aria-label="Other"
+                checked={a.other}
+                onChange={(event) => setDraft(chooseOther(draft, q, event.target.checked))}
+              />
+            </label>
+            <label className={styles.otherField}>
+              <input
+                ref={other}
+                className={styles.otherText}
+                aria-label="Other answer"
+                placeholder="Other…"
+                value={a.text}
+                onChange={(event) => setDraft(chooseOther(draft, q, event.target.value))}
+              />
+            </label>
+            {shortcut(q.options.length + 1)}
+          </div>
         </div>
-        <div className={styles.questionActions}>
-          <Button onClick={() => onAnswer(decline)}>Decline</Button>
-          <span className={styles.count}>{step.paged && `${draft.page + 1} of ${card.questions.length}`}</span>
+        <div className={classNames(styles.actions, styles.questionActions)}>
+          <Button className={styles.decline} onClick={() => onAnswer(decline)}>
+            Decline
+          </Button>
           {step.paged && (
             <Button disabled={!step.back} onClick={() => setDraft(previousQuestion)}>
               Back
@@ -263,6 +331,7 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
               <span className={step.last ? undefined : styles.unseen}>Submit</span>
               <span className={step.last ? styles.unseen : undefined}>Next</span>
             </span>
+            {desktop && <kbd aria-hidden>↵</kbd>}
           </Button>
         </div>
       </fieldset>
