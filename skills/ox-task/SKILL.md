@@ -31,7 +31,7 @@ Every stage session, on either harness, gets the appropriate message below and f
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
-Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the staged artifacts. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration; the waiting line and final task report suffice.
+Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration; the waiting line and final task report suffice.
 
 After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; ask the user with the AskUserQuestion tool only when progress requires their decision or an external change.
 
@@ -47,7 +47,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 4. Start the planning session with this message:
 
-   > Run the installed `/ox-plan <task>`. When the plan is staged, reply with that skill's final response.
+   > Run the installed `/ox-plan <task>`. When the plan is written, reply with that skill's final response.
 
 5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. Take the plan path from its response.
 
@@ -63,14 +63,14 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 8. Start the review session with this message:
 
-   > Run the installed `/ox-review <review scope>`. Start no other sessions. When the review is staged, reply with that skill's final response.
+   > Run the installed `/ox-review <review scope>`. Start no other sessions. When the review is written, reply with that skill's final response.
 
 ## Check the facts
 
 9. Check what the stages report, without reviewing the code or reading the captures yourself:
     - Run the tests the change can break yourself, as `AGENTS.md` says, rather than relying on a stage's report. They pass. A test that fails and then passes on its one rerun is flaky: save the failing run's trace before the rerun, and fix the test with Fix when its fix leaves product behavior as it is; otherwise ask the user with the AskUserQuestion tool, giving the trace.
-    - `git diff --cached --name-only -- . ':(exclude).agents'` lists code changes.
-    - The plan, a work log in `.agents/work/`, and a review in `.agents/reviews/` exist and are staged.
+    - `git diff --cached --name-only` lists code changes.
+    - The plan, the work log, and the review exist at the paths the stages reported.
     - When the task changed the phone layout, the work log records the check in Safari in the iOS Simulator.
 
 ## Fix
@@ -101,7 +101,7 @@ Two to four sentences saying what was built, how, and whether the task's goal is
 | F1 | High     | Fixed | Parser drops the final token    | `src/parser.rs:42` |
 | F2 | Low      | Fixed | Stale comment on the token loop | `src/parser.rs:57` |
 
-**Plan:** `.agents/plans/YYYY-MM-DD-NNN-slug.md` · **Work log:** `.agents/work/YYYY-MM-DD-NNN-slug.md` · **Review:** `.agents/reviews/YYYY-MM-DD-NNN-slug.md`
+**Plan:** `~/.local/state/ox/agents/plans/YYYY-MM-DD-NNN-slug.md` · **Work log:** `~/.local/state/ox/agents/work/YYYY-MM-DD-NNN-slug.md` · **Review:** `~/.local/state/ox/agents/reviews/YYYY-MM-DD-NNN-slug.md`
 
 **Commit:** `abc1234` · **Lines:** code +80 / −40 (net +40) · tests +40 / −5 (net +35)
 
@@ -111,4 +111,4 @@ Two to four sentences saying what was built, how, and whether the task's goal is
 - `src/tokens.rs` (created)
 ```
 
-Write `None.` under Surprises if the sessions reported none. The table is the review session's findings table, followed by any later review's; if there were no findings, replace the table with `No findings.` Count lines from the commit, excluding `.agents/`, with `git show --numstat --format= HEAD -- . ':(exclude).agents'`. Count lines in test files and in inline test modules as tests, and the rest as code. List every code file in the commit, marked `(created)` or `(modified)`.
+Write `None.` under Surprises if the sessions reported none. The table is the review session's findings table, followed by any later review's; if there were no findings, replace the table with `No findings.` Count lines from the commit with `git show --numstat --format= HEAD`. Count lines in test files and in inline test modules as tests, and the rest as code. List every file in the commit, marked `(created)` or `(modified)`.
