@@ -81,7 +81,8 @@ session opens its chat instead.
 
 The client has a desktop layout, with a sidebar, the detail, and an inspector
 for files, and a phone layout, a stack of levels. The viewport's width picks
-one, at the `--phone-max-width` token, and the page is marked with
+one, at a breakpoint `src/layout.ts` holds, so the first render picks its layout
+without waiting for the stylesheet to apply. The page is marked with
 `data-layout`, under which the tokens whose phone values differ are overridden,
 so a shared component reads one token in either layout.
 
