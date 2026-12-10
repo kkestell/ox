@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/ur/wire"
 )
 
@@ -41,14 +39,6 @@ type pending struct {
 // streaming waits on the request.
 type streaming struct{}
 
-// asking waits on the approval of call. allow runs the call as the approval
-// card showed it.
-type asking struct {
-	pending
-	allow     func() error
-	requestID string
-}
-
 // calling waits on the answer to call, a call of one of Ox's tools written as
 // request id.
 type calling struct {
@@ -57,7 +47,6 @@ type calling struct {
 }
 
 func (streaming) isStep() {}
-func (*asking) isStep()   {}
 func (*calling) isStep()  {}
 
 // delta is a chunk's reply text and reasoning fragments streamed for a turn.
@@ -248,8 +237,7 @@ func (e *engine) parse(call toolCall) parsedCall {
 // and posts the next request once every call is answered. An invalid call is
 // answered at once. A view_image call is answered at once with the image it
 // names, read on the loop goroutine, so no interrupt or stop lands between the
-// call and its answer. A shell call, and a call of one of Ox's tools, takes
-// autocheck.Route's verdict.
+// call and its answer. Every Ox call goes to the forwarder.
 func (e *engine) next(calls []toolCall) error {
 	if len(calls) == 0 {
 		return e.request()
@@ -258,35 +246,15 @@ func (e *engine) next(calls []toolCall) error {
 	name := p.call.Function.Name
 	parsed := e.parse(p.call)
 	e.publish(agent.Update{Type: agent.UpdateToolUse, ToolUseID: p.call.ID, ToolName: name, Input: parsed.shown()})
-	mode := e.settings.PermissionMode
 	switch c := parsed.(type) {
 	case invalidCall:
 		return e.answer(p, outcome{text: c.err.Error(), isError: true})
 	case viewImageCall:
 		return e.answer(p, readImage(e.workspace, c.path))
 	case oxCall:
-		call := autocheck.Approved
-		if e.ox.asks(name) {
-			call = autocheck.OxTool
-		}
-		if autocheck.Route(mode, call, e.workspace) == autocheck.Ask {
-			e.ask(p, c.arguments, func() error { return e.forward(p, c.arguments) })
-			return nil
-		}
 		return e.forward(p, c.arguments)
-
 	}
 	return nil
-}
-
-// ask publishes input, p's call's arguments as the card shows them, as an
-// approval for the user, which runs allow if allowed.
-func (e *engine) ask(p pending, input any, allow func() error) {
-	s := &asking{pending: p, allow: allow, requestID: rand.Text()}
-	e.turn.step = s
-	e.state(agent.StateRequiresAction)
-	request, _ := json.Marshal(map[string]any{"tool_name": p.call.Function.Name, "input": input, "tool_use_id": p.call.ID}) // strings and valid JSON always marshal
-	e.publish(agent.Update{Type: agent.UpdateApproval, RequestID: s.requestID, ToolName: p.call.Function.Name, Request: request})
 }
 
 // jsonObject is a call's arguments, and whether they are one JSON object.
@@ -343,24 +311,6 @@ func (e *engine) answer(p pending, o outcome) error {
 	return e.next(p.rest)
 }
 
-// approve answers the pending call's approval when it names it. Allow runs
-// the call the card showed; deny tells the model the user's message.
-func (e *engine) approve(a approval) error {
-	var s *asking
-	if e.turn != nil {
-		s, _ = e.turn.step.(*asking)
-	}
-	if s == nil || s.requestID != a.requestID {
-		return nil
-	}
-	e.state(agent.StateRunning)
-	if a.allow {
-		return s.allow()
-	}
-	denied := "The user denied this call: "
-	return e.answer(s.pending, outcome{text: denied + a.message, isError: true})
-}
-
 // finish ends the running turn with result.
 func (e *engine) finish(result agent.Result) {
 	e.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
@@ -383,9 +333,6 @@ func (e *engine) interrupt() {
 	}
 	e.queued = nil
 	if e.turn != nil {
-		if s, ok := e.turn.step.(*asking); ok {
-			e.publish(agent.Update{Type: agent.UpdateApprovalCancelled, RequestID: s.requestID})
-		}
 		e.finish(agent.Result{Text: "Interrupted", IsError: true, Interrupted: true})
 	}
 	e.emit(wire.Event{Type: wire.EventInterrupted})

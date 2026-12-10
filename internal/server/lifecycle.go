@@ -59,7 +59,7 @@ func (r *phaseRunning) waiting() bool {
 // shown is the state the session publishes for the agent's state: running
 // while the session holds input, as for input the agent has not taken.
 func (sess *session) shown(r *phaseRunning, state string) string {
-	if sess.shells.asks() {
+	if sess.asksPermission() {
 		return agent.StateRequiresAction
 	}
 	if len(r.inputs.queued()) > 0 && (state == agent.StateIdle || state == agent.StateBackground) {
@@ -272,7 +272,7 @@ func (sess *session) snapshot() agent.Snapshot {
 	}
 	snapshot := r.agent.Snapshot()
 	snapshot.State = sess.shown(r, snapshot.State)
-	for _, p := range sess.shells.pending {
+	for _, p := range sess.permissions {
 		if p.asking {
 			snapshot.Approvals = append(snapshot.Approvals, p.approval)
 		}
@@ -288,7 +288,7 @@ func (sess *session) armPark() {
 	if !ok {
 		return
 	}
-	parkable := sess.server.parkAfter > 0 && r.inputs.empty() && len(sess.shells.pending) == 0 && r.agent.Parkable()
+	parkable := sess.server.parkAfter > 0 && r.inputs.empty() && len(sess.permissions) == 0 && r.agent.Parkable()
 	switch {
 	case !parkable && r.parkTimer != nil:
 		r.parkTimer.Stop()
@@ -329,7 +329,7 @@ func (sess *session) start() error {
 			Command:      sess.server.mcp.Forwarder,
 			Env:          map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id, "OX_RUN_ID": runID},
 			Instructions: sessionInstructions,
-			Approved:     approvedTools(),
+			Tools:        toolNames(),
 		},
 		OnUpdate:     sess.fromAgent,
 		OnIdle:       sess.endTurn,
@@ -447,6 +447,7 @@ func (sess *session) teardown(deleting bool) []<-chan struct{} {
 	if deleting {
 		sess.enter(phaseDeleting{})
 	}
+	sess.withdrawPermissions()()
 	sess.life.retired = append(sess.life.retired, sess.closeShells()...)
 	if r != nil {
 		r.agent.Stop()

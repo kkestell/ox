@@ -28,7 +28,6 @@ type forwarder struct {
 	stdout       *bufio.Reader
 	definitions  []json.RawMessage // the tools' function definitions, which every request offers
 	names        []string          // the tools' names, which the model calls them by
-	approved     []string          // the tools that run without asking; any other asks
 	lastID       int               // the latest request's ID
 	exited       chan struct{}     // closed once the forwarder has exited and its output is read
 }
@@ -82,7 +81,7 @@ func startForwarder(server agent.MCPServer, sessionID string, stderr io.Writer) 
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	f := &forwarder{sessionID: sessionID, instructions: server.Instructions, cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout), approved: server.Approved, exited: make(chan struct{})}
+	f := &forwarder{sessionID: sessionID, instructions: server.Instructions, cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout), exited: make(chan struct{})}
 	if err := f.list(); err != nil {
 		stdin.Close()
 		cmd.Wait()
@@ -168,12 +167,6 @@ func (f *forwarder) write(method string, params any) (int, error) {
 // has none.
 func (f *forwarder) offers(name string) bool {
 	return f != nil && slices.Contains(f.names, name)
-}
-
-// asks reports whether name is one of Ox's tools that asks the user before it
-// runs, in Manual and Auto.
-func (f *forwarder) asks(name string) bool {
-	return f.offers(name) && !slices.Contains(f.approved, name)
 }
 
 // call writes a tools/call request for the model's call and returns its ID.

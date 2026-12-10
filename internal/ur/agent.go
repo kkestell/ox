@@ -15,8 +15,8 @@ import (
 )
 
 // Agent drives one ur process. ur decides when an input is taken or dropped
-// and reports its state; the agent keeps the inputs ur has not reported, the
-// pending approvals, and the interrupts waiting on ur, and is the one place
+// and reports its state; the agent keeps the inputs ur has not reported and
+// the interrupts waiting on ur, and is the one place
 // that tags and times ur's updates. The session goroutine makes every call.
 type Agent struct {
 	proc   *process.Process
@@ -25,7 +25,6 @@ type Agent struct {
 	done   chan struct{} // closed when the agent ends, so ur's later output is discarded
 
 	tracker      *agent.Tracker // inputs written and not yet reported taken or dropped
-	approvals    *agent.Approvals
 	turn         string         // the ID of the latest input ur took into its running turn
 	stops        []func(error)  // interrupts written and not yet carried out, oldest first
 	settings     agent.Settings // the settings ur has acknowledged
@@ -77,7 +76,6 @@ func startAgent(command, endpoint, dir string, providers map[string][]string, ke
 	}
 	a.proc, a.stdin = proc, json.NewEncoder(stdin)
 	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
-	a.approvals = agent.NewApprovals(a.tracker)
 	return a, nil
 }
 
@@ -142,7 +140,7 @@ func (a *Agent) handle(e wire.Event) error {
 		a.tracker.DropFirst()
 	case wire.EventState:
 		switch e.State {
-		case agent.StateRunning, agent.StateRequiresAction, agent.StateIdle:
+		case agent.StateRunning, agent.StateIdle:
 		default:
 			return fmt.Errorf("state %q", e.State)
 		}
@@ -185,9 +183,7 @@ func (a *Agent) first(e wire.Event) error {
 	return nil
 }
 
-// update publishes one of ur's transcript updates, keeping the approvals it
-// asks for, with a tool_result's images, which ur sends beside it. A
-// cancellation of an approval already answered is not published.
+// update publishes a transcript update with any images ur sends beside it.
 func (a *Agent) update(u agent.Update, images []wire.Image) error {
 	if len(images) > 0 && u.Type != agent.UpdateToolResult {
 		return fmt.Errorf("images on a %q update", u.Type)
@@ -202,10 +198,6 @@ func (a *Agent) update(u agent.Update, images []wire.Image) error {
 	switch u.Type {
 	case agent.UpdateTextDelta, agent.UpdateReasoningDelta, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult:
 		a.publish(u)
-	case agent.UpdateApproval:
-		a.approvals.Ask(agent.Approval{RequestID: u.RequestID, ToolName: u.ToolName, Request: u.Request})
-	case agent.UpdateApprovalCancelled:
-		a.approvals.Cancel(u.RequestID)
 	default:
 		return fmt.Errorf("update type %q", u.Type)
 	}
@@ -219,7 +211,7 @@ func (a *Agent) broke(detail string) {
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
-	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
+	return agent.Snapshot{State: a.tracker.State(), Approvals: []agent.Approval{}, Queued: a.tracker.Queued()}
 }
 
 // Send writes the input to ur at once. Ur takes ordinary inputs into its
@@ -240,21 +232,8 @@ func (a *Agent) Send(input agent.Input) error {
 	return nil
 }
 
-// Approve answers a pending call's approval. Allow runs the call as the model
-// wrote it; deny tells the model the user's message.
-func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
-	command := wire.Command{Type: wire.CommandApprove, RequestID: requestID}
-	switch r := response.(type) {
-	case agent.Allow:
-		command.Behavior = "allow"
-	case agent.Deny:
-		command.Behavior, command.Message = "deny", r.Message
-	default:
-		return fmt.Errorf("approval response %T", response)
-	}
-	return a.approvals.Answer(requestID, func() error {
-		return a.stdin.Encode(command)
-	})
+func (a *Agent) Approve(string, agent.ApprovalResponse) error {
+	return agent.ErrApprovalNotFound
 }
 
 // Interrupt asks ur to drop its untaken inputs and end its turn, and calls
@@ -280,8 +259,7 @@ func (a *Agent) Idle() bool {
 	return a.tracker.Idle() && len(a.configures) == 0
 }
 
-// SetPermissionMode sends ur the settings with mode, which ur uses from its
-// next tool call, and reports them once ur acknowledges them.
+// SetPermissionMode reports the new mode once ur acknowledges its settings.
 func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	settings := a.latest()
 	if settings.PermissionMode == mode {
@@ -356,12 +334,11 @@ func (a *Agent) Stop() {
 }
 
 // end ends the agent, for Stop, ur's exit, a lost conversation, or a broken
-// protocol. It drops every input ur has not taken and withdraws approvals. A
+// protocol. It drops every input ur has not taken. A
 // nonempty reason is published as exited, naming the running turn's input, or
 // else the latest untaken input.
 func (a *Agent) end(reason string) {
 	final := a.tracker.End(reason, a.turn)
-	a.approvals.Withdraw()
 	if reason != "" {
 		a.publish(final)
 	}

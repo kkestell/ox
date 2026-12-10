@@ -44,25 +44,16 @@ type event interface{ isEvent() }
 // input is an input command's input.
 type input struct{ wire.Input }
 
-// approval answers the pending call named by requestID. Only allow runs it.
-type approval struct {
-	requestID string
-	allow     bool
-	message   string // a denial's message for the model
-}
-
 // interruption is an interrupt command.
 type interruption struct{}
 
-// configuration is a configure command's settings, for the next tool call and
-// request.
+// configuration is a configure command's settings for the next request.
 type configuration struct{ agent.Settings }
 
 // inputEnded ends stdin, with the error that ended it, or nil at its end.
 type inputEnded struct{ err error }
 
 func (input) isEvent()           {}
-func (approval) isEvent()        {}
 func (interruption) isEvent()    {}
 func (configuration) isEvent()   {}
 func (inputEnded) isEvent()      {}
@@ -152,8 +143,6 @@ func (e *engine) handle(ev event) error {
 	switch ev := ev.(type) {
 	case input:
 		e.queued = append(e.queued, ev.Input)
-	case approval:
-		return e.approve(ev)
 	case interruption:
 		e.interrupt()
 	case configuration:
@@ -212,8 +201,6 @@ func command(c wire.Command) (event, error) {
 			return nil, errors.New("input command without an input")
 		}
 		return input{*c.Input}, nil
-	case wire.CommandApprove:
-		return approval{requestID: c.RequestID, allow: c.Behavior == "allow", message: c.Message}, nil
 	case wire.CommandInterrupt:
 		return interruption{}, nil
 	case wire.CommandConfigure:

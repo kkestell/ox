@@ -425,7 +425,7 @@ func TestClaudeStartsWithOxsChoices(t *testing.T) {
 func TestClaudeRunsAsAnOxSession(t *testing.T) {
 	mcp := agent.MCPServer{
 		Name: "ox", Command: "/x/ox-mcp", Env: map[string]string{"OX_SOCKET": "/s", "OX_SESSION_ID": "id"},
-		Instructions: "Reach the other sessions through Ox.", Approved: []string{"list_models", "shell", "shell_process"},
+		Instructions: "Reach the other sessions through Ox.", Tools: []string{"list_models", "create_top_level_session", "shell", "shell_process"},
 	}
 	for _, resume := range []bool{false, true} {
 		argv := filepath.Join(t.TempDir(), "argv")
@@ -477,7 +477,7 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		if !slices.Contains(args, "--plugin-dir=/x/plugin") {
 			t.Errorf("resume %v: Ox's plugin is not loaded in %q", resume, args)
 		}
-		if !slices.Contains(args, "--allowedTools=mcp__ox__list_models,mcp__ox__shell,mcp__ox__shell_process") {
+		if !slices.Contains(args, "--allowedTools=mcp__ox__list_models,mcp__ox__create_top_level_session,mcp__ox__shell,mcp__ox__shell_process") {
 			t.Errorf("resume %v: list_models is not pre-approved in %q", resume, args)
 		}
 		if !slices.Contains(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,Bash,Monitor,PowerShell,TaskOutput,TaskStop,BashOutput,KillShell") {

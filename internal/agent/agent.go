@@ -171,10 +171,9 @@ type MCPServer struct {
 	// Instructions tell the model how to work with Ox's other sessions
 	// through the server's tools.
 	Instructions string
-	// Approved are the Ox tools that run without an approval prompt. Every
-	// harness asks the user about an Ox tool missing from it, in either
-	// permission mode.
-	Approved []string
+	// Tools lists every tool on the server. The harness passes these calls
+	// without a user prompt; oxd decides their permissions.
+	Tools []string
 }
 
 // ToolPrefix begins the name Claude Code and Pi give each of the server's

@@ -43,13 +43,11 @@ func (a *Agent) dialog(r record) {
 }
 
 // toolCall routes the call Ox's extension asks about in the dialog id with
-// autocheck.Route. Ox's approved tools and Pi's read-only tools are approved,
-// and AskUserQuestion is a question.
+// autocheck.Route. Ox tools pass through to oxd; Pi's read-only tools run
+// without asking, and AskUserQuestion is a question.
 func (a *Agent) toolCall(id, request string) {
 	var call struct {
-		ToolName  string          `json:"tool_name"`
-		ToolUseID string          `json:"tool_use_id"`
-		Input     json.RawMessage `json:"input"`
+		ToolName string `json:"tool_name"`
 	}
 	if err := json.Unmarshal([]byte(request), &call); err != nil {
 		a.broke(fmt.Sprintf("a tool call request %q: %v", request, err))
@@ -62,8 +60,6 @@ func (a *Agent) toolCall(id, request string) {
 		route = autocheck.Question
 	case a.approved[call.ToolName]:
 		route = autocheck.Approved
-	case strings.HasPrefix(call.ToolName, a.oxToolPrefix):
-		route = autocheck.OxTool
 	}
 	if autocheck.Route(a.settings.PermissionMode, route, a.workspace) == autocheck.Run {
 		a.allow(id)

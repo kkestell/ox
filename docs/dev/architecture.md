@@ -95,10 +95,10 @@ untouched.
 ## Managed shell commands
 
 All three harnesses reach the same shell through Ox's MCP server. The session
-owns permission decisions, the command inventory, and delivery of completions as
-machine input. Stop withdraws a pending shell approval at once. The agent tells
-its session when to answer the call, so ending it cannot let the harness take
-input that Stop is dropping.
+owns the command inventory, shell judgment, and delivery of completions as
+machine input. Stop withdraws every pending Ox tool approval at once. The agent
+tells its session when to answer the call, so ending it cannot let the harness
+take input that Stop is dropping.
 
 A separate supervisor owns each process group, its pipes and bounded output. It
 can signal successful cleanup without calling back into a session held for
@@ -112,13 +112,13 @@ it posts an operation there, and its response is queued from there, so a
 response lands after every update it reflects and before every update it does
 not.
 
-| Owner                        | Owns                                                                                                                                                                                                                           |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Session goroutine            | The session's settings and pending model and effort change, resume token, history and read position, running agent and park timer, managed shell commands and approvals, inputs not yet handed to the agent, and notices owed. |
-| The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                                                        |
-| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                                                |
-| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                                                  |
-| `worktreeGit`                | Ox's worktree Git operations, process-wide, so two `git worktree add`s never overlap. A session acquires a finished worktree without this lock. Never held with `Server.mu`.                                                   |
+| Owner                        | Owns                                                                                                                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Session goroutine            | The session's settings and pending model and effort change, resume token, history and read position, running agent and park timer, managed shell commands and all Ox tool approvals, inputs not yet handed to the agent, and notices owed. |
+| The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                                                                    |
+| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                                                            |
+| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                                                              |
+| `worktreeGit`                | Ox's worktree Git operations, process-wide, so two `git worktree add`s never overlap. A session acquires a finished worktree without this lock. Never held with `Server.mu`.                                                               |
 
 Changes to membership and archive state, and `workspace/list`, queue their
 messages under `Server.mu`, so every connection sees them in one order.
@@ -160,8 +160,9 @@ It is built parked, and `oxd` loads every stored session parked at startup. The
 session's goroutine is the one writer of its phase, under `Server.mu`.
 
 **Parking.** The session arms its park timer when its agent is parkable and the
-session holds no input or pending shell permission. Otherwise the timer is off.
-The timer stops the agent at once while its process exits in the background.
+session holds no input or pending Ox tool permission. Otherwise the timer is
+off. The timer stops the agent at once while its process exits in the
+background.
 
 **Input.** The server classifies each user prompt before creating a session or
 delivering it: a built-in command becomes a typed command for the harness, and a
@@ -250,22 +251,17 @@ only when the harness cannot launch; a later failure ends the agent with its
 reason. `Stop` ends the agent at once, and `Reaped` closes once its processes
 have exited.
 
-Every harness shares two pieces of `agent`:
+The shared `Tracker` holds the inputs a harness has not taken, publishes their
+lifecycle updates, and derives the published state: an idle harness is `running`
+while any input waits, `background` while background work runs, and its own
+reported state otherwise. The harness decides when each input is written, taken,
+or dropped. Adapters with native permission requests use `Approvals` to hold
+them until the user answers or the harness withdraws them.
 
-- **`Tracker`** holds the inputs the harness has not taken, publishes their
-  lifecycle updates, and derives the published state: an idle harness is
-  `running` while any input waits, `background` while background work runs, and
-  its own reported state otherwise. The harness decides when each input is
-  written, taken, or dropped.
-- **`Approvals`** holds the calls waiting on the user or on the decision model.
-  A call is one or the other, never both. A judged call runs the decision model
-  on a goroutine that reports through `Events`, and is then allowed or asked
-  about.
-
-Each harness routes every tool call with `autocheck.Route` under the session's
-[permission mode](protocol.md#approval-lifecycle). Each registers Ox's MCP
-server, runs the tools the server marks approved without asking, and asks the
-user about any other Ox tool.
+Each harness passes every Ox MCP tool through without prompting. The calling
+session decides whether the tool runs under its current
+[permission mode](protocol.md#approval-lifecycle); the harness adapter decides
+which native calls reach the user.
 
 `oxd` holds the OpenRouter API key, which Ur and the decision model use, in a
 Keychain item by default, or in memory from `OPENROUTER_API_KEY` with
@@ -300,9 +296,9 @@ expanded, and only `/clear` and `/compact` use Claude's own commands.
 `oxd` runs one `ur` per running Ur session, in the session's directory, and
 drives it with one JSON object per line each way
 ([`internal/ur/wire`](../../internal/ur/wire/wire.go)): `oxd` writes inputs,
-approval answers, interrupts, and settings, and `ur` reports each input it takes
-or drops, its state, transcript updates, its resume token, and each interrupt
-and configuration it has carried out.
+interrupts, and settings, and `ur` reports each input it takes or drops, its
+state, transcript updates, its resume token, and each interrupt and
+configuration it has carried out.
 
 The `ur` program streams each turn from OpenRouter and calls Ox's tools through
 the forwarder `oxd` names. It owns its JSONL conversation file, named by its
@@ -319,8 +315,9 @@ use, by name, description, and path.
 
 - **Tools.** The extension registers Ox's MCP server and `AskUserQuestion`, and
   forwards every tool call to `oxd` as an input dialog titled `ox:tool_call`. It
-  decides nothing: `oxd` routes the call and answers the dialog. Dialogs from
-  the user's own extensions are declined.
+  decides nothing: the adapter allows Ox calls through to MCP and routes native
+  calls. The dialog itself is not a user approval. Dialogs from the user's own
+  extensions are declined.
 - **Resume.** The resume token is Pi's session file. Ox resumes with `--fork`
   when the file's recorded directory differs from the session's; see
   [Pi's resume behavior](harnesses/pi.md#resume).

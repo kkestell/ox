@@ -37,35 +37,32 @@ func (f *fixture) asked(id string) bool {
 	return slices.ContainsFunc(f.a.Snapshot().Approvals, func(a agent.Approval) bool { return a.RequestID == id })
 }
 
-// Ox's tools are named by the MCP server's name: an approved tool runs, one
-// missing from Approved asks, and a tool of another server is another tool.
+// Only the configured server's catalog passes unprompted in Manual.
 func TestApprovalRoutingUsesTheServersName(t *testing.T) {
 	f := newFixture(t, func(o *agent.Options) {
-		o.Settings.PermissionMode = agent.Auto
+		o.Settings.PermissionMode = agent.Manual
 		o.MCP.Name = "ox-test"
 	})
 	f.running()
 	f.feed(toolCall("list", "mcp__ox-test__list_sessions", `{}`))
 	if !f.allowed("list") {
-		t.Error("Auto did not run an approved Ox tool")
+		t.Error("Manual did not pass an Ox tool")
 	}
 	f.feed(toolCall("other", "mcp__ox__create_top_level_session", `{}`))
-	if !f.allowed("other") {
-		t.Error("Auto did not run another server's tool")
+	if !f.asked("other") {
+		t.Error("Manual did not ask about another server's tool")
 	}
 	f.feed(toolCall("top", "mcp__ox-test__create_top_level_session", `{"title":"T","message":"m"}`))
-	if !f.asked("top") {
-		t.Error("Auto did not ask about an Ox tool missing from Approved")
+	if !f.allowed("top") {
+		t.Error("Manual did not pass the configured server's tool")
 	}
 }
 
-// Ox's approved tools and Pi's read-only tools are approved, bash is a shell
-// call, an Ox tool missing from Approved is an Ox tool that asks, and every
-// other tool is another tool.
+// Pi passes Ox tools and its native read-only tools in Manual.
 func TestApprovalRouting(t *testing.T) {
 	f := newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Manual })
 	f.running()
-	for i, tool := range []string{"read", "grep", "find", "ls", "mcp__ox__list_sessions"} {
+	for i, tool := range []string{"read", "grep", "find", "ls", "mcp__ox__list_sessions", "mcp__ox__shell", "mcp__ox__shell_process"} {
 		id := fmt.Sprint(i)
 		f.feed(toolCall(id, tool, `{}`))
 		if !f.allowed(id) {
@@ -80,13 +77,6 @@ func TestApprovalRouting(t *testing.T) {
 		if !f.allowed(tool) {
 			t.Errorf("Auto did not run %s", tool)
 		}
-	}
-	f.feed(toolCall("top", "mcp__ox__create_top_level_session", `{"title":"T","message":"m"}`))
-	if !f.asked("top") {
-		t.Error("Auto did not ask about an Ox tool missing from Approved")
-	}
-	if f.a.Snapshot().State != agent.StateRequiresAction {
-		t.Errorf("state %s while an approval waits", f.a.Snapshot().State)
 	}
 }
 

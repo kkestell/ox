@@ -3,7 +3,7 @@ package autocheck
 import "github.com/kkestell/ox/internal/agent"
 
 // Call is a tool call as Route sees it: its kind, and a shell call's command.
-// Each harness maps its own tool names to a Call.
+// oxd maps Ox tools to calls; each harness routes its native tools.
 type Call struct {
 	kind    kind
 	command string

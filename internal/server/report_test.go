@@ -718,8 +718,11 @@ func TestUnarchiveDeliversKeptReport(t *testing.T) {
 	s.mu.Lock()
 	pSession := s.sessions[p]
 	s.mu.Unlock()
-	// The parent archives itself once the child is idle, ahead of the
-	// delivery the child's report asks for.
+	// Start the child's turn before holding the caller that sends it. Release
+	// the child only once the parent is ahead of its report delivery.
+	c.forget(two)
+	r.fromP.messageChild(two, "approve Read {}")
+	approval := c.update(two, agent.UpdateApproval)
 	entered, childIdle, archived := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go pSession.post(func() {
 		close(entered)
@@ -727,8 +730,7 @@ func TestUnarchiveDeliversKeptReport(t *testing.T) {
 		archived <- pSession.archive(false)
 	})
 	<-entered
-	c.forget(two)
-	r.fromP.messageChild(two, "short")
+	c.call("session/approve", map[string]any{"session_id": two, "request_id": approval.RequestID, "response": agent.Allow{}})
 	c.idle(two)
 	close(childIdle)
 	if err := <-archived; err != nil {

@@ -187,46 +187,59 @@ func (a holdsCalls) Interrupt(endCalls func(), done func(error)) {
 	a.release <- func() { a.Agent.Interrupt(endCalls, done) }
 }
 
-func TestStopHoldsShellCallUntilAgentEndsCalls(t *testing.T) {
-	release := make(chan func(), 1)
-	s, c, m, id, dir := shellFixtureWithAgent(t, "manual", func(o agent.Options) (agent.Agent, error) {
-		a, err := fake.Start(o)
-		return holdsCalls{a, release}, err
-	})
-	call := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]string{"command": "touch ran"}})
-	approval := c.update(id, "approval")
-	stop := c.send("session/interrupt", map[string]string{"session_id": id})
-	if u := c.update(id, "approval_cancelled"); u.RequestID != approval.RequestID {
-		t.Fatalf("cancelled approval %q, want %q", u.RequestID, approval.RequestID)
-	}
-	answer := c.request("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": agent.Allow{}})
-	if answer.Error == nil || answer.Error.Code != approvalNotPending {
-		t.Fatalf("answer to cancelled approval: %+v", answer)
-	}
-	// A second tool response on the same connection fences the first.
-	if text, refused := m.tool("shell_process", map[string]string{"action": "list"}); !refused || text != errPaused.Error() {
-		t.Fatalf("list while stopped: %s", text)
-	}
-	if slices.ContainsFunc(m.backlog, func(msg message) bool { return string(msg.ID) == call }) {
-		t.Fatal("shell call was answered before the agent ended calls")
-	}
-	s.mu.Lock()
-	sess := s.sessions[id]
-	s.mu.Unlock()
-	sess.post(<-release)
-	var result struct {
-		Content []struct{ Text string }
-		IsError bool
-	}
-	raw := m.response(call).Result
-	if err := json.Unmarshal(raw, &result); err != nil || !result.IsError || len(result.Content) != 1 || result.Content[0].Text != "shell call cancelled" {
-		t.Fatalf("cancelled call: %s", raw)
-	}
-	if r := c.response(stop); r.Error != nil {
-		t.Fatal(r.Error)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "ran")); !os.IsNotExist(err) {
-		t.Fatalf("cancelled command: stat ran: %v", err)
+func TestStopHoldsToolCallUntilAgentEndsCalls(t *testing.T) {
+	for _, tc := range []struct {
+		name, cancelled string
+		args            map[string]any
+	}{
+		{"shell", "shell call cancelled", map[string]any{"command": "touch ran"}},
+		{"create_top_level_session", "tool call cancelled", map[string]any{"title": "T", "message": "hi", "worktree": false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release := make(chan func(), 1)
+			s, c, m, id, dir := shellFixtureWithAgent(t, "manual", func(o agent.Options) (agent.Agent, error) {
+				a, err := fake.Start(o)
+				return holdsCalls{a, release}, err
+			})
+			call := m.send("tools/call", map[string]any{"name": tc.name, "arguments": tc.args})
+			approval := c.update(id, "approval")
+			stop := c.send("session/interrupt", map[string]string{"session_id": id})
+			if u := c.update(id, "approval_cancelled"); u.RequestID != approval.RequestID {
+				t.Fatalf("cancelled approval %q, want %q", u.RequestID, approval.RequestID)
+			}
+			answer := c.request("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": agent.Allow{}})
+			if answer.Error == nil || answer.Error.Code != approvalNotPending {
+				t.Fatalf("answer to cancelled approval: %+v", answer)
+			}
+			// A second tool response on the same connection fences the first.
+			if text, refused := m.tool("shell_process", map[string]string{"action": "list"}); !refused || text != errPaused.Error() {
+				t.Fatalf("list while stopped: %s", text)
+			}
+			if slices.ContainsFunc(m.backlog, func(msg message) bool { return string(msg.ID) == call }) {
+				t.Fatal("tool call was answered before the agent ended calls")
+			}
+			s.mu.Lock()
+			sess := s.sessions[id]
+			s.mu.Unlock()
+			sess.post(<-release)
+			var result struct {
+				Content []struct{ Text string }
+				IsError bool
+			}
+			raw := m.response(call).Result
+			if err := json.Unmarshal(raw, &result); err != nil || !result.IsError || len(result.Content) != 1 || result.Content[0].Text != tc.cancelled {
+				t.Fatalf("cancelled call: %s", raw)
+			}
+			if r := c.response(stop); r.Error != nil {
+				t.Fatal(r.Error)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "ran")); !os.IsNotExist(err) {
+				t.Fatalf("cancelled command: stat ran: %v", err)
+			}
+			if got := allListed(t, c); len(got) != 1 {
+				t.Fatalf("cancelled creation: %v", got)
+			}
+		})
 	}
 }
 
@@ -612,7 +625,26 @@ func TestShellTeardown(t *testing.T) {
 					t.Fatal(snap)
 				}
 			case "destroy":
+				c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "manual"})
+				call := m.send("tools/call", map[string]any{"name": "create_top_level_session", "arguments": map[string]any{"title": "T", "message": "hi", "worktree": false}})
+				u := c.update(id, agent.UpdateApproval)
 				c.call("session/destroy", params)
+				first := c.next(func(msg message) bool {
+					if msg.sessionID() != id {
+						return false
+					}
+					var update agent.Update
+					return msg.Method == "session/destroyed" || (msg.Method == "session/update" && json.Unmarshal(msg.Params, &update) == nil && update.Type == agent.UpdateApprovalCancelled && update.RequestID == u.RequestID)
+				})
+				if first.Method == "session/destroyed" {
+					t.Fatal("session disappeared before its creation card was withdrawn")
+				}
+				if text, refused := m.toolResult("create_top_level_session", m.response(call).Result); !refused || text != "tool call cancelled" {
+					t.Fatal(text)
+				}
+				if got := allListed(t, c); len(got) != 0 {
+					t.Fatal(got)
+				}
 			case "shutdown":
 				s.Close()
 			}
@@ -621,19 +653,6 @@ func TestShellTeardown(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Attach as the harness in this fake session; the tool itself cannot choose a session.
-func attachRunning(t *testing.T, s *Server, id string) *client {
-	t.Helper()
-	s.mu.Lock()
-	sess := s.sessions[id]
-	s.mu.Unlock()
-	token := make(chan string, 1)
-	sess.post(func() { token <- sess.life.phase.(*phaseRunning).runID })
-	m := connect(t, s)
-	m.call("mcp/attach", map[string]string{"session_id": id, "run_id": <-token})
-	return m
 }
 
 func TestShellIsolation(t *testing.T) {

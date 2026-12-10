@@ -29,11 +29,12 @@ Code, Ur, and Pi.
 
 | Mode       | What runs without asking                                                                                                                                                                            |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual** | The calls the harness itself runs without asking, such as reading files. You answer every call the harness asks about.                                                                              |
+| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except creating a top-level session, launching a shell command, and stopping or writing to a process.                          |
 | **Auto**   | Every call except a question for you, creating a top-level session, stopping or writing to a shell process, and a shell command that [Auto's checks](#how-auto-checks-shell-commands) do not clear. |
 | **YOLO**   | Every call except a question for you.                                                                                                                                                               |
 
-Which calls a harness asks about in **Manual** differs by harness;
+Ox tool permissions are the same in every harness. Which native calls ask in
+**Manual** differs by harness;
 [Harness differences](harness-support.md#in-a-session) lists them. New sessions
 start in the default mode from [`config.json`](configuration.md).
 

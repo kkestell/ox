@@ -39,8 +39,8 @@ func startProcess(command, plugin, workspace, oxSessionID, sessionID string, res
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		mcp.Name: map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env},
 	}})
-	approved := make([]string, len(mcp.Approved))
-	for i, tool := range mcp.Approved {
+	approved := make([]string, len(mcp.Tools))
+	for i, tool := range mcp.Tools {
 		approved[i] = mcp.ToolPrefix() + tool
 	}
 	args := []string{
