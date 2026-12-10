@@ -102,10 +102,10 @@ type invocation struct {
 	suppress  bool
 }
 type shellTurn struct {
-	stopped  bool // Stop targeted this turn, even if its result has since arrived
-	audience audience
-	ctx      context.Context
-	cancel   context.CancelFunc
+	stopped       bool      // Stop targeted this turn, even if its result has since arrived
+	finalAudience *audience // the audience the turn ended with; nil while it is live
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 type shellSession struct {
 	turn    *shellTurn
@@ -145,12 +145,12 @@ func (s *shellSession) asks() bool {
 func (s *session) beginShellTurn() {
 	if s.shells.turn == nil {
 		ctx, cancel := context.WithCancel(s.ctx)
-		s.shells.turn = &shellTurn{audience: s.audience, ctx: ctx, cancel: cancel}
+		s.shells.turn = &shellTurn{ctx: ctx, cancel: cancel}
 	}
 }
 func (s *session) endShellTurn() {
 	if t := s.shells.turn; t != nil {
-		t.audience = s.audience
+		t.finalAudience = new(s.audience)
 		t.cancel()
 		s.shells.turn = nil
 		s.cancelShellPermissions()
@@ -469,8 +469,8 @@ func (s *session) oweCompletion(notice *agent.ShellCompletion, origin *shellTurn
 }
 func (s *session) takeShellNotice(u agent.Update) {
 	if t := s.shells.origins[u.MessageID]; t != nil {
-		if s.taken == (inputSources{}) {
-			s.audience = t.audience
+		if t.finalAudience != nil && s.taken == (inputSources{}) {
+			s.audience = *t.finalAudience
 		}
 		delete(s.shells.origins, u.MessageID)
 	}

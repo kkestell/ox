@@ -660,6 +660,44 @@ func TestShellCompletionAudience(t *testing.T) {
 	}
 }
 
+func TestNestedShellCompletionAudience(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "end-parent-turn")
+	s, c, fromParent := claudeReporting(t, `finish_turn() {
+  printf '{"type":"result","subtype":"success","result":"%s"}\n' "$1"
+  echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+}
+`+takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+`finish_turn 'parent turn'
+`+takePrompt+`finish_turn 'user turn'
+`+takePrompt+takePrompt+`finish_turn 'nested reply'
+exec cat >/dev/null
+`)
+	const child, parent = "child", "parent-session"
+	c.call("session/configure", map[string]string{"session_id": child, "permission_mode": "yolo"})
+	fromParent.messageChild(child, "work")
+	c.update(child, "prompt")
+	m := attachRunning(t, s, child)
+	outer := backgroundShell(t, m, "exec sleep 600")
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reportsTaken(t, c, parent, map[string]int{child: 1})
+	c.update(child, "result")
+	c.idle(child)
+
+	sendUserPrompt(t, c, child, "intervening")
+	c.update(child, "result")
+	c.idle(child)
+
+	c.call("session/stop_process", map[string]string{"session_id": child, "process_id": outer})
+	completionUpdate(c, child, "prompt", outer)
+	nested := backgroundShell(t, m, "true")
+	completionUpdate(c, child, "prompt", nested)
+	reports := slices.Concat(reportPrompts(reportsTaken(t, c, parent, map[string]int{child: 1}))...)
+	if len(reports) != 1 || reports[0].Text != "nested reply" {
+		t.Fatalf("parent took reports %+v", reports)
+	}
+}
+
 func TestShellFamilyArchive(t *testing.T) {
 	r := newReporting(t)
 	c := r.c
