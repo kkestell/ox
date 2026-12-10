@@ -1,0 +1,5 @@
+.picker {
+  width: var(--popover-width);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-lg);
+}

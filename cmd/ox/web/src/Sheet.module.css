@@ -1,0 +1,28 @@
+.sheet {
+  position: fixed;
+  inset: auto 0 var(--visible-inset-bottom);
+  width: 100%;
+  max-width: none;
+  max-height: var(--visible-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding: var(--space-4) var(--space-6) calc(var(--space-6) + var(--session-safe-bottom));
+  color: var(--color-label);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-lg);
+}
+.sheet::backdrop { background: var(--color-overlay); }
+.sheet::before {
+  content: "";
+  display: block;
+  margin-inline: auto;
+  width: var(--space-8);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-label-tertiary);
+}
+.sheet header { display: flex; align-items: center; justify-content: space-between; }
+.sheet h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); }

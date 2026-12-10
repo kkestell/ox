@@ -52,8 +52,6 @@
   --color-claude: #d97757;
   --color-warning: light-dark(#ff9500, #ff9f0a);
   --color-destructive: light-dark(#ff3b30, #ff453a);
-  --color-usage-blue: var(--color-accent);
-  --color-usage-cyan: light-dark(#32ade6, #64d2ff);
 
   /* Git status text */
   --color-git-added: light-dark(#075b20, #8ce394);
@@ -174,7 +172,8 @@
   --empty-state-icon-size: 48px;
   --composer-line: 1.4em;
   --composer-stop-disc: radial-gradient(closest-side, transparent calc(100% - 1px), currentColor calc(100% - 1px), currentColor 100%, transparent);
-  --composer-editor-cap: calc((100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px)) * 0.4);
+  --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
+  --composer-editor-cap: calc(var(--visible-height) * 0.4);
   --session-safe-bottom: calc(env(safe-area-inset-bottom) * (1 - sign(var(--visible-inset-bottom, 0px))));
   --composer-action-disc: 24px;
   --icon-sm: 14px;
@@ -182,6 +181,7 @@
   --icon-stroke-heavy: 4;
   --command-row-height: 44px;
   --context-ring-width: 2px;
+  --meter-bar-height: var(--space-3);
 
   /* The transcript's edges line up with the composer's outermost icons: the
      plus in its add button on the left, which Lucide draws 5 of 24 units

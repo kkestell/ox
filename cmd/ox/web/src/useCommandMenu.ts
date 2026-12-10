@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useId, useState } from "react";
+import { flushSync } from "react-dom";
 import { listSkills } from "./calls.ts";
 import { type Command, insertCommand, matchingCommands, moveCommand, selectedCommand, slashToken } from "./commands.ts";
 import type { Catalog, Skill } from "./protocol.ts";
@@ -52,9 +53,9 @@ export function useCommandMenu(
   const dismiss = useCallback(() => setEdit({ text, dismissed: true }), [text]);
   const accept = (option: Command) => {
     const value = insertCommand(option);
-    onEdit(value);
+    flushSync(() => onEdit(value));
     editor.current?.focus({ preventScroll: true });
-    requestAnimationFrame(() => editor.current?.setSelectionRange(value.length, value.length));
+    editor.current?.setSelectionRange(value.length, value.length);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (event.nativeEvent.isComposing) return false;

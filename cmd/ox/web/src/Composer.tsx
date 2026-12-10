@@ -8,16 +8,7 @@ import {
   Square,
   TriangleAlert,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AttachButton, Attachments } from "./Attachments.tsx";
 import { byteCount, maxImageBytes, pastedImages, tooLarge } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
@@ -27,16 +18,16 @@ import { classNames } from "./classNames.ts";
 import { type ComposerState, cluster, eligible, keyAction, returnAction, type SubmitKind } from "./composer.ts";
 import type { Layout } from "./layout.ts";
 import { Menu } from "./Menu.tsx";
+import { Meter } from "./Meter.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession } from "./protocol.ts";
 import { SettingsControl } from "./SettingsControl.tsx";
 import { Spinner } from "./Spinner.ts";
-import { StatusLine } from "./StatusLine.tsx";
 import type { Selection, SettingsView } from "./settings.ts";
-import { contextFraction, contextSummary, type UsageStatus } from "./usage.ts";
+import type { UsageStatus } from "./usage.ts";
 import { type CommandSource, useCommandMenu } from "./useCommandMenu.ts";
 import { useComposerKeys } from "./useComposerKeys.ts";
-import { useStatusFit } from "./useStatusFit.ts";
+import { useStripFit } from "./useStripFit.ts";
 
 export function Composer({
   target,
@@ -84,9 +75,7 @@ export function Composer({
     (target.kind === "session" ? eligible(target.session, draft, kind) : target.canCreate && kind === "send");
   const canStop = !!session && eligible(session, draft, "interrupt");
   const error = byteCount(draft.images) > maxImageBytes ? tooLarge : draft.error;
-  const usage = layout === "phone" ? [] : (usageStatus?.usage ?? []);
-  const context = usageStatus?.context;
-  const contextID = useId();
+  const hasMeter = session && usageStatus && (usageStatus.context || usageStatus.usage.length > 0);
   const desktop = layout === "desktop";
   const queue = state === "working-typed" && action === "queue";
   const split = desktop && queue;
@@ -109,7 +98,7 @@ export function Composer({
   const commands = useCommandMenu(active, !locked, draft.text, commandSource, editor, onEdit);
   useComposerKeys(active, canStop, onStop, commands.open ? commands.dismiss : undefined);
   const box = useRef<HTMLDivElement>(null);
-  const status = useStatusFit();
+  const strip = useStripFit();
   useEffect(() => {
     if (!commands.eligible) return;
     const outside = (event: PointerEvent) => {
@@ -146,11 +135,6 @@ export function Composer({
         : "Starting…"
       : desktop && (queue ? "↵ queues · ⌘↵ steers" : state === "working-empty" ? "esc stops" : undefined);
   const label = queue ? "Queue" : "Send";
-  const summary = context && contextSummary(context);
-  const lastButton = (name: string) => ({
-    title: summary ? `${name}\n${summary}` : name,
-    "aria-describedby": context && contextID,
-  });
   return (
     <div className={styles.composer}>
       {storageError && (
@@ -206,22 +190,12 @@ export function Composer({
           <div className={styles.controls}>
             <AttachButton disabled={locked} onFiles={onFiles} />
             <span className={styles.hint}>{hint}</span>
-            <div
-              className={classNames(styles.cluster, context && styles.ring)}
-              title={summary}
-              style={context && ({ "--fraction": contextFraction(context) } as CSSProperties)}
-            >
-              {context && (
-                <span id={contextID} hidden>
-                  {summary}
-                </span>
-              )}
+            <div className={styles.cluster}>
               {(state === "working-empty" || state === "working-typed") && (
                 <IconButton
                   icon={Square}
                   label="Stop"
                   className={classNames(styles.action, styles.stop)}
-                  {...(state === "working-empty" && lastButton("Stop"))}
                   disabled={!canStop}
                   onMouseDown={keepEditorFocus}
                   onClick={onStop}
@@ -237,7 +211,6 @@ export function Composer({
                   <IconButton
                     icon={queue ? ListPlus : ArrowUp}
                     label={label}
-                    {...(!split && lastButton(label))}
                     {...(queue && trigger)}
                     className={styles.action}
                     disabled={!canSubmit(action)}
@@ -248,7 +221,6 @@ export function Composer({
                     <IconButton
                       icon={ChevronDown}
                       label="Send menu"
-                      {...lastButton("Send menu")}
                       className={styles.action}
                       aria-haspopup="menu"
                       aria-expanded={!!menu}
@@ -262,12 +234,12 @@ export function Composer({
           </div>
         </div>
       </div>
-      {((settings && onChoose) || usage.length > 0) && (
-        <div className={styles.status} ref={status.ref} data-fit={status.fit}>
+      {((settings && onChoose) || hasMeter) && (
+        <div className={styles.strip} ref={strip.ref} data-fit={strip.fit}>
           {settings && onChoose && (
             <SettingsControl view={settings} active={active} layout={layout} onChoose={onChoose} />
           )}
-          {usage.length > 0 && <StatusLine usage={usage} />}
+          {hasMeter && <Meter status={usageStatus} harness={session.harness} layout={layout} />}
         </div>
       )}
       {menuEnabled && menu && (

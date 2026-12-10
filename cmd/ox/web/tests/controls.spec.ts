@@ -352,94 +352,117 @@ test.describe("command completion", () => {
   });
 });
 
-test.describe("status readings", () => {
-  test.use({
-    scene: {
-      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1 }] }],
-    },
-  });
-  test("shows and clears live readings, resetting the countdown on a minute tick, with no subscription windows on the phone", async ({
-    page,
-    oxd,
-  }, info) => {
-    const now = Date.parse("2026-12-09T12:00:00Z");
-    await page.clock.install({ time: now });
-    await page.goto("/#a");
-    await expect(editor(page)).toBeEditable();
-    const status = page.getByRole("group", { name: "Session Status" });
-    await expect(status).toHaveCount(0);
-    await oxd.notify("session/update", {
-      session_id: "a",
-      type: "usage",
-      usage: [{ interval_seconds: 18000, used_percent: 28.4, resets_at: new Date(now + 30_000).toISOString() }],
-    });
-    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 2000, window: 8000 } });
-    const send = page.getByRole("button", { name: "Send", exact: true });
-    await expect(send).toHaveAccessibleDescription("25% of 8,000 tokens used");
-    if (phone()) {
-      await expect(status).toHaveCount(0);
-      await page.screenshot({ path: info.outputPath("usage.png") });
-    } else {
-      await expect(status).toContainText("5h 28%");
-      await expect(status).toContainText("1m");
-      await page.screenshot({ path: info.outputPath("usage.png") });
-      await page.clock.fastForward(60_000);
-      await expect(status).toHaveText("5h reset");
-    }
-    await oxd.notify("session/update", { session_id: "a", type: "context" });
-    await expect(send).not.toHaveAccessibleDescription(/tokens used$/);
-  });
-});
+const meter = (page: Page) => page.getByRole("button", { name: "Context and usage" });
 
-test.describe("status row fit", () => {
+test.describe("context and usage", () => {
   test.use({
+    colorScheme: "dark",
+    timezoneId: "UTC",
     scene: {
       workspaces: [
         { name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1, ...model }] },
       ],
     },
   });
-  test("a narrow chat drops reset times, then the effort level, and restores them when it widens", async ({
-    page,
-    oxd,
-  }) => {
-    test.skip(phone(), "the phone shows no subscription windows");
-    const now = Date.parse("2026-12-09T12:00:00Z");
+  const now = Date.parse("2026-12-07T12:00:00Z");
+  const iso = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  test.beforeEach(async ({ page }) => {
     await page.clock.install({ time: now });
-    await page.setViewportSize({ width: 900, height: 800 });
     await page.goto("/#a");
     await expect(editor(page)).toBeEditable();
+  });
+  test("shows and clears live readings and updates the open picker on a minute tick", async ({ page, oxd }, info) => {
+    await expect(meter(page)).toHaveCount(0);
     await oxd.notify("session/update", {
       session_id: "a",
       type: "usage",
+      time: iso(-1),
       usage: [
-        { interval_seconds: 18000, used_percent: 28, resets_at: new Date(now + 9_000_000).toISOString() },
-        { interval_seconds: 604800, used_percent: 34, resets_at: new Date(now + 288_000_000).toISOString() },
+        { interval_seconds: 18000, used_percent: 62, resets_at: iso(134.5) },
+        { interval_seconds: 604800, used_percent: 31, resets_at: "2026-12-10T09:00:00Z" },
       ],
     });
-    const status = page.getByRole("group", { name: "Session Status" });
-    const resets = [status.getByText("2h 30m"), status.getByText("3d 8h")];
-    const effort = settings(page).getByText("High", { exact: true });
-    for (const reset of resets) await expect(reset).toBeVisible();
+    await oxd.notify("session/update", {
+      session_id: "a",
+      type: "context",
+      context: { tokens: 84200, window: 200000 },
+    });
+    await expect(meter(page)).toHaveText("42%");
+    await page.screenshot({ path: info.outputPath("meter.png") });
+    await meter(page).click();
+    const dialog = page.getByRole("dialog", { name: phone() ? "Session" : "Context and usage" });
+    for (const text of [
+      "42%",
+      "84.2k / 200k tokens",
+      "5-hour",
+      "62%",
+      "ahead of pace · resets in 2h 14m",
+      "Weekly",
+      "31%",
+      "behind pace · resets Thu 09:00",
+      "│ = even pace · updated 1 min ago",
+    ]) {
+      await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+    }
+    await page.screenshot({ path: info.outputPath("meter-open.png") });
+    await page.clock.fastForward(60_000);
+    await expect(dialog).toContainText("resets in 2h 13m");
+    await expect(dialog).toContainText("updated 2 min ago");
+    if (phone()) await dialog.getByRole("button", { name: "Close" }).click();
+    else await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await oxd.notify("session/update", { session_id: "a", type: "context" });
+    await expect(meter(page)).toHaveAccessibleDescription("Usage only");
+    await expect(meter(page)).toHaveText("");
+    await meter(page).click();
+    await expect(dialog.getByText("Weekly")).toBeVisible();
+    await oxd.notify("session/update", { session_id: "a", type: "usage", usage: [] });
+    await expect(dialog).toHaveCount(0);
+    await expect(meter(page)).toHaveCount(0);
+  });
+  test("warns without opening", async ({ page, oxd }, info) => {
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 920, window: 1000 } });
+    await oxd.notify("session/update", {
+      session_id: "a",
+      type: "usage",
+      time: iso(0),
+      usage: [{ interval_seconds: 18000, used_percent: 94, resets_at: iso(30) }],
+    });
+    await expect(meter(page).getByText("92%")).toBeVisible();
+    await expect(meter(page).getByText("5h 94%")).toBeVisible();
+    await expect(meter(page)).toHaveAccessibleDescription(/nearly full/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("meter-warning.png") });
+  });
+  test("a narrow chat drops the effort, then the percent, and restores them when it widens", async ({
+    page,
+    oxd,
+  }, info) => {
+    await oxd.notify("session/configured", { session_id: "a", ...model, model: "Opus 5.5 · Extended context" });
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
+    const percent = meter(page).getByText("42%");
+    await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5 · Extended context, high");
+    const effort = settings(page).getByText("high", { exact: true });
+    if (phone()) await page.setViewportSize({ width: 500, height: 778 });
     await expect(effort).toBeVisible();
-
-    const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
-    const widenSidebar = async (to: number) => {
+    await expect(percent).toBeVisible();
+    if (phone()) {
+      await page.setViewportSize({ width: 320, height: 778 });
+    } else {
+      await page.setViewportSize({ width: 701, height: 800 });
+      const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
       await sidebar.focus();
-      while (Number(await sidebar.getAttribute("aria-valuenow")) < to) await page.keyboard.press("ArrowRight");
-    };
-    await page.setViewportSize({ width: 701, height: 800 });
-    await widenSidebar(310);
-    for (const reset of resets) await expect(reset).toBeHidden();
-    await expect(status).toContainText("5h 28%");
-    await expect(effort).toBeVisible();
-
-    await widenSidebar(400);
+      while (Number(await sidebar.getAttribute("aria-valuenow")) < 300) await page.keyboard.press("ArrowRight");
+      await expect(effort).toBeHidden();
+      await expect(percent).toBeVisible();
+      while (Number(await sidebar.getAttribute("aria-valuenow")) < 400) await page.keyboard.press("ArrowRight");
+    }
     await expect(effort).toBeHidden();
-    await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5, High");
-
-    await page.setViewportSize({ width: 1440, height: 800 });
-    for (const reset of resets) await expect(reset).toBeVisible();
+    await expect(percent).toBeHidden();
+    await expect(meter(page)).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("strip-narrow.png") });
+    await page.setViewportSize({ width: phone() ? 500 : 1440, height: 800 });
     await expect(effort).toBeVisible();
+    await expect(percent).toBeVisible();
   });
 });

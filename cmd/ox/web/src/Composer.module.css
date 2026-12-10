@@ -203,28 +203,6 @@
   background: var(--color-accent);
 }
 
-/* The context ring stays on the cluster’s last button, even if disabled. */
-.ring {
-  position: relative;
-}
-
-.ring::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2 - var(--space-1) - var(--context-ring-width));
-  width: calc(var(--composer-action-disc) + 2 * (var(--space-1) + var(--context-ring-width)));
-  height: calc(var(--composer-action-disc) + 2 * (var(--space-1) + var(--context-ring-width)));
-  margin: auto;
-  border-radius: var(--radius-full);
-  background: conic-gradient(
-    var(--color-label) calc(var(--fraction) * 100%),
-    var(--color-label-tertiary) calc(var(--fraction) * 100%)
-  );
-  mask: var(--mask-context-ring);
-  pointer-events: none;
-}
-
 /* Stop stays distinct from the filled send or queue button beside it. */
 .cluster .stop,
 .cluster .stop:enabled:is(:hover, :active) {
@@ -250,7 +228,7 @@
   height: var(--icon-size);
 }
 
-.status {
+.strip {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -263,9 +241,9 @@
     calc(var(--transcript-inset-end) - var(--space-6));
 }
 
-/* A part the row gives up stays measurable for useStatusFit. */
-.status[data-fit="no-reset"] [data-fit-part="reset"],
-.status[data-fit="no-effort"] [data-fit-part] {
+/* Hidden parts stay measurable for useStripFit. */
+.strip[data-fit="no-effort"] [data-fit-part="effort"],
+.strip[data-fit="no-percent"] [data-fit-part] {
   position: absolute;
   visibility: hidden;
 }

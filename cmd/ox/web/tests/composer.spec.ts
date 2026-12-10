@@ -250,7 +250,6 @@ test("queues by default, steers now, or stops and sends a working draft", async 
   await expect(stop).toBeEnabled();
   await expect(queue).toHaveCount(0);
   await expect(button(page, "Send")).toHaveCount(0);
-  await expect(stop).toHaveAccessibleDescription("25% of 1,000 tokens used");
   await expect(editor).toHaveAttribute(
     "placeholder",
     phone() ? "Queue a follow-up" : "Queue a follow-up · ⌘↵ steers now",
@@ -272,7 +271,6 @@ test("queues by default, steers now, or stops and sends a working draft", async 
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   await expect(queue).toBeEnabled();
   await expect(stop).toBeEnabled();
-  await expect(phone() ? queue : button(page, "Send menu")).toHaveAccessibleDescription("25% of 1,000 tokens used");
   await page.screenshot({ path: info.outputPath("working-typed.png") });
   if (phone()) {
     const rect = (await queue.boundingBox())!;
@@ -598,12 +596,12 @@ test("offers Unarchive instead of editing an archived session", async ({ page },
   await button(page, "Archived notes").click();
   await expect(button(page, "Unarchive")).toBeEnabled();
   await expect(page.getByRole("button", { name: /^Model:|^Permission Mode:/ })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Session Status" })).toHaveCount(0);
+  await expect(button(page, "Context and usage")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("archived.png") });
   const request = sent(page, "session/unarchive");
   await button(page, "Unarchive").click();
   expect((await request).postDataJSON().params).toEqual({ session_id: "c" });
   await expect(message(page)).toBeEditable();
   await expect(page.getByRole("button", { name: /^Model:/ })).toBeEnabled();
-  await expect(button(page, "Send")).toHaveAccessibleDescription("10% of 1,000 tokens used");
+  await expect(button(page, "Context and usage")).toHaveText("10%");
 });

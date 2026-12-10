@@ -1,15 +1,12 @@
 import { useCallback, useState } from "react";
-import { type StatusFit, statusFit } from "./statusFit.ts";
+import { type StripFit, stripFit } from "./stripFit.ts";
 
 const width = (element: Element) => element.getBoundingClientRect().width;
 const gap = (element: Element) => Number.parseFloat(getComputedStyle(element).columnGap) || 0;
 
-// useStatusFit picks the composer status row's fit; ref goes on the row. The
-// row marks each part it can give up with data-fit-part ("reset" or
-// "effort"), kept measurable while hidden, and the text that truncates with
-// data-fit-truncates.
-export function useStatusFit() {
-  const [fit, setFit] = useState<StatusFit>("full");
+// Parts stay measurable even when hidden, so the strip can restore them as it widens.
+export function useStripFit() {
+  const [fit, setFit] = useState<StripFit>("full");
   const ref = useCallback((row: HTMLElement | null) => {
     if (!row) return;
     const update = () => {
@@ -24,12 +21,10 @@ export function useStatusFit() {
           (sum, piece) => sum + width(piece) + gap(piece.parentElement!),
           0,
         );
-      const reset = part("reset");
       const effort = part("effort");
-      setFit((fit) => {
-        const full = shown + (fit === "full" ? 0 : reset) + (fit === "no-effort" ? effort : 0);
-        return statusFit(available, full, reset);
-      });
+      const fit = row.dataset.fit;
+      const full = shown + (fit === "full" ? 0 : effort) + (fit === "no-percent" ? part("percent") : 0);
+      setFit(stripFit(available, full, effort));
     };
     const resizes = new ResizeObserver(update);
     // observe watches the row and everything in it, again whenever its

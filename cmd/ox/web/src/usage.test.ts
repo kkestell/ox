@@ -1,36 +1,46 @@
 import { expect, it } from "vitest";
-import { contextFraction, contextSummary, reading, windowName } from "./usage.ts";
+import { meter, reading, usageAge } from "./usage.ts";
 
-const reset = Date.parse("2026-12-09T12:00:00Z");
-const window = { interval_seconds: 5 * 3600, used_percent: 50, resets_at: new Date(reset).toISOString() };
-it("rounds usage, names windows, and shows compact countdown or reset", () => {
-  expect(windowName(window)).toBe("5h");
-  expect(windowName({ ...window, interval_seconds: 7 * 86400 })).toBe("7d");
-  expect(reading({ ...window, used_percent: 49.9 }, reset - 9000000)).toEqual({
-    kind: "current",
-    percent: 50,
-    pace: undefined,
-    left: "2h 30m",
+const reset = new Date(2026, 11, 10, 9).getTime();
+const window = { interval_seconds: 18000, used_percent: 50, resets_at: new Date(reset).toISOString() };
+
+it("warns at 85 percent context", () => {
+  const context = (tokens: number) => meter({ context: { tokens, window: 1000 }, usage: [] }, reset).context;
+  expect(context(844)).toMatchObject({ percent: 84, warning: false });
+  expect(context(846)).toMatchObject({ percent: 85, warning: true });
+  expect(context(850)).toMatchObject({ percent: 85, warning: true });
+  expect(context(1100)?.percent).toBe(100);
+});
+
+it("flags windows at 90% used or 25 points ahead of even pace", () => {
+  const risks = (used_percent: number, elapsedPercent: number) =>
+    meter({ usage: [{ ...window, used_percent }] }, reset - (100 - elapsedPercent) * 180000).risks;
+  expect(risks(89.4, 80)).toHaveLength(0);
+  expect(risks(89.6, 80)).toMatchObject([{ percent: 90 }]);
+  expect(risks(90, 80)).toHaveLength(1);
+  expect(risks(74, 50)).toHaveLength(0);
+  expect(risks(75, 50)).toHaveLength(1);
+  expect(risks(99, 100)).toHaveLength(0);
+});
+
+it("places the tick within the window and describes both sides of even pace", () => {
+  expect(reading(window, reset - 20000000)).toMatchObject({ tick: 0, pace: "ahead of pace" });
+  expect(reading(window, reset - 9000000)).toMatchObject({ tick: 50, pace: "even pace" });
+  expect(reading(window, reset - 4500000)).toMatchObject({ tick: 75, pace: "behind pace" });
+});
+
+it("shows a countdown under a day, a local day and time further out, and reset after expiry", () => {
+  expect(reading(window, reset - 8040000)).toMatchObject({ short: "5h", reset: "resets in 2h 14m" });
+  expect(reading({ ...window, interval_seconds: 604800 }, reset - 86400000)).toMatchObject({
+    label: "Weekly",
+    reset: "resets Thu 09:00",
   });
-  expect(reading(window, reset - 1)).toMatchObject({ left: "1m" });
-  expect(reading(window, reset)).toEqual({ kind: "reset" });
+  expect(reading(window, reset)).toMatchObject({ kind: "reset" });
 });
-it("uses inclusive pace boundaries and clamps elapsed time before the start", () => {
-  for (const [percent, pace] of [
-    [25, "very-under"],
-    [40, "under"],
-    [41, undefined],
-    [59, undefined],
-    [60, "over"],
-    [75, "very-over"],
-  ] as const) {
-    expect(reading({ ...window, used_percent: percent }, reset - 9000000)).toMatchObject({ pace });
-  }
-  expect(reading({ ...window, used_percent: 0 }, reset - 36000000)).toMatchObject({ pace: undefined });
-});
-it("clamps the context fraction and formats its summary", () => {
-  expect(contextFraction({ tokens: 0, window: 100 })).toBe(0);
-  expect(contextFraction({ tokens: 500, window: 1000 })).toBe(0.5);
-  expect(contextFraction({ tokens: 1100, window: 1000 })).toBe(1);
-  expect(contextSummary({ tokens: 12500, window: 50000 })).toBe("25% of 50,000 tokens used");
+
+it("ages the received usage update by whole minutes", () => {
+  const time = new Date(reset).toISOString();
+  expect(usageAge(time, reset + 59999)).toBe("updated just now");
+  expect(usageAge(time, reset + 60000)).toBe("updated 1 min ago");
+  expect(usageAge(time, reset + 3600000)).toBe("updated 1h ago");
 });
