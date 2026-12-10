@@ -95,6 +95,8 @@ export type Methods = {
   "workspace/list": [Empty, { workspaces: Workspace[] }];
   "harness/list": [Empty, Catalog];
   "skill/list": [Empty, { skills: Skill[] }];
+  "remote/pairing": [Empty, { code?: string }];
+  "remote/unpair": [Empty, { code: string }];
   "openrouter/get": [Empty, { key_set: boolean }];
   "openrouter/set": [{ key: string }, Empty];
   "openrouter/clear": [Empty, Empty];

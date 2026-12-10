@@ -148,6 +148,7 @@
 
   /* Controls */
   --dialog-width: 320px;
+  --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --menu-item-height: var(--row-height);
   --row-height: 32px;

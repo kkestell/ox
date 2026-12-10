@@ -16,6 +16,7 @@ import {
   saveOpenRouter,
   sendPrompt,
   toggleFolder,
+  unpairDevices,
 } from "./calls.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
 import { replace, select, subscribeRoute } from "./navigation.ts";
@@ -81,6 +82,7 @@ function recordingRpc() {
     resolve: (data?: { key_set: boolean }) => void;
     reject: (error: Error) => void;
   }[] = [];
+  const pairing: { method: string; resolve: (data: { code?: string }) => void; reject: (error: Error) => void }[] = [];
   const marks: Methods["session/mark_read"][0][] = [];
   const replies: { resolve: () => void; reject: () => void }[] = [];
   const operations: { method: string; params: unknown; resolve: () => void; reject: (error: Error) => void }[] = [];
@@ -133,6 +135,11 @@ function recordingRpc() {
             },
           }),
         );
+      case "remote/pairing":
+      case "remote/unpair":
+        return new Promise<Methods[M][1]>((resolve, reject) => {
+          pairing.push({ method, resolve: (data) => resolve(data as Methods[M][1]), reject });
+        });
       case "openrouter/get":
       case "openrouter/set":
       case "openrouter/clear":
@@ -187,7 +194,7 @@ function recordingRpc() {
         throw new Error(`unexpected call: ${method}`);
     }
   };
-  return { rpc, marks, replies, operations, probes, folders, changes, previews, openrouter };
+  return { rpc, marks, replies, operations, probes, folders, changes, previews, openrouter, pairing };
 }
 
 let recording: ReturnType<typeof recordingRpc>;
@@ -233,6 +240,43 @@ const openRouterReading = () => {
   expect(dialog?.kind).toBe("settings");
   return dialog?.kind === "settings" && dialog.openrouter;
 };
+
+it("reads pairing on demand, rotates only a ready pairing, and drops obsolete replies", async () => {
+  const { pairing } = recording;
+  const reading = () => {
+    const dialog = store.get().dialog;
+    return dialog?.kind === "settings" && dialog.pairing;
+  };
+  expect(pairing).toHaveLength(0);
+  openSettings();
+  unpairDevices();
+  expect(pairing.map((r) => r.method)).toEqual(["remote/pairing"]);
+  pairing[0].resolve({});
+  await Promise.resolve();
+  expect(reading()).toEqual({ status: "off" });
+  unpairDevices();
+  expect(pairing).toHaveLength(1);
+  connected(recording.rpc);
+  const code = "ox://mac.local:9443?fingerprint=fp&secret=s";
+  pairing[1].resolve({ code });
+  await Promise.resolve();
+  expect(reading()).toEqual({ status: "ready", code, address: "mac.local:9443" });
+  unpairDevices();
+  unpairDevices();
+  expect(pairing.slice(2).map((r) => r.method)).toEqual(["remote/unpair"]);
+  connected(recording.rpc);
+  pairing[2].reject(new Error("obsolete"));
+  await Promise.resolve();
+  expect(reading()).toEqual({ status: "loading" });
+  pairing[3].resolve({ code: "not a URL" });
+  await Promise.resolve();
+  expect(reading()).toEqual({ status: "failed", error: "Invalid pairing code" });
+  connected(recording.rpc);
+  store.closeDialog();
+  pairing[4].resolve({ code });
+  await Promise.resolve();
+  expect(store.get().dialog).toBeUndefined();
+});
 
 it("reads OpenRouter only on demand and settles key changes through daemon replies", async () => {
   const { openrouter } = recording;
