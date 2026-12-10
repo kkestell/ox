@@ -108,13 +108,13 @@ it posts an operation there, and its response is queued from there, so a
 response lands after every update it reflects and before every update it does
 not.
 
-| Owner                        | Owns                                                                                                                                                                                                   |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Session goroutine            | The session's settings and pending choice, resume token, history and read position, running agent and park timer, managed commands and approvals, input not yet handed to the agent, and notices owed. |
-| The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                                |
-| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                        |
-| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                          |
-| `worktreeGit`                | Ox's git commands on worktrees, process-wide, so two `git worktree add`s in one repository never run at once. Never held with `Server.mu`.                                                             |
+| Owner                        | Owns                                                                                                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Session goroutine            | The session's settings and pending model and effort change, resume token, history and read position, running agent and park timer, managed shell commands and approvals, inputs not yet handed to the agent, and notices owed. |
+| The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                                                        |
+| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                                                |
+| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                                                  |
+| `worktreeGit`                | Ox's worktree Git operations, process-wide, so two `git worktree add`s never overlap. A session acquires a finished worktree without this lock. Never held with `Server.mu`.                                                   |
 
 Changes to membership and archive state, and `workspace/list`, queue their
 messages under `Server.mu`, so every connection sees them in one order.

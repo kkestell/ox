@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,16 +16,16 @@ import (
 func TestLiveManagedShell(t *testing.T) {
 	for _, scenario := range []string{"parked", "earlier completion"} {
 		t.Run(scenario, func(t *testing.T) {
-			withLiveFamily(t, func(t *testing.T, _ string, serve serveFamily) {
+			withLiveFamily(t, func(t *testing.T, harness string, serve serveFamily) {
 				t.Helper()
 				_, c, _ := serve()
-				checkLiveShellCompletion(t, c, scenario == "earlier completion")
+				checkLiveShellCompletion(t, c, harness, scenario == "earlier completion")
 			})
 		})
 	}
 }
 
-func checkLiveShellCompletion(t *testing.T, c *client, stop bool) {
+func checkLiveShellCompletion(t *testing.T, c *client, harness string, stop bool) {
 	t.Helper()
 	const id = liveParent
 	dir := listed(t, c, id).Directory
@@ -34,6 +35,7 @@ func checkLiveShellCompletion(t *testing.T, c *client, stop bool) {
 		t.Fatal(err)
 	}
 	c.call("session/send", map[string]string{"session_id": id, "text": "Use Ox's shell tool exactly once with background=true to run `sh gate.sh`. Finish your turn once started; a test releases it after you park. When Ox sends its completion, just acknowledge it without tools."})
+	var toolUseID string
 	var results []string
 	for {
 		u := c.updateWhere(id, func(u agent.Update) bool {
@@ -46,6 +48,7 @@ func checkLiveShellCompletion(t *testing.T, c *client, stop bool) {
 			if req.ToolName != "mcp__ox__shell" {
 				t.Fatalf("unexpected approval %s", u.Request)
 			}
+			toolUseID = req.ToolUseID
 			c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": allow(req)})
 		case "tool_result":
 			results = append(results, u.Result.Text)
@@ -61,9 +64,15 @@ func checkLiveShellCompletion(t *testing.T, c *client, stop bool) {
 finished:
 	c.update(id, "parked")
 	var snap struct {
-		Processes []processRow `json:"processes"`
+		Processes []processRow   `json:"processes"`
+		History   []agent.Update `json:"history"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snap)
+	if harness == "claude" && (toolUseID == "" || !slices.ContainsFunc(snap.History, func(u agent.Update) bool {
+		return u.Type == agent.UpdateToolUse && u.ToolName == "mcp__ox__shell" && u.ToolUseID == toolUseID
+	})) {
+		t.Fatalf("shell approval tool_use_id %q does not identify the shell call", toolUseID)
+	}
 	if len(snap.Processes) != 1 || snap.Processes[0].State != "background" || !strings.Contains(strings.Join(results, "\n"), snap.Processes[0].ID) {
 		t.Fatalf("parked processes: %+v; tool results %q", snap.Processes, results)
 	}

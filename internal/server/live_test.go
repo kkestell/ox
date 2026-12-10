@@ -58,8 +58,9 @@ type live struct {
 
 // liveRequest is the part of a Claude approval request the sections read.
 type liveRequest struct {
-	ToolName string          `json:"tool_name"`
-	Input    json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	ToolName  string          `json:"tool_name"`
+	Input     json.RawMessage `json:"input"`
 }
 
 func allow(r liveRequest) any {

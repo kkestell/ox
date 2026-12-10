@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // gitError is a git command's failure: the step it was part of, git's
@@ -51,9 +52,32 @@ func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 // worktreeGit serializes Ox's git commands on a session's worktree: making,
 // restoring, and removing it, and reading its branch and unsaved work. git
 // worktree add reads every registered worktree's admin files, and fails on
-// one that a concurrent add has registered but not yet written. It is never
-// held with Server.mu.
+// one that a concurrent add has registered but not yet written. A session
+// acquires a worktree that is already made without it. It is never held with
+// Server.mu.
 var worktreeGit sync.Mutex
+
+// makingWorktree names the root checkout is making, or no root when idle.
+// One root suffices because checkout's caller holds worktreeGit. Each change
+// publishes a fresh pointer so a reader can detect even a checkout that both
+// started and ended during its stat.
+var makingWorktree atomic.Pointer[string]
+
+// worktreeMade reports whether the worktree at root exists and no checkout is
+// making it, without taking worktreeGit. It looks again when a checkout
+// started or ended during the stat: a failed checkout may have removed the
+// folder the stat saw.
+func worktreeMade(root string) bool {
+	for {
+		making := makingWorktree.Load()
+		if making != nil && *making == root || !exists(root) {
+			return false
+		}
+		if makingWorktree.Load() == making {
+			return true
+		}
+	}
+}
 
 // registration is a worktree as git records it: its physical path, and the
 // branch it is on, or "" for none.
@@ -271,7 +295,11 @@ func addWorktree(workspace, root, directory string) error {
 // existing branch, holding the committed files and those .worktreeinclude
 // lists. On failure it leaves no worktree, unless removing it fails too,
 // which its error says. It keeps the branch. The caller holds worktreeGit.
+// makingWorktree names root from before the folder appears until the copy and
+// any cleanup have ended.
 func checkout(workspace, root, branch string) error {
+	makingWorktree.Store(&root)
+	defer makingWorktree.Store(new(string))
 	const step = "check out worktree"
 	top, err := git(step, "-C", workspace, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -450,9 +478,13 @@ func repositoryGone(root string) bool {
 // lists. When that branch is gone, it makes the worktree as addWorktree does,
 // refusing a directory, the top-level session's copy of the workspace, that
 // HEAD holds no folder at. A failure leaves no worktree, and no branch it
-// made, unless cleaning up fails too, which its error says.
+// made, unless cleaning up fails too, which its error says. Only a missing
+// worktree or one still being made needs worktreeGit.
 func ensureWorktree(sessionID, workspace, root, directory, branch string) error {
 	const step = "restore worktree"
+	if worktreeMade(root) {
+		return nil
+	}
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
 	if exists(root) {

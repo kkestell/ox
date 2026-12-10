@@ -220,12 +220,15 @@ const (
 	recentActions  = 5
 )
 
+// unidentifiedCalls limits how many of the latest calls Recent reads without an ID.
+const unidentifiedCalls = 100
+
 // Recent returns, oldest first, the latest recentMessages non-empty messages,
 // and the ActionText of the latest recentActions calls before the call id
 // that ActionText keeps. Both iterators yield newest first. If calls never
-// yields id, as for a subagent's call, Recent takes the latest calls. It reads
-// each iterator only as far as it needs and returns the first error either
-// one yields.
+// yields id, as for a subagent's call, Recent takes the latest actions. With an
+// empty id it takes actions only from the latest unidentifiedCalls calls. It
+// reads each iterator only as far as it needs and returns the first error.
 func Recent(messages iter.Seq2[string, error], calls iter.Seq2[ToolCall, error], id string) (userMessages, actions []string, err error) {
 	for m, err := range messages {
 		if err != nil {
@@ -239,18 +242,23 @@ func Recent(messages iter.Seq2[string, error], calls iter.Seq2[ToolCall, error],
 		}
 	}
 	found := false
+	read := 0
 	for c, err := range calls {
 		if err != nil {
 			return nil, nil, err
 		}
-		if c.ID == id {
+		read++
+		if id != "" && c.ID == id {
 			found, actions = true, nil
 			continue
 		}
 		if text, ok := ActionText(c.Tool, c.Input); ok && len(actions) < recentActions {
 			actions = append(actions, text)
 		}
-		if found && len(actions) == recentActions {
+		if id == "" && read == unidentifiedCalls {
+			break
+		}
+		if (found || id == "") && len(actions) == recentActions {
 			break
 		}
 	}
