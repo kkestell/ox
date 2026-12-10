@@ -64,10 +64,12 @@ agent started, and each **From:** row is a child's report.
   interrupted turn that took input from another session reports a notice from Ox
   instead of a final reply: it says you stopped the turn only if you requested
   the stop; otherwise it says the cause is unknown.
-- **Messages:** the parent can send its children further instructions. A child
-  you stopped refuses those messages until you resume it. A model receives
-  messages and reports marked as coming from another session, never from you,
-  and they cannot grant your approval.
+- **Messages:** a parent's correction steers a working child just like yours.
+  The parent gets a message ID when Ox accepts it and can check the child's
+  transcript to see whether the harness took it. That does not mean the child
+  followed the correction. A child you stopped refuses messages until you resume
+  it. A model receives messages and reports marked as coming from another
+  session, never from you, and they cannot grant your approval.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice

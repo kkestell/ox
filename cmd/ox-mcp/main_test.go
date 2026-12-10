@@ -594,15 +594,18 @@ func TestUr(t *testing.T) {
 
 	t.Log("a manual Ur session messages its child without asking")
 	send(urSession, runTool+`send_message {"to":"`+kid.SessionID+`","text":"hello"}`)
-	if result := toolResult(t, w.turn(urSession)); result.IsError || result.Text != "Message queued for "+kid.SessionID+"." {
+	result = toolResult(t, w.turn(urSession))
+	if result.IsError {
 		t.Fatalf("send_message returned %+v", result)
 	}
-	if u := w.update(kid.SessionID, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.Text == "hello" }); u.From != urSession {
+	u := w.update(kid.SessionID, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.Text == "hello" })
+	receipt := "Accepted " + u.MessageID + " for " + kid.SessionID + "."
+	if u.From != urSession || u.MessageID == "" || result.Text != receipt {
 		t.Fatalf("the child took %+v", u)
 	}
 	requests := router.requestsOf(urSession)
 	ms := requests[len(requests)-1]["messages"].([]any)
-	if toolMessage := ms[len(ms)-1].(map[string]any); toolMessage["role"] != "tool" || toolMessage["content"] != "Message queued for "+kid.SessionID+"." {
+	if toolMessage := ms[len(ms)-1].(map[string]any); toolMessage["role"] != "tool" || toolMessage["content"] != receipt {
 		t.Fatalf("the model read %v", toolMessage)
 	}
 

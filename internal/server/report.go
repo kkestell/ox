@@ -206,7 +206,7 @@ func messageInput(sender *session, label string, recipient *session, text string
 			"When your turn ends, Ox sends your final reply to %s unless the user also prompted you during it: put your conclusion first, since only its first %d characters are sent.", sender.id, reportRunes)
 	}
 	return agent.Input{
-		Text: text, From: sender.id, FromLabel: label, FromName: sender.messageName(),
+		MessageID: newID(), Text: text, From: sender.id, FromLabel: label, FromName: sender.messageName(),
 		Content: fmt.Sprintf("%s in %s:\n\n%s\n\n%s", messageHeading(sender.id, label), sender.directory, text, closing),
 	}
 }
@@ -226,24 +226,27 @@ func reportsInput(reports []agent.Report) agent.Input {
 	for _, r := range reports {
 		fmt.Fprintf(&b, "\n\nSession %s (\"%s\"):\n%s", r.From, r.FromLabel, r.Text)
 	}
-	return agent.Input{Reports: reports, Content: b.String()}
+	return agent.Input{MessageID: newID(), Reports: reports, Content: b.String()}
 }
 
 // droppedRunes is how much of a dropped message its drop notice quotes.
 const droppedRunes = 200
 
-func droppedText(text string, interrupted bool) string {
+func droppedText(update agent.Update) string {
+	if update.Error != "" {
+		return fmt.Sprintf("Ox dropped your message: %s. Your message began:\n\n%s", update.Error, cut(update.Text, droppedRunes))
+	}
 	why := "this session's agent exited or failed to start"
-	if interrupted {
+	if update.Interrupted {
 		why = "the user stopped this session"
 	}
-	return fmt.Sprintf("Ox dropped your message because %s before it took the message. Your message began:\n\n%s", why, cut(text, droppedRunes))
+	return fmt.Sprintf("Ox dropped your message because %s before it took the message. Your message began:\n\n%s", why, cut(update.Text, droppedRunes))
 }
 
 // A top-level session has no parent to receive the notice with its reports.
 func droppedInput(stopped *session, label, notice string) agent.Input {
 	return agent.Input{
-		Reports: []agent.Report{{From: stopped.id, FromLabel: label, FromName: stopped.messageName(), Text: notice}},
+		MessageID: newID(), Reports: []agent.Report{{From: stopped.id, FromLabel: label, FromName: stopped.messageName(), Text: notice}},
 		Content: fmt.Sprintf("Notice from Ox about session %s (\"%s\"):\n\n%s", stopped.id, label, notice),
 	}
 }

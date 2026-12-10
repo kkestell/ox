@@ -86,7 +86,7 @@ func renderEntry(u agent.Update, failed map[string]bool) (string, bool) {
 			return strings.Join(lines, "\n"), true
 		}
 		if u.From != "" {
-			return fmt.Sprintf("[%s] Message from %s (%s): %s", when, u.FromLabel, u.From, u.Text), true
+			return fmt.Sprintf("[%s] Message from %s (%s) [taken %s]: %s", when, u.FromLabel, u.From, u.MessageID, u.Text), true
 		}
 		text := u.Text
 		if len(u.Images) > 0 {
@@ -137,8 +137,9 @@ func summarize(input json.RawMessage) string {
 }
 
 // stateLine describes what the history lacks: the session's state, the tools
-// it waits on approval for, and how many inputs it has not taken.
-func stateLine(snapshot agent.Snapshot) string {
+// it waits on approval for, how many inputs it has not taken, and which of
+// those are messages from reader.
+func stateLine(snapshot agent.Snapshot, reader string) string {
 	state := snapshot.State
 	if state == agent.StateRequiresAction {
 		state = "waiting for approval"
@@ -152,6 +153,15 @@ func stateLine(snapshot agent.Snapshot) string {
 	}
 	if queued := len(snapshot.Queued); queued > 0 {
 		state += fmt.Sprintf(", %d queued", queued)
+	}
+	var waiting []string
+	for _, in := range snapshot.Queued {
+		if in.From == reader {
+			waiting = append(waiting, in.MessageID)
+		}
+	}
+	if len(waiting) > 0 {
+		state += "; waiting: " + strings.Join(waiting, ", ")
 	}
 	return "(" + state + ")"
 }

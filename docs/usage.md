@@ -171,9 +171,11 @@ command or installed skill is refused. The skills Ox installs are described in
 
 ## Steer or stop a turn
 
-- **Send a message while the agent works.** Ox passes it to the agent, which
-  reads it during the turn. A message waiting for the agent shows dimmed at the
-  end of the transcript, and Ox refuses another until the agent takes it.
+- **Send a message while the agent works.** You don't need to stop the turn. The
+  message waits for the agent's next opportunity to take input: a tool call or
+  approval can hold it up, and if the turn ends first, it can start the next
+  turn. It shows dimmed above the working timer until taken, then appears as an
+  ordinary transcript entry. Ox refuses another send while an input is waiting.
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
   an empty message box while the agent works. Right-clicking or long-pressing
   the send button also offers **Stop** when you have text in the box. Stop

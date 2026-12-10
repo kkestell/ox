@@ -123,6 +123,17 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
     state: "running",
     turn_started_at: new Date(Date.now() - 65_000).toISOString(),
   });
+  await oxd.notify("session/update", {
+    session_id: "Aa1",
+    type: "prompt_queued",
+    message_id: "steer",
+    text: "Check the caller.",
+  });
+  await expect(transcript).toMatchAriaSnapshot(`
+    - group "Queued input":
+      - paragraph: Check the caller.
+    - progressbar "Working"
+  `);
   await expect(working).toHaveText(/^1m \d+s$/);
   await page.reload();
   await expect(working).toHaveText(/^1m \d+s$/);
@@ -807,11 +818,13 @@ test.describe("messages", () => {
     await notify({
       type: "prompt_cancelled",
       message_id: "queued-message",
+      error: "Pi refused the input: unavailable",
       text: "Pending top-level message",
       from: "top",
       from_label: "Top level",
     });
     await expect(transcript.getByText("Pending top-level message")).toHaveCount(0);
+    await expect(transcript.getByText("Pi refused the input: unavailable")).toBeVisible();
     await notify({ type: "prompt", message_id: "queued-image", images: ["wide", "tall", "square"] });
     await expect(queuedImage).toHaveCount(0);
     const takenImage = transcript.getByRole("img", { name: "Attached image 1" });
@@ -857,7 +870,7 @@ test.describe("messages", () => {
     await notify({ type: "exited", error: "Process exited\n<literal reason>" });
     await notify({ type: "parked" });
     await expect(stopped.getByRole("img", { name: "stopped" })).toBeVisible();
-    await expect(transcript.getByRole("img", { name: "Error" })).toHaveCount(1);
+    await expect(transcript.getByRole("img", { name: "Error" })).toHaveCount(2);
     await expect(transcript.getByText("Process exited <literal reason>")).toBeVisible();
     await expect(article("From: other").getByText("Turn failed: Interrupted")).toBeVisible();
     await page.screenshot({ path: info.outputPath("exit-error.png") });

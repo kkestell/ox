@@ -490,8 +490,8 @@ func (a *Agent) take() {
 	a.tracker.Take()
 }
 
-// promptAnswered handles Pi's answer to the outstanding prompt. A prompt an
-// extension command handled, or one Pi refused, is taken and ends at once.
+// The outstanding command is the last written input. A handled or refused
+// command adds no user message and does not end a running turn.
 func (a *Agent) promptAnswered(r record) {
 	a.prompt = ""
 	var data struct {
@@ -499,25 +499,12 @@ func (a *Agent) promptAnswered(r record) {
 	}
 	json.Unmarshal(r.Data, &data)
 	if !r.Success || data.Disposition == "handled" {
-		// Only the last written input is answered here, and Ox takes inputs
-		// oldest first.
-		if a.sent != 1 {
-			a.broke(fmt.Sprintf("Pi ended a prompt with %d earlier prompts queued", a.sent-1))
-			return
-		}
-		if !a.running {
-			first, _ := a.tracker.First()
-			a.turn = first.MessageID
+		reason := "Pi handled this input without adding it to the conversation"
+		if !r.Success {
+			reason = "Pi refused the input: " + r.Error
 		}
 		a.sent--
-		a.tracker.Take()
-		if !r.Success {
-			a.publish(agent.Update{Type: agent.UpdateResult, Result: &agent.Result{Text: r.Error, IsError: true}})
-		}
-		if !a.running {
-			a.tracker.Report(agent.StateIdle, "")
-			a.turn = ""
-		}
+		a.tracker.Refuse(a.sent, reason)
 	}
 	if _, ok := a.phase.(*interrupting); ok {
 		a.abort()

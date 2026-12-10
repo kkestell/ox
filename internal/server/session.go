@@ -307,7 +307,6 @@ func (sess *session) acceptMessage(message agent.Input) error {
 	if err := sess.start(); err != nil {
 		return err
 	}
-	message.MessageID = newID()
 	return sess.send(message)
 }
 
@@ -516,8 +515,8 @@ func (sess *session) markRead(through int64) {
 }
 
 // tellDropped sends the sender of a dropped message a notice that it was
-// dropped, by an interrupt or by the agent ending. A parent receives the
-// notice with the child's reports; a top-level creator takes it directly.
+// not taken. A parent receives the notice with the child's reports; a
+// top-level creator takes it directly.
 func (sess *session) tellDropped(update agent.Update) {
 	s := sess.server
 	s.mu.Lock()
@@ -526,7 +525,7 @@ func (sess *session) tellDropped(update agent.Update) {
 		s.mu.Unlock()
 		return
 	}
-	text := droppedText(update.Text, update.Interrupted)
+	text := droppedText(update)
 	if update.From == sess.reportsTo() {
 		sess.keepReportLocked(text)
 		s.mu.Unlock()

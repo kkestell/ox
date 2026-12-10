@@ -311,8 +311,8 @@ type Update struct {
 	Context   *ContextUsage   `json:"context,omitempty"` // a context update's figure; nil when the harness no longer knows it
 	Time      time.Time       `json:"time,omitzero"`     // when the agent published it
 	// Interrupted marks a prompt_cancelled update whose input an interrupt
-	// dropped, rather than the agent ending. Only the server reads it, as the
-	// update passes through.
+	// dropped. A refusal instead carries Error; process exit sets neither.
+	// Only the server reads Interrupted, as the update passes through.
 	Interrupted bool `json:"-"`
 }
 

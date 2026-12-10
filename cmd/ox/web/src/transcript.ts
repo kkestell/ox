@@ -168,6 +168,10 @@ export function project(
         break;
       case "prompt_cancelled":
         removeInput(update.message_id);
+        if (update.error) {
+          close();
+          append("error", update.error);
+        }
         break;
       case "prompt":
         removeInput(update.message_id);

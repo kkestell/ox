@@ -1,0 +1,9 @@
+{
+  "base": "parity-working.json",
+  "session_overrides": {
+    "Wq7vN2kLx4a": {
+      "accept_prompts": true,
+      "queued": [{"message_id": "steer", "text": "Check the burst limit first. Keep the tests running."}]
+    }
+  }
+}

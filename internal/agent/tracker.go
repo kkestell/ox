@@ -1,5 +1,7 @@
 package agent
 
+import "slices"
+
 // Tracker is a harness's untaken inputs and the execution state it publishes.
 // The harness decides when an input is written, taken, or dropped, and reports
 // its own state; Tracker publishes the input's lifecycle update and any change
@@ -84,6 +86,16 @@ func (t *Tracker) Take() Input {
 	t.reported = StateRunning
 	t.changed(was, "")
 	return taken
+}
+
+// Refuse removes one written input that the harness did not add to the conversation.
+func (t *Tracker) Refuse(i int, reason string) {
+	was := t.State()
+	update := t.queued[i].Update(UpdatePromptCancelled)
+	update.Error = reason
+	t.queued = slices.Delete(t.queued, i, i+1)
+	t.publish(update)
+	t.changed(was, update.MessageID)
 }
 
 // DropFirst drops the oldest untaken input on an interrupt, with

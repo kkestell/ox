@@ -118,9 +118,10 @@ turn answering only its parent does not clear that mark.
   On a phone, **Back** closes the image screen.
 - Local file links
   [open in the file preview](files.md#open-a-file-from-the-transcript).
-- A message waiting for the agent shows dimmed at the end.
+- A waiting message shows dimmed. When the agent takes it, it appears as an
+  ordinary transcript entry; this does not mean the agent followed it.
 - While the agent works and no tool call is running or waiting for you, a
-  spinner shows the time since the turn started, above any waiting message.
+  spinner shows the time since the turn started, below any waiting messages.
 - When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest
   output, and the transcript follows new output again.
 
