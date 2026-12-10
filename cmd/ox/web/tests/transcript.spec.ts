@@ -354,6 +354,24 @@ test.describe("long history", () => {
       session_overrides: { Aa1: { queued: [{ message_id: "next", text: "Review the expedition" }] } },
     },
   });
+  test("is busy from mounting older rows until a frame draws them", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/#Aa1");
+    const region = page.getByRole("region", { name: "Transcript" });
+    const stations = region.getByRole("heading", { name: /^Station \d+$/ });
+    await expect(region.getByText("Review the expedition", { exact: true })).toBeInViewport();
+    await expect(region).toHaveAttribute("aria-busy", "false");
+    const mounted = await stations.count();
+    await page.clock.pauseAt(Date.now() + 1000);
+    await region.evaluate((el) => {
+      el.scrollTop = el.clientHeight - el.scrollHeight;
+    });
+    await expect(region).toHaveAttribute("aria-busy", "true");
+    expect(await stations.count()).toBeGreaterThan(mounted);
+    await page.clock.runFor(100);
+    await expect(region).toHaveAttribute("aria-busy", "false");
+  });
+
   test("opens at the end and keeps an expanded station under the reader as older rows arrive", async ({
     page,
     oxd,
@@ -374,7 +392,7 @@ test.describe("long history", () => {
     await expect(jump).not.toBeAttached();
     await expect(station(25)).not.toBeAttached();
     await page.screenshot({ path: info.outputPath("window-open.png") });
-    // Row admission and viewport assertions can finish before native keyboard scrolling does.
+    // A keyboard scroll returns once its native animation has ended and the rows it admitted have rendered.
     const scrollKey = async (key: string) => {
       const scroll = await region.evaluateHandle((el) => ({
         ended: new Promise<void>((resolve) => el.addEventListener("scrollend", () => resolve(), { once: true })),
@@ -382,6 +400,7 @@ test.describe("long history", () => {
       await region.press(key);
       await scroll.evaluate(({ ended }) => ended);
       await scroll.dispose();
+      await expect(region).toHaveAttribute("aria-busy", "false");
     };
     await scrollKey("PageUp");
     await expect(jump).toBeInViewport();

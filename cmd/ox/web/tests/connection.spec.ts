@@ -81,6 +81,7 @@ test.describe(() => {
     await expect(notes).not.toBeAttached();
     await transcript.press("Home");
     await expect(notes).toBeAttached();
+    await expect(transcript).toHaveAttribute("aria-busy", "false");
     await transcript.press("Home");
     await expect(notes).toBeInViewport();
     await expect(jump).toBeInViewport();
