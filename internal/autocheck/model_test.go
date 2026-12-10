@@ -172,6 +172,26 @@ func TestRecent(t *testing.T) {
 		t.Errorf("actions for a call behind six newer ones = %q, want %q", gotActions, want)
 	}
 
+	five := []autocheck.ToolCall{bash("", "5"), bash("4", "4"), bash("3", "3"), bash("2", "2"), bash("1", "1")}
+	_, gotActions, err = autocheck.Recent(messages, newestFirst(five, unread), "")
+	if want := []string{"Bash: 1", "Bash: 2", "Bash: 3", "Bash: 4", "Bash: 5"}; err != nil || !slices.Equal(gotActions, want) {
+		t.Errorf("five actions without an ID = %q, %v; want %q", gotActions, err, want)
+	}
+
+	reads := slices.Repeat([]autocheck.ToolCall{{Tool: "Read"}}, 101)
+	window := append([]autocheck.ToolCall{bash("1", "first")}, reads[:98]...)
+	window = append(window, bash("100", "hundredth"))
+	_, gotActions, err = autocheck.Recent(messages, newestFirst(window, unread), "")
+	if want := []string{"Bash: hundredth", "Bash: first"}; err != nil || !slices.Equal(gotActions, want) {
+		t.Errorf("actions in the last 100 calls without an ID = %q, %v; want %q", gotActions, err, want)
+	}
+
+	pastWindow := append(reads, bash("judged", "judged"), bash("0", "before"))
+	_, gotActions, err = autocheck.Recent(messages, newestFirst(pastWindow, nil), "judged")
+	if want := []string{"Bash: before"}; err != nil || !slices.Equal(gotActions, want) {
+		t.Errorf("actions for an ID beyond 100 calls = %q, %v; want %q", gotActions, err, want)
+	}
+
 	broken := errors.New("broken")
 	if _, _, err := autocheck.Recent(newestFirst([]string{"only"}, broken), newestFirst(calls, nil), "judged"); !errors.Is(err, broken) {
 		t.Errorf("a messages error before the window fills: %v, want %v", err, broken)

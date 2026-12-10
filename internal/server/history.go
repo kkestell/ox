@@ -93,6 +93,7 @@ func (h *history) called(toolName string) (bool, error) {
 // message from another session under its heading, and the latest actions
 // before the tool call toolUseID, as autocheck.Recent selects them. A call the
 // history does not record, such as a subagent's, takes the latest actions.
+// With no toolUseID, Recent looks back only a bounded number of calls.
 func (h *history) recent(toolUseID string) (messages, actions []string, err error) {
 	return autocheck.Recent(
 		latest(h, agent.UpdatePrompt, func(u agent.Update) string {
