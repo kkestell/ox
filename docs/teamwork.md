@@ -163,15 +163,17 @@ make install-skills
 ```
 
 They are copied to the [skills folder](storage.md#ox-files). Claude Code and Pi
-sessions run them; type **/** in the message box and choose one.
+sessions run them; type **/** in the message box and choose one. They keep their
+plans, work logs, reviews, and audits in the
+[records folder](storage.md#ox-files), which every checkout shares.
 
 | Skill               | Does                                                                                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/ox-task`          | Carries one task through `/ox-plan`, `/ox-work`, and `/ox-review`, each in its own child session in the shared checkout, and commits the task. |
-| `/ox-plan`          | Explores a change and writes a plan in `.agents/plans/`.                                                                                       |
-| `/ox-work`          | Implements a plan, writes a work log in `.agents/work/`, and stages the changes.                                                               |
-| `/ox-review`        | Reviews a change, fixes every finding, writes a review in `.agents/reviews/`, and stages the fixes.                                            |
-| `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `.agents/audits/defects/`.                                |
-| `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `.agents/audits/docs/`.                                        |
+| `/ox-plan`          | Explores a change and writes a plan in `plans/`.                                                                                               |
+| `/ox-work`          | Implements a plan, writes a work log in `work/`, and stages the changes.                                                                       |
+| `/ox-review`        | Reviews a change, fixes every finding, writes a review in `reviews/`, and stages the fixes.                                                    |
+| `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `audits/defects/`.                                        |
+| `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `audits/docs/`.                                                |
 
 Each runs only when you invoke it, or when a skill you invoked runs it.

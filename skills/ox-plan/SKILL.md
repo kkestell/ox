@@ -1,6 +1,6 @@
 ---
 name: ox-plan
-description: Explore a code or behavior change, given a brief from `.agents/briefs/`, or a small, clear request, and write a plan in `.agents/plans/`. Use for implementation planning, not standalone documentation edits; send ambiguous or large requests back to whoever asked. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+description: Explore a code or behavior change, given a brief, or a small, clear request, and write a plan in Ox's records directory. Use for implementation planning, not standalone documentation edits; send ambiguous or large requests back to whoever asked. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
 argument-hint: "[brief path, or a small bug report or improvement]"
 ---
 
@@ -10,10 +10,12 @@ Use this skill only when the user invokes it or explicitly asks for it, or when 
 
 Write a plan without changing the code.
 
+Plans and briefs live in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/agents/`, which every checkout shares. Paths such as `plans/` below are relative to it.
+
 ## Establish the work
 
 1. Read `<feature_description> $ARGUMENTS </feature_description>`. If it is empty, reply that it names nothing to plan and stop.
-2. If it names a brief in `.agents/briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
+2. If it names a brief in `briefs/`, read the brief. The brief is the user's settled intent: plan to deliver its Outcome, keep every decision it records, and settle its Left to the plan questions yourself.
 
 ## Explore the code
 
@@ -31,7 +33,7 @@ Write a plan without changing the code.
 
 ## Write
 
-8. Read `.agents/plans/_template.md`, or this skill's `assets/_template.md` if the workspace has none, and use it to write the plan in `.agents/plans/`. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
+8. Read this skill's `assets/_template.md` and use it to write the plan in `plans/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
 9. Keep the plan to relevant code references, tasks tied to files, decisions that need explanation, names, and tests for this change. Link the brief under Goal instead of restating it. Do not repeat repository rules, standard validation commands, conversation history, rejected options, or work for a later change.
 10. In the Test plan, make each case an assertion in an existing test whose setup already reaches it, and add a new test only when none does. Name the behavior each new test guards and why no existing test can carry it. A change that replaces behavior replaces the tests of the old behavior.
 11. Use the same names in plan tasks, proposed code, comments, and documentation. Do not give one concept several names or give an existing term a new meaning.
@@ -42,30 +44,26 @@ Write a plan without changing the code.
 ## Check your assumptions
 
 15. Ask the user about every entry with the AskUserQuestion tool, most consequential first, with its options and your recommendation. Plan the option the user chooses, and record it in the plan.
-
-## Stage
-
-16. Stage the plan. Do not stage anything else. Do not commit.
-17. Give the final response and stop.
+16. Give the final response and stop.
 
 ## Final response
 
-When the plan is staged, reply in the form below and nothing else. Lead with the main point, write plainly, and leave out the options you rejected, the code you explored, and the steps you took.
+When the plan is written, reply in the form below and nothing else. Lead with the main point, write plainly, and leave out the options you rejected, the code you explored, and the steps you took.
 
 ```markdown
 Two to four sentences explaining, at a high level, what the code change does and how.
 
-**Plan:** `.agents/plans/YYYY-MM-DD-NNN-slug.md`
+**Plan:** `~/.local/state/ox/agents/plans/YYYY-MM-DD-NNN-slug.md`
 
 **Files:**
 
 - `src/parser.rs` (modified)
 - `src/tokens.rs` (created)
 
-**Next:** `/ox-work .agents/plans/YYYY-MM-DD-NNN-slug.md`
+**Next:** `/ox-work ~/.local/state/ox/agents/plans/YYYY-MM-DD-NNN-slug.md`
 ```
 
-List every file the plan will create or modify, marked `(created)` or `(modified)`.
+Give the plan's absolute path. List every file the plan will create or modify, marked `(created)` or `(modified)`.
 
 ### Missing brief
 
@@ -74,5 +72,5 @@ When the request needs a brief, reply in the form below and nothing else.
 ```markdown
 One or two sentences on what the request leaves open for the user to decide.
 
-**Next:** split the task, or settle the question in a brief in `.agents/briefs/`.
+**Next:** split the task, or settle the question in a brief in `~/.local/state/ox/agents/briefs/`.
 ```

@@ -27,6 +27,7 @@ and pairing credentials in standard XDG directories on your Mac.
 | Configuration             | `$XDG_CONFIG_HOME/ox/config.json` (`~/.config/ox/config.json`)                                                                  | `-config`    |
 | Skills                    | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                                                                          |              |
 | Database                  | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                                                                          | `-db`        |
+| Skill records             | `$XDG_STATE_HOME/ox/agents/` (`~/.local/state/ox/agents/`)                                                                      |              |
 | Ur conversations          | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                                                                              | `-ur`        |
 | Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`   |
 | Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`    |

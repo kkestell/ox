@@ -1,6 +1,6 @@
 ---
 name: ox-audit-docs
-description: Audit Ox's documentation against the rules in `AGENTS.md` ("Docs"): each document teaching its reader what its frontmatter says it is for, at the reader's level, with each fact in the one document that owns it, declarative text, and claims that match the code. Rewrites a document that fails its reader, fixes the rest in place, proposes new documents for content with no home, and writes a report in `.agents/audits/docs/`. Leaves the changes uncommitted. Never use it unless the user invokes it or explicitly asks for it.
+description: Audit Ox's documentation against the rules in `AGENTS.md` ("Docs"): each document teaching its reader what its frontmatter says it is for, at the reader's level, with each fact in the one document that owns it, declarative text, and claims that match the code. Rewrites a document that fails its reader, fixes the rest in place, proposes new documents for content with no home, and writes a report in Ox's records directory. Leaves the changes uncommitted. Never use it unless the user invokes it or explicitly asks for it.
 argument-hint: "[scope: all documents, or named documents]"
 ---
 
@@ -11,6 +11,8 @@ Use this skill only when the user invokes it or explicitly asks for it. Never us
 Bring every document back within the rules in `AGENTS.md` ("Docs"). A document is measured by what its reader learns from it. One can be true sentence by sentence and still fail, when code narration, benchmark figures, and history crowd out what the reader came to learn. Find those failures first. They matter more than any wrong detail.
 
 Edit only Markdown documents and the report. Change no code or tests. Do not commit, and do not start other agents.
+
+Write the report in `audits/docs/` in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/agents/`, which every checkout shares.
 
 ## Scope
 
@@ -41,7 +43,7 @@ Delete rather than expand. A change that makes a document longer needs a reason 
 ## Finish
 
 10. Run `make format-docs`.
-11. Read this skill's `assets/_template.md` and write the report in `.agents/audits/docs/`, named `YYYY-MM-DD-NNN-slug.md` with the next sequence for the day.
+11. Read this skill's `assets/_template.md` and write the report in `audits/docs/`, creating the directory if it does not exist, named `YYYY-MM-DD-NNN-slug.md` with the next sequence for the day.
 12. Give the final response and stop.
 
 ## Final response
@@ -58,5 +60,5 @@ One or two sentences: what was wrong, and how many lines the documents lost.
 
 **Proposed documents:** `docs/dev/new.md`, for whom and what it would cover, and the passages that would move into it. Or `None.`
 
-**Report:** `.agents/audits/docs/YYYY-MM-DD-NNN-slug.md`
+**Report:** `~/.local/state/ox/agents/audits/docs/YYYY-MM-DD-NNN-slug.md`
 ```
