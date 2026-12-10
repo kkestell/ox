@@ -686,6 +686,22 @@ func TestUserCommandsResolveBeforeDelivery(t *testing.T) {
 				content := "Run the installed Ox skill at `" + path + "` (directory `" + filepath.Dir(path) + "`):\n\nModel skill: first line\nsecond line.\n"
 				check(send(text), "s", text, content, "")
 				check(create(text), "", text, content, "")
+				gate := send("approve Read {}")
+				if gate.Error != nil {
+					t.Fatal(gate.Error)
+				}
+				<-inputs
+				c.update("s", "prompt")
+				approval := c.update("s", "approval")
+				queued := c.request("session/queue_follow_up", map[string]string{"session_id": "s", "text": "/clear"})
+				var later followUp
+				json.Unmarshal(queued.Result, &later)
+				edit := map[string]string{"session_id": "s", "message_id": later.MessageID, "text": "/missing"}
+				unknown(c.request("session/edit_follow_up", edit), "missing")
+				edit["text"] = text
+				c.call("session/edit_follow_up", edit)
+				c.call("session/approve", map[string]any{"session_id": "s", "request_id": approval.RequestID, "response": map[string]string{"behavior": "allow"}})
+				check(queued, "s", text, content, "")
 			}
 			for _, prompt := range []struct {
 				text, content string
@@ -778,7 +794,8 @@ func imageIDs(images []agent.Image) []string {
 // A prompt's images are stored with the session, named by their IDs in its
 // updates and history, and served by session/image until the prompt drops.
 func TestPromptImages(t *testing.T) {
-	c := connect(t, fakeServer(t, openStore(t), 0))
+	st := openStore(t)
+	c := connect(t, fakeServer(t, st, 0))
 	workspaceID := addWorkspace(t, c, t.TempDir())
 	id := createFake(t, c, workspaceID, "first", nil)
 	c.idle(id)
@@ -858,6 +875,7 @@ func TestPromptImages(t *testing.T) {
 		t.Fatalf("a refused prompt started something: %+v", received)
 	}
 
+	checkFollowUpImages(t, c, st, id)
 	t.Log("a queued image prompt dropped by an interrupt")
 	c.call("session/send", map[string]string{"session_id": id, "text": `approve Bash {}`})
 	c.update(id, "approval")
@@ -1883,7 +1901,7 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 	c := connect(t, s)
 	workspaceID := addWorkspace(t, c, t.TempDir())
 
-	for _, ending := range []string{"stop", "allow"} {
+	for _, ending := range []string{"stop", "allow", "follow-ups"} {
 		t.Run(ending, func(t *testing.T) {
 			c.t = t
 			wire := newTape(t, s)
@@ -1912,6 +1930,10 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 				t.Fatalf("approval changed the turn start: %v", u)
 			}
 
+			if ending == "follow-ups" {
+				checkFollowUpTurns(t, c, wire, id, first["message_id"].(string), asked.RequestID)
+				return
+			}
 			const nextPrompt = "approve Read {}"
 			var sent struct {
 				MessageID string `json:"message_id"`
@@ -2203,6 +2225,8 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	c.forget(b)
 	c.call("session/send", map[string]string{"session_id": b, "text": "approve T {}"})
 	asked := c.update(b, "approval")
+	later := queueLater(t, c, b, "separate task")
+	queueLater(t, c, b, "another separate task")
 	c.forget(b)
 	c.call("session/send", map[string]string{"session_id": b, "text": userText})
 	queued := c.update(b, "prompt_queued")
@@ -2230,7 +2254,10 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
 		t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
 	}
-	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued; waiting: "+waiting.MessageID+")") || strings.Contains(text, "[taken "+waiting.MessageID+"]") {
+	if rows := readQueues(t, c, b).FollowUps; len(rows) != 2 || rows[0].MessageID != later {
+		t.Fatalf("steering consumed follow-ups: %+v", rows)
+	}
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, later) || strings.Contains(text, "separate task") || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued; waiting: "+waiting.MessageID+")") || strings.Contains(text, "[taken "+waiting.MessageID+"]") {
 		t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
 	}
 	c.forget(b)
@@ -2377,7 +2404,7 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 		History []agent.Update `json:"history"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-	if len(got.Queued) != 0 {
+	if len(got.Queued) != 0 || len(readQueues(t, c, b).FollowUps) != 0 {
 		t.Fatalf("inputs outlived Stop: %+v", got.Queued)
 	}
 	ms.notified("two from A")
@@ -2417,6 +2444,8 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 	if queued := c.update(b, "prompt_queued"); queued.MessageID != prompt.MessageID {
 		t.Fatalf("the user prompt sent during configuration was not queued: %+v", queued)
 	}
+	later := queueLater(t, c, b, "later")
+	c.call("session/edit_follow_up", map[string]string{"session_id": b, "message_id": later, "text": "after configuration"})
 	fromA.tool("send_message", map[string]string{"to": b, "text": "during configuration"})
 	sent := c.update(b, "prompt_queued")
 	applied := func(m message) bool {
@@ -2427,7 +2456,7 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 	if first := c.next(func(m message) bool { return applied(m) || isPrompt(m) }); !applied(first) {
 		t.Fatalf("an input was taken before the configuration applied: %+v", first)
 	}
-	for _, want := range []string{prompt.MessageID, sent.MessageID} {
+	for _, want := range []string{prompt.MessageID, sent.MessageID, later} {
 		if taken := c.update(b, "prompt"); taken.MessageID != want {
 			t.Fatalf("%s was not taken next after the configuration: %+v", want, taken)
 		}
@@ -2447,10 +2476,14 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 	ms.configureB()
 	fromA.tool("send_message", map[string]string{"to": b, "text": "dropped during configuration"})
 	held := c.update(b, "prompt_queued")
+	queueLater(t, c, b, "later during configuration")
 	c.forget(a)
 	c.call("session/interrupt", map[string]string{"session_id": b})
 	if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != held.MessageID {
 		t.Fatalf("Stop during a configuration did not drop the message: %+v", cancelled)
+	}
+	if len(readQueues(t, c, b).FollowUps) != 0 {
+		t.Fatal("Stop retained follow-ups during configuration")
 	}
 	ms.notified("dropped during configuration")
 	for c.configured(b).Pending != nil {
@@ -2570,6 +2603,7 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 		}
 		queued = append(queued, u)
 	}
+	queueLater(t, c, recipient, "never restart")
 	if err := os.WriteFile(exit, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2591,7 +2625,7 @@ func TestExitDropsWaitingMessages(t *testing.T) {
 	if len(got.History) != 2 || got.History[0].Error != reason {
 		t.Fatalf("the exit reason was not recorded: %+v", got.History)
 	}
-	if got.Queued == nil || len(got.Queued) != 0 {
+	if got.Queued == nil || len(got.Queued) != 0 || len(readQueues(t, c, recipient).FollowUps) != 0 {
 		t.Fatalf("messages outlived the exit: %+v", got.Queued)
 	}
 	// The sender's own stand-in exits without taking input. Both notices

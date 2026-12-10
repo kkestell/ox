@@ -133,6 +133,7 @@ func TestStopPausesSession(t *testing.T) {
 	r := newReporting(t)
 	one := r.child("one", "One", "wait 60000")
 	params := map[string]string{"session_id": one}
+	later := queueLater(t, r.c, one, "not replayed")
 	r.c.call("session/interrupt", params)
 	r.c.next(func(m message) bool { return m.Method == "session/paused" && m.sessionID() == one })
 	var stored struct{ History []agent.Update }
@@ -146,6 +147,10 @@ func TestStopPausesSession(t *testing.T) {
 	}
 	checkPaused := func() {
 		t.Helper()
+		snap := readQueues(t, r.c, one)
+		if len(snap.FollowUps) != 0 || slices.ContainsFunc(snap.History, func(u agent.Update) bool { return u.MessageID == later }) {
+			t.Fatal("stopped or restarted session retained follow-up")
+		}
 		if !listed(t, r.c, one).Paused {
 			t.Fatal("stopped session is not listed as paused")
 		}

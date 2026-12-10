@@ -228,7 +228,7 @@ class Fixture:
             self.live[sid] = dict(settings, label=spec["label"], unread=spec.get("unread"), pending=spec.get("pending"),
                                   pinned=bool(spec.get("pinned")), paused=bool(spec.get("paused")), archived=bool(spec.get("archived")),
                                   worktree_work=spec.get("worktree_work"), state=spec["state"],
-                                  queued=copy.deepcopy(spec.get("queued", [])),
+                                  queued=copy.deepcopy(spec.get("queued", [])), follow_ups=copy.deepcopy(spec.get("follow_ups", [])),
                                   approvals=approvals)
             if spec["state"] in ("running", "requires_action"):
                 self.live[sid]["turn_started_at"] = stamp(self.now, spec["ago"])
@@ -293,7 +293,7 @@ class Fixture:
 
     def session_images(self, sid):
         ids = set()
-        for entry in self.history(sid) + self.live[sid]["queued"]:
+        for entry in self.history(sid) + self.live[sid]["queued"] + self.live[sid]["follow_ups"]:
             ids.update(entry.get("images", []))
         return ids
 
@@ -450,6 +450,8 @@ class Fixture:
                 reply = dict(model=live["model"], effort=live["effort"], permission_mode=live["permission_mode"],
                              state=live["state"], queued=live["queued"], approvals=live["approvals"],
                              history=self.history(sid))
+                if live["follow_ups"]:
+                    reply["follow_ups"] = live["follow_ups"]
                 if live["pending"]:
                     reply["pending"] = live["pending"]
                 return reply
@@ -553,6 +555,8 @@ class Fixture:
                     live["unread"] = None
                 elif live is not None and notified in ("session/paused", "session/resumed"):
                     live["paused"] = notified == "session/paused"
+                elif live is not None and notified == "session/follow_ups":
+                    live["follow_ups"] = notified_params["follow_ups"]
                 elif live is not None and notified == "session/configured":
                     live.update({k: notified_params[k] for k in ("model", "effort", "permission_mode")})
                     live["pending"] = notified_params.get("pending")
@@ -601,12 +605,50 @@ class Fixture:
                 self.sessions[sid] = spec
                 ws["sessions"].append(sid)
                 since = datetime.now(timezone.utc).isoformat()
-                self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], approvals=[], unread=None,
+                self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], follow_ups=[], approvals=[], unread=None,
                                       pending=None, pinned=False, paused=False, archived=False, worktree_work=None,
                                       model=model["id"], effort=params.get("effort", ""), permission_mode=params["permission_mode"])
                 after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),
                                     ("session/update", dict(type="state", session_id=sid, state="running", turn_started_at=since))])
                 return dict(session_id=sid, message_id=queued["message_id"])
+            case "session/queue_follow_up" | "session/edit_follow_up" | "session/remove_follow_up":
+                spec = self.session(params)
+                sid = spec["id"]
+                live = self.live[sid]
+                rows = live["follow_ups"]
+                result = {}
+                if method == "session/queue_follow_up":
+                    if live["archived"] or live["paused"] or live["state"] not in ("running", "requires_action"):
+                        raise StandInError(-32000, "session is not working")
+                    if not spec.get("accept_prompts"):
+                        raise StandInError(-32000, "the stand-in oxd runs no harness")
+                    row = self.prompt(params)
+                    rows.append(row)
+                    result = dict(message_id=row["message_id"])
+                else:
+                    row = next((r for r in rows if r["message_id"] == params.get("message_id")), None)
+                    if not row:
+                        raise StandInError(-32001, "follow-up is no longer queued")
+                    if method == "session/remove_follow_up":
+                        rows.remove(row)
+                    else:
+                        images = list(row.get("images", []))
+                        for key in params.get("remove_image_ids", []):
+                            if key not in images:
+                                raise StandInError(-32602, "image is not attached to this follow-up")
+                            images.remove(key)
+                        if params.get("images"):
+                            images.extend(self.prompt(dict(images=params["images"]))["images"])
+                        text = params.get("text", row["text"])
+                        if not text.strip() and not images:
+                            raise StandInError(-32602, "text or images are required")
+                        row.update(text=text)
+                        if images:
+                            row["images"] = images
+                        else:
+                            row.pop("images", None)
+                self.notify("session/follow_ups", dict(session_id=sid, follow_ups=rows))
+                return result
             case "session/send":
                 spec = self.session(params)
                 sid = spec["id"]
@@ -654,9 +696,12 @@ class Fixture:
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
-                if live["state"] not in ("running", "requires_action"):
+                if live["state"] not in ("running", "requires_action") and not live["follow_ups"]:
                     return {}
                 self.flag(spec, "paused", True, "session/paused")
+                if live["follow_ups"]:
+                    live["follow_ups"] = []
+                    self.notify("session/follow_ups", dict(session_id=sid, follow_ups=[]))
                 for queued in live["queued"]:
                     self.notify("session/update", dict(session_id=sid, type="prompt_cancelled", **queued))
                 live["queued"] = []

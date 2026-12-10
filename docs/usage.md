@@ -1,7 +1,7 @@
 ---
 covers: >-
   How to add workspaces, start sessions from drafts, choose a model and effort,
-  attach images, run slash commands and skills, steer, stop, and resume work,
+  attach images, run slash commands and skills, steer, queue, stop, and resume work,
   organize the sidebar, and use the session and workspace menus.
 does_not_belong:
   - >-
@@ -176,12 +176,18 @@ command or installed skill is refused. The skills Ox installs are described in
   approval can hold it up, and if the turn ends first, it can start the next
   turn. It shows dimmed above the working timer until taken, then appears as an
   ordinary transcript entry. Ox refuses another send while an input is waiting.
+- **Save a separate task for later.** While the agent works, choose **Queue**
+  instead of **Send**. Each task gets its own later turn, oldest first. Choose a
+  row in **Queued for later** to edit its text or images, or remove it. It
+  remains editable until Ox hands it to the harness, even while a permission
+  request or question waits. Sending a correction skips ahead of these tasks.
+  Closing the page leaves them queued on your Mac; quitting Ox does not.
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
   an empty message box while the agent works. Right-clicking or long-pressing
   the send button also offers **Stop** when you have text in the box. Stop
-  pauses this session and drops messages the agent has not taken. Its output
-  stays in the transcript, and its changes stay on disk. You can still inspect
-  them in [Files](files.md).
+  pauses this session, clears its follow-ups, and drops messages the agent has
+  not taken. Its output stays in the transcript, and its changes stay on disk.
+  You can still inspect them in [Files](files.md).
 - **Give a new instruction after Stop.** Type it in the message box and send it.
   Sending resumes the session with your instruction ahead of any waiting child
   reports. To resume without sending anything, choose **Resume** in the

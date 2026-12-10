@@ -172,16 +172,15 @@ func TestLiveSteering(t *testing.T) {
 		}
 		expect := func(kind string) agent.Update { t.Helper(); return next(kind, false) }
 		tool := map[string]string{"pi": "bash", "claude": "Bash", "ur": "shell"}[name]
-		for _, source := range []string{"user", "parent", "stop"} {
+		for _, source := range []string{"later", "user", "parent", "stop"} {
 			t.Log(source)
-			c.forget(liveChild)
 			// The gate expires even if the test or the harness exits without releasing it.
 			script := "touch started-" + source + "\nfor i in $(seq 1 300); do test -f release-" + source + " && exit 0; sleep 0.1; done\nexit 1\n"
 			file := "gate-" + source + ".sh"
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			sendUserPrompt(t, c, liveChild, "Run two separate foreground shell calls. First use "+tool+" to run exactly `sh "+file+"`, waiting for its completion, not in the background. After it finishes use "+tool+" to run `ls "+file+"`. Then finish. Do not combine these calls.")
+			original := sendUserPrompt(t, c, liveChild, "Run two separate foreground shell calls. First use "+tool+" to run exactly `sh "+file+"`, waiting for its completion, not in the background. After it finishes use "+tool+" to run `ls "+file+"`. Then finish. Do not combine these calls.")
 			expect(agent.UpdatePromptQueued)
 			expect(agent.UpdatePrompt)
 			first := expect(agent.UpdateToolUse)
@@ -200,20 +199,36 @@ func TestLiveSteering(t *testing.T) {
 			}
 			const correction = "Also report the name of the file you listed."
 			message := map[string]string{"to": liveChild, "text": correction}
+			const aText, bText = "Reply briefly with a fruit name. Do not use tools.", "Reply briefly with a color. Do not use tools."
+			var later []followUp
+			if source != "parent" {
+				a := queueLater(t, c, liveChild, aText)
+				b := queueLater(t, c, liveChild, "Reply with a number.")
+				c.call("session/edit_follow_up", map[string]string{"session_id": liveChild, "message_id": b, "text": bText})
+				if source == "later" {
+					third := queueLater(t, c, liveChild, bText)
+					c.call("session/remove_follow_up", map[string]string{"session_id": liveChild, "message_id": third})
+				}
+				later = readQueues(t, c, liveChild).FollowUps
+				if len(later) != 2 || later[0].MessageID != a || later[1].MessageID != b || later[1].Text != bText {
+					t.Fatalf("follow-ups: %+v", later)
+				}
+			}
 			if source == "stop" {
 				c.call("session/interrupt", params)
 				if text, failed := parent.tool("send_message", message); !failed || text != errPaused.Error() {
 					t.Fatalf("send after Stop: %q, refused %v", text, failed)
 				}
-				if !listed(t, c, liveChild).Paused || len(queue()) != 0 {
+				if !listed(t, c, liveChild).Paused || len(queue()) != 0 || len(readQueues(t, c, liveChild).FollowUps) != 0 {
 					t.Fatal("refused send resumed child or queued an input")
 				}
 				break
 			}
 			var id, receipt, from string
-			if source == "user" {
+			switch source {
+			case "user":
 				id = sendUserPrompt(t, c, liveChild, correction)
-			} else {
+			case "parent":
 				from = liveParent
 				var failed bool
 				receipt, failed = parent.tool("send_message", message)
@@ -221,16 +236,18 @@ func TestLiveSteering(t *testing.T) {
 					t.Fatal(receipt)
 				}
 			}
-			queued := expect(agent.UpdatePromptQueued)
-			if source == "parent" {
-				id = queued.MessageID
-				page := read()
-				if receipt != "Accepted "+id+" for "+liveChild+"." || !strings.HasSuffix(page, "1 queued; waiting: "+id+")") || strings.Contains(page, "[taken "+id+"]") {
-					t.Fatalf("receipt %q; waiting page: %s", receipt, page)
+			if source != "later" {
+				queued := expect(agent.UpdatePromptQueued)
+				if source == "parent" {
+					id = queued.MessageID
+					page := read()
+					if receipt != "Accepted "+id+" for "+liveChild+"." || !strings.HasSuffix(page, "1 queued; waiting: "+id+")") || strings.Contains(page, "[taken "+id+"]") {
+						t.Fatalf("receipt %q; waiting page: %s", receipt, page)
+					}
 				}
-			}
-			if q := queue(); len(q) != 1 || id == "" || id != queued.MessageID || q[0].MessageID != id || q[0].From != from || q[0].Text != correction {
-				t.Fatalf("waiting for %s: %+v", id, q)
+				if q := queue(); len(q) != 1 || id == "" || id != queued.MessageID || q[0].MessageID != id || q[0].From != from || q[0].Text != correction {
+					t.Fatalf("waiting for %s: %+v", id, q)
+				}
 			}
 			if err := os.WriteFile(filepath.Join(dir, "release-"+source), nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -238,18 +255,32 @@ func TestLiveSteering(t *testing.T) {
 			if u := expect(agent.UpdateToolResult); u.ToolUseID != first.ToolUseID || u.Result.IsError {
 				t.Fatalf("first call: %+v", u)
 			}
-			if u := expect(agent.UpdatePrompt); u.MessageID != id || u.From != from || u.Text != correction {
-				t.Fatalf("taken: %+v", u)
-			}
-			if source == "parent" {
-				if page := read(); !strings.Contains(page, "[taken "+id+"]: "+correction) || strings.Contains(page, "waiting: "+id) {
-					t.Fatalf("after uptake: %s", page)
+			if source != "later" {
+				if u := expect(agent.UpdatePrompt); u.MessageID != id || u.From != from || u.Text != correction {
+					t.Fatalf("taken: %+v", u)
+				}
+				if source == "parent" {
+					if page := read(); !strings.Contains(page, "[taken "+id+"]: "+correction) || strings.Contains(page, "waiting: "+id) {
+						t.Fatalf("after uptake: %s", page)
+					}
+				}
+				if source == "user" {
+					if rows := readQueues(t, c, liveChild).FollowUps; len(rows) != 2 || rows[0].MessageID != later[0].MessageID || rows[1].MessageID != later[1].MessageID {
+						t.Fatalf("steer consumed follow-ups: %+v", rows)
+					}
 				}
 			}
-			expect(agent.UpdateToolUse)
 			// The next step can use more tools; their number is the model's choice.
-			if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted {
+			if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted || (source == "later" && u.MessageID != original) {
 				t.Fatalf("turn failed: %+v", u.Result)
+			}
+			for _, row := range later {
+				for _, kind := range []string{agent.UpdatePromptQueued, agent.UpdatePrompt, agent.UpdateResult} {
+					u := next(kind, kind == agent.UpdateResult)
+					if u.MessageID != row.MessageID || kind != agent.UpdateResult && u.Text != row.Text || kind == agent.UpdateResult && (u.Result.IsError || u.Result.Interrupted) {
+						t.Fatalf("follow-up %s: %+v", row.MessageID, u)
+					}
+				}
 			}
 			c.idle(liveChild)
 		}

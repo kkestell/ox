@@ -50,28 +50,37 @@ Touch and hold a sidebar row, a workspace's name, or a session's send button to
 open the same menu right-clicking opens. The message box's **Return** starts a
 new line, and the status line leaves out the usage windows.
 
+**Queued for later** lists the tasks Ox has not handed to the harness. Click,
+tap, right-click, long-press, or keyboard-activate a row to open **Edit** and
+**Remove**. A dimmed message in the transcript has already been handed off and
+cannot be edited.
+
 ## Keys
 
 Each key works where the focus is.
 
-| Where                          | Key                 | Does                                                       |
-| ------------------------------ | ------------------- | ---------------------------------------------------------- |
-| Message box, desktop           | **Return**          | Sends the message.                                         |
-| Message box, desktop           | **Shift+Return**    | Starts a new line.                                         |
-| Message box, phone             | **Return**          | Starts a new line. **Send** sends.                         |
-| Anywhere in a session          | **Escape**          | Closes the command menu; otherwise stops the running turn. |
-| Command menu                   | **Up**, **Down**    | Moves the highlight.                                       |
-| Command menu                   | **Return**, **Tab** | Inserts the highlighted command.                           |
-| Model picker                   | **Up**, **Down**    | Moves through the models.                                  |
-| Model picker                   | **Return**          | Chooses the highlighted model.                             |
-| Effort slider                  | **Left**, **Right** | Moves the effort, chosen when you release the key.         |
-| Menus                          | **Up**, **Down**    | Moves through the items.                                   |
-| Menus                          | **Home**, **End**   | Moves to the first or last item.                           |
-| Menus, pickers, and dialogs    | **Escape**          | Closes them.                                               |
-| Permission request reply       | **Return**          | Denies the call, with the typed text as the reason.        |
-| Question                       | **Return**          | Moves to the next question, or submits on the last.        |
-| Column edges                   | **Left**, **Right** | Resizes the sidebar, an open file, or the file pane.       |
-| Shell output in the transcript | **Left**, **Right** | Scrolls the output sideways.                               |
+| Where                          | Key                          | Does                                                       |
+| ------------------------------ | ---------------------------- | ---------------------------------------------------------- |
+| Message box, desktop           | **Return**                   | Sends the message.                                         |
+| Message box, desktop           | **Shift+Return**             | Starts a new line.                                         |
+| Message box, phone             | **Return**                   | Starts a new line. **Send** sends.                         |
+| Message box, desktop           | **Option/Alt+Return**        | Queues a separate task while the agent works.              |
+| Follow-up editor, desktop      | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                    |
+| Follow-up editor, phone        | **Return**                   | Starts a new line. **Save** applies the edit.              |
+| Follow-up editor               | **Escape**                   | Cancels the edit without stopping the turn.                |
+| Elsewhere in a session         | **Escape**                   | Closes the command menu; otherwise stops the running turn. |
+| Command menu                   | **Up**, **Down**             | Moves the highlight.                                       |
+| Command menu                   | **Return**, **Tab**          | Inserts the highlighted command.                           |
+| Model picker                   | **Up**, **Down**             | Moves through the models.                                  |
+| Model picker                   | **Return**                   | Chooses the highlighted model.                             |
+| Effort slider                  | **Left**, **Right**          | Moves the effort, chosen when you release the key.         |
+| Menus                          | **Up**, **Down**             | Moves through the items.                                   |
+| Menus                          | **Home**, **End**            | Moves to the first or last item.                           |
+| Menus, pickers, and dialogs    | **Escape**                   | Closes them.                                               |
+| Permission request reply       | **Return**                   | Denies the call, with the typed text as the reason.        |
+| Question                       | **Return**                   | Moves to the next question, or submits on the last.        |
+| Column edges                   | **Left**, **Right**          | Resizes the sidebar, an open file, or the file pane.       |
+| Shell output in the transcript | **Left**, **Right**          | Scrolls the output sideways.                               |
 
 ## Sidebar marks
 

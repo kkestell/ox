@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { SessionApproval } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { configureSession, interruptSession, sendPrompt, sessionAction } from "./calls.ts";
+import { FollowUps } from "./FollowUps.tsx";
 import type { Layout } from "./layout.ts";
 import { attachmentActions } from "./promptStorage.ts";
 import styles from "./SessionDetail.module.css";
@@ -28,6 +29,7 @@ export function SessionDetail({
     s.load?.id === id && "configuration" in s.load ? s.load.configuration : undefined,
   );
   const usageStatus = useOx((s) => (s.load?.id === id && "usageStatus" in s.load ? s.load.usageStatus : undefined));
+  const followUps = useOx((s) => (s.load?.id === id && "follow_ups" in s.load ? s.load.follow_ups : undefined));
   const catalog = useOx((s) => s.catalog);
   const ready = useOx((s) => s.load?.id === id && s.load.status === "loaded" && s.link === "connected");
   const connected = useOx((s) => s.link === "connected");
@@ -43,6 +45,7 @@ export function SessionDetail({
             kind: "session",
             session,
             onStop: () => interruptSession(id),
+            onQueue: ready ? () => sendPrompt(id, "queue") : undefined,
             onUnarchive: session.archived && unarchive ? () => sessionAction("unarchive", session) : undefined,
           }}
           {...attachmentActions(store, { kind: "session", id })}
@@ -63,6 +66,17 @@ export function SessionDetail({
           onChoose={(selection) => configureSession(id, selection)}
           commandSource={{ catalog, harness: session.harness, context: id, connected }}
           usageStatus={usageStatus}
+          followUps={
+            followUps && (
+              <FollowUps
+                key={id}
+                id={id}
+                rows={followUps}
+                layout={layout}
+                active={ready && visible && !dialogOpen && !session.archived}
+              />
+            )
+          }
           approval={<SessionApproval id={id} onAnswered={() => jump.current?.()} />}
           onEdit={(text) => store.editComposer(id, text)}
           onSend={() => {

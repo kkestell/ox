@@ -162,7 +162,9 @@ func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
 	images = slices.Clone(images)
 	stored := make([]store.Image, len(images))
 	for i := range images {
-		images[i].ID = newID()
+		if images[i].ID == "" {
+			images[i].ID = newID()
+		}
 		stored[i] = store.Image{ID: images[i].ID, MimeType: images[i].MimeType, Data: images[i].Data}
 	}
 	if err := sess.server.store.AddImages(sess.id, stored); err != nil {
@@ -188,11 +190,12 @@ func (sess *session) interrupt(done func(error)) {
 		done(nil)
 		return
 	}
-	if sess.state != agent.StateRunning && sess.state != agent.StateRequiresAction {
+	if sess.state != agent.StateRunning && sess.state != agent.StateRequiresAction && len(r.followUps) == 0 {
 		done(nil)
 		return
 	}
 	sess.setPaused(true)
+	sess.clearFollowUps(r)
 	if len(r.held) > 0 {
 		last := r.held[len(r.held)-1].MessageID
 		sess.dropHeld(r, true)

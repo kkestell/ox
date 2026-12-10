@@ -34,12 +34,14 @@ export function Composer({
   commandSource,
   usageStatus,
   approval,
+  followUps,
 }: {
   target:
     | {
         kind: "session";
         session: ListedSession;
         onStop: () => void;
+        onQueue?: () => void;
         onUnarchive?: () => void;
       }
     | { kind: "draft"; creating: boolean; canCreate: boolean };
@@ -56,6 +58,7 @@ export function Composer({
   commandSource?: CommandSource;
   usageStatus?: UsageStatus;
   approval?: ReactNode;
+  followUps?: ReactNode;
 }) {
   const session = target.kind === "session" ? target.session : undefined;
   const onStop = target.kind === "session" ? target.onStop : () => {};
@@ -69,6 +72,7 @@ export function Composer({
   const usage = archived || layout === "phone" ? [] : (usageStatus?.usage ?? []);
   const context = archived ? undefined : usageStatus?.context;
   const contextID = useId();
+  const queue = target.kind === "session" && eligible(target.session, draft, "queue") ? target.onQueue : undefined;
   const actionLabel = action.kind === "send" ? "Send" : "Stop";
   const editor = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<Point>();
@@ -108,6 +112,7 @@ export function Composer({
         </div>
       )}
       <div className={styles.frame} ref={frame}>
+        {!archived && followUps}
         {!archived && approval}
         <Attachments images={draft.images} disabled={locked} onRemove={onRemove} />
         <div className={styles.surface} aria-disabled={locked}>
@@ -140,10 +145,23 @@ export function Composer({
                   if (commands.onKeyDown(event)) return;
                   if (!sendOnReturn(layout, event.key, event.shiftKey, event.nativeEvent.isComposing)) return;
                   event.preventDefault();
-                  onSend();
+                  if (event.altKey && queue) queue();
+                  else onSend();
                 }}
               />
             </div>
+            {queue && (
+              <Button
+                title="Queue for next turn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  editor.current?.focus();
+                  queue();
+                }}
+              >
+                Queue
+              </Button>
+            )}
             <div
               {...trigger}
               className={context && styles.ring}
@@ -159,7 +177,7 @@ export function Composer({
               <IconButton
                 icon={action.kind === "send" ? ArrowUp : Square}
                 label={actionLabel}
-                title={context ? `${actionLabel}\n${contextSummary(context)}` : actionLabel}
+                title={(queue ? "Send to current turn" : actionLabel) + (context ? `\n${contextSummary(context)}` : "")}
                 aria-describedby={context && contextID}
                 className={classNames(styles.action, action.kind === "interrupt" && styles.stop)}
                 disabled={!action.enabled}

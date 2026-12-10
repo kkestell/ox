@@ -16,7 +16,15 @@ import {
   setFolder,
 } from "./files.ts";
 import { currentRoute, select } from "./navigation.ts";
-import type { ApprovalResponse, FileContent, FolderEntry, ListedSession, Notification, Workspace } from "./protocol.ts";
+import type {
+  ApprovalResponse,
+  FileContent,
+  FolderEntry,
+  FollowUpPatch,
+  ListedSession,
+  Notification,
+  Workspace,
+} from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import type { Selection } from "./settings.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
@@ -326,10 +334,24 @@ export function sessionAction(action: SessionAction, session: ListedSession) {
   }
 }
 
-export function sendPrompt(id: string): boolean {
-  const request = store.beginComposer(id, "send");
-  if (request?.kind !== "send") return false;
-  call("session/send", { session_id: id, ...wirePrompt(request) }).then(
+export function changeFollowUp(session_id: string, message_id: string, patch?: FollowUpPatch) {
+  const { load, link } = store.get();
+  if (
+    link !== "connected" ||
+    load?.status !== "loaded" ||
+    load.id !== session_id ||
+    !load.follow_ups.some((row) => row.message_id === message_id)
+  )
+    return Promise.reject(new Error("follow-up is no longer queued"));
+  return patch
+    ? call("session/edit_follow_up", { session_id, message_id, ...patch })
+    : call("session/remove_follow_up", { session_id, message_id });
+}
+
+export function sendPrompt(id: string, kind: "send" | "queue" = "send"): boolean {
+  const request = store.beginComposer(id, kind);
+  if (!request || !("text" in request)) return false;
+  call(kind === "send" ? "session/send" : "session/queue_follow_up", { session_id: id, ...wirePrompt(request) }).then(
     () => store.settleComposer(id, request),
     (error: Error) => store.settleComposer(id, request, error.message),
   );

@@ -371,6 +371,7 @@ describe("store", () => {
     };
     store.loaded(store.loading("a"), {
       ...snapshot,
+      follow_ups: [{ message_id: "first", text: "original" }],
       pending,
       history: [
         { type: "usage", usage },
@@ -378,6 +379,15 @@ describe("store", () => {
       ],
     });
     const initial = loaded();
+    expect(initial.follow_ups).toEqual([{ message_id: "first", text: "original" }]);
+    const replace = (session_id: string, text?: string): Notification => ({
+      method: "session/follow_ups",
+      params: { session_id, follow_ups: text ? [{ message_id: "first", text }] : [] },
+    });
+    store.apply([replace("a", "edited"), replace("a"), replace("b", "other")]);
+    expect(loaded().follow_ups).toEqual([]);
+    store.apply([replace("a", "kept"), replace("b")]);
+    expect(loaded().follow_ups).toEqual([{ message_id: "first", text: "kept" }]);
     expect(initial.configuration).toMatchObject({ model: "m", pending });
     expect(initial.usageStatus).toEqual({ usage, context });
     store.apply([delta("a", "text")]);
@@ -406,6 +416,7 @@ describe("store", () => {
     expect(loaded().configuration.pending).toBeUndefined();
     expect(loaded().usageStatus.context).toBeUndefined();
     store.loaded(refresh, snapshot);
+    expect(loaded().follow_ups).toEqual([]);
     expect(loaded().usageStatus).toEqual({ usage: [] });
   });
 
