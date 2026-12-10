@@ -4,6 +4,8 @@
 The scenes are scripts/screenshots.py's, in docs/screenshots/*.json. This
 captures the web client in headless Playwright, served by the `ox` relay from
 the stand-in oxd, and writes .state/screenshots/<scene>/<platform>-<scheme>.png.
+A scene with "docs" set illustrates the documentation: its captures are copied
+to docs/images/<scene>-<platform>-<scheme>.png.
 
     scripts/capture.py                          # every scene, desktop and phone
     scripts/capture.py --platform phone hero    # selected scenes, phone only
@@ -13,6 +15,7 @@ import argparse
 import contextlib
 import json
 from pathlib import Path
+import shutil
 import select
 import signal
 import subprocess
@@ -25,6 +28,7 @@ from screenshots import (Fixture, ROOT, SCHEMES, discover_scenes, load_scene, pl
 WEB = ROOT / "cmd" / "ox" / "web"
 WEBSHOT = Path(__file__).resolve().parent / "webshot.mjs"
 OUT = ROOT / ".state" / "screenshots"
+DOCS_IMAGES = ROOT / "docs" / "images"
 PLATFORMS = ("desktop", "phone")
 PHONE_VIEWPORT = dict(width=402, height=778)
 SCALES = dict(desktop=2, phone=3)
@@ -144,7 +148,11 @@ def capture(args):
                     problems.append(f"{name} {platform}: {e}")
                     continue
                 for scheme in SCHEMES:
-                    print(out(scheme), flush=True)
+                    path = out(scheme)
+                    if scene.get("docs"):
+                        DOCS_IMAGES.mkdir(exist_ok=True)
+                        path = Path(shutil.copy(path, DOCS_IMAGES / f"{name}-{platform}-{scheme}.png"))
+                    print(path, flush=True)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

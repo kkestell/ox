@@ -32,6 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENES_DIR = ROOT / "docs" / "screenshots"
 SCHEMES = ("light", "dark")
 HOME = "/Users/sam/Developer"
+# WORKTREES is where oxd keeps session worktrees, as internal/paths names it.
+WORKTREES = "/Users/sam/.local/share/ox/worktrees"
 
 # Stamps sit half a minute inside the minute they name, so a capture that
 # starts within half a minute of its clock shows the same ages and times left.
@@ -193,7 +195,7 @@ class Fixture:
                 spec.update(overrides.get(spec["id"], {}))
                 spec.setdefault("harness", parent["harness"] if parent else "claude")
                 if spec.get("worktree"):
-                    directory = f"{HOME}/.ox-worktrees/{spec['id']}"
+                    directory = f"{WORKTREES}/{spec['id']}"
                     spec["worktree"] = directory
                 spec.update(directory=directory, parent=parent["id"] if parent else None, workspace=ws["name"])
                 self.sessions[spec["id"]] = spec
@@ -586,7 +588,7 @@ class Fixture:
                     raise StandInError(-32602, "unknown session settings")
                 queued = self.prompt(params)
                 sid = f"created-{self.message_serial}"
-                directory = f"{HOME}/.ox-worktrees/{sid}" if params.get("worktree") else ws["path"]
+                directory = f"{WORKTREES}/{sid}" if params.get("worktree") else ws["path"]
                 label = next((line.strip()[:48] for line in queued["text"].splitlines() if line.strip()), "New Session")
                 spec = dict(id=sid, label=label, state="running", ago=0, harness=harness, parent=None,
                             directory=directory, accept_prompts=True)
