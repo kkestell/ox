@@ -122,6 +122,140 @@ func prepareLiveParent(t *testing.T, c *client) {
 	c.forget(liveParent)
 }
 
+// A foreground call holds the harness at a known step until the test releases it.
+func TestLiveSteering(t *testing.T) {
+	withLiveFamily(t, func(t *testing.T, name string, serve serveFamily) {
+		t.Helper()
+		s, c, _ := serve()
+		prepareLiveParent(t, c)
+		parent := attach(t, s, liveParent)
+		dir := listed(t, c, liveChild).Directory
+		params := map[string]string{"session_id": liveChild}
+		read := func() string {
+			t.Helper()
+			text, failed := parent.tool("read_session", map[string]string{"to": liveChild})
+			if failed {
+				t.Fatal(text)
+			}
+			return text
+		}
+		queue := func() []agent.Input {
+			t.Helper()
+			var snap struct{ Queued []agent.Input }
+			if err := json.Unmarshal(c.call("session/get", params), &snap); err != nil {
+				t.Fatal(err)
+			}
+			return snap.Queued
+		}
+		next := func(want string, allowMoreCalls bool) agent.Update {
+			t.Helper()
+			for {
+				u := c.updateWhere(liveChild, func(agent.Update) bool { return true })
+				t.Logf("%s %s %s %s", u.Time.Format("15:04:05.000"), u.Type, u.MessageID, u.ToolUseID)
+				switch u.Type {
+				case agent.UpdateApproval:
+					var r liveRequest
+					if err := json.Unmarshal(u.Request, &r); err != nil {
+						t.Fatal(err)
+					}
+					c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": u.RequestID, "response": allow(r)})
+				case agent.UpdatePromptQueued, agent.UpdatePrompt, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdatePromptCancelled:
+					extraCall := allowMoreCalls && (u.Type == agent.UpdateToolUse || u.Type == agent.UpdateToolResult)
+					if u.Type != want && !extraCall {
+						t.Fatalf("expected %s, got %+v", want, u)
+					}
+				}
+				if u.Type == want {
+					return u
+				}
+			}
+		}
+		expect := func(kind string) agent.Update { t.Helper(); return next(kind, false) }
+		tool := map[string]string{"pi": "bash", "claude": "Bash", "ur": "shell"}[name]
+		for _, source := range []string{"user", "parent", "stop"} {
+			t.Log(source)
+			c.forget(liveChild)
+			// The gate expires even if the test or the harness exits without releasing it.
+			script := "touch started-" + source + "\nfor i in $(seq 1 300); do test -f release-" + source + " && exit 0; sleep 0.1; done\nexit 1\n"
+			file := "gate-" + source + ".sh"
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sendUserPrompt(t, c, liveChild, "Run two separate foreground shell calls. First use "+tool+" to run exactly `sh "+file+"`, waiting for its completion, not in the background. After it finishes use "+tool+" to run `ls "+file+"`. Then finish. Do not combine these calls.")
+			expect(agent.UpdatePromptQueued)
+			expect(agent.UpdatePrompt)
+			first := expect(agent.UpdateToolUse)
+			expect(agent.UpdateApproval)
+			deadline := time.Now().Add(20 * time.Second)
+			for {
+				if _, err := os.Stat(filepath.Join(dir, "started-"+source)); err == nil {
+					break
+				} else if !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("approved call did not enter %s: %s", file, first.Input)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			const correction = "Also report the name of the file you listed."
+			message := map[string]string{"to": liveChild, "text": correction}
+			if source == "stop" {
+				c.call("session/interrupt", params)
+				if text, failed := parent.tool("send_message", message); !failed || text != errPaused.Error() {
+					t.Fatalf("send after Stop: %q, refused %v", text, failed)
+				}
+				if !listed(t, c, liveChild).Paused || len(queue()) != 0 {
+					t.Fatal("refused send resumed child or queued an input")
+				}
+				break
+			}
+			var id, receipt, from string
+			if source == "user" {
+				id = sendUserPrompt(t, c, liveChild, correction)
+			} else {
+				from = liveParent
+				var failed bool
+				receipt, failed = parent.tool("send_message", message)
+				if failed {
+					t.Fatal(receipt)
+				}
+			}
+			queued := expect(agent.UpdatePromptQueued)
+			if source == "parent" {
+				id = queued.MessageID
+				page := read()
+				if receipt != "Accepted "+id+" for "+liveChild+"." || !strings.HasSuffix(page, "1 queued; waiting: "+id+")") || strings.Contains(page, "[taken "+id+"]") {
+					t.Fatalf("receipt %q; waiting page: %s", receipt, page)
+				}
+			}
+			if q := queue(); len(q) != 1 || id == "" || id != queued.MessageID || q[0].MessageID != id || q[0].From != from || q[0].Text != correction {
+				t.Fatalf("waiting for %s: %+v", id, q)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "release-"+source), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if u := expect(agent.UpdateToolResult); u.ToolUseID != first.ToolUseID || u.Result.IsError {
+				t.Fatalf("first call: %+v", u)
+			}
+			if u := expect(agent.UpdatePrompt); u.MessageID != id || u.From != from || u.Text != correction {
+				t.Fatalf("taken: %+v", u)
+			}
+			if source == "parent" {
+				if page := read(); !strings.Contains(page, "[taken "+id+"]: "+correction) || strings.Contains(page, "waiting: "+id) {
+					t.Fatalf("after uptake: %s", page)
+				}
+			}
+			expect(agent.UpdateToolUse)
+			// The next step can use more tools; their number is the model's choice.
+			if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted {
+				t.Fatalf("turn failed: %+v", u.Result)
+			}
+			c.idle(liveChild)
+		}
+	})
+}
+
 // The test makes the MCP calls so routing and pause assertions do not depend on model tool selection.
 func TestLiveStopContract(t *testing.T) {
 	withLiveFamily(t, func(t *testing.T, name string, serve serveFamily) {

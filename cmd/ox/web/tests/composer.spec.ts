@@ -93,7 +93,7 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await page.screenshot({ path: info.outputPath("working.png") });
 });
 
-test("stops a working turn without losing the unsent text", async ({ page, oxd }) => {
+test("steers and stops a working turn without losing the unsent text", async ({ page, oxd }, info) => {
   await page.goto("/#b");
   const editor = message(page);
   const stop = button(page, "Stop");
@@ -103,7 +103,8 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   page.on("request", (r) => {
     if (r.method() !== "POST") return;
     const { method } = r.postDataJSON();
-    if (["session/send", "session/resume", "session/approve"].includes(method)) actions.push(method);
+    if (["session/send", "session/interrupt", "session/resume", "session/approve"].includes(method))
+      actions.push(method);
   });
   const replace = async (text: string) => {
     await expect(editor).toBeEditable();
@@ -120,7 +121,25 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   };
   await expect(stop).toBeEnabled();
   await expect(stop).toHaveAccessibleDescription("25% of 1,000 tokens used");
-  await editor.fill("draft");
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  const queue = transcript.getByRole("group", { name: "Queued input" });
+  const steer = "Try the smaller change.\nKeep the tests running.";
+  await editor.fill(steer);
+  const steered = sent(page, "session/send");
+  if (phone()) await send.click();
+  else await editor.press("Enter");
+  expect((await steered).postDataJSON().params).toEqual({ session_id: "b", text: steer });
+  await expect(queue).toHaveText(/Try the smaller change\.\s*Keep the tests running\./);
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue("");
+  await page.screenshot({ path: info.outputPath("steer-waiting.png") });
+  await oxd.notify("session/update", { session_id: "b", type: "prompt", message_id: "accepted-1", text: steer });
+  await expect(queue).toHaveCount(0);
+  await expect(transcript.getByRole("paragraph").filter({ hasText: "Try the smaller change." })).toHaveCount(1);
+  await page.keyboard.insertText("draft");
+  await expect(editor).toHaveValue("draft");
+  await page.screenshot({ path: info.outputPath("steer-taken.png") });
+  expect(actions).toEqual(["session/send"]);
   await expect(send).toBeEnabled();
   await expect(send).toHaveAccessibleDescription("25% of 1,000 tokens used");
   await send.click({ button: "right" });
@@ -190,7 +209,16 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
   await editor.fill("");
   await expect(stop).toBeEnabled();
   expect(interrupts).toEqual([]);
-  expect(actions).toEqual(["session/send", "session/send", "session/send"]);
+  expect(actions).toEqual([
+    "session/send",
+    "session/interrupt",
+    "session/send",
+    "session/interrupt",
+    "session/send",
+    "session/interrupt",
+    "session/send",
+    "session/interrupt",
+  ]);
 });
 
 test("restores a refused send ahead of text typed during the request", async ({ page }) => {

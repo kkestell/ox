@@ -2209,8 +2209,14 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	if queued.From != "" || queued.Text != userText {
 		t.Fatalf("prompt_queued is not the user's prompt: %+v", queued)
 	}
-	ms.fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
+	receipt, refused := ms.fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
+	if refused {
+		t.Fatal(receipt)
+	}
 	waiting := c.update(b, "prompt_queued")
+	if receipt != "Accepted "+waiting.MessageID+" for "+b+"." || queued.MessageID == waiting.MessageID {
+		t.Fatalf("receipt %q for user %s and parent %s", receipt, queued.MessageID, waiting.MessageID)
+	}
 	if waiting.MessageID == "" || waiting.From != a || waiting.FromLabel != "first from A" || waiting.Text != fromAText {
 		t.Fatalf("prompt_queued is not A's message: %+v", waiting)
 	}
@@ -2224,7 +2230,7 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
 		t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
 	}
-	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued)") {
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued; waiting: "+waiting.MessageID+")") || strings.Contains(text, "[taken "+waiting.MessageID+"]") {
 		t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
 	}
 	c.forget(b)
@@ -2280,10 +2286,14 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 
 	t.Log("a message starts a parked child")
 	c.forget(b)
-	if text, refused := fromA.tool("send_message", map[string]string{"to": b, "text": "/clear"}); refused || text != "Message queued for "+b+"." {
-		t.Fatalf("send_message returned %q, %v", text, refused)
+	receipt, refused := fromA.tool("send_message", map[string]string{"to": b, "text": "/clear"})
+	if refused {
+		t.Fatal(receipt)
 	}
 	queued := c.update(b, "prompt_queued")
+	if receipt != "Accepted "+queued.MessageID+" for "+b+"." {
+		t.Fatalf("receipt %q, queued %+v", receipt, queued)
+	}
 	if taken := c.update(b, "prompt"); taken.From != a || taken.FromLabel != "first from A" || taken.Text != "/clear" || taken.MessageID == "" || taken.MessageID != queued.MessageID {
 		t.Fatalf("the message was not taken with its sender: %+v", taken)
 	}
@@ -2327,12 +2337,15 @@ func TestMessagesWaitBehindQueuedInputs(t *testing.T) {
 	c, b := ms.c, ms.b
 
 	t.Log("inputs wait their turn in order")
-	approval, waitingInputs := ms.waiting("one from the user", "one from A")
+	approval, waitingInputs := ms.waiting("same correction", "same correction")
 	c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	for _, want := range waitingInputs {
 		if taken := c.update(b, "prompt"); taken.MessageID != want.MessageID || taken.From != want.From || taken.Text != want.Text || taken.FromLabel != want.FromLabel {
 			t.Fatalf("the next input %+v was not taken: %+v", want, taken)
 		}
+	}
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Count(text, "[taken "+waitingInputs[1].MessageID+"]: same correction") != 1 || strings.Contains(text, "waiting:") {
+		t.Fatalf("after uptake: %q", text)
 	}
 	for _, u := range c.updates(b) {
 		if u.Type == "prompt_queued" {
@@ -2377,7 +2390,7 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 		t.Fatalf("after Stop B is listed as %+v", got)
 	}
 
-	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
+	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, dropped[1].MessageID) || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
 }

@@ -265,6 +265,9 @@ it("keeps pending input separate from history until uptake", () => {
   expect(pending.rows).toBe(start.rows);
   expect(pending.tail).toBe(start.tail);
   expect([...pending.queued.keys()]).toEqual(["image", "a", "b", "reports"]);
+  const refused = project(pending, [{ type: "prompt_cancelled", message_id: "b", error: "Not added" }]);
+  expect([...refused.queued.keys()]).toEqual(["image", "a", "reports"]);
+  expect(refused.rows.at(-1)).toMatchObject({ kind: "error", text: "Not added" });
   const cancelled = project(pending, [{ type: "prompt_cancelled", message_id: "b", text: "same" }]);
   expect(cancelled.rows).toBe(start.rows);
   expect(cancelled.tail).toBe(start.tail);

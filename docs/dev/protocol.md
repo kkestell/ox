@@ -431,8 +431,9 @@ An accepted user prompt resumes a paused session. The harness takes that prompt
 before any machine input released by the resume. A prompt sent while the harness
 works may join the running turn or start a new turn after the previous `result`.
 A successful send publishes `prompt_queued` until the harness takes the prompt
-(`prompt`) or it is dropped (`prompt_cancelled`). A send while any input is
-still queued, including a message from another session
+(`prompt`) or it is dropped (`prompt_cancelled`). Queued input waits for the
+harness's next opportunity, not necessarily the end of the turn. A send while
+any input is still queued, including a message from another session
 ([`send_message`](#tools)), returns `-32002`. A send while a model or effort
 change is pending is held until the change applies, and is given to the harness
 even when the harness refused the change.
@@ -869,7 +870,7 @@ and before the `idle` or `background` that releases it:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prompt_queued`      | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                                                      | The prompt or message was accepted, behind every input the harness has not taken. The harness has not taken it yet. Each is announced once, at acceptance.                                                                                                                                                                                                                      |
 | `prompt`             | `turn_started_at` while working; `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                     | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                                                                                                                  |
-| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                                                      | This input was dropped before the harness took it, on interrupt, process exit, or a failed start. A new session's first prompt that could not be delivered names no images.                                                                                                                                                                                                     |
+| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports; optional `error`: string                                                                            | This input was dropped before the harness took it. `error` gives the reason when the harness refused the input or handled it outside the conversation. An interrupt, process exit, or failed start omits it. A new session's first prompt that could not be delivered names no images.                                                                                          |
 | `text_delta`         | `text`: string                                                                                                                                                                                                                                                      | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                                                                                                                             |
 | `reasoning_delta`    | `text`: string                                                                                                                                                                                                                                                      | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's or Pi's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                                                                                                                      |
 | `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                                                                                                                         | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                                                                                                                  |
@@ -1055,8 +1056,8 @@ running`.
 
 `send_message` takes `to`, the session ID of one of the caller's children, and
 `text`. It queues the text behind every input that session has not taken,
-starting the session first when parked, and returns `Message queued for <to>.`
-without waiting for delivery. Acceptance assigns `message_id` and publishes
+starting the session first when parked, and returns `Accepted <message_id> for
+<to>.` without waiting for delivery. Refusal returns no ID. Acceptance publishes
 `prompt_queued`. See [Session updates](#session-updates) for uptake,
 cancellation, and attribution, and [Drop notices](#drop-notices) for a message
 dropped before it is taken. A blank `to` or `text`, `to` naming the caller, a
@@ -1175,8 +1176,8 @@ one entry, and entries are separated by a blank line. A time is the update's, in
 
 - `prompt`: `[<time>] User: <text>`, with ` [images: <n>]` after the text of a
   prompt with images, or, with `from`, `[<time>] Message from <from_label>
-  (<from>): <text>`, or, with `reports`, `[<time>] Reports:` followed by one
-  line per report, `<from_label> (<from>): <text>`.
+  (<from>) [taken <message_id>]: <text>`, or, with `reports`, `[<time>]
+  Reports:` followed by one line per report, `<from_label> (<from>): <text>`.
 - `text_delta`: `Assistant: <text>`, including the text of a message still
   running.
 - `tool_use`: `Tool: <tool_name> <summary>`, the summary being the first of the
@@ -1200,8 +1201,12 @@ characters and ends in `…`.
 
 The page ends with a blank line and the state in parentheses: `(idle)`,
 `(background)`, `(running)`, `(parked)`, or `(waiting for approval: <tool
-names>)`, followed by `, <n> queued` when inputs wait, as in `(running, 2
-queued)`. A session with no history is the state line alone.
+names>)`. When inputs wait, the line includes their total and lists the IDs of
+outstanding messages from the reader, as in `(running, 2 queued; waiting: m1)`.
+Multiple waiting IDs are separated by `, `; no waiting IDs omits `; waiting:`.
+Only a taken entry proves uptake: absence from a page or the queue proves
+nothing about delivery. Uptake does not mean the model acted on the text. A
+session with no history is the state line alone.
 
 Arguments that do not decode, a blank `to`, `to` naming the caller, a session
 that does not exist, or a `cursor` outside `1` to the history's length is
@@ -1269,11 +1274,12 @@ Session ...
 ### Drop notices
 
 When a session drops a message its harness had not taken, on
-[`session/interrupt`](#sessioninterrupt) or when its agent ends or fails to
-start, it sends the message's sender a notice. A child's parent takes the notice
-with the child's [reports](#session-reports). The notice is a report whose
-`from`, `from_label`, and optional `from_name` identify the dropping session and
-whose `text` quotes the first 200 characters of the dropped message:
+[`session/interrupt`](#sessioninterrupt) or when its agent ends, fails to start,
+or refuses the input, it sends the message's sender a notice. A child's parent
+takes the notice with the child's [reports](#session-reports). The notice is a
+report whose `from`, `from_label`, and optional `from_name` identify the
+dropping session and whose `text` quotes the first 200 characters of the dropped
+message:
 
 ```text
 Ox dropped your message because <why> before it took the message. Your message began:
@@ -1282,7 +1288,8 @@ Ox dropped your message because <why> before it took the message. Your message b
 ```
 
 `<why>` is `the user stopped this session` for an interrupt, and `this session's
-agent exited or failed to start` otherwise.
+agent exited or failed to start` for an exit or failed start. A harness refusal
+instead begins `Ox dropped your message: <error>.` before the quoted excerpt.
 
 For a top-level session's first message the creator receives a separate
 `reports` input queued behind its untaken inputs, starting it if parked. If the

@@ -343,21 +343,40 @@ func TestPromptImages(t *testing.T) {
 	}
 }
 
-// A prompt an extension command handles, or one Pi refuses, is taken and
-// ends at once.
 func TestHandledAndRefusedPrompts(t *testing.T) {
-	f := newFixture(t, nil)
-	f.ready()
-	f.send("a")
-	c := f.one("prompt")
-	f.feed(response(c.ID, "prompt", true, `{"disposition":"handled"}`))
-	f.wantKinds("prompt_queued a", "state running a", "prompt a", "state idle a")
-	f.send("b")
-	c = f.one("prompt")
-	f.feed(response(c.ID, "prompt", false, ""))
-	f.wantKinds("prompt_queued b", "state running b", "prompt b", "result b", "state idle b")
-	if !f.a.Idle() {
-		t.Error("the agent is not idle")
+	for _, running := range []bool{false, true} {
+		for _, handled := range []bool{false, true} {
+			t.Run(fmt.Sprintf("running=%v/handled=%v", running, handled), func(t *testing.T) {
+				f := newFixture(t, nil)
+				if running {
+					f.running()
+					f.send("earlier")
+					f.feed(response(f.one("prompt").ID, "prompt", true, `{"disposition":"queued"}`))
+				} else {
+					f.ready()
+				}
+				f.send("later")
+				f.kinds()
+				f.feed(response(f.one("prompt").ID, "prompt", handled, `{"disposition":"handled"}`))
+				reason := "Pi refused the input: refused"
+				if handled {
+					reason = "Pi handled this input without adding it to the conversation"
+				}
+				if u := f.updates[0]; u.Error != reason || u.Interrupted {
+					t.Fatalf("cancellation: %+v", u)
+				}
+				if running {
+					f.wantKinds("prompt_cancelled later")
+					f.feed(userMessage)
+					f.wantKinds("prompt earlier")
+				} else {
+					f.wantKinds("prompt_cancelled later", "state idle later")
+				}
+				if f.a.Idle() == running || len(f.a.Snapshot().Queued) != 0 {
+					t.Fatalf("unexpected snapshot: %+v", f.a.Snapshot())
+				}
+			})
+		}
 	}
 }
 

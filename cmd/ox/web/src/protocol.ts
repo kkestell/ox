@@ -74,7 +74,8 @@ type Input = { message_id: string; text?: string } & (
 
 export type Update =
   | ({ type: "prompt"; turn_started_at?: string } & Input)
-  | ({ type: "prompt_queued" | "prompt_cancelled" } & Input)
+  | ({ type: "prompt_queued" } & Input)
+  | ({ type: "prompt_cancelled"; error?: string } & Input)
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
   | { type: "state"; state: Exclude<SessionState, "parked">; turn_started_at?: string }
   | ({ type: "approval" } & Approval)

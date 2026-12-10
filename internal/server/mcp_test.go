@@ -155,7 +155,7 @@ func TestReadSession(t *testing.T) {
 		"[" + stamp + "] User: hi",
 		"[" + stamp + "] User: see [images: 2]",
 		"[" + stamp + "] User: [images: 1]",
-		"[" + stamp + "] Message from Other label (other): hello",
+		"[" + stamp + "] Message from Other label (other) [taken m2]: hello",
 		"Assistant: Hello there",
 		"Tool: Bash " + strings.Repeat("x", 80) + "… (failed)",
 		"Tool: Read",

@@ -237,7 +237,6 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
               <Blocks blocks={tail.preview.open} />
             </div>
           )}
-          {since && <WorkingRow since={since} />}
           {pending.length > 0 && (
             // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
             <div role="group" aria-label="Queued input" className={styles.queued}>
@@ -254,6 +253,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
               ))}
             </div>
           )}
+          {since && <WorkingRow since={since} />}
         </div>
       </section>
       {follow.show && (
