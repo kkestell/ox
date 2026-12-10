@@ -24,6 +24,36 @@
   margin: var(--space-4) 0 var(--space-6);
 }
 
+.lightbox[open] {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  min-width: var(--dialog-width);
+  min-height: min(var(--dialog-width), 90%);
+  max-width: 90%;
+  max-height: 90%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  --color-label: var(--color-lightbox-foreground);
+  --color-label-secondary: var(--color-lightbox-foreground);
+}
+
+/* The preview's empty space acts as backdrop; only the image receives clicks. */
+.lightbox > * {
+  pointer-events: none;
+}
+
+.lightbox img {
+  max-height: var(--lightbox-image-height);
+  pointer-events: auto;
+}
+
+.lightbox::backdrop {
+  background: var(--color-lightbox-overlay);
+}
+
 .closingForm {
   display: flex;
   flex-wrap: wrap;

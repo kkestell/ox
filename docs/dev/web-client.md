@@ -82,7 +82,8 @@ every level on the route's parent chain and shows only the deepest, so a level
 keeps its scroll and state under the ones above it. On the phone, the session
 level and centered dialogs follow the visual viewport's insets and the safe
 area, so the transcript, the composer, and a prompt stay above the on-screen
-keyboard.
+keyboard. On the desktop, transcript images open in a modal lightbox so the chat
+stays in place; on the phone they occupy their own level in the stack.
 
 ## Decisions
 
