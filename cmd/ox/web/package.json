@@ -7,7 +7,7 @@
     "lint": "biome check . && tsc",
     "fix": "biome check --write .",
     "format": "biome format --write .",
-    "test": "vitest run && playwright install --only-shell chromium webkit && playwright test"
+    "test": "../../../scripts/one-at-a-time.sh sh -c 'vitest run && playwright install --only-shell chromium webkit && playwright test'"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

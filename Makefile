@@ -57,7 +57,7 @@ build-go: $(WEB_DIST)
 	go build -race -buildvcs=false -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 test-go: lint-go
-	go test -race ./...
+	scripts/one-at-a-time.sh go test -race ./...
 
 lint-go: $(GOLANGCI_LINT) $(WEB_DIST)
 	gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go') | (! grep .)
@@ -126,7 +126,7 @@ update-fixtures:
 # test-live drives real Claude Code with Haiku, Ur through OpenRouter, and Pi
 # with Haiku, through oxd.
 test-live:
-	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
+	OX_LIVE=1 scripts/one-at-a-time.sh go test -race -count=1 -run TestLive -v ./internal/server
 
 # measure prints size and complexity of every tracked Go file, as staged.
 measure:
