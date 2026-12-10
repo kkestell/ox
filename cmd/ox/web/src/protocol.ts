@@ -52,7 +52,10 @@ export type Approval = { request_id: string; request: unknown };
 export type ApprovalResponse =
   | { behavior: "allow"; updatedInput?: Record<string, unknown> }
   | { behavior: "deny"; message?: string };
+export type FollowUp = { message_id: string; text: string; images?: string[] };
+export type FollowUpPatch = { text?: string; remove_image_ids?: string[]; images?: string[] };
 export type SessionSnapshot = Settings & {
+  follow_ups?: FollowUp[];
   state: SessionState;
   pending?: ModelEffort;
   history: Update[];
@@ -111,6 +114,9 @@ export type Methods = {
   "session/image": [{ session_id: string; image_id: string }, ImageData];
   "session/get": [{ session_id: string }, SessionSnapshot];
   "session/send": [{ session_id: string; text: string; images?: string[] }, { message_id: string }];
+  "session/queue_follow_up": Methods["session/send"];
+  "session/edit_follow_up": [{ session_id: string; message_id: string } & FollowUpPatch, Empty];
+  "session/remove_follow_up": [{ session_id: string; message_id: string }, Empty];
   "workspace/get": [{ workspace_id: string }, { repository: boolean }];
   "session/create": [
     Defaults & { workspace_id: string; worktree?: true; text: string; images?: string[] },
@@ -146,6 +152,7 @@ export type Notifications = {
   "session/unread": { session_id: string; unread: number };
   "session/read": { session_id: string };
   "session/update": { session_id: string } & Update;
+  "session/follow_ups": { session_id: string; follow_ups: FollowUp[]; error?: string };
   "session/configured": Settings & { session_id: string; pending?: ModelEffort; error?: string };
 };
 
@@ -169,6 +176,7 @@ const knownMethods = {
   "session/read": true,
   "session/update": true,
   "session/configured": true,
+  "session/follow_ups": true,
 } satisfies Record<keyof Notifications, true>;
 
 export function isKnownNotification(notification: WireNotification): notification is Notification {

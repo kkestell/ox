@@ -1,5 +1,5 @@
 import { type Attachment, base64, byteCount, maxImageBytes, storedKeys } from "./attachment.ts";
-import type { SettingsPatch } from "./protocol.ts";
+import type { FollowUp, FollowUpPatch, SettingsPatch } from "./protocol.ts";
 import { type ListedSession, working } from "./protocol.ts";
 
 export type Prompt = { readonly text: string; readonly images?: readonly Attachment[] };
@@ -10,14 +10,16 @@ export const ready = (editor: Editor) =>
 export function wirePrompt({ text, images }: Prompt) {
   return images?.length ? { text, images: images.map((image) => base64(image.bytes)) } : { text };
 }
-export type PromptOperation = ({ readonly kind: "send" } & Prompt) | { readonly kind: "interrupt" };
+export type PromptOperation = ({ readonly kind: "send" | "queue" } & Prompt) | { readonly kind: "interrupt" };
 export type Operation = PromptOperation | { readonly kind: "configure"; readonly patch: SettingsPatch };
 export type ComposerState = Editor & { readonly pending?: Operation };
 export const emptyComposer: ComposerState = { text: "" };
 export type Composers = ReadonlyMap<string, ComposerState>;
 
 export function eligible(session: ListedSession, draft: ComposerState, kind: PromptOperation["kind"]): boolean {
-  return !session.archived && !draft.pending && (kind === "send" ? ready(draft) : working(session.state));
+  if (session.archived || draft.pending) return false;
+  if (kind === "interrupt") return working(session.state);
+  return ready(draft) && (kind === "send" || (working(session.state) && !session.paused));
 }
 
 export function primary(session: ListedSession, draft: ComposerState) {
@@ -29,6 +31,22 @@ export function sendOnReturn(layout: "desktop" | "phone", key: string, shift: bo
   return layout === "desktop" && key === "Enter" && !shift && !composing;
 }
 
+export function editPatch(
+  row: FollowUp,
+  text: string | undefined,
+  removed: string[],
+  added: Attachment[],
+): FollowUpPatch | undefined {
+  const remove = removed.filter((id) => row.images?.includes(id));
+  if (!(text ?? row.text).trim() && !(row.images?.some((id) => !remove.includes(id)) || added.length)) return;
+  if ((text === undefined || text === row.text) && !remove.length && !added.length) return;
+  return {
+    ...(text !== undefined && text !== row.text && { text }),
+    ...(remove.length > 0 && { remove_image_ids: remove }),
+    ...(added.length > 0 && { images: added.map((im) => base64(im.bytes)) }),
+  };
+}
+
 export function restore(taken: string, text: string) {
   return taken && text ? `${taken}\n${text}` : taken || text;
 }
@@ -38,7 +56,7 @@ export function restored(taken: Prompt, later: Prompt): Prompt {
   return { text: restore(taken.text, later.text), images: images.length ? images : undefined };
 }
 export function unsent(draft: ComposerState): Prompt {
-  return draft.pending?.kind === "send" ? restored(draft.pending, draft) : draft;
+  return draft.pending && "text" in draft.pending ? restored(draft.pending, draft) : draft;
 }
 export const messagesKey = "ox.messages";
 

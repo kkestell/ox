@@ -121,8 +121,10 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.createSession(reply, id, params)
 	case "session/get":
 		s.getSession(reply, id, params)
-	case "session/send":
-		s.sendSession(reply, id, params)
+	case "session/send", "session/queue_follow_up":
+		s.sendSession(reply, id, params, request.Method == "session/queue_follow_up")
+	case "session/edit_follow_up", "session/remove_follow_up":
+		s.changeFollowUp(reply, id, params, request.Method == "session/remove_follow_up")
 	case "session/image":
 		s.imageSession(reply, id, params)
 	case "session/list_folder":
@@ -578,9 +580,10 @@ func (s *Server) getSession(reply replyFunc, id, params json.RawMessage) {
 		reply(jsonrpc.Success(id, struct {
 			agent.Snapshot
 			agent.Settings
-			Pending *agent.ModelEffort `json:"pending,omitempty"`
-			History []agent.Update     `json:"history"`
-		}{sess.snapshot(), sess.settings, sess.pending(), history}))
+			Pending   *agent.ModelEffort `json:"pending,omitempty"`
+			History   []agent.Update     `json:"history"`
+			FollowUps []followUp         `json:"follow_ups,omitempty"`
+		}{sess.snapshot(), sess.settings, sess.pending(), history, sess.followUps()}))
 	})
 }
 
@@ -591,7 +594,6 @@ const maxImageBytes = 10 << 20
 // its bytes.
 func decodeImages(encoded []string) ([]agent.Image, error) {
 	var images []agent.Image
-	total := 0
 	for _, e := range encoded {
 		data, err := base64.StdEncoding.DecodeString(e)
 		if err != nil {
@@ -600,9 +602,6 @@ func decodeImages(encoded []string) ([]agent.Image, error) {
 		image, ok := agent.NewImage(data)
 		if !ok {
 			return nil, errors.New("images must be PNG, JPEG, GIF, or WebP")
-		}
-		if total += len(data); total > maxImageBytes {
-			return nil, errors.New("images are larger than 10 MiB")
 		}
 		images = append(images, image)
 	}
@@ -617,21 +616,31 @@ type promptParams struct {
 
 // checkPrompt resolves a user prompt into the exact input delivered to an agent.
 func (s *Server) checkPrompt(harness string, p promptParams) (agent.Input, error) {
+	images, err := decodeImages(p.Images)
+	if err != nil {
+		return agent.Input{}, &codedError{jsonrpc.InvalidParams, err.Error()}
+	}
+	return s.resolvePrompt(harness, newID(), p.Text, images)
+}
+
+func (s *Server) resolvePrompt(harness, id, prompt string, images []agent.Image) (agent.Input, error) {
 	refuse := func(message string) (agent.Input, error) {
 		return agent.Input{}, &codedError{jsonrpc.InvalidParams, message}
 	}
 	switch {
-	case strings.TrimSpace(p.Text) == "" && len(p.Images) == 0:
+	case strings.TrimSpace(prompt) == "" && len(images) == 0:
 		return refuse("text or images are required")
-	case len(p.Text) > 1<<20:
+	case len(prompt) > 1<<20:
 		return refuse("prompt is larger than 1 MiB")
 	}
-	images, err := decodeImages(p.Images)
-	if err != nil {
-		return refuse(err.Error())
+	total := 0
+	for _, im := range images {
+		if total += len(im.Data); total > maxImageBytes {
+			return refuse("images are larger than 10 MiB")
+		}
 	}
-	input := agent.Input{MessageID: newID(), Text: p.Text, Images: images, Content: p.Text}
-	text := strings.TrimSpace(p.Text)
+	input := agent.Input{MessageID: id, Text: prompt, Images: images, Content: prompt}
+	text := strings.TrimSpace(prompt)
 	if !strings.HasPrefix(text, "/") {
 		return input, nil
 	}
@@ -666,7 +675,7 @@ func (s *Server) checkPrompt(harness string, p promptParams) (agent.Input, error
 	return refuse("Unknown skill: " + name)
 }
 
-func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage) {
+func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, later bool) {
 	var input struct {
 		SessionID string `json:"session_id"`
 		promptParams
@@ -681,7 +690,11 @@ func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage) {
 			reply(failure(id, err))
 			return
 		}
-		messageID, err := sess.sendPrompt(prompt)
+		send := sess.sendPrompt
+		if later {
+			send = sess.queueFollowUp
+		}
+		messageID, err := send(prompt)
 		if err != nil {
 			reply(failure(id, err))
 			return
@@ -704,6 +717,10 @@ func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
+		if image := sess.followUpImage(input.ImageID); image != nil {
+			reply(jsonrpc.Success(id, imageData{image.MimeType, image.Data}))
+			return
+		}
 		image, err := s.store.Image(sess.id, input.ImageID)
 		switch {
 		case err != nil:

@@ -49,7 +49,10 @@ The stand-in runs no harness, so a prompt fails with "the stand-in oxd runs no
 harness", except in a session with `accept_prompts: true`, which queues one
 prompt and shows it working until interrupted. Tests send any notification `oxd`
 would send with `stand-in/notify`, `{ method, params }`, and the stand-in keeps
-the state it changes for later calls.
+the state it changes for later calls. Accepting sessions also accept follow-up
+queue, edit, and remove requests. To simulate handoff, replace the list with
+`session/follow_ups`, then send the corresponding prompt updates; the stand-in
+does not schedule turns.
 
 The web client's Playwright tests in `cmd/ox/web/tests` use the stand-in the
 same way: each writes a scene of its own onto `_base.json`, serves it, and opens

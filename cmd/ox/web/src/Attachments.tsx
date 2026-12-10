@@ -38,28 +38,38 @@ function Preview({ image, name }: { image: Attachment; name: string }) {
 }
 export function Attachments({
   images,
+  stored,
   disabled,
   onRemove,
 }: {
   images?: readonly Attachment[];
+  stored?: { session: string; ids: string[] };
   disabled: boolean;
   onRemove: (key: string) => void;
 }) {
-  if (!images?.length) return null;
+  const all = [...(stored?.ids ?? []), ...(images ?? [])];
+  if (!all.length) return null;
   return (
     <section
       className={classNames(composerStyles.backCard, styles.strip)}
       aria-label="Attachments"
       aria-disabled={disabled}
     >
-      {images.map((image, i) => (
-        <div className={styles.thumb} key={image.key}>
-          <Preview image={image} name={`Image ${i + 1} of ${images.length}`} />
+      {all.map((image, i) => (
+        <div className={styles.thumb} key={typeof image === "string" ? image : image.key}>
+          {typeof image === "string" ? (
+            <img
+              src={`/images/${encodeURIComponent(stored!.session)}/${encodeURIComponent(image)}`}
+              alt={`Attachment ${i + 1} of ${all.length}`}
+            />
+          ) : (
+            <Preview image={image} name={`Image ${i + 1} of ${all.length}`} />
+          )}
           <IconButton
             icon={X}
             label={`Remove Image ${i + 1}`}
             disabled={disabled}
-            onClick={() => onRemove(image.key)}
+            onClick={() => onRemove(typeof image === "string" ? image : image.key)}
           />
         </div>
       ))}

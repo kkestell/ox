@@ -45,7 +45,9 @@ Two background programs run Ox, each started when you log in:
 
 After **Quit**, Ox stays stopped until you log in again or start it with `make
 run`; see [Install Ox](installation.md). When `oxd` starts, every session is
-parked. Restarting Ox does not clear a pause or unarchive a session.
+parked. Follow-ups not yet handed to the harness are held in daemon memory:
+quitting or restarting Ox discards them. Neither parking nor Resume replays
+them. Restarting Ox does not clear a pause or unarchive a session.
 
 ## Parking
 

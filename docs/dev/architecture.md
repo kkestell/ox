@@ -99,13 +99,13 @@ it posts an operation there, and its response is queued from there, so a
 response lands after every update it reflects and before every update it does
 not.
 
-| Owner                        | Owns                                                                                                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session goroutine            | The session's settings and pending model and effort change, its resume token, its history and read position, and its running agent and park timer.                      |
-| The agent                    | Every input the harness has not taken, until it is taken or dropped, and every approval waiting on the user or the decision model. The harness decides when each moves. |
-| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.         |
-| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                           |
-| `worktreeGit`                | Ox's git commands on worktrees, process-wide, so two `git worktree add`s in one repository never run at once. Never held with `Server.mu`.                              |
+| Owner                        | Owns                                                                                                                                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session goroutine            | The session's settings and pending model and effort change, its resume token, its history and read position, and its running agent and park timer.                                  |
+| The agent                    | Every input handed to the agent but not yet taken, until it is taken or dropped, and every approval waiting on the user or the decision model. The harness decides when each moves. |
+| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                     |
+| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                       |
+| `worktreeGit`                | Ox's git commands on worktrees, process-wide, so two `git worktree add`s in one repository never run at once. Never held with `Server.mu`.                                          |
 
 Changes to membership and archive state, and `workspace/list`, queue their
 messages under `Server.mu`, so every connection sees them in one order.
@@ -154,8 +154,11 @@ at once while its process exits in the background.
 delivering it: a built-in command becomes a typed command for the harness, and a
 skill invocation is expanded from the installed skill, keeping the prompt's text
 for history. Messages and reports between sessions are not classified. The
-session hands every input to its agent as it arrives, starting a parked session
-first.
+session starts a parked agent for direct input and holds input behind a pending
+configuration. Its owner keeps editable user follow-ups separately in memory,
+handing off only the oldest when the foreground turn has ended, configuration is
+settled, and the agent has no untaken input. Direct input need not wait behind
+these later tasks.
 
 **Pause.** The session's goroutine owns its stored pause. The harness reports
 how a turn ended; the owner records whether Ox targeted that turn with Stop,

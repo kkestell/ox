@@ -46,7 +46,8 @@ type phaseRunning struct {
 	// held is the input sent while a choice or a configuration waits, oldest
 	// first, which the agent gets once neither does, so it runs on the new
 	// settings.
-	held []agent.Input
+	held      []agent.Input
+	followUps []agent.Input // editable user tasks not yet handed to the agent
 }
 
 // A Stop targets at most one result, even if the harness publishes another
@@ -122,7 +123,7 @@ func (sess *session) free() bool {
 	case phaseParked:
 		return true
 	case *phaseRunning:
-		return p.agent.Idle() && len(p.held) == 0
+		return p.agent.Idle() && len(p.held) == 0 && len(p.followUps) == 0
 	default:
 		return false
 	}
@@ -180,6 +181,9 @@ func (sess *session) settle() {
 	}
 	if !r.waiting() {
 		sess.release(r)
+		if len(r.followUps) > 0 && r.agent.Idle() {
+			sess.handOff(r)
+		}
 	}
 }
 
@@ -308,7 +312,7 @@ func (sess *session) armPark() {
 	if !ok {
 		return
 	}
-	parkable := sess.server.parkAfter > 0 && r.agent.Parkable()
+	parkable := sess.server.parkAfter > 0 && len(r.followUps) == 0 && r.agent.Parkable()
 	switch {
 	case !parkable && r.parkTimer != nil:
 		r.parkTimer.Stop()
@@ -390,6 +394,7 @@ func (sess *session) settleEnded(r *phaseRunning) {
 		sess.adopt(sess.settings.With(*r.choice))
 	}
 	sess.dropHeld(r, false)
+	sess.clearFollowUps(r)
 }
 
 // retire drops the agent that has ended, keeping what tells when its

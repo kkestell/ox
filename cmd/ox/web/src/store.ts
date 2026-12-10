@@ -14,7 +14,7 @@ import {
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
 import { type Files, type Preview, sessionFileLinks } from "./files.ts";
-import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
+import type { Catalog, FollowUp, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
 import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
@@ -81,6 +81,7 @@ export type State = {
 
 type SessionReadings = {
   readonly transcript: Transcript;
+  readonly follow_ups: FollowUp[];
   readonly configuration: Configuration;
   readonly usageStatus: UsageStatus;
 };
@@ -221,8 +222,10 @@ export function createStore(composers: Composers = new Map()) {
       const session = listedSession(state, id);
       const draft = composer(state, id);
       if (!session || !eligible(session, draft, kind)) return;
-      const pending: Operation = kind === "send" ? { kind, text: draft.text, images: draft.images } : { kind };
-      putComposer(id, { ...(kind === "send" ? emptyComposer : draft), pending, error: undefined });
+      if (kind === "queue" && !(state.link === "connected" && state.load?.status === "loaded" && state.load.id === id))
+        return;
+      const pending: Operation = kind === "interrupt" ? { kind } : { kind, text: draft.text, images: draft.images };
+      putComposer(id, { ...("text" in pending ? emptyComposer : draft), pending, error: undefined });
       return pending;
     },
     beginConfigure(id: string, selection: Selection) {
@@ -250,7 +253,7 @@ export function createStore(composers: Composers = new Map()) {
       }
       putComposer(id, {
         ...draft,
-        ...(error !== undefined && request.kind === "send" ? restored(request, draft) : {}),
+        ...(error !== undefined && "text" in request ? restored(request, draft) : {}),
         pending: undefined,
         error,
       });
@@ -269,8 +272,14 @@ export function createStore(composers: Composers = new Map()) {
       if (load?.status === "loaded") {
         const updates: Update[] = [];
         let configuration = load.configuration;
+        let follow_ups = load.follow_ups;
         for (const { method, params } of notifications) {
           if (method === "session/update" && params.session_id === load.id) updates.push(params);
+          if (method === "session/follow_ups" && params.session_id === load.id) {
+            follow_ups = params.follow_ups;
+            if (params.error)
+              next = { ...next, dialog: { kind: "failed", title: "Follow-up Not Delivered", message: params.error } };
+          }
           if (method === "session/configured" && params.session_id === load.id) {
             const { model, effort, permission_mode, pending, error } = params;
             configuration = { model, effort, permission_mode, pending };
@@ -279,8 +288,13 @@ export function createStore(composers: Composers = new Map()) {
         }
         const transcript = project(load.transcript, updates, undefined, sessionFileLinks(listedSession(next, load.id)));
         const usageStatus = projectUsage(load.usageStatus, updates);
-        if (transcript !== load.transcript || configuration !== load.configuration || usageStatus !== load.usageStatus)
-          next = { ...next, load: { ...load, transcript, configuration, usageStatus } };
+        if (
+          transcript !== load.transcript ||
+          configuration !== load.configuration ||
+          usageStatus !== load.usageStatus ||
+          follow_ups !== load.follow_ups
+        )
+          next = { ...next, load: { ...load, transcript, configuration, usageStatus, follow_ups } };
       }
       set(next.listing !== state.listing ? pruneComposers(next) : next);
     },
@@ -362,7 +376,7 @@ export function createStore(composers: Composers = new Map()) {
     },
     loaded(
       request: PendingLoad,
-      { history, approvals, queued, model, effort, permission_mode, pending }: SessionSnapshot,
+      { history, approvals, queued, follow_ups = [], model, effort, permission_mode, pending }: SessionSnapshot,
     ) {
       if (state.load !== request) return;
       const transcript = project(
@@ -381,6 +395,7 @@ export function createStore(composers: Composers = new Map()) {
           id: request.id,
           status: "loaded",
           transcript,
+          follow_ups,
           configuration: { model, effort, permission_mode, pending },
           usageStatus: projectUsage(emptyUsage, history),
         },
@@ -522,6 +537,7 @@ function reduce(state: State, notification: Notification): State {
       return { ...next, composers: new Map(next.composers).set(session_id, { ...editor, reading: undefined }) };
     }
     case "session/configured":
+    case "session/follow_ups":
       return state;
     case "session/update": {
       const update = notification.params;

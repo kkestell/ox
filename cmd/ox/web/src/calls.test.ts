@@ -171,6 +171,7 @@ function recordingRpc(workspaces = listing("a", "b")) {
           }),
         );
       case "session/create":
+      case "session/queue_follow_up":
       case "session/send":
       case "session/approve":
       case "session/configure":
@@ -594,16 +595,17 @@ it("clears the selected session when reconnect's replacement listing loses it", 
   expect(store.get().load).toBeUndefined();
 });
 
-it("takes a send once and restores a refusal to its originating draft", async () => {
+it.each(["send", "queue"] as const)("takes %s once and restores a refusal to its originating draft", async (kind) => {
   await load("a");
   const draft = (id = "a") => composer(store.get(), id);
+  store.apply([{ method: "session/update", params: { session_id: "a", type: "state", state: "running" } }]);
   store.editComposer("a", " first ");
-  expect(sendPrompt("a")).toBe(true);
+  expect(sendPrompt("a", kind)).toBe(true);
   expect(draft().text).toBe("");
   store.editComposer("a", "next");
-  expect(sendPrompt("a")).toBe(false);
+  expect(sendPrompt("a", kind)).toBe(false);
   expect(recording.operations[0]).toMatchObject({
-    method: "session/send",
+    method: kind === "send" ? "session/send" : "session/queue_follow_up",
     params: { session_id: "a", text: " first " },
   });
   expect(configureSession("a", { field: "model", harness: "pi", value: "other" })).toBe(false);

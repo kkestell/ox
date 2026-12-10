@@ -110,6 +110,10 @@ remains within reach.
   `useSyncExternalStore`, and a selector returns a held value or a primitive. A
   component re-renders only when what it reads changes; React context would
   re-render every consumer, and selectors are all a state library would add.
+- **Follow-ups are selected-session readings.** The daemon's ordered list
+  replaces the previous one on load or notification; it is neither transcript
+  history nor a browser draft. A row editor holds only its unsubmitted changes,
+  independently of the message box.
 - **The transcript renders apart from the shell.** `App` subscribes to the
   shell's state, not the transcript, and the transcript and composer are
   siblings, so streaming renders neither the shell nor the composer, and typing

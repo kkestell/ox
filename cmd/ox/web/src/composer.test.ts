@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   decodeComposers,
+  editPatch,
   eligible,
   emptyComposer,
   encodeComposers,
@@ -32,6 +33,9 @@ it.each<SessionState>(["parked", "idle", "background", "running", "requires_acti
       });
       const paused = { ...session, paused: true };
       expect(primary(paused, draft)).toEqual(primary(session, draft));
+      expect(eligible(session, draft, "queue")).toBe(working && !blank);
+      expect(eligible(paused, draft, "queue")).toBe(false);
+      expect(eligible({ ...session, archived: true }, draft, "queue")).toBe(false);
       expect(eligible(session, draft, "interrupt")).toBe(working);
       expect(primary({ ...paused, archived: true }, draft).enabled).toBe(false);
       expect(primary(session, { ...draft, pending: { kind: "interrupt" } }).enabled).toBe(false);
@@ -45,17 +49,31 @@ it("sends only for desktop Return without shift or composition", () => {
   expect(sendOnReturn("phone", "Enter", false, false)).toBe(false);
   expect(sendOnReturn("desktop", "Escape", false, false)).toBe(false);
 });
-it("persists taken image keys ahead of current ones and gates pending reads or oversized restores", () => {
-  const first = { key: "one", bytes: new Uint8Array(10 << 20), type: "image/png" };
-  const next = { ...first, key: "two", bytes: new Uint8Array(1) };
-  expect(ready({ text: "", images: [first] })).toBe(true);
-  expect(ready({ text: "x", reading: new Set([Symbol()]) })).toBe(false);
-  expect(ready({ text: "", images: [first, next] })).toBe(false);
-  const saved = encodeComposers(
-    new Map([["s", { text: "later", images: [next], pending: { kind: "send", text: "", images: [first] } }]]),
-  );
-  expect(JSON.parse(saved)).toEqual([["s", "later", ["one", "two"]]]);
-  expect(restore("", "later")).toBe("later");
+it.each(["send", "queue"] as const)(
+  "persists %s image keys ahead of current ones and gates pending reads or oversized restores",
+  (kind) => {
+    const first = { key: "one", bytes: new Uint8Array(10 << 20), type: "image/png" };
+    const next = { ...first, key: "two", bytes: new Uint8Array(1) };
+    expect(ready({ text: "", images: [first] })).toBe(true);
+    expect(ready({ text: "x", reading: new Set([Symbol()]) })).toBe(false);
+    expect(ready({ text: "", images: [first, next] })).toBe(false);
+    const saved = encodeComposers(
+      new Map([["s", { text: "later", images: [next], pending: { kind, text: "", images: [first] } }]]),
+    );
+    expect(JSON.parse(saved)).toEqual([["s", "later", ["one", "two"]]]);
+    expect(restore("", "later")).toBe("later");
+  },
+);
+it("patches only changed follow-up fields and refuses empty or unchanged prompts", () => {
+  const row = { message_id: "a", text: "", images: ["one", "two"] };
+  expect(editPatch(row, undefined, [], [])).toBeUndefined();
+  expect(editPatch(row, " ", ["one", "two"], [])).toBeUndefined();
+  expect(editPatch(row, undefined, ["one"], [])).toEqual({ remove_image_ids: ["one"] });
+  expect(editPatch(row, "new", [], [])).toEqual({ text: "new" });
+  expect(editPatch(row, undefined, ["two"], [{ key: "new", bytes: new Uint8Array([1]), type: "image/png" }])).toEqual({
+    remove_image_ids: ["two"],
+    images: ["AQ=="],
+  });
 });
 it("restores the taken text ahead of later editing and saves only unsent text", () => {
   expect(restore("first", "")).toBe("first");
