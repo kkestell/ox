@@ -48,6 +48,10 @@ it. It signs the binaries with the identity
 - **Harnesses:** `make test-live` drives real Claude Code, Ur, and Pi through
   `oxd`.
 
+On macOS, the Go, web, and live suites run one at a time across every checkout
+on the machine: each waits for the lock in
+`~/.local/state/ox/test.lock` that `scripts/one-at-a-time.sh` holds.
+
 CI checks the documentation's formatting and runs `make test-go` and
 `make lint-web` on every pull request.
 
