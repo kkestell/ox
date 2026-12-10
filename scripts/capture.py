@@ -4,8 +4,8 @@
 The scenes are scripts/screenshots.py's, in docs/screenshots/*.json. This
 captures the web client in headless Playwright, served by the `ox` relay from
 the stand-in oxd, and writes .state/screenshots/<scene>/<platform>-<scheme>.png.
-A scene with "docs" set illustrates the documentation: its captures are framed
-and copied to docs/images/<scene>-<platform>-<scheme>.png.
+A scene with "docs" set illustrates the documentation: its captures are copied
+to docs/images/<scene>-<platform>-<scheme>.png.
 
     scripts/capture.py                          # every scene, desktop and phone
     scripts/capture.py --platform phone hero    # selected scenes, phone only
@@ -74,7 +74,7 @@ def web_job(scene, platform, url, files, out):
     select_id = scene.get("select")
     return dict(job, scale=SCALES[platform], web=str(WEB), url=url + (f"#{select_id}" if select_id else ""),
                 storage=storage, files=files, actions=scene.get(f"{platform}_actions", []),
-                frame=bool(scene.get("docs")), capture=scene.get(f"{platform}_capture"), out={scheme: str(out(scheme)) for scheme in SCHEMES})
+                capture=scene.get(f"{platform}_capture"), out={scheme: str(out(scheme)) for scheme in SCHEMES})
 
 
 def capture_web(state, ox, scene, platform, out):

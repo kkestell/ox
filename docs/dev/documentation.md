@@ -66,11 +66,9 @@ make screenshots ONLY="parity-tools" PLATFORM=phone  # selected scenes and platf
 ```
 
 A scene with `docs` set illustrates the README or a guide. Its captures are
-framed like the window or screen they show, with rounded corners and a drop
-shadow on a transparent margin, and copied to
-`docs/images/<scene>-<platform>-<scheme>.png`, which the documents embed with
-`<picture>`: a `<source media="(prefers-color-scheme: dark)">` for the dark
-capture and an `<img>` with alt text for the light one.
+copied directly to `docs/images/<scene>-<platform>-<scheme>.png`, which the
+documents embed with `<picture>`: a `<source media="(prefers-color-scheme:
+dark)">` for the dark capture and an `<img>` with alt text for the light one.
 
 [`scripts/capture.py`](../../scripts/capture.py) builds the web client and `ox`,
 serves each scene, and captures it with Playwright. A scene's `platforms` lists

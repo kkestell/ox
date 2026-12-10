@@ -6,7 +6,6 @@
 // desktop_actions and phone_actions take are listed in
 // docs/dev/documentation.md.
 
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -91,40 +90,6 @@ const painted = (page) =>
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
 
-// FRAME is how a documentation capture is framed, in CSS pixels: rounded
-// like the window or screen it shows, with a hairline edge and a drop shadow
-// on a transparent margin.
-const FRAME = {
-  margin: 48,
-  radius: job.mobile ? 40 : 12,
-  shadow: {
-    light: "0 0 0 0.5px rgb(0 0 0 / 0.15), 0 20px 48px rgb(0 0 0 / 0.25)",
-    dark: "0 0 0 0.5px rgb(255 255 255 / 0.18), 0 20px 48px rgb(0 0 0 / 0.6)",
-  },
-};
-
-// frame redraws the capture at path inside FRAME, in place.
-async function frame(path, scheme) {
-  const png = readFileSync(path);
-  const image = `data:image/png;base64,${png.toString("base64")}`;
-  // A PNG's header holds its pixel width and height at bytes 16 and 20.
-  const width = png.readUInt32BE(16) / job.scale;
-  const height = png.readUInt32BE(20) / job.scale;
-  const context = await browser.newContext({
-    viewport: { width: width + 2 * FRAME.margin, height: height + 2 * FRAME.margin },
-    deviceScaleFactor: job.scale,
-  });
-  const page = await context.newPage();
-  await page.setContent(
-    `<body style="margin:0;background:transparent"><img src="${image}" style="display:block;` +
-      `margin:${FRAME.margin}px;width:${width}px;height:${height}px;border-radius:${FRAME.radius}px;` +
-      `box-shadow:${FRAME.shadow[scheme]}"></body>`,
-  );
-  await page.locator("img").evaluate((img) => img.decode());
-  await page.screenshot({ path, omitBackground: true });
-  await context.close();
-}
-
 const browser = await playwright[job.browser].launch({ headless: true });
 try {
   for (const [scheme, out] of Object.entries(job.out)) {
@@ -178,7 +143,6 @@ try {
     if (job.capture) await target(page, ...job.capture).screenshot(shot);
     else await page.screenshot(shot);
     check();
-    if (job.frame) await frame(out, scheme);
     await context.close();
   }
 } catch (error) {
