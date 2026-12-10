@@ -76,6 +76,7 @@ type client struct {
 	messages chan message
 	backlog  []message // read but not yet matched, oldest first
 	nextID   int
+	inBubble bool // synctest bounds waits itself and forbids T.Deadline
 }
 
 func connect(t *testing.T, s *Server) *client {
@@ -113,7 +114,10 @@ func (c *client) next(matches func(message) bool) message {
 			return m
 		}
 	}
-	expired := expiry(c.t)
+	var expired <-chan time.Time
+	if !c.inBubble {
+		expired = expiry(c.t)
+	}
 	for {
 		select {
 		case m, ok := <-c.messages:

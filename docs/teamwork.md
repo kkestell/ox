@@ -78,7 +78,9 @@ agent started, and each **From:** row is a child's report.
 - **Depth:** children nest at most [`max_child_depth`](configuration.md#fields)
   levels below their top-level session, two by default.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
-  Archiving a session archives its whole family.
+  Archiving a session archives its whole family. When a request to start a child
+  is cut off, the agent looks the child up by name, archived or not, before
+  starting another.
 
 A child's tool list and each tool's rules are in
 [the protocol reference](dev/protocol.md#tools).
