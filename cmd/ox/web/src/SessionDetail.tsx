@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { SessionApproval } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { configureSession, interruptSession, sendPrompt, sessionAction } from "./calls.ts";
-import { unlockAction } from "./composer.ts";
 import type { Layout } from "./layout.ts";
 import { attachmentActions } from "./promptStorage.ts";
 import styles from "./SessionDetail.module.css";
@@ -33,7 +32,6 @@ export function SessionDetail({
   const ready = useOx((s) => s.load?.id === id && s.load.status === "loaded" && s.link === "connected");
   const connected = useOx((s) => s.link === "connected");
   const unarchive = useOx((s) => !!session && !!s.listing && canUnarchive(s.listing, session));
-  const unlock = session && unlockAction(session);
   const storageError = useOx((s) => s.composerStorageError);
   const jump = useRef<() => void>(undefined);
   return (
@@ -45,10 +43,7 @@ export function SessionDetail({
             kind: "session",
             session,
             onStop: () => interruptSession(id),
-            overlay: unlock && {
-              label: unlock === "resume" ? "Resume" : "Unarchive",
-              onClick: unlock === "resume" || unarchive ? () => sessionAction(unlock, session) : undefined,
-            },
+            onUnarchive: session.archived && unarchive ? () => sessionAction("unarchive", session) : undefined,
           }}
           {...attachmentActions(store, { kind: "session", id })}
           draft={draft}
@@ -61,7 +56,7 @@ export function SessionDetail({
               catalog,
               session.harness,
               configuration,
-              ready && !unlock && !draft.pending,
+              ready && !session.archived && !draft.pending,
               draft.pending?.kind === "configure",
             )
           }

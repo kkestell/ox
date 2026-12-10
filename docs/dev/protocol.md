@@ -427,11 +427,12 @@ Inter-session messages and reports are not user commands.
 {"jsonrpc":"2.0","id":4,"result":{"message_id":"prompt-id"}}
 ```
 
-An accepted user prompt resumes a paused session. A prompt sent while the
-harness works may join the running turn or start a new turn after the previous
-`result`. A successful send publishes `prompt_queued` until the harness takes
-the prompt (`prompt`) or it is dropped (`prompt_cancelled`). A send while any
-input is still queued, including a message from another session
+An accepted user prompt resumes a paused session. The harness takes that prompt
+before any machine input released by the resume. A prompt sent while the harness
+works may join the running turn or start a new turn after the previous `result`.
+A successful send publishes `prompt_queued` until the harness takes the prompt
+(`prompt`) or it is dropped (`prompt_cancelled`). A send while any input is
+still queued, including a message from another session
 ([`send_message`](#tools)), returns `-32002`. A send while a model or effort
 change is pending is held until the change applies, and is given to the harness
 even when the harness refused the change.

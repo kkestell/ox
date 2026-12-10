@@ -84,6 +84,7 @@ const actionLabels: Record<SessionMenuItem["action"], string> = {
   pin: "Pin",
   unpin: "Unpin",
   rename: "Rename…",
+  resume: "Resume",
   archive: "Archive",
   unarchive: "Unarchive",
   delete: "Delete…",

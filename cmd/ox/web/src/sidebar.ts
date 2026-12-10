@@ -118,7 +118,7 @@ export function sidebarGroups(
 }
 
 export type SessionAction = "pin" | "unpin" | "rename" | "archive" | "unarchive" | "delete" | "resume";
-export type SessionMenuItem = { action: Exclude<SessionAction, "resume">; disabled?: boolean };
+export type SessionMenuItem = { action: SessionAction; disabled?: boolean };
 
 export function canUnarchive(listing: readonly Workspace[], session: ListedSession): boolean {
   return !listing.some(({ sessions }) => sessions.some((s) => s.session_id === session.child?.parent_id && s.archived));
@@ -135,7 +135,10 @@ export function sessionMenu(listing: readonly Workspace[], id: string) {
     if (!session.child) items.push({ action: session.pinned ? "unpin" : "pin" }, { action: "rename" });
     if (session.archived) {
       items.push({ action: "unarchive", disabled: !canUnarchive(listing, session) });
-    } else items.push({ action: "archive", disabled: busy(session) });
+    } else {
+      if (session.paused) items.push({ action: "resume" });
+      items.push({ action: "archive", disabled: busy(session) });
+    }
     items.push({ action: "delete" });
     return { session, items };
   }

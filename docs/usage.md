@@ -180,9 +180,11 @@ command or installed skill is refused. The skills Ox installs are described in
   pauses this session and drops messages the agent has not taken. Its output
   stays in the transcript, and its changes stay on disk. You can still inspect
   them in [Files](files.md).
-- **Resume the session.** Choose **Resume** over the message box. This lets you
-  send a new prompt; it does not replay the stopped turn. A waiting report from
-  a child can now start a turn without a prompt.
+- **Give a new instruction after Stop.** Type it in the message box and send it.
+  Sending resumes the session with your instruction ahead of any waiting child
+  reports. To resume without sending anything, choose **Resume** in the
+  [session menu](#session-menu). A waiting report can then start a turn. Neither
+  action replays the stopped turn.
 
 ## Organize the sidebar
 
@@ -209,6 +211,7 @@ Right-click or long-press a session in the sidebar for its menu:
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **Pin**       | Keeps a top-level session bold at the top of its workspace and in **Active**. **Unpin** reverses it.                                      |
 | **Rename…**   | Sets a top-level session's title, up to 48 characters.                                                                                    |
+| **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
 | **Archive**   | Stops the session and every session beneath it and moves them to **Archived**. Available while none of them is running or waiting on you. |
 | **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
 | **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |

@@ -304,6 +304,9 @@ it("lists a session's menu", () => {
     "archive (disabled)",
     "delete",
   ]);
+  expect(menu("root", { ...root, paused: true })).toContain("resume");
+  expect(menu("kid", root, { ...kid, paused: true })).toContain("resume");
+  expect(menu("kid", root, { ...archived, paused: true })).not.toContain("resume");
   expect(menu("root", root, archived)).toContain("delete");
   expect(family(leaf)).toContain("archive");
   expect(family({ ...leaf, state: "requires_action" })).toContain("archive (disabled)");

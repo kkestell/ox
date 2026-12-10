@@ -162,6 +162,9 @@ func TestStopPausesSession(t *testing.T) {
 	r.s.Close()
 	r.s = fakeServer(t, r.st, 1)
 	r.c, r.fromP = connect(t, r.s), attach(t, r.s, r.p)
+	if resp := r.c.request("session/send", params); resp.Error == nil || resp.Error.Message != "text or images are required" {
+		t.Fatalf("empty send: %+v", resp)
+	}
 	checkPaused()
 	r.c.call("session/send", map[string]string{"session_id": one, "text": "direct prompt"})
 	r.c.next(func(m message) bool { return m.Method == "session/resumed" && m.sessionID() == one })
@@ -176,7 +179,7 @@ func TestStopPausesSession(t *testing.T) {
 		t.Fatal("Stop paused an idle child")
 	}
 
-	// Only the queued-message drop is for the parent; it waits for Resume.
+	// Only the queued-message drop is for the parent; it waits behind the user's replacement.
 	r.c.forget(r.p)
 	r.c.call("session/send", map[string]string{"session_id": r.p, "text": "wait 60000"})
 	r.c.call("session/interrupt", map[string]string{"session_id": r.p})
@@ -186,16 +189,45 @@ func TestStopPausesSession(t *testing.T) {
 		t.Fatal(text)
 	}
 	r.c.call("session/interrupt", params)
-	r.c.call("session/resume", map[string]string{"session_id": r.p})
-	first := r.c.next(func(m message) bool {
-		return m.sessionID() == r.p && (m.Method == "session/resumed" || m.Method == "session/update")
-	})
-	if first.Method != "session/resumed" {
-		t.Fatalf("parent woke before Resume: %s", first.Params)
+	r.c.update(one, agent.UpdatePromptCancelled)
+	checkReplacementBeforeReport(t, r.c, r.p, one, "waiting")
+}
+
+func sendUserPrompt(t *testing.T, c *client, sessionID, text string) string {
+	t.Helper()
+	var result struct {
+		MessageID string `json:"message_id"`
 	}
-	batch := r.c.update(r.p, agent.UpdatePromptQueued).Reports
-	if len(batch) != 1 || !strings.Contains(batch[0].Text, "Your message began:\n\nwaiting") {
-		t.Fatalf("deferred reports: %+v", batch)
+	if err := json.Unmarshal(c.call("session/send", map[string]string{"session_id": sessionID, "text": text}), &result); err != nil || result.MessageID == "" {
+		t.Fatalf("send returned no message ID: %+v, %v", result, err)
+	}
+	return result.MessageID
+}
+
+func checkTakenUserPrompt(t *testing.T, u agent.Update, id, text string) {
+	t.Helper()
+	if u.MessageID != id || u.Text != text || u.From != "" || len(u.Reports) != 0 {
+		t.Fatalf("wanted user prompt %s %q, got %+v", id, text, u)
+	}
+}
+
+func checkReplacementBeforeReport(t *testing.T, c *client, parent, child, dropped string) {
+	t.Helper()
+	const text = "Acknowledge this replacement briefly without using tools."
+	id := sendUserPrompt(t, c, parent, text)
+	checkTakenUserPrompt(t, c.update(parent, agent.UpdatePrompt), id, text)
+	updates := reportsTaken(t, c, parent, map[string]int{child: 1})
+	result := slices.IndexFunc(updates, func(u agent.Update) bool { return u.Type == agent.UpdateResult && u.MessageID == id })
+	next := slices.IndexFunc(updates, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt })
+	if result < 0 || next <= result {
+		t.Fatalf("replacement result at %d, next prompt at %d", result, next)
+	}
+	reports := updates[next].Reports
+	if len(reports) != 1 || reports[0].From != child || !strings.Contains(reports[0].Text, "Your message began:\n\n"+dropped) {
+		t.Fatalf("deferred report: %+v", reports)
+	}
+	if listed(t, c, parent).Paused {
+		t.Fatal("accepted replacement left parent paused")
 	}
 }
 
