@@ -1013,8 +1013,14 @@ func TestWorktreeFilesDuringRestore(t *testing.T) {
 	open()
 	for _, id := range []string{restoreID, kidID} {
 		r := c.response(id)
-		if r.Error != nil || string(r.Result) != `{"entries":[{"name":"file.txt","folder":false},{"name":"local.log","folder":false}]}` {
+		var listed struct{ Entries []folderEntry }
+		if r.Error != nil || json.Unmarshal(r.Result, &listed) != nil {
 			t.Fatalf("list_folder returned %s, %+v", r.Result, r.Error)
+		}
+		// Entries come in directory order, which only some file systems sort.
+		slices.SortFunc(listed.Entries, func(a, b folderEntry) int { return strings.Compare(a.Name, b.Name) })
+		if want := []folderEntry{{"file.txt", false}, {"local.log", false}}; !slices.Equal(listed.Entries, want) {
+			t.Fatalf("list_folder returned %s", r.Result)
 		}
 	}
 	if !worktreeMade(parent.Worktree) {
