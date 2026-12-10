@@ -1,8 +1,9 @@
 import { LoaderCircle, TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { EmptyState } from "./EmptyState.tsx";
 import styles from "./FileViewer.module.css";
 import { fileLanguage, type PreviewTarget } from "./files.ts";
+import { useLayout } from "./layout.ts";
 import type { ImageData } from "./protocol.ts";
 import { useOx } from "./store.ts";
 import { highlightCode } from "./syntax.ts";
@@ -25,14 +26,40 @@ function Source({ text, language }: { text: string; language?: string }) {
   );
 }
 
+const PhoneImage = lazy(() => import("./PhoneImage.tsx"));
+
+const loading = <EmptyState icon={LoaderCircle} title="Loading…" />;
+
 function Raster({ source, name }: { source: string; name: string }) {
-  const [failed, setFailed] = useState(false);
-  return failed ? (
-    <FileError reason="Image could not be decoded" />
-  ) : (
-    <div className={styles.raster}>
-      <img src={source} alt={name} onError={() => setFailed(true)} />
-    </div>
+  const layout = useLayout();
+  const [decoded, setDecoded] = useState<{ width: number; height: number } | "failed">();
+  const fail = () => setDecoded("failed");
+  if (decoded === "failed") return <FileError reason="Image could not be decoded" />;
+  if (layout === "desktop")
+    return (
+      <div className={styles.raster}>
+        <img src={source} alt={name} onError={fail} />
+      </div>
+    );
+  if (!decoded)
+    return (
+      <>
+        {loading}
+        <img
+          hidden
+          src={source}
+          alt=""
+          onError={fail}
+          onLoad={({ currentTarget }) =>
+            setDecoded({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })
+          }
+        />
+      </>
+    );
+  return (
+    <Suspense fallback={loading}>
+      <PhoneImage source={source} name={name} {...decoded} />
+    </Suspense>
   );
 }
 
@@ -61,7 +88,7 @@ export function FileViewer({ target, title }: { target: PreviewTarget; title: st
       ) : data?.text !== undefined ? (
         <Source text={data.text} language={target.view.kind === "file" ? fileLanguage(target.view.path) : undefined} />
       ) : (
-        <EmptyState icon={LoaderCircle} title="Loading…" />
+        loading
       )}
     </section>
   );

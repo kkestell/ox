@@ -128,6 +128,35 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   await expect(working).not.toHaveText((await working.textContent())!);
 });
 
+test("pinches a phone image without zooming the chat or losing Back", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "Phone image viewer");
+  await page.goto("/#Aa1");
+  const open = page.getByRole("button", { name: "Open attached image 2" });
+  await open.click();
+  const image = page.getByRole("group", { name: "Image viewer" }).getByRole("img", { name: "Image" });
+  await expect(image).toBeInViewport({ ratio: 0.99 });
+  const box = (await image.boundingBox())!;
+  const finger = (type: string, pointerId: number, dx: number) =>
+    image.dispatchEvent(type, {
+      pointerType: "touch",
+      pointerId,
+      clientX: box.x + box.width / 2 + dx,
+      clientY: box.y + box.height / 2,
+    });
+  await finger("pointerdown", 1, -20);
+  await finger("pointerdown", 2, 20);
+  await finger("pointermove", 1, -25);
+  await finger("pointermove", 2, 100);
+  await finger("pointermove", 1, -100);
+  await expect(image).not.toBeInViewport({ ratio: 0.5 });
+  await finger("pointerup", 1, -100);
+  await finger("pointerup", 2, 100);
+  await page.getByRole("button", { name: "Back", exact: true }).tap();
+  await expect(page).toHaveURL(/#Aa1$/);
+  await open.tap();
+  await expect(image).toBeInViewport({ ratio: 0.99 });
+});
+
 test.describe("file links", () => {
   test.use({
     scene: {
