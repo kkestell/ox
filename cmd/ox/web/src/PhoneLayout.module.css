@@ -7,11 +7,6 @@
   background: var(--color-background);
 }
 
-.session {
-  padding-top: max(env(safe-area-inset-top), var(--visible-inset-top));
-  padding-bottom: max(env(safe-area-inset-bottom), var(--visible-inset-bottom));
-}
-
 .level[hidden] {
   display: none;
 }
