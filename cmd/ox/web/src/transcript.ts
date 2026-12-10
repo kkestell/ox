@@ -1,6 +1,6 @@
 import { type ApprovalCard, approvalCard } from "./approval.ts";
 import { type Preview, previewMarkdown } from "./markdown.ts";
-import type { Report, Update } from "./protocol.ts";
+import type { ListedSession, Report, Update } from "./protocol.ts";
 import { isShell, type ToolInput, toolInput } from "./toolInput.ts";
 
 type PlainRow<K extends string> = { readonly key: number; readonly kind: K; readonly text: string };
@@ -38,6 +38,13 @@ export type Transcript = {
   readonly tail?: Tail;
 };
 export const emptyTranscript: Transcript = { rows: [], unfinished: new Map(), queued: new Map(), approvals: new Map() };
+
+export function workingSince(
+  transcript: Transcript,
+  session?: Pick<ListedSession, "state" | "turn_started_at">,
+): string | undefined {
+  return session?.state === "running" && transcript.unfinished.size === 0 ? session.turn_started_at : undefined;
+}
 
 function inputRows(input: Extract<Update, { type: "prompt" | "prompt_queued" | "prompt_cancelled" }>): InputRow[] {
   const key = (index: number) => `input:${input.message_id}:${index}`;

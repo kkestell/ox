@@ -508,9 +508,16 @@ function reduce(state: State, notification: Notification): State {
       return state;
     case "session/update": {
       const update = notification.params;
+      if (update.type === "prompt" && update.turn_started_at !== undefined)
+        return changeSession(state, update.session_id, (s) => ({ ...s, turn_started_at: update.turn_started_at }));
       if (update.type !== "state" && update.type !== "parked") return state;
       const next = update.type === "state" ? update.state : "parked";
-      return changeSession(state, update.session_id, (s) => (s.state === next ? s : { ...s, state: next }));
+      const since = update.type === "state" ? update.turn_started_at : undefined;
+      return changeSession(state, update.session_id, (s) => {
+        if (s.state === next && s.turn_started_at === since) return s;
+        const { turn_started_at: _, ...rest } = s;
+        return since === undefined ? { ...rest, state: next } : { ...s, state: next, turn_started_at: since };
+      });
     }
   }
 }

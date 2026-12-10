@@ -1,0 +1,12 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "select": "Wq7vN2kLx4a",
+  "histories": {
+    "Wq7vN2kLx4a": [
+      {"type": "prompt", "text": "Check that the public routes share one rate limiter."},
+      {"type": "call", "tool": "Read", "input": {"file_path": "internal/http/router.go"}, "result": "…"},
+      {"type": "text", "text": "The router mounts all public routes under one group. I’ll check how the middleware is applied."}
+    ]
+  }
+}

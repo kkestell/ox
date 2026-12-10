@@ -413,16 +413,17 @@ func (s *Server) workspaceAtLocked(info os.FileInfo) *workspace {
 // sessionInfo is a session's wire form in workspace/list and
 // session/created.
 type sessionInfo struct {
-	SessionID string       `json:"session_id"`
-	Label     string       `json:"label"`
-	Harness   string       `json:"harness"`
-	CreatedAt time.Time    `json:"created_at"`
-	Directory string       `json:"directory"`
-	Worktree  string       `json:"worktree,omitempty"`
-	Child     *store.Child `json:"child,omitempty"`
-	Archived  bool         `json:"archived,omitempty"`
-	Pinned    bool         `json:"pinned,omitempty"`
-	State     string       `json:"state"`
+	SessionID     string       `json:"session_id"`
+	Label         string       `json:"label"`
+	Harness       string       `json:"harness"`
+	CreatedAt     time.Time    `json:"created_at"`
+	Directory     string       `json:"directory"`
+	Worktree      string       `json:"worktree,omitempty"`
+	Child         *store.Child `json:"child,omitempty"`
+	Archived      bool         `json:"archived,omitempty"`
+	Pinned        bool         `json:"pinned,omitempty"`
+	State         string       `json:"state"`
+	TurnStartedAt time.Time    `json:"turn_started_at,omitzero"`
 	// Unread is the history position of the latest turn the user has not
 	// read, absent when none is.
 	Unread int64 `json:"unread,omitempty"`
@@ -430,7 +431,7 @@ type sessionInfo struct {
 
 // infoLocked returns the session's wire form. The caller holds s.mu.
 func (sess *session) infoLocked() sessionInfo {
-	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.state, sess.unreadLocked()}
+	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.state, sess.turnStartedAt, sess.unreadLocked()}
 }
 
 func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {

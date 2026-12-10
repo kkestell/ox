@@ -15,7 +15,7 @@ import {
   sessionAction,
   unpairDevices,
 } from "./calls.ts";
-import { useMinuteClock } from "./clock.ts";
+import { useClock } from "./clock.ts";
 import type { Link } from "./connection.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Modal, Prompt } from "./Dialog.tsx";
@@ -45,7 +45,7 @@ export function App() {
   const dialog = useOx((s) => s.dialog);
   const drafts = useOx((s) => s.drafts);
   const defaults = useOx((s) => s.catalog?.defaults);
-  const now = useMinuteClock();
+  const now = useClock(60_000);
   const layout = useLayout();
   useVisibleInsets();
   const route = useRoute();

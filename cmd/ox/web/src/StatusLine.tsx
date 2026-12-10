@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useMinuteClock } from "./clock.ts";
+import { useClock } from "./clock.ts";
 import type { ContextUsage, UsageWindow } from "./protocol.ts";
 import styles from "./StatusLine.module.css";
 import { contextFraction, contextSummary, reading, windowName } from "./usage.ts";
@@ -19,7 +19,7 @@ export function ContextRing({ context }: { context: ContextUsage }) {
 
 // StatusLine shows each subscription window's usage and the time until it resets.
 export function StatusLine({ usage }: { usage: readonly UsageWindow[] }) {
-  const now = useMinuteClock();
+  const now = useClock(60_000);
   return (
     // biome-ignore lint/a11y/useSemanticElements: status readings are not form controls.
     <div className={styles.status} aria-label="Session Status" role="group">

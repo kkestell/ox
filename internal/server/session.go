@@ -57,7 +57,8 @@ type session struct {
 	// The state last published to clients. Written by whoever owns the
 	// session: its builder until run starts, then run, under Server.mu once
 	// the session is published.
-	state string
+	state         string
+	turnStartedAt time.Time // zero outside running and requires_action; guarded with state
 	// finished is the history position of the session's latest non-quiet result or
 	// exit, 0 before any, and read is the position through which the user has
 	// read it, never above finished. Written only by run, under the lock, so
@@ -304,6 +305,19 @@ func fromUser(update agent.Update) bool {
 	return update.From == "" && len(update.Reports) == 0
 }
 
+func working(state string) bool {
+	return state == agent.StateRunning || state == agent.StateRequiresAction
+}
+
+func (sess *session) showLocked(state string, at time.Time) {
+	if !working(state) {
+		sess.turnStartedAt = time.Time{}
+	} else if !working(sess.state) {
+		sess.turnStartedAt = at
+	}
+	sess.state = state
+}
+
 // update records an update and, for a member session, broadcasts it under
 // Server.mu, where membership is decided. A state or parked update sets the
 // published state in the same critical section, so it and workspace/list
@@ -335,15 +349,22 @@ func (sess *session) update(update agent.Update) {
 	notification := struct {
 		SessionID string `json:"session_id"`
 		agent.Update
-	}{sess.id, update}
+		TurnStartedAt time.Time `json:"turn_started_at,omitzero"`
+	}{SessionID: sess.id, Update: update}
 	s := sess.server
 	s.mu.Lock()
 	unread := sess.unreadLocked()
 	switch update.Type {
 	case agent.UpdateState:
-		sess.state = update.State
+		sess.showLocked(update.State, update.Time)
+		notification.TurnStartedAt = sess.turnStartedAt
 	case agent.UpdateParked:
-		sess.state = agent.StateParked
+		sess.showLocked(agent.StateParked, update.Time)
+	case agent.UpdatePrompt:
+		if working(sess.state) {
+			sess.turnStartedAt = update.Time
+			notification.TurnStartedAt = sess.turnStartedAt
+		}
 	case agent.UpdateResult, agent.UpdateExited:
 		// A turn that is not recorded has no position, and is not read or
 		// unread.
