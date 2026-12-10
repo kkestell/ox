@@ -297,7 +297,7 @@ test.describe("following", () => {
     await scroll(false);
     await expect(start).toBeInViewport();
     await page.getByRole("textbox", { name: "Message" }).fill("Local question");
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(line("Local question")).toBeInViewport();
     await expect(jump).toHaveCount(0);
     await notify("text_delta", `\n\n${paragraphs("Final note")}`);

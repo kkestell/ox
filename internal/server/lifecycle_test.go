@@ -70,7 +70,7 @@ func TestArchive(t *testing.T) {
 	configuring := make(chan struct{}, 1)
 	start := func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
-		return slowStop{configuringAgent{a, configuring}}, err
+		return slowStop{configuringAgent{a, func(apply func()) { apply(); configuring <- struct{}{} }}}, err
 	}
 	harnesses := map[string]agent.Harness{"fake": {Start: start}}
 	st := openStore(t)

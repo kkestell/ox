@@ -173,6 +173,7 @@ function recordingRpc(workspaces = listing("a", "b")) {
           }),
         );
       case "session/create":
+      case "session/stop_and_send":
       case "session/queue_follow_up":
       case "session/send":
       case "session/approve":
@@ -609,45 +610,56 @@ it("requests only the chosen process stop and surfaces its refusal", async () =>
   expect(store.get().dialog).toMatchObject({ title: "Can’t Stop Process", message: "unknown process_id" });
 });
 
-it.each(["send", "queue"] as const)("takes %s once and restores a refusal to its originating draft", async (kind) => {
-  await load("a");
-  const draft = (id = "a") => composer(store.get(), id);
-  store.apply([{ method: "session/update", params: { session_id: "a", type: "state", state: "running" } }]);
-  store.editComposer("a", " first ");
-  expect(sendPrompt("a", kind)).toBe(true);
-  expect(draft().text).toBe("");
-  store.editComposer("a", "next");
-  expect(sendPrompt("a", kind)).toBe(false);
-  expect(recording.operations[0]).toMatchObject({
-    method: kind === "send" ? "session/send" : "session/queue_follow_up",
-    params: { session_id: "a", text: " first " },
-  });
-  expect(configureSession("a", { field: "model", harness: "pi", value: "other" })).toBe(false);
-  await load("b");
-  recording.operations[0].reject(new Disconnected("connection lost"));
-  await Promise.resolve();
-  expect(draft()).toEqual({ text: " first \nnext", error: "connection lost" });
-  expect(draft("b").text).toBe("");
-  expect(sendPrompt("a")).toBe(true);
-  expect(draft().error).toBeUndefined();
-  store.editComposer("a", "later");
-  recording.operations[1].resolve();
-  await Promise.resolve();
-  expect(draft().text).toBe("later");
-  store.apply([{ method: "session/update", params: { session_id: "a", type: "state", state: "requires_action" } }]);
-  expect(interruptSession("a")).toBe(true);
-  expect(interruptSession("a")).toBe(false);
-  expect(sendPrompt("a")).toBe(false);
-  expect(recording.operations[2]).toMatchObject({ method: "session/interrupt", params: { session_id: "a" } });
-  recording.operations[2].reject(new Error("refused"));
-  await Promise.resolve();
-  expect(draft()).toEqual({ text: "later", error: "refused" });
-  expect(sendPrompt("a")).toBe(true);
-  store.apply([{ method: "session/destroyed", params: { session_id: "a" } }]);
-  recording.operations[3].reject(new Error("not found"));
-  await Promise.resolve();
-  expect(store.get().composers.has("a")).toBe(false);
-});
+it.each(["send", "queue", "stop_and_send"] as const)(
+  "takes %s once and restores a refusal to its originating draft",
+  async (kind) => {
+    await load("a");
+    const draft = (id = "a") => composer(store.get(), id);
+    store.apply([{ method: "session/update", params: { session_id: "a", type: "state", state: "running" } }]);
+    store.editComposer("a", " first ");
+    expect(sendPrompt("a", kind)).toBe(true);
+    expect(draft().text).toBe("");
+    store.editComposer("a", "next");
+    expect(sendPrompt("a", kind)).toBe(false);
+    expect(recording.operations[0]).toMatchObject({
+      method: { send: "session/send", queue: "session/queue_follow_up", stop_and_send: "session/stop_and_send" }[kind],
+      params: { session_id: "a", text: " first " },
+    });
+    expect(configureSession("a", { field: "model", harness: "pi", value: "other" })).toBe(false);
+    await load("b");
+    recording.operations[0].reject(new Disconnected("connection lost"));
+    await Promise.resolve();
+    expect(draft()).toEqual({
+      text: " first \nnext",
+      error:
+        kind === "stop_and_send"
+          ? "Connection lost. Check the transcript after reconnecting before sending again."
+          : "connection lost",
+    });
+    expect(recording.operations).toHaveLength(1);
+    if (kind !== "send") expect(sendPrompt("a", kind)).toBe(false);
+    expect(draft("b").text).toBe("");
+    expect(sendPrompt("a")).toBe(true);
+    expect(draft().error).toBeUndefined();
+    store.editComposer("a", "later");
+    recording.operations[1].resolve();
+    await Promise.resolve();
+    expect(draft().text).toBe("later");
+    store.apply([{ method: "session/update", params: { session_id: "a", type: "state", state: "requires_action" } }]);
+    expect(interruptSession("a")).toBe(true);
+    expect(interruptSession("a")).toBe(false);
+    expect(sendPrompt("a")).toBe(false);
+    expect(recording.operations[2]).toMatchObject({ method: "session/interrupt", params: { session_id: "a" } });
+    recording.operations[2].reject(new Error("refused"));
+    await Promise.resolve();
+    expect(draft()).toEqual({ text: "later", error: "refused" });
+    expect(sendPrompt("a")).toBe(true);
+    store.apply([{ method: "session/destroyed", params: { session_id: "a" } }]);
+    recording.operations[3].reject(new Error("not found"));
+    await Promise.resolve();
+    expect(store.get().composers.has("a")).toBe(false);
+  },
+);
 
 it("locks configure only until RPC acceptance and preserves the originating editor", async () => {
   await load("a");
@@ -776,24 +788,31 @@ it("keeps pending image-only drafts when leaving and releases them if their last
   expect(location.hash).toBe("#a");
 });
 
-it("restores taken images ahead of later attachments without an extra line", async () => {
-  await load("a");
-  const target = { kind: "session", id: "a" } as const;
-  const image = { key: "first", type: "image/gif", bytes: new Uint8Array([1, 2, 3]) };
-  const next = { ...image, key: "next" };
-  store.editPrompt(target, () => ({ images: [image] }));
-  expect(sendPrompt("a")).toBe(true);
-  expect(recording.operations[0].params).toEqual({ session_id: "a", text: "", images: ["AQID"] });
-  store.editPrompt(target, () => ({ text: "next", images: [next] }));
-  recording.operations[0].reject(new Error("refused"));
-  await Promise.resolve();
-  expect(composer(store.get(), "a")).toMatchObject({ text: "next", images: [image, next] });
-  expect(sendPrompt("a")).toBe(true);
-  store.editPrompt(target, () => ({ images: [next] }));
-  recording.operations[1].resolve();
-  await Promise.resolve();
-  expect(composer(store.get(), "a")).toMatchObject({ text: "", images: [next] });
-});
+it.each(["send", "stop_and_send"] as const)(
+  "%s restores taken images ahead of later attachments without an extra line",
+  async (kind) => {
+    await load("a");
+    store.apply([{ method: "session/update", params: { session_id: "a", type: "state", state: "requires_action" } }]);
+    const target = { kind: "session", id: "a" } as const;
+    const image = { key: "first", type: "image/gif", bytes: new Uint8Array([1, 2, 3]) };
+    const next = { ...image, key: "next" };
+    store.editPrompt(target, () => ({ images: [image] }));
+    expect(sendPrompt("a", kind)).toBe(true);
+    expect(recording.operations[0]).toMatchObject({
+      method: `session/${kind}`,
+      params: { session_id: "a", text: "", images: ["AQID"] },
+    });
+    store.editPrompt(target, () => ({ text: "next", images: [next] }));
+    recording.operations[0].reject(new Error("refused"));
+    await Promise.resolve();
+    expect(composer(store.get(), "a")).toMatchObject({ text: "next", images: [image, next] });
+    expect(sendPrompt("a")).toBe(true);
+    store.editPrompt(target, () => ({ images: [next] }));
+    recording.operations[1].resolve();
+    await Promise.resolve();
+    expect(composer(store.get(), "a")).toMatchObject({ text: "", images: [next] });
+  },
+);
 
 it("deduplicates each pending mark across selections and newer positions", async () => {
   await load("a");

@@ -182,6 +182,11 @@ command or installed skill is refused. The skills Ox installs are described in
   remains editable until Ox hands it to the harness, even while a permission
   request or question waits. Sending a correction skips ahead of these tasks.
   Closing the page leaves them queued on your Mac; quitting Ox does not.
+- **Replace the current work.** Type the new instruction or attach images and
+  choose **Stop and send**. Ox accepts the replacement before stopping the
+  current turn. It drops untaken messages and queued tasks, not completed work.
+  The replacement stays dimmed until the agent takes it. Closing the page does
+  not cancel it. To discard it before handoff, choose **Stop** instead.
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
   an empty message box while the agent works. Right-clicking or long-pressing
   the send button also offers **Stop** when you have text in the box. Stop

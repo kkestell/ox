@@ -438,6 +438,22 @@ any input is still queued, including a message from another session
 change is pending is held until the change applies, and is given to the harness
 even when the harness refused the change.
 
+### `session/stop_and_send`
+
+Takes the same prompt as `session/send`. A working, unpaused session accepts one
+replacement even when older inputs await uptake. It validates the prompt and
+stores its images before interrupting anything. Success returns `{message_id}`
+on acceptance, not uptake. The replacement appears once in `prompt_queued` and
+`session/get.queued`, not `follow_ups`. The old turn, its commands, untaken
+inputs and follow-ups are stopped as for `session/interrupt`.
+
+Handoff waits for the harness to acknowledge interruption and for pending
+configuration. Disconnecting the client does not cancel it. Until handoff,
+`session/resume`, Send, Queue and another replacement are refused; a plain
+`session/interrupt` cancels the replacement and keeps the session paused.
+Handoff releases the pause; `prompt` reports actual uptake. Interruption or
+handoff failure and process exit cancel an unhanded replacement without replay.
+
 ### `session/queue_follow_up`, `session/edit_follow_up`, `session/remove_follow_up`
 
 `session/queue_follow_up` takes the same prompt as `session/send` and returns
@@ -828,9 +844,10 @@ leaves all archive flags unchanged.
 ### `session/resume`
 
 Requires `session_id`. Clears the user's pause without starting a new turn of
-its own. Waiting reports may now start one. Returns `{}`; if the session was
-paused, `session/resumed` precedes the response. There is no MCP tool to resume
-or interrupt a session.
+its own. Refused with `-32002` while a Stop and send replacement awaits handoff.
+Waiting reports may now start a turn. Returns `{}`; if the session was paused,
+`session/resumed` precedes the response. There is no MCP tool to resume or
+interrupt a session.
 
 ### `session/pin` and `session/unpin`
 
@@ -909,7 +926,7 @@ and before the `idle` or `background` that releases it:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prompt_queued`      | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                                                      | The prompt or message was accepted, behind every input the harness has not taken. The harness has not taken it yet. Each is announced once, at acceptance.                                                                                                                                                                                                                      |
 | `prompt`             | `turn_started_at` while working; `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                     | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                                                                                                                  |
-| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports; optional `error`: string                                                                            | This input was dropped before the harness took it. `error` gives the reason when the harness refused the input or handled it outside the conversation. An interrupt, process exit, or failed start omits it. A new session's first prompt that could not be delivered names no images.                                                                                          |
+| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports; optional `error`: string                                                                            | This input was dropped before the harness took it. `error` gives the reason for refusal, handling outside the conversation, or failure to hand off a reserved replacement (including process exit). Plain Stop omits it. A new session's first prompt that could not be delivered names no images.                                                                              |
 | `text_delta`         | `text`: string                                                                                                                                                                                                                                                      | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                                                                                                                             |
 | `reasoning_delta`    | `text`: string                                                                                                                                                                                                                                                      | Append this fragment of top-level reasoning: Claude's summary of its thinking, or Ur's or Pi's model's reasoning text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                                                                                                                      |
 | `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                                                                                                                         | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                                                                                                                  |

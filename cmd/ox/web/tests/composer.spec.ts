@@ -9,7 +9,21 @@ const sent = (page: Page, method: string) =>
     (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
   );
 const phone = () => test.info().project.name !== "desktop";
+const command = { process_id: "check", command: "sh check.sh", state: "waiting", started_at: "2026-12-10T08:30:00Z" };
 const sessions = [
+  {
+    id: "h",
+    label: "Check",
+    state: "running",
+    ago: 8,
+    accept_prompts: true,
+    processes: [command],
+    queued: [{ message_id: "steer", text: "old steer" }],
+    follow_ups: [
+      { message_id: "a", text: "later one" },
+      { message_id: "b", text: "later two" },
+    ],
+  },
   { id: "a", label: "Alpha", state: "parked", ago: 1, accept_prompts: true },
   { id: "b", label: "Beta", state: "running", ago: 2, accept_prompts: true },
   {
@@ -29,6 +43,10 @@ test.use({
     workspaces: [{ name: "atlas", ago: 60, sessions }],
     histories: {
       b: [{ type: "context", tokens: 250, window: 1000 }],
+      h: [
+        { type: "prompt", text: "original task" },
+        { type: "call", tool: "mcp__ox__shell", input: { command: command.command } },
+      ],
       c: [{ type: "context", tokens: 100, window: 1000 }],
     },
     approvals: {
@@ -337,32 +355,120 @@ test("steers and stops a working turn without losing the unsent text", async ({ 
   ]);
 });
 
-test("restores a queue request that reaches the session after its turn ends", async ({ page, oxd }) => {
-  await page.goto("/#b");
-  const editor = message(page);
-  const gate = Promise.withResolvers<void>();
-  await page.route("**/rpc?*", async (route) => {
-    if (route.request().postDataJSON().method === "session/queue_follow_up") await gate.promise;
-    await route.continue();
+for (const ending of ["take", "stop", "escape"]) {
+  test(`replaces working input: ${ending}`, async ({ page, oxd }, info) => {
+    const actions: string[] = [];
+    page.on("request", (r) => {
+      if (
+        r.method() === "POST" &&
+        [
+          "session/send",
+          "session/queue_follow_up",
+          "session/stop_and_send",
+          "session/interrupt",
+          "session/resume",
+          "session/approve",
+          "session/stop_process",
+        ].includes(r.postDataJSON().method)
+      )
+        actions.push(r.postDataJSON().method);
+    });
+    await page.goto("/#h");
+    const editor = message(page),
+      later = page.getByRole("region", { name: "Queued for later" }),
+      pending = page.getByRole("group", { name: "Queued input" });
+    const update = (p: Record<string, unknown>) => oxd.notify("session/update", { session_id: "h", ...p });
+    await expect(pending).toHaveText("old steer");
+    await expect(later.getByRole("button")).toHaveCount(2);
+    await editor.fill("Stop the check.");
+    await editor.press(phone() ? "Enter" : "Shift+Enter");
+    await page.keyboard.insertText("Summarize the results.");
+    const text = "Stop the check.\nSummarize the results.";
+    await expect(button(page, "Stop and send")).toBeEnabled();
+    await expect(button(page, "Queue")).toBeEnabled();
+    if (ending === "take") await page.screenshot({ path: info.outputPath("replacement-draft.png") });
+    const request = sent(page, "session/stop_and_send");
+    await button(page, "Stop and send").click();
+    expect((await request).postDataJSON().params).toEqual({ session_id: "h", text });
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue("");
+    await expect(button(page, "Stop")).toBeEnabled();
+    await expect(later).toHaveCount(0);
+    await expect(pending).toHaveText(/Stop the check\.\s*Summarize the results\./);
+    if (ending !== "take") {
+      if (ending === "stop") await button(page, "Stop").click();
+      else {
+        await editor.fill("next draft");
+        await editor.press("Escape");
+        await expect(editor).toHaveValue("next draft");
+      }
+      await expect(pending).toHaveCount(0);
+      await page.reload();
+      await expect(editor).toHaveValue(ending === "stop" ? "" : "next draft");
+      await expect(page.getByText(/Summarize the results/)).toHaveCount(0);
+      expect(actions).toEqual(["session/stop_and_send", "session/interrupt"]);
+      return;
+    }
+    await page.keyboard.insertText("next draft");
+    await page.reload();
+    await expect(editor).toHaveValue("next draft");
+    await expect(pending).toHaveText(/Stop the check/);
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript.getByRole("img", { name: "running", exact: true })).toBeVisible();
+    if (!phone()) await expect(button(page, "Check")).toHaveAccessibleDescription("Running");
+    await button(page, "Processes · 1 running").click();
+    await update({
+      type: "processes",
+      processes: [{ ...command, state: "signaled", signal: 15, stopped: true, finished_at: command.started_at }],
+    });
+    await expect(page.getByText("Stopped · Signal 15 · check")).toBeVisible();
+    await expect(pending).toHaveText(/Stop the check/);
+    await update({
+      type: "result",
+      message_id: "msg-0",
+      result: { text: "Interrupted", is_error: true, interrupted: true, stop_requested: true },
+    });
+    await expect(transcript.getByRole("img", { name: "stopped", exact: true })).toBeVisible();
+    await expect(pending).toHaveText(/Stop the check/);
+    await update({ type: "prompt", message_id: "accepted-1", text });
+    await expect(pending).toHaveCount(0);
+    await expect(transcript.getByRole("paragraph").filter({ hasText: "Summarize the results." })).toHaveCount(1);
+    await expect(editor).toHaveValue("next draft");
+    await expect(button(page, "Stop and send")).toBeEnabled();
+    expect(actions).toEqual(["session/stop_and_send"]);
   });
-  await editor.fill("Later");
-  await page.getByLabel("Image files").setInputFiles(imageFile("png"));
-  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
-  await button(page, "Queue").click();
-  await expect(editor).toHaveValue("");
-  await editor.fill("Next");
-  await oxd.notify("session/update", { session_id: "b", type: "state", state: "idle" });
-  gate.resolve();
-  await expect(page.getByRole("alert")).toHaveText("session is not working");
-  await expect(editor).toHaveValue("Later\nNext");
-  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
-  await expect(button(page, "Queue")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Queued for later" })).toHaveCount(0);
-  if (phone()) return;
-  const send = sent(page, "session/send");
-  await editor.press("Alt+Enter");
-  expect((await send).postDataJSON().params).toMatchObject({ session_id: "b", text: "Later\nNext" });
-});
+}
+
+for (const [action, method] of [
+  ["Queue", "session/queue_follow_up"],
+  ["Stop and send", "session/stop_and_send"],
+])
+  test(`restores ${action} when the request reaches the session after its turn ends`, async ({ page, oxd }) => {
+    await page.goto("/#b");
+    const editor = message(page);
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/rpc?*", async (route) => {
+      if (route.request().postDataJSON().method === method) await gate.promise;
+      await route.continue();
+    });
+    await editor.fill("Later");
+    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+    await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+    await button(page, action).click();
+    await expect(editor).toHaveValue("");
+    await editor.fill("Next");
+    await oxd.notify("session/update", { session_id: "b", type: "state", state: "idle" });
+    gate.resolve();
+    await expect(page.getByRole("alert")).toHaveText("session is not working");
+    await expect(editor).toHaveValue("Later\nNext");
+    await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+    await expect(button(page, "Queue")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Queued for later" })).toHaveCount(0);
+    if (phone()) return;
+    const send = sent(page, "session/send");
+    await editor.press("Alt+Enter");
+    expect((await send).postDataJSON().params).toMatchObject({ session_id: "b", text: "Later\nNext" });
+  });
 
 test("restores a refused send ahead of text typed during the request", async ({ page }) => {
   await page.goto("/#e");
@@ -425,10 +531,21 @@ for (const [id, name] of [
     await button(page, "Send").click();
     await expect(page.getByRole("alert")).toHaveText("session is busy");
     await expect(editor).toHaveValue("second queued");
-    await editor.press("Escape");
+    const actions: string[] = [];
+    page.on("request", (r) => {
+      if (
+        r.method() === "POST" &&
+        ["session/approve", "session/interrupt", "session/stop_and_send"].includes(r.postDataJSON().method)
+      )
+        actions.push(r.postDataJSON().method);
+    });
+    await button(page, "Stop and send").click();
+    await expect(approval).toHaveCount(0);
     await expect(later).toHaveCount(0);
     await expect(button(page, "Queue")).toHaveCount(0);
-    await expect(editor).toHaveValue("second queued");
+    await expect(editor).toHaveValue("");
+    await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("second queued");
+    expect(actions).toEqual(["session/stop_and_send"]);
   });
 }
 

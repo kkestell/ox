@@ -188,6 +188,11 @@ func TestFollowUpHandoffFailure(t *testing.T) {
 	if _, err = db.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON images BEGIN SELECT RAISE(ABORT,'image refused'); END`); err != nil {
 		t.Fatal(err)
 	}
+	before := readQueues(t, c, id)
+	refusal := c.request("session/stop_and_send", map[string]any{"session_id": id, "images": []string{pngBase64(16)}})
+	if refusal.Error == nil || !strings.Contains(refusal.Error.Message, "image refused") || listed(t, c, id).Paused || !reflect.DeepEqual(readQueues(t, c, id), before) {
+		t.Fatalf("failed preflight disturbed work: %+v", refusal)
+	}
 	wire := newTape(t, s)
 	c.call("session/approve", map[string]any{"session_id": id, "request_id": gate.RequestID, "response": map[string]string{"behavior": "allow"}})
 	p := wire.await("session/follow_ups", id, func(p map[string]any) bool { return p["error"] != nil })

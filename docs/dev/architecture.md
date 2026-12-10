@@ -167,7 +167,11 @@ session starts a parked agent for direct input and holds input behind a pending
 configuration. Its owner keeps editable user follow-ups separately in memory,
 handing off only the oldest when the foreground turn has ended, configuration is
 settled, and the agent has no untaken input. Direct input need not wait behind
-these later tasks.
+these later tasks. For Stop and send the session reserves the replacement on its
+current process. The harness acknowledges interruption; neither a result nor the
+exit of a shell command determines handoff. Once acknowledged, the session hands
+the input to the same live harness after pending configuration, then releases
+the pause. Stop or process exit discards an unhanded replacement.
 
 **Pause.** The session's goroutine owns its stored pause. The harness reports
 how a turn ended; the owner records whether Ox targeted that turn with Stop,

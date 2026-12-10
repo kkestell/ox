@@ -39,10 +39,18 @@ func (sess *session) publishFollowUps(reason string) {
 	}{sess.id, sess.followUps(), reason})
 }
 
-func (sess *session) queueFollowUp(input agent.Input) (string, error) {
+func (sess *session) workingSession() (*phaseRunning, error) {
 	r, ok := sess.life.phase.(*phaseRunning)
 	if !ok || sess.paused || r.stop != nil || !working(sess.state) {
-		return "", errors.New("session is not working")
+		return nil, errors.New("session is not working")
+	}
+	return r, nil
+}
+
+func (sess *session) queueFollowUp(input agent.Input) (string, error) {
+	r, err := sess.workingSession()
+	if err != nil {
+		return "", err
 	}
 	for i := range input.Images {
 		input.Images[i].ID = newID()

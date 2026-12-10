@@ -1,0 +1,10 @@
+{
+  "base": "parity-working.json",
+  "session_overrides": {"Wq7vN2kLx4a": {"accept_prompts": true, "processes": [{"process_id": "pQ7wZ4sNj6a", "command": "sh check.sh", "state": "waiting", "started_at": "2026-12-10T08:30:00Z"}]}},
+  "histories": {"Wq7vN2kLx4a": [
+    {"type": "prompt", "text": "Run the foreground check and report back."},
+    {"type": "call", "tool": "mcp__ox__shell", "input": {"command": "sh check.sh"}}
+  ]},
+  "desktop_actions": [["type", "textbox", "Message", "Stop the check and summarize the results so far."]],
+  "phone_actions": [["type", "textbox", "Message", "Stop the check and summarize the results so far."]]
+}

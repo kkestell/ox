@@ -352,12 +352,25 @@ export function changeFollowUp(session_id: string, message_id: string, patch?: F
     : call("session/remove_follow_up", { session_id, message_id });
 }
 
-export function sendPrompt(id: string, kind: "send" | "queue" = "send"): boolean {
+const promptMethods = {
+  send: "session/send",
+  queue: "session/queue_follow_up",
+  stop_and_send: "session/stop_and_send",
+} as const;
+
+export function sendPrompt(id: string, kind: keyof typeof promptMethods = "send"): boolean {
   const request = store.beginComposer(id, kind);
   if (!request || !("text" in request)) return false;
-  call(kind === "send" ? "session/send" : "session/queue_follow_up", { session_id: id, ...wirePrompt(request) }).then(
+  call(promptMethods[kind], { session_id: id, ...wirePrompt(request) }).then(
     () => store.settleComposer(id, request),
-    (error: Error) => store.settleComposer(id, request, error.message),
+    (error: Error) =>
+      store.settleComposer(
+        id,
+        request,
+        kind === "stop_and_send" && error instanceof Disconnected
+          ? "Connection lost. Check the transcript after reconnecting before sending again."
+          : error.message,
+      ),
   );
   return true;
 }

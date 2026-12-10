@@ -45,7 +45,8 @@ Two background programs run Ox, each started when you log in:
 
 After **Quit**, Ox stays stopped until you log in again or start it with `make
 run`; see [Install Ox](installation.md). When `oxd` starts, every session is
-parked. Follow-ups not yet handed to the harness are held in daemon memory:
+parked. Follow-ups and an accepted **Stop and send** replacement waiting for
+handoff stay on the Mac when you close the page. They live in daemon memory:
 quitting or restarting Ox discards them. Neither parking nor Resume replays
 them. Restarting Ox does not clear a pause or unarchive a session.
 

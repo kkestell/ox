@@ -52,7 +52,10 @@ would send with `stand-in/notify`, `{ method, params }`, and the stand-in keeps
 the state it changes for later calls. Accepting sessions also accept follow-up
 queue, edit, and remove requests. To simulate handoff, replace the list with
 `session/follow_ups`, then send the corresponding prompt updates; the stand-in
-does not schedule turns.
+does not schedule turns. Stop and send clears obsolete inputs and leaves the
+replacement queued and the session paused. Inject the old result and process
+updates independently. Injecting the replacement's `prompt` resumes the session
+and takes the input; plain Stop before that discards it.
 
 The web client's Playwright tests in `cmd/ox/web/tests` use the stand-in the
 same way: each writes a scene of its own onto `_base.json`, serves it, and opens

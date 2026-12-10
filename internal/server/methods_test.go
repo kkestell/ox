@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -2104,15 +2105,14 @@ func TestFamilyRefusedWhileMemberDeletes(t *testing.T) {
 	c.call("session/archive", map[string]string{"session_id": parent})
 }
 
-// configuringAgent reports each configuration it starts on started.
+// configuringAgent lets a test decide when a configuration starts.
 type configuringAgent struct {
 	agent.Agent
-	started chan<- struct{}
+	start func(func())
 }
 
 func (a configuringAgent) Configure(change agent.ModelEffort, done func(error)) {
-	a.Agent.Configure(change, done)
-	a.started <- struct{}{}
+	a.start(func() { a.Agent.Configure(change, done) })
 }
 
 // messaging holds top-level sessions A and C and A's children B and D, stored
@@ -2124,8 +2124,9 @@ type messaging struct {
 	fromA, fromB *client
 	a, b, cs, d  string
 	dir          string
-	configuring  <-chan struct{} // each configuration an agent starts
-	asked        <-chan string   // the text of each titling request
+	configuring  <-chan func() // release on B's owner when the test permits
+	ownerB       *session
+	asked        <-chan string // the text of each titling request
 }
 
 func newMessaging(t *testing.T) *messaging {
@@ -2134,10 +2135,10 @@ func newMessaging(t *testing.T) *messaging {
 		"fake":   {Models: []config.Model{{ID: "m"}, {ID: "n"}}},
 		"broken": {Models: []config.Model{{ID: "m"}}},
 	}, MaxChildDepth: 1}
-	configuring := make(chan struct{}, 1)
+	configuring := make(chan func(), 1)
 	start := func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
-		return configuringAgent{a, configuring}, err
+		return configuringAgent{a, func(apply func()) { configuring <- apply }}, err
 	}
 	broken := func(agent.Options) (agent.Agent, error) { return nil, errors.New("no such harness binary") }
 	asked := make(chan string, 16)
@@ -2170,7 +2171,7 @@ func newMessaging(t *testing.T) *messaging {
 	c := connect(t, s)
 	c.call("session/send", map[string]string{"session_id": a, "text": "first from A\nmore"})
 	c.idle(a)
-	return &messaging{t: t, c: c, fromA: attach(t, s, a), fromB: attach(t, s, b), a: a, b: b, cs: cs, d: d, dir: dir, configuring: configuring, asked: asked}
+	return &messaging{t: t, c: c, fromA: attach(t, s, a), fromB: attach(t, s, b), a: a, b: b, cs: cs, d: d, dir: dir, configuring: configuring, ownerB: s.sessions[b], asked: asked}
 }
 
 // peerEntry is a session's list_sessions entry.
@@ -2275,13 +2276,15 @@ func (ms *messaging) notified(text string) {
 
 // configureB changes B's model to n and returns once B's agent is
 // configuring.
-func (ms *messaging) configureB() {
+func (ms *messaging) configureB() func() {
 	ms.t.Helper()
 	ms.c.call("session/configure", map[string]string{"session_id": ms.b, "model": "n"})
 	select {
-	case <-ms.configuring:
+	case finish := <-ms.configuring:
+		return func() { ms.ownerB.post(finish) }
 	case <-expiry(ms.t):
 		ms.t.Fatal("the configuration did not start")
+		return nil
 	}
 }
 
@@ -2415,6 +2418,44 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, dropped[1].MessageID) || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
+
+	_, dropped = ms.waiting("old steer", "old message")
+	before := readQueues(t, c, b)
+	for _, text := range []string{"/missing-skill", " "} {
+		if r := c.request("session/stop_and_send", map[string]string{"session_id": b, "text": text}); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
+			t.Fatal(r)
+		}
+	}
+	if !reflect.DeepEqual(before, readQueues(t, c, b)) || listed(t, c, b).Paused {
+		t.Fatal("refusal disturbed input or approval")
+	}
+	id := replacePrompt(t, c, b, "new task")
+	for _, want := range dropped {
+		if u := c.update(b, "prompt_cancelled"); u.MessageID != want.MessageID {
+			t.Fatal(u)
+		}
+	}
+	ms.notified("old message")
+	c.updateWhere(b, func(u agent.Update) bool { return u.Type == "result" && u.MessageID == id })
+	after := readQueues(t, c, b)
+	if len(after.Queued)+len(after.Approvals)+len(after.FollowUps) != 0 || listed(t, c, b).Paused {
+		t.Fatal(after)
+	}
+	var order []string
+	for _, u := range c.updates(b) {
+		if u.Type == "prompt_queued" || u.Type == "prompt" {
+			checkTakenUserPrompt(t, u, id, "new task")
+			order = append(order, u.Type)
+		}
+	}
+	if !slices.Equal(order, []string{"prompt_queued", "prompt"}) {
+		t.Fatal(order)
+	}
+	for _, u := range after.History {
+		if u.Type == "prompt" && (u.MessageID == dropped[0].MessageID || u.MessageID == dropped[1].MessageID || slices.ContainsFunc(before.FollowUps, func(row followUp) bool { return row.MessageID == u.MessageID })) {
+			t.Fatal(u)
+		}
+	}
 }
 
 // Inputs sent during a configuration wait for it, and are taken in order once
@@ -2431,7 +2472,7 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 
 	t.Log("inputs sent during a configuration wait for it, in order")
 	c.forget(b)
-	ms.configureB()
+	finish := ms.configureB()
 	var prompt struct {
 		MessageID string `json:"message_id"`
 	}
@@ -2443,6 +2484,7 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 	c.call("session/edit_follow_up", map[string]string{"session_id": b, "message_id": later, "text": "after configuration"})
 	fromA.tool("send_message", map[string]string{"to": b, "text": "during configuration"})
 	sent := c.update(b, "prompt_queued")
+	finish()
 	applied := func(m message) bool {
 		var p configuredParams
 		json.Unmarshal(m.Params, &p)
@@ -2468,12 +2510,13 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 
 	t.Log("Stop during a configuration drops the inputs sent during it")
 	c.forget(b)
-	ms.configureB()
+	finish := ms.configureB()
 	fromA.tool("send_message", map[string]string{"to": b, "text": "dropped during configuration"})
 	held := c.update(b, "prompt_queued")
 	queueLater(t, c, b, "later during configuration")
 	c.forget(a)
 	c.call("session/interrupt", map[string]string{"session_id": b})
+	finish()
 	if cancelled := c.update(b, "prompt_cancelled"); cancelled.MessageID != held.MessageID {
 		t.Fatalf("Stop during a configuration did not drop the message: %+v", cancelled)
 	}
@@ -2492,6 +2535,45 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 	if got := ms.list()[b]; got.State != "idle" {
 		t.Fatalf("after Stop during a configuration B is listed as %+v", got)
 	}
+
+	t.Run("a replacement waits for the configuration until Stop or handoff", func(t *testing.T) {
+		ms := newMessaging(t)
+		c, b := ms.c, ms.b
+		ms.runB()
+		finish := ms.configureB()
+		stale := sendUserPrompt(t, c, b, "stale held input")
+		cancelled := replacePrompt(t, c, b, "cancelled instruction")
+		if q := readQueues(t, c, b); len(q.Queued) != 1 || q.Queued[0].MessageID != cancelled {
+			t.Fatal(q)
+		}
+		c.call("session/interrupt", map[string]string{"session_id": b})
+		for _, want := range []string{stale, cancelled} {
+			if u := c.update(b, "prompt_cancelled"); u.MessageID != want {
+				t.Fatal(u)
+			}
+		}
+		if !listed(t, c, b).Paused {
+			t.Fatal("Stop of a held replacement released the pause")
+		}
+		restale := sendUserPrompt(t, c, b, "second stale input")
+		id := replacePrompt(t, c, b, "new instruction")
+		if u := c.update(b, "prompt_cancelled"); u.MessageID != restale {
+			t.Fatal(u)
+		}
+		finish()
+		for c.configured(b).Pending != nil {
+		}
+		c.updateWhere(b, func(u agent.Update) bool { return u.Type == "result" && u.MessageID == id })
+		q := readQueues(t, c, b)
+		if len(q.Queued) != 0 || listed(t, c, b).Paused {
+			t.Fatal(q)
+		}
+		for _, u := range q.History {
+			if u.Type == "prompt" && (u.MessageID == stale || u.MessageID == cancelled || u.MessageID == restale) {
+				t.Fatalf("a dropped input was taken: %+v", u)
+			}
+		}
+	})
 }
 
 // A read leaves a parked session parked. A message to any session but a child

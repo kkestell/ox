@@ -128,6 +128,7 @@
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   font-size: var(--text-body);
   max-height: calc(8 * var(--composer-line) + 2 * var(--editor-padding));
@@ -167,6 +168,23 @@
   display: flex;
   min-height: 0;
   gap: var(--space-3);
+}
+
+.secondary {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.surface > .secondary {
+  margin-block-start: var(--space-3);
+}
+
+/* A long card scrolls before it can collapse the phone's two prompt rows.
+   A long draft still leaves half the frame for the card's own controls. */
+.backCard ~ .surface:has(> .secondary) {
+  flex-shrink: 0;
+  max-height: 50%;
 }
 
 .input > :not(.editor) {

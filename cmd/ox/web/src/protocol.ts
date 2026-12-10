@@ -125,6 +125,7 @@ export type Methods = {
   "session/get": [{ session_id: string }, SessionSnapshot];
   "session/send": [{ session_id: string; text: string; images?: string[] }, { message_id: string }];
   "session/queue_follow_up": Methods["session/send"];
+  "session/stop_and_send": Methods["session/send"];
   "session/edit_follow_up": [{ session_id: string; message_id: string } & FollowUpPatch, Empty];
   "session/remove_follow_up": [{ session_id: string; message_id: string }, Empty];
   "workspace/get": [{ workspace_id: string }, { repository: boolean }];

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -543,10 +544,9 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	}
 	f.a.Interrupt(func(error) { stops++ })
 	f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`))
-	commands := f.written()
-	if !slices.Equal(types(commands), []string{"clear_queue", "abort"}) {
-		t.Fatalf("the agent wrote %v", types(commands))
-	}
+	clear := f.one("clear_queue")
+	f.feed(response(clear.ID, "clear_queue", true, ""))
+	abort := f.one("abort")
 	f.send("d")
 	f.feed(
 		`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"The turn was stopped"}]},"isError":true}`,
@@ -555,7 +555,7 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	if stops != 0 {
 		t.Fatal("the interrupt ended before Pi answered abort")
 	}
-	f.feed(response(commands[1].ID, "abort", true, ""))
+	f.feed(response(abort.ID, "abort", true, ""))
 	if stops != 2 {
 		t.Errorf("%d of 2 interrupts ended", stops)
 	}
@@ -568,10 +568,40 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	}
 }
 
+func TestInterruptControlFailure(t *testing.T) {
+	for _, failure := range []string{"clear_queue", "abort", "write"} {
+		t.Run(failure, func(t *testing.T) {
+			f := newFixture(t, nil)
+			f.running()
+			if failure == "write" {
+				r, w := io.Pipe()
+				r.Close()
+				defer w.Close()
+				f.a.stdin = json.NewEncoder(w)
+			}
+			stops := 0
+			f.a.Interrupt(func(error) { stops++ })
+			if failure != "write" {
+				f.send("later")
+				clear := f.one("clear_queue")
+				f.feed(response(clear.ID, "clear_queue", failure == "abort", ""))
+				if failure == "abort" {
+					abort := f.one("abort")
+					f.feed(response(abort.ID, "abort", false, ""))
+				}
+			}
+			if !f.a.Exited() || f.terminated != 1 || stops != 1 || !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Type == agent.UpdateExited && strings.Contains(u.Error, failure) }) {
+				t.Fatalf("failed %s: %+v", failure, f.updates)
+			}
+			f.these()
+		})
+	}
+}
+
 // Interrupting a manual compaction drops later inputs and waits for both
 // the command's result and Pi's abort response.
 func TestInterruptCompact(t *testing.T) {
-	for _, ending := range []string{"abort", "exit"} {
+	for _, ending := range []string{"abort", "refusal", "exit"} {
 		t.Run(ending, func(t *testing.T) {
 			f := newFixture(t, nil)
 			f.ready()
@@ -593,9 +623,16 @@ func TestInterruptCompact(t *testing.T) {
 			if stops != 0 {
 				t.Fatal("interrupt finished before abort")
 			}
-			if ending == "exit" {
+			if ending != "abort" {
 				f.kinds()
-				f.a.Handle(process.Exit{Err: errors.New("signal: terminated")})
+				if ending == "exit" {
+					f.a.Handle(process.Exit{Err: errors.New("signal: terminated")})
+				} else {
+					f.feed(response(abort.ID, "abort", false, ""))
+					if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Error == "Pi refused abort: refused" }) {
+						t.Fatal(f.updates)
+					}
+				}
 				if !f.a.Exited() || stops != 1 || len(f.a.Snapshot().Queued) != 0 {
 					t.Fatalf("exit: exited %v, callbacks %d, queued %v", f.a.Exited(), stops, f.a.Snapshot().Queued)
 				}
@@ -648,8 +685,10 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 	f.written()
 	stopped := false
 	f.a.Interrupt(func(error) { stopped = true })
+	clear := f.one("clear_queue")
+	f.feed(response(clear.ID, "clear_queue", true, ""))
 	commands := f.written()
-	if !slices.Equal(types(commands), []string{"clear_queue", "extension_ui_response", "abort"}) || !commands[1].Cancelled || commands[1].ID != "first" {
+	if !slices.Equal(types(commands), []string{"extension_ui_response", "abort"}) || !commands[0].Cancelled || commands[0].ID != "first" {
 		t.Fatalf("the interrupt wrote %+v", commands)
 	}
 	f.kinds()
@@ -660,7 +699,7 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 	if len(f.a.Snapshot().Approvals) != 0 {
 		t.Errorf("the late dialog became an approval: %+v", f.a.Snapshot().Approvals)
 	}
-	f.feed(assistantEnd("", "aborted", ""), abortSettled, response(commands[2].ID, "abort", true, ""))
+	f.feed(assistantEnd("", "aborted", ""), abortSettled, response(commands[1].ID, "abort", true, ""))
 	f.wantKinds("result a", "state idle a")
 	if !stopped || !f.a.Idle() {
 		t.Errorf("after Pi answered abort: stopped %v, idle %v", stopped, f.a.Idle())

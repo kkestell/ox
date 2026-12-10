@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -209,6 +212,15 @@ func sendUserPrompt(t *testing.T, c *client, sessionID, text string) string {
 	return result.MessageID
 }
 
+func replacePrompt(t *testing.T, c *client, id, text string, images ...string) string {
+	t.Helper()
+	var row followUp
+	if err := json.Unmarshal(c.call("session/stop_and_send", map[string]any{"session_id": id, "text": text, "images": images}), &row); err != nil || row.MessageID == "" {
+		t.Fatalf("replacement reply: %+v, %v", row, err)
+	}
+	return row.MessageID
+}
+
 func checkTakenUserPrompt(t *testing.T, u agent.Update, id, text string) {
 	t.Helper()
 	if u.MessageID != id || u.Text != text || u.From != "" || len(u.Reports) != 0 {
@@ -239,7 +251,7 @@ func checkReplacementBeforeReport(t *testing.T, c *client, parent, child, droppe
 // Claude can finish normally at the same time as Ox stops it, and can
 // publish a later automatic turn before it acknowledges the interrupt at idle.
 func TestStopRacesNaturalCompletion(t *testing.T) {
-	c, fromParent := claudeReporting(t, takePrompt+`read stop
+	_, c, fromParent := claudeReporting(t, takePrompt+`read stop
  case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 1;; esac
  echo '{"type":"result","subtype":"success","terminal_reason":"completed","result":"finished naturally"}'
  echo '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}'
@@ -261,8 +273,153 @@ func TestStopRacesNaturalCompletion(t *testing.T) {
 	}
 }
 
+func TestReplacementWaitsForAcknowledgement(t *testing.T) {
+	for _, ending := range []string{"disconnect", "stop", "exit"} {
+		t.Run(ending, func(t *testing.T) {
+			gate := filepath.Join(t.TempDir(), "gate")
+			if err := syscall.Mkfifo(gate, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.OpenFile(gate, os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			writes := gate + ".writes"
+			s, c, parent := claudeReporting(t, `tee '`+writes+`' | (
+`+takePrompt+`read stop
+case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 2;; esac
+rid=${stop##*'"request_id":"'}; rid=${rid%%'"'*}
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$rid"
+echo '{"type":"result","subtype":"success","result":"natural"}'
+read ending < '`+gate+`'
+if [ "$ending" = exit ]; then kill $$; exit; fi
+echo '{"type":"result","subtype":"success","result":"unrelated"}'
+echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+while read prompt; do
+case "$prompt" in *'"type":"user"'*)
+uuid=${prompt##*'"uuid":"'}; uuid=${uuid%%'"'*}
+printf '{"type":"command_lifecycle","state":"started","command_uuid":"%s"}\n' "$uuid"
+echo '{"type":"result","subtype":"success","result":"done"}'
+echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+;; esac
+done )`)
+			o := connect(t, s)
+			wire := newTape(t, s)
+			p := map[string]string{"session_id": "child"}
+			parent.messageChild("child", "old")
+			c.update("child", "prompt")
+			id := replacePrompt(t, c, "child", "replacement", pngBase64(16))
+			q := o.updateWhere("child", func(u agent.Update) bool { return u.Type == "prompt_queued" && u.MessageID == id })
+			if len(q.Images) != 1 {
+				t.Fatal(q)
+			}
+			image := map[string]string{"session_id": "child", "image_id": q.Images[0].ID}
+			o.call("session/image", image)
+			if r := o.update("child", "result").Result; r.Text != "natural" || !r.StopRequested {
+				t.Fatal(r)
+			}
+			if ending == "disconnect" {
+				c.conn.Close()
+			}
+			assertWrites := func(want int) {
+				t.Helper()
+				data, err := os.ReadFile(writes)
+				if err != nil || strings.Count(string(data), `"uuid":"`+id+`"`) != want {
+					t.Fatalf("writes: %s, %v", data, err)
+				}
+			}
+			assertWrites(0)
+			if row := listed(t, o, "child"); !row.Paused || row.State != agent.StateRunning {
+				t.Fatal(row)
+			}
+			if q := readQueues(t, o, "child"); len(q.Queued) != 1 || q.Queued[0].MessageID != id {
+				t.Fatal(q)
+			}
+			for _, method := range []string{"session/send", "session/resume", "session/queue_follow_up", "session/stop_and_send", "session/archive"} {
+				if r := o.request(method, map[string]string{"session_id": "child", "text": "too soon"}); r.Error == nil {
+					t.Fatal(method)
+				}
+			}
+			refused := func() {
+				t.Helper()
+				if text, failed := parent.tool("send_message", map[string]string{"to": "child", "text": "machine"}); !failed || text != errPaused.Error() {
+					t.Fatal(text)
+				}
+			}
+			refused()
+			var stop string
+			if ending == "stop" {
+				stop = o.send("session/interrupt", p)
+				if u := o.update("child", "prompt_cancelled"); u.MessageID != id {
+					t.Fatal(u)
+				}
+			}
+			if _, err := fmt.Fprintln(f, ending); err != nil {
+				t.Fatal(err)
+			}
+			if ending != "exit" {
+				if r := o.update("child", "result").Result; r.Text != "unrelated" || r.StopRequested {
+					t.Fatal(r)
+				}
+			}
+			want := []string{"prompt_queued", "prompt_cancelled"}
+			switch ending {
+			case "disconnect":
+				if u := o.update("child", "result"); u.MessageID != id || u.Result.IsError {
+					t.Fatal(u)
+				}
+				assertWrites(1)
+				want = []string{"prompt_queued", "prompt", "result"}
+			case "stop":
+				if r := o.response(stop); r.Error != nil {
+					t.Fatal(r.Error)
+				}
+				refused()
+				next := sendUserPrompt(t, o, "child", "next direct prompt")
+				if u := o.update("child", "result"); u.MessageID != next {
+					t.Fatal(u)
+				}
+				assertWrites(0)
+			case "exit":
+				o.update("child", "parked")
+				refused()
+				assertWrites(0)
+			}
+			reconnect := connect(t, s)
+			snap := readQueues(t, reconnect, "child")
+			if len(snap.Queued) != 0 || listed(t, reconnect, "child").Paused != (ending == "exit") {
+				t.Fatal(snap)
+			}
+			var taken int
+			for _, u := range snap.History {
+				if u.Type == "prompt" && u.MessageID == id {
+					taken++
+				}
+			}
+			if (ending == "disconnect" && taken != 1) || (ending != "disconnect" && taken != 0) {
+				t.Fatal(taken)
+			}
+			if r := reconnect.request("session/image", image); (r.Error != nil) != (ending != "disconnect") {
+				t.Fatal(r)
+			}
+			wire.call("workspace/list", struct{}{}) // fence the observer after reconnect's snapshot
+			var sequence []string
+			for _, raw := range wire.only("session/update", "prompt_queued", "prompt_cancelled", "prompt", "result") {
+				p := parse(t, raw).Params
+				if p["session_id"] == "child" && p["message_id"] == id {
+					sequence = append(sequence, p["type"].(string))
+				}
+			}
+			if !slices.Equal(sequence, want) {
+				t.Fatal(sequence)
+			}
+		})
+	}
+}
+
 // claudeReporting starts a fake parent and a Claude child with the supplied script after initialization.
-func claudeReporting(t *testing.T, script string) (*client, *client) {
+func claudeReporting(t *testing.T, script string) (*Server, *client, *client) {
 	t.Helper()
 	dir := t.TempDir()
 	standIn(t, dir, "claude", "#!/bin/sh\n"+listsModels+`read line
@@ -283,11 +440,11 @@ func claudeReporting(t *testing.T, script string) (*client, *client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	return connect(t, s), attach(t, s, parent)
+	return s, connect(t, s), attach(t, s, parent)
 }
 
 func TestOwnTurnKeepsAudience(t *testing.T) {
-	c, fromParent := claudeReporting(t, `for who in user parent; do
+	_, c, fromParent := claudeReporting(t, `for who in user parent; do
 `+takePrompt+`printf '{"type":"result","subtype":"success","result":"%s reply"}\n' "$who"
 printf '{"type":"result","subtype":"success","result":"%s follow-up"}\n' "$who"
 echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'

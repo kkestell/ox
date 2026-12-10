@@ -290,7 +290,7 @@ class Fixture:
         if approval:
             history.append(dict(type="tool_use", tool_use_id="toolu_wait", tool_name=approval["tool"],
                                 input=approval.get("input", {}), time=stamp(self.now, 0)))
-        return history
+        return history + self.live[sid].get("events", [])
 
     def session_images(self, sid):
         ids = set()
@@ -575,6 +575,8 @@ class Fixture:
                     live["pending"] = notified_params.get("pending")
                 elif live is not None and notified == "session/update":
                     kind = notified_params.get("type")
+                    if kind in ("prompt", "result"):
+                        live.setdefault("events", []).append({k: v for k, v in notified_params.items() if k != "session_id"})
                     if kind in ("state", "parked"):
                         live["state"] = notified_params["state"] if kind == "state" else "parked"
                         live.pop("turn_started_at", None)
@@ -590,6 +592,10 @@ class Fixture:
                     elif kind == "prompt_queued":
                         live["queued"].append({k: v for k, v in notified_params.items() if k not in ("type", "session_id")})
                     elif kind in ("prompt", "prompt_cancelled"):
+                        if "replacement" in live and live["replacement"] == notified_params.get("message_id"):
+                            del live["replacement"]
+                            if kind == "prompt":
+                                self.flag(self.sessions[notified_params["session_id"]], "paused", False, "session/resumed")
                         if kind == "prompt" and "turn_started_at" in notified_params:
                             live["turn_started_at"] = notified_params["turn_started_at"]
                         live["queued"] = [q for q in live["queued"] if q["message_id"] != notified_params.get("message_id")]
@@ -705,12 +711,22 @@ class Fixture:
                     self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
                 return {}
             case "session/resume":
-                self.flag(self.session(params), "paused", False, "session/resumed")
+                spec = self.session(params)
+                if self.live[spec["id"]].get("replacement"):
+                    raise StandInError(-32002, "session is busy")
+                self.flag(spec, "paused", False, "session/resumed")
                 return {}
-            case "session/interrupt":
+            case "session/interrupt" | "session/stop_and_send":
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
+                replacement = None
+                if method == "session/stop_and_send":
+                    if live["archived"] or live["paused"] or live["state"] not in ("running", "requires_action"):
+                        raise StandInError(-32000, "session is not working")
+                    if not spec.get("accept_prompts"):
+                        raise StandInError(-32000, "the stand-in oxd runs no harness")
+                    replacement = self.prompt(params)
                 if live["state"] not in ("running", "requires_action") and not live["follow_ups"]:
                     return {}
                 self.flag(spec, "paused", True, "session/paused")
@@ -723,6 +739,14 @@ class Fixture:
                 for approval in live["approvals"]:
                     self.notify("session/update", dict(session_id=sid, type="approval_cancelled", request_id=approval["request_id"]))
                 live["approvals"] = []
+                if replacement:
+                    live["replacement"] = replacement["message_id"]
+                    live["queued"].append(replacement)
+                    self.notify("session/update", dict(session_id=sid, type="prompt_queued", **replacement))
+                    live["state"] = "running"
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
+                    return dict(message_id=replacement["message_id"])
+                live.pop("replacement", None)
                 live["state"] = "idle"
                 live.pop("turn_started_at", None)
                 self.notify("session/update", dict(session_id=sid, type="state", state="idle"))
