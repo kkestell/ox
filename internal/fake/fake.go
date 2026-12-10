@@ -414,7 +414,9 @@ func (a *Agent) withdraw() {
 	}
 }
 
-func (a *Agent) Interrupt(done func(error)) {
+// Interrupt ends pending tool calls at once.
+func (a *Agent) Interrupt(endCalls func(), done func(error)) {
+	endCalls()
 	a.withdraw()
 	a.tracker.DropFrom(0)
 	if !a.tracker.Idle() {

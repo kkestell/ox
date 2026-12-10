@@ -2,6 +2,7 @@ package pi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -91,10 +92,14 @@ func (a *Agent) cancelDialog(id string) {
 
 // Approve answers a pending call. Allow runs it with the response's
 // updatedInput, or as the model wrote it; deny tells the model the user's
-// message, and the run goes on.
+// message, and the run goes on. While the turn is stopping, the answer is
+// refused: the interrupt cancels the dialog once Pi clears its queue.
 func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
 	value, _ := json.Marshal(response) // Allow and Deny always marshal
 	err := a.approvals.Answer(requestID, func() error {
+		if a.stopping() {
+			return errors.New("turn is stopping")
+		}
 		if err := a.stdin.Encode(map[string]any{"type": "extension_ui_response", "id": requestID, "value": string(value)}); err != nil {
 			return fmt.Errorf("answer Pi: %w", err)
 		}

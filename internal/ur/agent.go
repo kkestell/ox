@@ -258,8 +258,10 @@ func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error
 }
 
 // Interrupt asks ur to drop its untaken inputs and end its turn, and calls
-// done once ur has, after the stopped turn's updates.
-func (a *Agent) Interrupt(done func(error)) {
+// done once ur has, after the stopped turn's updates. Server tool calls end
+// at once.
+func (a *Agent) Interrupt(endCalls func(), done func(error)) {
+	endCalls()
 	if a.exited || a.tracker.Idle() {
 		done(nil)
 		return
