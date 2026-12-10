@@ -12,11 +12,13 @@ desktop and the phone drive the same sessions.
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-desktop-dark.png">
-    <img src="docs/images/hero-desktop-light.png" alt="Ox on the desktop: workspaces with nested child sessions in the sidebar, a transcript where child sessions report back, and the session's files with their Git status" width="73%">
+    <img src="docs/images/hero-desktop-light.png" alt="Ox on the desktop: workspaces with nested child sessions in the sidebar, a transcript where child sessions report back, and the session's files with their Git status">
   </picture>
+</p>
+<p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-phone-dark.png">
-    <img src="docs/images/hero-phone-light.png" alt="Ox on a phone: the session list, with a parent session's children expanded" width="26%">
+    <img src="docs/images/hero-phone-light.png" alt="Ox on a phone: the session list, with a parent session's children expanded" width="402">
   </picture>
 </p>
 
