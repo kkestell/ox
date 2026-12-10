@@ -37,7 +37,7 @@
   },
   "approvals": {
     "Fj2tY5cMk8p": {
-      "tool": "Bash",
+      "tool": "mcp__ox__shell",
       "input": {
         "command": "REDIS_URL=redis://staging.internal:6379 npm test -- src/ratelimit",
         "description": "Run rate limiter tests against staging Redis"

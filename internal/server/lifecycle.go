@@ -34,6 +34,7 @@ type phaseParked struct{}
 
 // phaseRunning holds a session that has an agent.
 type phaseRunning struct {
+	runID     string
 	stop      *stopWindow
 	agent     agent.Agent
 	parkTimer *time.Timer // armed while the agent is parkable
@@ -61,7 +62,10 @@ func (r *phaseRunning) waiting() bool {
 
 // shown is the state the session publishes for the agent's state: running
 // while the session holds input, as for input the agent has not taken.
-func (r *phaseRunning) shown(state string) string {
+func (sess *session) shown(r *phaseRunning, state string) string {
+	if sess.shells.asks() {
+		return agent.StateRequiresAction
+	}
 	if len(r.held) > 0 && (state == agent.StateIdle || state == agent.StateBackground) {
 		return agent.StateRunning
 	}
@@ -215,7 +219,7 @@ func (sess *session) dropHeld(r *phaseRunning, interrupted bool) {
 
 // showState publishes the session's state when it changes, naming messageID.
 func (sess *session) showState(r *phaseRunning, messageID string) {
-	if state := r.shown(r.agent.Snapshot().State); state != sess.state {
+	if state := sess.shown(r, r.agent.Snapshot().State); state != sess.state {
 		sess.update(agent.Update{MessageID: messageID, Type: agent.UpdateState, State: state, Time: time.Now()})
 	}
 }
@@ -230,7 +234,12 @@ func (sess *session) fromAgent(update agent.Update) {
 				return
 			}
 		case agent.UpdateState:
-			if update.State = r.shown(update.State); update.State == sess.state {
+			// Input-backed turns start on prompt, not the running state
+			// that merely names an accepted input. Native turns have no input ID.
+			if working(update.State) && update.MessageID == "" {
+				sess.beginShellTurn()
+			}
+			if update.State = sess.shown(r, update.State); update.State == sess.state {
 				return
 			}
 		}
@@ -300,7 +309,12 @@ func (sess *session) snapshot() agent.Snapshot {
 		return agent.Snapshot{State: agent.StateParked, Approvals: []agent.Approval{}, Queued: []agent.Input{}}
 	}
 	snapshot := r.agent.Snapshot()
-	snapshot.State = r.shown(snapshot.State)
+	snapshot.State = sess.shown(r, snapshot.State)
+	for _, p := range sess.shells.pending {
+		if p.asking {
+			snapshot.Approvals = append(snapshot.Approvals, p.approval)
+		}
+	}
 	snapshot.Queued = append(snapshot.Queued, r.held...)
 	return snapshot
 }
@@ -312,7 +326,7 @@ func (sess *session) armPark() {
 	if !ok {
 		return
 	}
-	parkable := sess.server.parkAfter > 0 && len(r.followUps) == 0 && r.agent.Parkable()
+	parkable := sess.server.parkAfter > 0 && len(r.followUps) == 0 && len(sess.shells.pending) == 0 && r.agent.Parkable()
 	switch {
 	case !parkable && r.parkTimer != nil:
 		r.parkTimer.Stop()
@@ -340,17 +354,18 @@ func (sess *session) start() error {
 	if err != nil {
 		return err
 	}
+	runID := newID()
 	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
 		SessionID: sess.id,
 		Workspace: directory,
 		Resume:    sess.resumeToken,
 		Called:    sess.history.called,
-		Recent:    sess.history.recent,
-		Settings:  sess.settings,
+
+		Settings: sess.settings,
 		MCP: agent.MCPServer{
 			Name:         mcpServerName,
 			Command:      sess.server.mcp.Forwarder,
-			Env:          map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id},
+			Env:          map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id, "OX_RUN_ID": runID},
 			Instructions: sessionInstructions,
 			Approved:     approvedTools(),
 		},
@@ -363,7 +378,7 @@ func (sess *session) start() error {
 	if err != nil {
 		return err
 	}
-	sess.enter(&phaseRunning{agent: a})
+	sess.enter(&phaseRunning{agent: a, runID: runID})
 	return nil
 }
 
@@ -470,6 +485,7 @@ func (sess *session) beginDelete() {
 		running.parkTimer.Stop()
 	}
 	sess.enter(phaseDeleting{})
+	sess.closeShells()
 	// The process stops first, so it records nothing after the events are gone.
 	if running != nil {
 		running.agent.Stop()
@@ -508,6 +524,10 @@ func (sess *session) finishDelete(err error) error {
 
 // end stops the agent and ends the session's goroutine.
 func (sess *session) end() {
+	sess.closeShells()
+	for _, reaped := range sess.life.retired {
+		<-reaped
+	}
 	sess.stop()
 	sess.enter(phaseEnded{})
 }

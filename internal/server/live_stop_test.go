@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/openrouter"
@@ -44,9 +43,9 @@ func withLiveFamily(t *testing.T, check func(*testing.T, string, serveFamily)) {
 			switch name {
 			case "claude":
 				model = haiku
-				h = claude.Harness("claude", true, "", noKey)
+				h = claude.Harness("claude", true, "")
 			case "pi":
-				model = "opencode-go/claude-haiku-5-5"
+				model = liveModel("OX_LIVE_PI_MODEL", "opencode-go/claude-haiku-5-5")
 				dir := t.TempDir()
 				if err := pi.WriteExtension(filepath.Join(dir, "ox.js")); err != nil {
 					t.Fatal(err)
@@ -69,7 +68,7 @@ export default function(pi) {
 `), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				h = pi.Harness("pi", extension, "", []string{model}, autocheck.Decider{})
+				h = pi.Harness("pi", extension, "", []string{model})
 				cfg.Harnesses["pi"] = config.Harness{Command: "pi", Models: []config.Model{{ID: model, Name: "Haiku", Efforts: []config.Option{{ID: "low", Name: "Low"}}}}}
 			case "ur":
 				model = "deepseek/deepseek-v4.1-flash-1017"
@@ -81,7 +80,7 @@ export default function(pi) {
 				if out, err := exec.Command("go", "build", "-race", "-o", command, "../../cmd/ur").CombinedOutput(); err != nil {
 					t.Fatalf("build ur: %v\n%s", err, out)
 				}
-				h = ur.Harness(command, "", "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)
+				h = ur.Harness(command, "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)
 			}
 			cfg.Titling = config.Titling{Harness: name, Model: model, Effort: "low"}
 			st := openStore(t)
@@ -171,7 +170,6 @@ func TestLiveSteering(t *testing.T) {
 			}
 		}
 		expect := func(kind string) agent.Update { t.Helper(); return next(kind, false) }
-		tool := map[string]string{"pi": "bash", "claude": "Bash", "ur": "shell"}[name]
 		for _, source := range []string{"later", "user", "parent", "stop"} {
 			t.Log(source)
 			// The gate expires even if the test or the harness exits without releasing it.
@@ -180,7 +178,7 @@ func TestLiveSteering(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			original := sendUserPrompt(t, c, liveChild, "Run two separate foreground shell calls. First use "+tool+" to run exactly `sh "+file+"`, waiting for its completion, not in the background. After it finishes use "+tool+" to run `ls "+file+"`. Then finish. Do not combine these calls.")
+			original := sendUserPrompt(t, c, liveChild, "Run two separate foreground shell calls. First use shell to run exactly `sh "+file+"`, waiting for its completion, not in the background. After it finishes use shell to run `ls "+file+"`. Then finish. Do not combine these calls.")
 			expect(agent.UpdatePromptQueued)
 			expect(agent.UpdatePrompt)
 			first := expect(agent.UpdateToolUse)
@@ -378,7 +376,7 @@ func TestLiveStopContract(t *testing.T) {
 		streaming(parent)
 		stop(parent, id)
 		c.forget(parent)
-		tool := map[string]string{"pi": "bash", "claude": "Bash", "ur": "shell"}[name]
+		tool := "shell"
 		id = send(child, "The counting task is over. Use the "+tool+" tool to run `ping -c 30 127.0.0.1`, then reply with just the word done.")
 		approval := c.updateWhere(child, func(u agent.Update) bool {
 			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
@@ -427,7 +425,7 @@ func TestLiveStopContract(t *testing.T) {
 			}
 			t.Log("Stop while Pi is waiting on approval with input queued")
 			c.forget(parent)
-			id = send(child, "Use the bash tool to run `ping -c 25 127.0.0.1`, then reply with just the word done.")
+			id = send(child, "Use the shell tool to run `ping -c 25 127.0.0.1`, then reply with just the word done.")
 			approval := c.updateWhere(child, func(u agent.Update) bool {
 				return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
 			})

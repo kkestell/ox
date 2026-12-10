@@ -73,13 +73,14 @@ type session struct {
 	reports []agent.Report
 
 	// Owned by run.
-	settings       agent.Settings
-	resumeToken    string
-	history        history
-	creatorNotices []agent.Input // dropped first messages of top-level sessions, held during a pause
-	notify         bool          // the running turn took a user prompt or called notify_user
-	taken          inputSources
-	audience       audience // retained for harness-initiated turns with no new input
+	shells        shellSession
+	settings      agent.Settings
+	resumeToken   string
+	history       history
+	pausedNotices []agent.Input // machine notices received during a pause, in arrival order
+	notify        bool          // the running turn took a user prompt or called notify_user
+	taken         inputSources
+	audience      audience // retained for harness-initiated turns with no new input
 
 	// The session's agent and where the session is between creation and its
 	// end, read and written through the methods in lifecycle.go.
@@ -175,6 +176,9 @@ func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
 
 // approve answers a pending approval. A parked session has none.
 func (sess *session) approve(requestID string, response agent.ApprovalResponse) error {
+	if p := sess.shells.waiting(requestID); p != nil {
+		return sess.answerShell(p, response)
+	}
 	a := sess.agent()
 	if a == nil {
 		return agent.ErrApprovalNotFound
@@ -196,6 +200,7 @@ func (sess *session) interrupt(done func(error)) {
 	}
 	sess.setPaused(true)
 	sess.clearFollowUps(r)
+	sess.interruptShells()
 	if len(r.held) > 0 {
 		last := r.held[len(r.held)-1].MessageID
 		sess.dropHeld(r, true)
@@ -294,10 +299,10 @@ func (sess *session) setPaused(paused bool) {
 	}
 	s.mu.Unlock()
 	if !paused {
-		for _, notice := range sess.creatorNotices {
-			sess.acceptCreatorNotice(notice)
+		for _, notice := range sess.pausedNotices {
+			sess.acceptNotice(notice)
 		}
-		sess.creatorNotices = nil
+		sess.pausedNotices = nil
 	}
 }
 
@@ -357,7 +362,7 @@ func (sess *session) ensureDirectory() (string, error) {
 }
 
 func fromUser(update agent.Update) bool {
-	return update.From == "" && len(update.Reports) == 0
+	return update.From == "" && len(update.Reports) == 0 && update.ShellCompletion == nil
 }
 
 func (sess *session) endTurn() {
@@ -365,6 +370,7 @@ func (sess *session) endTurn() {
 		sess.audience = sess.taken.audience()
 		sess.taken = inputSources{}
 	}
+	sess.endShellTurn()
 	sess.notify = false
 }
 
@@ -389,12 +395,19 @@ func (sess *session) showLocked(state string, at time.Time) {
 func (sess *session) update(update agent.Update) {
 	switch update.Type {
 	case agent.UpdatePrompt:
+		sess.beginShellTurn()
+		if update.ShellCompletion != nil {
+			sess.takeShellNotice(update)
+			break
+		}
 		if fromUser(update) {
 			sess.notify = true
 			sess.taken.user = true
 		} else {
 			sess.taken.sessions = true
 		}
+	case agent.UpdateToolUse:
+		sess.beginShellTurn()
 	case agent.UpdateResult:
 		result := *update.Result
 		result.Quiet = !sess.notify && !result.IsError && !result.Interrupted
@@ -455,6 +468,7 @@ func (sess *session) update(update agent.Update) {
 	switch {
 	case update.Type == agent.UpdatePromptCancelled:
 		sess.deleteImages(update.Images)
+		delete(sess.shells.origins, update.MessageID)
 		if update.From != "" {
 			sess.tellDropped(update)
 		}
@@ -536,16 +550,23 @@ func (sess *session) tellDropped(update agent.Update) {
 	}
 	notice := droppedInput(sess, sess.labelLocked(), text)
 	s.mu.Unlock()
-	go sender.post(func() { sender.acceptCreatorNotice(notice) })
+	go sender.post(func() { sender.acceptNotice(notice) })
 }
 
-func (sess *session) acceptCreatorNotice(notice agent.Input) {
+func (sess *session) acceptNotice(notice agent.Input) {
+	sess.server.mu.Lock()
+	closed := sess.server.closed
+	sess.server.mu.Unlock()
+	if closed {
+		return
+	}
 	if sess.paused {
-		sess.creatorNotices = append(sess.creatorNotices, notice)
+		sess.pausedNotices = append(sess.pausedNotices, notice)
 		return
 	}
 	if err := sess.acceptMessage(notice); err != nil {
-		log.Printf("session %s: receive drop notice from %s: %v", sess.id, notice.Reports[0].From, err)
+		delete(sess.shells.origins, notice.MessageID)
+		log.Printf("session %s: deliver notice %s: %v", sess.id, notice.MessageID, err)
 	}
 }
 

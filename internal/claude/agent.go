@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -93,10 +92,8 @@ type Agent struct {
 	mayHaveSchedules bool   // a scheduled or restored job may be pending; a Stop report settles it
 	plainText        string // Claude's last plain-text line on stdout after startup
 	workspace        string
-	oxToolPrefix     string // begins the names of Ox's MCP tools
-	decider          autocheck.Decider
-	killAfter        time.Duration // how long the process has to exit once asked, before it is killed
-	recent           func(toolUseID string) (messages, actions []string, err error)
+	oxToolPrefix     string           // begins the names of Ox's MCP tools
+	killAfter        time.Duration    // how long the process has to exit once asked, before it is killed
 	windows          map[string]int64 // each model's context window, from results
 	// latest is the model and context of the latest main-thread assistant
 	// message.
@@ -119,9 +116,8 @@ const initializeRequest = `{"subtype":"initialize","hooks":{"Stop":[{"hookCallba
 // start launches Claude by running command and returns the agent starting,
 // before Claude has answered initialize. With thinkingSummaries, Claude
 // streams a summary of its thinking. A plugin that is not empty is a plugin
-// directory Claude loads. In Auto, decider judges the shell commands
-// autocheck.Check judges. Claude has l.startup to answer initialize.
-func start(options agent.Options, command string, thinkingSummaries bool, plugin string, decider autocheck.Decider, l limits) (agent.Agent, error) {
+// directory Claude loads. Claude has l.startup to answer initialize.
+func start(options agent.Options, command string, thinkingSummaries bool, plugin string, l limits) (agent.Agent, error) {
 	sessionID, resume := options.Resume, options.Resume != ""
 	if !resume {
 		sessionID = newUUID()
@@ -131,7 +127,7 @@ func start(options agent.Options, command string, thinkingSummaries bool, plugin
 	if err != nil {
 		return nil, err
 	}
-	a := newAgent(input, events, done, proc, options, decider, l.kill)
+	a := newAgent(input, events, done, proc, options, l.kill)
 	// A failed write means Claude has exited or is exiting; its exit ends
 	// the start.
 	if err := input.Control("initialize", json.RawMessage(initializeRequest)); err != nil {
@@ -142,17 +138,16 @@ func start(options agent.Options, command string, thinkingSummaries bool, plugin
 }
 
 // newAgent is the agent of the running process proc, starting, whose output
-// arrives on events until done is closed and whose input is input. In Auto,
-// decider judges the shell commands autocheck.Check judges. The
+// arrives on events until done is closed and whose input is input. The
 // process has killAfter to exit once asked before it is killed.
-func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options, decider autocheck.Decider, killAfter time.Duration) *Agent {
+func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options, killAfter time.Duration) *Agent {
 	a := &Agent{
 		proc: proc, input: input, events: events, done: done,
 		phase:    &starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
-		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(), recent: options.Recent,
-		decider: decider, killAfter: killAfter, windows: map[string]int64{},
+		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(),
+		killAfter: killAfter, windows: map[string]int64{},
 	}
 	if options.Resume != "" {
 		// --resume restores only the jobs of main-thread CronCreate calls.
@@ -163,7 +158,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		a.mayHaveSchedules = called
 	}
 	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
-	a.approvals = agent.NewApprovals(a.tracker, events, done)
+	a.approvals = agent.NewApprovals(a.tracker)
 	return a
 }
 
@@ -185,10 +180,6 @@ func (a *Agent) Handle(event agent.Event) {
 		a.exit(e)
 	case controlTimeout:
 		a.controlTimedOut(e.requestID)
-	case agent.Judged:
-		if err := a.approvals.Judged(e); err != nil {
-			a.onError(fmt.Errorf("judge a shell command: %w", err))
-		}
 	case startupTimeout:
 		// The exit ends the start, with Claude's stderr tail in its reason.
 		if s, ok := a.phase.(*starting); ok {

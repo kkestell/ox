@@ -4,16 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
-	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -59,28 +53,6 @@ func TestApprovalRouting(t *testing.T) {
 	}
 }
 
-// judgingAgent is a testAgent in mode, in a workspace whose AGENTS.md says
-// "Commit nothing.", with model as its decision model and a recent history of
-// one message and one action. It returns the errors the agent logs.
-func judgingAgent(t *testing.T, mode agent.PermissionMode, model *autochecktest.Decisions) (*Agent, *bytes.Buffer, *recorder, *[]error) {
-	t.Helper()
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	input, updates, errs := new(bytes.Buffer), new(recorder), new([]error)
-	options := testOptions(updates)
-	options.Workspace = t.TempDir()
-	if err := os.WriteFile(filepath.Join(options.Workspace, "AGENTS.md"), []byte("Commit nothing."), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	options.Settings.PermissionMode = mode
-	options.Recent = func(toolUseID string) ([]string, []string, error) {
-		return []string{"clean the build"}, []string{"Bash: make build " + toolUseID}, nil
-	}
-	options.OnError = func(err error) { *errs = append(*errs, err) }
-	a := newAgent(newWriter(input), make(chan agent.Event), make(chan struct{}), nil, options, model.Decider(), testKill)
-	a.Handle(initialized)
-	return a, input, updates, errs
-}
-
 // answered returns the behavior of the answer written to input, and empties
 // it.
 func answered(t *testing.T, input *bytes.Buffer, requestID string) string {
@@ -104,8 +76,8 @@ func answered(t *testing.T, input *bytes.Buffer, requestID string) string {
 // input, without the rules or the decision model, except a question for the
 // user, which reaches the user as in manual.
 func TestYOLOApproval(t *testing.T) {
-	model := autochecktest.New(t, 0.99)
-	a, input, updates, _ := judgingAgent(t, agent.YOLO, model)
+	a, input, updates := testAgent()
+	a.settings.PermissionMode = agent.YOLO
 	id := runPrompt(t, a, input, updates)
 	request := `{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`
 	state(t, a, "requires_action")
@@ -123,9 +95,6 @@ func TestYOLOApproval(t *testing.T) {
 	if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
 		t.Fatalf("a question did not wait for the user in yolo: %+v, %s", *updates, input)
 	}
-	if len(model.Requests) != 0 {
-		t.Fatal("the decision model was asked in yolo")
-	}
 }
 
 // In auto, the agent answers each request Claude makes itself, echoing its
@@ -133,8 +102,8 @@ func TestYOLOApproval(t *testing.T) {
 // user, and a shell command the decision model scores risky or cannot judge,
 // which reach the user as in manual.
 func TestAutoApproval(t *testing.T) {
-	model := autochecktest.New(t, 0.01)
-	a, input, updates, errs := judgingAgent(t, agent.Auto, model)
+	a, input, updates := testAgent()
+	a.settings.PermissionMode = agent.Auto
 	id := runPrompt(t, a, input, updates)
 	for _, c := range []struct{ request, want string }{
 		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`, `{"command":"ls -la","number":9007199254740993}`},
@@ -166,8 +135,6 @@ func TestAutoApproval(t *testing.T) {
 		input.Reset()
 	}
 	for _, request := range []string{
-		`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"sudo ls"}}`,
-		`{"subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"sudo tail -f log"}}`,
 		`{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`,
 		// --allowedTools pre-approves the Ox tools that do not ask.
 		`{"subtype":"can_use_tool","tool_name":"mcp__ox__create_top_level_session","input":{"title":"T","message":"m"}}`,
@@ -184,78 +151,7 @@ func TestAutoApproval(t *testing.T) {
 		input.Reset()
 		*updates = nil
 	}
-	if len(model.Requests) != 0 {
-		t.Fatal("the decision model was asked about a command the rules decide")
-	}
 
-	judgedRequest := `{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"Remove the build"},"tool_use_id":"toolu_rm"}`
-	// A low score runs the command once the model's answer arrives.
-	output(t, a, `{"type":"control_request","request_id":"low","request":`+judgedRequest+`}`)
-	if len(*updates) != 0 || input.Len() != 0 {
-		t.Fatalf("a judged command was answered or published before the model's answer: %+v, %s", *updates, input)
-	}
-	a.Handle(<-a.events)
-	if behavior := answered(t, input, "low"); behavior != "allow" || len(*updates) != 0 {
-		t.Fatalf("a command the model cleared was answered %s, with updates %+v", behavior, *updates)
-	}
-	s := model.Asked(t).State
-	if s.Action != (autocheck.Action{Tool: "Bash", Command: "rm -rf build", Description: "Remove the build"}) || s.Dir != a.workspace ||
-		!strings.Contains(s.Instructions, "Commit nothing.") || !slices.Equal(s.UserMessages, []string{"clean the build"}) ||
-		!slices.Equal(s.RecentActions, []string{"Bash: make build toolu_rm"}) {
-		t.Fatalf("the model was not shown the session's situation: %+v", s)
-	}
-
-	// A high score, or a model that fails, sends the command to the user.
-	for name, set := range map[string]func(){
-		"high score": func() { model.Score(0.9) },
-		"failure":    func() { model.Fail(http.StatusInternalServerError) },
-	} {
-		set()
-		output(t, a, `{"type":"control_request","request_id":"high","request":`+judgedRequest+`}`)
-		a.Handle(<-a.events)
-		if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
-			t.Fatalf("a command with a %s did not wait for the user: %+v, %s", name, *updates, input)
-		}
-		if err := a.Approve("high", agent.Deny{Message: "no"}); err != nil {
-			t.Fatal(err)
-		}
-		state(t, a, "running")
-		input.Reset()
-		*updates = nil
-	}
-	if len(*errs) != 1 {
-		t.Fatalf("the model's failure was not logged once: %v", *errs)
-	}
-
-	a, input, updates, _ = judgingAgent(t, agent.Manual, model)
-	id = runPrompt(t, a, input, updates)
-	output(t, a, `{"type":"control_request","request_id":"manual","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}}`)
-	if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
-		t.Fatalf("a Write did not wait for the user in manual: %+v, %s", *updates, input)
-	}
-}
-
-// A judged command that Claude withdraws, or whose turn ends, is neither
-// answered nor published when the model's answer arrives.
-func TestJudgmentWithdrawn(t *testing.T) {
-	for _, event := range []string{"control_cancel_request", "idle"} {
-		t.Run(event, func(t *testing.T) {
-			model := autochecktest.New(t, 0)
-			model.Hold()
-			a, input, updates, _ := judgingAgent(t, agent.Auto, model)
-			runPrompt(t, a, input, updates)
-			output(t, a, `{"type":"control_request","request_id":"judged","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build"}}}`)
-			if event == "idle" {
-				state(t, a, "idle")
-			} else {
-				output(t, a, `{"type":"control_cancel_request","request_id":"judged"}`)
-			}
-			a.Handle(<-a.events)
-			if input.Len() != 0 || slices.ContainsFunc(*updates, func(u agent.Update) bool { return u.RequestID != "" || u.State == "requires_action" }) {
-				t.Fatalf("a withdrawn judgment was answered or published: %+v, %s", *updates, input)
-			}
-		})
-	}
 }
 
 func TestApprovalCancellation(t *testing.T) {

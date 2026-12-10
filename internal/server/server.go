@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/openrouter"
@@ -31,6 +32,7 @@ type Server struct {
 	worktrees  string // the absolute directory new worktrees are made in
 	skills     string // the user's skills directory
 	openrouter openrouter.Key
+	decider    autocheck.Decider
 	// pairing is what pairs clients with oxd, nil without a remote port. It
 	// is replaced, and a remote connection is checked against it and joins
 	// conns, while connsMu is held, so no connection outlives the pairing
@@ -95,6 +97,7 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, mcp: mcp, worktrees: worktrees, skills: skills, openrouter: key, ask: titler,
 		sessions: make(map[string]*session), conns: make(map[*conn]struct{}),
 	}
+	s.decider = autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	for _, w := range stored {
 		ws := &workspace{id: w.ID, path: w.Path, createdAt: w.CreatedAt}
 		for _, record := range w.Sessions {
@@ -195,6 +198,9 @@ func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 	}()
 	reply := func(response *jsonrpc.Response) { c.queue(response) }
 
+	ctx, disconnect := context.WithCancel(context.Background())
+	defer disconnect()
+	var calls sync.Map    // attached request ID to its cancellation
 	var mcpSession string // set by an mcp/attach first line
 	for ; ; canAttach = false {
 		line, err := reader.ReadBytes('\n')
@@ -211,6 +217,16 @@ func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 		}
 		// Operations require a request ID so the client receives the outcome.
 		if len(request.ID) == 0 {
+			if mcpSession != "" && request.Method == "notifications/cancelled" {
+				var args struct {
+					ID json.RawMessage `json:"requestId"`
+				}
+				if json.Unmarshal(request.Params, &args) == nil {
+					if fn, ok := calls.Load(string(args.ID)); ok {
+						fn.(context.CancelFunc)()
+					}
+				}
+			}
 			continue
 		}
 		if canAttach {
@@ -227,7 +243,14 @@ func (s *Server) read(c *conn, reader *bufio.Reader, canAttach bool) {
 			continue
 		}
 		if mcpSession != "" {
-			go s.handleMCP(reply, mcpSession, request)
+			call, cancel := context.WithCancel(ctx)
+			id := string(request.ID)
+			if _, exists := calls.LoadOrStore(id, cancel); exists {
+				cancel()
+				reply(invalidParams(request.ID, "request ID already in use"))
+				continue
+			}
+			go s.handleMCP(call, func(response *jsonrpc.Response) { calls.Delete(id); cancel(); reply(response) }, mcpSession, c.runID, request)
 		} else {
 			go s.handle(reply, request)
 		}

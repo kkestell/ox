@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/process"
 )
 
@@ -33,18 +32,13 @@ type fixture struct {
 // Ox's list_sessions approved, after changing its options with change.
 func newFixture(t *testing.T, change func(*agent.Options)) *fixture {
 	t.Helper()
-	return newDecidingFixture(t, change, autocheck.Decider{})
-}
-
-// newDecidingFixture is newFixture with decider as Auto's decision model.
-func newDecidingFixture(t *testing.T, change func(*agent.Options), decider autocheck.Decider) *fixture {
 	t.Helper()
 	f := &fixture{t: t, stdin: &bytes.Buffer{}}
 	options := agent.Options{
 		SessionID: "s", Workspace: t.TempDir(),
 		Settings: agent.Settings{Model: "p/m", Effort: "low", PermissionMode: agent.Manual},
 		MCP:      agent.MCPServer{Name: "ox", Approved: []string{"list_sessions"}},
-		Recent:   func(string) ([]string, []string, error) { return nil, nil, nil },
+
 		OnUpdate: func(u agent.Update) {
 			u.Time = time.Time{}
 			f.updates = append(f.updates, u)
@@ -56,7 +50,7 @@ func newDecidingFixture(t *testing.T, change func(*agent.Options), decider autoc
 	if change != nil {
 		change(&options)
 	}
-	f.a = newAgent(f.stdin, make(chan agent.Event), make(chan struct{}), func() { f.terminated++ }, nil, options, decider)
+	f.a = newAgent(f.stdin, make(chan agent.Event), make(chan struct{}), func() { f.terminated++ }, nil, options)
 	f.a.begin()
 	t.Cleanup(func() {
 		if !f.a.Exited() {

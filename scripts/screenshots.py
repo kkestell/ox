@@ -229,6 +229,7 @@ class Fixture:
                                   pinned=bool(spec.get("pinned")), paused=bool(spec.get("paused")), archived=bool(spec.get("archived")),
                                   worktree_work=spec.get("worktree_work"), state=spec["state"],
                                   queued=copy.deepcopy(spec.get("queued", [])), follow_ups=copy.deepcopy(spec.get("follow_ups", [])),
+                                  processes=copy.deepcopy(spec.get("processes", [])),
                                   approvals=approvals)
             if spec["state"] in ("running", "requires_action"):
                 self.live[sid]["turn_started_at"] = stamp(self.now, spec["ago"])
@@ -449,12 +450,24 @@ class Fixture:
                 live = self.live[sid]
                 reply = dict(model=live["model"], effort=live["effort"], permission_mode=live["permission_mode"],
                              state=live["state"], queued=live["queued"], approvals=live["approvals"],
-                             history=self.history(sid))
+                             history=self.history(sid), processes=live["processes"])
                 if live["follow_ups"]:
                     reply["follow_ups"] = live["follow_ups"]
                 if live["pending"]:
                     reply["pending"] = live["pending"]
                 return reply
+            case "session/stop_process":
+                spec = self.session(params)
+                if reason := spec.get("stop_process_error"):
+                    raise StandInError(-32000, reason)
+                rows = self.live[spec["id"]]["processes"]
+                row = next((p for p in rows if p["process_id"] == params.get("process_id")), None)
+                if row is None:
+                    raise StandInError(-32000, "unknown process_id")
+                if row["state"] in ("waiting", "background"):
+                    row["state"] = "stopping"
+                    self.notify("session/update", dict(session_id=spec["id"], type="processes", processes=rows))
+                return {}
             case "session/pin" | "session/unpin":
                 spec = self.session(params)
                 if spec["parent"]:
@@ -567,6 +580,8 @@ class Fixture:
                         live.pop("turn_started_at", None)
                         if "turn_started_at" in notified_params:
                             live["turn_started_at"] = notified_params["turn_started_at"]
+                    elif kind == "processes":
+                        live["processes"] = notified_params["processes"]
                     elif kind == "approval":
                         if not any(a["request_id"] == notified_params["request_id"] for a in live["approvals"]):
                             live["approvals"].append({k: notified_params[k] for k in ("request_id", "request")})
@@ -605,7 +620,7 @@ class Fixture:
                 self.sessions[sid] = spec
                 ws["sessions"].append(sid)
                 since = datetime.now(timezone.utc).isoformat()
-                self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], follow_ups=[], approvals=[], unread=None,
+                self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], follow_ups=[], approvals=[], processes=[], unread=None,
                                       pending=None, pinned=False, paused=False, archived=False, worktree_work=None,
                                       model=model["id"], effort=params.get("effort", ""), permission_mode=params["permission_mode"])
                 after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),

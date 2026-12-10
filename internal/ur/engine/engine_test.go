@@ -5,62 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/ur/urtest"
-	"github.com/kkestell/ox/internal/ur/wire"
 )
-
-// When oxd goes without stopping ur, ur's stdin ends, and ur kills its
-// command's process group before it exits.
-func TestEndOfInputEndsCommands(t *testing.T) {
-	arguments, _ := json.Marshal(map[string]string{"command": "echo $$ > shell; sleep 60 & echo $! > child; sleep 60"})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		call, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
-			"index": 0, "id": "call_1", "type": "function", "function": map[string]any{"name": "shell", "arguments": string(arguments)},
-		}}}}}})
-		fmt.Fprintf(w, "data: %s\n\n", call)
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
-	}))
-	t.Cleanup(server.Close)
-	workspace := t.TempDir()
-	t.Chdir(workspace)
-	stdin, input := io.Pipe()
-	output, stdout := io.Pipe()
-	returned := make(chan int, 1)
-	go func() {
-		returned <- run([]string{"-dir=" + t.TempDir(), "-model=m", "-permission-mode=auto", "-endpoint=" + server.URL}, "test-key", stdin, stdout, io.Discard)
-	}()
-	go json.NewEncoder(input).Encode(wire.Command{Type: wire.CommandInput, Input: &wire.Input{MessageID: "p1", Content: "go"}})
-	events := json.NewDecoder(output)
-	for {
-		var e wire.Event
-		if err := events.Decode(&e); err != nil {
-			t.Fatal(err)
-		}
-		if e.Type == wire.EventUpdate && e.Update.Type == agent.UpdateToolUse {
-			break
-		}
-	}
-	go io.Copy(io.Discard, output)
-	urtest.WaitFile(t, filepath.Join(workspace, "child"))
-	input.Close()
-	select {
-	case <-returned:
-	case <-time.After(3 * time.Second):
-		t.Fatal("ur kept running after its input ended")
-	}
-	urtest.Gone(t, filepath.Join(workspace, "shell"))
-	urtest.Gone(t, filepath.Join(workspace, "child"))
-}
 
 // A command from oxd that ur cannot read or carry out ends ur with status 1
 // and an error that names it.
@@ -128,8 +76,8 @@ func TestStaleOutput(t *testing.T) {
 	t.Run("command outcome", func(t *testing.T) {
 		e, out := running(t)
 		current := e.turn
-		e.turn.step = &executing{pending{call: toolCall{ID: "call_2"}}}
-		err := e.handle(ran{turn: &turn{}, outcome: outcome{text: "Terminated by signal: 9", isError: true}})
+		e.turn.step = &calling{call: toolCall{ID: "call_2"}, id: 2}
+		err := e.handle(answered{id: 1, outcome: outcome{text: "old result"}})
 		if err != nil || out.Len() != 0 || len(e.conv.entries) != 0 || e.turn != current {
 			t.Errorf("a stale command outcome returned %v, wrote %q, saved %+v, and left turn %p, not %p", err, out, e.conv.entries, e.turn, current)
 		}

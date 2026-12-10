@@ -54,7 +54,15 @@ export type ApprovalResponse =
   | { behavior: "deny"; message?: string };
 export type FollowUp = { message_id: string; text: string; images?: string[] };
 export type FollowUpPatch = { text?: string; remove_image_ids?: string[]; images?: string[] };
+type Termination = { exit_code: number; signal?: never } | { signal: number; exit_code?: never };
+export type ShellCompletion = { process_id: string; command: string; output: string; stopped?: boolean } & Termination;
+export type ShellProcess = { process_id: string; command: string; started_at: string } & (
+  | { state: "waiting" | "background" | "stopping" }
+  | { state: "exited"; finished_at: string; exit_code: number; stopped?: boolean }
+  | { state: "signaled"; finished_at: string; signal: number; stopped?: boolean }
+);
 export type SessionSnapshot = Settings & {
+  processes: ShellProcess[];
   follow_ups?: FollowUp[];
   state: SessionState;
   pending?: ModelEffort;
@@ -70,9 +78,10 @@ export type Sender = { from: string; from_label: string; from_name?: string };
 export type Report = Sender & { text: string };
 
 type Input = { message_id: string; text?: string } & (
-  | { from?: never; reports?: never; images?: string[] }
-  | (Sender & { reports?: never; images?: never })
-  | { from?: never; reports: Report[]; images?: never }
+  | { from?: never; reports?: never; images?: string[]; shell_completion?: never }
+  | (Sender & { reports?: never; images?: never; shell_completion?: never })
+  | { from?: never; reports: Report[]; images?: never; shell_completion?: never }
+  | { from?: never; reports?: never; images?: never; shell_completion: ShellCompletion }
 );
 
 export type Update =
@@ -89,6 +98,7 @@ export type Update =
   | { type: "exited"; error?: string }
   | { type: "usage"; usage: readonly UsageWindow[] }
   | { type: "context"; context?: ContextUsage }
+  | { type: "processes"; processes: ShellProcess[] }
   | { type: "parked" };
 
 export type ImageData = { mime_type: string; data: string };
@@ -123,6 +133,7 @@ export type Methods = {
     { session_id: string; message_id: string },
   ];
   "session/approve": [{ session_id: string; request_id: string; response: ApprovalResponse }, Empty];
+  "session/stop_process": [{ session_id: string; process_id: string }, Empty];
   "session/interrupt": [{ session_id: string }, Empty];
   "session/pin": [{ session_id: string }, Empty];
   "session/resume": [{ session_id: string }, Empty];

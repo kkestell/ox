@@ -78,6 +78,9 @@ func renderEntry(u agent.Update, failed map[string]bool) (string, bool) {
 	when := u.Time.Local().Format(timeLayout)
 	switch u.Type {
 	case agent.UpdatePrompt:
+		if c := u.ShellCompletion; c != nil {
+			return fmt.Sprintf("[%s] Shell process %s: %s", when, c.ProcessID, shellJSON(c)), true
+		}
 		if len(u.Reports) > 0 {
 			lines := []string{fmt.Sprintf("[%s] Reports:", when)}
 			for _, r := range u.Reports {

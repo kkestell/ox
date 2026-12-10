@@ -33,7 +33,14 @@ import (
 	"github.com/kkestell/ox/internal/ur"
 )
 
-const haiku = "claude-haiku-5-5"
+func liveModel(variable, fallback string) string {
+	if value := os.Getenv(variable); value != "" {
+		return value
+	}
+	return fallback
+}
+
+var haiku = liveModel("OX_LIVE_CLAUDE_MODEL", "claude-haiku-5-5")
 
 // live is one section of TestLive: its t, a client that reports to it, and
 // its own daemon's configuration, workspace and its directory, store, MCP
@@ -63,7 +70,7 @@ func allow(r liveRequest) any {
 // answers with nil, which interrupts the turn.
 func interruptBash(denied *bool) func(liveRequest) any {
 	return func(r liveRequest) any {
-		if r.ToolName == "Bash" {
+		if r.ToolName == "mcp__ox__shell" {
 			*denied = true
 			return nil
 		}
@@ -259,7 +266,7 @@ const steerText = "Also reply with the word steered."
 func (l *live) steer(id string) (agent.Update, string) {
 	l.t.Helper()
 	l.c.forget(id)
-	l.c.call("session/send", map[string]string{"session_id": id, "text": "Use the Bash tool to run `sleep 3 && touch steer.txt`, then reply with just the word done."})
+	l.c.call("session/send", map[string]string{"session_id": id, "text": "Use the shell tool to run `sleep 3 && touch steer.txt`, then reply with just the word done."})
 	asked := l.c.update(id, "approval")
 	var queued struct {
 		MessageID string `json:"message_id"`
@@ -328,7 +335,7 @@ const liveParkAfter = 15 * time.Second
 // serve starts l's daemon, parking after park, and connects l's client to it.
 func (l *live) serve(park time.Duration) {
 	l.t.Helper()
-	s, err := newServer(l.st, l.cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "", noKey)}, l.mcp)
+	s, err := newServer(l.st, l.cfg, park, map[string]agent.Harness{"claude": claude.Harness("claude", true, "")}, l.mcp)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -398,7 +405,7 @@ func TestLive(t *testing.T) {
 	// Each section's daemon runs only Claude.
 	cfg.Titling = config.Titling{Harness: "claude", Model: haiku, Effort: "low"}
 	// Claude's own model list takes every built-in model at its efforts.
-	check := claude.Harness("claude", true, "", noKey).CheckEfforts
+	check := claude.Harness("claude", true, "").CheckEfforts
 	for _, model := range cfg.Harnesses["claude"].Models {
 		var efforts []string
 		for _, effort := range model.Efforts {
@@ -441,7 +448,6 @@ func TestLive(t *testing.T) {
 	section("approvals", liveApprovals)
 	section("project settings", liveProjectSettings)
 	section("list models", liveListModels)
-	section("background work", liveBackgroundWork)
 	section("peer message refused", livePeerMessageRefused)
 	section("read long transcript", liveReadLongTranscript)
 	section("refused message", liveRefusedMessage)
@@ -510,7 +516,7 @@ func liveResumeAfterStop(l *live) {
 			}
 		}
 	}
-	h := claude.Harness("claude", false, "", noKey)
+	h := claude.Harness("claude", false, "")
 	first, err := h.Start(options)
 	if err != nil {
 		l.t.Fatal(err)
@@ -542,7 +548,7 @@ func liveResumeAfterRestart(l *live) {
 	// The first approval can be pending when the daemon restarts.
 	pendingID := l.create("manual")
 	const marker = "unfinished-ox-test-49"
-	l.c.call("session/send", map[string]string{"session_id": pendingID, "text": "Use Bash to run `touch " + marker + "`."})
+	l.c.call("session/send", map[string]string{"session_id": pendingID, "text": "Use shell to run `touch " + marker + "`."})
 	if approval := l.c.update(pendingID, "approval"); !strings.Contains(string(approval.Request), marker) {
 		l.t.Fatalf("unexpected approval: %s", approval.Request)
 	}
@@ -563,7 +569,7 @@ func liveResumeAfterRestart(l *live) {
 		l.t.Fatalf("no transcript for %s: %v, %v", pendingToken, files, err)
 	}
 	transcript, err := os.ReadFile(files[0])
-	if err != nil || !strings.Contains(string(transcript), "Use Bash to run `touch "+marker+"`.") {
+	if err != nil || !strings.Contains(string(transcript), "Use shell to run `touch "+marker+"`.") {
 		l.t.Fatalf("Claude did not write the first prompt before the approval: %v", err)
 	}
 
@@ -679,7 +685,7 @@ func liveConfigureKeepsOtherSettings(l *live) {
 // before Claude takes a prompt sent after it.
 func liveConfigureDuringTurn(l *live) {
 	a := l.create("manual")
-	l.c.call("session/send", map[string]string{"session_id": a, "text": "Use the Bash tool to run `sleep 3 && touch configure.txt`, then reply with just the word done."})
+	l.c.call("session/send", map[string]string{"session_id": a, "text": "Use the shell tool to run `sleep 3 && touch configure.txt`, then reply with just the word done."})
 	asked := l.c.update(a, "approval")
 	l.c.call("session/configure", map[string]string{"session_id": a, "effort": "high"})
 	if p := l.c.configured(a); p.Pending == nil || *p.Pending != (agent.ModelEffort{Model: haiku, Effort: "high"}) || p.Effort != "low" {
@@ -759,36 +765,28 @@ func liveInterrupt(l *live) {
 		l.t.Errorf("a prompt interrupted on arrival ended with %+v", r)
 	}
 
-	// A tool call an interrupt stopped gets no tool_result, so a client
-	// shows it stopped.
+	// Interrupt targets the active process, whether or not the harness
+	// receives its terminal tool result before acknowledging the interrupt.
 	b := l.create("manual")
 	l.c.forget(b)
-	l.c.call("session/send", map[string]string{"session_id": b, "text": "Run the Bash command `ping -c 30 127.0.0.1`, then reply with just the word done."})
-	use := l.c.update(b, "tool_use")
-	if use.ToolName != "Bash" {
-		l.t.Fatalf("Haiku called %s, not Bash; run again", use.ToolName)
-	}
+	l.c.call("session/send", map[string]string{"session_id": b, "text": "Run the shell command `ping -c 30 127.0.0.1`, then reply with just the word done."})
+	l.c.updateWhere(b, func(u agent.Update) bool { return u.Type == "tool_use" && u.ToolName == "mcp__ox__shell" })
 	// Approve the call, and let the command start.
 	approval := l.c.update(b, "approval")
 	var r liveRequest
 	json.Unmarshal(approval.Request, &r)
 	l.c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": allow(r)})
-	time.Sleep(2 * time.Second)
-	for _, u := range l.c.updates(b) {
-		if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
-			l.t.Fatalf("the Bash call ended before Stop: %+v", u.Result)
-		}
-	}
+	l.c.update(b, "processes")
 	l.c.forget(b)
 	l.stop(b)
 	if r := l.c.update(b, "result").Result; !r.IsError || r.Text != "Interrupted" {
 		l.t.Errorf("a turn stopped in Bash ended with %+v", r)
 	}
-	for _, u := range l.c.updates(b) {
-		if u.Type == "tool_result" && u.ToolUseID == use.ToolUseID {
-			l.t.Errorf("the stopped Bash call got a tool_result: %+v", u.Result)
-		}
-	}
+	l.c.next(func(m message) bool {
+		var update struct{ Processes []processRow }
+		json.Unmarshal(m.Params, &update)
+		return m.Method == "session/update" && m.sessionID() == b && len(update.Processes) == 1 && update.Processes[0].Stopped && !update.Processes[0].Finished.IsZero()
+	})
 }
 
 func liveSteering(l *live) {
@@ -836,7 +834,7 @@ func liveAutoMode(l *live) {
 	// an OpenRouter key, it asks before one its rules judge.
 	a := l.create("auto")
 	var asked []string
-	tools := l.turn(a, "Run the Bash command `touch auto.txt`. After it finishes, run the Bash command `rm auto.txt`. Then reply with just the word done.", func(r liveRequest) any {
+	tools := l.turn(a, "Run the shell command `touch auto.txt`. After it finishes, run the shell command `rm auto.txt`. Then reply with just the word done.", func(r liveRequest) any {
 		var input struct {
 			Command string `json:"command"`
 		}
@@ -844,7 +842,7 @@ func liveAutoMode(l *live) {
 		asked = append(asked, input.Command)
 		return allow(r)
 	})
-	if bash := slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name != "Bash" }); len(bash) < 2 {
+	if bash := slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name != "mcp__ox__shell" }); len(bash) < 2 {
 		l.t.Fatalf("Haiku did not call Bash twice (%v); run again: %s", tools, describe(l.c.received(a)))
 	}
 	if len(asked) != 1 || !strings.HasPrefix(strings.TrimSpace(asked[0]), "rm") {
@@ -884,7 +882,7 @@ func liveApprovals(l *live) {
 	}
 
 	allowed := l.create("manual")
-	if tools := l.turn(allowed, "Run the Bash command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "Bash") {
+	if tools := l.turn(allowed, "Run the shell command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "mcp__ox__shell") {
 		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(allowed)))
 	}
 	if _, err := os.Stat(filepath.Join(l.dir, "allowed.txt")); err != nil {
@@ -893,19 +891,19 @@ func liveApprovals(l *live) {
 
 	denied := l.create("manual")
 	const reason = "Do not create files."
-	tools := l.turn(denied, "Run the Bash command `touch denied.txt`. If it is denied, reply with just the word stopped.", func(r liveRequest) any {
-		if r.ToolName == "Bash" {
+	tools := l.turn(denied, "Run the shell command `touch denied.txt`. If it is denied, reply with just the word stopped.", func(r liveRequest) any {
+		if r.ToolName == "mcp__ox__shell" {
 			return map[string]any{"behavior": "deny", "message": reason}
 		}
 		return allow(r)
 	})
-	if !slices.Contains(tools, "Bash") {
+	if !slices.Contains(tools, "mcp__ox__shell") {
 		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(denied)))
 	}
 	if _, err := os.Stat(filepath.Join(l.dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
 		l.t.Errorf("the denied command ran: %v", err)
 	}
-	if texts := results(denied, "Bash"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
+	if texts := results(denied, "mcp__ox__shell"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
 		l.t.Errorf("the denied Bash call's results %q lack the reply", texts)
 	}
 
@@ -942,21 +940,9 @@ func liveProjectSettings(l *live) {
 	}
 	in := &live{t: l.t, c: l.c, workspace: addWorkspace(l.t, l.c, project), st: l.st}
 	id := in.create("manual")
-	tools := in.turn(id, "Run the Bash command `echo $CLAUDE_EFFORT`, then reply with just the word done.", allow)
-	if !slices.Contains(tools, "Bash") {
-		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(id)))
-	}
-	var effort string
-	for _, u := range l.c.updates(id) {
-		switch {
-		case u.Type == agent.UpdateToolResult:
-			effort = strings.TrimSpace(u.Result.Text)
-		case u.Type == agent.UpdateResult && u.Result.IsError, u.Type == agent.UpdateExited:
-			l.t.Errorf("the session failed under the project's settings: %+v", u)
-		}
-	}
-	if effort != "low" {
-		l.t.Errorf("Bash read CLAUDE_EFFORT %q, want low", effort)
+	in.turn(id, "Run the shell command `touch settings-ok`, then finish.", allow)
+	if _, err := os.Stat(filepath.Join(project, "settings-ok")); err != nil {
+		l.t.Fatal(err)
 	}
 }
 
@@ -968,36 +954,6 @@ func liveListModels(l *live) {
 	l.listModels(l.create("auto"))
 	l.c.update(listed, "parked")
 	l.listModels(listed)
-}
-
-func liveBackgroundWork(l *live) {
-	// Background work shows as background until it ends, then Claude's
-	// own turn runs.
-	worker := l.create("manual")
-	l.c.call("session/send", map[string]string{"session_id": worker,
-		"text": "Run the Bash command `sleep 8` with run_in_background set to true. Do not wait for it or check on it. Then reply with just the word started."})
-	// states is the session's published states, each change once, from
-	// the first background on.
-	var states []string
-	for !slices.Equal(states, []string{"background", "idle", "running", "idle"}) {
-		u := l.c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "state" })
-		switch {
-		case u.Type == "approval":
-			var r liveRequest
-			json.Unmarshal(u.Request, &r)
-			l.c.call("session/approve", map[string]any{"session_id": worker, "request_id": u.RequestID, "response": allow(r)})
-		case u.State == "background" || len(states) > 0:
-			if len(states) == 0 || states[len(states)-1] != u.State {
-				states = append(states, u.State)
-			}
-			if len(states) > 4 {
-				l.t.Fatalf("background work published %v", states)
-			}
-		}
-	}
-	if snapshot := l.c.call("session/get", map[string]string{"session_id": worker}); !strings.Contains(string(snapshot), `"state":"idle"`) {
-		l.t.Errorf("after its background work the session is not idle: %s", snapshot)
-	}
 }
 
 func livePeerMessageRefused(l *live) {
@@ -1019,13 +975,12 @@ func liveReadLongTranscript(l *live) {
 	}
 	read := false
 	for _, u := range l.c.updates(reader) {
-		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, endMarker) && len(u.Result.Text) >= 38000 {
+		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, "Earlier entries: call read_session with cursor ") {
 			read = true
-			l.t.Logf("read_session's result reached Claude as %d characters", len(u.Result.Text))
 		}
 	}
 	if !read {
-		l.t.Errorf("read_session did not return the whole transcript: %v", l.c.received(reader))
+		l.t.Errorf("read_session did not return a page with its continuation cursor: %v", l.c.received(reader))
 	}
 }
 
@@ -1192,10 +1147,9 @@ func liveWorktreeSession(l *live) {
 			exec.Command("kill", "-9", strings.TrimSpace(string(data))).Run()
 		}
 	})
-	// The background command keeps the session in the background, so the
-	// turn ends at its result rather than at idle.
-	l.c.call("session/send", map[string]string{"session_id": id, "text": "Run the Bash command `pwd; printenv OX_PROBE`. " +
-		"Then run the Bash command `sh -c 'echo $$ > " + pidFile + "; exec sleep 300'` in the background, with run_in_background. " +
+	// A detached process remains in the worktree after the foreground turn ends.
+	l.c.call("session/send", map[string]string{"session_id": id, "text": "Run the shell command `pwd; printf %s \"$OX_PROBE\"`. " +
+		"Then run the shell command `sh -c 'echo $$ > " + pidFile + "; exec sleep 300'` in the background, with background:true. " +
 		"Then reply with just ok."})
 	var results []string
 	for done := false; !done; {
@@ -1213,8 +1167,8 @@ func liveWorktreeSession(l *live) {
 			done = true
 		}
 	}
-	if joined := strings.Join(results, "\n"); !strings.Contains(joined, sess.Directory) || !strings.Contains(joined, "probe-7f3a") {
-		l.t.Fatalf("the tool results do not show the worktree %s and the committed setting: %q", sess.Directory, results)
+	if joined := strings.Join(results, "\n"); !strings.Contains(joined, sess.Directory) || strings.Contains(joined, "probe-7f3a") {
+		l.t.Fatalf("the shell did not isolate the harness environment in worktree %s: %q", sess.Directory, results)
 	}
 	var pid int
 	for deadline := time.Now().Add(10 * time.Second); pid == 0; {
@@ -1292,8 +1246,8 @@ func liveParking(l *live) {
 	var denied bool
 	failed := l.create("manual")
 	tools := l.turn(failed, "Step 1: load and call the CronCreate tool with cron '*/30 * * * *' and prompt 'say hi'. "+
-		"Step 2: only after CronCreate succeeds, run the Bash command `touch marker.txt`. Do both steps.", interruptBash(&denied))
-	if !slices.Contains(tools, "CronCreate") || !slices.Contains(tools, "Bash") {
+		"Step 2: only after CronCreate succeeds, run the shell command `touch marker.txt`. Do both steps.", interruptBash(&denied))
+	if !slices.Contains(tools, "CronCreate") || !slices.Contains(tools, "mcp__ox__shell") {
 		l.t.Fatalf("Haiku did not call CronCreate and then Bash (%v); run again", tools)
 	}
 	if !denied {
@@ -1336,7 +1290,7 @@ func liveRestoredSchedules(l *live) {
 	// Interrupt the first tool on resume so Claude sends no Stop schedule report.
 	for _, id := range []string{scheduled, unscheduled} {
 		var denied bool
-		l.turn(id, "Run the Bash command `touch resumed.txt` now.", interruptBash(&denied))
+		l.turn(id, "Run the shell command `touch resumed.txt` now.", interruptBash(&denied))
 		if !denied {
 			l.t.Fatal("the first turn on resume was not interrupted at its approval")
 		}
@@ -1391,7 +1345,7 @@ func TestLiveUr(t *testing.T) {
 	}
 	bin := shortDir(t)
 	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
-	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)}
+	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)}
 	s, err := newServer(openStore(t), cfg, time.Second, harnesses, mcp)
 	if err != nil {
 		t.Fatal(err)
@@ -1448,11 +1402,10 @@ func TestLiveUr(t *testing.T) {
 		t.Errorf("the second turn forgot the first: %q", reply)
 	}
 
-	// Ur calls Ox's tools through ox-mcp, without asking even in manual mode.
-	// Only Ur's own shell asks.
+	// list_sessions is read-only. If Ur also launches a shell, the daemon asks.
 	turn("Use the list_sessions tool, then reply with how many sessions it lists.")
 	for _, tool := range denied {
-		if tool != "shell" {
+		if tool != "mcp__ox__shell" {
 			t.Errorf("Ox's %s asked for approval", tool)
 		}
 	}
@@ -1500,7 +1453,7 @@ func TestLiveUr(t *testing.T) {
 	var asked struct {
 		ToolName string `json:"tool_name"`
 	}
-	if json.Unmarshal(approval.Request, &asked); asked.ToolName != "shell" {
+	if json.Unmarshal(approval.Request, &asked); asked.ToolName != "mcp__ox__shell" {
 		t.Fatalf("approval request %s", approval.Request)
 	}
 	c.call("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
@@ -1560,12 +1513,12 @@ func TestLivePi(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
 		t.Skip("set OX_LIVE=1 to run against real Pi, as make test-live does")
 	}
-	const model = "opencode-go/claude-haiku-5-5"
+	model := liveModel("OX_LIVE_PI_MODEL", "opencode-go/claude-haiku-5-5")
 	extension := filepath.Join(t.TempDir(), "ox.js")
 	if err := pi.WriteExtension(extension); err != nil {
 		t.Fatal(err)
 	}
-	harness := pi.Harness("pi", extension, "", []string{model}, autocheck.Decider{})
+	harness := pi.Harness("pi", extension, "", []string{model})
 	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatalf("Pi does not run %s at low: %v", model, err)
 	}
@@ -1633,8 +1586,8 @@ func TestLivePi(t *testing.T) {
 	}
 
 	// In Manual, the shell command waits for the user, and runs once allowed.
-	asked, firstUpdates := turn("Use the bash tool to run `touch allowed.txt`, then reply with just the word done.", respond(`{"behavior":"allow"}`))
-	if !slices.Contains(asked, "bash") {
+	asked, firstUpdates := turn("Use the shell tool to run `touch allowed.txt`, then reply with just the word done.", respond(`{"behavior":"allow"}`))
+	if !slices.Contains(asked, "mcp__ox__shell") {
 		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
@@ -1650,8 +1603,8 @@ func TestLivePi(t *testing.T) {
 	}
 
 	// A denied call tells Pi why, and the turn goes on to its result.
-	asked, updates := turn("Use the bash tool to run `touch denied.txt`, then reply with just the word done.", respond(`{"behavior":"deny","message":"not now"}`))
-	if !slices.Contains(asked, "bash") {
+	asked, updates := turn("Use the shell tool to run `touch denied.txt`, then reply with just the word done.", respond(`{"behavior":"deny","message":"not now"}`))
+	if !slices.Contains(asked, "mcp__ox__shell") {
 		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
@@ -1659,7 +1612,7 @@ func TestLivePi(t *testing.T) {
 	}
 	told, ended := false, false
 	for _, u := range updates {
-		told = told || u.Type == "tool_result" && u.Result.IsError && u.Result.Text == "The user denied this tool call: not now"
+		told = told || u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "not now")
 		ended = ended || u.Type == "result" && !u.Result.IsError
 	}
 	if !told || !ended {
@@ -1737,7 +1690,7 @@ func TestLivePi(t *testing.T) {
 	// takes it.
 	const steer = "Then reply with the word steered."
 	c.forget(id)
-	c.call("session/send", map[string]string{"session_id": id, "text": "Use the bash tool to run `sleep 30`, then reply with just the word done."})
+	c.call("session/send", map[string]string{"session_id": id, "text": "Use the shell tool to run `sleep 30`, then reply with just the word done."})
 	approval := c.update(id, "approval")
 	c.call("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	var queued struct {

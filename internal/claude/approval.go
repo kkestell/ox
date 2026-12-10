@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -34,10 +33,6 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		return
 	}
 	approval := agent.Approval{RequestID: requestID, ToolName: tool.ToolName, Request: request}
-	var shell struct {
-		Command     string `json:"command"`
-		Description string `json:"description"`
-	}
 	call := autocheck.Other
 	switch {
 	case tool.RequiresUserInteraction:
@@ -46,17 +41,11 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 	// Ox tool that reaches here is one that asks.
 	case strings.HasPrefix(tool.ToolName, a.oxToolPrefix):
 		call = autocheck.OxTool
-	case tool.ToolName == "Bash", tool.ToolName == "Monitor":
-		json.Unmarshal(tool.Input, &shell)
-		call = autocheck.Shell(shell.Command)
 	}
-	switch autocheck.Route(a.settings.PermissionMode, call, a.workspace) {
-	case autocheck.Run:
+	if autocheck.Route(a.settings.PermissionMode, call, a.workspace) == autocheck.Run {
 		a.allow(requestID, tool.Input)
-	case autocheck.Ask:
+	} else {
 		a.approvals.Ask(approval)
-	case autocheck.Judge:
-		a.judge(approval, tool.Input, tool.ToolUseID, autocheck.Action{Tool: tool.ToolName, Command: shell.Command, Description: shell.Description})
 	}
 }
 
@@ -71,26 +60,6 @@ func (a *Agent) allow(requestID string, input json.RawMessage) {
 	if err := a.input.Respond(requestID, json.RawMessage(response)); err != nil {
 		a.onError(fmt.Errorf("answer Claude: %w", err))
 	}
-}
-
-// judge asks the decision model about a shell command. The situation is the
-// session's instruction files, read on the model's goroutine, and its latest
-// messages and actions before the call toolUseID. A history that cannot be
-// read sends the command to the user.
-func (a *Agent) judge(approval agent.Approval, input json.RawMessage, toolUseID string, action autocheck.Action) {
-	messages, actions, err := a.recent(toolUseID)
-	if err != nil {
-		a.onError(fmt.Errorf("read the session's history for Auto: %w", err))
-		a.approvals.Ask(approval)
-		return
-	}
-	decider, workspace := a.decider, a.workspace
-	a.approvals.Judge(approval, func() { a.allow(approval.RequestID, input) }, func(ctx context.Context) (bool, error) {
-		return decider.Runs(ctx, autocheck.Situation{
-			Instructions: instructions(workspace), Dir: workspace,
-			UserMessages: messages, RecentActions: actions, Action: action,
-		})
-	})
 }
 
 // Approve answers a pending request. A failed write leaves the approval

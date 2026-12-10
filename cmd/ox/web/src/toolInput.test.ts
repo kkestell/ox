@@ -105,6 +105,17 @@ it("resolves Ox identity only from the catalog, including when it arrives later"
   expect(toolInput("mcp__foreign__Bash", { command: "cmd" }).command).toBeUndefined();
 });
 
+it("renders only Ox shell calls with a literal command and a shell summary", () => {
+  const args = { command: "printf 'one\\ntwo'", description: "Print two lines" };
+  const ox = { server: "ox", names: ["shell"] };
+  const managed = toolInput("mcp__ox__shell", args);
+  expect(managed.command).toBe(args.command);
+  expect(presentTool(managed, ox)).toMatchObject({ label: "Shell", icon: Terminal, summary: args.description });
+  const foreign = toolInput("mcp__foreign__shell", args);
+  expect(foreign.command).toBeUndefined();
+  expect(presentTool(foreign, ox)).toMatchObject({ label: "shell", icon: Wrench, summary: args.command });
+});
+
 it("chooses the first usable string in the stated order", () => {
   const keys = [
     "command",

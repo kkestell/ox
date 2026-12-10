@@ -1,0 +1,174 @@
+// Package shellproc supervises one Bash invocation and its process group.
+package shellproc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/kkestell/ox/internal/children"
+)
+
+const MaxWrite = 16 << 10
+const half = 8 << 10
+
+type Process struct {
+	stdin              *os.File
+	writeMu            sync.Mutex
+	output             capture
+	stop, kill         chan struct{}
+	stopOnce, killOnce sync.Once
+	done               chan struct{}
+	status             syscall.WaitStatus // published by closing done
+}
+
+func Start(dir, command string) (*Process, error) {
+	cmd := exec.Command("bash", "-c", command)
+	cmd.Dir = dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, stdin, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	out, writer, err := os.Pipe()
+	if err != nil {
+		stdin.Close()
+		return nil, err
+	}
+	defer writer.Close()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, writer, writer
+	p := &Process{stdin: stdin, stop: make(chan struct{}), kill: make(chan struct{}), done: make(chan struct{})}
+	if err := children.Start(cmd, p.Kill); err != nil {
+		stdin.Close()
+		out.Close()
+		return nil, err
+	}
+	go p.supervise(cmd, out)
+	return p, nil
+}
+
+func (p *Process) supervise(cmd *exec.Cmd, out *os.File) {
+	drained := make(chan struct{})
+	go func() { io.Copy(&p.output, out); close(drained) }()
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }()
+	group := -cmd.Process.Pid
+	select {
+	case <-exited:
+	case <-p.kill:
+	case <-p.stop:
+	}
+	// The grace period belongs to the group: its leader can exit while
+	// a child is still handling TERM, even after an ordinary shell exit.
+	if syscall.Kill(group, syscall.SIGTERM) == nil {
+		grace := time.NewTimer(2 * time.Second)
+		select {
+		case <-exited:
+			if syscall.Kill(group, 0) == nil {
+				select {
+				case <-grace.C:
+				case <-p.kill:
+				}
+			}
+		case <-grace.C:
+		case <-p.kill:
+		}
+		grace.Stop()
+		syscall.Kill(group, syscall.SIGKILL)
+	}
+	<-exited
+	p.stdin.Close()
+	select {
+	case <-drained:
+	case <-time.After(time.Second):
+	}
+	out.Close()
+	<-drained
+	p.status = cmd.ProcessState.Sys().(syscall.WaitStatus)
+	children.Done(cmd)
+	close(p.done)
+}
+
+func (p *Process) Stop()                    { p.stopOnce.Do(func() { close(p.stop) }) }
+func (p *Process) Kill()                    { p.killOnce.Do(func() { close(p.kill) }) }
+func (p *Process) Reaped() <-chan struct{}  { return p.done }
+func (p *Process) Wait() syscall.WaitStatus { <-p.done; return p.status }
+func (p *Process) Output() string           { return p.output.text() }
+
+// Write never queues behind another write. n includes bytes delivered before an error.
+func (p *Process) Write(ctx context.Context, text string, eof bool) (n int, err error) {
+	if len(text) > MaxWrite || (text == "" && !eof) {
+		return 0, errors.New("write requires up to 16 KiB of text or close_stdin")
+	}
+	if !p.writeMu.TryLock() {
+		return 0, errors.New("a write is already in progress")
+	}
+	defer p.writeMu.Unlock()
+	if err = p.stdin.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return 0, err
+	}
+	if err = ctx.Err(); err != nil {
+		return 0, err
+	}
+	interrupted := make(chan struct{})
+	unwatch := context.AfterFunc(ctx, func() {
+		p.stdin.SetWriteDeadline(time.Now())
+		close(interrupted)
+	})
+	defer func() {
+		if !unwatch() {
+			<-interrupted // do not change the next writer's deadline
+		}
+	}()
+	if text != "" {
+		n, err = p.stdin.WriteString(text)
+		if err != nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
+	}
+	if err == nil && eof {
+		err = p.stdin.Close()
+	}
+	return n, err
+}
+
+type capture struct {
+	mu         sync.Mutex
+	head, tail []byte
+	total      int64
+}
+
+func (c *capture) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(b)
+	c.total += int64(n)
+	take := min(half-len(c.head), n)
+	c.head = append(c.head, b[:take]...)
+	b = b[take:]
+	if len(b) >= half {
+		c.tail = append(c.tail[:0], b[len(b)-half:]...)
+	} else {
+		if drop := len(c.tail) + len(b) - half; drop > 0 {
+			c.tail = c.tail[:copy(c.tail, c.tail[drop:])]
+		}
+		c.tail = append(c.tail, b...)
+	}
+	return n, nil
+}
+func (c *capture) text() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if dropped := c.total - int64(len(c.head)+len(c.tail)); dropped > 0 {
+		return fmt.Sprintf("%s\n[... %d bytes omitted ...]\n%s", strings.ToValidUTF8(string(c.head), "�"), dropped, strings.ToValidUTF8(string(c.tail), "�"))
+	}
+	return strings.ToValidUTF8(string(c.head)+string(c.tail), "�")
+}

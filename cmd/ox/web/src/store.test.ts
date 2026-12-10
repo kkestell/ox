@@ -37,7 +37,13 @@ const shown = (store: ReturnType<typeof createStore>) => {
 };
 const removed = (id: string): Notification => ({ method: "workspace/removed", params: { workspace_id: id } });
 
-const settings = { model: "m", effort: "low", permission_mode: "manual", state: "idle" } as const;
+const settings = {
+  processes: [] as import("./protocol.ts").ShellProcess[],
+  model: "m",
+  effort: "low",
+  permission_mode: "manual",
+  state: "idle",
+} as const;
 const catalog: Catalog = {
   commands: [],
   harnesses: {},
@@ -420,6 +426,28 @@ describe("store", () => {
     expect(loaded().usageStatus).toEqual({ usage: [] });
   });
 
+  it("replaces inventory only at the selected session’s snapshot boundary", () => {
+    const store = createStore();
+    const update = (session_id: string, p: Update): Notification => ({
+      method: "session/update",
+      params: { session_id, ...p },
+    });
+    const p = { command: "cat", process_id: "one", started_at: "now", state: "background" } as const;
+    const snap = { ...settings, history: [], queued: [], approvals: [] };
+    store.loaded(store.loading("a"), snap);
+    store.apply([
+      update("a", { type: "processes", processes: [p] }),
+      update("b", { type: "processes", processes: [] }),
+    ]);
+    expect(store.get().load).toMatchObject({ processes: [p] });
+    const refresh = store.loading("a");
+    store.apply([update("a", { type: "processes", processes: [] })]);
+    expect(store.get().load).toMatchObject({ processes: [p] });
+    store.loaded(refresh, snap);
+    expect(store.get().load).toMatchObject({ processes: [] });
+    store.loading("b");
+    expect(store.get().load).not.toHaveProperty("processes");
+  });
   it("drops a reply for a session no longer selected", () => {
     const store = createStore();
     const old = store.loading("a");

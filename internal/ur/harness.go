@@ -13,6 +13,7 @@ import (
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/openrouter"
+	"github.com/kkestell/ox/internal/ur/engine"
 )
 
 // openRouterEfforts are the reasoning efforts OpenRouter takes.
@@ -35,11 +36,12 @@ func checkEfforts(model string, efforts []string) error {
 // endpoint or decisions leaves ur's own, OpenRouter's. providers maps a model
 // ID to the provider order its requests pin; a model without one routes
 // freely. key reads the OpenRouter API key each time ur starts.
-func Harness(command, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
+func Harness(command, endpoint, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
 	return agent.Harness{
 		Start: func(options agent.Options) (agent.Agent, error) {
-			return startAgent(command, endpoint, decisions, dir, providers, key, options)
+			return startAgent(command, endpoint, dir, providers, key, options)
 		},
+		Instructions:   engine.ReadAgents,
 		CheckEfforts:   checkEfforts,
 		TakesProviders: true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {

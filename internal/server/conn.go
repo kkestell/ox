@@ -13,7 +13,8 @@ import (
 // queue drained by a single writer, so agents never wait on a client.
 type conn struct {
 	net       net.Conn
-	remote    bool // a client's, through the remote port
+	runID     string // attached harness invocation, set once at mcp/attach
+	remote    bool   // a client's, through the remote port
 	out       chan any
 	done      chan struct{}
 	closeOnce sync.Once

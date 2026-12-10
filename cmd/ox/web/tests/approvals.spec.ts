@@ -12,7 +12,7 @@ const update = (oxd: Ox, params: Record<string, unknown>) =>
 const request = (oxd: Ox, request_id: string, tool_name: string, input: unknown) =>
   update(oxd, { type: "approval", request_id, request: { tool_name, input } });
 const command = "echo first\necho second with distinct argument";
-const permission = { tool: "Bash", input: { command, description: "Inspect command" } };
+const permission = { tool: "mcp__ox__shell", input: { command, description: "Inspect command" } };
 const questions = [
   {
     header: "Database",
@@ -48,13 +48,13 @@ test.describe("permission", () => {
     await page.goto("/#a");
     const form = page.getByRole("form", { name: "Permission request" });
     const reply = form.getByRole("textbox", { name: "Reply" });
-    const row = page.getByRole("article", { name: "Bash: Inspect command" });
+    const row = page.getByRole("article", { name: "Shell: Inspect command" });
     const prompts: unknown[] = [];
     page.on("request", (r) => {
       if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === "session/send")
         prompts.push(r.postDataJSON().params);
     });
-    await expect(form.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Allow Shell?" })).toBeVisible();
     await expect(form.getByText("Inspect command", { exact: true })).toBeVisible();
     await expect(form.getByText(command, { exact: true })).toBeVisible();
     await expect(row.getByRole("img", { name: "waiting" })).toBeVisible();
@@ -100,12 +100,12 @@ test.describe("permission", () => {
     await button(page, "Deny").click();
     expect((await rpc).postDataJSON().params).toMatchObject({ request_id: "r4", response: { behavior: "deny" } });
     await expect(form).toHaveCount(0);
-    await request(oxd, "r5", "Bash", {
+    await request(oxd, "r5", "mcp__ox__shell", {
       command: "echo long argument\n".repeat(100),
       description: "Print a long argument",
     });
     await expect(form).toBeVisible();
-    await expect(form.getByRole("heading", { name: "Allow Bash?" })).toBeInViewport();
+    await expect(form.getByRole("heading", { name: "Allow Shell?" })).toBeInViewport();
     await expect(form.getByText("Print a long argument", { exact: true })).toBeInViewport();
     await expect(button(page, "Deny")).toBeInViewport();
     await expect(button(page, "Allow")).toBeInViewport();
@@ -125,7 +125,7 @@ test.describe("permission", () => {
     await request(oxd, "r2", "Read", { path: "second" });
     await request(oxd, "r3", "Read", { path: "third" });
     await update(oxd, { type: "approval_cancelled", request_id: "r3" });
-    await expect(form.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Allow Shell?" })).toBeVisible();
     await expect(reply).toHaveValue("keep this reply");
     const refreshed = sent(page, "session/get");
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

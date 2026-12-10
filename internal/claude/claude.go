@@ -75,7 +75,7 @@ func startProcess(command, plugin, workspace, oxSessionID, sessionID string, res
 	// an Ox child session instead of a subagent, and work in the worktree Ox
 	// gives them instead of one Claude Code creates. Without its plan tools,
 	// Claude's own mode never leaves manual.
-	args = append(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode", "--settings="+flagSettings)
+	args = append(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,Bash,Monitor,PowerShell,TaskOutput,TaskStop,BashOutput,KillShell", "--settings="+flagSettings)
 
 	cmd := exec.Command(command, args...)
 	cmd.Dir = workspace

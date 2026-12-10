@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
@@ -213,9 +212,9 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		return nil
 	}
 	harnesses := map[string]agent.Harness{
-		"claude":   claude.Harness("claude", false, "", autocheck.Decider{}),
-		"ur":       ur.Harness("ur", "", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
-		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", "", nil, autocheck.Decider{}),
+		"claude":   claude.Harness("claude", false, ""),
+		"ur":       ur.Harness("ur", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
+		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", "", nil),
 		"picky":    {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"optional": {Start: fake.Start, CheckEfforts: refuseEfforts, Optional: true},
 		"plain":    {Start: fake.Start},

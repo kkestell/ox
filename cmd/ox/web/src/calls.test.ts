@@ -15,6 +15,7 @@ import {
   routeChanged,
   saveOpenRouter,
   sendPrompt,
+  stopProcess,
   toggleFolder,
   unpairDevices,
 } from "./calls.ts";
@@ -155,6 +156,7 @@ function recordingRpc(workspaces = listing("a", "b")) {
           ...catalog.defaults,
           state: "idle",
           history: [],
+          processes: [],
           approvals: [],
           queued: [],
         } as Methods[M][1]);
@@ -175,6 +177,7 @@ function recordingRpc(workspaces = listing("a", "b")) {
       case "session/send":
       case "session/approve":
       case "session/configure":
+      case "session/stop_process":
       case "session/interrupt":
         return new Promise<Methods[M][1]>((resolve, reject) => {
           operations.push({
@@ -593,6 +596,17 @@ it("clears the selected session when reconnect's replacement listing loses it", 
   store.setListing(listing("b"));
   expect(location.hash).toBe("");
   expect(store.get().load).toBeUndefined();
+});
+
+it("requests only the chosen process stop and surfaces its refusal", async () => {
+  await load("a");
+  const response = stopProcess("a", "watcher");
+  expect(recording.operations.map(({ method, params }) => ({ method, params }))).toEqual([
+    { method: "session/stop_process", params: { session_id: "a", process_id: "watcher" } },
+  ]);
+  recording.operations[0].reject(new Error("unknown process_id"));
+  await response;
+  expect(store.get().dialog).toMatchObject({ title: "Can’t Stop Process", message: "unknown process_id" });
 });
 
 it.each(["send", "queue"] as const)("takes %s once and restores a refusal to its originating draft", async (kind) => {

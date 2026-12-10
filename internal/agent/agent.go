@@ -113,6 +113,8 @@ type Event any
 // agent.
 type Harness struct {
 	Start func(Options) (Agent, error)
+	// Instructions reads the workspace instructions this harness gives Auto.
+	Instructions func(string) (string, error)
 	// CheckEfforts reports whether the harness runs model at each of
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts   func(model string, efforts []string) error
@@ -139,11 +141,7 @@ type Options struct {
 	Resume string
 	// Called reports whether the session's history records a call of the
 	// named tool. The harness calls it during Start.
-	Called func(toolName string) (bool, error)
-	// Recent returns, oldest first, the latest messages the session took and
-	// its latest actions before the tool call toolUseID, for Auto's decision
-	// model. The harness calls it during a Handle.
-	Recent   func(toolUseID string) (messages, actions []string, err error)
+	Called   func(toolName string) (bool, error)
 	Settings Settings
 	MCP      MCPServer
 	OnUpdate func(Update)
@@ -291,25 +289,26 @@ const (
 )
 
 type Update struct {
-	MessageID string          `json:"message_id,omitempty"` // empty for turns the harness started itself
-	Type      string          `json:"type"`
-	Text      string          `json:"text,omitempty"`
-	From      string          `json:"from,omitempty"` // the sending session of a message's prompt updates
-	FromLabel string          `json:"from_label,omitempty"`
-	FromName  string          `json:"from_name,omitempty"`
-	State     string          `json:"state,omitempty"`
-	Result    *Result         `json:"result,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	RequestID string          `json:"request_id,omitempty"`
-	Request   json.RawMessage `json:"request,omitempty"`
-	ToolUseID string          `json:"tool_use_id,omitempty"`
-	ToolName  string          `json:"tool_name,omitempty"`
-	Input     json.RawMessage `json:"input,omitempty"`
-	Images    []Image         `json:"images,omitempty"`  // the images of a prompt's lifecycle updates or a tool_result
-	Reports   []Report        `json:"reports,omitempty"` // the session reports of a reports input's lifecycle updates
-	Usage     []UsageWindow   `json:"usage,omitempty"`   // a usage update's windows, shortest first
-	Context   *ContextUsage   `json:"context,omitempty"` // a context update's figure; nil when the harness no longer knows it
-	Time      time.Time       `json:"time,omitzero"`     // when the agent published it
+	MessageID       string           `json:"message_id,omitempty"` // empty for turns the harness started itself
+	Type            string           `json:"type"`
+	Text            string           `json:"text,omitempty"`
+	From            string           `json:"from,omitempty"` // the sending session of a message's prompt updates
+	FromLabel       string           `json:"from_label,omitempty"`
+	FromName        string           `json:"from_name,omitempty"`
+	State           string           `json:"state,omitempty"`
+	Result          *Result          `json:"result,omitempty"`
+	Error           string           `json:"error,omitempty"`
+	RequestID       string           `json:"request_id,omitempty"`
+	Request         json.RawMessage  `json:"request,omitempty"`
+	ToolUseID       string           `json:"tool_use_id,omitempty"`
+	ToolName        string           `json:"tool_name,omitempty"`
+	Input           json.RawMessage  `json:"input,omitempty"`
+	Images          []Image          `json:"images,omitempty"` // the images of a prompt's lifecycle updates or a tool_result
+	ShellCompletion *ShellCompletion `json:"shell_completion,omitempty"`
+	Reports         []Report         `json:"reports,omitempty"` // the session reports of a reports input's lifecycle updates
+	Usage           []UsageWindow    `json:"usage,omitempty"`   // a usage update's windows, shortest first
+	Context         *ContextUsage    `json:"context,omitempty"` // a context update's figure; nil when the harness no longer knows it
+	Time            time.Time        `json:"time,omitzero"`     // when the agent published it
 	// Interrupted marks a prompt_cancelled update whose input an interrupt
 	// dropped. A refusal instead carries Error; process exit sets neither.
 	// Only the server reads Interrupted, as the update passes through.
@@ -364,15 +363,26 @@ type Snapshot struct {
 // Input is the user prompt, wrapped message, or session reports the harness
 // writes to the model.
 type Input struct {
-	MessageID string   `json:"message_id"`
-	Text      string   `json:"text"`
-	From      string   `json:"from,omitempty"` // the sending session of a message
-	FromLabel string   `json:"from_label,omitempty"`
-	FromName  string   `json:"from_name,omitempty"`
-	Images    []Image  `json:"images,omitempty"`  // a user prompt's images, which the model receives with Content
-	Reports   []Report `json:"reports,omitempty"` // the session reports of a reports input
-	Content   string   `json:"-"`                 // model input, or instructions for Compact
-	Builtin   Builtin  `json:"-"`
+	MessageID       string           `json:"message_id"`
+	Text            string           `json:"text"`
+	From            string           `json:"from,omitempty"` // the sending session of a message
+	FromLabel       string           `json:"from_label,omitempty"`
+	FromName        string           `json:"from_name,omitempty"`
+	Images          []Image          `json:"images,omitempty"` // a user prompt's images, which the model receives with Content
+	ShellCompletion *ShellCompletion `json:"shell_completion,omitempty"`
+	Reports         []Report         `json:"reports,omitempty"` // the session reports of a reports input
+	Content         string           `json:"-"`                 // model input, or instructions for Compact
+	Builtin         Builtin          `json:"-"`
+}
+
+// ShellCompletion is machine input from a managed shell, never a user instruction.
+type ShellCompletion struct {
+	ProcessID string `json:"process_id"`
+	Command   string `json:"command"`
+	ExitCode  *int   `json:"exit_code,omitempty"`
+	Signal    int    `json:"signal,omitempty"`
+	Stopped   bool   `json:"stopped,omitempty"`
+	Output    string `json:"output"`
 }
 
 // Builtin is an Ox command resolved before delivery. The zero value is model input.
@@ -396,7 +406,7 @@ type Report struct {
 // Update builds a lifecycle update of kind for the input. Its Time is left for
 // the publisher.
 func (i Input) Update(kind string) Update {
-	return Update{Type: kind, MessageID: i.MessageID, Text: i.Text, From: i.From, FromLabel: i.FromLabel, FromName: i.FromName, Images: i.Images, Reports: i.Reports}
+	return Update{Type: kind, MessageID: i.MessageID, Text: i.Text, From: i.From, FromLabel: i.FromLabel, FromName: i.FromName, Images: i.Images, Reports: i.Reports, ShellCompletion: i.ShellCompletion}
 }
 
 // Image is an image attached to a prompt or returned by a tool, stored under

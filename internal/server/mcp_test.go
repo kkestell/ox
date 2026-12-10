@@ -822,6 +822,7 @@ func TestMCPProtocol(t *testing.T) {
 	result = mcp.call("tools/list", map[string]any{})
 	// Each tool's required arguments, in any order.
 	want := map[string][]string{
+		"shell": {"command"}, "shell_process": {"action"},
 		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "read_session": {"to"},
 		"report_to_parent": {"text"}, "archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
 		"create_top_level_session": {"message", "title"},

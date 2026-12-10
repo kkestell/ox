@@ -96,6 +96,9 @@ func (h *history) called(toolName string) (bool, error) {
 func (h *history) recent(toolUseID string) (messages, actions []string, err error) {
 	return autocheck.Recent(
 		latest(h, agent.UpdatePrompt, func(u agent.Update) string {
+			if u.ShellCompletion != nil {
+				return ""
+			}
 			if u.From != "" && u.Text != "" {
 				return messageHeading(u.From, u.FromLabel) + ":\n\n" + u.Text
 			}

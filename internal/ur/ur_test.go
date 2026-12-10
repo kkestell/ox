@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -29,9 +28,6 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/autocheck"
-	"github.com/kkestell/ox/internal/autocheck/autochecktest"
-	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/ur/engine"
 	"github.com/kkestell/ox/internal/ur/urtest"
@@ -51,8 +47,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// standInForwarder serves one tool, echo, which answers with its text
-// argument. It writes its PID to the file OX_UR_FORWARDER_PID names. A call
+// standInForwarder echoes text and identifies forwarded shell calls.
+// It writes its PID to the file OX_UR_FORWARDER_PID names. A call
 // with the text "hold" is answered only when the next call arrives, just
 // before it, and one with the text "exit" ends the forwarder unanswered.
 func standInForwarder() {
@@ -71,8 +67,14 @@ func standInForwarder() {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params struct {
+				Name string `json:"name"`
+				Meta struct {
+					ID string `json:"tool_use_id"`
+				} `json:"_meta"`
 				Arguments struct {
-					Text string `json:"text"`
+					Text    string `json:"text"`
+					Command string `json:"command"`
+					Action  string `json:"action"`
 				} `json:"arguments"`
 			} `json:"params"`
 		}
@@ -86,8 +88,12 @@ func standInForwarder() {
 			reply(request.ID, map[string]any{"tools": []any{map[string]any{
 				"name": "echo", "description": "Echo the text.",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
-			}}})
+			}, map[string]any{"name": "shell", "inputSchema": map[string]any{"type": "object"}}, map[string]any{"name": "shell_process", "inputSchema": map[string]any{"type": "object"}}}})
 		case "tools/call":
+			if request.Params.Name == "shell" || request.Params.Name == "shell_process" {
+				reply(request.ID, text(request.Params.Name+":"+request.Params.Meta.ID+":"+request.Params.Arguments.Command+request.Params.Arguments.Action))
+				continue
+			}
 			if held != nil {
 				reply(held, text("hold"))
 				held = nil
@@ -105,17 +111,16 @@ func standInForwarder() {
 }
 
 // urHarness is the harness with this test binary as ur, given testKey.
-func urHarness(t *testing.T, endpoint, decisions, dir string, providers map[string][]string) agent.Harness {
+func urHarness(t *testing.T, endpoint, dir string, providers map[string][]string) agent.Harness {
 	t.Helper()
-	return keyedHarness(t, endpoint, decisions, dir, providers, testKey)
+	return keyedHarness(t, endpoint, dir, providers, testKey)
 }
 
-// keyedHarness is the harness with this test binary as ur, asking the
-// Decisions API at decisions and reading its key from key.
-func keyedHarness(t *testing.T, endpoint, decisions, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
+// keyedHarness runs this test binary as ur, reading its key from key.
+func keyedHarness(t *testing.T, endpoint, dir string, providers map[string][]string, key func() (string, error)) agent.Harness {
 	t.Helper()
 	t.Setenv("OX_UR_MAIN", "1")
-	return Harness(os.Args[0], endpoint, decisions, dir, providers, key)
+	return Harness(os.Args[0], endpoint, dir, providers, key)
 }
 
 func testKey() (string, error) { return "test-key", nil }
@@ -165,7 +170,6 @@ type run struct {
 	configured []agent.Settings
 	tokens     []string // every token OnResumable received
 	requests   chan recorded
-	decisions  *autochecktest.Decisions // the decision model, scoring 0.01 until a test sets it
 }
 
 // handler answers the nth request, counting from 0.
@@ -179,7 +183,7 @@ func start(t *testing.T, settings agent.Settings, providers map[string][]string,
 // startMCP starts a run whose agent has mcp as Ox's MCP server.
 func startMCP(t *testing.T, settings agent.Settings, providers map[string][]string, mcp agent.MCPServer, handle handler) *run {
 	t.Helper()
-	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16), decisions: autochecktest.New(t, 0.01)}
+	r := &run{t: t, dir: filepath.Join(t.TempDir(), "ur"), workspace: t.TempDir(), mcp: mcp, settings: settings, requests: make(chan recorded, 16)}
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		data, _ := io.ReadAll(req.Body)
@@ -189,7 +193,7 @@ func startMCP(t *testing.T, settings agent.Settings, providers map[string][]stri
 		handle(w, req, int(count.Add(1))-1)
 	}))
 	t.Cleanup(server.Close)
-	r.harness = urHarness(t, server.URL, r.decisions.URL, r.dir, providers)
+	r.harness = urHarness(t, server.URL, r.dir, providers)
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}
@@ -795,9 +799,9 @@ func TestInputDuringTurnRunsNext(t *testing.T) {
 // A built-in waits for the active turn (including its tool loop) to finish;
 // prompts before it may steer the turn, but it and later prompts may not.
 func TestBuiltinDuringTurnRunsNext(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+	r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
-			sseCalls(w, "pre-clear reply", call{"call_1", "shell", `{"command":"echo hi"}`})
+			sseCalls(w, "pre-clear reply", call{"call_1", "echo", `{"text":"hi"}`})
 			return
 		}
 		sse(w, fmt.Sprint("reply ", n))
@@ -827,7 +831,7 @@ func TestBuiltinDuringTurnRunsNext(t *testing.T) {
 	if !slices.Equal(ordered, want) {
 		t.Errorf("updates %q, not %q", ordered, want)
 	}
-	if got := contents(r.request().body); !slices.Equal(got, []string{"pre-clear sentinel", "pre-clear reply", "Exit code: 0\n\nhi\n", "steer before clear"}) {
+	if got := contents(r.request().body); !slices.Equal(got, []string{"pre-clear sentinel", "pre-clear reply", "hi", "steer before clear"}) {
 		t.Errorf("the preceding turn's next request: %q", got)
 	}
 	if got := contents(r.request().body); !slices.Equal(got, []string{"after clear"}) {
@@ -848,10 +852,10 @@ func TestBuiltinDuringTurnRunsNext(t *testing.T) {
 // acknowledges it, and applies to the next request.
 func TestConfigure(t *testing.T) {
 	release := make(chan struct{})
-	r := start(t, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+	r := startMCP(t, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
 			<-release
-			sseCalls(w, "Running it.", call{"call_1", "shell", `{"command":"echo hi"}`})
+			sseCalls(w, "Running it.", call{"call_1", "echo", `{"text":"hi"}`})
 			return
 		}
 		sse(w, "ok")
@@ -935,7 +939,7 @@ func TestAsk(t *testing.T) {
 		sse(w, "A ", "title")
 	}))
 	t.Cleanup(server.Close)
-	h := urHarness(t, server.URL, "http://unused", t.TempDir(), map[string][]string{model: {"a/x", "b/y"}})
+	h := urHarness(t, server.URL, t.TempDir(), map[string][]string{model: {"a/x", "b/y"}})
 
 	reply, err := h.Ask(t.Context(), model, "low", "Write a title.", "the prompt")
 	if err != nil || reply != "A title" {
@@ -988,14 +992,14 @@ func TestAsk(t *testing.T) {
 // Start and Ask refuse with no key, returning ErrNoKey as it is, and wrap
 // any other error from the key's source.
 func TestWithoutKey(t *testing.T) {
-	noKey := keyedHarness(t, "http://unused", "http://unused", t.TempDir(), nil, func() (string, error) { return "", openrouter.ErrNoKey })
+	noKey := keyedHarness(t, "http://unused", t.TempDir(), nil, func() (string, error) { return "", openrouter.ErrNoKey })
 	if _, err := noKey.Start(agent.Options{}); !errors.Is(err, openrouter.ErrNoKey) || err.Error() != openrouter.ErrNoKey.Error() {
 		t.Errorf("Start without a key: %v", err)
 	}
 	if _, err := noKey.Ask(t.Context(), model, "", "i", "t"); !errors.Is(err, openrouter.ErrNoKey) || err.Error() != openrouter.ErrNoKey.Error() {
 		t.Errorf("Ask without a key: %v", err)
 	}
-	broken := keyedHarness(t, "http://unused", "http://unused", t.TempDir(), nil, func() (string, error) { return "", errors.New("denied") })
+	broken := keyedHarness(t, "http://unused", t.TempDir(), nil, func() (string, error) { return "", errors.New("denied") })
 	want := "read the OpenRouter API key: denied"
 	if _, err := broken.Start(agent.Options{}); err == nil || err.Error() != want {
 		t.Errorf("Start with a failing key source: %v", err)
@@ -1311,7 +1315,7 @@ func TestInstructions(t *testing.T) {
 		}
 		// Without Ox's MCP server, Ur has only shell and view_image and is
 		// told of no other sessions.
-		if got := toolNames(body); !slices.Equal(got, []string{"shell", "view_image"}) {
+		if got := toolNames(body); !slices.Equal(got, []string{"view_image"}) {
 			t.Errorf("tools %q, not shell and view_image", got)
 		}
 		if strings.Contains(first, "Ox session") {
@@ -1507,19 +1511,19 @@ func TestSaveFailure(t *testing.T) {
 	// A command that ran is shown in the transcript even when its outcome
 	// cannot be saved.
 	t.Run("command result", func(t *testing.T) {
-		r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, _ int) {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"while [ ! -e go ]; do sleep 0.05; done"}`})
+		r := startMCP(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, _ int) {
+			sseCalls(w, "", call{"call_1", "echo", `{"text":"sent"}`})
 		})
 		r.send("p1", "go")
-		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
+		approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
 		if err := os.Chmod(r.file(), 0o400); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(r.workspace, "go"), nil, 0o600); err != nil {
+		if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
 			t.Fatal(err)
 		}
 		result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult })
-		if result.ToolUseID != "call_1" || result.Result.IsError || !strings.HasPrefix(result.Result.Text, "Exit code: 0") {
+		if result.ToolUseID != "call_1" || result.Result.IsError || result.Result.Text != "sent" {
 			t.Errorf("tool_result %+v %+v", result, result.Result)
 		}
 		prefix := "Ur could not save the command's result: "
@@ -1596,636 +1600,6 @@ func messagesOf(body map[string]any, system bool) []map[string]any {
 	return ms
 }
 
-func TestShellApproved(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "Running it.", call{"call_1", "shell", `{"command":"echo hi"}`})
-			return
-		}
-		sse(w, "done")
-	})
-	// The card shows the parsed arguments, with the default timeout filled in.
-	const shown = `{"command":"echo hi","timeout_seconds":120}`
-	r.send("p1", "say hi")
-	var seen []agent.Update
-	approval := r.until(func(u agent.Update) bool {
-		if u.Type != agent.UpdateTextDelta {
-			seen = append(seen, u)
-		}
-		return u.Type == agent.UpdateApproval
-	})
-	want := []string{"prompt_queued p1", "state p1 running", "prompt p1", "tool_use p1", "state p1 requires_action", "approval p1"}
-	if got := kinds(seen); !slices.Equal(got, want) {
-		t.Errorf("updates %q, not %q", got, want)
-	}
-	if use := seen[3]; use.ToolUseID != "call_1" || use.ToolName != "shell" || string(use.Input) != shown {
-		t.Errorf("tool_use %+v", use)
-	}
-	var request struct {
-		ToolName  string          `json:"tool_name"`
-		Input     json.RawMessage `json:"input"`
-		ToolUseID string          `json:"tool_use_id"`
-	}
-	if err := json.Unmarshal(approval.Request, &request); err != nil || request.ToolName != "shell" ||
-		string(request.Input) != shown || request.ToolUseID != "call_1" {
-		t.Errorf("approval request %s", approval.Request)
-	}
-	snapshot := r.agent.Snapshot()
-	if snapshot.State != agent.StateRequiresAction || len(snapshot.Approvals) != 1 ||
-		snapshot.Approvals[0].RequestID != approval.RequestID || snapshot.Approvals[0].ToolName != "shell" ||
-		!bytes.Equal(snapshot.Approvals[0].Request, approval.Request) {
-		t.Errorf("snapshot while asking: %+v", snapshot)
-	}
-	if r.agent.Parkable() {
-		t.Error("parkable while asking")
-	}
-	if r.agent.Idle() {
-		t.Error("idle while asking")
-	}
-	if err := r.agent.Approve("other", agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
-		t.Errorf("Approve with another ID: %v", err)
-	}
-
-	r.updates = nil
-	if err := r.agent.Approve(approval.RequestID, agent.Allow{UpdatedInput: json.RawMessage(`{"command":"echo hi"}`)}); err != nil {
-		t.Fatal(err)
-	}
-	if got := kinds(r.updates); !slices.Equal(got, []string{"approval_answered p1"}) {
-		t.Errorf("Approve published %q", got)
-	}
-	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
-		t.Errorf("a second Approve: %v", err)
-	}
-	result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult })
-	if result.ToolUseID != "call_1" || result.Result.IsError || result.Result.Text != "Exit code: 0\n\nhi\n" {
-		t.Errorf("tool_result %+v %+v", result, result.Result)
-	}
-	if final := r.result(); final.IsError || final.Text != "done" {
-		t.Errorf("result %+v", final)
-	}
-
-	r.request()
-	second := r.request().body
-	if got := roles(second); !slices.Equal(got, []string{"user", "assistant", "tool"}) {
-		t.Fatalf("the second request's roles %q", got)
-	}
-	ms := messages(second)
-	calls := ms[1]["tool_calls"].([]any)
-	first := calls[0].(map[string]any)
-	if len(calls) != 1 || first["id"] != "call_1" || first["function"].(map[string]any)["arguments"] != `{"command":"echo hi"}` || ms[1]["content"] != "Running it." {
-		t.Errorf("assistant message %v", ms[1])
-	}
-	if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != "Exit code: 0\n\nhi\n" {
-		t.Errorf("tool message %v", ms[2])
-	}
-	if got := toolNames(second); !slices.Equal(got, []string{"shell", "view_image"}) {
-		t.Errorf("tools %q", got)
-	}
-}
-
-func TestShellDenied(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"touch ran"}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	r.send("p1", "touch it")
-	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	if err := r.agent.Approve(approval.RequestID, agent.Deny{Message: "not now"}); err != nil {
-		t.Fatal(err)
-	}
-	denied := "The user denied this command: not now"
-	if result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }).Result; !result.IsError || result.Text != denied {
-		t.Errorf("tool_result %+v", result)
-	}
-	if result := r.result(); result.IsError || result.Text != "ok" {
-		t.Errorf("result %+v", result)
-	}
-	r.request()
-	if got := contents(r.request().body); !slices.Equal(got, []string{"touch it", denied}) {
-		t.Errorf("the second request's contents %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(r.workspace, "ran")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("a denied command ran: %v", err)
-	}
-}
-
-// In yolo, a command the rules would ask about runs without an approval.
-func TestShellYOLO(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: agent.YOLO}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"sudo true"}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	r.send("p1", "go")
-	var results []string
-	for _, u := range r.turn() {
-		if u.Type == agent.UpdateApproval || u.Type == agent.UpdateState && u.State == agent.StateRequiresAction {
-			t.Errorf("yolo mode published %s", u.Type)
-		}
-		if u.Type == agent.UpdateToolResult {
-			results = append(results, u.ToolUseID)
-		}
-	}
-	if !slices.Equal(results, []string{"call_1"}) {
-		t.Errorf("tool results for %q, not call_1", results)
-	}
-	if len(r.decisions.Requests) != 0 {
-		t.Errorf("yolo asked the decision model %d times", len(r.decisions.Requests))
-	}
-}
-
-func TestShellAuto(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			first, last := reasoningText("List "), reasoningText("both.")
-			first["id"], first["signature"] = "rs_1", "sig_0"
-			last["id"], last["signature"] = "rs_2", "sig"
-			sseReasoning(w, first, last, map[string]any{"type": "reasoning.encrypted", "data": "opaque", "index": 1})
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"echo one"}`}, call{"call_2", "shell", `{"command":"echo two"}`})
-			return
-		}
-		if n == 1 {
-			sseCalls(w, "", call{"call_3", "shell", `{"command":"echo three"}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	r.send("p1", "count")
-	var results, reasoning []string
-	for _, u := range r.turn() {
-		if u.Type == agent.UpdateApproval || u.Type == agent.UpdateState && u.State == agent.StateRequiresAction {
-			t.Errorf("auto mode published %s", u.Type)
-		}
-		if u.Type == agent.UpdateToolResult {
-			results = append(results, u.ToolUseID+" "+u.Result.Text)
-		}
-		if u.Type == agent.UpdateReasoningDelta {
-			reasoning = append(reasoning, u.Text)
-		}
-	}
-	if want := []string{"call_1 Exit code: 0\n\none\n", "call_2 Exit code: 0\n\ntwo\n", "call_3 Exit code: 0\n\nthree\n"}; !slices.Equal(results, want) {
-		t.Errorf("tool results %q, not %q", results, want)
-	}
-	// Encrypted reasoning has no text to show.
-	if want := []string{"List ", "both."}; !slices.Equal(reasoning, want) {
-		t.Errorf("reasoning deltas %q, not %q", reasoning, want)
-	}
-	r.request()
-	second := r.request().body
-	if got := roles(second); !slices.Equal(got, []string{"user", "assistant", "tool", "tool"}) {
-		t.Fatalf("the second request's roles %q", got)
-	}
-	ms := messages(second)
-	if ms[2]["tool_call_id"] != "call_1" || ms[2]["content"] != "Exit code: 0\n\none\n" ||
-		ms[3]["tool_call_id"] != "call_2" || ms[3]["content"] != "Exit code: 0\n\ntwo\n" {
-		t.Errorf("tool messages %v %v", ms[2], ms[3])
-	}
-	// Fragments of one detail merge by index: the text joins, the first id
-	// stays, and the last signature wins. The encrypted detail is kept as sent.
-	const listBoth = `[{"format":"unknown","id":"rs_1","index":0,"signature":"sig","text":"List both.","type":"reasoning.text"},` +
-		`{"data":"opaque","index":1,"type":"reasoning.encrypted"}]`
-	details, _ := json.Marshal(ms[1]["reasoning_details"])
-	if string(details) != listBoth {
-		t.Errorf("the calling message's reasoning %s, not %s", details, listBoth)
-	}
-	// Building a request leaves the saved fragments as they were.
-	third := r.request().body
-	details, _ = json.Marshal(messages(third)[1]["reasoning_details"])
-	if string(details) != listBoth {
-		t.Errorf("the third request's reasoning %s, not %s", details, listBoth)
-	}
-}
-
-// In auto mode a command the rules clear runs at once, one they send to the
-// user asks without the decision model, and one they judge runs or asks as
-// the model scores it. The model sees the workspace's AGENTS.md, the user's
-// prompt, and the commands before it.
-func TestShellAutoJudges(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Auto}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		switch n {
-		case 0:
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"echo hi"}`}, call{"call_2", "shell", `{"command":"sudo ls"}`}, call{"call_3", "shell", `{"command":"rm notes.txt"}`})
-		case 1:
-			sseCalls(w, "", call{"call_4", "shell", `{"command":"rm notes.txt"}`})
-		default:
-			sse(w, "ok")
-		}
-	})
-	for name, text := range map[string]string{"notes.txt": "", "AGENTS.md": "Keep notes.txt."} {
-		if err := os.WriteFile(filepath.Join(r.workspace, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r.decisions.Score(0.9)
-	r.send("p1", "clean up")
-	if result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }); result.ToolUseID != "call_1" || result.Result.Text != "Exit code: 0\n\nhi\n" {
-		t.Errorf("echo hi did not run at once: %+v", result)
-	}
-	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	if !strings.Contains(string(approval.Request), `"sudo ls"`) || len(r.decisions.Requests) != 0 {
-		t.Fatalf("sudo ls did not ask without the model: %s, %d judged", approval.Request, len(r.decisions.Requests))
-	}
-	if err := r.agent.Approve(approval.RequestID, agent.Deny{Message: "no"}); err != nil {
-		t.Fatal(err)
-	}
-
-	// A high score asks.
-	approval = r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	if !strings.Contains(string(approval.Request), `"rm notes.txt"`) || r.agent.Snapshot().State != agent.StateRequiresAction {
-		t.Errorf("rm notes.txt did not wait for approval: %s, %+v", approval.Request, r.agent.Snapshot())
-	}
-	state := r.decisions.Asked(t).State
-	if !strings.Contains(state.Instructions, "Keep notes.txt.") ||
-		!slices.Equal(state.UserMessages, []string{"clean up"}) ||
-		!slices.Equal(state.RecentActions, []string{"shell: echo hi", "shell: sudo ls"}) ||
-		state.Action != (autocheck.Action{Tool: "shell", Command: "rm notes.txt"}) || state.Dir != r.workspace {
-		t.Errorf("the model was not shown the situation: %v", state)
-	}
-	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); err != nil {
-		t.Errorf("rm notes.txt ran before its approval: %v", err)
-	}
-	r.decisions.Score(0.01)
-	if err := r.agent.Approve(approval.RequestID, agent.Deny{Message: "keep it"}); err != nil {
-		t.Fatal(err)
-	}
-
-	// A low score runs.
-	for _, u := range r.turn() {
-		if u.Type == agent.UpdateApproval {
-			t.Errorf("a command the model cleared asked: %s", u.Request)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("a command the model cleared did not run: %v", err)
-	}
-}
-
-// An interrupt while the model judges a command ends the turn, and the
-// command never runs.
-func TestShellAutoInterruptWhileJudging(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: agent.Auto}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"rm notes.txt"}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	if err := os.WriteFile(filepath.Join(r.workspace, "notes.txt"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r.decisions.Hold()
-	r.send("p1", "clean up")
-	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-	select {
-	case <-r.decisions.Requests:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the model was not asked")
-	}
-	r.updates = nil
-	interrupt(t, r)
-	if len(r.updates) != 2 || r.updates[0].Result == nil || r.updates[0].Result.Text != "Interrupted" || r.updates[1].State != agent.StateIdle {
-		t.Fatalf("the interrupt did not end the turn: %+v", r.updates)
-	}
-	if _, err := os.Stat(filepath.Join(r.workspace, "notes.txt")); err != nil {
-		t.Errorf("an interrupted judgment ran its command: %v", err)
-	}
-}
-
-// A command starts with the default signal handling: a writer into a closed
-// pipe dies of SIGPIPE, and SIGINT stops a child.
-func TestShellSignals(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"yes | head -1 >/dev/null; echo \"pipe=${PIPESTATUS[0]}\"; sleep 2 & kill -INT $!; wait $!; echo \"int=$?\""}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	r.send("p1", "go")
-	result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }).Result
-	if result.Text != "Exit code: 0\n\npipe=141\nint=130\n" {
-		t.Errorf("the command ran with signals ignored: %q", result.Text)
-	}
-}
-
-// Calls with bad arguments or to an unknown tool are answered at once, without
-// asking, and the turn goes on.
-func TestShellInvalidCall(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "",
-				call{"call_1", "shell", `{"command":"touch wrong","cwd":"/"}`},
-				call{"call_2", "shell", `touch wrong`},
-				call{"call_3", "python", `{"code":"1"}`},
-				call{"call_4", "shell", `{"command":"touch wrong"} extra`})
-			return
-		}
-		sse(w, "ok")
-	})
-	r.send("p1", "go")
-	var uses, results []string
-	for _, u := range r.turn() {
-		switch u.Type {
-		case agent.UpdateApproval:
-			t.Error("an invalid call asked for approval")
-		case agent.UpdateToolUse:
-			uses = append(uses, u.ToolUseID+" "+u.ToolName+" "+string(u.Input))
-		case agent.UpdateToolResult:
-			if !u.Result.IsError {
-				t.Errorf("%s answered without an error: %q", u.ToolUseID, u.Result.Text)
-			}
-			results = append(results, u.Result.Text)
-		case agent.UpdateResult:
-			if u.Result.IsError || u.Result.Text != "ok" {
-				t.Errorf("result %+v", u.Result)
-			}
-		}
-	}
-	wantUses := []string{`call_1 shell {"command":"touch wrong","cwd":"/"}`, "call_2 shell {}", `call_3 python {"code":"1"}`, "call_4 shell {}"}
-	if !slices.Equal(uses, wantUses) {
-		t.Errorf("tool uses %q, not %q", uses, wantUses)
-	}
-	if len(results) != 4 || !strings.Contains(results[0], "cwd") || !strings.Contains(results[1], "arguments") ||
-		!strings.Contains(results[2], "python") || !strings.Contains(results[3], "arguments") {
-		t.Errorf("tool results %q", results)
-	}
-	r.request()
-	if got := roles(r.request().body); !slices.Equal(got, []string{"user", "assistant", "tool", "tool", "tool", "tool"}) {
-		t.Errorf("the second request's roles %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(r.workspace, "wrong")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("an invalid call ran: %v", err)
-	}
-}
-
-// background is a command that leaves a child, whose PID it writes to the
-// file child, and runs until stopped.
-const background = `{"command":"sleep 60 & echo $! > child; sleep 60"}`
-
-func TestShellInterrupt(t *testing.T) {
-	t.Run("asking", func(t *testing.T) {
-		r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-			if n == 0 {
-				sseCalls(w, "", call{"call_1", "shell", `{"command":"touch ran"}`})
-				return
-			}
-			sse(w, "ok")
-		})
-		r.send("p1", "go")
-		approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-		r.send("p2", "waiting")
-		r.until(func(u agent.Update) bool { return u.Type == agent.UpdatePromptQueued })
-		r.updates = nil
-		interrupt(t, r)
-		want := []string{"prompt_cancelled p2", "approval_cancelled p1", "result p1", "state p1 idle"}
-		if got := kinds(r.updates); !slices.Equal(got, want) {
-			t.Fatalf("interrupt published %q, not %q", got, want)
-		}
-		if u := r.updates[1]; u.RequestID != approval.RequestID {
-			t.Errorf("approval_cancelled %+v", u)
-		}
-		if result := r.updates[2].Result; !result.IsError || result.Text != "Interrupted" {
-			t.Errorf("result %+v", result)
-		}
-		if snapshot := r.agent.Snapshot(); len(snapshot.Approvals) != 0 {
-			t.Errorf("approvals after the interrupt: %+v", snapshot.Approvals)
-		}
-		if err := r.agent.Approve(approval.RequestID, agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
-			t.Errorf("Approve after the interrupt: %v", err)
-		}
-		r.updates = nil
-		r.request()
-		r.send("p3", "next")
-		r.idle()
-		body := r.request().body
-		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
-			t.Fatalf("the next request's roles %q", got)
-		}
-		if got := messages(body)[2]; got["tool_call_id"] != "call_1" || !stopped(got["content"]) {
-			t.Errorf("the stopped call's answer %v", got)
-		}
-	})
-
-	t.Run("executing", func(t *testing.T) {
-		release := make(chan struct{})
-		r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-			if n == 0 {
-				sseCalls(w, "", call{"call_1", "shell", background})
-				return
-			}
-			<-release
-			sse(w, "ok")
-		})
-		r.send("p1", "go")
-		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-		urtest.WaitFile(t, filepath.Join(r.workspace, "child"))
-		r.updates = nil
-		interrupt(t, r)
-		if got := kinds(r.updates); !slices.Equal(got, []string{"result p1", "state p1 idle"}) {
-			t.Fatalf("interrupt published %q", got)
-		}
-		urtest.Gone(t, filepath.Join(r.workspace, "child"))
-		r.request()
-		// The killed command's outcome is dropped.
-		r.send("p2", "next")
-		r.updates = nil
-		close(release)
-		for _, u := range r.turn() {
-			if u.Type == agent.UpdateToolResult {
-				t.Errorf("the next turn published a tool_result %+v", u.Result)
-			}
-		}
-		body := r.request().body
-		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
-			t.Fatalf("the next request's roles %q", got)
-		}
-		if got := messages(body)[2]["content"]; !stopped(got) {
-			t.Errorf("the stopped call's answer %v", got)
-		}
-	})
-}
-
-func TestShellStop(t *testing.T) {
-	t.Run("executing", func(t *testing.T) {
-		r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-			if n == 0 {
-				sseCalls(w, "", call{"call_1", "shell", background})
-				return
-			}
-			sse(w, "ok")
-		})
-		r.send("p1", "go")
-		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-		urtest.WaitFile(t, filepath.Join(r.workspace, "child"))
-		// children.WaitAll, which oxd calls as it stops, waits for the command.
-		waited := make(chan struct{})
-		go func() {
-			children.WaitAll()
-			close(waited)
-		}()
-		select {
-		case <-waited:
-			t.Error("children.WaitAll returned while a command ran")
-		case <-time.After(100 * time.Millisecond):
-		}
-		r.updates = nil
-		r.agent.Stop()
-		if got := kinds(r.updates); !slices.Equal(got, []string{"exited p1"}) {
-			t.Errorf("Stop published %q", got)
-		}
-		select {
-		case <-waited:
-		case <-time.After(2 * time.Second):
-			t.Error("children.WaitAll did not return once Stop ended the command")
-		}
-		urtest.Gone(t, filepath.Join(r.workspace, "child"))
-		r.request()
-		if err := r.launch(r.tokens[0]); err != nil {
-			t.Fatal(err)
-		}
-		r.send("p2", "next")
-		r.idle()
-		body := r.request().body
-		if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
-			t.Fatalf("the resumed request's roles %q", got)
-		}
-		if got := messages(body)[2]; got["tool_call_id"] != "call_1" || !stopped(got["content"]) {
-			t.Errorf("the stopped call's answer %v", got)
-		}
-	})
-
-	t.Run("asking", func(t *testing.T) {
-		r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, _ int) {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"true"}`})
-		})
-		r.send("p1", "go")
-		approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-		r.updates = nil
-		r.agent.Stop()
-		if got := kinds(r.updates); !slices.Equal(got, []string{"approval_cancelled p1", "exited p1"}) {
-			t.Errorf("Stop published %q", got)
-		}
-		if r.updates[0].RequestID != approval.RequestID {
-			t.Errorf("approval_cancelled %+v", r.updates[0])
-		}
-	})
-}
-
-// Reaped stays open after an interrupt and a stop until the running
-// command's wait has returned: here, until WaitDelay gives up on the output
-// pipe a process outside the command's group holds.
-func TestShellReaped(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"set -m; sleep 30 & echo $! > escaped; set +m; sleep 60"}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	escaped := filepath.Join(r.workspace, "escaped")
-	t.Cleanup(func() {
-		if data, err := os.ReadFile(escaped); err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-				syscall.Kill(pid, syscall.SIGKILL)
-			}
-		}
-	})
-	r.send("p1", "go")
-	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-	urtest.WaitFile(t, escaped)
-	interrupt(t, r)
-	r.agent.Stop()
-	reaped := r.agent.Reaped()
-	select {
-	case <-reaped:
-		t.Fatal("Reaped closed while the command's wait was running")
-	default:
-	}
-	select {
-	case <-reaped:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Reaped stayed open after the command's wait returned")
-	}
-}
-
-// A prompt sent while a call waits is taken after the call's result, before
-// the next request.
-func TestShellInputBetweenSteps(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		if n == 0 {
-			sseReasoning(w, reasoningText("Say hi."))
-			sseCalls(w, "", call{"call_1", "shell", `{"command":"echo hi"}`})
-			return
-		}
-		sse(w, "ok")
-	})
-	r.send("p1", "go")
-	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	r.send("p2", "also this")
-	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
-		t.Fatal(err)
-	}
-	var order []string
-	for _, u := range r.turn() {
-		if u.Type == agent.UpdateToolResult || u.Type == agent.UpdatePrompt || u.Type == agent.UpdateResult {
-			order = append(order, u.Type+" "+u.MessageID)
-		}
-	}
-	if want := []string{"tool_result p1", "prompt p2", "result p2"}; !slices.Equal(order, want) {
-		t.Errorf("updates %q, not %q", order, want)
-	}
-	r.request()
-	body := r.request().body
-	if got := roles(body); !slices.Equal(got, []string{"user", "assistant", "tool", "user"}) {
-		t.Errorf("the second request's roles %q", got)
-	}
-	if got := contents(body); got[len(got)-1] != "also this" {
-		t.Errorf("the second request's contents %q", got)
-	}
-	// The input taken mid-turn belongs to the turn, which keeps its reasoning.
-	details, _ := json.Marshal(messages(body)[1]["reasoning_details"])
-	if want := `[{"format":"unknown","index":0,"text":"Say hi.","type":"reasoning.text"}]`; string(details) != want {
-		t.Errorf("the calling message's reasoning %s, not %s", details, want)
-	}
-	if r.agent.Snapshot().State != agent.StateIdle {
-		t.Errorf("snapshot after the turn: %+v", r.agent.Snapshot())
-	}
-}
-
-// KillAll, which oxd runs on a second stop signal, ends ur, which first ends
-// its command's whole process group. KillAll refuses later processes for the
-// rest of the process, so the test runs in its own.
-func TestKillAllEndsCommands(t *testing.T) {
-	if os.Getenv("OX_KILLALL_INNER") == "" {
-		inner := exec.Command(os.Args[0], "-test.run=^TestKillAllEndsCommands$", "-test.v")
-		inner.Env = append(os.Environ(), "OX_KILLALL_INNER=1")
-		out, err := inner.CombinedOutput()
-		if err != nil {
-			t.Fatalf("inner run: %v\n%s", err, out)
-		}
-		return
-	}
-	r := start(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
-		sseCalls(w, "", call{"call_1", "shell", background})
-	})
-	r.send("p1", "go")
-	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
-	child := filepath.Join(r.workspace, "child")
-	urtest.WaitFile(t, child)
-	children.KillAll()
-	select {
-	case <-r.agent.Reaped():
-	case <-time.After(3 * time.Second):
-		t.Fatal("KillAll left ur running")
-	}
-	urtest.Gone(t, child)
-}
-
 // A ur that exits on its own, or breaks the protocol, ends the agent with the
 // reason, dropping the prompt it had not taken.
 func TestUnexpectedExit(t *testing.T) {
@@ -2252,7 +1626,7 @@ func TestUnexpectedExit(t *testing.T) {
 			if err := os.WriteFile(command, []byte("#!/bin/sh\n"+c.script), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil, testKey), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+			r := &run{t: t, harness: Harness(command, "", t.TempDir(), nil, testKey), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 			if err := r.launch(""); err != nil {
 				t.Fatal(err)
 			}
@@ -2283,7 +1657,7 @@ func TestSendToGoneUr(t *testing.T) {
 	if err := os.WriteFile(command, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &run{t: t, harness: Harness(command, "", "", t.TempDir(), nil, testKey), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+	r := &run{t: t, harness: Harness(command, "", t.TempDir(), nil, testKey), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}
@@ -2305,7 +1679,7 @@ func TestRelativeConversationDirectory(t *testing.T) {
 	t.Cleanup(server.Close)
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	r := &run{t: t, harness: urHarness(t, server.URL, "http://unused", "urdata", nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
+	r := &run{t: t, harness: urHarness(t, server.URL, "urdata", nil), workspace: t.TempDir(), settings: agent.Settings{Model: model, PermissionMode: agent.Manual}}
 	if err := r.launch(""); err != nil {
 		t.Fatal(err)
 	}
@@ -2322,8 +1696,8 @@ func TestRelativeConversationDirectory(t *testing.T) {
 // An approval answered while an interrupt is on its way to ur stays answered:
 // ur's cancellation of it is not published.
 func TestAnswerCrossesInterrupt(t *testing.T) {
-	r := start(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, func(w http.ResponseWriter, _ *http.Request, _ int) {
-		sseCalls(w, "", call{"call_1", "shell", `{"command":"true"}`})
+	r := startMCP(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, _ int) {
+		sseCalls(w, "", call{"call_1", "echo", `{"text":"hi"}`})
 	})
 	r.send("p1", "go")
 	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
@@ -2365,6 +1739,13 @@ func standIn(pidFile string) agent.MCPServer {
 	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Instructions: sessionInstructions, Approved: []string{"echo"}}
 }
 
+func unapprovedTool(t *testing.T) agent.MCPServer {
+	t.Helper()
+	m := standIn(filepath.Join(t.TempDir(), "pid"))
+	m.Approved = nil
+	return m
+}
+
 // outcomeText is a tool result's text and whether it is an error.
 type outcomeText struct {
 	text    string
@@ -2372,6 +1753,27 @@ type outcomeText struct {
 }
 
 func TestOxTools(t *testing.T) {
+	t.Run("both shell calls reach Ox with the provider call ID", func(t *testing.T) {
+		mcp := standIn(filepath.Join(t.TempDir(), "pid"))
+		mcp.Approved = []string{"shell", "shell_process"}
+		r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, mcp, func(w http.ResponseWriter, _ *http.Request, n int) {
+			if n == 0 {
+				sseCalls(w, "", call{"start", "shell", `{"command":"pwd"}`}, call{"inspect", "shell_process", `{"action":"list"}`})
+				return
+			}
+			sse(w, "ok")
+		})
+		r.send("p", "go")
+		var got []string
+		for _, u := range r.turn() {
+			if u.Type == agent.UpdateToolResult {
+				got = append(got, u.Result.Text)
+			}
+		}
+		if !slices.Equal(got, []string{"shell:start:pwd", "shell_process:inspect:list"}) {
+			t.Fatal(got)
+		}
+	})
 	t.Run("offered and run without approval", func(t *testing.T) {
 		r := startMCP(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, standIn(filepath.Join(t.TempDir(), "pid")), func(w http.ResponseWriter, _ *http.Request, n int) {
 			if n == 0 {
@@ -2396,8 +1798,8 @@ func TestOxTools(t *testing.T) {
 			}
 		}
 		first := r.request().body
-		if got := toolNames(first); !slices.Equal(got, []string{"shell", "view_image", "echo"}) {
-			t.Errorf("tools %q, not shell, view_image, and echo", got)
+		if got := toolNames(first); !slices.Equal(got, []string{"view_image", "echo", "shell", "shell_process"}) {
+			t.Errorf("tools %q, not view_image and the forwarder's tools", got)
 		}
 		system := systemMessages(first)[0]
 		if want := "You are Ox session `ur-session`. " + sessionInstructions; !strings.Contains(system, want) {
@@ -2676,9 +2078,9 @@ func TestViewImage(t *testing.T) {
 	})
 
 	t.Run("later call stopped", func(t *testing.T) {
-		r := start(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, func(w http.ResponseWriter, _ *http.Request, n int) {
+		r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, n int) {
 			if n == 0 {
-				sseCalls(w, "", call{"call_1", "view_image", `{"path":"red.png"}`}, call{"call_2", "shell", `{"command":"touch ran"}`})
+				sseCalls(w, "", call{"call_1", "view_image", `{"path":"red.png"}`}, call{"call_2", "echo", `{"text":"ran"}`})
 				return
 			}
 			sse(w, "ok")

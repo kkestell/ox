@@ -522,7 +522,7 @@ func TestUr(t *testing.T) {
 	}
 	harnesses := map[string]agent.Harness{
 		"fake": {Start: fake.Start, Ask: fake.Ask},
-		"ur":   ur.Harness(urCommand, endpoint.URL, "", filepath.Join(dir, "conversations"), nil, openrouter.NewMemory("test-key").Get),
+		"ur":   ur.Harness(urCommand, endpoint.URL, filepath.Join(dir, "conversations"), nil, openrouter.NewMemory("test-key").Get),
 	}
 	socket := filepath.Join(dir, "s.sock")
 	s, err := server.New(st, cfg, harnesses, server.MCP{Forwarder: forwarderCommand, Socket: socket}, t.TempDir(), "", nil, openrouter.NewMemory(""))

@@ -79,7 +79,7 @@ func TestLiveReplyAudience(t *testing.T) {
 		}
 
 		t.Log("a user steer taken during a parent-started turn leaves an unread reply and wakes the parent with only the notice")
-		shell := map[string]string{"pi": "bash", "claude": "Bash", "ur": "shell"}[name]
+		shell := "shell"
 		fromParent.messageChild(liveChild, "Use the "+shell+" tool to run `touch audience-check.txt`, then reply briefly. This is a new task.")
 		asked := wait(liveChild, agent.UpdateApproval)
 		const steer = "When the command finishes, tell me whether it succeeded in one word."

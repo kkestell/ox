@@ -27,15 +27,20 @@ Code, Ur, and Pi.
 
 ## Permission modes
 
-| Mode       | What runs without asking                                                                                                                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual** | The calls the harness itself runs without asking, such as reading files. You answer every call the harness asks about.                                                                               |
-| **Auto**   | Every call except three kinds, which wait for you: a question for you, a call of `create_top_level_session`, and a shell command that [Auto's checks](#how-auto-checks-shell-commands) do not clear. |
-| **YOLO**   | Every call except a question for you.                                                                                                                                                                |
+| Mode       | What runs without asking                                                                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Manual** | The calls the harness itself runs without asking, such as reading files. You answer every call the harness asks about.                                                                              |
+| **Auto**   | Every call except a question for you, creating a top-level session, stopping or writing to a shell process, and a shell command that [Auto's checks](#how-auto-checks-shell-commands) do not clear. |
+| **YOLO**   | Every call except a question for you.                                                                                                                                                               |
 
 Which calls a harness asks about in **Manual** differs by harness;
 [Harness differences](harness-support.md#in-a-session) lists them. New sessions
 start in the default mode from [`config.json`](configuration.md).
+
+All three harnesses use Ox's shell permission check. In **Manual** a shell
+launch always asks. Reading output or listing processes never asks. Sending
+input to a running command or stopping it asks in **Manual** and **Auto**.
+Stopping a process yourself needs no further approval.
 
 ## Change a session's mode
 
@@ -64,7 +69,7 @@ a turn. Changing the mode does not answer a request already waiting for you.
 
 When a call waits for you, the session's sidebar row shows an orange exclamation
 mark and the request appears above the message box, titled with the tool, such
-as **Allow Bash?**. A shell command shows the agent's description of it and the
+as **Allow Shell?**. A shell command shows the agent's description of it and the
 command; other tools show their input.
 
 <picture>
@@ -74,7 +79,7 @@ command; other tools show their input.
   >
   <img
     src="images/permissions-approval-desktop-light.png"
-    alt="An Allow Bash? request above the message box, describing a run of the rate limiter tests against staging Redis, with the command, a reply field, and Deny and Allow buttons"
+    alt="An Allow Shell? request above the message box, describing a run of the rate limiter tests against staging Redis, with the command, a reply field, and Deny and Allow buttons"
   >
 </picture>
 

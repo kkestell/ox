@@ -185,14 +185,16 @@ command or installed skill is refused. The skills Ox installs are described in
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
   an empty message box while the agent works. Right-clicking or long-pressing
   the send button also offers **Stop** when you have text in the box. Stop
-  pauses this session, clears its follow-ups, and drops messages the agent has
-  not taken. Its output stays in the transcript, and its changes stay on disk.
-  You can still inspect them in [Files](files.md).
+  pauses this session, clears its follow-ups, drops messages the agent has not
+  taken, and stops commands the interrupted turn launched. A command from an
+  earlier turn stays up. To stop just one command without interrupting the turn,
+  use [Processes](interface.md#processes). The turn's output stays in the
+  transcript, and its changes stay on disk in [Files](files.md).
 - **Give a new instruction after Stop.** Type it in the message box and send it.
-  Sending resumes the session with your instruction ahead of any waiting child
-  reports. To resume without sending anything, choose **Resume** in the
-  [session menu](#session-menu). A waiting report can then start a turn. Neither
-  action replays the stopped turn.
+  Sending resumes the session with your instruction ahead of waiting child
+  reports and shell completions. To resume without sending anything, choose
+  **Resume** in the [session menu](#session-menu). A waiting report can then
+  start a turn. Neither action replays the stopped turn.
 
 ## Organize the sidebar
 

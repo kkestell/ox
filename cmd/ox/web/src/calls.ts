@@ -313,6 +313,10 @@ export function createSession(id: string): boolean {
 // failed shows the alert titled title with the call's error.
 const failed = (title: string) => (error: Error) => store.showDialog({ kind: "failed", title, message: error.message });
 
+export function stopProcess(session_id: string, process_id: string) {
+  return call("session/stop_process", { session_id, process_id }).catch(failed("Can’t Stop Process"));
+}
+
 const sessionFailed = (action: Exclude<SessionAction, "rename">) =>
   failed(`Can’t ${action[0].toUpperCase() + action.slice(1)} Session`);
 
